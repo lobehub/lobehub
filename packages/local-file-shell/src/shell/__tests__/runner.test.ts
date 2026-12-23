@@ -60,7 +60,7 @@ describe('runCommand', () => {
       const first = await runCommand({ command: 'echo first' }, { processManager: localManager });
       const second = await runCommand({ command: 'echo second' }, { processManager: localManager });
 
-      expect(first.shell_id).toMatch(/^sh-[\da-f]{6}-1$/);
+      expect(first.shell_id).toMatch(/^sh-[\da-f]{6}-[\da-z]+-1$/);
       expect(second.shell_id).toBe(first.shell_id!.replace(/-1$/, '-2'));
       localManager.cleanupAll();
     });
@@ -102,6 +102,22 @@ describe('runCommand', () => {
       expect(result.success).toBe(true);
       expect(result.exit_code).toBe(1);
     });
+
+    // A `(y/N)` prompt (e.g. `lh gen delete` without `--yes`) used to wait on
+    // an open stdin pipe nobody writes to, until the shell timeout.
+    it.skipIf(process.platform === 'win32')(
+      'should give a command reading stdin EOF instead of hanging',
+      async () => {
+        const result = await runCommand(
+          { command: 'read answer; echo "read-exit=$? answer=[$answer]"', timeout: 3_000 },
+          { processManager },
+        );
+
+        expect(result.exit_code).toBe(0);
+        expect(result.stdout).toContain('read-exit=1 answer=[]');
+      },
+      10_000,
+    );
 
     it('should handle command not found', async () => {
       const result = await runCommand(
@@ -396,7 +412,7 @@ describe('runCommand', () => {
       expect(result.success).toBe(true);
       expect(result.shell_id).toBeDefined();
       expect(result.exit_code).toBeUndefined();
-      expect(result.output_files?.stdout.path).toMatch(/sh-[\da-f]{6}-\d+\/stdout\.log$/);
+      expect(result.output_files?.stdout.path).toMatch(/sh-[\da-f]{6}-[\da-z]+-\d+\/stdout\.log$/);
       expect(result.stdout).toBeUndefined();
     });
 

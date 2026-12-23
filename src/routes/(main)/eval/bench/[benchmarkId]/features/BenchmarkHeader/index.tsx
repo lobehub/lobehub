@@ -7,6 +7,9 @@ import { CircleDollarSign, Clock, Layers, type LucideIcon, Trophy } from 'lucide
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityVars } from '@/styles/densityVars';
+
 import Sparkline from '../../../../features/Sparkline';
 import { formatDuration, formatDurationMinutes } from '../../../../utils';
 import BenchmarkTitleBar from './TitleBar';
@@ -16,7 +19,7 @@ const RANK_COLORS = [cssVar.colorPrimary, cssVar.colorSuccess, cssVar.colorTextQ
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   heroBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -31,7 +34,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     flex: 1;
 
     min-width: 0;
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadius};
   `,
@@ -165,7 +168,7 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
                 <div className={styles.statIcon} style={{ background: cssVar.colorWarningBg }}>
-                  <Trophy size={16} style={{ color: cssVar.colorWarning }} />
+                  <Trophy size={ICON_SIZE.md} style={{ color: cssVar.colorWarning }} />
                 </div>
                 <span className={styles.statLabel}>
                   {topLabel ?? t('benchmark.detail.stats.topAgents')}
@@ -261,7 +264,7 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
                 <div className={styles.statIcon} style={{ background: cssVar.colorPrimaryBg }}>
-                  <Layers size={16} style={{ color: cssVar.colorPrimary }} />
+                  <Layers size={ICON_SIZE.md} style={{ color: cssVar.colorPrimary }} />
                 </div>
                 <span className={styles.statLabel}>{t('benchmark.detail.stats.dataScale')}</span>
                 {totalCases === 0 && (
@@ -316,7 +319,7 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
                 <div className={styles.statIcon} style={{ background: cssVar.colorInfoBg }}>
-                  <Clock size={16} style={{ color: cssVar.colorInfo }} />
+                  <Clock size={ICON_SIZE.md} style={{ color: cssVar.colorInfo }} />
                 </div>
                 <span className={styles.statLabel}>{t('benchmark.detail.stats.avgDuration')}</span>
               </Flexbox>
@@ -365,7 +368,7 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
                 <div className={styles.statIcon} style={{ background: cssVar.colorSuccessBg }}>
-                  <CircleDollarSign size={16} style={{ color: cssVar.colorSuccess }} />
+                  <CircleDollarSign size={ICON_SIZE.md} style={{ color: cssVar.colorSuccess }} />
                 </div>
                 <span className={styles.statLabel}>{t('benchmark.detail.stats.avgCost')}</span>
               </Flexbox>

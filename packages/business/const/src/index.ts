@@ -16,6 +16,13 @@ export const ENABLE_BUSINESS_FEATURES = false;
 export const ENABLE_TOOL_CHANNEL_SETTINGS = true;
 
 /**
+ * Whether Settings → Service Model shows the context compression row. The slot
+ * and its `SYSTEM_AGENT` default still apply when hidden; a distribution can
+ * hide the row to keep that model an operator choice.
+ */
+export const ENABLE_CONTEXT_COMPRESSION_MODEL_SETTING = true;
+
+/**
  * Master switch for the (now removed) conversational agent-onboarding flow.
  *
  * Soft-disabled: kept in the codebase but permanently off. No client code

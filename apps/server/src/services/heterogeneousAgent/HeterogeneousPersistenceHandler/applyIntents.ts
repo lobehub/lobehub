@@ -6,13 +6,41 @@ import type {
 import { ThreadStatus, ThreadType } from '@lobechat/types';
 import debug from 'debug';
 
+import { onHeteroTurnUsage } from '@/business/server/agent-run/heteroTurnUsage';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { heteroProvenance } from '../heteroProvenance';
 import { applyToolIntervention } from './intervention';
 import type { HeterogeneousPersistenceHandlerDeps, OperationState } from './types';
 
 const log = debug('lobe-server:hetero-agent:persistence');
+
+/**
+ * Hand a persisted turn's usage to the deployment after the response, so metering it never
+ * delays or fails the run's persistence.
+ */
+const reportTurnUsage = (
+  deps: HeterogeneousPersistenceHandlerDeps,
+  state: OperationState,
+  intent: { messageId: string; model?: string; provider?: string; usage?: unknown },
+  subagent: boolean,
+) => {
+  const { userId, workspaceId } = deps;
+  if (!userId || !intent.usage) return;
+  afterUnscoped(() =>
+    onHeteroTurnUsage({
+      messageId: intent.messageId,
+      model: intent.model,
+      operationId: state.operationId,
+      provider: intent.provider,
+      subagent,
+      usage: intent.usage,
+      userId,
+      workspaceId,
+    }),
+  );
+};
 
 export async function applyMainIntent(
   deps: HeterogeneousPersistenceHandlerDeps,
@@ -161,6 +189,7 @@ export async function applyMainIntent(
       if (Object.keys(update).length > 0) {
         await deps.messageModel.update(intent.messageId, update);
       }
+      reportTurnUsage(deps, state, intent, false);
       return;
     }
 
@@ -410,6 +439,7 @@ export async function applySubagentIntent(
         ...(intent.model && { model: intent.model }),
         ...(intent.provider && { provider: intent.provider }),
       });
+      reportTurnUsage(deps, state, intent, true);
       return;
     }
 

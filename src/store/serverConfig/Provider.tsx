@@ -5,20 +5,26 @@ import { memo } from 'react';
 
 import { type IFeatureFlags } from '@/config/featureFlags';
 import { mapFeatureFlagsEnvToState } from '@/config/featureFlags';
-import { type GlobalServerConfig } from '@/types/serverConfig';
+import { type GlobalRuntimeConfig, type GlobalServerConfig } from '@/types/serverConfig';
 
+import { applyRuntimeConfig } from './action';
 import { createServerConfigStore, Provider } from './store';
 
 interface GlobalStoreProviderProps {
   children: ReactNode;
   featureFlags?: Partial<IFeatureFlags>;
   isMobile?: boolean;
+  /**
+   * The signed-in user's runtime config rendered into the page: the store
+   * starts initialized with it instead of waiting for `getGlobalConfig()`.
+   */
+  runtimeConfig?: GlobalRuntimeConfig;
   segmentVariants?: string;
   serverConfig?: GlobalServerConfig;
 }
 
 export const ServerConfigStoreProvider = memo<GlobalStoreProviderProps>(
-  ({ children, featureFlags, serverConfig, isMobile, segmentVariants }) => {
+  ({ children, featureFlags, serverConfig, isMobile, runtimeConfig, segmentVariants }) => {
     const mappedFeatureFlags = featureFlags ? mapFeatureFlagsEnvToState(featureFlags) : undefined;
 
     return (
@@ -30,6 +36,7 @@ export const ServerConfigStoreProvider = memo<GlobalStoreProviderProps>(
             isMobile,
             segmentVariants,
             serverConfig,
+            ...(runtimeConfig && applyRuntimeConfig(runtimeConfig)),
           })
         }
       >

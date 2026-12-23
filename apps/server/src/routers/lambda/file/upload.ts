@@ -19,6 +19,7 @@ import {
   UploadFileSchema,
 } from '@/types/files';
 
+import { assertKnowledgeBaseBrowsable } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, resolveAccessibleParentDocument } from './procedures';
 
 const isStoredObjectAvailable = async (fileService: FileService, url: string): Promise<boolean> => {
@@ -98,6 +99,11 @@ export const uploadRouter = router({
       UploadFileSchema.omit({ url: true }).extend({
         /** Agent whose conversation this upload is attached to. */
         conversationAgentId: z.string().optional(),
+        /**
+         * Content hash of the uploaded bytes. Every file row references its
+         * `global_files` row by this hash, so an upload without one is malformed.
+         */
+        hash: z.string().min(1),
         parentId: z.string().optional(),
         url: z.string(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -108,13 +114,24 @@ export const uploadRouter = router({
         ? scopeOperationTokenUpload(requested, ctx.heteroOperationCapabilities)
         : requested;
       const metadata = stripAgentShareFileProvenance(input.metadata);
-      const existingFile = await ctx.fileModel.checkHash(input.hash!);
+      const existingFile = await ctx.fileModel.checkHash(input.hash);
       const { isExist } = existingFile;
       const latestUpload = await ctx.fileUploadService.findLatest(input.url);
       if (!latestUpload && (await ctx.fileUploadService.hasAnyLiveSession(input.url))) {
         throw new TRPCError({
           code: 'CONFLICT',
           message: 'Upload pathname belongs to another session',
+        });
+      }
+      // A storage key becomes a file of this caller only through its own upload
+      // session, or through content dedup: the hash it names already maps to that
+      // key in `global_files` (the `checkFileHash` hand-off). Any other key is
+      // somebody else's object, or none at all.
+      const isKnownContent = isExist && existingFile.url === input.url;
+      if (!latestUpload && !isKnownContent) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'No upload session found for this file',
         });
       }
 
@@ -130,6 +147,13 @@ export const uploadRouter = router({
         if (!knowledgeBase) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
         }
+        // Filing into a library is the same act as `addFilesToKnowledgeBase`,
+        // so it needs the same access to the library's contents.
+        await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+          userId: knowledgeBase.userId,
+          visibility: knowledgeBase.visibility ?? null,
+          workspaceId: knowledgeBase.workspaceId ?? null,
+        });
         knowledgeBaseVisibility = knowledgeBase.visibility;
       }
 
@@ -198,6 +222,16 @@ export const uploadRouter = router({
 
         // The same global object can be referenced by multiple logical files.
         // A non-identical request is the normal dedup path, not a stale retry.
+        // Filing the settled object again must keep the hash it was settled under:
+        // removing a file releases its object once no other file shares its hash, so a
+        // row under any other hash could drop an object files deduplicated onto still use.
+        const keepsSettledHash = settledFile?.fileHash === input.hash;
+        if (!keepsSettledHash && !isKnownContent) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'This upload was recorded with different content',
+          });
+        }
       } else if (latestUpload && latestUpload.status !== 'active') {
         throw new TRPCError({ code: 'CONFLICT', message: 'Upload session is no longer active' });
       }
@@ -230,7 +264,7 @@ export const uploadRouter = router({
           const { contentLength } = await ctx.fileService.getFileMetadata(input.url);
           if (contentLength >= 1) actualSize = contentLength;
         } catch {
-          // Compatibility path for clients that uploaded before reservations were introduced.
+          // A deduplicated or already settled object keeps the size the caller sent.
         }
       }
 
@@ -265,10 +299,10 @@ export const uploadRouter = router({
       const { id } = await ctx.serverDB.transaction(async (trx) => {
         // Apply a missing-object probe only to the pointer it observed, and decide whether to
         // insert the global row from the current mapping rather than the pre-transaction read.
-        const currentFile = await ctx.fileModel.checkHash(input.hash!, trx);
+        const currentFile = await ctx.fileModel.checkHash(input.hash, trx);
         if (missingHashUrl && currentFile.isExist && currentFile.url === missingHashUrl) {
           await ctx.fileModel.updateGlobalFile(
-            input.hash!,
+            input.hash,
             {
               metadata,
               url: input.url,

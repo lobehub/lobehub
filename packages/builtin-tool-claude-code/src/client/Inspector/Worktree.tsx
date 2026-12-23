@@ -54,6 +54,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -99,7 +100,7 @@ interface WorktreeTargetProps {
 
 const WorktreeTarget = memo<WorktreeTargetProps>(({ target }) => (
   <span {...stylex.props(styles.chip)} title={target}>
-    <GitForkIcon className={stylex.props(styles.icon).className} size={12} />
+    <GitForkIcon className={stylex.props(styles.icon).className} size="1em" />
     <span {...stylex.props(styles.target)}>{target}</span>
   </span>
 ));
@@ -150,7 +151,7 @@ export const ExitWorktreeInspector = memo<BuiltinInspectorProps<ExitWorktreeArgs
       <div className={inspectorTextStyles.root}>
         <GitForkIcon
           className={cx(stylex.props(styles.icon, styles.leadingIcon).className)}
-          size={12}
+          size="1em"
         />
         <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
           {label}

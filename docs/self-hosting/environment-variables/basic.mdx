@@ -163,6 +163,20 @@ Business builds enable Gateway Mode automatically. Self-hosted deployments can s
 - Default: -
 - Example: `https://device-gateway.example.com` or `http://your_server_ip:8788`
 
+### `EDGE_URL`
+
+- Type: Optional
+- Description: Public base URL of a host that serves edge functions instead of the whole app. LobeHub builds file links (`/f/:id`) on it, so the host must answer `/f/:id` with the file itself. Takes precedence over `LOBEHUB_URL`.
+- Default: `LOBEHUB_URL`
+- Example: `https://edge.example.com`
+
+### `LOBEHUB_URL`
+
+- Type: Optional
+- Description: Public base URL that file links (`/f/:id`) are built on. Set it when another host serves the same app and answers `/f/:id` with the file itself, such as a CDN in front of LobeHub that caches files. Without it, file links use `APP_URL`, whose `/f/:id` answers with a 302 to signed storage; some model providers refuse to follow that redirect when they fetch an image.
+- Default: `APP_URL`
+- Example: `https://lobehub.example.com`
+
 ### `PROXY_URL`
 
 - Type: Optional
@@ -209,6 +223,8 @@ LobeHub performs SSRF security checks in the following scenarios:
 
 4. **HTTP MCP Servers and Connectors**: When the server connects to a Streamable HTTP MCP server or connector, including its OAuth discovery and token requests. The check uses the IP address the host actually resolves to, on every request and redirect. A self-hosted deployment without a device gateway that runs MCP servers on its own network must allow them with `SSRF_ALLOW_PRIVATE_IP_ADDRESS` or `SSRF_ALLOW_IP_ADDRESS_LIST`; MCP servers that run through the desktop app on the user's machine are not affected.
 
+5. **AI Provider Endpoints**: When the server calls an AI provider `baseURL` that a user supplied (provider settings / keyVaults), the endpoint host is checked on every request and redirect. On LobeHub Cloud, user-supplied endpoints can never reach private addresses. Self-hosted deployments allow private provider endpoints by default — a container reaching `http://ollama:11434` on its own docker network is a common, legitimate setup — and can opt in to blocking with `SSRF_ALLOW_PRIVATE_IP_ADDRESS=0` (note the inverted meaning for this surface), or allow only specific addresses with `SSRF_ALLOW_IP_ADDRESS_LIST`. Link-local addresses (`169.254.0.0/16`, `fe80::/10`, and their NAT64 translations) stay blocked on self-hosted deployments even when private endpoints are allowed, so an open-registration instance cannot reach cloud metadata services; `SSRF_ALLOW_IP_ADDRESS_LIST` can still allow a specific link-local address if truly needed. Endpoints configured by the operator (`*_PROXY_URL` env, built-in provider URLs) are trusted and not checked.
+
 **Configuration Examples**:
 
 ```bash
@@ -238,29 +254,6 @@ SSRF_ALLOW_IP_ADDRESS_LIST=192.168.1.100,10.0.0.50
 - Allow access to internal image storage server: `192.168.1.100`
 - Allow access to internal API gateway: `10.0.0.50`
 - Allow access to internal documentation server: `172.16.0.10`
-
-### `ASSET_BASE_URL`
-
-- Type: Optional
-- Description: Base URL for build output (Next.js static assets and the SPA bundles). Set it to a CDN or object-storage origin to serve build assets from somewhere other than the app itself. It maps to Next.js [assetPrefix](https://nextjs.org/docs/app/api-reference/config/next-config-js/assetPrefix). Leave it unset to serve everything from the app origin.
-- Default: -
-- Example: `https://cdn.example.com`
-
-<Callout type={'warning'}>
-  When this points at a different origin than the app, that host **must** respond with an
-  `Access-Control-Allow-Origin` header covering your app's origin. Once an asset base URL is
-  configured, LobeHub emits `crossorigin` on the generated `<script>` and `<link>` tags — a host
-  without the header makes the browser refuse to execute those assets, leaving a blank page. It also
-  means script errors from those files reach error monitoring with a real stack instead of an opaque
-  `Script error.` frame.
-</Callout>
-
-### `NEXT_PUBLIC_ASSET_PREFIX`
-
-- Type: Optional, **deprecated** — use `ASSET_BASE_URL` instead
-- Description: Previous name for `ASSET_BASE_URL`. Still used as a fallback when `ASSET_BASE_URL` is unset, and carries the same cross-origin requirement described above.
-- Default: -
-- Example: `https://cdn.example.com`
 
 ## Multimodal Understanding
 
@@ -308,6 +301,17 @@ When this feature is enabled, users can upload audio, images, or videos while us
 - Range: `1-20`
 
 This environment variable allows administrators to customize the default image generation count for their deployment. The value must be between 1 and 20. If not set, it defaults to 2. Users can still adjust this value in their personal settings.
+
+## AI Video
+
+### `FFMPEG_PATH`
+
+- Type: Optional
+- Description: Path of the ffmpeg binary that processes generated videos (size, frame count, cover image). When unset, `ffmpeg` is looked up on `PATH`.
+- Default: `ffmpeg` (`/usr/local/bin/ffmpeg` in the Docker image)
+- Example: `/usr/bin/ffmpeg`
+
+The Docker image ships ffmpeg and sets this variable. Other deployments that run the server themselves must install ffmpeg.
 
 ## Plugin Service
 

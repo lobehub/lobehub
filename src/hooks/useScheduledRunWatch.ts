@@ -1,5 +1,11 @@
 import useSWR from 'swr';
 
+import {
+  liveRefreshInterval,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
 import { topicKeys } from '@/libs/swr/keys';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -14,8 +20,8 @@ const POLL_LEAD_MS = 60_000;
  * Watch the open topic while it is parked as `scheduled` (rate-limit resume or
  * a deferred send) and pull the cron dispatch into the store when it happens.
  *
- * The dispatcher only writes to the DB — there is no push channel to a client
- * already sitting on the topic — so without this the stale rate-limit card,
+ * The dispatch is announced only as the run's start on the gateway socket (the hub's
+ * `operation` topic), and not at all without push, so without this the stale rate-limit card,
  * the `scheduled` status and the missing stream all persist until an unrelated
  * SWR revalidation (blur→focus, reconnect) happens to refetch.
  *
@@ -48,8 +54,11 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
     ),
   );
 
-  useSWR(
-    topicId && scheduledRunAt !== undefined ? topicKeys.scheduledRunWatch(topicId) : null,
+  const realtime = useRealtimeStatus();
+  const watching = !!topicId && scheduledRunAt !== undefined;
+
+  const { mutate } = useSWR(
+    watching ? topicKeys.scheduledRunWatch(topicId) : null,
     () => useChatStore.getState().syncScheduledTopicRun(topicId!),
     {
       refreshInterval: () => {
@@ -57,10 +66,15 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
         if (startingWorktree) return WORKTREE_POLL_INTERVAL_MS;
         const dueAt = scheduledRunAt ? new Date(scheduledRunAt).getTime() - POLL_LEAD_MS : 0;
         const untilDue = dueAt - Date.now();
-        return untilDue > POLL_INTERVAL_MS ? untilDue : POLL_INTERVAL_MS;
+        // Once due, the dispatch starting the run is announced on the gateway socket, so while
+        // push is live the due poll is only a safety net.
+        return untilDue > POLL_INTERVAL_MS
+          ? untilDue
+          : liveRefreshInterval(realtime, POLL_INTERVAL_MS, RUN_LIVE_REFRESH_MS);
       },
       revalidateOnFocus: true,
       shouldRetryOnError: false,
     },
   );
+  useRealtimeTopic(watching ? { kind: 'operation', topicId: topicId! } : null, () => mutate());
 };

@@ -103,7 +103,9 @@ describe('AgentProviderAccountModel', () => {
       externalAccountId: 'uuid-1',
       rateLimitTier: 'default_claude_max_20x',
     });
-    expect(second.id).toBe(first.id);
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(second!.id).toBe(first!.id);
     const list = await accounts.list();
     expect(list).toHaveLength(1);
     expect(list[0].displayName).toBe('Arvin');
@@ -261,8 +263,10 @@ describe('AgentProviderAccountModel — lookups and credential lifecycle', () =>
       externalAccountId: 'uuid-ext-1',
     });
 
+    expect(created).toBeDefined();
+
     const found = await accounts.findByExternalId('claude-code', 'uuid-ext-1');
-    expect(found?.id).toBe(created.id);
+    expect(found?.id).toBe(created!.id);
     expect(found).not.toHaveProperty('credentials');
     expect(await accounts.findByExternalId('claude-code', 'missing')).toBeNull();
     expect(await accounts.findByExternalId('codex', 'uuid-ext-1')).toBeNull();
@@ -272,7 +276,9 @@ describe('AgentProviderAccountModel — lookups and credential lifecycle', () =>
     const first = await accounts.upsertByIdentity('claude-code', { displayName: 'A' });
     const second = await accounts.upsertByIdentity('claude-code', { displayName: 'B' });
 
-    expect(second.id).not.toBe(first.id);
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(second!.id).not.toBe(first!.id);
     expect(await accounts.list()).toHaveLength(2);
   });
 

@@ -25,7 +25,7 @@ const PageAction = memo<BuiltinRenderProps<unknown, BrowserPageState, string>>(
     return (
       <Flexbox className={stylex.props(styles.container).className} gap={2}>
         <Flexbox horizontal align={'center'} gap={6}>
-          <Globe size={14} />
+          <Globe size="1em" />
           <Text ellipsis>{content || pluginState?.title || 'Browser action'}</Text>
         </Flexbox>
         {pluginState?.url && (

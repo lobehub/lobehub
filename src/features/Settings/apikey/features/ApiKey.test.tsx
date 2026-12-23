@@ -19,6 +19,7 @@ const hoisted = vi.hoisted(() => ({
     isWorkspaceAdmin: true,
     manageSettingsAllowed: true,
     reason: '',
+    usageHref: undefined as string | undefined,
   },
   trpc: {
     createApiKey: vi.fn(),
@@ -128,6 +129,7 @@ const renderPage = () => {
             canCreate: hoisted.state.canCreateWorkspaceKey,
             isAdmin: hoisted.state.isWorkspaceAdmin,
             memberCreation: hoisted.state.canCreateWorkspaceKey ? 'all_members' : 'admins_only',
+            usageHref: hoisted.state.usageHref,
           }}
         >
           <ApiKey />
@@ -145,6 +147,7 @@ beforeEach(() => {
   hoisted.state.isWorkspaceAdmin = true;
   hoisted.state.manageSettingsAllowed = true;
   hoisted.state.reason = '';
+  hoisted.state.usageHref = undefined;
   hoisted.trpc.getApiKeys.mockResolvedValue([makeItem()]);
   hoisted.trpc.createApiKey.mockResolvedValue({});
   hoisted.trpc.updateApiKey.mockResolvedValue({});
@@ -157,7 +160,7 @@ const openDetail = async (name: string) => {
 };
 
 describe('ApiKey', () => {
-  it('offers MCP read/write and read-only usage scopes when access is restricted', () => {
+  it('offers MCP read/write, direct tool invocation and read-only usage scopes when access is restricted', () => {
     const onSelectedChange = vi.fn();
     render(
       <ScopeSelector
@@ -170,11 +173,14 @@ describe('ApiKey', () => {
 
     const mcpGroup = screen.getByText('apikey.scopes.groups.mcp').parentElement!;
     const usageGroup = screen.getByText('apikey.scopes.groups.usage').parentElement!;
-    expect(within(mcpGroup).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(mcpGroup).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(usageGroup).getAllByRole('checkbox')).toHaveLength(1);
 
     fireEvent.click(within(mcpGroup).getByRole('checkbox', { name: 'apikey.scopes.write' }));
     expect(onSelectedChange).toHaveBeenCalledWith(['mcp:write', 'mcp:read']);
+
+    fireEvent.click(within(mcpGroup).getByRole('checkbox', { name: 'apikey.scopes.toolInvoke' }));
+    expect(onSelectedChange).toHaveBeenLastCalledWith(['tool:invoke']);
   });
 
   it('offers the account-credential scope with the agent scopes it relies on, without inventing a read twin', () => {
@@ -189,8 +195,8 @@ describe('ApiKey', () => {
     );
 
     const agentGroup = screen.getByText('apikey.scopes.groups.agent').parentElement!;
-    // read + write + the separate high-risk credential tier
-    expect(within(agentGroup).getAllByRole('checkbox')).toHaveLength(3);
+    // read + write + the separate high-risk credential and transfer tiers
+    expect(within(agentGroup).getAllByRole('checkbox')).toHaveLength(4);
 
     fireEvent.click(
       within(agentGroup).getByRole('checkbox', { name: 'apikey.scopes.agentCredential' }),
@@ -201,6 +207,26 @@ describe('ApiKey', () => {
     // non-existent `agent:credential:read`, which the API would reject.
     const [selected] = onSelectedChange.mock.calls.at(-1)!;
     expect([...selected].sort()).toEqual(['agent:credential:write', 'agent:read', 'agent:write']);
+  });
+
+  it('offers the agent-transfer scope as its own tier that brings agent write along', () => {
+    const onSelectedChange = vi.fn();
+    render(
+      <ScopeSelector
+        fullAccess={false}
+        selected={[]}
+        onFullAccessChange={vi.fn()}
+        onSelectedChange={onSelectedChange}
+      />,
+    );
+
+    const agentGroup = screen.getByText('apikey.scopes.groups.agent').parentElement!;
+    fireEvent.click(
+      within(agentGroup).getByRole('checkbox', { name: 'apikey.scopes.agentTransfer' }),
+    );
+
+    const [selected] = onSelectedChange.mock.calls.at(-1)!;
+    expect([...selected].sort()).toEqual(['agent:read', 'agent:transfer', 'agent:write']);
   });
 
   it('shows loading, then empty state when the first fetch returns no keys', async () => {
@@ -407,6 +433,21 @@ describe('ApiKey', () => {
     const createButton = screen.getByRole('button', { name: 'apikey.list.actions.create' });
     expect(createButton).toBeDisabled();
     expect(createButton).toHaveAttribute('title', 'apikey.list.actions.creationRestricted');
+  });
+
+  it('links to usage from the list header only when the deployment provides one', async () => {
+    const { unmount } = renderPage();
+    await screen.findByText('My Key');
+    expect(screen.queryByText('workspace.apiKey.viewUsageInConsole')).not.toBeInTheDocument();
+    unmount();
+
+    hoisted.state.usageHref = 'https://console.example.com/api-keys';
+    renderPage();
+    await screen.findByText('My Key');
+    expect(screen.getByText('workspace.apiKey.viewUsageInConsole').closest('a')).toHaveAttribute(
+      'href',
+      'https://console.example.com/api-keys',
+    );
   });
 
   it('shows the unavailable copy with tooltip when key decryption failed', async () => {

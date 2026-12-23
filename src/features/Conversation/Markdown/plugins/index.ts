@@ -1,7 +1,9 @@
+import Credential from './Credential';
 import FileLink from './FileLink';
 import GoalTurn from './GoalTurn';
 import ImageSearchRef from './ImageSearchRef';
 import Link from './Link';
+import LobeA2ui from './LobeA2ui';
 import LobeAgents from './LobeAgents';
 import LobeArtifact from './LobeArtifact';
 import LobeThinking from './LobeThinking';
@@ -25,6 +27,7 @@ export type { MarkdownElement } from './type';
 export const markdownElements: MarkdownElement[] = [
   Thinking,
   LobeArtifact,
+  LobeA2ui,
   LobeThinking,
   LocalFile,
   Mention,
@@ -32,6 +35,7 @@ export const markdownElements: MarkdownElement[] = [
   ReferDocument,
   Skill,
   Tool,
+  Credential,
   Task,
   ScmEvent,
   McpEvent,

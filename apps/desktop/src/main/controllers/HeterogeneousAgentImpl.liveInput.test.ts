@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { claudeCodeDriver } from '../modules/heterogeneousAgent/drivers/claudeCode';
+import { buildHeterogeneousSpawnPlan } from '../modules/heterogeneousAgent/spawnPlan';
 import HeterogeneousAgentCtr from './HeterogeneousAgentImpl';
 
 vi.mock('electron', () => ({
@@ -32,8 +32,7 @@ vi.mock('@/utils/logger', () => ({
 const line = (message: Record<string, unknown>) => `${JSON.stringify(message)}\n`;
 
 /**
- * A local Claude Code CLI run in Queue mode, or with the Better Coding
- * Experience lab off: nothing is steered into it. Its stdin must still
+ * A local Claude Code CLI run in Queue mode: nothing is steered into it. Its stdin must still
  * stay open, as under `lh hetero exec`.
  */
 const startQueueModeRun = async () => {
@@ -50,7 +49,7 @@ const startQueueModeRun = async () => {
   const session: any = { agentType: 'claude-code', args: [], command: 'claude', sessionId: 's1' };
   (ctr as any).sessions.set('s1', session);
 
-  const spawnPlan = await claudeCodeDriver.buildSpawnPlan({
+  const spawnPlan = await buildHeterogeneousSpawnPlan('claude-code', {
     args: [],
     helpers: {
       buildAgentInput: async () => ({ args: [], stdin: line({ message: {}, type: 'user' }) }),

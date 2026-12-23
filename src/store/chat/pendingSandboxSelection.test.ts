@@ -34,22 +34,22 @@ describe('pendingSandboxSelection', () => {
     const listener = vi.fn();
     const unsubscribe = subscribePendingSandboxSelection(listener);
 
-    setPendingSandboxSelection('agent-1', { mode: 'persistent' });
+    setPendingSandboxSelection('agent-1', { workingDirectory: '.' });
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(getPendingSandboxSelection('agent-1')).toEqual({ mode: 'persistent' });
+    expect(getPendingSandboxSelection('agent-1')).toEqual({ workingDirectory: '.' });
 
     consumePendingSandboxSelection('agent-1');
     expect(listener).toHaveBeenCalledTimes(2);
     expect(getPendingSandboxSelection('agent-1')).toBeUndefined();
 
     unsubscribe();
-    setPendingSandboxSelection('agent-1', { mode: 'ephemeral' });
+    setPendingSandboxSelection('agent-1', {});
     expect(listener).toHaveBeenCalledTimes(2);
     consumePendingSandboxSelection('agent-1');
   });
 
   it('returns a stable value between writes, as useSyncExternalStore requires', () => {
-    setPendingSandboxSelection('agent-2', { instanceId: 'i', mode: 'persistent' });
+    setPendingSandboxSelection('agent-2', { instanceId: 'i' });
     expect(getPendingSandboxSelection('agent-2')).toBe(getPendingSandboxSelection('agent-2'));
     consumePendingSandboxSelection('agent-2');
   });
@@ -59,7 +59,6 @@ describe('pendingSandboxSelection', () => {
       toSandboxTopicMetadata({
         drive: 'personal',
         environmentId: 'env_1',
-        mode: 'persistent',
         workingDirectory: 'app',
       }),
     ).toMatchObject({
@@ -126,12 +125,13 @@ describe('pendingSandboxSelection', () => {
       setSandboxDefaultSelection('agent-free');
     });
 
-    it('uses the cached answer without asking the server again', async () => {
+    it('confirms a cached drive before using it for a new topic', async () => {
       mocks.cachedEntitlement = { entitled: true };
+      mocks.getEntitlement.mockResolvedValue({ entitled: true });
       setSandboxDefaultSelection('agent-warm', root);
 
       await expect(resolvePendingSandboxSelection('agent-warm')).resolves.toEqual(root);
-      expect(mocks.getEntitlement).not.toHaveBeenCalled();
+      expect(mocks.getEntitlement).toHaveBeenCalledOnce();
 
       consumePendingSandboxSelection('agent-warm');
       setSandboxDefaultSelection('agent-warm');
@@ -149,6 +149,17 @@ describe('pendingSandboxSelection', () => {
 
       consumePendingSandboxSelection('agent-upgraded');
       setSandboxDefaultSelection('agent-upgraded');
+    });
+
+    it('clears a persisted pre-cutover pick before both topic creation and dispatch', async () => {
+      mocks.cachedEntitlement = { entitled: true };
+      mocks.getEntitlement.mockResolvedValue({ entitled: true, migration: { readOnly: false } });
+      seedPendingSandboxSelection('old-draft', { workingDirectory: 'old' });
+      await resolvePendingSandboxSelection('old-draft');
+      expect(toSandboxTopicMetadata(consumePendingSandboxSelection('old-draft'))).toMatchObject({
+        sandboxTemporary: true,
+        sandboxWorkingDirectory: undefined,
+      });
     });
 
     it('keeps an explicit pick, including the temporary sandbox', async () => {
@@ -193,6 +204,7 @@ describe('pendingSandboxSelection', () => {
 
     it('gives way to the drive default when the plan has a drive', async () => {
       mocks.cachedEntitlement = { entitled: true };
+      mocks.getEntitlement.mockResolvedValue({ entitled: true });
       setSandboxDefaultSelection('agent-drive', { workingDirectory: 'notes' });
       setSandboxTemporaryDefaultSelection('agent-drive', { environmentId: 'env_repo' });
 

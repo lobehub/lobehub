@@ -76,6 +76,8 @@ describe('parkAsyncShell', () => {
               topicId: 'topic_1',
             }),
             commandId: 'sh-1',
+            // A completion that beats the pause finds its own row by this.
+            operationId: 'op_1',
           }),
           status: 'pending',
         }),
@@ -166,5 +168,34 @@ describe('parkAsyncShell', () => {
     );
 
     expect(execution).toBeNull();
+  });
+});
+
+describe('parkAsyncShell background task snapshot', () => {
+  it('keeps the background task the device runtime recorded', async () => {
+    const { ctx, create } = buildCtx();
+    const backgroundTask = {
+      description: 'dev server',
+      host: { deviceId: 'device-1', kind: 'device' },
+      startedAt: 1,
+      status: 'running',
+      taskId: 'sh-1',
+      taskType: 'shell',
+      toolName: 'runCommand',
+    };
+
+    await parkAsyncShell(
+      ctx,
+      { parentMessageId: 'msg_parent', state, toolCall },
+      runningResult({
+        backgroundTask,
+        commandId: 'sh-1',
+        completionWatch: true,
+        isBackground: true,
+        success: true,
+      }),
+    );
+
+    expect((create.mock.calls[0] as any[])[0].pluginState.backgroundTask).toEqual(backgroundTask);
   });
 });

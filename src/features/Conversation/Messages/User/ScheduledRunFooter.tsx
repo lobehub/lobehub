@@ -98,7 +98,7 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
             variant={'inline'}
             action={
               run.retryable && (
-                <Button loading={retrying} size={'small'} type={'text'} onClick={retryWorktree}>
+                <Button loading={retrying} size={'small'} variant={'ghost'} onClick={retryWorktree}>
                   {tCommon('retry')}
                 </Button>
               )
@@ -114,15 +114,22 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
     }
 
     return (
-      <Flexbox horizontal align={'center'} gap={6} justify={'flex-end'} paddingBlock={4}>
-        <Icon spin icon={LoaderCircleIcon} size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={6}
+        justify={'flex-end'}
+        paddingBlock={4}
+        style={{ fontSize: 12 }}
+      >
+        <Icon spin icon={LoaderCircleIcon} />
         <Text role={'status'} style={{ fontSize: 12 }} type={'secondary'}>
           {run.waitingForDevice
             ? tDevice('workingDirectory.worktreeWaitingForDevice')
             : tDevice('workingDirectory.preparingWorktree')}
         </Text>
         {!run.claim && (
-          <Button loading={cancelling} size={'small'} type={'text'} onClick={cancelWorktree}>
+          <Button loading={cancelling} size={'small'} variant={'ghost'} onClick={cancelWorktree}>
             {tDevice('workingDirectory.cancelWorktreeSend')}
           </Button>
         )}
@@ -132,8 +139,15 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
   if (run?.kind !== 'delayed_start') return null;
 
   return (
-    <Flexbox horizontal align={'center'} gap={4} justify={'flex-end'} paddingBlock={4}>
-      <Icon icon={ClockIcon} size={14} style={{ color: cssVar.colorTextQuaternary }} />
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={4}
+      justify={'flex-end'}
+      paddingBlock={4}
+      style={{ fontSize: 12 }}
+    >
+      <Icon icon={ClockIcon} style={{ color: cssVar.colorTextQuaternary }} />
       <Text style={{ fontSize: 12 }} type={'secondary'}>
         {t('input.schedule.pending', { time: dayjs(run.runAt).format('MM-DD HH:mm') })}
       </Text>

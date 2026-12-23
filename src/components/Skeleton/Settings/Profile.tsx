@@ -106,8 +106,15 @@ const InterestsSkeleton = () => {
   return (
     <Flexbox horizontal align={'center'} gap={8} style={{ width: '100%' }} wrap={'wrap'}>
       {chips.map(({ icon, key, label }) => (
-        <Block horizontal gap={8} key={key} padding={8} variant={'outlined'}>
-          <Icon color={cssVar.colorTextSecondary} icon={icon} size={14} />
+        <Block
+          horizontal
+          gap={8}
+          key={key}
+          padding={8}
+          style={{ fontSize: 13 }}
+          variant={'outlined'}
+        >
+          <Icon color={cssVar.colorTextSecondary} icon={icon} />
           {ready ? (
             <Text fontSize={13} weight={500}>
               {label}

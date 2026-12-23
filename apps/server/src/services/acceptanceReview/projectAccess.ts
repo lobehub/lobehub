@@ -8,7 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 
 export type ProjectReviewScope = Pick<
   typeof projects.$inferSelect,
-  'id' | 'name' | 'userId' | 'workspaceId'
+  'id' | 'name' | 'userId' | 'visibility' | 'workspaceId'
 >;
 
 export type ProjectReviewRole = ProjectMemberRole;
@@ -22,6 +22,7 @@ export async function findProjectReviewScope(
       id: projects.id,
       name: projects.name,
       userId: projects.userId,
+      visibility: projects.visibility,
       workspaceId: projects.workspaceId,
     })
     .from(projects)
@@ -37,6 +38,9 @@ export async function resolveProjectReviewRole(
 ): Promise<ProjectReviewRole | null> {
   if (!userId) return null;
   if (!project.workspaceId) return project.userId === userId ? 'admin' : null;
+  // A private workspace project belongs to its creator alone, as everywhere else
+  // projects are read (`ProjectModel.readable()`); a workspace role opens nothing.
+  if (project.visibility === 'private' && project.userId !== userId) return null;
   const teammate = await new WorkspaceMemberModel(db, userId).getMember(
     project.workspaceId,
     userId,

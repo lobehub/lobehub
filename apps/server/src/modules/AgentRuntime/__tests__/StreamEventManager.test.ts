@@ -19,11 +19,36 @@ const mockBlockingRedis = {
   xread: vi.fn(),
 };
 
-const mockRedis = {
+const mockRedis: Record<string, any> = {
   del: vi.fn(),
   duplicate: vi.fn(() => mockBlockingRedis),
   expire: vi.fn(),
   keys: vi.fn(),
+  /** Runs the queued XADD / EXPIRE mocks; a rejection becomes that command's error reply. */
+  pipeline: vi.fn(() => {
+    const queued: (() => unknown)[] = [];
+    const pipeline = {
+      exec: async () =>
+        Promise.all(
+          queued.map(async (run) => {
+            try {
+              return [null, await run()];
+            } catch (error) {
+              return [error, null];
+            }
+          }),
+        ),
+      expire: (...args: unknown[]) => {
+        queued.push(() => mockRedis.expire(...args));
+        return pipeline;
+      },
+      xadd: (...args: unknown[]) => {
+        queued.push(() => mockRedis.xadd(...args));
+        return pipeline;
+      },
+    };
+    return pipeline;
+  }),
   quit: vi.fn(),
   xadd: vi.fn(),
   xdel: vi.fn(),
@@ -181,6 +206,25 @@ describe('StreamEventManager', () => {
     it('propagates Redis errors instead of reporting an empty successful history', async () => {
       mockRedis.xrange.mockRejectedValueOnce(new Error('Redis unavailable'));
       await expect(streamManager.getStreamHistoryPage('op-1')).rejects.toThrow('Redis unavailable');
+    });
+  });
+
+  describe('publish failure logging', () => {
+    it('logs the error message, not the ReplyError that carries the event payload', async () => {
+      const error = Object.assign(new Error('OOM command not allowed'), {
+        command: { args: ['secret-conversation-payload'], name: 'xadd' },
+      });
+      mockRedis.xadd.mockRejectedValueOnce(error);
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(
+        streamManager.publishAgentRuntimeInit('op-1', { createdAt: '', status: 'idle' } as any),
+      ).rejects.toThrow('OOM command not allowed');
+
+      const logged = JSON.stringify(spy.mock.calls);
+      expect(logged).toContain('OOM command not allowed');
+      expect(logged).not.toContain('secret-conversation-payload');
+      spy.mockRestore();
     });
   });
 

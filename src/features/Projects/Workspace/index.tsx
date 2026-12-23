@@ -78,7 +78,7 @@ const ProjectWorkspace = memo(() => {
               <ProjectOnboardingCard
                 detail={detail}
                 key={detail.project.id}
-                onComposerRequest={(mode) => setComposerRequest({ at: Date.now(), mode })}
+                onComposerRequest={() => setComposerRequest({ at: Date.now() })}
               />
             </Suspense>
           </Flexbox>

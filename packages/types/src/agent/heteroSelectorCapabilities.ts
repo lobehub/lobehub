@@ -1,3 +1,4 @@
+import type { HeterogeneousAgentModel } from './agencyConfig';
 import {
   getAnyCliFlagValue,
   getCliConfigValue,
@@ -36,6 +37,16 @@ export type HeterogeneousAgentMode = AmpAgentMode | HeterogeneousAgentDefaultSel
  * `--effort <level>` flag.
  */
 const CLAUDE_CODE_REASONING_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+/** Native agy --effort values. The selected model may offer only a subset. */
+export const ANTIGRAVITY_REASONING_EFFORT_LEVELS = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
 
 export type ClaudeCodeReasoningEffort = (typeof CLAUDE_CODE_REASONING_EFFORT_LEVELS)[number];
 
@@ -108,6 +119,7 @@ export type CopilotReasoningEffort = (typeof COPILOT_REASONING_EFFORT_LEVELS)[nu
 export const COPILOT_REASONING_EFFORT_FLAG = '--reasoning-effort';
 
 export type HeterogeneousReasoningEffortLevel =
+  | (typeof ANTIGRAVITY_REASONING_EFFORT_LEVELS)[number]
   | ClaudeCodeReasoningEffort
   | CodexReasoningEffort
   | CopilotReasoningEffort
@@ -358,7 +370,10 @@ export interface HeteroSelectorModelCapability {
 
 export interface HeteroSelectorEffortCapability {
   encodings: readonly HeteroCliEncoding[];
-  levels: (model: string) => readonly HeterogeneousReasoningEffortLevel[];
+  levels: (
+    model: string,
+    models?: readonly HeterogeneousAgentModel[],
+  ) => readonly HeterogeneousReasoningEffortLevel[];
   resolve: (source: HeteroSelectionSource | null | undefined) => HeterogeneousReasoningEffort;
 }
 
@@ -393,9 +408,23 @@ const MODEL_FLAGS_ENCODING = { flags: ['-m', '--model'], kind: 'flag' } as const
  */
 export const HETERO_SELECTOR_CAPABILITIES = {
   'antigravity': {
+    effort: {
+      encodings: [{ flags: ['--effort'], kind: 'flag' }],
+      levels: (model, models) =>
+        models
+          ? (models.find((entry) => entry.id === model)?.effortLevels ?? [])
+          : ANTIGRAVITY_REASONING_EFFORT_LEVELS,
+      resolve: (source) => {
+        const effort = (getCliFlagValue(source?.args, '--effort') ?? source?.effort)?.trim();
+        return (
+          ANTIGRAVITY_REASONING_EFFORT_LEVELS.find((level) => level === effort) ??
+          HETEROGENEOUS_AGENT_DEFAULT_SELECTION
+        );
+      },
+    },
     model: {
       encodings: [{ flags: ['--model'], kind: 'flag' }],
-      resolve: resolvePersistedModel,
+      resolve: resolveClaudeCodeModel,
       source: 'catalog',
     },
   },
@@ -652,11 +681,9 @@ const getExplicitClaudeCodeModel = (
   return model && model !== HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? model : undefined;
 };
 
-const getExplicitClaudeCodeReasoningEffort = (
-  source: HeteroSelectionSource | null | undefined,
-): ClaudeCodeReasoningEffort | undefined => {
-  const effort = source?.effort?.trim();
-  return isClaudeCodeReasoningEffort(effort) ? effort : undefined;
+const getExplicitFlagEffort = (provider: HeteroSpawnSelectionProvider) => {
+  const effort = getHeteroSelectorCapability(provider.type)?.effort?.resolve(provider);
+  return effort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? undefined : effort;
 };
 
 const getExplicitCodexModel = (
@@ -719,10 +746,14 @@ export const buildHeteroSpawnArgs = (
     if (mode && !hasCliFlag(baseArgs, '--mode')) extraArgs.push('--mode', mode);
   }
 
-  if (provider.type === 'claude-code' || provider.type === 'codebuddy') {
+  if (
+    provider.type === 'antigravity' ||
+    provider.type === 'claude-code' ||
+    provider.type === 'codebuddy'
+  ) {
     const model = getExplicitClaudeCodeModel(provider);
     if (model && !hasCliFlag(baseArgs, '--model')) extraArgs.push('--model', model);
-    const effort = getExplicitClaudeCodeReasoningEffort(provider);
+    const effort = getExplicitFlagEffort(provider);
     if (effort && !hasCliFlag(baseArgs, '--effort')) extraArgs.push('--effort', effort);
   }
 
@@ -788,7 +819,7 @@ export const buildHeteroSpawnArgs = (
     }
   }
 
-  if (provider.type === 'antigravity' || provider.type === 'cursor' || provider.type === 'devin') {
+  if (provider.type === 'cursor' || provider.type === 'devin') {
     const model = provider.model?.trim();
     if (
       model &&
@@ -863,10 +894,14 @@ export const buildHeteroExecArgs = (
     }
   }
 
-  if (provider.type === 'claude-code' || provider.type === 'codebuddy') {
+  if (
+    provider.type === 'antigravity' ||
+    provider.type === 'claude-code' ||
+    provider.type === 'codebuddy'
+  ) {
     const model = getExplicitClaudeCodeModel(provider);
     if (model && !hasCliFlag(baseArgs, '--model')) selectorArgs.push('--model', model);
-    const effort = getExplicitClaudeCodeReasoningEffort(provider);
+    const effort = getExplicitFlagEffort(provider);
     if (effort && !hasCliFlag(baseArgs, '--effort')) selectorArgs.push('--effort', effort);
   }
 
@@ -946,7 +981,7 @@ export const buildHeteroExecArgs = (
     }
   }
 
-  if (provider.type === 'antigravity' || provider.type === 'cursor' || provider.type === 'devin') {
+  if (provider.type === 'cursor' || provider.type === 'devin') {
     const model = provider.model?.trim();
     if (
       model &&

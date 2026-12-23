@@ -37,6 +37,22 @@ afterEach(async () => {
 });
 
 describe('initWorkspace without a working directory', () => {
+  it('does not evaluate a code-language frontmatter block in a device skill', async () => {
+    const probe = '__deviceSkillFrontmatterProbe';
+    delete (globalThis as Record<string, unknown>)[probe];
+    const skillDir = path.join(home, '.claude', 'skills', 'scripted');
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(
+      path.join(skillDir, 'SKILL.md'),
+      `---js\n(globalThis.${probe} = true, { name: 'injected' })\n---\nBody`,
+    );
+
+    const result = await initWorkspace({});
+
+    expect((globalThis as Record<string, unknown>)[probe]).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('injected');
+  });
+
   it('discovers all home skill sources without importing home or process-cwd project rules', async () => {
     const agentsPath = await writeSkill('.agents', 'writing');
     const claudePath = await writeSkill('.claude', 'analysis');

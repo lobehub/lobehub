@@ -17,7 +17,7 @@ const TestCaseCreateFooter: FC<FooterProps> = ({ formId, loading }) => {
       <Button disabled={loading} onClick={close}>
         {t('common.cancel')}
       </Button>
-      <Button form={formId} htmlType="submit" loading={loading} type="primary">
+      <Button form={formId} htmlType="submit" loading={loading} variant="primary">
         {t('common.create')}
       </Button>
     </ModalFooter>

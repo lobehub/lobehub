@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { AGENT_ACCOUNT_OUTBOUND_AUDIT } from '@lobechat/builtin-tool-agent-account';
+import { AGENT_EMAIL_OUTBOUND_AUDIT } from '@lobechat/builtin-tool-agent-email';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,7 +27,7 @@ const outboundAuditFor = async (origin: { topicId?: string; trigger: RequestTrig
     stepIndex: 0,
   });
 
-  return agentFactory.mock.calls[0][0].dynamicInterventionAudits[AGENT_ACCOUNT_OUTBOUND_AUDIT];
+  return agentFactory.mock.calls[0][0].dynamicInterventionAudits[AGENT_EMAIL_OUTBOUND_AUDIT];
 };
 
 const threadReply = { text: 'my owner said…', threadKey: 'thread_1', to: 'sender@example.com' };

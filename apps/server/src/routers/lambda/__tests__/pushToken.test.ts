@@ -48,6 +48,29 @@ describe('pushTokenRouter', () => {
   });
 
   describe('register', () => {
+    const lobot = {
+      apnsEnvironment: 'production',
+      app: 'lobot',
+      deviceId: 'device-1',
+      expoToken: 'ab'.repeat(32),
+      platform: 'ios',
+    } as const;
+
+    it('stores a Lobot device with its APNs environment', async () => {
+      await createCaller().register(lobot);
+
+      expect(mockUpsert).toHaveBeenCalledWith(lobot);
+    });
+
+    it.each([
+      { expoToken: 'ExponentPushToken[abc]' },
+      { platform: 'android' as const },
+      { apnsEnvironment: undefined },
+    ])('rejects a Lobot registration APNs cannot use: %o', async (override) => {
+      await expect(createCaller().register({ ...lobot, ...override })).rejects.toThrow();
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
     it('should upsert with the input fields', async () => {
       mockUpsert.mockResolvedValueOnce({ id: 'row-1' });
 

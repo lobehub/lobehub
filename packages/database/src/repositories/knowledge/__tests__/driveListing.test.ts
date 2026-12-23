@@ -62,7 +62,7 @@ beforeEach(async () => {
       filename: 'nested-folder',
       id: 'drive-folder',
       source: 'document',
-      sourceType: 'document',
+      sourceType: 'api',
       title: 'nested-folder',
       totalCharCount: 0,
       totalLineCount: 0,

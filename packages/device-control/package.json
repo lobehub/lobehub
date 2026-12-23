@@ -6,9 +6,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./agent-browser": "./src/agentBrowser.ts",
+    "./agent-credentials": "./src/agentCredentials/index.ts",
+    "./browser-code-editor": "./src/browserCodeEditor.ts",
     "./browser-input": "./src/browserInput.ts",
     "./claude-code-account-routing": "./src/claudeCodeAccountRouting.ts",
     "./claude-code-memory": "./src/claudeCodeMemory.ts",
+    "./claude-code-quota": "./src/claudeCodeQuota.ts",
+    "./claude-login-report": "./src/claudeLoginReport.ts",
+    "./codex-account-routing": "./src/codexAccountRouting.ts",
+    "./codex-login-report": "./src/codexLoginReport.ts",
     "./computer-use": "./src/computerUse.ts",
     "./file-preview": "./src/filePreview.ts",
     "./metrics": "./src/metrics/index.ts",
@@ -35,6 +41,6 @@
     "gray-matter": "^4.0.3"
   },
   "devDependencies": {
-    "vitest": "5.0.0"
+    "vitest": "5.1.2"
   }
 }

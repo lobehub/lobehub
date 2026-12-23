@@ -84,17 +84,17 @@ const Nav = memo<NavProps>(
             // Only show the settings tab for installed plugins
             !noSettings &&
               installedPlugin && {
-                icon: <Icon icon={SettingsIcon} size={16} />,
+                icon: <Icon icon={SettingsIcon} />,
                 key: McpNavKey.Settings,
                 label: t('mcp.details.settings.title'),
               },
             {
-              icon: <Icon icon={BookOpenIcon} size={16} />,
+              icon: <Icon icon={BookOpenIcon} />,
               key: McpNavKey.Overview,
               label: t('mcp.details.overview.title'),
             },
             {
-              icon: <Icon icon={DownloadIcon} size={16} />,
+              icon: <Icon icon={DownloadIcon} />,
               key: McpNavKey.Deployment,
               label:
                 deploymentCount > 1 ? (
@@ -114,7 +114,7 @@ const Nav = memo<NavProps>(
                 ),
             },
             {
-              icon: <Icon icon={CodeIcon} size={16} />,
+              icon: <Icon icon={CodeIcon} />,
               key: McpNavKey.Schema,
               label:
                 schemaCount > 1 ? (
@@ -134,22 +134,22 @@ const Nav = memo<NavProps>(
                 ),
             },
             !inModal && {
-              icon: <Icon icon={ListIcon} size={16} />,
+              icon: <Icon icon={ListIcon} />,
               key: McpNavKey.Related,
               label: t('mcp.details.related.title'),
             },
             {
-              icon: <Icon icon={PackageCheckIcon} size={16} />,
+              icon: <Icon icon={PackageCheckIcon} />,
               key: McpNavKey.Score,
               label: t('mcp.details.score.title'),
             },
             {
-              icon: <Icon icon={BotIcon} size={16} />,
+              icon: <Icon icon={BotIcon} />,
               key: McpNavKey.Agents,
               label: t('mcp.details.agents.title'),
             },
             !inModal && {
-              icon: <Icon icon={HistoryIcon} size={16} />,
+              icon: <Icon icon={HistoryIcon} />,
               key: McpNavKey.Version,
               label:
                 versionCount > 1 ? (

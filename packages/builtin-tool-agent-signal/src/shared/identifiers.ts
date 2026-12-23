@@ -12,3 +12,5 @@ export const AGENT_SIGNAL_REVIEW_IDENTIFIER = 'agent-signal-review';
 export const AGENT_SIGNAL_REFLECTION_IDENTIFIER = 'agent-signal-reflection';
 export const AGENT_SIGNAL_FEEDBACK_INTENT_IDENTIFIER = 'agent-signal-feedback-intent';
 export const AGENT_SIGNAL_SKILL_MANAGEMENT_IDENTIFIER = 'agent-signal-skill-management';
+/** Skill curator (self-evolution): same skill read/write surface, its own instructions. */
+export const AGENT_SIGNAL_SKILL_CURATOR_IDENTIFIER = 'agent-signal-skill-curator';

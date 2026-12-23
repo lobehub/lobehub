@@ -5,7 +5,7 @@ description: >-
   guidelines.
 tags:
   - LobeHub
-  - Next.js
+  - Hono
   - Development Guide
   - Internationalization
   - Open Source
@@ -17,13 +17,14 @@ Choose a path based on your goal: changing LobeHub source code, operating an exi
 
 ## Choose a Development Path
 
-| Goal | Start here | Boundary |
-| --- | --- | --- |
-| Change the UI, server, or runtimes | [Development environment setup](/docs/development/basic/setup-development), then the stack and directory structure below | Requires a source development environment. Using the CLI or API alone does not require the full application development setup. |
-| Operate an existing instance from a terminal | [CLI README](https://github.com/lobehub/lobehub/blob/659db0780b263f023019337a48f23e17e77e260d/apps/cli/README.md); task examples in [Task Tools](/docs/usage/agent/connectors#using-the-cli) | The README covers source builds, shell linking, and server configuration. Check the installed version, target server, and account permissions. |
-| Integrate through HTTP | [OpenAPI specification](https://github.com/lobehub/lobehub/blob/659db0780b263f023019337a48f23e17e77e260d/packages/openapi/openapi.yml) | Use the public REST API, authentication, and parameters supported by the target deployment. Internal application routes are not the public API contract. |
-| Integrate through TypeScript | [Official SDK README](https://github.com/lobehub/lobehub/blob/659db0780b263f023019337a48f23e17e77e260d/packages/sdk/README.md) | `@lobehub/sdk` is generated from OpenAPI. Follow the matching README and specification for methods, authentication, and streaming. Do not assume every UI or CLI feature has an SDK method. |
-| Understand internal chat calls | [Chat API internals](/docs/development/basic/chat-api) | For source reading and debugging, not an external application integration tutorial. |
+| Goal                                         | Start here                                                                                                                                                 | Boundary                                                                                                                                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Change the UI, server, or runtimes           | [Development environment setup](/docs/development/basic/setup-development), then the stack and directory structure below                                   | Requires a source development environment. Using the CLI or API alone does not require the full application development setup.                                                              |
+| Operate an existing instance from a terminal | [CLI README](https://github.com/lobehub/lobehub/blob/canary/apps/cli/README.md); task examples in [Task Tools](/docs/usage/agent/connectors#using-the-cli) | The README covers source builds, shell linking, and server configuration. Check the installed version, target server, and account permissions.                                              |
+| Build on the public API                      | [Public API guide](/docs/development/api/overview): authentication, scopes, errors, streaming, webhooks, and SDK examples                                  | Marks each capability as available or coming soon. Check the target deployment's own `/api/v1/openapi.json` for what it supports.                                                           |
+| Integrate through HTTP                       | [OpenAPI specification](https://github.com/lobehub/lobehub/blob/canary/packages/openapi/openapi.yml)                                                       | Use the public REST API, authentication, and parameters supported by the target deployment. Internal application routes are not the public API contract.                                    |
+| Integrate through TypeScript                 | [Official SDK README](https://github.com/lobehub/lobehub/blob/canary/packages/sdk/README.md)                                                               | `@lobehub/sdk` is generated from OpenAPI. Follow the matching README and specification for methods, authentication, and streaming. Do not assume every UI or CLI feature has an SDK method. |
+| Understand internal chat calls               | [Chat API internals](/docs/development/basic/chat-api)                                                                                                     | For source reading and debugging, not an external application integration tutorial.                                                                                                         |
 
 ### CLI and Execution Environments
 
@@ -33,16 +34,15 @@ The [May 4, 2026 release](/changelog/2026-05-04-task-scheduler) described Claude
 
 These entry points were checked against the repository snapshot on September 14, 2026. Verify your installed version before integration. Do not treat `/webapi/chat/[provider]` or internal tRPC routes as stable public interfaces.
 
-
 ## Basic Technology Stack
 
 The core technology stack of LobeHub is as follows:
 
-- **Framework**: [Next.js](https://nextjs.org/) 16 + [React](https://react.dev/) 19, providing server-side rendering, Router Handler, and other key features.
+- **Framework**: [React](https://react.dev/) 19 single-page app built with [Vite](https://vite.dev/), served by a [Hono](https://hono.dev/) server (`apps/server`) that also hosts the APIs.
 - **Component Library**: [Ant Design (antd)](https://ant.design/) as the base component library, [@lobehub/ui](https://github.com/lobehub/lobe-ui) as the business component library.
 - **State Management**: [zustand](https://github.com/pmndrs/zustand), a lightweight and easy-to-use state management library.
 - **Data Fetching**: [SWR](https://swr.vercel.app/) for client-side data fetching.
-- **Routing**: Hybrid routing architecture — [Next.js App Router](https://nextjs.org/) for static pages (e.g., auth pages), [React Router DOM](https://reactrouter.com/) for the main SPA.
+- **Routing**: [React Router](https://reactrouter.com/) handles all page routing in the browser, including auth pages; the Hono server returns the HTML shell for each page path.
 - **API**: [tRPC](https://trpc.io/) for end-to-end type-safe API communication.
 - **Database**: [Drizzle ORM](https://orm.drizzle.team/) + PostgreSQL.
 - **Internationalization**: [react-i18next](https://react.i18next.com/) for multilingual support.
@@ -60,7 +60,7 @@ lobehub/
 ├── apps/
 │   ├── cli/               # LobeHub CLI
 │   ├── desktop/           # Electron desktop app
-│   └── server/            # Standalone server (tRPC routers, services, modules)
+│   └── server/            # Hono server (API routes, tRPC routers, services, modules)
 ├── packages/              # Shared packages (@lobechat/*)
 │   ├── database/          # Database schemas, models, repositories
 │   ├── agent-runtime/     # Agent runtime
@@ -71,16 +71,14 @@ lobehub/
 │   ├── builtin-tools/     # Built-in tools registry (inspectors, interventions, etc.)
 │   └── ...                # More shared packages
 ├── src/                   # Main application source code
-│   ├── app/               # Next.js App Router: backend API routes + SPA/auth HTML shell serving
 │   ├── components/        # Reusable UI components
 │   ├── const/             # Application constants and enums
 │   ├── features/          # Business feature modules (Agent settings, plugin dev, etc.)
 │   ├── helpers/           # Utility helper functions
 │   ├── hooks/             # Reusable custom Hooks
 │   ├── layout/            # Layout components (AuthProvider, GlobalProvider, etc.)
-│   ├── libs/              # Third-party integrations (better-auth, OIDC, tRPC, etc.)
+│   ├── libs/              # Third-party integrations (better-auth, OIDC, MCP, SPA HTML shells, etc.)
 │   ├── routes/            # SPA page segments, grouped by platform ((main)/(mobile)/(desktop)/(popup))
-│   ├── server/            # Remaining server-side modules not yet moved to apps/server
 │   ├── services/          # Client-side service interfaces
 │   ├── spa/               # SPA entry points and React Router config
 │   ├── store/             # Zustand state management

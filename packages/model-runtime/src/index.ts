@@ -9,6 +9,7 @@ export type { ModelRuntimeHooks } from './core/ModelRuntime';
 export { describeGenerateObjectError, ModelRuntime } from './core/ModelRuntime';
 export { createOpenAICompatibleRuntime } from './core/openaiCompatible';
 export { StructuredOutputError } from './core/openaiCompatible/structuredOutput';
+export { cacheTTLToSeconds } from './core/protocols/anthropicMessages/resolveCacheTTL';
 export * from './core/RouterRuntime';
 export { createCallbacksTransformer } from './core/streams/protocol';
 export * from './core/usageConverters';
@@ -65,6 +66,7 @@ export { LobeGoogleAI } from './providers/google';
 export * from './providers/google/modelId';
 export { LobeGroq } from './providers/groq';
 export { LobeKimiCodingPlanAI } from './providers/kimiCodingPlan';
+export { LobeLobeBaseAI } from './providers/lobebase';
 export { LobeHubAI } from './providers/lobehub';
 export { LobeLongCatAI } from './providers/longcat';
 export { LobeMinimaxAI } from './providers/minimax';
@@ -100,12 +102,12 @@ export { consumeStreamUntilDone } from './utils/consumeStream';
 export { AgentRuntimeError } from './utils/createError';
 export { getModelPropertyWithFallback } from './utils/getFallbackModelProperty';
 export { getModelParameters, getModelPricing } from './utils/getModelPricing';
+export { resolveImplicitCacheTTLSeconds } from './utils/implicitCacheTTL';
 export {
   applyModelExtendParams,
   type ApplyModelExtendParamsContext,
   type ModelExtendParams,
   resolveDefaultEnableAdaptiveThinkingForModel,
-  resolveDefaultThinkingLevelForModel,
   resolveEffectiveReasoningChatConfig,
   type ResolveEffectiveReasoningChatConfigContext,
 } from './utils/modelExtendParams';

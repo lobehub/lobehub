@@ -251,8 +251,8 @@ describe('GoalService', () => {
       return (await service.graph(graph.goal.id)).goal.config!.rolloutState!;
     };
 
-    // The owner already keeps a batch domain of their own, inherited by every
-    // agent: an agent's rule must not land there.
+    // The owner already keeps a batch domain of their own: an agent's rule
+    // must not land there.
     const ownerDomainId = await new ExpertiseModel(serverDB, userId).createDomain({
       brief: 'What the release gates of goal batches have learned.',
       carrier: { type: 'user' },

@@ -116,10 +116,11 @@ vi.mock('@/server/modules/AgentRuntime/redis', () => ({
   getAgentRuntimeRedisClient: () => null,
 }));
 
-// Stub the agents schema as an opaque token — the runtime only uses it for
-// `select.from(agents)` reference equality, so any object works.
-vi.mock('@/database/schemas', () => ({
-  agents: { id: 'agents.id', userId: 'agents.userId' },
+// The runtime only touches `agents` here, but the file-deletion chain it pulls
+// in (`fileDeletion` -> `fileReferences`) reads its table columns at module
+// load, so the schema is only partially mocked through `importOriginal`.
+vi.mock('@/database/schemas', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
 }));
 
 // `@/config/messenger` reads env-side messenger config — stub the four
@@ -955,7 +956,7 @@ describe('messageRuntime', () => {
 
       expect(result.success).toBe(true);
       expect(result.content).toContain('No System Bot connections found');
-      expect(result.content).toContain('Settings → Messenger');
+      expect(result.content).toContain('Marketplace → Apps');
     });
 
     // Telegram is env-backed (no installation row); the runtime synthesizes a
@@ -1491,7 +1492,7 @@ describe('messageRuntime', () => {
       expect(result.content).toContain('send any message to the LobeHub WeChat bot');
     });
 
-    it('directs the user to Settings → Messenger when the platform is unlinked', async () => {
+    it('directs the user to Marketplace → Apps when the platform is unlinked', async () => {
       mockSendMessengerPush.mockResolvedValueOnce({ status: 'unlinked' });
 
       const runtime = await messageRuntime.factory(validContext);
@@ -1499,7 +1500,7 @@ describe('messageRuntime', () => {
 
       expect(result.success).toBe(false);
       expect(result.state.status).toBe('unlinked');
-      expect(result.content).toContain('Settings → Messenger');
+      expect(result.content).toContain('Marketplace → Apps');
     });
 
     it('reports unavailable without retrying', async () => {

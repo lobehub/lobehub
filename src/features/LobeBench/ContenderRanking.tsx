@@ -11,6 +11,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   contenderKeyOf,
   pickRankedSet,
@@ -26,6 +27,7 @@ import {
 import { adaptBrandColor, findBrandColor } from '@/features/LobeBench/modelBrand';
 import RankingBars, { type RankingBarRow } from '@/features/LobeBench/RankingBars';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   title: {
@@ -37,7 +39,7 @@ const styles = stylex.create({
   empty: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
     paddingBlock: 40,
     paddingInline: 24,
     borderWidth: 1,
@@ -109,7 +111,7 @@ const ContenderRanking = ({ benchmarkId, runs, sets }: ContenderRankingProps) =>
     return {
       color: brand ? adaptBrandColor(brand, theme.isDarkMode) : undefined,
       detail: describe(entry),
-      icon: model ? <ModelIcon model={model} size={20} /> : undefined,
+      icon: model ? <ModelIcon model={model} size={ICON_SIZE.xl} /> : undefined,
       key: entry.run.id,
       name: entry.name,
       // Picking models to compare keeps each one's place on the full board.
@@ -223,7 +225,7 @@ const ContenderRanking = ({ benchmarkId, runs, sets }: ContenderRankingProps) =>
               {notes.join(' · ')}
             </Text>
           )}
-          <Button icon={Plus} type={'primary'} onClick={startExperiment}>
+          <Button icon={Plus} variant={'primary'} onClick={startExperiment}>
             {t('lobeBench.benchmark.newExperiment')}
           </Button>
         </Flexbox>

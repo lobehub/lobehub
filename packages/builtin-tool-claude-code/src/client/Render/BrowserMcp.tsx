@@ -61,7 +61,7 @@ const PageRow = memo<{ content?: string }>(({ content }) => {
 
   return (
     <Flexbox horizontal align={'center'} className={stylex.props(styles.row).className} gap={6}>
-      <Globe size={14} />
+      <Globe size="1em" />
       <Text ellipsis>{content}</Text>
     </Flexbox>
   );
@@ -145,7 +145,9 @@ PageDump.displayName = 'ClaudeCodeBrowserPageDump';
 
 const RENDER_BY_API: Record<BrowserMcpApi, BuiltinRender> = {
   click: PageAction as BuiltinRender,
+  closeTab: PageAction as BuiltinRender,
   fill: PageAction as BuiltinRender,
+  listTabs: PageDump as BuiltinRender,
   navigate: PageAction as BuiltinRender,
   press: PageAction as BuiltinRender,
   readPage: PageDump as BuiltinRender,
@@ -153,6 +155,7 @@ const RENDER_BY_API: Record<BrowserMcpApi, BuiltinRender> = {
   scroll: PageAction as BuiltinRender,
   setViewport: PageAction as BuiltinRender,
   snapshot: PageDump as BuiltinRender,
+  switchTab: PageAction as BuiltinRender,
 };
 
 const renderFor = (apiName: string): BuiltinRender | undefined => {

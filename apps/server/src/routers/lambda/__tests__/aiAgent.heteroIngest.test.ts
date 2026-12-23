@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { randomBytes } from 'node:crypto';
+
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { agentOperations, topics, workspaceMembers, workspaces } from '@lobechat/database/schemas';
@@ -6,6 +8,8 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { LOCAL_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MessageModel } from '@/database/models/message';
 
 import { aiAgentRouter } from '../aiAgent';
 import { cleanupTestUser, createTestUser } from './integration/setup';
@@ -159,6 +163,57 @@ describe('aiAgentRouter.heteroIngest / heteroFinish', () => {
           topicId: 'topic-1',
         }),
       ).rejects.toThrow(/redis down/);
+    });
+
+    describe('a tool call id too long to store', () => {
+      // Persist the way the real handler does, so the failure is the database's own.
+      const ingestToolCall = async (toolCallId: string) => {
+        mockHeteroIngest.mockImplementationOnce(() =>
+          new MessageModel(serverDB, userId).create({
+            content: '',
+            plugin: {
+              apiName: 'Bash',
+              arguments: '{}',
+              identifier: 'claude-code',
+              type: 'default',
+            },
+            role: 'tool',
+            tool_call_id: toolCallId,
+            topicId: 'topic-1',
+          }),
+        );
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          return await createCaller()
+            .heteroIngest({
+              agentType: 'claude-code',
+              events: [buildEvent('tool_start', 0)],
+              operationId: 'op-1',
+              topicId: 'topic-1',
+            })
+            .catch((error: unknown) => error);
+        } finally {
+          warned.mockRestore();
+        }
+      };
+      // High-entropy, so Postgres cannot compress it under the btree entry limit.
+      const signature = randomBytes(6000).toString('base64');
+
+      it('answers 400 with gateway advice for an embedded Gemini thought signature', async () => {
+        const error = await ingestToolCall(`call_1765432100__thought__${signature}`);
+
+        expect(error).toMatchObject({ code: 'BAD_REQUEST' });
+        expect((error as Error).message).toContain('Gemini thought signature');
+        expect((error as Error).message).toContain('thought_signature_in_tool_call_id: false');
+      });
+
+      it('answers 400 with a neutral explanation for an id that is only too long', async () => {
+        const error = await ingestToolCall(`call_${signature.replaceAll(/[+/=]/g, 'x')}`);
+
+        expect(error).toMatchObject({ code: 'BAD_REQUEST' });
+        expect((error as Error).message).toContain('too long to store');
+        expect((error as Error).message).not.toMatch(/Gemini|LiteLLM/);
+      });
     });
 
     it('rejects empty batches at the schema layer', async () => {

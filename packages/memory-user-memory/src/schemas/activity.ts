@@ -4,6 +4,8 @@ import { ActivityTypeEnum, TypesEnum } from '@lobechat/types';
 import type { JSONSchema7 } from 'json-schema';
 import { z } from 'zod';
 
+import { dropNullFields, nullablePatchSchema } from './common';
+
 const ActivityAssociatedLocationSchema = z.object({
   address: z.string().nullish(),
   extra: z.string().nullish(),
@@ -44,6 +46,46 @@ export const ActivityMemoryItemSchema = z.object({
   title: z.string(),
   withActivity: WithActivitySchema,
 });
+
+/**
+ * Input of the updateActivityMemory tool: the activity id (as returned by addActivityMemory and
+ * searchUserMemory) plus the fields to change. Null or omitted fields keep their stored values.
+ */
+export const UpdateActivityToolInputSchema = z
+  .object({
+    id: z.string(),
+    set: z
+      .object({
+        details: z.string().nullish(),
+        memoryCategory: z.string().nullish(),
+        summary: z.string().nullish(),
+        tags: z.array(z.string()).nullish(),
+        title: z.string().nullish(),
+        withActivity: nullablePatchSchema({
+          associatedLocations: z.array(ActivityAssociatedLocationSchema).nullish(),
+          associatedObjects: z.array(ActivityAssociationSchema).nullish(),
+          associatedSubjects: z.array(ActivityAssociationSchema).nullish(),
+          endsAt: z.string().nullish(),
+          feedback: z.string().nullish(),
+          metadata: z.record(z.string(), z.unknown()).nullish(),
+          narrative: z.string().nullish(),
+          notes: z.string().nullish(),
+          startsAt: z.string().nullish(),
+          status: z.string().nullish(),
+          tags: z.array(z.string()).nullish(),
+          timezone: z.string().nullish(),
+          type: z.union([z.nativeEnum(ActivityTypeEnum), z.string()]).nullish(),
+        }),
+      })
+      .strict()
+      .transform(({ withActivity, ...rest }) => ({ ...dropNullFields(rest), withActivity })),
+  })
+  .strict();
+
+/** Raw tool arguments as the model sends them; nullable fields mean "leave unchanged". */
+export type UpdateActivityToolInput = z.input<typeof UpdateActivityToolInputSchema>;
+/** Parsed tool arguments with null fields dropped. */
+export type UpdateActivityToolParsed = z.output<typeof UpdateActivityToolInputSchema>;
 
 export const ActivityMemoriesSchema = z.object({
   memories: z.array(ActivityMemoryItemSchema),

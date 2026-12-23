@@ -9,10 +9,13 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { clientInterventionAudits } from '@/store/chat/slices/agentRun/actions/transports/client/interventionAudits';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useConversationResourceAccess } from '../../../../../hooks/useConversationResourceAccess';
 import { useConversationStore } from '../../../../../store';
@@ -26,6 +29,7 @@ import {
   isChoiceSubmitBlocked,
   isCoveredByRemember,
   resolveRememberAction,
+  submitsOnRowClick,
 } from './approvalGate';
 import { type ApprovalMode } from './index';
 import { isSubmitShortcutBlockedByTarget } from './submitShortcutGuard';
@@ -88,12 +92,17 @@ const styles = stylex.create({
     alignItems: 'center',
     minHeight: '40px',
     paddingBlock: '7px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderRadius: `calc(${cssVar.borderRadiusLG} - 2px)`,
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
     transition: 'background 120ms, color 120ms',
+  },
+  optionCompact: {
+    minHeight: '30px',
+    paddingBlock: '5px',
+    fontSize: '13px',
   },
   optionLabel: {
     flex: '1',
@@ -125,6 +134,12 @@ const styles = stylex.create({
     'cursor': { 'default': null, ':disabled': 'pointer' },
     '::placeholder': { color: cssVar.colorTextSecondary },
   },
+  rejectInputCompact: {
+    fontSize: '13px',
+  },
+  footerCompact: {
+    marginBlockStart: '6px',
+  },
   shortcutHint: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -135,6 +150,9 @@ const styles = stylex.create({
     minWidth: '88px',
     height: '36px',
     borderRadius: `calc(${cssVar.borderRadiusLG} - 2px)`,
+  },
+  submitButtonCompact: {
+    height: '28px',
   },
 });
 
@@ -151,6 +169,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
     toolArgs,
   }) => {
     const { t } = useTranslation(['chat', 'plugin']);
+    const { compact } = useDensity();
+    const buttonSize = compact ? 'small' : 'middle';
     const [choice, setChoice] = useState<Choice>('approve');
     const [reason, setReason] = useState('');
     const [loading, setLoading] = useState(false);
@@ -172,8 +192,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
           ?.api?.find((api) => api.name === apiName)?.humanIntervention,
     );
     const allowListRememberable = useMemo(
-      () => canRememberViaAllowList({ config: interventionConfig, toolArgs }),
-      [interventionConfig, toolArgs],
+      () => canRememberViaAllowList({ apiName, config: interventionConfig, identifier, toolArgs }),
+      [apiName, identifier, interventionConfig, toolArgs],
     );
     const hasToolRemember = !!rememberOption;
     // Ordered choices drive both the numbered rows and the 1/2/3 shortcuts.
@@ -235,59 +255,68 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       messageId,
     ]);
     const submitBlocked = isChoiceSubmitBlocked(effectiveChoice, approveDisabled);
-    const handleSubmit = useCallback(async () => {
-      if (loading || isMessageCreating || !canUseResource || submitBlocked) return;
-      setLoading(true);
-      try {
-        if (effectiveChoice === 'reject') {
-          await rejectAndContinueToolCall(messageId, reason.trim() || undefined);
-        } else {
-          const remember = effectiveChoice === 'approve-remember';
-          // The tool's own remember step runs first, so the very next call
-          // after this approval already sees it.
-          if (remember && rememberAction === 'tool') await rememberOption?.onRemember();
-          const editedArguments = await onBeforeApprove?.();
-          if (remember) {
-            const audit = rememberAuditFor(interventionConfig);
-            await approveToolCallAndCovered(messageId, assistantGroupId ?? '', {
-              editedArguments,
-              isCovered: (sibling) =>
-                isCoveredByRemember({
-                  audit,
-                  config: interventionConfig,
-                  rememberAction,
-                  toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
-                }),
-              ...(rememberAction === 'allow-list'
-                ? { rememberToolKey: `${identifier}/${apiName}` }
-                : {}),
-            });
+    const submitChoice = useCallback(
+      async (submitted: Choice) => {
+        if (loading || isMessageCreating || !canUseResource) return;
+        if (isChoiceSubmitBlocked(submitted, approveDisabled)) return;
+        setLoading(true);
+        try {
+          if (submitted === 'reject') {
+            await rejectAndContinueToolCall(messageId, reason.trim() || undefined);
           } else {
-            await approveToolCall(messageId, assistantGroupId ?? '', { editedArguments });
+            const remember = submitted === 'approve-remember';
+            // The tool's own remember step runs first, so the very next call
+            // after this approval already sees it.
+            if (remember && rememberAction === 'tool') await rememberOption?.onRemember();
+            const editedArguments = await onBeforeApprove?.();
+            if (remember) {
+              const audit = rememberAuditFor(interventionConfig);
+              await approveToolCallAndCovered(messageId, assistantGroupId ?? '', {
+                editedArguments,
+                isCovered: (sibling) =>
+                  isCoveredByRemember({
+                    apiName: sibling.apiName,
+                    audit,
+                    config: interventionConfig,
+                    identifier: sibling.identifier,
+                    rememberAction,
+                    toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
+                  }),
+                ...(rememberAction === 'allow-list'
+                  ? { rememberToolKey: `${identifier}/${apiName}` }
+                  : {}),
+              });
+            } else {
+              await approveToolCall(messageId, assistantGroupId ?? '', { editedArguments });
+            }
           }
+        } finally {
+          setLoading(false);
         }
-      } finally {
-        setLoading(false);
-      }
-    }, [
-      apiName,
-      approveToolCall,
-      approveToolCallAndCovered,
-      assistantGroupId,
-      canUseResource,
-      effectiveChoice,
-      identifier,
-      interventionConfig,
-      isMessageCreating,
-      loading,
-      messageId,
-      onBeforeApprove,
-      reason,
-      rejectAndContinueToolCall,
-      rememberAction,
-      rememberOption,
-      submitBlocked,
-    ]);
+      },
+      [
+        apiName,
+        approveDisabled,
+        approveToolCall,
+        approveToolCallAndCovered,
+        assistantGroupId,
+        canUseResource,
+        identifier,
+        interventionConfig,
+        isMessageCreating,
+        loading,
+        messageId,
+        onBeforeApprove,
+        reason,
+        rejectAndContinueToolCall,
+        rememberAction,
+        rememberOption,
+      ],
+    );
+    const handleSubmit = useCallback(
+      () => submitChoice(effectiveChoice),
+      [effectiveChoice, submitChoice],
+    );
 
     /**
      * "Switch to auto approve": the one-click way out of being asked call after
@@ -306,7 +335,9 @@ const ApprovalActions = memo<ApprovalActionsProps>(
           editedArguments,
           isCovered: async (sibling) =>
             canRememberViaAllowList({
+              apiName: sibling.apiName,
               config: interventionConfig,
+              identifier: sibling.identifier,
               toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
             }),
         });
@@ -434,7 +465,11 @@ const ApprovalActions = memo<ApprovalActionsProps>(
               return (
                 <div
                   aria-checked={choice === 'reject'}
-                  {...stylex.props(styles.option, choice === 'reject' && styles.optionSelected)}
+                  {...stylex.props(
+                    styles.option,
+                    compact && styles.optionCompact,
+                    choice === 'reject' && styles.optionSelected,
+                  )}
                   key={c}
                   role="radio"
                   onClick={() => {
@@ -445,7 +480,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
                   <span {...stylex.props(styles.number)}>{rejectNumber}.</span>
                   <input
                     aria-label={t('tool.intervention.rejectReasonPlaceholder')}
-                    {...stylex.props(styles.rejectInput)}
+                    {...stylex.props(styles.rejectInput, compact && styles.rejectInputCompact)}
                     disabled={loading || isMessageCreating}
                     placeholder={t('tool.intervention.rejectReasonPlaceholder')}
                     ref={rejectInputRef}
@@ -464,10 +499,17 @@ const ApprovalActions = memo<ApprovalActionsProps>(
               <div
                 aria-checked={effectiveChoice === c}
                 aria-disabled={approveDisabled || undefined}
-                {...stylex.props(styles.option, effectiveChoice === c && styles.optionSelected)}
+                {...stylex.props(
+                  styles.option,
+                  compact && styles.optionCompact,
+                  effectiveChoice === c && styles.optionSelected,
+                )}
                 key={c}
                 role="radio"
-                onClick={() => setChoice(c)}
+                onClick={() => {
+                  setChoice(c);
+                  if (submitsOnRowClick(c, approveDisabled)) void submitChoice(c);
+                }}
               >
                 <span className={stylex.props(styles.number).className}>{index + 1}.</span>
                 <span className={stylex.props(styles.optionLabel).className}>
@@ -478,24 +520,25 @@ const ApprovalActions = memo<ApprovalActionsProps>(
           })}
         </div>
 
-        <div {...stylex.props(styles.footer)}>
-          <Button
-            disabled={loading || isMessageCreating}
-            icon={CircleStop}
-            loading={stopping}
-            size={'middle'}
-            type={'text'}
-            onClick={handleStop}
-          >
-            {t('tool.intervention.stop')}
-          </Button>
+        <div {...stylex.props(styles.footer, compact && styles.footerCompact)}>
+          <Tooltip title={t('tool.intervention.stopTooltip')}>
+            <Button
+              disabled={loading || isMessageCreating}
+              icon={CircleStop}
+              loading={stopping}
+              size={buttonSize}
+              variant={'ghost'}
+              onClick={handleStop}
+            >
+              {t('tool.intervention.stop')}
+            </Button>
+          </Tooltip>
           {showSwitchToAutoRun && (
             <Tooltip title={t('tool.intervention.switchToAutoRunDesc')}>
               <Button
                 disabled={loading || isMessageCreating || approveDisabled}
                 icon={Zap}
-                size={'middle'}
-                type={'default'}
+                size={buttonSize}
                 onClick={handleSwitchToAutoRun}
               >
                 {t('tool.intervention.switchToAutoRun')}
@@ -503,16 +546,18 @@ const ApprovalActions = memo<ApprovalActionsProps>(
             </Tooltip>
           )}
           <Button
-            className={stylex.props(styles.submitButton).className}
             disabled={isMessageCreating || submitBlocked}
             loading={loading}
-            size={'middle'}
-            type={'primary'}
+            size={buttonSize}
+            variant={'primary'}
+            className={
+              stylex.props(styles.submitButton, compact && styles.submitButtonCompact).className
+            }
             onClick={handleSubmit}
           >
             {t('tool.intervention.submit')}
             <span {...stylex.props(styles.shortcutHint)}>
-              <CornerDownLeft size={12} />
+              <CornerDownLeft size={ICON_SIZE.xs} />
             </span>
           </Button>
         </div>

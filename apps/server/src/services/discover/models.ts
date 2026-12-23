@@ -15,7 +15,7 @@ import { type CategoryItem, type CategoryListQuery } from '@lobehub/market-sdk';
 import dayjs from 'dayjs';
 import { countBy, uniq } from 'es-toolkit/compat';
 import { isAiModelVisible } from 'model-bank';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import type { DiscoverService } from './index';
 import { loadBuiltinModels, log } from './utils';
@@ -266,7 +266,7 @@ export const getModelDetail = async (
     return;
   }
 
-  const providers = DEFAULT_MODEL_PROVIDER_LIST.filter((item) =>
+  const providers = getDefaultModelProviderList().filter((item) =>
     model.providers?.includes(item.id),
   );
   log('getModelDetail: found %d providers for model %s', providers.length, model.identifier);

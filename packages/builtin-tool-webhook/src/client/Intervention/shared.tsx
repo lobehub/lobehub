@@ -48,41 +48,33 @@ export const Row = ({ children, label }: { children?: ReactNode; label: string }
   </Flexbox>
 );
 
-/** Whether the webhook will post to a Channel (and so run without approval). */
-export const postsToChannel = (deliverTo: WebhookDeliverTo | undefined) =>
-  deliverTo === 'channel' || deliverTo === 'thread';
+const destinationLabel = {
+  channel: 'builtins.lobe-webhook.intervention.destination.channel',
+  default: 'builtins.lobe-webhook.intervention.destination.default',
+  thread: 'builtins.lobe-webhook.intervention.destination.thread',
+  topic: 'builtins.lobe-webhook.intervention.destination.topic',
+} as const;
 
 /** Where each run's answer goes, as an approval row value. */
-export const useDestinationLabel = () => {
+export const useDestinationLabel = (allowDirect = true) => {
   const { t } = useTranslation('plugin');
   return (deliverTo: WebhookDeliverTo | undefined) =>
     t(
-      deliverTo === 'thread'
-        ? 'builtins.lobe-webhook.intervention.destination.thread'
-        : deliverTo === 'channel'
-          ? 'builtins.lobe-webhook.intervention.destination.channel'
-          : 'builtins.lobe-webhook.intervention.destination.topic',
+      deliverTo === 'channel' && allowDirect
+        ? 'builtins.lobe-webhook.intervention.destination.channelOrDirect'
+        : destinationLabel[deliverTo ?? 'default'],
     );
 };
 
-/**
- * What saying yes allows, when it allows runs without approval: anyone holding the key can then
- * make the agent use tools. A Channel destination always implies it — nobody can approve a tool
- * there — so the card says why auto-approve is on.
- */
-export const NoApprovalWarning = ({ channel }: { channel: boolean }) => {
+export const NoApprovalWarning = () => {
   const { t } = useTranslation('plugin');
   return (
     <Alert
       showIcon
+      description={t('builtins.lobe-webhook.intervention.autoApproveDesc')}
       title={t('builtins.lobe-webhook.intervention.autoApproveTitle')}
       type={'warning'}
       variant={'borderless'}
-      description={t(
-        channel
-          ? 'builtins.lobe-webhook.intervention.channelAutoApproveDesc'
-          : 'builtins.lobe-webhook.intervention.autoApproveDesc',
-      )}
     />
   );
 };

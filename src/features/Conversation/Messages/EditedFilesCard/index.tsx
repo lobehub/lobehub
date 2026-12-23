@@ -24,6 +24,8 @@ import { type KeyboardEvent, memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { summarizeEditedFilesTotals } from './deriveEditedFiles';
 import { useOpenEditedFile } from './useOpenEditedFile';
@@ -55,7 +57,7 @@ const styles = stylex.create({
   },
   header: {
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   headerIcon: {
     flexShrink: 0,
@@ -69,7 +71,7 @@ const styles = stylex.create({
   singleHeader: {
     position: 'relative',
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   singleHeaderClickable: {
     cursor: 'pointer',
@@ -78,7 +80,7 @@ const styles = stylex.create({
   },
   singleTitle: {
     minWidth: '0',
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     fontWeight: 500,
   },
   /**
@@ -96,7 +98,7 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
     paddingInlineStart: '56px',
-    paddingInlineEnd: '12px',
+    paddingInlineEnd: densityTokens['--lobe-density-content-gap'],
     pointerEvents: {
       'default': 'none',
       [stylex.when.ancestor(':hover')]: 'auto',
@@ -132,7 +134,7 @@ const styles = stylex.create({
   },
   title: {
     minWidth: '0',
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     fontWeight: 500,
   },
   stats: {
@@ -146,7 +148,7 @@ const styles = stylex.create({
   showMore: {
     cursor: 'pointer',
     paddingBlock: '7px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     fontSize: '13px',
     color: cssVar.colorTextSecondary,
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
@@ -155,7 +157,7 @@ const styles = stylex.create({
   row: {
     position: 'relative',
     paddingBlock: '6px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   rowMain: {
     minHeight: '24px',
@@ -228,7 +230,7 @@ const EditedFileRow = memo<{ entry: EditedFileEntry; onOpen?: () => void }>(({ e
               aria-expanded={expanded}
               className={stylex.props(styles.viewChangesButton).className}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               // Enter/Space on the button must not bubble into the row's own
               // key handler, which would also open the file preview.
               onKeyDown={(event) => event.stopPropagation()}
@@ -244,9 +246,9 @@ const EditedFileRow = memo<{ entry: EditedFileEntry; onOpen?: () => void }>(({ e
         {!onOpen &&
           hasDiff &&
           (expanded ? (
-            <ChevronDownIcon className={stylex.props(styles.chevron).className} size={14} />
+            <ChevronDownIcon className={stylex.props(styles.chevron).className} size="1em" />
           ) : (
-            <ChevronRightIcon className={stylex.props(styles.chevron).className} size={14} />
+            <ChevronRightIcon className={stylex.props(styles.chevron).className} size="1em" />
           ))}
       </Flexbox>
       {hasDiff && expanded && (
@@ -338,10 +340,10 @@ const SingleEditedFileCard = memo<{ entry: EditedFileEntry; onOpen?: () => void 
               <Button
                 aria-expanded={showDiff}
                 className={stylex.props(styles.viewChangesButton).className}
-                icon={<ArrowUpRightIcon size={14} />}
+                icon={<ArrowUpRightIcon size="1em" />}
                 iconPosition={'end'}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onKeyDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   // The header itself may open the file preview — keep the diff
@@ -407,7 +409,7 @@ const EditedFilesCard = memo<EditedFilesCardProps>(({ entries }) => {
         gap={10}
       >
         <Center className={stylex.props(styles.headerIcon).className}>
-          <FilePenLineIcon size={20} />
+          <FilePenLineIcon size={ICON_SIZE.xl} />
         </Center>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Text ellipsis className={stylex.props(styles.title).className}>
@@ -441,9 +443,9 @@ const EditedFilesCard = memo<EditedFilesCardProps>(({ entries }) => {
               ? t('editedFiles.showLess')
               : t('editedFiles.showMore', { count: hiddenCount })}
             {showAll ? (
-              <ChevronUpIcon className={stylex.props(styles.chevron).className} size={14} />
+              <ChevronUpIcon className={stylex.props(styles.chevron).className} size="1em" />
             ) : (
-              <ChevronDownIcon className={stylex.props(styles.chevron).className} size={14} />
+              <ChevronDownIcon className={stylex.props(styles.chevron).className} size="1em" />
             )}
           </Flexbox>
         )}

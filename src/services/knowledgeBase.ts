@@ -1,4 +1,8 @@
 import { lambdaClient } from '@/libs/trpc/client';
+import {
+  handleDocumentCountLimitError,
+  revalidateAuthoredDocumentCount,
+} from '@/services/document/countLimit';
 import { type CreateKnowledgeBaseParams } from '@/types/knowledgeBase';
 
 class KnowledgeBaseService {
@@ -33,11 +37,23 @@ class KnowledgeBaseService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ) => {
-    return lambdaClient.knowledgeBase.transferKnowledgeBase.mutate({
-      id,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const result = await lambdaClient.knowledgeBase.transferKnowledgeBase.mutate({
+        id,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+        console.error(
+          '[KnowledgeBaseService] Failed to revalidate authored document count:',
+          error,
+        );
+      });
+      return result;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   copyKnowledgeBaseToWorkspace = async (
@@ -45,11 +61,25 @@ class KnowledgeBaseService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ) => {
-    return lambdaClient.knowledgeBase.copyKnowledgeBaseToWorkspace.mutate({
-      id,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const result = await lambdaClient.knowledgeBase.copyKnowledgeBaseToWorkspace.mutate({
+        id,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      if (targetWorkspaceId === null) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error(
+            '[KnowledgeBaseService] Failed to revalidate authored document count:',
+            error,
+          );
+        });
+      }
+      return result;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   publishKnowledgeBaseToWorkspace = async (id: string) => {

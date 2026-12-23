@@ -73,6 +73,8 @@ describe('lobe-dev-editor-provider', () => {
 
 describe('sharedOptimizeDeps', () => {
   it('parses CJK emphasis after pre-bundling alongside the root Markdown serializer', async () => {
+    expect(sharedOptimizeDeps.include).toContain('remark-cjk-friendly');
+
     const root = path.resolve(import.meta.dirname, '../..');
     const cacheDir = await mkdtemp(path.join(root, 'node_modules/.vite-markdown-test-'));
 
@@ -462,6 +464,27 @@ describe('createSharedRolldownOutput', () => {
     expect(nameOf(initialGroup(list, 'vendor-antd'), '/node_modules/antd/es/button.js')).toBe(
       'vendor-antd-main',
     );
+  });
+
+  it('inlines small common chunks only for builds that opt in', () => {
+    const inlineChunks = { maxSize: 1024 };
+
+    expect(createSharedRolldownOutput({ inlineChunks }).codeSplitting).toMatchObject({
+      includeDependenciesRecursively: false,
+      inlineChunks,
+    });
+    expect(createSharedRolldownOutput().codeSplitting).not.toHaveProperty('inlineChunks');
+  });
+
+  // Regression: a devtools module copied into a product chunk moved that chunk
+  // into devtools/, which modulepreload and the service-worker precache skip.
+  it('keeps devtools sources out of inlined copies', () => {
+    const { inlineChunks } = createSharedRolldownOutput({
+      inlineChunks: { maxSize: 1024 },
+    }).codeSplitting;
+
+    expect(inlineChunks?.exclude?.('/repo/src/features/DevDock/metricUtils.ts')).toBe(true);
+    expect(inlineChunks?.exclude?.('/repo/src/features/BackgroundActivity/index.tsx')).toBe(false);
   });
 
   it('keeps entry-set chunking for multi-entry builds without initial entries', () => {

@@ -110,8 +110,14 @@ export const passkey = pgTable(
     credentialID: text('credentialID').notNull(),
     deviceType: text('deviceType'),
     id: text('id').primaryKey(),
+    lastUsedAt: timestamp('lastUsedAt', { withTimezone: true }),
     name: text('name'),
     publicKey: text('publicKey').notNull(),
+    /**
+     * WebAuthn relying party ID the credential is bound to. Null for credentials registered
+     * before this column existed.
+     */
+    rpId: text('rpId'),
     transports: text('transports'),
     userId: text('userId')
       .notNull()

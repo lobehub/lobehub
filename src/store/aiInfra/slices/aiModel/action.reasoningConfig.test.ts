@@ -100,7 +100,7 @@ describe('AiModelAction reasoning config', () => {
     it('should optimistically merge the value and persist it via the service', async () => {
       act(() => {
         useStore.setState({
-          modelReasoningConfigMap: { 'openai/gpt-5.2': { reasoningEffort: 'low' } },
+          modelReasoningConfigMap: { 'openai/gpt-5.2': { reasoningMode: 'pro' } },
         });
       });
 
@@ -111,17 +111,17 @@ describe('AiModelAction reasoning config', () => {
 
       await act(async () => {
         await result.current.updateModelReasoningConfig('gpt-5.2', 'openai', {
-          gpt5_2ReasoningEffort: 'high',
+          reasoningEffort: 'high',
         });
       });
 
       expect(serviceSpy).toHaveBeenCalledWith('gpt-5.2', 'openai', {
-        gpt5_2ReasoningEffort: 'high',
+        reasoningEffort: 'high',
       });
       // merged with the previous value, not replaced
       expect(useStore.getState().modelReasoningConfigMap['openai/gpt-5.2']).toEqual({
-        gpt5_2ReasoningEffort: 'high',
-        reasoningEffort: 'low',
+        reasoningEffort: 'high',
+        reasoningMode: 'pro',
       });
       expect(useStore.getState().modelReasoningConfigUpdatingKeys).toEqual([]);
     });
@@ -136,19 +136,19 @@ describe('AiModelAction reasoning config', () => {
       const updatingKeysAtFetch: string[][] = [];
       vi.spyOn(aiModelService, 'getAiModelReasoningConfig').mockImplementation(async () => {
         updatingKeysAtFetch.push([...useStore.getState().modelReasoningConfigUpdatingKeys]);
-        return { gpt5_2ReasoningEffort: 'high', reasoningEffort: 'medium' };
+        return { reasoningEffort: 'high', reasoningMode: 'pro' };
       });
 
       await act(async () => {
         await result.current.updateModelReasoningConfig('gpt-5.2', 'openai', {
-          gpt5_2ReasoningEffort: 'high',
+          reasoningEffort: 'high',
         });
       });
 
       expect(updatingKeysAtFetch).toEqual([[]]);
       expect(useStore.getState().modelReasoningConfigMap['openai/gpt-5.2']).toEqual({
-        gpt5_2ReasoningEffort: 'high',
-        reasoningEffort: 'medium',
+        reasoningEffort: 'high',
+        reasoningMode: 'pro',
       });
     });
 
@@ -159,7 +159,7 @@ describe('AiModelAction reasoning config', () => {
 
       await act(async () => {
         await result.current.updateModelReasoningConfig('gpt-5.2', 'openai', {
-          gpt5_2ReasoningEffort: 'high',
+          reasoningEffort: 'high',
         });
       });
 
@@ -171,7 +171,7 @@ describe('AiModelAction reasoning config', () => {
               scope: rowScope(),
             })
           )?.data,
-        ).toEqual({ value: { gpt5_2ReasoningEffort: 'high' } }),
+        ).toEqual({ value: { reasoningEffort: 'high' } }),
       );
     });
 
@@ -268,7 +268,7 @@ describe('AiModelAction reasoning config', () => {
       await expect(async () => {
         await act(async () => {
           await result.current.updateModelReasoningConfig('gpt-5.2', 'openai', {
-            gpt5_2ReasoningEffort: 'high',
+            reasoningEffort: 'high',
           });
         });
       }).rejects.toThrow('Service error');
@@ -280,6 +280,26 @@ describe('AiModelAction reasoning config', () => {
       expect(toast.error).toHaveBeenCalledWith(t('reasoningEffort.updateFailed', { ns: 'chat' }));
     });
 
+    it('leaves the error to the caller when silent', async () => {
+      const { result } = renderHook(() => useStore());
+      vi.spyOn(aiModelService, 'updateAiModelReasoningConfig').mockRejectedValue(
+        new Error('Service error'),
+      );
+
+      await expect(async () => {
+        await act(async () => {
+          await result.current.updateModelReasoningConfig(
+            'gpt-6.2-sol',
+            'chatgpt',
+            { preserveThinking: true },
+            { silent: true },
+          );
+        });
+      }).rejects.toThrow('Service error');
+
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
     it('should drop the key on failed rollback when it was not cached before', async () => {
       const { result } = renderHook(() => useStore());
       vi.spyOn(aiModelService, 'updateAiModelReasoningConfig').mockRejectedValue(
@@ -289,7 +309,7 @@ describe('AiModelAction reasoning config', () => {
       await expect(async () => {
         await act(async () => {
           await result.current.updateModelReasoningConfig('gpt-5.2', 'openai', {
-            gpt5_2ReasoningEffort: 'high',
+            reasoningEffort: 'high',
           });
         });
       }).rejects.toThrow('Service error');
@@ -302,7 +322,7 @@ describe('AiModelAction reasoning config', () => {
 
   describe('ensureModelReasoningConfig', () => {
     beforeEach(() => {
-      vi.spyOn(aiModelSelectors, 'isModelHasReasoningExtendParams').mockReturnValue(() => true);
+      vi.spyOn(aiModelSelectors, 'isModelHasChatConfig').mockReturnValue(() => true);
       // Make the runtime-state warm-up a no-op so tests exercise the fetch logic
       act(() => {
         useStore.setState({ isInitAiProviderRuntimeState: true });
@@ -310,7 +330,7 @@ describe('AiModelAction reasoning config', () => {
     });
 
     it('should skip the fetch for models without reasoning extend params', async () => {
-      vi.spyOn(aiModelSelectors, 'isModelHasReasoningExtendParams').mockReturnValue(() => false);
+      vi.spyOn(aiModelSelectors, 'isModelHasChatConfig').mockReturnValue(() => false);
 
       const { result } = renderHook(() => useStore());
       const serviceSpy = vi.spyOn(aiModelService, 'getAiModelReasoningConfig');
@@ -431,9 +451,9 @@ describe('AiModelAction reasoning config', () => {
     it('paints the persisted config before the network answers, then adopts the server value', async () => {
       await aiModelReasoningConfigResource.storage!.set(
         { queryKey: REASONING_STORAGE_KEY, scope: rowScope() },
-        { data: { value: { gpt5_2ReasoningEffort: 'low' } }, updatedAt: 1 },
+        { data: { value: { reasoningEffort: 'low' } }, updatedAt: 1 },
       );
-      let resolve!: (value: { gpt5_2ReasoningEffort: 'high' }) => void;
+      let resolve!: (value: { reasoningEffort: 'high' }) => void;
       vi.spyOn(aiModelService, 'getAiModelReasoningConfig').mockImplementation(
         () => new Promise((r) => (resolve = r)),
       );
@@ -446,7 +466,7 @@ describe('AiModelAction reasoning config', () => {
       // First frame after a reload: the saved level, before any response
       await waitFor(() =>
         expect(useStore.getState().modelReasoningConfigMap['openai/gpt-5.2']).toEqual({
-          gpt5_2ReasoningEffort: 'low',
+          reasoningEffort: 'low',
         }),
       );
       expect(sync.result.current.isHydrated).toBe(true);
@@ -454,11 +474,11 @@ describe('AiModelAction reasoning config', () => {
         aiModelSelectors.isModelReasoningConfigLoaded('gpt-5.2', 'openai')(useStore.getState()),
       ).toBe(true);
 
-      await act(async () => resolve({ gpt5_2ReasoningEffort: 'high' }));
+      await act(async () => resolve({ reasoningEffort: 'high' }));
 
       await waitFor(() =>
         expect(useStore.getState().modelReasoningConfigMap['openai/gpt-5.2']).toEqual({
-          gpt5_2ReasoningEffort: 'high',
+          reasoningEffort: 'high',
         }),
       );
       await waitFor(async () =>
@@ -469,7 +489,7 @@ describe('AiModelAction reasoning config', () => {
               scope: rowScope(),
             })
           )?.data,
-        ).toEqual({ value: { gpt5_2ReasoningEffort: 'high' } }),
+        ).toEqual({ value: { reasoningEffort: 'high' } }),
       );
     });
 
@@ -592,13 +612,13 @@ describe('AiModelAction reasoning config', () => {
     it('should not clobber an in-flight optimistic value', async () => {
       act(() => {
         useStore.setState({
-          modelReasoningConfigMap: { 'openai/gpt-5.2': { gpt5_2ReasoningEffort: 'high' } },
+          modelReasoningConfigMap: { 'openai/gpt-5.2': { reasoningEffort: 'high' } },
           modelReasoningConfigUpdatingKeys: ['openai/gpt-5.2'],
         });
       });
 
       vi.spyOn(aiModelService, 'getAiModelReasoningConfig').mockResolvedValue({
-        gpt5_2ReasoningEffort: 'low',
+        reasoningEffort: 'low',
       });
 
       renderHook(() => useStore.getState().useFetchAiModelReasoningConfig('gpt-5.2', 'openai'), {
@@ -610,7 +630,7 @@ describe('AiModelAction reasoning config', () => {
       });
 
       expect(useStore.getState().modelReasoningConfigMap['openai/gpt-5.2']).toEqual({
-        gpt5_2ReasoningEffort: 'high',
+        reasoningEffort: 'high',
       });
     });
 

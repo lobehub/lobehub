@@ -8,6 +8,10 @@ const { globFilesMock, runCommandMock, searchFilesMock } = vi.hoisted(() => ({
   searchFilesMock: vi.fn(),
 }));
 
+vi.mock('@/store/electron', () => ({
+  getElectronStoreState: () => ({ gatewayDeviceInfo: { deviceId: 'this-mac' } }),
+}));
+
 vi.mock('@/services/electron/localFileService', () => ({
   localFileService: {
     globFiles: globFilesMock,
@@ -299,5 +303,41 @@ describe('LocalSystemExecutor.runCommand', () => {
     );
 
     expect(runCommandMock).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/repo' }));
+  });
+});
+
+describe('LocalSystemExecutor.runCommand background task', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('records a background command as a task on this device', async () => {
+    runCommandMock.mockResolvedValue({ output: '', shell_id: 'sh-1', success: true });
+
+    const result = await localSystemExecutor.runCommand({
+      command: 'pnpm dev',
+      description: 'Start the dev server',
+      run_in_background: true,
+    } as any);
+
+    expect(result.state.backgroundTask).toMatchObject({
+      description: 'Start the dev server',
+      host: { deviceId: 'this-mac', kind: 'local' },
+      status: 'running',
+      taskId: 'sh-1',
+    });
+  });
+
+  it('records nothing for a command that finished', async () => {
+    runCommandMock.mockResolvedValue({
+      exit_code: 0,
+      output: 'ok',
+      shell_id: 'sh-2',
+      success: true,
+    });
+
+    const result = await localSystemExecutor.runCommand({ command: 'echo ok' } as any);
+
+    expect(result.state.backgroundTask).toBeUndefined();
   });
 });

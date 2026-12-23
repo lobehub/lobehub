@@ -1,7 +1,13 @@
+# PRs that reach the workbench graph only through shared src/ or packages/
+# inputs get the build and the dry-run size guard. The preview is uploaded and
+# commented when apps/workbench or its build tooling changed, or when the PR
+# carries the `trigger:build-workbench` label — which also forces a build the
+# inputs missed.
 name: Verify Workbench
 
 on:
-  pull_request: {}
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   actions: read
@@ -9,11 +15,14 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: verify-workbench-${{ github.event.pull_request.number }}
+  # Any other label starts a run whose job is skipped; its own group keeps it
+  # from cancelling a build in progress.
+  group: verify-workbench-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'trigger:build-workbench' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   verify:
+    if: github.event.action != 'labeled' || github.event.label.name == 'trigger:build-workbench'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -44,14 +53,17 @@ jobs:
             echo "no manifest artifact on last successful run"
           fi
 
+      # Without a manifest the script still builds, and still decides the preview
+      # from the changed paths.
       - name: Detect workbench input changes
         id: detect
         env:
+          BUILD_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'trigger:build-workbench') }}
           WORKBENCH_MANIFEST: ${{ steps.manifest.outputs.path }}
         run: |
-          if [ -z "$WORKBENCH_MANIFEST" ]; then
-            echo "no previous deploy manifest — building"
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          if [ "$BUILD_LABEL" = 'true' ]; then
+            echo "trigger:build-workbench label — building with a preview"
+            printf 'should_build=true\nshould_preview=true\n' >> "$GITHUB_OUTPUT"
           else
             node apps/workbench/scripts/should-build.mjs \
               "origin/${{ github.base_ref }}" HEAD
@@ -71,12 +83,13 @@ jobs:
           # NODE_ENV is load-bearing: vite.config.rr.mts takes its dev branch otherwise and
           # discards VITE_CDN_BASE without failing. A preview serves its own assets from its
           # own workers.dev origin, the way production serves them from the CDN — never
-          # same-origin, because the gateway routes /assets to the landing target. Empty on
-          # fork PRs, which have no secrets to upload with and only run the size guard.
+          # same-origin, because the gateway routes /assets to the landing target. Empty
+          # when no preview is uploaded: fork PRs and guard-only builds.
           NODE_ENV: production
           NODE_OPTIONS: --max-old-space-size=8192
           VITE_CDN_BASE: >-
-            ${{ github.event.pull_request.head.repo.full_name == github.repository
+            ${{ steps.detect.outputs.should_preview == 'true'
+            && github.event.pull_request.head.repo.full_name == github.repository
             && format('https://pr{0}-lobehub-workbench-preview.lobeobjects-tg.workers.dev/', github.event.pull_request.number)
             || '' }}
         run: |
@@ -92,10 +105,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          PREVIEW: ${{ steps.detect.outputs.should_preview == 'true' && github.event.pull_request.head.repo.full_name == github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ "$SAME_REPO" = 'true' ]; then
+          if [ "$PREVIEW" = 'true' ]; then
             set -- --preview-alias "pr${PR}" --tag "${HEAD_SHA::7}" \
               --message "PR-${PR} ${GITHUB_ACTOR} ${GITHUB_REPOSITORY}@${HEAD_SHA::7} run ${GITHUB_RUN_ID}"
           else
@@ -114,13 +127,13 @@ jobs:
             echo "::error::worker bundle ${gzip_kib} KiB gzip exceeds the 8 MiB guard (plan limit is 10 MiB)"
             exit 1
           fi
-          if [ "$SAME_REPO" = 'true' ]; then
+          if [ "$PREVIEW" = 'true' ]; then
             echo "Preview: https://pr${PR}-lobehub-workbench-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: apps/workbench
 
       - name: Comment the preview URL
-        if: steps.detect.outputs.should_build == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.detect.outputs.should_preview == 'true' && github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

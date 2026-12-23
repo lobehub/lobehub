@@ -7,7 +7,7 @@ import {
 } from '@lobechat/heterogeneous-agents';
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -108,7 +108,7 @@ export const aiProviderRouter = router({
       // credential check instead of a chat round-trip, unless a model is asked for.
       const checkMode =
         detail?.settings?.checkMode ??
-        DEFAULT_MODEL_PROVIDER_LIST.find((card) => card.id === input.id)?.settings?.checkMode;
+        getDefaultModelProviderList().find((card) => card.id === input.id)?.settings?.checkMode;
       if (checkMode === 'credentials' && !input.model) {
         try {
           // Credential checks call the provider from the server; they are never relayed to a device.

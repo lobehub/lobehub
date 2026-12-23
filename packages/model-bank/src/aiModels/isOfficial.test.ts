@@ -22,4 +22,14 @@ describe('isOfficial model cards', () => {
       expect.arrayContaining(['meta/muse-wonder-1.0', 'meta/muse-spark-1.3']),
     );
   });
+
+  it("mark TypeSafe's own Jev cards, the only vendor-priced listings of the decision models", () => {
+    const jev = officialCards.filter(
+      (card) => card.id === 'jev-1.16.0' || card.id === 'jev-1.14.0',
+    );
+    expect(jev.map((card) => `${card.providerId}/${card.id}/${card.type}`)).toEqual([
+      'typesafe/jev-1.16.0/decision',
+      'typesafe/jev-1.14.0/decision',
+    ]);
+  });
 });

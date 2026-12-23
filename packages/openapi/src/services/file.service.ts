@@ -29,6 +29,7 @@ import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { nanoid } from '@/utils/uuid';
 
 import { BaseService } from '../common/base.service';
+import { ApiException } from '../common/errors';
 import { processPaginationConditions } from '../helpers/pagination';
 import { projectPublicFile, projectPublicUser } from '../helpers/public-fields';
 import type { DeletedResource } from '../types/common.type';
@@ -57,6 +58,7 @@ import type {
   MoveKnowledgeBaseFilesRequest,
   MoveKnowledgeBaseFilesResponse,
 } from '../types/knowledge-base.type';
+import { assertKnowledgeBaseAcceptsUpload } from './file-upload-knowledge-base';
 
 /**
  * File upload service class
@@ -710,6 +712,8 @@ export class FileUploadService extends BaseService {
         type: file.type,
       });
 
+      await assertKnowledgeBaseAcceptsUpload(this.db, this.userId, this.workspaceId, options);
+
       // 1. Validate file
       await this.validateFile(file, options.skipCheckFileType);
 
@@ -918,7 +922,7 @@ export class FileUploadService extends BaseService {
         this.log('info', 'File parsed successfully', {
           contentLength: document.content?.length || 0,
           fileId,
-          pages: document.pages,
+          pageCount: document.pages?.length ?? 0,
           totalCharCount: document.totalCharCount,
         });
 
@@ -947,16 +951,12 @@ export class FileUploadService extends BaseService {
           name: file.name,
         });
 
-        // Return failure result
-        return {
-          content: '',
-          error: errorMessage,
-          fileId,
-          fileType: file.fileType,
-          name: file.name,
-          parseStatus: 'failed',
-          parsedAt: new Date().toISOString(),
-        };
+        // A failed parse is an error response, not a 200 with `parseStatus: 'failed'`.
+        throw new ApiException(
+          422,
+          'unprocessable_entity',
+          `File could not be parsed: ${errorMessage}`,
+        );
       }
     } catch (error) {
       this.handleServiceError(error, '解析文件');

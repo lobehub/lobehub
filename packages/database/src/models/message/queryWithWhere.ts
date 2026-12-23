@@ -11,7 +11,8 @@ import {
   logTimingSink as logTiming,
   runTimedSinkStage as runTimedStage,
 } from '@lobechat/utils';
-import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, lt, or } from 'drizzle-orm';
 
 import { messagePlugins, messages, messageTranslates, messageTTS, users } from '../../schemas';
 import {
@@ -24,6 +25,14 @@ import type { MessageRelationQueries } from './relations';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
 import type { MessageGroupNodeWindow, ModelTimingContext, QueryMessagesOptions } from './types';
+import { viewModelPluginState } from './viewModelPluginState';
+import { viewModelReasoning } from './viewModelReasoning';
+import {
+  markOmittedToolContent,
+  noOmittedToolContent,
+  omittedToolContentLength,
+  viewModelToolContent,
+} from './viewModelToolContent';
 
 export class MessagePageQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
@@ -58,16 +67,23 @@ export class MessagePageQueries extends MessageScope {
       where,
       before,
       current = 0,
+      includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize = 1000,
       postProcessUrl,
+      rowCache,
       skipCompressedMembers,
+      stableHeadChunkSize,
       skipWorks,
       topicId,
       timing,
       allowShareVisitor,
       workAccessScope,
       groupNodeWindow,
+      groupMemberScope,
+      viewModelPluginState: selectViewModelPluginState,
     } = options;
     const totalStartedAt = Date.now();
     const offset = current * pageSize;
@@ -86,22 +102,59 @@ export class MessagePageQueries extends MessageScope {
         )
       : undefined;
 
+    const pageCondition = and(
+      scope,
+      // Filter out messages that belong to MessageGroups
+      isNull(messages.messageGroupId),
+      where,
+      beforeCondition,
+    );
+
+    if (stableHeadChunkSize && stableHeadChunkSize >= pageSize) {
+      throw new RangeError(
+        `stableHeadChunkSize (${stableHeadChunkSize}) must be below pageSize (${pageSize})`,
+      );
+    }
+
+    const body = {
+      content: omitOversizedToolContent ? viewModelToolContent : messages.content,
+      editorData: messages.editorData,
+      error: messages.error,
+      metadata: messages.metadata,
+      pluginArguments: messagePlugins.arguments,
+      pluginError: messagePlugins.error,
+      pluginIntervention: messagePlugins.intervention,
+      pluginState: selectViewModelPluginState ? viewModelPluginState : messagePlugins.state,
+      reasoning: omitReasoningContent ? viewModelReasoning : messages.reasoning,
+      search: messages.search,
+      tools: messages.tools,
+      usage: messages.usage,
+    };
+    const cached = rowCache?.plan(
+      JSON.stringify([
+        !!omitOversizedToolContent,
+        !!omitReasoningContent,
+        !!selectViewModelPluginState,
+      ]),
+      body,
+    );
+    const { pluginArguments, pluginError, pluginIntervention, pluginState, ...messageBody } =
+      cached?.select ?? body;
+
     // 1. get basic messages with joins, excluding messages that belong to MessageGroups
-    const result = await runTimedStage(
+    const rows = await runTimedStage(
       timing,
       'db.message.queryWithWhere.baseSelect',
-      () =>
-        this.db
+      () => {
+        const query = this.db
           .select({
+            ...cached?.state,
+            ...messageBody,
             id: messages.id,
             role: messages.role,
-            content: messages.content,
-            editorData: messages.editorData,
-            reasoning: messages.reasoning,
-            search: messages.search,
-            metadata: messages.metadata,
-            usage: messages.usage,
-            error: messages.error,
+            omittedToolContentLength: omitOversizedToolContent
+              ? omittedToolContentLength
+              : noOmittedToolContent,
 
             model: messages.model,
             provider: messages.provider,
@@ -130,18 +183,17 @@ export class MessagePageQueries extends MessageScope {
               username: users.username,
             },
 
-            tools: messages.tools,
             tool_call_id: messagePlugins.toolCallId,
 
             plugin: {
               apiName: messagePlugins.apiName,
-              arguments: messagePlugins.arguments,
+              arguments: pluginArguments,
               identifier: messagePlugins.identifier,
               type: messagePlugins.type,
             },
-            pluginError: messagePlugins.error,
-            pluginIntervention: messagePlugins.intervention,
-            pluginState: messagePlugins.state,
+            pluginError,
+            pluginIntervention,
+            pluginState,
 
             translate: {
               content: messageTranslates.content,
@@ -155,15 +207,7 @@ export class MessagePageQueries extends MessageScope {
             ttsVoice: messageTTS.voice,
           })
           .from(messages)
-          .where(
-            and(
-              scope,
-              // Filter out messages that belong to MessageGroups
-              isNull(messages.messageGroupId),
-              where,
-              beforeCondition,
-            ),
-          )
+          .where(pageCondition)
           .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
           .leftJoin(messageTranslates, eq(messageTranslates.id, messages.id))
           .leftJoin(messageTTS, eq(messageTTS.id, messages.id))
@@ -178,17 +222,39 @@ export class MessagePageQueries extends MessageScope {
           // unaffected; only *which* rows are fetched changed. See.
           .orderBy(desc(messages.createdAt), desc(messages.id))
           .limit(pageSize)
-          .offset(offset),
+          .offset(offset)
+          .$dynamic();
+        return cached ? query.leftJoin(cached.join.table, cached.join.on) : query;
+      },
       { current, pageSize },
     );
+    const result = cached ? cached.resolve(rows) : rows;
     logTiming(timing, 'db.message.queryWithWhere.baseSelect:rows', { rowCount: result.length });
+
+    // Stable-head window (see `QueryMessageParams.stableHeadChunkSize`): drop the
+    // oldest rows in whole chunks, so the window's first row only moves once the
+    // conversation has grown by a full chunk instead of with every new round.
+    // Only a full page can have rows behind it, so shorter topics need no count.
+    let limit = pageSize;
+    if (stableHeadChunkSize && current === 0 && !before && result.length === pageSize) {
+      const [{ total }] = await runTimedStage(
+        timing,
+        'db.message.queryWithWhere.stableHeadCount',
+        () => this.db.select({ total: count() }).from(messages).where(pageCondition),
+        { pageSize, stableHeadChunkSize },
+      );
+      if (total > pageSize) {
+        limit = total - Math.ceil((total - pageSize) / stableHeadChunkSize) * stableHeadChunkSize;
+        result.splice(limit);
+      }
+    }
 
     // Restore ascending (createdAt, id) order so downstream assembly — the
     // MessageGroup time window, work-summary anchoring, and the final merge sort —
     // behaves exactly as before the newest-first fetch above.
     result.reverse();
 
-    // When the newest page is truncated (it filled `pageSize`), its oldest rows
+    // When the newest page is truncated (it filled its limit), its oldest rows
     // may sit mid-round. The renderer roots a slice at a single parent, so a slice
     // cut inside a round can strand sibling chains and drop them from the screen.
     // Align the lower boundary to a round start — a mainline `user` message — so
@@ -203,7 +269,7 @@ export class MessagePageQueries extends MessageScope {
     // offset-exact: rows dropped from one page reappear at the TOP of the next
     // `before` page (its cursor is the trimmed page's oldest kept row), so the
     // round-cursor walk loses nothing by construction.
-    if (topicId && (current === 0 || before) && result.length >= pageSize) {
+    if (topicId && (current === 0 || before) && result.length >= limit) {
       const firstRoundStart = result.findIndex((message) => message.role === 'user');
       if (firstRoundStart > 0) result.splice(0, firstRoundStart);
     }
@@ -213,12 +279,16 @@ export class MessagePageQueries extends MessageScope {
     const messageGroupNodesPromise = this.queryMessageGroupNodesForPage({
       allowShareVisitor: allowShareVisitor || this.includeShareVisitor,
       current,
+      groupMemberScope,
       hasBeforeCursor: !!before,
+      omitOversizedToolContent,
+      omitReasoningContent,
       postProcessUrl,
       skipCompressedMembers,
       result,
       timing,
       topicId,
+      viewModelPluginState: selectViewModelPluginState,
       window: groupNodeWindow,
     });
 
@@ -231,21 +301,19 @@ export class MessagePageQueries extends MessageScope {
     const [
       messageGroupNodes,
       { documentsMap, relatedFileList },
-      chunksList,
-      messageQueriesList,
+      { chunksList, messageQueriesList },
       threadData,
       worksByMessageId,
     ] = await Promise.all([
       messageGroupNodesPromise,
       this.relations.queryMessageFileRelations(messageIds, postProcessUrl, timing),
-      this.relations.queryMessageChunkRelations(messageIds, timing),
-      this.relations.queryMessageQueryRelations(messageIds, timing),
+      this.relations.queryMessageKnowledgeRelations(messageIds, timing),
       this.relations.queryMessageThreadRelations(taskMessageIds, timing),
       skipWorks
         ? ({} as Record<string, WorkSummaryItem[]>)
         : this.relations.queryMessageWorkSummaries(
             result,
-            includeFileWorks,
+            { includeArtboardWorks, includeFileWorks },
             timing,
             workAccessScope,
           ),
@@ -285,7 +353,7 @@ export class MessagePageQueries extends MessageScope {
               (relation) => relation.messageId === item.id,
             );
             return {
-              ...item,
+              ...markOmittedToolContent(item),
               // LEFT JOIN → users row is null only when the sender account was
               // deleted (rare, since `messages.user_id` cascades on user delete).
               // Collapse a null-id sender to `null` so the client can rely on
@@ -367,12 +435,16 @@ export class MessagePageQueries extends MessageScope {
       },
     );
 
-    // 7. Merge regular messages with MessageGroup nodes and sort by createdAt
+    // 7. Merge regular messages with MessageGroup nodes and sort by createdAt.
+    // A compression group is dated at its newest summarized member, which can
+    // share a millisecond with the first row kept verbatim after it. The summary
+    // covers older history, so on a tie it sorts before that row.
     const allItems = [...transformedMessages, ...messageGroupNodes];
+    const isCompressedGroup = (item: UIChatMessage) => item.role === 'compressedGroup';
     allItems.sort((a, b) => {
       const aTime = new Date(a.createdAt).getTime();
       const bTime = new Date(b.createdAt).getTime();
-      return aTime - bTime;
+      return aTime - bTime || Number(isCompressedGroup(b)) - Number(isCompressedGroup(a));
     });
 
     logTiming(timing, 'db.message.queryWithWhere:done', {
@@ -388,12 +460,16 @@ export class MessagePageQueries extends MessageScope {
   private queryMessageGroupNodesForPage = async ({
     allowShareVisitor,
     current,
+    groupMemberScope,
     hasBeforeCursor,
+    omitOversizedToolContent,
+    omitReasoningContent,
     postProcessUrl,
     result,
     timing,
     topicId,
     skipCompressedMembers,
+    viewModelPluginState: selectViewModelPluginState,
     window,
   }: {
     /**
@@ -407,6 +483,8 @@ export class MessagePageQueries extends MessageScope {
      */
     allowShareVisitor?: boolean;
     current: number;
+    /** See `QueryMessagesOptions.groupMemberScope`. */
+    groupMemberScope?: SQL;
     /**
      * The page was fetched with a round-cursor (`before`): scope group nodes to
      * the page's time window instead of the whole topic — page 0 already
@@ -414,6 +492,10 @@ export class MessagePageQueries extends MessageScope {
      * duplicate them.
      */
     hasBeforeCursor?: boolean;
+    /** See `QueryMessageParams.omitOversizedToolContent`. */
+    omitOversizedToolContent?: boolean;
+    /** See `QueryMessageParams.omitReasoningContent`. */
+    omitReasoningContent?: boolean;
     postProcessUrl?: (
       path: string | null,
       file: { fileType: string; id?: string | null },
@@ -424,6 +506,8 @@ export class MessagePageQueries extends MessageScope {
     /** Explicit group window (cursor pagination); overrides the row-derived one. */
     /** See `QueryMessageParams.skipCompressedMembers`. */
     skipCompressedMembers?: boolean;
+    /** See `QueryMessageParams.viewModelPluginState`. */
+    viewModelPluginState?: boolean;
     window?: MessageGroupNodeWindow;
   }): Promise<UIChatMessage[]> => {
     if (!topicId) return [];
@@ -435,7 +519,11 @@ export class MessagePageQueries extends MessageScope {
         () =>
           this.byIds.queryMessageGroupNodes(topicId, undefined, postProcessUrl, timing, {
             allowShareVisitor,
+            memberScope: groupMemberScope,
+            omitOversizedToolContent,
+            omitReasoningContent,
             skipCompressedMembers,
+            viewModelPluginState: selectViewModelPluginState,
             window,
           }),
         { current, hasMessages: result.length > 0, topicId },
@@ -451,7 +539,11 @@ export class MessagePageQueries extends MessageScope {
         () =>
           this.byIds.queryMessageGroupNodes(topicId, undefined, postProcessUrl, timing, {
             allowShareVisitor,
+            memberScope: groupMemberScope,
+            omitOversizedToolContent,
+            omitReasoningContent,
             skipCompressedMembers,
+            viewModelPluginState: selectViewModelPluginState,
           }),
         { current, hasMessages: false, topicId },
       );
@@ -464,7 +556,11 @@ export class MessagePageQueries extends MessageScope {
         () =>
           this.byIds.queryMessageGroupNodes(topicId, undefined, postProcessUrl, timing, {
             allowShareVisitor,
+            memberScope: groupMemberScope,
+            omitOversizedToolContent,
+            omitReasoningContent,
             skipCompressedMembers,
+            viewModelPluginState: selectViewModelPluginState,
           }),
         { current, hasMessages: true, topicId },
       );
@@ -485,7 +581,14 @@ export class MessagePageQueries extends MessageScope {
           },
           postProcessUrl,
           timing,
-          { allowShareVisitor, skipCompressedMembers },
+          {
+            allowShareVisitor,
+            memberScope: groupMemberScope,
+            omitOversizedToolContent,
+            omitReasoningContent,
+            skipCompressedMembers,
+            viewModelPluginState: selectViewModelPluginState,
+          },
         ),
       { current, hasMessages: true, topicId },
     );

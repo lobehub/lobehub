@@ -1,45 +1,62 @@
-import { type AgentPluginEntry, type AgentPluginMode } from '@lobechat/types';
+import { getLegacyDisabledBuiltinToolIds, onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
+import { CLI_CONNECTORS } from '@lobechat/const';
+import { type AgentPluginEntry, getBuiltinOverrides } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { useMemo } from 'react';
 
-import { getConnectorIdentifiers } from '@/helpers/toolEngineering/connectorActivation';
+import {
+  getConnectedConnectorIds,
+  getConnectorIdentifiers,
+  getOptInConnectorIds,
+} from '@/helpers/toolEngineering/connectorActivation';
+import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
-import { agentSkillsSelectors } from '@/store/tool/slices/agentSkills/selectors';
 
 import { resolveDisabledIds } from './librarySkillPolicy';
-
-/** A connector is two-state: on (found on demand) or off. It cannot be pinned. */
-export const CONNECTOR_MODES: AgentPluginMode[] = ['auto', 'disabled'];
 
 /**
  * The identifier sets the Tools popover groups its rows by.
  *
- * Library skills and connectors are opt-in per agent — the profile is where one
- * is turned on — so having no entry means Disabled for them, where it means
- * Auto for a builtin tool or a builtin skill. A connector also has no Pinned
- * state: an entry pinned before it lost that state reads as on, so it is listed
- * under Auto rather than Pinned.
+ * Connected tools and configurable builtins default to on-demand (`auto`) in
+ * Agent mode and require an explicit entry in Chat / Custom modes. A
+ * user-defined MCP (`optInConnectorIds`) requires one in every mode. A legacy
+ * `pinned` entry reads as on, so rows are strictly two-state (on-demand vs disabled).
  */
 export const resolveActivationSets = ({
+  connectedConnectorIds,
   connectorIds: connectorIdList,
-  librarySkillIds,
-  pinnedIds,
+  discoverBuiltins = true,
+  optInConnectorIds = [],
+  uninstalled = [],
   rawPlugins,
 }: {
+  connectedConnectorIds: readonly string[];
   connectorIds: readonly string[];
-  librarySkillIds: readonly string[];
-  /** The agent's pinned identifiers. */
-  pinnedIds: readonly string[];
+  discoverBuiltins?: boolean;
+  /** User-defined MCPs: off for the agent until it turns them on. */
+  optInConnectorIds?: readonly string[];
   /** The agent's raw `plugins` field, disabled and `auto` entries included. */
   rawPlugins: AgentPluginEntry[] | undefined;
+  uninstalled?: readonly string[];
 }) => {
   const connectorIds = new Set(connectorIdList);
-  const optInIds = new Set([...librarySkillIds, ...connectorIdList]);
+  const cliConnectorIds = CLI_CONNECTORS.map((connector) => connector.identifier);
+  const connected = new Set(connectedConnectorIds);
+  const optInIds = new Set(discoverBuiltins ? optInConnectorIds : connectorIdList);
 
   return {
-    checkedSet: new Set(pinnedIds.filter((id) => !connectorIds.has(id))),
+    connectedConnectorIds: connected,
     connectorIds,
-    disabledIdSet: new Set(resolveDisabledIds(rawPlugins, optInIds)),
+    disabledIdSet: new Set([
+      ...getLegacyDisabledBuiltinToolIds(uninstalled, getBuiltinOverrides(rawPlugins)),
+      ...connectorIdList.filter((id) => !connected.has(id)),
+      ...resolveDisabledIds(
+        rawPlugins,
+        // A CLI connector (Feishu) is a connector like GitHub: on by default in
+        // Agent mode, off without an entry in Chat / Custom modes (`getConnectorMode`).
+        discoverBuiltins ? optInIds : [...optInIds, ...onDemandBuiltinToolIds, ...cliConnectorIds],
+      ),
+    ]),
     /** Identifiers that are off without an entry, so Auto must be written explicitly. */
     optInIds,
   };
@@ -47,23 +64,42 @@ export const resolveActivationSets = ({
 
 /** {@link resolveActivationSets} over the tool store. */
 export const useActivationSets = (
-  pinnedIds: string[],
+  agentId: string,
   rawPlugins: AgentPluginEntry[] | undefined,
+  discoverBuiltins: boolean,
 ) => {
-  const connectorIds = useToolStore(getConnectorIdentifiers, isEqual);
-  const marketAgentSkills = useToolStore(agentSkillsSelectors.getMarketAgentSkills, isEqual);
-  const userAgentSkills = useToolStore(agentSkillsSelectors.getUserAgentSkills, isEqual);
+  const agentCreatedAt = useAgentStore((s) =>
+    agentId ? s.agentMap?.[agentId]?.createdAt : undefined,
+  );
+  const { connectorIds, connectedConnectorIds, optInConnectorIds } = useToolStore((state) => {
+    const connectorIds = getConnectorIdentifiers(state);
+    return {
+      connectorIds,
+      connectedConnectorIds: getConnectedConnectorIds(state, agentId, connectorIds),
+      optInConnectorIds: getOptInConnectorIds(state, agentId, agentCreatedAt).filter((id) =>
+        connectorIds.includes(id),
+      ),
+    };
+  }, isEqual);
+  const uninstalled = useToolStore((s) => s.uninstalledBuiltinTools);
 
   return useMemo(
     () =>
       resolveActivationSets({
+        connectedConnectorIds,
         connectorIds,
-        librarySkillIds: [...marketAgentSkills, ...userAgentSkills].map(
-          (skill) => skill.identifier,
-        ),
-        pinnedIds,
+        discoverBuiltins,
+        optInConnectorIds,
         rawPlugins,
+        uninstalled,
       }),
-    [connectorIds, marketAgentSkills, userAgentSkills, pinnedIds, rawPlugins],
+    [
+      connectedConnectorIds,
+      connectorIds,
+      discoverBuiltins,
+      optInConnectorIds,
+      rawPlugins,
+      uninstalled,
+    ],
   );
 };

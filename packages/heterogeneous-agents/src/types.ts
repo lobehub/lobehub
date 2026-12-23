@@ -115,6 +115,18 @@ export interface ExternalSignalContext {
   /** Tool name for UI labelling, e.g. `Monitor`. */
   sourceToolName: string;
   /**
+   * How the background task ended, from CC's `task_notification.status`
+   * (`killed` normalized to `stopped`). Only on `task-completion`; absent on
+   * messages persisted before it was recorded.
+   */
+  taskStatus?: 'completed' | 'failed' | 'stopped';
+  /**
+   * CC's one-line `task_notification.summary`, e.g. `Agent "Review" finished`
+   * or `Background command "Run tests" failed with exit code 1`. Only on
+   * `task-completion`.
+   */
+  taskSummary?: string;
+  /**
    * Discriminator for the trigger source — wire-stable.
    *
    * - `tool-stdout`: Monitor / long-running-tool stdout push pattern —
@@ -199,7 +211,13 @@ export interface StreamChunkData {
   content?: string;
   pluginState?: Record<string, unknown>;
   reasoning?: string;
-  snapshotMode?: 'replace';
+  /**
+   * `replace`: `content`/`reasoning` is the whole message so far. `splice`:
+   * it replaces the text from `snapshotOffset` on (see `textSnapshot.ts`).
+   */
+  snapshotMode?: 'replace' | 'splice';
+  /** Start of the replaced region for `splice`; absent for `replace`. */
+  snapshotOffset?: number;
   snapshotSeq?: number;
   /**
    * Subagent context for the entire chunk — peer to `toolsCalling`,
@@ -260,6 +278,7 @@ export interface HeterogeneousToolResultImage {
   height?: number;
   /** IANA media type, e.g. `image/png`. */
   mediaType: string;
+  name?: string;
   /** Remote URL after upload. */
   url?: string;
   /** Intrinsic width in pixels, read from the image header at upload time. */
@@ -490,6 +509,9 @@ export interface AgentEventAdapter {
    * Flush any buffered events (call at end of stream).
    */
   flush: () => HeterogeneousAgentEvent[];
+
+  /** Interpret the native CLI exit code after stdout has fully drained. */
+  resolveExitCode?: (code: number | null) => number | null;
 
   /** The session ID extracted from the agent's init event (for multi-turn resume). */
   sessionId?: string;

@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Center, CopyButton, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -80,7 +81,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
 
   const meta = [
     tAgent(webhook.topicMode === 'reuse' ? 'webhook.topicMode.reuse' : 'webhook.topicMode.new'),
-    deliveryLabel(webhook.deliversTo),
+    !webhook.routes?.some((route) => route.enabled) && deliveryLabel(webhook.deliversTo),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -89,7 +90,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
     <Flexbox gap={8}>
       <Flexbox horizontal align={'center'} gap={10} style={{ minWidth: 0 }}>
         <Center {...stylex.props(styles.iconTile)}>
-          <Icon icon={WebhookIcon} size={16} />
+          <Icon icon={WebhookIcon} size={ICON_SIZE.md} />
         </Center>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }} wrap={'wrap'}>

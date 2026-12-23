@@ -21,7 +21,7 @@ export type StopBackgroundTaskFailure = 'failed' | 'noAnswer' | 'upgradeLh';
 export const STOP_PENDING_RESET_MS = 20_000;
 
 const requestStop = async (
-  route: BackgroundTaskStopRoute,
+  route: Exclude<BackgroundTaskStopRoute, 'shell'>,
   operationId: string,
   taskId: string,
 ): Promise<StopBackgroundTaskFailure | undefined> => {
@@ -56,6 +56,7 @@ interface UseStopBackgroundTaskParams {
   route: BackgroundTaskStopRoute | undefined;
   /** Whether the task still shows as running. */
   running: boolean;
+  stopShell?: () => Promise<StopBackgroundTaskFailure | undefined>;
   taskId: string;
 }
 
@@ -68,6 +69,7 @@ export const useStopBackgroundTask = ({
   operationId,
   route,
   running,
+  stopShell,
   taskId,
 }: UseStopBackgroundTaskParams) => {
   const [stopping, setStopping] = useState(false);
@@ -83,12 +85,15 @@ export const useStopBackgroundTask = ({
     return () => clearTimeout(timer);
   }, [stopping]);
 
+  const canStop = running && (route === 'shell' ? !!stopShell : !!route && !!operationId);
+
   const stop = useCallback(async () => {
-    if (!route || !operationId || stopping) return;
+    if (!canStop || stopping) return;
     setStopping(true);
     let failure: StopBackgroundTaskFailure | undefined;
     try {
-      failure = await requestStop(route, operationId, taskId);
+      failure =
+        route === 'shell' ? await stopShell!() : await requestStop(route!, operationId!, taskId);
     } catch (error) {
       console.error('[BackgroundTasks] stop failed:', error);
       failure = 'failed';
@@ -97,7 +102,7 @@ export const useStopBackgroundTask = ({
       setStopping(false);
       onFailure(failure);
     }
-  }, [onFailure, operationId, route, stopping, taskId]);
+  }, [canStop, onFailure, operationId, route, stopShell, stopping, taskId]);
 
-  return { canStop: !!route && !!operationId && running, stop, stopping };
+  return { canStop, stop, stopping };
 };

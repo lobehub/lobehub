@@ -7,7 +7,9 @@ import { UnreadableServerResponseError } from '@/libs/trpc/client/unreadableServ
 import { fileService } from '@/services/file';
 import { ragService } from '@/services/rag';
 import { shareChatService } from '@/services/shareChat';
+import { UploadRequestError } from '@/services/upload';
 import { agentByIdSelectors } from '@/store/agent/selectors';
+import type { UploadFileItem } from '@/types/files/upload';
 
 import { useFileStore as useStore } from '../../store';
 
@@ -46,6 +48,11 @@ vi.mock('./shareVisitorUpload', async (importOriginal) => ({
   uploadShareVisitorFile: mockUploadShareVisitorFile,
 }));
 
+const { mockGetImageDimensions } = vi.hoisted(() => ({
+  mockGetImageDimensions: vi.fn(),
+}));
+vi.mock('@/utils/client/imageDimensions', () => ({ getImageDimensions: mockGetImageDimensions }));
+
 vi.mock('@/services/shareChat', () => ({
   shareChatService: {
     removeFile: vi.fn().mockResolvedValue(undefined),
@@ -55,8 +62,19 @@ vi.mock('@/services/shareChat', () => ({
 vi.mock('i18next', () => ({
   t: (
     key: string,
-    options?: { message?: string; reason?: string; requestId?: string; status?: number },
+    options?: {
+      detail?: string;
+      max?: string;
+      message?: string;
+      reason?: string;
+      requestId?: string;
+      status?: number;
+    },
   ) => {
+    if (key === 'upload.storageRejected') return `Storage rejected the upload (${options?.detail})`;
+
+    if (key === 'upload.fileTooLarge') return `Over the ${options?.max} limit`;
+
     if (key === 'upload.permissionDenied') {
       return 'You do not have permission to upload files in this workspace.';
     }
@@ -141,6 +159,35 @@ describe('useFileStore:chat', () => {
     });
 
     expect(result.current.chatContextSelectionsByContext).toEqual({});
+  });
+
+  it('keeps one reply per composer, replacing the earlier reply but no other chip', () => {
+    const { result } = renderHook(() => useStore());
+    const code: ChatContextContent = {
+      content: 'const a = 1',
+      filePath: 'a.ts',
+      id: 'code-1',
+      source: 'code',
+      type: 'text',
+    };
+    const firstReply: ChatContextContent = {
+      content: 'first quote',
+      id: 'reply-1',
+      messageId: 'msg_1',
+      senderName: 'Sienna',
+      source: 'message',
+      type: 'text',
+    };
+    const secondReply: ChatContextContent = { ...firstReply, content: 'second', id: 'reply-2' };
+
+    act(() => {
+      useStore.setState({ chatContextSelectionsByContext: {} });
+      result.current.addChatContextSelection({ contextKey: 'topic-a', selection: code });
+      result.current.setChatReplySelection({ contextKey: 'topic-a', selection: firstReply });
+      result.current.setChatReplySelection({ contextKey: 'topic-a', selection: secondReply });
+    });
+
+    expect(result.current.chatContextSelectionsByContext['topic-a']).toEqual([secondReply, code]);
   });
 
   it('moves context selections to a new conversation key without overwriting the target', () => {
@@ -251,6 +298,24 @@ describe('useFileStore:chat', () => {
       result.current.restoreChatUploadFileList(CONTEXT_KEY, []);
     });
     expect(uploadList()).toEqual([newerFile, submittedFile]);
+  });
+
+  it('restoreChatUploadFileList puts restored uploads back around a retained failed one', () => {
+    const { result } = renderHook(() => useStore());
+    const a = { id: 'a', status: 'success' };
+    const failed = { id: 'b', status: 'error' };
+    const c = { id: 'c', status: 'success' };
+    const newer = { id: 'new', status: 'uploading' };
+
+    // The send took a and c; the failed b stayed, and a newer draft arrived meanwhile.
+    act(() => {
+      useStore.setState({
+        chatUploadFileListByContext: { [CONTEXT_KEY]: [failed, newer] } as any,
+      });
+      result.current.restoreChatUploadFileList(CONTEXT_KEY, [a, c] as any, ['a', 'b', 'c']);
+    });
+
+    expect(uploadList()).toEqual([a, failed, c, newer]);
   });
 
   // Regression: one global upload list showed a conversation's attachments in
@@ -508,6 +573,30 @@ describe('useFileStore:chat', () => {
     expect(uploadWithProgress).toHaveBeenCalledTimes(1);
   });
 
+  // A message sent mid-upload lays its images out by ratio; without it a blank strip shows.
+  it('gives an image chip its dimensions before the upload finishes', async () => {
+    mockAgentMode({ enableAgentMode: false, heterogeneous: false });
+    const dimensions = { height: 100, ratio: 2, width: 200 };
+    mockGetImageDimensions.mockResolvedValueOnce(dimensions);
+
+    const { result } = renderHook(() => useStore());
+    let atUploadStart: unknown;
+    vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(async () => {
+      atUploadStart = uploadList()?.[0]?.dimensions;
+      return undefined;
+    });
+
+    await act(async () => {
+      await result.current.uploadChatFiles(
+        CONTEXT_KEY,
+        [new File(['gif'], 'wide.gif', { type: 'image/gif' })],
+        AGENT_ID,
+      );
+    });
+
+    expect(atUploadStart).toEqual(dimensions);
+  });
+
   it('keeps a permission-denied upload in place with a retryable error', async () => {
     mockAgentMode({ enableAgentMode: false, heterogeneous: false });
 
@@ -531,6 +620,135 @@ describe('useFileStore:chat', () => {
         status: 'error',
       }),
     ]);
+  });
+
+  // Regression (T-14442): a 117 MB zip's last S3 part was refused over HTTP/2, the
+  // rejection carried the empty `statusText`, and the chip failed with no reason.
+  it('never leaves a failed upload without a reason', async () => {
+    mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+
+    const { result } = renderHook(() => useStore());
+    const file = new File(['zip'], 'readme.zip', { type: 'application/zip' });
+    vi.spyOn(result.current, 'uploadWithProgress').mockRejectedValue('');
+
+    await act(async () => {
+      await result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+    });
+
+    expect(uploadList()).toEqual([
+      expect.objectContaining({ error: 'File upload failed.', status: 'error' }),
+    ]);
+  });
+
+  it('names the storage status and code when storage refuses the upload', async () => {
+    mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+
+    const { result } = renderHook(() => useStore());
+    const file = new File(['zip'], 'readme.zip', { type: 'application/zip' });
+    vi.spyOn(result.current, 'uploadWithProgress').mockRejectedValue(
+      new UploadRequestError({ code: 'RequestTimeout', status: 400 }),
+    );
+
+    await act(async () => {
+      await result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+    });
+
+    expect(uploadList()).toEqual([
+      expect.objectContaining({
+        error: 'Storage rejected the upload (HTTP 400 · RequestTimeout)',
+        status: 'error',
+      }),
+    ]);
+    expect(uploadList()[0].retryable).not.toBe(false);
+  });
+
+  it('states the size limit and offers no retry for a file over it', async () => {
+    mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+
+    const { result } = renderHook(() => useStore());
+    const file = new File(['zip'], 'huge.zip', { type: 'application/zip' });
+    const uploadWithProgress = vi
+      .spyOn(result.current, 'uploadWithProgress')
+      .mockRejectedValue(new Error('Files larger than 2147483647 bytes cannot be uploaded'));
+
+    await act(async () => {
+      await result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+    });
+
+    expect(uploadList()).toEqual([
+      expect.objectContaining({ error: 'Over the 2 GB limit', retryable: false, status: 'error' }),
+    ]);
+
+    await act(async () => {
+      await result.current.retryChatUploadFile(CONTEXT_KEY, uploadList()[0].id);
+    });
+    expect(uploadWithProgress).toHaveBeenCalledOnce();
+  });
+
+  describe('removing a chip while it uploads', () => {
+    it('cancels the transfer and deletes nothing server-side', async () => {
+      mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+      const removeFile = vi.spyOn(fileService, 'removeFile').mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useStore());
+      const file = new File(['zip'], 'readme.zip', { type: 'application/zip' });
+      let signal: AbortSignal | undefined;
+      vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(
+        ({ abortController }) =>
+          new Promise((resolve) => {
+            signal = abortController?.signal;
+            signal?.addEventListener('abort', () => resolve(undefined));
+          }),
+      );
+
+      let upload!: Promise<void>;
+      await act(async () => {
+        upload = result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+        await vi.waitFor(() => expect(uploadList()).toHaveLength(1));
+      });
+      const pending = uploadList()[0] as UploadFileItem;
+      expect(pending.status).toBe('pending');
+
+      await act(async () => {
+        await result.current.removeChatUploadFile(CONTEXT_KEY, pending.id);
+        await upload;
+      });
+
+      expect(signal?.aborted).toBe(true);
+      expect(uploadList()).toEqual([]);
+      expect(removeFile).not.toHaveBeenCalled();
+    });
+
+    it('deletes a file record that lands after the chip was removed', async () => {
+      mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+      const removeFile = vi.spyOn(fileService, 'removeFile').mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useStore());
+      const file = new File(['zip'], 'readme.zip', { type: 'application/zip' });
+      let finish!: () => void;
+      vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            // createFile is not cancellable: the record arrives despite the abort.
+            finish = () => resolve({ id: 'file-landed', url: 'https://example.com/f' });
+          }),
+      );
+
+      let upload!: Promise<void>;
+      await act(async () => {
+        upload = result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+        await vi.waitFor(() => expect(uploadList()).toHaveLength(1));
+      });
+
+      await act(async () => {
+        await result.current.removeChatUploadFile(CONTEXT_KEY, uploadList()[0].id);
+        finish();
+        await upload;
+      });
+
+      expect(removeFile).toHaveBeenCalledWith('file-landed');
+      expect(ragService.parseFileContent).not.toHaveBeenCalled();
+    });
   });
 
   // Regression: a gateway HTML error page answered the upload API and the card
@@ -804,6 +1022,69 @@ describe('useFileStore:chat', () => {
       // message must NOT be deleted
       expect(uploadList()).toEqual([]);
       expect(removeFile).not.toHaveBeenCalled();
+    });
+  });
+  describe('handing chips to a message that sends while they upload', () => {
+    it('keeps an in-flight upload reporting to its chip at the new key', async () => {
+      mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+      const { result } = renderHook(() => useStore());
+      const file = new File(['zip'], 'readme.zip', { type: 'application/zip' });
+      let finish!: () => void;
+      vi.spyOn(result.current, 'uploadWithProgress').mockImplementation(
+        ({ onStatusUpdate, uploadId }) =>
+          new Promise((resolve) => {
+            finish = () => {
+              onStatusUpdate?.({
+                id: uploadId!,
+                type: 'updateFile',
+                value: { fileUrl: 'https://f/readme.zip', id: 'file-readme', status: 'success' },
+              });
+              resolve({ id: 'file-readme', url: 'https://f/readme.zip' });
+            };
+          }),
+      );
+
+      let upload!: Promise<void>;
+      await act(async () => {
+        upload = result.current.uploadChatFiles(CONTEXT_KEY, [file], AGENT_ID);
+        await vi.waitFor(() => expect(uploadList()).toHaveLength(1));
+      });
+
+      act(() => result.current.takeChatUploadFiles(CONTEXT_KEY, [uploadList()[0].id], 'message'));
+      expect(uploadList()).toEqual([]);
+
+      await act(async () => {
+        finish();
+        await upload;
+      });
+
+      expect(useStore.getState().chatUploadFileListByContext.message).toEqual([
+        expect.objectContaining({ id: 'file-readme', status: 'success' }),
+      ]);
+      expect(uploadList()).toEqual([]);
+    });
+
+    it('retries a failed upload in its original position', async () => {
+      mockAgentMode({ enableAgentMode: true, heterogeneous: false });
+      const { result } = renderHook(() => useStore());
+      const first = new File(['a'], 'a.zip', { type: 'application/zip' });
+      const second = new File(['b'], 'b.zip', { type: 'application/zip' });
+      vi.spyOn(result.current, 'uploadWithProgress')
+        .mockRejectedValueOnce(new UploadRequestError({ status: 500 }))
+        .mockResolvedValue({ id: 'file-x', url: 'https://f/x.zip' });
+
+      await act(async () => {
+        await result.current.uploadChatFiles(CONTEXT_KEY, [first, second], AGENT_ID);
+      });
+      expect(uploadList().map((item) => item.file.name)).toEqual(['a.zip', 'b.zip']);
+      expect(uploadList()[0].status).toBe('error');
+
+      await act(async () => {
+        await result.current.retryChatUploadFile(CONTEXT_KEY, uploadList()[0].id);
+      });
+
+      expect(uploadList().map((item) => item.file.name)).toEqual(['a.zip', 'b.zip']);
+      expect(uploadList()[0].status).not.toBe('error');
     });
   });
 });

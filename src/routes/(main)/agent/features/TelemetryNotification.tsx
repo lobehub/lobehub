@@ -63,7 +63,7 @@ const TelemetryNotification = memo<{ mobile?: boolean }>(({ mobile }) => {
         </Flexbox>
         <Flexbox horizontal gap={8}>
           <Button
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               updateTelemetry(true);
             }}
@@ -71,7 +71,7 @@ const TelemetryNotification = memo<{ mobile?: boolean }>(({ mobile }) => {
             {t('telemetry.allow')}
           </Button>
           <Button
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               updateTelemetry(false);
             }}

@@ -20,6 +20,27 @@ export const STATUS_META: Record<TaskStatus, StatusMeta> = {
   scheduled: { ...TASK_STATUS_VISUALS.scheduled, label: 'Scheduled', labelKey: 'status.scheduled' },
 };
 
+/**
+ * A recurring task's `paused` status holds its schedule: no tick fires until
+ * it is resumed, so it reads as "Paused". A one-off task stays "Pending review".
+ */
+const SCHEDULED_PAUSED_META: StatusMeta = {
+  ...STATUS_META.paused,
+  label: 'Paused',
+  labelKey: 'status.pausedScheduled',
+};
+
+/** True when the task runs on a schedule or heartbeat. */
+export const isScheduledTask = (task: { automationMode?: string | null }): boolean =>
+  !!task.automationMode;
+
+/**
+ * The status meta to render for a task. Pass `scheduled` for a recurring task
+ * (see {@link isScheduledTask}) so its `paused` status reads "Paused".
+ */
+export const getTaskStatusMeta = (status: TaskStatus, scheduled?: boolean): StatusMeta =>
+  scheduled && status === 'paused' ? SCHEDULED_PAUSED_META : STATUS_META[status];
+
 export const USER_SELECTABLE_STATUSES: TaskStatus[] = [
   'backlog',
   'paused',

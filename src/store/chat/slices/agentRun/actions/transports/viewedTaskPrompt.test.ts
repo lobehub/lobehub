@@ -1,6 +1,7 @@
 import type { TaskDetailData } from '@lobechat/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useGoalStore } from '@/store/goal';
 import { useTaskStore } from '@/store/task';
 
 import { buildViewedTaskPrompt, withHeteroContext } from './viewedTaskPrompt';
@@ -74,6 +75,28 @@ describe('withHeteroContext', () => {
 
     expect(systemContext).toMatch(/^Agent rules\n\n<page_context>/);
     expect(systemContext).toContain('Make images in the task content draggable');
+  });
+
+  // The local Claude Code / Codex run builds its own context, so the Goal page
+  // side chat must hand it the goal on screen, as the built-in agent gets.
+  it('appends the viewed goal overview to the agent system context', () => {
+    useGoalStore.setState({
+      goalGraphById: {
+        'goal-viewed': {
+          decisions: [],
+          goal: { id: 'goal-viewed', status: 'running', title: 'Migrate Channel to Cloud' },
+          nodes: [{ kind: 'task', status: 'running', title: 'Move the server half' }],
+        } as never,
+      },
+    });
+
+    const systemContext = withHeteroContext('Agent rules', 'How is this goal going?', {
+      viewedGoal: { goalId: 'goal-viewed' },
+    });
+
+    expect(systemContext).toMatch(/^Agent rules\n\n<goal_overview>/);
+    expect(systemContext).toContain('Goal: Migrate Channel to Cloud [running]');
+    expect(systemContext).toContain('[running] Move the server half');
   });
 
   it('keeps the agent system context as is outside Tasks', () => {

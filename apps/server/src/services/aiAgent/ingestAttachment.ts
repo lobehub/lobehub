@@ -1,3 +1,4 @@
+import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import debug from 'debug';
 import mime from 'mime';
 import sharp from 'sharp';
@@ -117,7 +118,7 @@ export async function ingestAttachment(
   if (source.buffer) {
     buffer = source.buffer;
   } else if (source.url) {
-    const response = await fetch(source.url);
+    const response = await ssrfSafeFetch(source.url, undefined, { allowPrivateIPAddress: false });
     if (!response.ok) {
       throw new Error(`Failed to fetch attachment: ${response.status} ${response.statusText}`);
     }

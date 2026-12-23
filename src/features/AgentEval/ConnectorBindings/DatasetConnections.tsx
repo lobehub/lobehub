@@ -74,7 +74,7 @@ const DatasetConnectionsEditor = ({
           <Button disabled={saving} onClick={onClose}>
             {t('connections.cancel')}
           </Button>
-          <Button disabled={partial} loading={saving} type="primary" onClick={() => void save()}>
+          <Button disabled={partial} loading={saving} variant="primary" onClick={() => void save()}>
             {t('connections.save')}
           </Button>
         </Flexbox>

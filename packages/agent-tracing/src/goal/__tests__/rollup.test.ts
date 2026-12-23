@@ -71,6 +71,24 @@ describe('buildGoalTraceRollup', () => {
     expect(rollup.ticksTotal).toBe(4);
   });
 
+  it('counts every run of an advance that folded in its repeats', () => {
+    const rollup = buildGoalTraceRollup(
+      trajectory([
+        advance(0, 'create'),
+        advance(1, 'sweep', {
+          repeats: 4,
+          ticks: [tick({ branch: 'no_frontier', outcome: 'no_progress' })],
+        }),
+      ]),
+    );
+
+    expect(rollup.advancesTotal).toBe(6);
+    expect(rollup.advancesByTrigger).toEqual({ create: 1, sweep: 5 });
+    expect(rollup.advancesByOutcome).toEqual({ advanced: 1, no_progress: 5 });
+    expect(rollup.ticksTotal).toBe(6);
+    expect(rollup.ticksByBranch).toEqual({ dispatch_task: 1, no_frontier: 5 });
+  });
+
   it('dedupes child operations across advances', () => {
     // The same operation can be reported by the advance that started it and by
     // the one that consumed its result.

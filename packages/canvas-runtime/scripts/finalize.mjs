@@ -22,7 +22,12 @@ export const finalizeCanvasRuntime = async (dist, major) => {
     await Promise.all(cssFiles.map((file) => rm(path.join(dist, file))));
   }
   const files = await Promise.all(
-    ['canvas-runtime.js', 'canvas-runtime-highlight.js', 'canvas-runtime-mermaid.js']
+    [
+      'canvas-runtime.js',
+      'canvas-runtime-highlight.js',
+      'canvas-runtime-math.js',
+      'canvas-runtime-mermaid.js',
+    ]
       .sort()
       .map(async (file) => {
         const bytes = await readFile(path.join(dist, file));

@@ -313,6 +313,7 @@ describe('HeterogeneousPersistenceHandler', () => {
         code: 'cli_not_found',
       });
       expect(asst.error.message).toContain('was not found');
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
     });
 
     it('finish() projects the terminal error by assistant id after runningOperation was cleared', async () => {

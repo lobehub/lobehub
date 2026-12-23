@@ -112,7 +112,7 @@ export const useDataExportItem = ({
           <Button
             icon={<Icon icon={Download} />}
             loading={downloading}
-            type={'primary'}
+            variant={'primary'}
             onClick={download}
           >
             {t('storage.actions.export.download')}

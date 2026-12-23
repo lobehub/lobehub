@@ -83,10 +83,11 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
-      findById: vi.fn().mockResolvedValue(null),
+      findById: vi.fn(async (id: string) => ({ id, metadata: {} })),
     };
   }),
 }));
@@ -228,6 +229,7 @@ describe('AiAgentService.execAgent - resume mode', () => {
         sessionId: 'session-1',
         threadId: 'thread-1',
         topicId: 'topic-1',
+        viewModelPluginState: true,
       },
       expect.any(Object),
     );

@@ -2,6 +2,7 @@ import type { AgentRuntime, AgentRuntimeContext } from '@lobechat/agent-runtime'
 import { getLlmCallCount } from '@lobechat/agent-runtime';
 import debug from 'debug';
 
+import type { MessageRowCache } from '@/database/models/message';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
 
 import { isSuccessLikeCompletionReason } from '../../CompletionLifecycle';
@@ -25,6 +26,7 @@ export type StepRunStepDeps = Pick<
   | 'parkForClientLlm'
   | 'publishSubAgentProgress'
   | 'queryUiMessages'
+  | 'refreshMessagesFromDB'
   | 'shouldContinueExecution'
   | 'streamManager'
 >;
@@ -86,17 +88,22 @@ export async function runAndReconcileStep(
   }));
 
   // Check if the operation was interrupted while the step was executing
-  // (e.g., user clicked abort during a long LLM call). Prefer the tiny
-  // sentinel, then check the persisted status: some stops (share-run gate,
-  // client LLM wait, intervention) persist `status: 'interrupted'` without
-  // the sentinel. Only the status is read, not the whole state blob.
-  const sentinelInterrupted = await deps.coordinator.isInterrupted(operationId);
-  const wasInterrupted = sentinelInterrupted
-    ? true
-    : (await deps.coordinator.loadAgentStatus(operationId)) === 'interrupted';
+  // (e.g., user clicked abort during a long LLM call).
+  const wasInterrupted = await deps.coordinator.isStopped(operationId);
   logToolCallPc(operationId, stepIndex, 'post.latest_state_loaded', () => ({
     interrupted: wasInterrupted,
   }));
+
+  // An executor skipped its re-read and left the list to the next step entry
+  // (`messagesStale`). A step that stops here has no next entry, so read now:
+  // the abort path, the terminal save and the completion read this list.
+  if (
+    stepResult.newState.messagesStale &&
+    (wasInterrupted || !deps.shouldContinueExecution(stepResult.newState, stepResult.nextContext))
+  ) {
+    stepResult.newState.messages = await deps.refreshMessagesFromDB(stepResult.newState);
+    delete stepResult.newState.messagesStale;
+  }
   if (wasInterrupted) {
     // Stop can be persisted after a client-tool executor's last local
     // signal check but before this reconciliation read. If that executor
@@ -160,6 +167,7 @@ export async function saveAndPublishStep(
     assertOwnership,
     deferMessagePatch,
     gatewayMessagePatchEnabled,
+    messageRowCache,
     operationId,
     startAt,
     stepIndex,
@@ -174,6 +182,8 @@ export async function saveAndPublishStep(
      */
     deferMessagePatch: boolean;
     gatewayMessagePatchEnabled: boolean;
+    /** See `AgentExecutionParams.messageRowCache`. */
+    messageRowCache?: MessageRowCache;
     operationId: string;
     startAt: number;
     stepIndex: number;
@@ -245,10 +255,13 @@ export async function saveAndPublishStep(
         stepIndex,
       };
     } else {
-      // Without group members, like the entry read it is diffed against.
+      // Read like the entry read it is diffed against: without group members
+      // and without the tool payload keys the projection drops.
       const settledUiMessages = await deps.queryUiMessages(stepResult.newState, {
+        rowCache: messageRowCache,
         skipCompressedMembers: true,
         skipWorks: shouldContinue,
+        viewModelPluginState: true,
       });
       if (settledUiMessages) {
         await publishStepMessagePatch(deps, {

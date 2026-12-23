@@ -1,14 +1,7 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import {
-  ClipboardCheckIcon,
-  HouseIcon,
-  LayoutDashboardIcon,
-  ListTodoIcon,
-  SettingsIcon,
-  TargetIcon,
-} from 'lucide-react';
+import { HouseIcon, LayoutDashboardIcon, ListTodoIcon, SettingsIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
@@ -24,7 +17,6 @@ import { useCurrentProjectDetail, useProjectByRef, useProjectStore } from '@/sto
 
 import { projectComposerAgents } from '../Workspace/projectComposerAgents';
 import {
-  getProjectAcceptancePath,
   getProjectDashboardPath,
   getProjectGoalsPath,
   getProjectHomePath,
@@ -48,7 +40,6 @@ const ProjectSidebarContent = memo(() => {
   const projectHomePath = getProjectHomePath(projectId!);
   const projectTasksPath = getProjectTasksPath(projectId!);
   const projectGoalsPath = getProjectGoalsPath(projectId!);
-  const projectAcceptancePath = getProjectAcceptancePath(projectId!);
   const projectDashboardPath = getProjectDashboardPath(projectId!);
 
   // The main agent leads the composer list; its meta names its topic group before any topic.
@@ -80,17 +71,12 @@ const ProjectSidebarContent = memo(() => {
             title={t('sections.home')}
             onClick={() => navigate(projectHomePath)}
           />
+          {/* Goals and scheduled tasks are tabs of the task page, so one entry covers all three. */}
           <NavItem
-            active={pathname === projectTasksPath}
+            active={pathname === projectTasksPath || pathname === projectGoalsPath}
             icon={ListTodoIcon}
             title={t('sections.tasks')}
             onClick={() => navigate(projectTasksPath)}
-          />
-          <NavItem
-            active={pathname === projectGoalsPath}
-            icon={TargetIcon}
-            title={t('sections.goals')}
-            onClick={() => navigate(projectGoalsPath)}
           />
           {dashboardEnabled && (
             <NavItem
@@ -100,12 +86,6 @@ const ProjectSidebarContent = memo(() => {
               onClick={() => navigate(projectDashboardPath)}
             />
           )}
-          <NavItem
-            active={isProjectSectionActive(pathname, projectAcceptancePath)}
-            icon={ClipboardCheckIcon}
-            title={t('sections.acceptance')}
-            onClick={() => navigate(projectAcceptancePath)}
-          />
           <NavItem
             active={pathname.includes(`/project/${projectId}/settings`)}
             icon={SettingsIcon}

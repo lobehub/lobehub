@@ -1,6 +1,11 @@
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { DEFAULT_MAX_REPAIR_ROUNDS, isCheckWaivedByDispute } from '@lobechat/const/verify';
-import type { VerifyAgentPlanConfig, VerifyCheckItem, VerifyRunMetadata } from '@lobechat/types';
+import {
+  RequestTrigger,
+  type VerifyAgentPlanConfig,
+  type VerifyCheckItem,
+  type VerifyRunMetadata,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -210,6 +215,10 @@ export const createRepairRunner = (params: {
         ...(provider ? { provider } : {}),
         suppressUserMessage: true,
         ...(taskId ? { taskId } : {}),
+        // LobeHub-routed model calls must name a trigger. Not inherited from the
+        // repaired run: a recallable one (e.g. `chat`) would make the completion
+        // gate treat this internal round as a top-level run and push the user.
+        trigger: RequestTrigger.Verify,
         userInterventionConfig: { approvalMode: 'headless' },
       })
       .catch((error) => {
@@ -508,7 +517,17 @@ export class VerifyRepairService {
     // and (b) is surfaced into the repair run's context by VerifyMessageProcessor
     // — the durable home of the round's repair prompt (structured backing data
     // still lives per-check on verify_check_results.suggestion / toulmin).
-    const verifyMessage = await this.messageModel.findVerifyMessageByOperationId(operationId);
+    // The topic keeps the lookup inside its own rows; without it every message the user has
+    // is searched for the marker.
+    const operation = await new AgentOperationModel(
+      this.db,
+      this.userId,
+      this.workspaceId,
+    ).findById(operationId);
+    const verifyMessage = await this.messageModel.findVerifyMessageByOperationId(
+      operationId,
+      operation?.topicId ?? undefined,
+    );
     if (verifyMessage) {
       await this.messageModel.update(verifyMessage.id, { content: instruction });
     } else {

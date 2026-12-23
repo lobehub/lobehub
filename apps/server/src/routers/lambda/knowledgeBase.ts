@@ -15,6 +15,7 @@ import { DEDICATED_KNOWLEDGE_BASE_TYPES, DEFAULT_RESOURCE_ACCESS_LEVELS } from '
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
   getWorkspaceScopedPermissionMatches,
@@ -28,8 +29,8 @@ import {
   isWorkspaceNonOwner,
 } from './_helpers/assertWorkspaceRowManageable';
 import {
-  assertContentsNotInRestrictedKnowledgeBase,
   assertKnowledgeBaseBrowsable,
+  assertKnowledgeItemsAccessible,
   filterRestrictedKnowledgeBases,
   getUseLevelKnowledgeBaseIds,
 } from './_helpers/knowledgeBaseAccess';
@@ -62,34 +63,6 @@ export const mergeKnowledgeBaseCover = (
 ): Record<string, unknown> => {
   const { cover: _previous, ...rest } = (settings as Record<string, unknown> | null) ?? {};
   return cover ? { ...rest, cover } : rest;
-};
-
-const assertKnowledgeItemsAccessible = async (
-  ctx: {
-    documentModel: DocumentModel;
-    fileModel: FileModel;
-    serverDB: ConstructorParameters<typeof DocumentModel>[0];
-    userId: string;
-    workspaceId?: string | null;
-  },
-  ids: string[],
-): Promise<void> => {
-  const uniqueIds = [...new Set(ids)];
-  const documentIds = uniqueIds.filter((id) => id.startsWith('docs_'));
-  const fileIds = uniqueIds.filter((id) => !id.startsWith('docs_'));
-  const [documents, files] = await Promise.all([
-    ctx.documentModel.findByIds(documentIds),
-    ctx.fileModel.findByIds(fileIds),
-  ]);
-
-  if (documents.length + files.length !== uniqueIds.length) {
-    throw new TRPCError({
-      code: 'NOT_FOUND',
-      message: 'One or more resources were not found or are not accessible',
-    });
-  }
-
-  await assertContentsNotInRestrictedKnowledgeBase(ctx, uniqueIds);
 };
 
 const knowledgeBaseProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
@@ -180,6 +153,25 @@ export const knowledgeBaseRouter = router({
       return ctx.knowledgeRepo.reorderItems(input);
     }),
 
+  /**
+   * Re-root the rows `getKnowledgeTreeHealth` reports, so a library broken by a
+   * bad parent link comes back in one call instead of one `lh kb move` per row.
+   */
+  repairKnowledgeTree: knowledgeBaseProcedure
+    .use(withScopedPermission('knowledge_base:update'))
+    .input(z.object({ knowledgeBaseId: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const kb = await ctx.knowledgeBaseModel.findById(input.knowledgeBaseId);
+      if (!kb) throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+        userId: kb.userId,
+        visibility: kb.visibility ?? null,
+        workspaceId: kb.workspaceId ?? null,
+      });
+
+      return ctx.knowledgeRepo.reRootUnreachableDocuments(input.knowledgeBaseId);
+    }),
+
   createKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:create'))
     .input(
@@ -242,6 +234,15 @@ export const knowledgeBaseRouter = router({
       const additionalSize = await ctx.knowledgeBaseModel.countFileUsage(input.id);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.knowledgeBaseModel.countAuthoredDocuments?.(input.id)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });
@@ -522,6 +523,15 @@ export const knowledgeBaseRouter = router({
       const additionalSize = await ctx.knowledgeBaseModel.countFileUsage(input.id);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.knowledgeBaseModel.countAuthoredDocuments?.(input.id)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });

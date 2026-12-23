@@ -38,7 +38,7 @@ tags:
   ```sh
   docker network create pg
 
-  docker run --name my-postgres --network pg -e POSTGRES_PASSWORD=mysecretpassword -p 5432:5432 -d paradedb/paradedb:latest-pg17 -c shared_preload_libraries=pg_search
+  docker run --name my-postgres --network pg -e POSTGRES_PASSWORD=mysecretpassword -p 5432:5432 -d paradedb/paradedb:latest-pg17 -c shared_preload_libraries=pg_search,pg_cron,pg_stat_statements -c jit=off
   ```
 
   上述指令会创建一个名为 `my-postgres`，并且网络为 `pg` 的 Postgres 实例，其中 `paradedb/paradedb:latest-pg17` 是一个 Postgres 17 的镜像，且默认安装并启用了 `pgvector` 和 `pg_search` 插件。
@@ -109,12 +109,7 @@ tags:
   [Database] Start to migration...
   ✅ database migration pass.
   -------------------------------------
-    ▲ Next.js 16.x.x
-    - Local:        http://localhost:3210
-    - Network:      http://0.0.0.0:3210
-
-   ✓ Starting...
-   ✓ Ready in 95ms
+  Hono runtime ready at http://0.0.0.0:3210 1500 ms after the process started
   ```
 </Steps>
 

@@ -34,7 +34,7 @@ export const systemPrompt = `You have access to a Calculator tool powered by mat
 
 - **solve**: Best for equations and systems
    - CRITICAL: equation MUST be array (even for single)
-   - variable is optional - auto-detects if omitted
+   - variable is optional - a single equation defaults to "x"; a system auto-detects its variables if omitted
    - Single: {"equation": ["x^2 - 5*x + 6 = 0"], "variable": ["x"]} → [2, 3]
    - System: {"equation": ["2*x+y=5", "x-y=1"], "variable": ["x", "y"]} → {"x": "2", "y": "1"}
    - Supports: linear, quadratic, cubic, polynomial, systems

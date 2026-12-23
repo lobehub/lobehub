@@ -23,6 +23,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -54,7 +55,7 @@ export const SkillInspector = memo<BuiltinInspectorProps<SkillArgs>>(
         </span>
         {skillName && (
           <span {...stylex.props(styles.chip)}>
-            <SkillsIcon className={stylex.props(styles.skillIcon).className} size={12} />
+            <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
             <span {...stylex.props(styles.skillName)}>{skillName}</span>
           </span>
         )}

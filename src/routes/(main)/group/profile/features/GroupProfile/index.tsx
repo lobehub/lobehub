@@ -221,7 +221,7 @@ const GroupProfile = memo(() => {
         >
           <Button
             icon={PlayIcon}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               if (!groupId) return;
               router.push(urlJoin('/group', groupId));
@@ -243,7 +243,7 @@ const GroupProfile = memo(() => {
             icon={Settings2Icon}
             size={'small'}
             style={{ color: theme.colorTextSecondary }}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               if (!canEdit) return;
 

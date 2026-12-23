@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { ChatCompletionTool } from '../types/chat';
@@ -119,8 +119,8 @@ describe('validateToolLimits', () => {
     let originalLength: number;
 
     beforeEach(() => {
-      originalLength = DEFAULT_MODEL_PROVIDER_LIST.length;
-      DEFAULT_MODEL_PROVIDER_LIST.push({
+      originalLength = getDefaultModelProviderList().length;
+      getDefaultModelProviderList().push({
         chatModels: [],
         id: SYNTHETIC_ID,
         name: 'Synthetic',
@@ -130,7 +130,7 @@ describe('validateToolLimits', () => {
     });
 
     afterEach(() => {
-      DEFAULT_MODEL_PROVIDER_LIST.length = originalLength;
+      getDefaultModelProviderList().length = originalLength;
     });
 
     it('throws when payload size exceeds maxToolPayloadBytes', () => {

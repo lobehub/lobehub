@@ -4,12 +4,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import type { ChatInputEditor } from '@/features/ChatInput';
 import { saveDraft } from '@/features/ChatInput/draftStorage';
 import type { SendButtonHandler } from '@/features/ChatInput/store/initialState';
-import { appendTaskAttachments } from '@/features/Home/InputArea/taskAttachments';
-import { taskNameFromMessage } from '@/features/Home/InputArea/taskName';
 import { getProjectTopicPath } from '@/features/Projects/Layout/navigation';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { agentService } from '@/services/agent';
@@ -19,14 +16,6 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import type { ProjectDetail } from '@/store/project';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
-import { useTaskStore } from '@/store/task';
-
-/**
- * `chat` hands the message to the chosen project agent in a new project
- * conversation. `task` records it as a task for that agent straight away,
- * without a model round trip.
- */
-export type ProjectComposerMode = 'chat' | 'task';
 
 const TITLE_LENGTH = 50;
 
@@ -114,22 +103,20 @@ export class AttachmentsNotReadyError extends Error {
 
 export const useProjectComposer = (
   project: ProjectDetail['project'],
-  mode: ProjectComposerMode,
   /** The project agent the message goes to; the main agent unless the user picked another. */
   agentId: string,
   /**
    * Where the conversation works: a project repository in the cloud sandbox
    * (the server picks the first when unset), or a project folder on a device.
    */
-  place: { directoryId?: string; environmentId?: string } = {},
+  place: { directoryId?: string; environmentId?: string; withoutEnvironment?: boolean } = {},
 ) => {
-  const { directoryId, environmentId } = place;
+  const { directoryId, environmentId, withoutEnvironment } = place;
   const { t } = useTranslation('project');
   const navigate = useWorkspaceAwareNavigate();
   const workspaceSlug = useActiveWorkspaceSlug();
   const createProjectTopic = useProjectDirectoryStore((s) => s.createProjectTopic);
   const startDirectoryTopic = useProjectDirectoryStore((s) => s.startTopic);
-  const createTask = useTaskStore((s) => s.createTask);
   const sendMessage = useChatStore((s) => s.sendMessage);
   const clearChatUploadFileList = useFileStore((s) => s.clearChatUploadFileList);
   const [sending, setSending] = useState(false);
@@ -148,23 +135,6 @@ export const useProjectComposer = (
 
     setSending(true);
     try {
-      if (mode === 'task') {
-        const task = await createTask({
-          assigneeAgentId: agentId,
-          editorData: appendTaskAttachments(editorData, message, files),
-          instruction: message || title,
-          name: taskNameFromMessage(message || title),
-          projectId: project.id,
-        });
-        clearContent();
-        clearChatUploadFileList(
-          composerKey,
-          files.map((file) => file.id),
-        );
-        if (task) navigate(taskDetailPath(task.identifier, undefined, task.name));
-        return;
-      }
-
       // The conversation is created inside the project first, so the project
       // owns it from the start, and the message is sent into that exact topic.
       // Sending here rather than after the page loads keeps the attachments,
@@ -178,7 +148,13 @@ export const useProjectComposer = (
           ? startDirectoryTopic(directoryId, agentId, title).catch((error: unknown) => {
               throw new DirectoryUnavailableError(error);
             })
-          : createProjectTopic({ agentId, environmentId, projectId: project.id, title }),
+          : createProjectTopic({
+              agentId,
+              environmentId,
+              projectId: project.id,
+              title,
+              ...(withoutEnvironment && { withoutEnvironment: true }),
+            }),
         ensureAgentConfigLoaded(agentId),
       ]);
       // Open the conversation right away: the send shows its message there

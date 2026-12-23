@@ -163,7 +163,7 @@ const MemberProfile = memo(() => {
           <Button
             disabled={!canEdit}
             icon={PlayIcon}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               if (!groupId) return;
               router.push(urlJoin('/group', groupId));

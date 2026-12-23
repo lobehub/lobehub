@@ -5,8 +5,8 @@ import type {
   AgentManagementContext,
   AvailablePluginInfo,
   AvailableProviderInfo,
-  OnboardingContext,
   RevokedDocumentReads,
+  ToolDiscoveryConfig,
 } from '@lobechat/context-engine';
 import type {
   AgentAccountContext,
@@ -93,8 +93,6 @@ export interface ContextFactRequest {
   agentId?: string;
   /** Plugin identifiers the agent explicitly disabled (tri-state entries). */
   disabledPluginIds?: string[];
-  /** Tools offered for activation in the current step. */
-  discoverableTools?: ReadonlyArray<{ identifier: string }>;
   /** Agent being edited in the Profile panel, when the agent builder is active. */
   editingAgentId?: string;
   /** Group being edited in the group Profile panel, when the group builder is active. */
@@ -116,14 +114,10 @@ export interface ContextFactRequest {
   mentionedAgents?: RuntimeMentionedAgent[];
   /** Conversation as the engine will see it (history hints already applied). */
   messages: UIChatMessage[];
-  /**
-   * Identifiers the agent turned on (every `plugins` entry that is not
-   * disabled). A connector is opt-in per agent, so a connected service absent
-   * from it is not offered as usable. Omitted = no opt-in cut.
-   */
-  optedInPluginIds?: string[];
   /** Present only on a shared-agent visitor run. */
   shareVisitor?: Pick<AgentShareVisitorContext, 'agentId' | 'visitorUserId'>;
+  /** Tools offered for activation in the current step. */
+  toolDiscoveryConfig?: ToolDiscoveryConfig;
   topicId?: string;
   workspaceId?: string;
 }
@@ -163,8 +157,6 @@ export interface ContextFactProviders {
   /** The agent row the builder or group builder is editing. */
   getAgentDefinition?: (agentId: string) => Promise<AgentDefinitionFacts | null | undefined>;
   getGroup?: (groupId: string) => Promise<GroupFacts | null | undefined>;
-  /** Persona / SOUL / initial user info for the onboarding agent. */
-  getOnboardingContext?: () => Promise<OnboardingContext | null | undefined>;
   /** The topic's plan document, when one exists. */
   getPlanDocument?: (topicId: string) => Promise<PlanDocumentFacts | null | undefined>;
   /**
@@ -221,7 +213,14 @@ export interface ContextFactProviders {
    * ephemeral, which is what every run without one gets.
    */
   resolveSandboxPersistence?: () => Promise<
-    { cwd?: string; mode: 'drive' | 'ephemeral' | 'persistent'; workingDir?: string } | undefined
+    | {
+        cwd?: string;
+        mode: 'drive' | 'ephemeral' | 'persistent';
+        /** The repositories the topic's environment checks out, in order. */
+        repositories?: { folder?: string; ref?: string; repository: string }[];
+        workingDir?: string;
+      }
+    | undefined
   >;
 }
 
@@ -231,5 +230,6 @@ export interface GatheredContextFacts {
   /** Documents whose earlier reads must no longer reach the model, per reading agent. */
   revokedDocumentReads?: RevokedDocumentReads[];
   step: ContextStepSnapshot & { agentManagementContext?: AgentManagementContext };
+  toolDiscoveryConfig?: ToolDiscoveryConfig;
   variables: ContextVariables;
 }

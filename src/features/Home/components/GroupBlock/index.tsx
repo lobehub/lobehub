@@ -4,6 +4,8 @@ import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { memo, Suspense, useState } from 'react';
 
+import { useDensityTokens } from '@/styles/density';
+
 import CountBadge from '../CountBadge';
 import { homeType } from '../homeType';
 
@@ -59,10 +61,11 @@ const GroupBlock = memo<GroupBlockProps>(
     ...rest
   }) => {
     const [isHovered, setIsHovered] = useState(false);
+    const { contentGap } = useDensityTokens();
 
     return (
       <Flexbox
-        gap={12}
+        gap={contentGap}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         {...rest}
@@ -77,11 +80,11 @@ const GroupBlock = memo<GroupBlockProps>(
             gap={6}
             justify={'flex-start'}
             role={onCollapsedChange ? 'button' : undefined}
-            style={{ overflow: 'hidden' }}
+            style={{ fontSize: 12, overflow: 'hidden' }}
             tabIndex={onCollapsedChange ? 0 : undefined}
             onClick={onCollapsedChange ? () => onCollapsedChange(!collapsed) : undefined}
           >
-            {icon && <Icon color={cssVar.colorTextDescription} icon={icon} size={16} />}
+            {icon && <Icon color={cssVar.colorTextDescription} icon={icon} />}
             <Text ellipsis className={homeType.sectionLabel}>
               {title}
             </Text>
@@ -91,7 +94,6 @@ const GroupBlock = memo<GroupBlockProps>(
               <Icon
                 color={cssVar.colorTextQuaternary}
                 icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-                size={14}
               />
             )}
           </Flexbox>

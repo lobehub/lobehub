@@ -5,6 +5,7 @@ import { LayoutDashboard } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { benchmarkHomePath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import NavItem from '@/features/NavPanel/components/NavItem';
@@ -36,7 +37,7 @@ const Body = memo(() => {
           <NavItem
             active={activeKey === 'overview'}
             icon={LayoutDashboard}
-            iconSize={16}
+            iconSize={ICON_SIZE.sm}
             title={t('sidebar.dashboard')}
           />
         </WorkspaceLink>

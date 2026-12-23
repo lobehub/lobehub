@@ -1,3 +1,4 @@
+import { MANDATORY_APPROVAL_KEY } from '@lobechat/const/plugin';
 import { and, asc, eq, exists, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import type {
@@ -18,6 +19,10 @@ import {
   normalizeWorkspaceId,
 } from '../utils/workspace';
 import { connectorAccessScope } from './connectorScope';
+
+// Missing keys on pre-refresh rows mean the tool is still available.
+const availableTool = () =>
+  sql`COALESCE(${userConnectorTools.metadata} ->> 'unavailable', '') <> 'true'`;
 
 export interface SyncToolInput {
   crudType: ToolCRUDType;
@@ -161,21 +166,75 @@ export class ConnectorToolModel {
    */
   upsertMany = async (userConnectorId: string, tools: SyncToolInput[]): Promise<void> => {
     if (tools.length === 0) return;
-    const [parent] = await this.db
-      .select({ id: userConnectors.id })
-      .from(userConnectors)
-      .where(
-        and(
-          eq(userConnectors.id, userConnectorId),
-          connectorAccessScope(
-            this.db,
-            { userId: this.userId, workspaceId: this.workspaceId },
-            this.evaluationDatasetId,
-          ),
-        ),
-      );
-    if (!parent) throw new Error('Connection not available');
+    await this.syncTools(userConnectorId, tools, false);
+  };
 
+  /** Publish one complete upstream listing, including an empty one. */
+  replaceCatalog = (userConnectorId: string, tools: SyncToolInput[]): Promise<void> =>
+    this.syncTools(userConnectorId, tools, true);
+
+  private syncTools = async (userConnectorId: string, tools: SyncToolInput[], replace: boolean) => {
+    // Serialize replacement and incremental sync on the same connector, including its first listing.
+    await this.db.transaction(async (tx) => {
+      const [parent] = await tx
+        .select({ id: userConnectors.id })
+        .from(userConnectors)
+        .where(
+          and(
+            eq(userConnectors.id, userConnectorId),
+            connectorAccessScope(
+              tx,
+              {
+                userId: this.userId,
+                workspaceId: this.workspaceId,
+              },
+              this.evaluationDatasetId,
+            ),
+          ),
+        )
+        .for('update');
+      if (!parent) throw new Error('Connection not available');
+
+      if (tools.length) await this.writeTools(tx, userConnectorId, tools);
+      if (!replace) return;
+
+      const missing = and(
+        this.ownership(),
+        eq(userConnectorTools.userConnectorId, userConnectorId),
+        tools.length
+          ? notInArray(
+              userConnectorTools.toolName,
+              tools.map((tool) => tool.toolName),
+            )
+          : undefined,
+      );
+      await tx
+        .delete(userConnectorTools)
+        .where(
+          and(
+            missing,
+            eq(userConnectorTools.permission, Permission.auto),
+            eq(userConnectorTools.isWorkArtifact, false),
+            isNull(userConnectorTools.workArtifactConfig),
+            isNull(userConnectorTools.limitConfig),
+            sql`COALESCE(${userConnectorTools.metadata} ->> ${MANDATORY_APPROVAL_KEY}, '') <> 'true'`,
+          ),
+        );
+      // Keep local settings for a future reappearance. The normal manifest upsert replaces metadata.
+      await tx
+        .update(userConnectorTools)
+        .set({
+          metadata: sql`coalesce(${userConnectorTools.metadata}, '{}'::jsonb) || '{"unavailable":true}'::jsonb`,
+        })
+        .where(and(missing, availableTool()));
+    });
+  };
+
+  private writeTools = async (
+    db: LobeChatDatabase,
+    userConnectorId: string,
+    tools: SyncToolInput[],
+  ) => {
     const values: NewUserConnectorTool[] = tools.map((t) =>
       buildWorkspacePayload(
         { userId: this.userId, workspaceId: this.workspaceId },
@@ -195,7 +254,7 @@ export class ConnectorToolModel {
       ),
     );
 
-    await this.db
+    await db
       .insert(userConnectorTools)
       .values(values)
       .onConflictDoUpdate({
@@ -239,11 +298,20 @@ export class ConnectorToolModel {
       .where(and(eq(userConnectorTools.id, toolId), this.ownership()));
   };
 
-  queryByConnector = async (userConnectorId: string): Promise<UserConnectorToolItem[]> => {
+  queryByConnector = async (
+    userConnectorId: string,
+    { includeUnavailable = false } = {},
+  ): Promise<UserConnectorToolItem[]> => {
     return this.db
       .select()
       .from(userConnectorTools)
-      .where(and(eq(userConnectorTools.userConnectorId, userConnectorId), this.resolvedReadScope()))
+      .where(
+        and(
+          eq(userConnectorTools.userConnectorId, userConnectorId),
+          this.resolvedReadScope(),
+          includeUnavailable ? undefined : availableTool(),
+        ),
+      )
       .orderBy(...this.toolOrder());
   };
 
@@ -259,6 +327,7 @@ export class ConnectorToolModel {
       .from(userConnectorTools)
       .where(
         and(
+          availableTool(),
           this.resolvedReadScope(),
           inArray(userConnectorTools.userConnectorId, connectorIds),
           ne(userConnectorTools.permission, Permission.disabled),
@@ -278,7 +347,11 @@ export class ConnectorToolModel {
       .select()
       .from(userConnectorTools)
       .where(
-        and(this.resolvedReadScope(), inArray(userConnectorTools.userConnectorId, connectorIds)),
+        and(
+          availableTool(),
+          this.resolvedReadScope(),
+          inArray(userConnectorTools.userConnectorId, connectorIds),
+        ),
       )
       .orderBy(...this.toolOrder());
   };
@@ -291,7 +364,7 @@ export class ConnectorToolModel {
     const results = await this.db
       .select()
       .from(userConnectorTools)
-      .where(and(this.ownership(), eq(userConnectorTools.toolName, toolName)))
+      .where(and(availableTool(), this.ownership(), eq(userConnectorTools.toolName, toolName)))
       .limit(1);
     return results[0];
   };

@@ -1,3 +1,4 @@
+import type { LobeAgentChatConfig } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -10,25 +11,39 @@ describe('hasConnectorActivator', () => {
   it('has the activator in agent mode, the default', () => {
     expect(hasConnectorActivator(undefined)).toBe(true);
     expect(hasConnectorActivator({})).toBe(true);
-    expect(hasConnectorActivator({ skillActivateMode: 'auto' })).toBe(true);
+    expect(hasConnectorActivator({ skillActivateMode: 'auto' } as LobeAgentChatConfig)).toBe(true);
   });
 
-  it('has none once manual skill-activate mode strips it', () => {
-    expect(hasConnectorActivator({ skillActivateMode: 'manual' })).toBe(false);
+  it('ignores the retired tool discovery switch', () => {
+    expect(hasConnectorActivator({ skillActivateMode: 'manual' } as LobeAgentChatConfig)).toBe(
+      true,
+    );
   });
 
   it('has none in custom mode, which exposes exactly the declared plugins', () => {
     expect(hasConnectorActivator({ toolMode: 'custom' })).toBe(false);
   });
 
-  it('has none in chat mode', () => {
-    expect(hasConnectorActivator({ enableAgentMode: false })).toBe(false);
-    expect(hasConnectorActivator({ toolMode: 'chat' })).toBe(false);
+  it('normalizes legacy chat mode configs to agent mode with the activator', () => {
+    expect(hasConnectorActivator({ enableAgentMode: false })).toBe(true);
+    expect(hasConnectorActivator({ toolMode: 'chat' })).toBe(true);
   });
 });
 
 describe('resolveConnectorActivation', () => {
-  it('leaves a connector the agent never turned on out of reach', () => {
+  it('offers inherited connections on demand and respects an explicit opt-out', () => {
+    const activation = resolveConnectorActivation({
+      disabledIds: ['slack'],
+      discoverByDefault: true,
+      hasActivator: true,
+      optedInIds: [],
+    });
+    expect(activation.isAllowed('notion')).toBe(true);
+    expect(activation.isInjected('notion')).toBe(false);
+    expect(activation.isAllowed('slack')).toBe(false);
+  });
+
+  it('requires an explicit entry for a custom toolset', () => {
     const activation = resolveConnectorActivation({ hasActivator: true, optedInIds: ['gmail'] });
 
     expect(activation.isAllowed('gmail')).toBe(true);
