@@ -190,6 +190,11 @@ export interface ContextFactProviders {
   listCustomPlugins?: () => Promise<AvailablePluginInfo[] | undefined>;
   /** Providers and models the user enabled, for the agent-management context. */
   listEnabledProviders?: () => Promise<AvailableProviderInfo[] | undefined>;
+  /**
+   * Builtin tools withheld from this user (feature flag or deployment gate): left out of the
+   * plugin catalog the agent-management context offers.
+   */
+  listGatedToolIds?: () => Promise<Iterable<string> | undefined>;
   /** Recently used agents, most recent first. */
   listRecentAgents?: (
     limit: number,
