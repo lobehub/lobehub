@@ -19,7 +19,7 @@ import { FileVersionBatch } from './fileVersion';
 import { ensureAssistant, saveAssistant } from './history';
 import { closeIfRevoked } from './outcome';
 import { assertEpoch, conflict, fenced, invalid, type LockedTurn, revoked } from './state';
-import { readPlan, withLockedTurn, writeState } from './transaction';
+import { readPlan, withLockedBranch, withLockedTurn, writeState } from './transaction';
 
 const heartbeatInterval = 90_000;
 async function progress(turn: LockedTurn, input: SaveProgressRequest) {
@@ -97,8 +97,10 @@ export async function saveProgress(
     versions,
     run,
   } = input;
+  // An answer adds to the usage of its topic.
+  const locked = run ? withLockedBranch : withLockedTurn;
   const enter = (files: FileVersionBatch) =>
-    withLockedTurn(db, deployment, turnId, async (turn) => {
+    locked(db, deployment, turnId, async (turn) => {
       const { state, row } = turn;
       assertEpoch(state, epoch);
       if (row.status !== 'running') fenced();

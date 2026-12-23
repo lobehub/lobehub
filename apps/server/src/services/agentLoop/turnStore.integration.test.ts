@@ -322,6 +322,66 @@ describe('durable single-model turn', () => {
     expect(settleAgentRunFee).toHaveBeenCalledTimes(1);
   });
 
+  describe('when PostgreSQL rolls a transaction back', () => {
+    /** The connection is lost before COMMIT, after everything else succeeded. */
+    const loseNextCommit = () => {
+      const original = db.transaction.bind(db);
+      return vi.spyOn(db, 'transaction').mockImplementationOnce(((
+        work: Parameters<typeof original>[0],
+      ) =>
+        original(async (tx) => {
+          await work(tx);
+          throw new Error('connection lost');
+        })) as typeof db.transaction);
+    };
+
+    it('saves the answer when the commit is repeated', async () => {
+      await store.acquire(acquire);
+      await store.dispatch(dispatch);
+      const before = await current();
+      loseNextCommit();
+      await expect(store.commit(commit())).rejects.toThrow('connection lost');
+      const [lost] = await db.select().from(messages).where(eq(messages.id, 'reply-turn'));
+      expect(lost.content).toBe(LOADING_FLAT);
+      await store.commit(commit());
+      const [reply] = await db.select().from(messages).where(eq(messages.id, 'reply-turn'));
+      expect(reply).toMatchObject({ content: 'final', reasoning: { content: 'reason' } });
+      expect(before?.completedIteration).toBeUndefined();
+      expect(loopState(await operation(), 'loop-test')).toMatchObject({ phase: 'committed' });
+    });
+
+    it('takes back every record the transaction wrote', async () => {
+      await store.acquire(acquire);
+      const store1 = records(db, 'turn', 1n);
+      await store1.write('context', 'kept', 'old');
+      const before = await store.read('turn');
+      const write = async (fail: boolean) =>
+        withLockedTurn(db, deployment, 'turn', async (turn) => {
+          await writeState(turn, { ...turn.state, tailMessageId: 'first' });
+          await writeState(turn, { ...turn.state, tailMessageId: 'second' });
+          const inner = records(turn.db, 'turn');
+          await inner.replace('context', 'kept', 'new');
+          await inner.write('context', 'added', 'new');
+          if (fail) throw new Error('failed later');
+        });
+      await expect(write(true)).rejects.toThrow('failed later');
+      // Nobody may act on it before the next owner of the lock removes it.
+      expect((await store.read('turn')).state.tailMessageId).toBe(before.state.tailMessageId);
+      await withLockedTurn(db, deployment, 'turn', async (turn) => {
+        expect(turn.state).toEqual(before.state);
+      });
+      expect((await store1.get('context', 'kept'))?.data).toBe('old');
+      expect(await store1.get('context', 'added')).toBeUndefined();
+
+      await write(false);
+      expect((await store.read('turn')).state.tailMessageId).toBe('second');
+      await withLockedTurn(db, deployment, 'turn', async (turn) => {
+        expect(turn.state.tailMessageId).toBe('second');
+      });
+      expect((await store1.get('context', 'kept'))?.data).toBe('new');
+    });
+  });
+
   it.each([true, false])(
     'accepts the owner interruption after journaled dispatch (sent = %s)',
     async (sent) => {

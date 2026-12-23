@@ -21,7 +21,7 @@ import { directoryChanged } from './agentDirectory';
 import { senderScope } from './channelBinding';
 import { childThreadScope } from './childThread';
 import { directoryStamp } from './deviceDirectory';
-import { bindEpoch, bindRuntime, connection, records } from './execution';
+import { bindEpoch, bindRuntime, connection, readHead, records, transact } from './execution';
 import { readLaunch } from './planProjection';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
@@ -65,6 +65,7 @@ export async function readTurn(
       updatedAt: agentOperations.updatedAt,
       userId: agentOperations.userId,
       workspaceId: agentOperations.workspaceId,
+      ...(lock && { xid: sql<string>`pg_current_xact_id()::text` }),
     })
     .from(agentOperations)
     .where(
@@ -73,18 +74,22 @@ export async function readTurn(
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
       ),
     );
-  const [row] = await (lock ? query.for('update') : query);
-  const state = row && loopState(row, deployment.LOOP_DEPLOYMENT_ID);
+  const [found] = await (lock ? query.for('update') : query);
+  const state = found && loopState(found, deployment.LOOP_DEPLOYMENT_ID);
   if (!state) throw new ConnectError('Turn not found', Code.NotFound);
+  const { xid, ...row } = { xid: undefined, ...found };
   const { dispatch } = bindRuntime(db, deployment);
   // Permanent rows must remain readable after Redis retirement. A terminal
   // replay never needs an execution plan to identify the original operation.
   if (!lock && state.phase === 'committed') return { db, row, state, deployment };
+  const inspected = dispatch.inspect({ turnId });
+  const bound = inspected.then((head) => {
+    if (lock) bindEpoch(db, turnId, head.found ? head.epoch : 0n, { xid });
+  });
   const [runtime, stored] = await Promise.all([
-    dispatch.inspect({ turnId }),
-    records(db, turnId).get<LoopState>('head', 'state'),
+    inspected,
+    readHead<LoopState>(db, turnId, lock, bound),
   ]);
-  if (lock) bindEpoch(db, turnId, runtime.found ? runtime.epoch : 0n);
   const live = stored ? stateSchema.parse(stored.data) : state;
   if (live.deploymentId !== state.deploymentId || live.commandDigest !== state.commandDigest)
     fenced();
@@ -139,26 +144,65 @@ export function withLockedTurn<T>(
   turnId: string,
   callback: (turn: LockedTurn) => Promise<T>,
 ) {
-  return db.transaction(async (tx) => {
-    const db = tx as unknown as LobeChatDatabase;
-    return callback(await readTurn(db, deployment, turnId, true));
-  });
+  return lockedTurn(db, deployment, turnId, callback, false);
 }
 
+/** Thrown before anything is written. The caller's transaction starts again. */
+class BranchRequired extends Error {}
+
+/** Locks are taken in one order: topic, thread, operation, messages. A write to
+ * the topic therefore needs its lock before the lock of the operation. */
+export function requireBranch(turn: LockedTurn) {
+  if (turn.branchLocked === false && turn.row.topicId) throw new BranchRequired();
+}
+
+async function lockedTurn<T>(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  callback: (turn: LockedTurn) => Promise<T>,
+  branchLocked: boolean,
+): Promise<T> {
+  try {
+    return await transact(db, async (tx) => {
+      if (branchLocked) await lockBranch(tx, turnId);
+      const turn = await readTurn(tx, deployment, turnId, true);
+      return callback({ ...turn, branchLocked });
+    });
+  } catch (error) {
+    if (branchLocked || !(error instanceof BranchRequired)) throw error;
+    return lockedTurn(db, deployment, turnId, callback, true);
+  }
+}
+
+/** Not `for update`: a new message only has to know that its topic exists, and
+ * the holder of an operation lock may insert one. */
 export async function lockBranch(db: LobeChatDatabase, turnId: string) {
   const [scope] = await db
     .select({ topicId: agentOperations.topicId, threadId: agentOperations.threadId })
     .from(agentOperations)
     .where(eq(agentOperations.id, turnId));
   if (!scope?.topicId) return;
-  await db.select({ id: topics.id }).from(topics).where(eq(topics.id, scope.topicId)).for('update');
+  await db
+    .select({ id: topics.id })
+    .from(topics)
+    .where(eq(topics.id, scope.topicId))
+    .for('no key update');
   if (scope.threadId)
     await db
       .select({ id: threads.id })
       .from(threads)
       .where(eq(threads.id, scope.threadId))
-      .for('update');
+      .for('no key update');
 }
+
+/** For a transaction that also changes the topic or the thread. */
+export const withLockedBranch = <T>(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  callback: (turn: LockedTurn) => Promise<T>,
+) => lockedTurn(db, deployment, turnId, callback, true);
 
 // Business transactions serialize on the original operation. The execution
 // store separately checks the current epoch and the exact record versions.
@@ -178,13 +222,10 @@ export async function controlledTurn<T>(
   if (!['commit', 'park'].includes(_change.kind))
     return serialize(() => withLockedTurn(db, deployment, turnId, enter));
   return serialize(() =>
-    db.transaction(async (tx) => {
-      const inner = tx as unknown as LobeChatDatabase;
-      await lockBranch(inner, turnId);
-      const turn = await readTurn(inner, deployment, turnId, true);
+    withLockedBranch(db, deployment, turnId, async (turn) => {
       if (turn.state.phase !== 'committed') {
         const { pendingDecisions } = await import('./successor');
-        if ((await pendingDecisions(inner, turnId)).length) conflict(turn.state, 'INBOX_AHEAD');
+        if ((await pendingDecisions(turn.db, turnId)).length) conflict(turn.state, 'INBOX_AHEAD');
       }
       return enter(turn);
     }),

@@ -253,14 +253,16 @@ export async function recoverLaunch(
 ) {
   const profile = await negotiate(deployment);
   try {
-    return await withLockedTurn(db, deployment, turnId, async (turn) => {
+    const launch = await withLockedTurn(db, deployment, turnId, async (turn) => {
       const { state, runtime } = turn;
       if (runtime?.found || state.phase === 'committed' || state.startPending) return;
       await assertStillAuthorized(turn);
       const current = turn.headVersion ? await findLaunch(turn.db, turnId) : undefined;
       const plan = current?.plan ?? (await compile(turn, deployment, profile));
-      await start(turn, plan);
+      return { plan, turn };
     });
+    // A failed start keeps the launch, so the next attempt can send it again.
+    if (launch) await start({ ...launch.turn, db }, launch.plan);
   } catch (error) {
     if (
       (error instanceof ConnectError &&

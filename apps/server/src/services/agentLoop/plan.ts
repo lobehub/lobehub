@@ -44,7 +44,7 @@ import { includeCodeMode } from './code/definition';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
-import { records } from './execution';
+import { afterCommit, boundEpoch, records } from './execution';
 import type { prepareExternal } from './external/plan';
 import { instructionVersion } from './frozenContext';
 import type { Receiver } from './historyMessages';
@@ -933,7 +933,9 @@ export async function storePlan(
       { collection: 'launch', id: 'plan', data, version: existing?.version },
     ]);
   } else await store.write('launch', 'plan', data, existing?.version);
-  if (previous && previous.digest !== stored?.digest) await dropHistory(db, turnId, previous);
+  const epoch = boundEpoch(db, turnId);
+  if (previous && previous.digest !== stored?.digest && epoch !== undefined)
+    afterCommit(db, (outer) => dropHistory(outer, turnId, previous, epoch));
   return stored;
 }
 

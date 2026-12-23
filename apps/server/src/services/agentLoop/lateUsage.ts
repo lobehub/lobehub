@@ -8,6 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { executionDeployment } from './execution';
 import { modelRequests } from './execution/modelRequests';
 import { accumulateModels, reconcileParents, rollup } from './operationUsage';
+import { lockBranch } from './transaction';
 
 /** A late receipt can adjust counters only. Lock against Commit, then read
  * the latest versions so two corrections finishing out of order converge.
@@ -16,6 +17,7 @@ import { accumulateModels, reconcileParents, rollup } from './operationUsage';
 export async function reconcileUsage(db: LobeChatDatabase, turnId: string, attemptId: string) {
   const deployment = executionDeployment(db);
   const changed = await db.transaction(async (tx) => {
+    await lockBranch(tx as unknown as LobeChatDatabase, turnId);
     const [row] = await tx
       .select({
         id: operations.id,

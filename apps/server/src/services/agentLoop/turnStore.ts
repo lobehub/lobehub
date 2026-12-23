@@ -69,10 +69,10 @@ import {
 import {
   assertStillAuthorized,
   controlledTurn,
-  lockBranch,
   readCommands,
   readTurn,
   saveOwnership,
+  withLockedBranch,
   withLockedTurn,
   writeState,
 } from './transaction';
@@ -542,10 +542,7 @@ export class TurnStore {
     input: Pick<StreamModelRequest, 'epoch' | 'turnId'>,
     callback: (turn: LockedTurn) => Promise<T>,
   ) {
-    return this.db.transaction(async (tx) => {
-      const db = tx as unknown as LobeChatDatabase;
-      await lockBranch(db, input.turnId);
-      const turn = await readTurn(db, this.deployment, input.turnId, true);
+    return withLockedBranch(this.db, this.deployment, input.turnId, async (turn) => {
       assertEpoch(turn.state, input.epoch);
       if (turn.row.status !== 'running' || turn.state.stopRequested) fenced();
       await assertStillAuthorized(turn);

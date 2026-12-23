@@ -2,11 +2,12 @@ import './runtime.testHelper';
 
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
+import * as topicUsage from '@/database/models/topicUsage';
 import {
   agentOperations,
   agents,
@@ -26,6 +27,7 @@ import { claim, expireAction, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
 import { clearDeliveries } from './delivery.testHelper';
 import { connection } from './execution';
+import { registerRequest } from './execution/modelRequests';
 import { changeTool, listTurnTools, readTool, registeredTools } from './execution/toolRequests';
 import { notifyFollowUp, submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
@@ -193,7 +195,7 @@ async function propose(ids = [B], policy?: { maxCallsPerOperation?: number; orde
         versions: acquired.plan?.versions,
       }),
     );
-  return { approve, commit, sync, turnId, request, result };
+  return { acquired, approve, commit, sync, turnId, request, result };
 }
 
 async function dispatchOnce(turnId: string, actionId: string) {
@@ -758,5 +760,86 @@ describe('durable approval ordering', () => {
     ]);
     expect(await successors(turnId)).toEqual([]);
     expect(runtimeFixture.heads.get(turnId)?.acceptedSeq).toBe(3n);
+  });
+});
+
+// Only a server runs two transactions at the same time.
+describe.skipIf(process.env.TEST_SERVER_DB !== '1')('locks', () => {
+  const approve = () =>
+    decideForOwner(
+      db,
+      deployment,
+      originalTurnId,
+      B,
+      { commandId: 'approve', decision: 'approve', version: 1 },
+      userId,
+      async () => {},
+    );
+  /** Let the other transaction take every lock it can get before this one goes on. */
+  const waitForBlocked = () =>
+    vi.waitFor(
+      async () => {
+        const { rows } = await db.execute(
+          sql`select pid from pg_locks where not granted and pid<>pg_backend_pid()`,
+        );
+        expect(rows.length).toBeGreaterThan(0);
+      },
+      { interval: 10, timeout: 3000 },
+    );
+
+  it('saves progress while an approval waits for the same turn', async () => {
+    const { acquired, turnId } = await propose();
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      registerRequest(turn, {
+        attemptId: 'model-2',
+        epoch: 1,
+        iterationNo: 2,
+        model: acquired.model,
+        provider: acquired.provider,
+        requestKey: 'request2',
+        status: 'completed',
+        turnId,
+      } as Parameters<typeof registerRequest>[1]),
+    );
+    let decision: ReturnType<typeof approve> | undefined;
+    const recompute = topicUsage.recomputeTopicUsage;
+    vi.spyOn(topicUsage, 'recomputeTopicUsage').mockImplementationOnce(async (...args) => {
+      decision = approve();
+      decision.catch(() => {});
+      await waitForBlocked();
+      return recompute(...args);
+    });
+    await saveProgress(
+      db,
+      deployment,
+      create(SaveProgressRequestSchema, {
+        epoch: 1n,
+        historyRev: acquired.historyRev,
+        registrationId: 'second',
+        run: {
+          attemptId: 'model-2',
+          iterationNo: 2,
+          model: acquired.model,
+          provider: acquired.provider,
+          requestKey: 'request2',
+          response: { content: 'more', id: 'response-2', role: 'assistant' },
+        },
+        turnId,
+        versions: acquired.plan?.versions,
+      }),
+    );
+    await expect(decision).resolves.toMatchObject({ turnId });
+  });
+
+  it('adds a message to a topic whose approval waits for the same turn', async () => {
+    const { turnId } = await propose();
+    let decision: ReturnType<typeof approve> | undefined;
+    await withLockedTurn(db, deployment, turnId, async ({ db: tx, row }) => {
+      decision = approve();
+      decision.catch(() => {});
+      await waitForBlocked();
+      await tx.insert(messages).values({ role: 'assistant', topicId: row.topicId, userId });
+    });
+    await expect(decision).resolves.toMatchObject({ turnId });
   });
 });

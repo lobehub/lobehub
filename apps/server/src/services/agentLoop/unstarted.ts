@@ -6,7 +6,7 @@ import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { writeOutcome } from './outcome';
 import { neverStarted, sha256 } from './state';
-import { lockBranch, readTurn } from './transaction';
+import { withLockedBranch } from './transaction';
 
 // The worker holds no record of these turns, so it can neither queue a command
 // nor commit them. Finish them here, with the same effects as any other turn. A
@@ -19,10 +19,7 @@ async function close(
   outcome: { errorMessage?: string; finishReason: string },
   eligible = neverStarted,
 ) {
-  return db.transaction(async (tx) => {
-    const inner = tx as unknown as LobeChatDatabase;
-    await lockBranch(inner, turnId);
-    const turn = await readTurn(inner, deployment, turnId, true);
+  return withLockedBranch(db, deployment, turnId, async (turn) => {
     if (!eligible(turn)) return false;
     const result = create(ModelResultSchema, outcome);
     await writeOutcome(turn, result, {

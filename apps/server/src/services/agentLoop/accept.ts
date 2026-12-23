@@ -37,7 +37,7 @@ import { createChildThread } from './childThread';
 import { planVerification } from './completionEffects';
 import { deliver } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
-import { bindEpoch, bindRuntime, records } from './execution';
+import { bindEpoch, bindRuntime, records, transact } from './execution';
 import { prepareExternal } from './external/plan';
 import { operationModelConfig } from './frozenContext';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
@@ -416,7 +416,7 @@ export async function acceptLoopTurn(
         );
         optedIn = await signals;
       }
-      const result = await deps.db.transaction(async (tx) => {
+      const result = await transact(deps.db, async (tx) => {
         bindRuntime(tx as unknown as LobeChatDatabase, deployment);
         // Serialize only this user's command, including its first insert. A retry
         // observes the existing receipt before touching concurrency or fee holds.
@@ -458,7 +458,7 @@ export async function acceptLoopTurn(
 
         if (!grant.fresh) conflict();
         const db = tx as unknown as LobeChatDatabase;
-        bindEpoch(db, operationId, 0);
+        bindEpoch(db, operationId, 0, {});
         await checkOwner(db);
         // Locked reads must also work with a one-connection pool.
         const runFacts = input.runFacts.withDatabase?.(db) ?? input.runFacts;
@@ -526,7 +526,7 @@ export async function acceptLoopTurn(
                 senderScope(db, { userId, workspaceId }, agentShare?.visitorUserId, channel),
               ),
             )
-            .for('update');
+            .for('no key update');
           if (bound?.metadata?.harness !== 'go-v1') unsupported();
           if (!child && !newThread && !appContext.threadId && bound.metadata.runningOperation) {
             if (webhook) throw new TopicStartReservationError('Webhook topic is already running.');

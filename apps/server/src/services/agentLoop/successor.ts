@@ -29,7 +29,7 @@ import { inheritApprovalPreference } from './approvalPreference';
 import { negotiate, requireFeatures } from './capabilities';
 import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { startTurn } from './delivery';
-import { bindEpoch, bindRuntime, records } from './execution';
+import { bindEpoch, bindRuntime, records, transact } from './execution';
 import { changeTool, copyTransferredTool } from './execution/toolRequests';
 import { operationModelConfig } from './frozenContext';
 import { appendCommand, scheduleCommand } from './inbox';
@@ -176,7 +176,7 @@ async function createSuccessor(
     tracePolicy: state.tracePolicy,
     traceSeq: 0,
   };
-  bindEpoch(tx, turnId, 0);
+  bindEpoch(tx, turnId, 0, {});
   await tx.insert(agentOperations).values({
     id: turnId,
     agentId: row.agentId,
@@ -465,14 +465,13 @@ export async function decideForOwner(
   if (!row.topicId) revoked();
   const topicId = row.topicId;
   const enter = (reservation?: Reservation) =>
-    db.transaction(async (tx) => {
-      const inner = tx as unknown as LobeChatDatabase;
+    transact(db, async (inner) => {
       bindRuntime(inner, deployment);
       const [topic] = await inner
         .select({ metadata: topics.metadata })
         .from(topics)
         .where(and(eq(topics.id, topicId), notTrashed(topics.isDeleted)))
-        .for('update');
+        .for('no key update');
       if (!topic || topic.metadata?.harness !== 'go-v1') revoked();
       const branch = await branchHead(inner, row, topicId, row.threadId, true);
       if (!branch || branch.id !== snapshot.state.branchId) fenced();
@@ -582,8 +581,7 @@ export async function deliverDecision(
   if (d.origin !== entry.origin || d.actorId !== entry.actor || d.resolutionId !== eventId)
     fenced();
   bindRuntime(db, deployment);
-  const seq = await db.transaction(async (tx) => {
-    const inner = tx as unknown as LobeChatDatabase;
+  const seq = await transact(db, async (inner) => {
     bindRuntime(inner, deployment);
     await inner
       .select({ id: agentOperations.id })
@@ -644,11 +642,11 @@ export async function deliverDecision(
         pendingCount: Math.max(0, original.state.pendingCount - 1),
       });
     const ack = new Date();
-    await tx
+    await inner
       .update(resolutions)
       .set({ producerAckAt: ack, terminalAt: ack, status: 'completed', updatedAt: ack })
       .where(eq(resolutions.id, eventId));
-    await tx
+    await inner
       .update(agentInterventions)
       .set({ producerAckAt: ack })
       .where(eq(agentInterventions.resolutionId, eventId));

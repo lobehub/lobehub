@@ -67,13 +67,19 @@ export async function writeHistory(
       collection,
       chunkId(digest, index),
       data.slice(index * chunkBytes, (index + 1) * chunkBytes),
+      true,
     );
   return ref;
 }
 
 /** Drop a body once no stored plan refers to it any more. */
-export async function dropHistory(db: LobeChatDatabase, turnId: string, ref: HistoryRef) {
-  const store = records(db, turnId);
+export async function dropHistory(
+  db: LobeChatDatabase,
+  turnId: string,
+  ref: HistoryRef,
+  epoch: bigint,
+) {
+  const store = records(db, turnId, epoch);
   const removals: Mutation[] = [];
   for (let index = 0; index < ref.chunks; index++) {
     const id = chunkId(ref.digest, index);

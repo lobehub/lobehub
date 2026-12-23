@@ -37,6 +37,7 @@ import {
   assertStillAuthorized,
   businessMetadata,
   readPlan,
+  requireBranch,
   writeState,
 } from './transaction';
 
@@ -109,6 +110,7 @@ export async function closeIfRevoked(turn: LockedTurn) {
     )
       throw error;
   }
+  requireBranch(turn);
   turn.state = { ...turn.state, accessRevoked: true, stopRequested: true };
   const result = create(ModelResultSchema, { finishReason: 'stopped' });
   await writeOutcome(turn, result, {
@@ -123,6 +125,7 @@ export async function writeOutcome(
   result: ModelResult,
   receipt: { commitDigest: string; commitId: string },
 ) {
+  requireBranch(turn);
   const { db, row, state } = turn;
   const evidence = state.branchId ? await summarizeAttempts(turn) : undefined;
   const failed = !!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason);

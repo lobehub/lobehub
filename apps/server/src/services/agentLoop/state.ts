@@ -137,6 +137,9 @@ export const stateSchema = z.object({
 
 export type LoopState = z.infer<typeof stateSchema>;
 export type LockedTurn = {
+  /** Whether the topic was locked before the operation. Unset when the caller
+   * manages the order itself. */
+  branchLocked?: boolean;
   /** The history snapshot the plan read in this transaction refers to. */
   history?: HistoryRef;
   runtime?: InspectResponse;

@@ -53,7 +53,8 @@ export async function branchHead(
     .select({ head: sql<BranchHead | null>`${table.metadata}->'loopBranch'` })
     .from(table)
     .where(where);
-  const [row] = await (lock ? query.for('update') : query);
+  // A concurrent insert into the topic must not wait for this lock.
+  const [row] = await (lock ? query.for('no key update') : query);
   if (!row) return;
   if (!row.head) return null;
   const { id, generation, historyRev } = row.head;
