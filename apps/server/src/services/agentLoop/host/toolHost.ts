@@ -27,7 +27,14 @@ import { handAnswer, keepReply, pollMs, readReply, ToolExecution, wait } from '.
 import { answerUnkept, INTERNAL_IDENTIFIER, isUnkept, runInternalCall } from './internalCalls';
 import { returnResult } from './lateResult';
 import { type HostOperation, isEnded, loadOperation } from './operation';
-import { answerFailed, answerMcpCall, describeQuestion, readAnswers, unanswered } from './question';
+import {
+  answerFailed,
+  answerMcpCall,
+  describeQuestion,
+  keepQuestion,
+  readAnswers,
+  unanswered,
+} from './question';
 import { acceptedEvent, deferredEvent, resultEvent } from './reply';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
 import { sha256 } from './seal';
@@ -399,7 +406,9 @@ export class ToolHost {
           });
       return resultEvent(dispatchId, startedAt, reply, materials);
     }
-    if (question)
+    if (question) {
+      const asked = await describeQuestion(db, operation, request, question);
+      await keepQuestion(store, dispatchId, asked);
       return deferredEvent({
         continuation: await sealContinuation(deployment, turnId, dispatchId, {
           kind: 'mcp',
@@ -407,9 +416,10 @@ export class ToolHost {
         }),
         nextCheckMs: BigInt(question.deadline),
         reason: 'input',
-        request: await describeQuestion(db, operation, request, question),
+        request: asked,
         row: reply.row,
       });
+    }
     if (isShellWait(reply.row.state))
       return deferredEvent({
         continuation: await sealContinuation(deployment, turnId, dispatchId, {
@@ -444,7 +454,7 @@ export class ToolHost {
     call: PreparedCall,
     deadline: number,
   ): ReturnType<McpInteraction['host']> {
-    const { db, deployment } = this.services;
+    const { db, deployment, store } = this.services;
     const { operation, request } = call;
     let last: Promise<unknown> = Promise.resolve();
     return {
@@ -457,6 +467,8 @@ export class ToolHost {
             !Object.keys(checkpoint.inputRequired.inputRequests ?? {}).length;
           const requests: McpQuestion['requests'] = wordless ? {} : { input: question };
           const index = execution.nextReply;
+          const asked = await describeQuestion(db, operation, request, { deadline, requests });
+          await keepQuestion(store, request.dispatchId, asked);
           const event = deferredEvent({
             continuation: await sealContinuation(deployment, request.turnId, request.dispatchId, {
               executionId: execution.id,
@@ -464,9 +476,10 @@ export class ToolHost {
               kind: 'mcp-open',
               requests,
             }),
+            held: true,
             nextCheckMs: BigInt(deadline),
             reason: 'input',
-            request: await describeQuestion(db, operation, request, { deadline, requests }),
+            request: asked,
           });
           // The user's time does not count. The answer brings a new limit.
           execution.limit(0);

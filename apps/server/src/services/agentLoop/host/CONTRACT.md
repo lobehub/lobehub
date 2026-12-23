@@ -124,6 +124,17 @@ request that goes on carries the same `dispatch_id` and `attempt`, and a new
 | `metadata` | Merge into the metadata of the row                                              |
 | `anchors`  | Tool rows to insert below the row of this call, by ID, ignoring ones that exist |
 | `request`  | The question for the user                                                       |
+| `held`     | `true` when the MCP server asked while its call is still open, see below        |
+
+`held`: the previous engine waits for this answer inside the tool call. The call
+then ends as any tool does, so the next model request also takes the messages
+the user sent meanwhile. After every other answer, the turn goes on from the
+answer alone, and its first request leaves such messages for the next one.
+
+The question is also kept in Redis until its deadline, under `question:<dispatch_id>`
+with an `id` of its own. A user lists it with `GetView` (`tool_input_required` calls
+of a turn that waits have no `request`) and answers it with `Signal(tool_input)`,
+`signal_id` `input:<resolution request>`.
 
 `MemberAnchor`: `id`, `toolCallId`, `agentId?`, `state?`, `metadata?`, and
 either `childTurnId` (its end fills the row) or `settled: true` with `content?`

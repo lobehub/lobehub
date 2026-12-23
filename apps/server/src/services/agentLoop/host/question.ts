@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type { McpElicitationContinuation } from '@lobechat/mcp-elicitation';
 import { validateMcpElicitationResponse } from '@lobechat/mcp-elicitation/form';
@@ -15,6 +17,7 @@ import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_p
 import { mcpConnectionBinding } from '@/server/services/mcp/elicitation/binding';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 import { resolveMcpInvocationManifest } from '@/server/services/mcp/elicitation/resume';
+import type { HostStore } from '@/server/services/redis/loopHost';
 import type { McpQuestion } from '@/server/services/toolExecution/types';
 
 import type { HostOperation } from './operation';
@@ -55,6 +58,24 @@ export async function describeQuestion(
     requests: question.requests,
     serverName: connector?.name ?? plugin?.manifest?.meta.title ?? identifier,
   };
+}
+
+const questionKey = (dispatchId: string) => `question:${dispatchId}`;
+
+/** A saved turn only knows that a call asks something, so the question is kept for its form. */
+export async function keepQuestion(store: HostStore, dispatchId: string, request: McpInputRequest) {
+  const question = { ...request, id: randomUUID() };
+  await store.set(
+    questionKey(dispatchId),
+    JSON.stringify(question),
+    request.deadlineMs - Date.now(),
+  );
+}
+
+/** The question a call asks now. Its ID differs from the one before it. */
+export async function keptQuestion(store: HostStore, dispatchId: string) {
+  const kept = await store.get(questionKey(dispatchId));
+  return kept === null ? undefined : (JSON.parse(kept) as McpInputRequest & { id: string });
 }
 
 /**
