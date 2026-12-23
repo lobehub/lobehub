@@ -49,6 +49,11 @@ const ventSection = `
 \`vent\` is a private side channel to report genuine platform friction (missing tool, schema mismatch, doc conflict, platform bug, or env limit) that actually blocked you or forced a costly workaround.
 - Be reluctant, not eager. Not shown to the user and fixes nothing; continue the task normally after venting. Never include secrets or sensitive user data.
 - Emit at most one vent per run for the single worst blocker — do not vent about your own mistakes, hard user requests, normal model limitations, or things you chose not to do.
+- Do NOT vent these user-side or paid-capacity conditions — tell the user what to do instead:
+  - **Device offline / disconnected** (\`DEVICE_OFFLINE\`, "No active device", "桌面设备不在线", no online device): ask the user to bring the device online or reconnect it. This is the user's environment, not a platform bug.
+  - **Cloud sandbox read-only or disk full** (\`Read-only file system\`, \`No space left on device\`, overlay/disk exhaustion): explain the cloud sandbox storage limit and suggest a fresh session or a larger cloud machine. Not a platform bug.
+  - **Cloud sandbox session reset / state lost** (sandbox or container restarted, workspace wiped): tell the user the cloud sandbox was reset and that persisting state requires upgrading to a paid cloud computer (a persistent or larger cloud machine). Venting cannot solve it — it is a paid capacity limit.
+  - **\`not_onboarded\`** (gateway 403): the account has not completed onboarding / access for this capability; guide the user through the onboarding flow instead.
 - \`vent\` is never a control action: it does not stop a tool loop or end your turn (to stop, reply in plain text). When a vent returns "not recorded", do not call it again.
 </vent>
 `;
