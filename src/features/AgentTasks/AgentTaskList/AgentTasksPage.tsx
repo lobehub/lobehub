@@ -646,16 +646,16 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // "Content contains" for the same condition.
   const showFind = !isMobile && (headerVisibility.showViewOptions || hasFilter);
 
-  // Only a project's task list stays on its own: it has no goals tab to switch to.
-  const showGoalsAndTasksTabs = !!agentId || !projectId;
   // An agent's scheduled tasks are their own sidebar entry, not a tab beside goals.
   const isAgentScheduledPage = !!agentId && isScheduledCollection;
   const headerLeft = isAgentScheduledPage ? (
     <Text weight={600}>{t('taskList.scheduled.title')}</Text>
-  ) : showGoalsAndTasksTabs ? (
+  ) : (
     <Flexbox horizontal align={'center'} gap={8}>
+      {projectId && headerVisibility.showBreadcrumb && <Breadcrumb />}
       <AgentGoalsAndTasksTabs
         agentId={agentId}
+        projectId={projectId}
         showMine={showMineCollection}
         view={collection}
         onTaskCollectionChange={handleCollectionChange}
@@ -669,17 +669,6 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
           </TabsList>
         </TabsRoot>
       )}
-    </Flexbox>
-  ) : (
-    <Flexbox horizontal align={'center'} gap={8}>
-      {headerVisibility.showBreadcrumb && <Breadcrumb />}
-      <TabsRoot size={'small'} value={collection} onValueChange={handleCollectionChange}>
-        <TabsList>
-          <TabsIndicator />
-          <TabsTab value={'tasks'}>{t('taskList.title')}</TabsTab>
-          <TabsTab value={'scheduled'}>{t('taskList.scheduled.title')}</TabsTab>
-        </TabsList>
-      </TabsRoot>
     </Flexbox>
   );
 
@@ -714,7 +703,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     <TaskListOriginContext value={taskListOrigin}>
       <Flexbox flex={1} height={'100%'}>
         <NavHeader
-          styles={showGoalsAndTasksTabs ? undefined : { left: { gap: 8, paddingLeft: 4 } }}
+          styles={projectId && !agentId ? { left: { gap: 8, paddingLeft: 4 } } : undefined}
           left={
             <Flexbox horizontal align={'center'} gap={8}>
               {headerLeft}

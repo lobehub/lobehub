@@ -327,6 +327,29 @@ describe('managed credential command exchange', () => {
       success: true,
     });
     expect(mock.run).toHaveBeenCalledTimes(1);
+
+    // A failure without an exit code says why, in fixed words: the device's own text never passes.
+    for (const [reason, text] of [
+      ['isolation', 'retrying will not help'],
+      ['start', 'was not started'],
+      ['timeout', '20-second limit'],
+      ['output', '64 KB'],
+      [undefined, 'no exit code or reason'],
+      ['device-text', 'no exit code or reason'],
+    ] as const) {
+      mock.run.mockResolvedValueOnce({ error: 'device-text', reason, success: false });
+      const failure = await shell.runCommand(args);
+      expect(failure).toMatchObject({
+        content: expect.stringContaining(text),
+        error: { message: expect.stringContaining(text), type: 'CommandFailed' },
+        success: false,
+      });
+      expect(JSON.stringify(failure)).not.toContain('device-text');
+    }
+    mock.run.mockResolvedValueOnce({ exitCode: 7, stderr: 'fixture stderr', success: false });
+    expect((await shell.runCommand(args)).content).toBe(
+      'Command failed with exit code 7\n\nStderr:\nfixture stderr',
+    );
     expect(
       (await checkDeviceCredential({ ...ctx, activeDeviceScope: 'personal' }, { key: 'fixture' }))
         .success,
@@ -335,6 +358,75 @@ describe('managed credential command exchange', () => {
       (await checkDeviceCredential({ ...ctx, enabledToolIds: [] }, { key: 'fixture' })).success,
     ).toBe(false);
     expect(mock.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a run cannot use a credential instead of calling every computer self-connected', async () => {
+    const ctx: ToolExecutionContext = {
+      activeDeviceId: deviceId,
+      enabledToolIds: ['lobe-creds', 'lobe-local-system'],
+      executionPlan: { deviceId, kind: 'device', target: 'device' },
+      operationId: input.operationId,
+      serverDB: db,
+      toolManifestMap: {},
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    };
+    const check = async (overrides: Partial<ToolExecutionContext> = {}) => {
+      const result = await checkDeviceCredential({ ...ctx, ...overrides }, { key: 'fixture' });
+      expect(result.success).toBe(false);
+      return result.content;
+    };
+    const selfConnected = /self-connected/i;
+    await db
+      .update(agentOperations)
+      .set({ metadata: { managedCredentialApprovals: [] } })
+      .where(eq(agentOperations.id, input.operationId));
+
+    // A managed computer that is only missing approval is told to request it.
+    const shell = await localSystemRuntime.factory(ctx);
+    const unapproved = await shell.runCommand({
+      command: 'fixture-cli status',
+      credentialKey: 'fixture',
+    });
+    expect(unapproved.success).toBe(false);
+    expect(unapproved.content).toMatch(/request authorization/i);
+    expect(unapproved.content).not.toMatch(selfConnected);
+
+    expect(await check({ enabledToolIds: ['lobe-local-system'] })).toMatch(
+      /credentials tool is not enabled/i,
+    );
+    expect(await check({ executionPlan: { kind: 'sandbox', target: 'sandbox' } })).toMatch(
+      /does not execute commands on a selected computer/i,
+    );
+    expect(await check({ activeDeviceScope: 'personal' })).toMatch(/different space/i);
+    const notManagedRelated: Partial<ToolExecutionContext>[] = [
+      { enabledToolIds: ['lobe-local-system'] },
+      { executionPlan: { kind: 'sandbox', target: 'sandbox' } },
+      { activeDeviceScope: 'personal' },
+    ];
+    for (const overrides of notManagedRelated)
+      expect(await check(overrides)).not.toMatch(selfConnected);
+
+    await db
+      .update(agentOperations)
+      .set({ status: 'done' })
+      .where(eq(agentOperations.id, input.operationId));
+    const ended = await check();
+    expect(ended).toMatch(/no longer use saved credentials/i);
+    expect(ended).not.toMatch(selfConnected);
+    await db
+      .update(agentOperations)
+      .set({ status: 'running' })
+      .where(eq(agentOperations.id, input.operationId));
+
+    // Only a computer that really is not managed is called self-connected.
+    await db
+      .update(devices)
+      .set({ identitySource: 'machine-id' })
+      .where(eq(devices.deviceId, deviceId));
+    expect(await check()).toMatch(selfConnected);
+    expect(mock.lookup).not.toHaveBeenCalled();
   });
 
   it('lets the run approval policy grant only the reference the lookup resolves for the selected computer', async () => {

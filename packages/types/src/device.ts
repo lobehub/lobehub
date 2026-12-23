@@ -98,6 +98,7 @@ export {
   deriveWorktreePath,
   type DeriveWorktreePathOptions,
   isCentralWorktreePath,
+  isCheckoutOfSource,
 } from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
@@ -254,6 +255,12 @@ export interface DeviceRunningSummary {
  * with this key set.
  */
 export const DEVICE_TERMINAL_METADATA_KEY = 'terminal';
+
+/**
+ * `metadata` key a macOS desktop client reports when it can publish its main display and
+ * Simulators to another desktop of the same account (device streaming).
+ */
+export const DEVICE_STREAMING_METADATA_KEY = 'streaming';
 
 export interface DeviceListItem {
   architecture?: string | null;
@@ -1012,6 +1019,9 @@ export type DeviceAppUpdateStateResult =
 
 export type DeviceAppUpdateInstallResult =
   { status: 'ok'; targetVersion: string } | { message: string; status: DeviceAppUpdateFailure };
+
+export type DeviceAppRestartResult =
+  { status: 'ok' } | { message: string; status: DeviceAppUpdateFailure };
 
 // ─── Interactive terminal (PTY) ───
 //

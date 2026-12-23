@@ -78,6 +78,8 @@ vi.mock('@/server/services/aiAgent', () => ({
 }));
 
 let mockBaseUrl = '';
+/** Raw RFC822 source the loopback serves; `undefined` uses the default message. */
+let rawOverride: string | undefined;
 
 // One claim store per test, shared by every request inside it — the same shape
 // as the deployment's process-wide store, without leaking ids between tests.
@@ -182,7 +184,10 @@ beforeAll(async () => {
         );
       if (method === 'GET' && /^\/v1\/messages\/[^/]+\/raw$/.test(pathname)) {
         res.writeHead(200, { 'content-type': 'message/rfc822' });
-        return res.end('From: login@service.com\r\nSubject: Your verification code\r\n\r\nx');
+        return res.end(
+          rawOverride ??
+            'From: login@service.com\r\nSubject: Your verification code\r\n\r\nx',
+        );
       }
       return json(404, { error: { message: `unexpected ${method} ${pathname}` } });
     });
@@ -201,6 +206,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   agentCalls.length = 0;
+  rawOverride = undefined;
   const { createInMemoryLinqWebhookDedupeStore } = await import('@lobechat/agent-address-linq');
   claims.store = createInMemoryLinqWebhookDedupeStore();
   await serverDB.delete(users);
@@ -380,6 +386,44 @@ describe('Agent inbound webhook — end to end over the real route', () => {
     console.log(`\n[agent-inbound-chain]\n${transcript.join('\n')}\n[/agent-inbound-chain]\n`);
   });
 
+  it('stores a loop-protected mail in the inbox without waking the agent', async () => {
+    // GitHub's transactional mail carries `X-Auto-Response-Suppress: All`; the
+    // loop verdict must not drop it — only keep it from starting a run.
+    rawOverride = [
+      'From: GitHub <noreply@github.com>',
+      'Subject: [GitHub] Please verify your device',
+      'X-Auto-Response-Suppress: All',
+      '',
+      'Verification code: 206069',
+    ].join('\r\n');
+    const body = inboundBody({ eventId: 'evt_loop', messageId: 'msg_loop' });
+
+    const response = await post('agent-mail', body, signedHeaders(body));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      created: true,
+      outcome: 'delivered',
+      wake: { reason: 'loop-guard:auto_response_suppress', started: false },
+    });
+
+    // No run was started, but the mail is in the inbox, unread, so the agent
+    // can still read it (and its verification code) through its mailbox.
+    expect(agentCalls).toHaveLength(0);
+    const mails = await serverDB
+      .select()
+      .from(agentMails)
+      .where(eq(agentMails.accountId, accountId));
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toMatchObject({ providerMessageId: 'msg_loop', signalId: expect.any(String) });
+    const rows = await serverDB
+      .select()
+      .from(agentInboxMessages)
+      .where(eq(agentInboxMessages.accountId, accountId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ sourceType: 'mail', title: 'Your verification code' });
+    expect(rows[0].readAt).toBeNull();
+  });
+
   it('continues a mail thread in the topic its first message woke', async () => {
     const first = inboundBody({ eventId: 'evt_thread_1', messageId: 'msg_thread_1' });
     const second = inboundBody({ eventId: 'evt_thread_2', messageId: 'msg_thread_2' });
@@ -541,7 +585,8 @@ describe('Agent inbound webhook — end to end over the real route', () => {
         } as any,
       });
 
-    // A robot reply the provider filtered: kept as a signal with why, no mail, no wake.
+    // A delivery the provider itself declined (e.g. a message it does not own):
+    // kept as a signal with why, no mail, no wake.
     const result = await ignored('filtered').handle('agent-mail', { body: '{}', headers: {} });
     expect(result).toMatchObject({ outcome: 'ignored', status: 200 });
 

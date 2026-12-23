@@ -58,6 +58,7 @@ export interface ResolveRunAgentConfigInput {
   identifier: string;
   instructions?: string;
   modelOverride?: string;
+  preserveThinkingOverride?: InternalExecAgentParams['preserveThinkingOverride'];
   providerOverride?: string;
   /**
    * The share visitor actually driving a shared-agent run. The service is
@@ -212,6 +213,7 @@ export const resolveRunAgentConfig = async (
     identifier,
     instructions,
     modelOverride,
+    preserveThinkingOverride,
     providerOverride,
     shareVisitorUserId,
     throwIfExecutionAborted,
@@ -378,6 +380,8 @@ export const resolveRunAgentConfig = async (
     // values, which the reasoning-config migration ignores.
     agentConfig.subAgentChatConfigOverride = chatConfigOverride;
   }
+  if (preserveThinkingOverride !== undefined)
+    agentConfig.preserveThinkingOverride = preserveThinkingOverride;
 
   // Builtin and sub-agent patches can also declare a mode. The conversation
   // switch wins for the final context just as it does for saved pin selection.

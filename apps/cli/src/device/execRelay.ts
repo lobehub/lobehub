@@ -335,9 +335,10 @@ export interface OpenExecRelayOptions {
   /**
    * Bearer for `POST /api/exec/open`, or a function that returns a fresh one
    * per session (a workspace exec token expires in minutes, while a bridge
-   * opens sessions for as long as it runs).
+   * opens sessions for as long as it runs). The function gets the session's
+   * abort signal, so a token still waiting for approval stops with it.
    */
-  token: string | (() => Promise<string>);
+  token: string | ((signal?: AbortSignal) => Promise<string>);
   workspaceId?: string;
 }
 
@@ -348,9 +349,10 @@ export interface OpenExecRelayOptions {
  */
 export async function openExecRelayConnection(
   options: OpenExecRelayOptions,
+  signal?: AbortSignal,
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
-  const token = typeof options.token === 'string' ? options.token : await options.token();
+  const token = typeof options.token === 'string' ? options.token : await options.token(signal);
   const openRes = await cliFetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,

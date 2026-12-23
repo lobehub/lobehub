@@ -1,4 +1,5 @@
-import { type AnyProcedure, wrapChannelApi } from './channel';
+import { channelRunOperationId } from '../commands/goal/reads';
+import { type AnyProcedure, withRunOperation, wrapChannelApi } from './channel';
 import { getTrpcClient } from './client';
 
 export interface CustomEmoji {
@@ -39,7 +40,9 @@ interface Mutation<Input, Output> {
 
 /**
  * The caller's custom emojis (`channel.emoji.*`), served by a Channels server. The dotted keys are
- * tRPC paths below `channel`, so a server without them gets `wrapChannelApi`'s explanation.
+ * tRPC paths below `channel`, so a server without them gets `wrapChannelApi`'s explanation. In an
+ * Agent run they are the Agent's own: a run token names its run, and a person's login names it with
+ * `LOBEHUB_OPERATION_ID`, so what the Agent makes stays with it whoever asked.
  */
 export interface EmojiApi {
   'emoji.create': Mutation<
@@ -69,6 +72,9 @@ export interface EmojiApi {
 export const getEmojiApi = async (): Promise<EmojiApi> => {
   const client = await getTrpcClient();
   return wrapChannelApi<EmojiApi>(
-    (client as unknown as { channel: Record<string, AnyProcedure> }).channel,
+    withRunOperation(
+      (client as unknown as { channel: Record<string, AnyProcedure> }).channel,
+      channelRunOperationId(),
+    ),
   );
 };

@@ -83,7 +83,7 @@ export interface StepPresentationData {
   /** true = next step is LLM thinking; false = next step is tool execution */
   thinking: boolean;
   /** Tools the LLM decided to call (undefined if no tool calls) */
-  toolsCalling?: Array<{ apiName: string; arguments?: string; identifier: string }>;
+  toolsCalling?: Array<{ apiName: string; arguments?: string; id?: string; identifier: string }>;
   /** Results from tool execution (only for call_tool steps) */
   toolsResult?: Array<{
     apiName: string;
@@ -147,6 +147,7 @@ export type StepCompletionReason =
   | 'max_steps'
   | 'cost_limit'
   | 'tool_call_repeat_limit'
+  | 'tool_name_unresolved'
   | 'waiting_for_human'
   | 'waiting_for_async_tool'
   | 'waiting_for_client';
@@ -509,6 +510,13 @@ export interface OperationCreationParams {
    * supervisor's channel inherits the supervisor's when it declares none.
    */
   acceptsFileWorks?: boolean;
+  /**
+   * The client starting this run renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   * Stored on `state.host.acceptsImageToolErrorCard`; a group member run
+   * inherits its supervisor's declaration when it declares none.
+   */
+  acceptsImageToolErrorCard?: boolean;
   /**
    * The client starting this run handles `member_runtime_end` (declared via
    * `aiAgent.execAgent`'s `streamFeatures`). Persisted on the op's metadata so

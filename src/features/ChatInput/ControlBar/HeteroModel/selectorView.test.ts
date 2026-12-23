@@ -3,6 +3,7 @@ import { applyHeteroSelection, getHeteroSelectorCapability } from '@lobechat/typ
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
+import { groupAntigravityModels } from './antigravityModels';
 import type { ModelCapability } from './selectorView';
 import {
   buildSelectorView,
@@ -73,6 +74,79 @@ describe('resolveSelectorShape', () => {
   it('gives static providers the full menu', () => {
     expect(resolveSelectorShape({ type: 'amp' }, true).kind).toBe('menu');
     expect(resolveSelectorShape({ type: 'claude-code' }, true).kind).toBe('menu');
+  });
+});
+
+describe('Antigravity reasoning selection', () => {
+  const capability = capabilityOf('antigravity');
+  const model = 'gemini-4-neon';
+  const models = groupAntigravityModels(
+    ['None', 'High', 'XHigh'].map((level) => {
+      const id = `${model}-${level.toLowerCase()}`;
+      return { id, label: `Gemini 4 Neon (${level})`, modelId: id, providerId: 'antigravity' };
+    }),
+  );
+
+  it.each(['high', 'none'] as const)(
+    'keeps an explicit %s over a legacy model tier when displaying and migrating the pick',
+    (effort) => {
+      const view = buildSelectorView({
+        capability,
+        models,
+        provider: { effort, model: `${model}-xhigh`, type: 'antigravity' },
+        t,
+        topicPin: { effort },
+        topicScoped: true,
+      });
+      expect(view.model).toBe(model);
+      expect(view.triggerLabel.secondaryText).toBe(`heteroAgent.modelSelector.reasoning.${effort}`);
+      expect(view.dimensions[0]).toMatchObject({
+        current: effort,
+        source: 'heteroAgent.modelSelector.source.topic',
+      });
+      expect(view.dimensions[0].options.map(({ value }) => value)).toEqual([
+        'default',
+        'none',
+        'high',
+        'xhigh',
+      ]);
+      expect(view.legacyEffort).toBe(effort);
+    },
+  );
+
+  it.each(['max', 'default'] as const)(
+    'falls back from %s to the confirmed model suffix, then the CLI default',
+    (effort) => {
+      const read = (id: string) =>
+        buildSelectorView({
+          capability,
+          models,
+          provider: { effort, model: id, type: 'antigravity' },
+          t,
+          topicPin: { effort },
+          topicScoped: true,
+        }).dimensions[0];
+      expect(read(`${model}-xhigh`)).toMatchObject({
+        current: 'xhigh',
+        source: 'heteroAgent.modelSelector.source.inherited',
+      });
+      expect(read(model).current).toBe('default');
+    },
+  );
+
+  it('preserves a native override before the device catalog arrives', () => {
+    const view = buildSelectorView({
+      capability,
+      provider: {
+        args: ['--effort=none'],
+        effort: 'high',
+        model: `${model}-xhigh`,
+        type: 'antigravity',
+      },
+      t,
+    });
+    expect(view.model).toBe(`${model}-xhigh`);
+    expect(view.dimensions[0].current).toBe('none');
   });
 });
 

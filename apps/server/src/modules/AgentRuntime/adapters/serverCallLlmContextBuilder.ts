@@ -90,6 +90,7 @@ const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {
 
 export interface ServerCallLlmContextBuildResult {
   contextReplaySnapshot?: ContextReplaySnapshot;
+  executionModel?: string;
   getToolActivationContext?: ResolveToolActivationContext;
   preserveThinkingForPayload?: boolean;
   processedMessages: ChatStreamPayload['messages'];
@@ -152,16 +153,21 @@ export const buildServerCallLlmContext = async ({
   const { operationId, stepIndex } = ctx;
   const { resolved, resolvedSkills, toolDiscoveryConfig, activeDeviceId, executionTarget } =
     tooling;
+  const topicId = ctx.topicId ?? state.origin?.topicId;
   const contextHints = await resolveServerCallLlmContextHints({
     ctx,
     llmPayload,
     model,
     provider,
+    topicId,
+    trigger: typeof state.origin?.trigger === 'string' ? state.origin.trigger : undefined,
+    userAgent: state.principal?.audit?.userAgent,
     world: state.world,
   });
   const {
     capabilities,
     enableAgentMode,
+    executionModel,
     historyCount,
     messagesForContext,
     modelDisplayName,
@@ -172,7 +178,6 @@ export const buildServerCallLlmContext = async ({
   } = contextHints;
 
   const agentId = state.origin?.agentId;
-  const topicId = ctx.topicId ?? state.origin?.topicId;
   // `<current_group_context>` must describe the group the builder tools will
   // write to — after a `createGroup` that is the new group, not the pinned one.
   const editingGroupId =
@@ -526,6 +531,7 @@ export const buildServerCallLlmContext = async ({
 
   return {
     contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
+    ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,
       resolved,

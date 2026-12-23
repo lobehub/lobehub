@@ -152,10 +152,25 @@ export const FeatureFlagsSchema = z.object({
    */
   cloud_device_bundle_workspaces: z.array(z.string()).optional(),
   /**
+   * Optional business rollout read by the server only. Off: every entry and API of it refuses.
+   * Array values are user ids (with an optional `rollout:<n>` token).
+   */
+  subscription_account: FeatureFlagValue.optional(),
+  /**
+   * The same rollout scoped to workspaces, read by the server: `true` opens it in every workspace,
+   * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  subscription_account_workspaces: FeatureFlagValue.optional(),
+  /**
    * Optional business rollout scoped to workspaces, read by the server. `true`: every workspace;
    * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
    */
   workspace_unified_plans: FeatureFlagValue.optional(),
+  /**
+   * The same rollout named by user: array values are user ids (or `rollout:<n>`), matched against
+   * the user creating a workspace and the primary owner of an existing one. Unset or false: off.
+   */
+  workspace_unified_plans_users: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
 
@@ -277,6 +292,10 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until an admin publishes a user allowlist or flips it to true.
   cloud_device_bundle: false,
+
+  // Off until an admin publishes a user allowlist or flips it to true.
+  subscription_account: false,
+  subscription_account_workspaces: false,
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,

@@ -15,6 +15,7 @@ import {
   agentSignalFeedbackIntentManifest,
   agentSignalReflectionManifest,
   agentSignalReviewManifest,
+  agentSignalSkillCuratorManifest,
   agentSignalSkillManagementManifest,
 } from '@lobechat/builtin-tool-agent-signal';
 import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
@@ -399,6 +400,13 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: agentSignalSkillManagementManifest.identifier,
     manifest: agentSignalSkillManagementManifest,
+    type: 'builtin',
+  },
+  {
+    discoverable: false,
+    hidden: true,
+    identifier: agentSignalSkillCuratorManifest.identifier,
+    manifest: agentSignalSkillCuratorManifest,
     type: 'builtin',
   },
   {

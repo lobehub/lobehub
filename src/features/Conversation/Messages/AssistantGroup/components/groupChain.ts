@@ -11,6 +11,7 @@ import type {
   MessageSignal,
 } from '@/types/index';
 
+import { hasRenderableReasoning } from '../../components/Reasoning';
 import { areWorkflowToolsComplete } from '../toolDisplayNames';
 import { getBreakoutPredicate } from '../toolRenderRules';
 import type { GroupRenderSegment } from './segments';
@@ -268,7 +269,10 @@ export const shouldInlineWorkflowSegment = (blocks: RenderableAssistantContentBl
     if (toolCount > 1) return false;
   }
 
-  return toolCount === 1;
+  // Tool-less workflow segments (e.g. a trailing reasoning block separated by a
+  // standalone breakout tool such as image generation) must also render inline
+  // rather than wrapping in WorkflowCollapse, which is the multi-tool summary row.
+  return toolCount <= 1;
 };
 
 /**
@@ -368,7 +372,9 @@ export const buildChainView = (
   const lastSegment = segments.at(-1);
   const lastInlineBlock = lastSegment?.kind === 'workflow' ? lastSegment.blocks.at(-1) : undefined;
   const lastInlineRendersOwnLoading =
-    lastInlineBlock?.content === LOADING_FLAT && !lastInlineBlock.tools?.length;
+    !lastInlineBlock?.tools?.length &&
+    (lastInlineBlock?.content === LOADING_FLAT ||
+      hasRenderableReasoning(lastInlineBlock?.reasoning));
   const showTailRunningIndicator =
     isGenerating &&
     lastSegment?.kind === 'workflow' &&

@@ -4826,6 +4826,7 @@ export type UserPreference = {
         enableInputMarkdown?: boolean;
         enableMessageTextSelectionActions?: boolean;
         enableIntegrations?: boolean;
+        enableNightlyReview?: boolean;
         enableOAuthApps?: boolean;
         enableProjects?: boolean;
         enableSelfLearning?: boolean;
@@ -4835,6 +4836,7 @@ export type UserPreference = {
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
         enableDeviceTunnel?: boolean;
+        enableDeviceStreaming?: boolean;
     };
     lastWorkspaceId?: string | null;
     projectTopicGroupMode?: 'byTime' | 'byProject' | 'flat' | 'byStatus' | 'byAgent' | 'byDevice';
@@ -14597,74 +14599,6 @@ export type DeleteApiV1PluginsByIdentifierResponses = {
 
 export type DeleteApiV1PluginsByIdentifierResponse = DeleteApiV1PluginsByIdentifierResponses[keyof DeleteApiV1PluginsByIdentifierResponses];
 
-export type PatchApiV1PluginsByIdentifierData = {
-    body: {
-        customParams?: {
-            [key: string]: unknown;
-        };
-        manifest?: {
-            [key: string]: unknown;
-        };
-        settings?: {
-            [key: string]: unknown;
-        };
-    };
-    headers?: {
-        /**
-         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
-         */
-        'X-Workspace-Id'?: string;
-    };
-    path: {
-        identifier: string;
-    };
-    query?: never;
-    url: '/api/v1/plugins/{identifier}';
-};
-
-export type PatchApiV1PluginsByIdentifierErrors = {
-    /**
-     * Invalid request
-     */
-    400: ApiError;
-    /**
-     * Authentication required
-     */
-    401: ApiError;
-    /**
-     * Insufficient permission
-     */
-    403: ApiError;
-    /**
-     * Resource not found
-     */
-    404: ApiError;
-    /**
-     * Rate limit exceeded
-     */
-    429: ApiError;
-    /**
-     * Internal server error
-     */
-    500: ApiError;
-};
-
-export type PatchApiV1PluginsByIdentifierError = PatchApiV1PluginsByIdentifierErrors[keyof PatchApiV1PluginsByIdentifierErrors];
-
-export type PatchApiV1PluginsByIdentifierResponses = {
-    /**
-     * Successful response
-     */
-    200: {
-        data: InstalledPlugin;
-        message?: string;
-        success: true;
-        timestamp: string;
-    };
-};
-
-export type PatchApiV1PluginsByIdentifierResponse = PatchApiV1PluginsByIdentifierResponses[keyof PatchApiV1PluginsByIdentifierResponses];
-
 export type GetApiV1FilesData = {
     body?: never;
     headers?: {
@@ -24327,6 +24261,12 @@ export type PostApiV1RunsData = {
             type: 'function';
         };
         topicId?: string;
+        /**
+         * Your own values to find this call by later, such as a session or document id: up to 32 keys of 1-64 characters from `A-Z a-z 0-9 _ . : -`, each a string of up to 512 characters, a number or a boolean. Namespace your keys (`acme.sessionId`). Shown with the call wherever its runs and generations are inspected.
+         */
+        metadata?: {
+            [key: string]: string | number | boolean;
+        };
     };
     headers?: {
         /**
@@ -24700,6 +24640,14 @@ export type PostApiV1RunsByIdToolResultsData = {
             callId: string;
             fileIds?: Array<string>;
             output: string;
+            /**
+             * When your side received the call, started and finished computing it (ISO 8601). Shown in run traces as the time the run waited on you. Recorded for agents on an external runtime; a malformed or out-of-range time is ignored rather than refused.
+             */
+            timings?: {
+                clientReceivedAt?: string;
+                computeFinishedAt?: string;
+                computeStartedAt?: string;
+            };
         }>;
         contexts?: Array<RunContext>;
     };
@@ -29453,6 +29401,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableInputMarkdown?: boolean;
                 enableMessageTextSelectionActions?: boolean;
                 enableIntegrations?: boolean;
+                enableNightlyReview?: boolean;
                 enableOAuthApps?: boolean;
                 enableProjects?: boolean;
                 enableSelfLearning?: boolean;
@@ -29462,6 +29411,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;
                 enableDeviceTunnel?: boolean;
+                enableDeviceStreaming?: boolean;
             };
             lastWorkspaceId?: string | null;
             projectTopicGroupMode?: 'byTime' | 'byProject' | 'flat' | 'byStatus' | 'byAgent' | 'byDevice';
@@ -30705,6 +30655,12 @@ export type PostApiV1TextGenerationsData = {
          */
         maxTokens?: number;
         /**
+         * Your own values to find this call by later, such as a session or document id: up to 32 keys of 1-64 characters from `A-Z a-z 0-9 _ . : -`, each a string of up to 512 characters, a number or a boolean. Namespace your keys (`acme.sessionId`). Shown with the call wherever its runs and generations are inspected.
+         */
+        metadata?: {
+            [key: string]: string | number | boolean;
+        };
+        /**
          * Conversation to complete. Use instead of, or after, `system` + `prompt`.
          */
         messages?: Array<{
@@ -30843,6 +30799,12 @@ export type PostApiV1TextGenerationsResponse = PostApiV1TextGenerationsResponses
 
 export type PostApiV1ObjectsGenerationsData = {
     body: {
+        /**
+         * Your own values to find this call by later, such as a session or document id: up to 32 keys of 1-64 characters from `A-Z a-z 0-9 _ . : -`, each a string of up to 512 characters, a number or a boolean. Namespace your keys (`acme.sessionId`). Shown with the call wherever its runs and generations are inspected.
+         */
+        metadata?: {
+            [key: string]: string | number | boolean;
+        };
         /**
          * Conversation to complete. Use instead of, or after, `system` + `prompt`.
          */

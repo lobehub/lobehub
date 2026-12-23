@@ -189,14 +189,14 @@ describe('useTopicFilterDropdownMenu group modes', () => {
       expect(updateSourcesMock).toHaveBeenCalledWith(['chat']);
     });
 
-    it('is hidden while channels are off, keeping a stored pick', () => {
+    it('is hidden while channels are off, keeping a default or stored pick', () => {
       sourcesMock.channelsEnabled = false;
-      sourcesMock.sources = ['chat', 'channel'];
+      sourcesMock.sources = ['chat', 'channel', 'bot'];
 
       expect(option('source-channel')).toBeUndefined();
       expect(sourceOptions().label).toBe('filter.bySource');
-      option('source-bot').onClick();
-      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+      option('source-webhook').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot', 'webhook']);
     });
   });
 });

@@ -230,7 +230,7 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
   },
   {
     description: [
-      "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; if the skill changed since, the call fails as stale and you must read it again.",
+      "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; edits to parts nobody changed since are applied on the latest version, but if a newer version changed the body, description or a file you edit, the call fails as stale and you must read it again.",
       'Say which change this is in changeType: generalizing is the default when a rule fired wrong, appending an example is right when the rule already covers the case. An update that only appends a rule without reshaping the old one should be rare — when the rule count keeps growing while hits stay flat, the skill is enumerating cases instead of learning a judgment.',
       'One operation publishes one version: a write based on the version this same operation just published revises that version instead of adding another, so a run that fixes a skill three times leaves one version, not three. note is required on every write — it is the reason the version exists, and the next run reads it.',
     ].join('\n\n'),

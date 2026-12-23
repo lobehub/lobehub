@@ -38,6 +38,7 @@ import {
   TopicStartReservationError,
 } from '@/server/services/aiAgent/topicStartReservation';
 import { FileService } from '@/server/services/file';
+import { createHeteroTraceRecorder } from '@/server/services/heterogeneousAgent/finalizeTrace';
 import { redisService } from '@/server/services/redis';
 
 import { BaseService } from '../common/base.service';
@@ -203,6 +204,26 @@ const PRE_START_EVENT_TYPES = new Set<string>(['agent_runtime_init']);
  * app's composer and the `aiAgent.*` tRPC procedures use; this layer maps them
  * to a stable public shape and decides who may ask.
  */
+const TIMING_SLACK_MS = 24 * 60 * 60 * 1000;
+const TIMING_KEYS = ['clientReceivedAt', 'computeFinishedAt', 'computeStartedAt'] as const;
+
+const timingsWithinRun = (
+  timings: Partial<Record<(typeof TIMING_KEYS)[number], string>> | undefined,
+  runStartedAt: Date | string,
+  now: number,
+) => {
+  if (!timings) return {};
+  const from = new Date(runStartedAt).getTime() - TIMING_SLACK_MS;
+  const to = now + TIMING_SLACK_MS;
+  return Object.fromEntries(
+    TIMING_KEYS.flatMap((key) => {
+      const value = timings[key];
+      const at = value ? Date.parse(value) : Number.NaN;
+      return Number.isFinite(at) && at >= from && at <= to ? [[key, value!]] : [];
+    }),
+  );
+};
+
 export class RunRestService extends BaseService {
   private readonly stateManager: IAgentStateManager;
   private journal?: Pick<IStreamEventManager, 'getStreamHistory'>;
@@ -462,6 +483,20 @@ export class RunRestService extends BaseService {
 
     if (result.success === false) {
       throw this.createBusinessError(result.error || 'The agent could not start the run');
+    }
+
+    if (input.metadata && Object.keys(input.metadata).length > 0) {
+      try {
+        await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(
+          result.operationId,
+          { client: input.metadata },
+        );
+      } catch (error) {
+        this.log('error', 'Run metadata could not be written', {
+          error: String(error),
+          operationId: result.operationId,
+        });
+      }
     }
 
     this.log('info', 'Run started', {
@@ -965,12 +1000,41 @@ export class RunRestService extends BaseService {
         });
       });
       throw error;
+    } finally {
+      await this.recordDeliveredToolTimings(row, body.results, delivered);
     }
     this.log('info', 'Tool results handed to external runtime', {
       callIds: [...taken],
       operationId: row.id,
     });
     return { callIds: [...taken], id: row.id, state: 'resumed' };
+  }
+
+  private async recordDeliveredToolTimings(
+    row: AgentOperationItem,
+    results: SubmitRunToolResultsRequest['results'],
+    delivered: Set<string>,
+  ) {
+    if (delivered.size === 0) return;
+    const now = Date.now();
+    const submittedAt = new Date(now).toISOString();
+    try {
+      await createHeteroTraceRecorder().recordCallerToolTimings(
+        row.id,
+        results
+          .filter((result) => delivered.has(result.callId))
+          .map(({ callId, timings }) => ({
+            callId,
+            ...timingsWithinRun(timings, row.startedAt ?? row.createdAt, now),
+            submittedAt,
+          })),
+      );
+    } catch (error) {
+      this.log('error', 'Tool result timings could not be recorded', {
+        error: String(error),
+        operationId: row.id,
+      });
+    }
   }
 
   /**

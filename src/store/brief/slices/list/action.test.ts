@@ -13,6 +13,7 @@ import { createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { realtimeHub } from '@/libs/realtime';
 import { cacheScope } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { briefService } from '@/services/brief';
@@ -130,6 +131,20 @@ describe('brief list replica', () => {
     const listUnresolved = vi.spyOn(briefService, 'listUnresolved');
     renderHook(() => useBriefStore((s) => s.useFetchBriefs)(false), { wrapper });
     expect(listUnresolved).not.toHaveBeenCalled();
+  });
+
+  it('reads the feed again when a brief was created or resolved elsewhere', async () => {
+    const subscribe = vi.spyOn(realtimeHub, 'subscribe');
+    await load([createBrief('b1')]);
+    const listening = subscribe.mock.calls.find(
+      ([topic]) => topic.kind === 'user' && topic.topic === 'briefs',
+    );
+    expect(listening).toBeDefined();
+
+    vi.spyOn(briefService, 'listUnresolved').mockResolvedValue({ data: [] } as never);
+    act(() => listening![1]({ kind: 'user', topic: 'briefs' }));
+
+    await waitFor(() => expect(feed()).toEqual([]));
   });
 
   it('marks a brief read optimistically and rolls back when the server rejects', async () => {

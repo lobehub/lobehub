@@ -14,6 +14,7 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
+import { AgentDefaultWorkingDirectoryCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentDefaultWorkingDirectoryCard';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
@@ -278,6 +279,15 @@ const EnvironmentEditor = memo(() => {
               provider={heterogeneousProvider}
               onBoundDeviceChange={updateBoundDeviceId}
             />
+            {config?.agencyConfig?.boundDeviceId && (
+              <AgentDefaultWorkingDirectoryCard
+                agentId={agentId}
+                deviceId={config.agencyConfig.boundDeviceId}
+                isPending={executionTarget.isPending}
+                isSelectable={executionTarget.isSelectable}
+                target={'device'}
+              />
+            )}
             <WorkspaceAgentDevicePolicy agentId={agentId} showDevicePicker={false} />
           </>
         ) : isHeterogeneous && heterogeneousProvider ? (

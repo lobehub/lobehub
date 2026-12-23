@@ -432,6 +432,9 @@ export const ExecGroupAgentSchema = z.object({
   topicId: z.string().nullish(),
 });
 
+/** Most tasks a single execAgents batch may carry */
+export const MAX_EXEC_AGENTS_TASKS = 20;
+
 /**
  * Schema for execAgents - batch execution of multiple agents
  */
@@ -439,7 +442,7 @@ export const ExecAgentsSchema = z.object({
   /** Whether to execute tasks in parallel (default: true) */
   parallel: z.boolean().optional().default(true),
   /** Array of agent tasks to execute */
-  tasks: z.array(ExecAgentSchema).min(1),
+  tasks: z.array(ExecAgentSchema).min(1).max(MAX_EXEC_AGENTS_TASKS),
 });
 
 /**

@@ -12,6 +12,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { FileTooLargeError } from '@/server/modules/S3';
 import { FileService } from '@/server/services/file';
 
 // Transcription spends provider quota — workspace viewers (read-only, no model
@@ -28,6 +29,10 @@ const MAX_INLINE_AUDIO_BYTES = 3 * 1024 * 1024;
 // base64 length ≈ ceil(bytes / 3) * 4; validating the string length lets us
 // reject oversized payloads before allocating/decoding them.
 const MAX_INLINE_AUDIO_BASE64_CHARS = Math.ceil(MAX_INLINE_AUDIO_BYTES / 3) * 4;
+// A stored file is read whole into the web process (and copied into a `File`),
+// so cap it too. 100 MiB is well over OpenAI's 25 MB transcription limit and
+// about two hours of 128 kbps audio for Gemini's Files API.
+export const MAX_FILE_AUDIO_BYTES = 100 * 1024 * 1024;
 
 interface ResolvedAudio {
   bytes: Uint8Array;
@@ -161,8 +166,17 @@ async function resolveAudio(
     const fileService = new FileService(ctx.serverDB, ctx.userId, workspaceId);
     let bytes: Uint8Array;
     try {
-      bytes = await fileService.getFileByteArray(fileItem.url);
+      bytes = await fileService.getFileByteArray(fileItem.url, {
+        maxBytes: MAX_FILE_AUDIO_BYTES,
+        op: 'asr.transcribe',
+      });
     } catch (error) {
+      if (error instanceof FileTooLargeError) {
+        throw new TRPCError({
+          code: 'PAYLOAD_TOO_LARGE',
+          message: `Audio file is ${error.bytes} bytes; transcription accepts files up to ${MAX_FILE_AUDIO_BYTES / 1024 / 1024} MB.`,
+        });
+      }
       if ((error as { Code?: string }).Code === 'NoSuchKey') {
         throw new TRPCError({
           code: 'NOT_FOUND',

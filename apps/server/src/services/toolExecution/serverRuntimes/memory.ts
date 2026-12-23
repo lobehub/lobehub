@@ -12,7 +12,11 @@ import type {
   ContextMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
+  RemoveMemoryAction,
+  UpdateActivityToolParsed,
+  UpdateContextToolParsed,
   UpdateIdentityToolInputSchema,
+  UpdatePreferenceToolParsed,
 } from '@lobechat/memory-user-memory/schemas';
 import type {
   AddActivityMemoryResult,
@@ -21,11 +25,17 @@ import type {
   AddPreferenceMemoryResult,
   QueryTaxonomyOptionsParams,
   QueryTaxonomyOptionsResult,
+  RemoveActivityMemoryResult,
+  RemoveContextMemoryResult,
   RemoveIdentityMemoryResult,
+  RemovePreferenceMemoryResult,
   SearchMemoryParams,
   SearchMemoryResult,
   SpendOrigin,
+  UpdateActivityMemoryResult,
+  UpdateContextMemoryResult,
   UpdateIdentityMemoryResult,
+  UpdatePreferenceMemoryResult,
 } from '@lobechat/types';
 import { LayersEnum } from '@lobechat/types';
 import { errorTextFrom } from '@lobechat/utils';
@@ -56,6 +66,12 @@ import { recordUserMemoryLexicalSearchDecision } from '@/server/services/ftsSear
 import type { UserMemoryEmbeddingRuntime } from '@/server/services/memory/userMemory/embedding';
 import { embedUserMemoryTexts } from '@/server/services/memory/userMemory/embedding';
 import {
+  updateActivityMemoryEntry,
+  updateContextMemoryEntry,
+  updatePreferenceMemoryEntry,
+  type UserMemoryTextEmbedder,
+} from '@/server/services/memory/userMemory/layerWrite';
+import {
   normalizeSearchMemoryParams,
   resolveMemorySearchTopK,
 } from '@/server/services/memory/userMemory/searchParams';
@@ -65,6 +81,18 @@ import { buildToolSpendOrigin } from './spendOrigin';
 import type { ServerRuntimeRegistration } from './types';
 
 type MemoryEffort = 'high' | 'low' | 'medium';
+
+/** The context, preference and activity layers, which share the same update/remove shape. */
+interface LayerWriteTarget {
+  /** Result key carrying the layer row id, e.g. `contextId`. */
+  idKey: 'activityId' | 'contextId' | 'preferenceId';
+  /** Capitalized layer name used in API names and messages, e.g. `Context`. */
+  layer: 'Activity' | 'Context' | 'Preference';
+}
+
+const CONTEXT_TARGET: LayerWriteTarget = { idKey: 'contextId', layer: 'Context' };
+const PREFERENCE_TARGET: LayerWriteTarget = { idKey: 'preferenceId', layer: 'Preference' };
+const ACTIVITY_TARGET: LayerWriteTarget = { idKey: 'activityId', layer: 'Activity' };
 
 const normalizeMemoryEffort = (value: unknown): MemoryEffort => {
   if (value === 'low' || value === 'medium' || value === 'high') return value;
@@ -767,6 +795,143 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
       };
     }
   };
+
+  private createToolEmbedder = async (): Promise<UserMemoryTextEmbedder> => {
+    const { agentRuntime, embeddingModel } = await getEmbeddingRuntime(
+      this.serverDB,
+      this.userId,
+      this.workspaceId,
+    );
+    return createEmbedder(agentRuntime, embeddingModel, this.userId, this.spendOrigin);
+  };
+
+  /** Shared flow of update/remove for the context, preference and activity layers. */
+  private writeLayerMemory = async (options: {
+    action: 'remove' | 'update';
+    id: string;
+    reason?: string;
+    target: LayerWriteTarget;
+    write: () => Promise<boolean>;
+  }): Promise<
+    UpdateContextMemoryResult &
+      UpdatePreferenceMemoryResult &
+      UpdateActivityMemoryResult & { reason?: string }
+  > => {
+    const { action, id, reason, target } = options;
+    const apiName = `${action}${target.layer}Memory`;
+    const noun = `${target.layer.toLowerCase()} memory`;
+    const pastTense = action === 'update' ? 'updated' : 'removed';
+
+    try {
+      const done = await options.write();
+
+      if (!done) {
+        await this.emitUserMemoryOutcome({
+          apiName,
+          objectId: id,
+          relation: 'missing',
+          status: 'failed',
+          summary: `Memory tool could not find ${noun} to ${action}.`,
+          toolAction: action,
+        });
+
+        return { message: `${target.layer} memory not found`, success: false };
+      }
+
+      await this.emitUserMemoryOutcome({
+        apiName,
+        objectId: id,
+        relation: pastTense,
+        status: 'succeeded',
+        summary: `Memory tool ${pastTense} ${noun}.`,
+        toolAction: action,
+      });
+
+      return {
+        [target.idKey]: id,
+        message: `${target.layer} memory ${pastTense} successfully`,
+        ...(reason !== undefined ? { reason } : {}),
+        success: true,
+      };
+    } catch (error) {
+      await this.emitUserMemoryOutcome({
+        apiName,
+        errorReason: errorTextFrom(error),
+        objectId: id,
+        relation: pastTense,
+        status: 'failed',
+        summary: `Memory tool failed to ${action} ${noun}.`,
+        toolAction: action,
+      });
+
+      return {
+        message: `Failed to ${action} ${noun}: ${errorTextFrom(error)}`,
+        success: false,
+      };
+    }
+  };
+
+  updateContextMemory = async (
+    input: UpdateContextToolParsed,
+  ): Promise<UpdateContextMemoryResult> =>
+    this.writeLayerMemory({
+      action: 'update',
+      id: input.id,
+      target: CONTEXT_TARGET,
+      write: async () =>
+        updateContextMemoryEntry(this.memoryModel, await this.createToolEmbedder(), input),
+    });
+
+  removeContextMemory = async (input: RemoveMemoryAction): Promise<RemoveContextMemoryResult> =>
+    this.writeLayerMemory({
+      action: 'remove',
+      id: input.id,
+      reason: input.reason,
+      target: CONTEXT_TARGET,
+      write: () => this.memoryModel.removeContextEntry(input.id),
+    });
+
+  updatePreferenceMemory = async (
+    input: UpdatePreferenceToolParsed,
+  ): Promise<UpdatePreferenceMemoryResult> =>
+    this.writeLayerMemory({
+      action: 'update',
+      id: input.id,
+      target: PREFERENCE_TARGET,
+      write: async () =>
+        updatePreferenceMemoryEntry(this.memoryModel, await this.createToolEmbedder(), input),
+    });
+
+  removePreferenceMemory = async (
+    input: RemoveMemoryAction,
+  ): Promise<RemovePreferenceMemoryResult> =>
+    this.writeLayerMemory({
+      action: 'remove',
+      id: input.id,
+      reason: input.reason,
+      target: PREFERENCE_TARGET,
+      write: () => this.memoryModel.removePreferenceEntry(input.id),
+    });
+
+  updateActivityMemory = async (
+    input: UpdateActivityToolParsed,
+  ): Promise<UpdateActivityMemoryResult> =>
+    this.writeLayerMemory({
+      action: 'update',
+      id: input.id,
+      target: ACTIVITY_TARGET,
+      write: async () =>
+        updateActivityMemoryEntry(this.memoryModel, await this.createToolEmbedder(), input),
+    });
+
+  removeActivityMemory = async (input: RemoveMemoryAction): Promise<RemoveActivityMemoryResult> =>
+    this.writeLayerMemory({
+      action: 'remove',
+      id: input.id,
+      reason: input.reason,
+      target: ACTIVITY_TARGET,
+      write: () => this.memoryModel.removeActivityEntry(input.id),
+    });
 }
 
 export const memoryRuntime: ServerRuntimeRegistration = {

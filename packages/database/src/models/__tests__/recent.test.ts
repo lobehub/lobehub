@@ -592,7 +592,7 @@ describe('RecentModel', () => {
     });
 
     describe('combined results', () => {
-      it('limits sidebar recents after filtering to interactive chats and ordinary pages', async () => {
+      it('limits sidebar recents after filtering to interactive chats', async () => {
         const agentId = 'sidebar-agent';
         await serverDB.insert(agents).values({ id: agentId, slug: 'inbox', userId });
         await serverDB.insert(chatGroups).values({ id: 'sidebar-group', userId });
@@ -625,11 +625,12 @@ describe('RecentModel', () => {
           .insert(tasks)
           .values({ ...baseTaskFields, createdByUserId: userId, id: 'task', identifier: 'TASK-1' });
 
-        const sidebar = await recentModel.queryRecent(3, 'sidebar');
-        expect(sidebar.map((row) => row.id)).toEqual(['group-chat', 'page', 'chat']);
+        // Recent lists conversations only: pages and tasks never reach it.
+        const sidebar = await recentModel.queryRecent(2, 'sidebar');
+        expect(sidebar.map((row) => row.id)).toEqual(['group-chat', 'chat']);
         expect(sidebar[0].routeGroupId).toBe('sidebar-group');
         const drawer = await recentModel.queryRecent(50, 'sidebar');
-        expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'page', 'chat', 'legacy']);
+        expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'chat', 'legacy']);
       });
 
       it('orders all three types by updatedAt desc and applies the limit', async () => {

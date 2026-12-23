@@ -150,6 +150,7 @@ export const execAgentTurn = async (
     hooks,
     instructions,
     chatConfigOverride,
+    preserveThinkingOverride,
     toolModeOverride,
     model: modelOverride,
     provider: providerOverride,
@@ -326,6 +327,7 @@ export const execAgentTurn = async (
       {
         appContext,
         chatConfigOverride,
+        preserveThinkingOverride,
         agentConfigSnapshot: params.agentConfigSnapshot,
         snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
         identifier,
@@ -579,6 +581,19 @@ export const execAgentTurn = async (
     ? Promise.resolve(buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'))
     : resolveSentAt(() => runFacts.userSettings(shareGate?.visitorUserId), sentAtClock);
 
+  // A continuation (an approval, an answered question) carries on the run it
+  // replaces, so it stays on that run's machine. The request names no device
+  // and has no user message to carry a source device, so without this an
+  // `auto` Agent with several devices online started unrouted and its first
+  // command failed with "No active device". A share visitor's run is routed
+  // by its grant alone.
+  const continuedDeviceId =
+    effectiveResume && approvalSourceOperationId && !requestedDeviceId && !shareGate
+      ? await deps.agentRuntimeService
+          .findOperationDeviceId(approvalSourceOperationId)
+          .catch(() => undefined)
+      : undefined;
+
   // Stage 3 + shared turn setup — topic creation/reuse (with the pinned
   // model), device-access policy, hetero detection, attachment ingestion, and
   // the persisted user/assistant rows (see `pipeline/turnSetup`).
@@ -624,7 +639,7 @@ export const execAgentTurn = async (
             : undefined,
         prompt,
         providerOverride,
-        requestedDeviceId,
+        requestedDeviceId: requestedDeviceId ?? continuedDeviceId,
         requireDevice,
         reservedOperationId: params.reservedOperationId,
         resolvedAgentId,
@@ -748,6 +763,7 @@ export const execAgentTurn = async (
         },
         runContext,
         {
+          apiKeyId,
           builtinTools,
           callerContexts: additionalContexts,
           callerTools: functionTools,
@@ -761,6 +777,7 @@ export const execAgentTurn = async (
           localDeviceId,
           maxSteps,
           memberDeviceOverride,
+          oauthClientId,
           operationTaskId,
           // The hetero run settles its fee on `heteroFinish` under this id, so the
           // fee moves to it as soon as the durable operation row exists.
@@ -994,6 +1011,7 @@ export const execAgentTurn = async (
       {
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
+        acceptsImageToolErrorCard: params.acceptsImageToolErrorCard,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,
         apiKeyId,
         oauthClientId,

@@ -4,7 +4,17 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import { ActionIcon, Center, confirmModal, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Center,
+  confirmModal,
+  Empty,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -15,29 +25,34 @@ import { FileTextIcon, GlobeIcon, Trash2Icon } from 'lucide-react';
 import type { CSSProperties, DragEvent, MouseEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { ICON_SIZE } from '@/const/iconSize';
-import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
+import {
+  buildAgentDocumentPath,
+  buildAgentSkillPath,
+} from '@/features/AgentDocumentPage/navigation';
 import {
   type AgentDocumentListMutator,
   DocumentExplorerTree,
 } from '@/features/AgentDocumentsExplorer';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { createAgentSkillModal } from '@/features/AgentSkillModal';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { startDocumentDrag } from '@/features/ChatInput/InputEditor/ReferDocument/documentDragData';
 import {
   filterSkillItems,
   type SkillListItem,
+  SkillRowActions,
   SkillSection,
   SkillsList,
   SkillsSearchBar,
   useProjectSkills,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import { showContextMenu } from '@/libs/contextMenu';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
@@ -56,7 +71,7 @@ import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills'
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
-import { useCanManageAgentOwnedSkills, useCanManageUserSkills } from './useCanManageUserSkills';
+import { useCanManageUserSkills } from './useCanManageUserSkills';
 import UserLevelSkills, { useUserSkills } from './UserLevelSkills';
 import { useSelectSkill } from './useSelectSkill';
 
@@ -329,7 +344,15 @@ interface AgentDocumentsGroupProps {
    * fetches only once the user actually opens the resources panel.
    */
   enabled?: boolean;
+  /** Called when a filter tab is clicked, so a controlled `activeFilter` can follow it. */
+  onFilterChange?: (filter: ResourceFilter) => void;
   openMode?: DocumentOpenMode;
+  /**
+   * The standalone Documents / Skills page sidebar (`/agent/:aid/docs`,
+   * `/agent/:aid/skills/:skillId`): offers only those two tabs and behaves as
+   * on a document page even when no document is open.
+   */
+  pageMode?: boolean;
   showFilterTabs?: boolean;
   showLocalProjectSkills?: boolean;
   style?: CSSProperties;
@@ -342,7 +365,9 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     compact,
     deviceId,
     enabled = true,
+    onFilterChange,
     openMode,
+    pageMode = false,
     showFilterTabs = true,
     showLocalProjectSkills = false,
     style,
@@ -352,11 +377,15 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const agentId = useAgentStore((s) => s.activeAgentId);
     const canManageUserSkills = useCanManageUserSkills(agentId || '');
-    const canManageAgentOwnedSkills = useCanManageAgentOwnedSkills(agentId || '');
-    const { docId } = useParams<{ docId?: string }>();
+    // The docs page sidebar is portal'd into the shell on desktop, outside the tab
+    // router; read the active tab's params so the open document / skill stays lit.
+    const { docId, skillId: activeSkillId } = useActiveRouteParams<{
+      docId?: string;
+      skillId?: string;
+    }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
-    const isDocumentMode = !!docId;
+    const isDocumentMode = !!docId || pageMode;
     const canManageSkills = !isDocumentMode && canManageUserSkills;
     const resolvedOpenMode = openMode ?? (isDocumentMode ? 'route' : 'portal');
     const isLocalEnabled = useAgentStore((s) =>
@@ -458,7 +487,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
-      canManage: !isDocumentMode && canManageAgentOwnedSkills,
+      canManage: canManageSkills,
     });
 
     const openAgentDocument = useCallback(
@@ -507,11 +536,24 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [openAgentDocument, skillBundleViews],
     );
 
-    const handleAgentSkillContextMenu = useCallback(
-      (item: SkillListItem, event: MouseEvent) => {
-        const view = skillBundleViews.find(({ bundle }) => bundle.documentId === item.id);
+    const findSkillBundleView = useCallback(
+      (item: SkillListItem) => skillBundleViews.find(({ bundle }) => bundle.documentId === item.id),
+      [skillBundleViews],
+    );
+
+    const previewAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
         if (!agentId || !view) return;
-        event.preventDefault();
+        createAgentSkillModal({ agentDocumentId: view.bundle.id, agentId, title: item.name });
+      },
+      [agentId, findSkillBundleView],
+    );
+
+    const confirmDeleteAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
+        if (!agentId || !view) return;
         const { bundle, pathToDocumentId } = view;
         const deleteSkill = async () => {
           try {
@@ -536,27 +578,34 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
           }
         };
 
+        confirmModal({
+          cancelText: t('cancel', { ns: 'common' }),
+          content: t('workingPanel.skills.delete.content'),
+          okButtonProps: { danger: true },
+          okText: t('delete', { ns: 'common' }),
+          onOk: deleteSkill,
+          title: t('workingPanel.skills.delete.title', { name: item.name }),
+        });
+      },
+      [agentId, findSkillBundleView, t],
+    );
+
+    const handleAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (!agentId || !findSkillBundleView(item)) return;
+        event.preventDefault();
         showContextMenu([
           {
             danger: true,
             icon: <Trash2Icon size={ICON_SIZE.sm} />,
             key: 'delete',
             label: t('delete', { ns: 'common' }),
-            onClick: () => {
-              confirmModal({
-                cancelText: t('cancel', { ns: 'common' }),
-                content: t('workingPanel.skills.delete.content'),
-                okButtonProps: { danger: true },
-                okText: t('delete', { ns: 'common' }),
-                onOk: deleteSkill,
-                title: t('workingPanel.skills.delete.title', { name: item.name }),
-              });
-            },
+            onClick: () => confirmDeleteAgentSkill(item),
             sfSymbol: 'trash',
           },
         ]);
       },
-      [agentId, skillBundleViews, t],
+      [agentId, confirmDeleteAgentSkill, findSkillBundleView, t],
     );
 
     const getAgentSkillIdentifier = useCallback(
@@ -596,9 +645,15 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       selectSkill: selectOwnedSkill,
     } = ownedRows;
 
+    // On the standalone page an own skill opens its page; in the chat it opens the modal.
     const openMergedAgentSkill = useCallback(
-      (item: SkillListItem) => (isOwned(item) ? openOwnedSkill(item) : openAgentSkill(item)),
-      [isOwned, openAgentSkill, openOwnedSkill],
+      (item: SkillListItem) => {
+        if (!isOwned(item)) return openAgentSkill(item);
+        if (resolvedOpenMode === 'route' && agentId)
+          return navigate(buildAgentSkillPath(agentId, item.id));
+        openOwnedSkill(item);
+      },
+      [agentId, isOwned, navigate, openAgentSkill, openOwnedSkill, resolvedOpenMode],
     );
 
     // Both pickers exist only while a composer is mounted; otherwise a click opens the skill.
@@ -627,9 +682,38 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [handleAgentSkillDragStart, handleOwnedSkillDragStart, isOwned],
     );
 
+    // Document skills get the same hover actions as registry ones: preview in a
+    // modal, and delete when the viewer may manage this agent's skills.
     const renderMergedAgentSkillExtra = useCallback(
-      (item: SkillListItem) => (isOwned(item) ? renderOwnedSkillExtra(item) : null),
-      [isOwned, renderOwnedSkillExtra],
+      (item: SkillListItem) => {
+        if (isOwned(item)) return renderOwnedSkillExtra(item);
+        return (
+          <SkillRowActions
+            menuItems={
+              canManageUserSkills
+                ? [
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash2Icon} />,
+                      key: 'delete',
+                      label: t('delete', { ns: 'common' }),
+                      onClick: () => confirmDeleteAgentSkill(item),
+                    },
+                  ]
+                : undefined
+            }
+            onPreview={() => previewAgentSkill(item)}
+          />
+        );
+      },
+      [
+        canManageUserSkills,
+        confirmDeleteAgentSkill,
+        isOwned,
+        previewAgentSkill,
+        renderOwnedSkillExtra,
+        t,
+      ],
     );
 
     if (!agentId) return null;
@@ -678,6 +762,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         {matchedAgentSkillItems.length > 0 && (
           <SkillsList
             compact
+            activeSkillId={activeSkillId}
             items={matchedAgentSkillItems}
             renderSkillExtra={renderMergedAgentSkillExtra}
             onOpenFile={openAgentSkillFile}
@@ -855,7 +940,10 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
                   {...stylex.props(styles.pillTab, active && styles.pillActive)}
                   key={option.value}
                   role={'tab'}
-                  onClick={() => setFilter(option.value)}
+                  onClick={() => {
+                    setFilter(option.value);
+                    onFilterChange?.(option.value);
+                  }}
                 >
                   {t(option.labelKey)}
                 </div>

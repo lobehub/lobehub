@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_IN_MORE_BY_DEFAULT,
+  MEMORY_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_MORE_BY_DEFAULT,
 } from '@/store/global/selectors/systemStatus';
 
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
@@ -72,9 +74,19 @@ describe('useSidebarSectionMenuItems', () => {
     mocks.openCustomizeSidebarModal.mockReset();
     mocks.updateSystemStatus.mockReset();
     // Channels and Generation shown: the user turned them back on after the defaults moved them.
+    // Saved by hand after Recents moved to the bottom (the marker), so it is kept as is.
     mocks.status = {
       hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT, GENERATION_IN_MORE_BY_DEFAULT],
-      sidebarItems: ['tasks', 'favorites', 'recents', 'agent', 'channels', '__spacer__', 'image'],
+      sidebarItems: [
+        'tasks',
+        'favorites',
+        'recents',
+        'agent',
+        'channels',
+        '__spacer__',
+        'image',
+        '__recents_last__',
+      ],
     };
   });
 
@@ -111,6 +123,8 @@ describe('useSidebarSectionMenuItems', () => {
       'recents',
       CHANNELS_HIDDEN_BY_DEFAULT,
       GENERATION_IN_MORE_BY_DEFAULT,
+      SKILLS_IN_MORE_BY_DEFAULT,
+      MEMORY_IN_MORE_BY_DEFAULT,
     ];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
@@ -121,6 +135,8 @@ describe('useSidebarSectionMenuItems', () => {
         'recents',
         CHANNELS_HIDDEN_BY_DEFAULT,
         GENERATION_IN_MORE_BY_DEFAULT,
+        SKILLS_IN_MORE_BY_DEFAULT,
+        MEMORY_IN_MORE_BY_DEFAULT,
         'favorites',
       ],
     });
@@ -144,6 +160,7 @@ describe('useSidebarSectionMenuItems', () => {
       'agent',
       'channels',
       '__spacer__',
+      '__recents_last__',
     ];
     expect(find(itemsFor('channels'), 'moveDown').disabled).toBe(true);
     expect(find(itemsFor('agent'), 'moveDown').disabled).toBe(false);

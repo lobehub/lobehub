@@ -11,6 +11,7 @@ import {
   AgentSenderMessageProcessor,
   cacheEconomicsForProvider,
   CompressedGroupRoleTransformProcessor,
+  ConversationLiteralGuardProcessor,
   DisabledToolCallFilter,
   GroupMessageFlattenProcessor,
   GroupOrchestrationFilterProcessor,
@@ -341,6 +342,12 @@ export class MessagesEngine {
     };
 
     return [
+      // Mark `{{...}}` written in the conversation itself as literal text,
+      // BEFORE any provider appends harness context to those messages.
+      // PlaceholderVariablesProcessor (Phase 5) fills in only the harness
+      // templates and removes the marks again.
+      new ConversationLiteralGuardProcessor(),
+
       // =============================================
       // Phase 0: Placeholder Residue Filtering
       // Drop failed/abandoned assistant placeholders ("..." rows) BEFORE

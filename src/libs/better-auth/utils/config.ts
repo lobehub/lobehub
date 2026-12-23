@@ -74,16 +74,18 @@ const getAndroidPasskeyOrigins = () =>
  * Digital Asset Links file is already the source of truth for certificates authorized to use
  * LobeHub credentials, so keep Better Auth's allowlist in sync with it instead of duplicating
  * hashes in deployment configuration.
+ *
+ * `additionalWebOrigins` lists other sites that serve this deployment's pages.
  */
-export const getPasskeyOrigins = () => {
+export const getPasskeyOrigins = (additionalWebOrigins?: string[]) => {
   const webOrigin = normalizeOrigin(appEnv.APP_URL);
   if (!webOrigin) return undefined;
 
-  return mergeOrigins([webOrigin], getAndroidPasskeyOrigins());
+  return mergeOrigins([webOrigin], additionalWebOrigins, getAndroidPasskeyOrigins());
 };
 
 /**
- * Build trusted origins with Vercel-aware defaults and optional additions.
+ * Build trusted origins with defaults and optional additions.
  * AUTH_TRUSTED_ORIGINS keeps its replacement semantics, while
  * AUTH_ADDITIONAL_TRUSTED_ORIGINS is merged into either the override or the defaults.
  */
@@ -97,8 +99,6 @@ export const getTrustedOrigins = (enabledSSOProviders: string[]) => {
 
   const defaults = [
     normalizeOrigin(appEnv.APP_URL),
-    normalizeOrigin(process.env.VERCEL_URL),
-    normalizeOrigin(process.env.VERCEL_BRANCH_URL),
     MOBILE_APP_SCHEME,
     // Add expo URL in development
     ...(isDev ? [EXPO_DEV_SCHEME] : []),

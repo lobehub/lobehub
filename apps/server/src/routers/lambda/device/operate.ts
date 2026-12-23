@@ -175,6 +175,16 @@ export const operateRouter = router({
         workspaceId: ctx.workspaceId,
       });
     }),
+  restartApp: deviceProcedure
+    .input(z.object({ deviceId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'restart the app');
+      return deviceGateway.restartApp({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+    }),
 
   // ─── Interactive terminal ───
   //

@@ -30,12 +30,7 @@
       "@/*": ["./src/*"],
       "~base-ui-stubs": ["./tests/mocks/baseUiStubs.tsx"],
       "~test-utils": ["./tests/utils.tsx"]
-    },
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ]
+    }
   },
   "exclude": [
     "node_modules",
@@ -69,10 +64,7 @@
     "scripts/pgSearchCleanup/**/*.ts",
     "*.ts",
     "*.mts",
-    "*.cts",
-    ".next/types/**/*.ts",
-    "next-env.d.ts",
-    ".next/dev/types/**/*.ts"
+    "*.cts"
   ],
   "references": [
     {

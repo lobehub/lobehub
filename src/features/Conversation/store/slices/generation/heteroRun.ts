@@ -26,6 +26,7 @@ import {
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
 import { messageService } from '@/services/message';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -36,6 +37,7 @@ import {
   resolveHeteroResumeWithCarryover,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
 import { resolveTopicHeteroPin } from '@/store/chat/slices/topic/selectors';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getUserStoreState } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -186,6 +188,7 @@ export const resolveHeteroRunContext = (
   const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
     resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
       agentType: options?.restoreCarryover ? heterogeneousProvider?.type : undefined,
+      latestSessionId: getLatestHeteroSessionId(chatStore.dbMessagesMap?.[messageMapKey(context)]),
       currentBindingKey:
         heterogeneousProvider && !providerBinding
           ? getNativeHeteroSessionBindingKey(heterogeneousProvider.type)

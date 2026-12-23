@@ -147,6 +147,36 @@ describe('agentDocumentsRuntime auto-pin to task', () => {
     };
   };
 
+  // Server-executed tools skip the router's input schema, so the runtime
+  // rejects load rule patterns the matcher would skip.
+  it('rejects an unsupported load rule regexp before updating', async () => {
+    const updateLoadRuleById = vi.fn().mockResolvedValue(newDoc);
+    Object.assign(serviceImpl, { updateLoadRuleById });
+    const runtime = agentDocumentsRuntime.factory(buildContext());
+
+    await expect(
+      runtime.updateLoadRule(
+        { id: newDoc.id, rule: { regexp: '^\\s*foo\\s+bar\\s*$', rule: 'by-regexp' } },
+        { agentId: 'agent-1' },
+      ),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringMatching(/not supported for load rules/),
+    });
+    expect(updateLoadRuleById).not.toHaveBeenCalled();
+
+    const result = await runtime.updateLoadRule(
+      { id: newDoc.id, rule: { regexp: '^deploy\\s+\\w+', rule: 'by-regexp' } },
+      { agentId: 'agent-1' },
+    );
+    expect(result.success).toBe(true);
+    expect(updateLoadRuleById).toHaveBeenCalledWith(
+      newDoc.id,
+      { regexp: '^deploy\\s+\\w+', rule: 'by-regexp' },
+      'agent-1',
+    );
+  });
+
   it('pins newly created document when taskId is in context', async () => {
     const runtime = agentDocumentsRuntime.factory(buildContext('task-1'));
 

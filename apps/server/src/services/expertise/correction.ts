@@ -21,7 +21,7 @@ export interface CorrectionMessage {
 }
 
 export interface CorrectionUnit {
-  /** The delivery it corrects, or the reply to it, failed at the provider or tool layer. */
+  /** The delivery it corrects ended in a provider or tool failure. */
   failed: boolean;
   messageId: string;
   signals: string[];
@@ -29,7 +29,12 @@ export interface CorrectionUnit {
 
 export interface CorrectionAnalysis {
   corrections: Map<string, CorrectionUnit>;
-  /** Every message of a turn a failed correction belongs to: nothing in it may become a lesson. */
+  /**
+   * Turns that ended in a failure, each named by its first message: what the platform failed to
+   * do, not something the user or the agent got wrong.
+   */
+  failedTurns: string[];
+  /** Every message of a failed turn and the user's reaction to it: none may become a lesson. */
   gatedMessageIds: Set<string>;
 }
 
@@ -68,7 +73,13 @@ const NEGATED_ERRORS = [
  */
 const QUOTED_NEGATION = /不要|别|不是|不该|不应该|不能|don't|do not|should not|shouldn't/i;
 /** Text quoted back from the delivery: a bracketed quote, or a Markdown `>` line. */
-const QUOTED_SPANS = /「[^」]+」|“[^”]+”|"[^"]+"|『[^』]+』|^\s*>.*$/gm;
+const QUOTED_SPANS =
+  /<referenced_message\b[^>]*>[\s\S]*?<\/referenced_message>|「[^」]+」|“[^”]+”|"[^"]+"|『[^』]+』|^\s*>.*$/gm;
+/**
+ * Envelope a bot channel wraps around what the user typed (who said it), stripped before reading:
+ * its quoted attribute values would otherwise read as the user quoting the delivery.
+ */
+const ENVELOPE_TAGS = /<speaker\b[^>]*\/>/g;
 
 /** Two distinct ones of these mark a correction. */
 const MEDIUM_PATTERNS: [string, RegExp][] = [
@@ -77,6 +88,10 @@ const MEDIUM_PATTERNS: [string, RegExp][] = [
   ['应该是', /应该是|应该用|应该按|其实是|而不是/],
   ['我要的是', /我(?:要|说|想要)的是/],
   ['还是', /还是(?:不|没|有问题)/],
+  // "间距对了，但是页边距…": keeping one part and turning the other is how a precise correction
+  // usually reads, with no negation word at all.
+  ['但是', /但是|不过|可是|但(?=不|没|要|可以|得)/],
+  ['太', /不用那么|没必要那么|太(?:远|近|大|小|多|少|长|短|宽|窄|密|稀|花|素|亮|暗|满|空)/],
   [
     'number',
     /\d+(?:\.\d+)?\s*(?:px|pt|cm|mm|元|块|%|％|字|张|个|天|小时|分钟|秒|k|w|万|岁|次|条)/i,
@@ -85,15 +100,13 @@ const MEDIUM_PATTERNS: [string, RegExp][] = [
 ];
 
 /**
- * Whether one user message, read on its own, corrects the delivery before it.
- * `precedingTurnFailed` counts as a strong signal: speaking again after a failed turn is a reaction
- * to that failure whatever the words are.
+ * Whether one user message, read on its own, corrects the delivery before it. Speaking again after
+ * a failed turn is not a signal: "干得不错" after a turn that recovered from a tool error is praise.
  */
 export const detectCorrection = (
   text: string | null,
-  precedingTurnFailed = false,
 ): { isCorrection: boolean; signals: string[] } => {
-  const normalized = (text ?? '').replaceAll(QUESTION_FORMS, ' ');
+  const normalized = (text ?? '').replaceAll(ENVELOPE_TAGS, ' ').replaceAll(QUESTION_FORMS, ' ');
   // Only the user's own words count. Quoted text is what the delivery (or an error message)
   // said, so "incorrect password" inside quotes is not the user calling the work incorrect.
   const unquoted = normalized.replaceAll(QUOTED_SPANS, ' ');
@@ -103,7 +116,6 @@ export const detectCorrection = (
   if (unquoted !== normalized && QUOTED_NEGATION.test(own)) {
     strong.push('quoted-negation');
   }
-  if (precedingTurnFailed) strong.push('turn-failed');
 
   const medium = MEDIUM_PATTERNS.filter(([, pattern]) => pattern.test(own)).map(([name]) => name);
 
@@ -114,12 +126,27 @@ export const detectCorrection = (
 };
 
 /**
- * Finds the correction units of a topic, oldest first.
+ * Whether a turn ended in failure rather than merely passing through one.
+ *
+ * Agents retry: a long turn routinely hits a missing file or a bad flag and then succeeds, and the
+ * delivery the user reacts to is the successful one. So only the outcome counts — the last tool
+ * result failed, or the turn's last message carries a provider error. Counting any failure in the
+ * turn dropped 63 of 65 messages of one real topic and 125 of 171 of another.
+ */
+const turnFailed = (messages: CorrectionMessage[]) => {
+  const tools = messages.filter((message) => message.role === 'tool');
+  return Boolean(tools.at(-1)?.failed || messages.at(-1)?.failed);
+};
+
+/**
+ * Finds the correction units and the failed turns of a topic, oldest first.
  *
  * A turn is everything an assistant produced between two user messages. A user message is a
- * candidate only once something has been delivered to it; the turn before it is what it corrects
- * and the turn after it is the attempt to fix it — a provider or tool failure in either means the
- * complaint may well be about the platform, not the work, so the whole span is gated.
+ * candidate only once something has been delivered to it, and the turn before it is what it
+ * corrects. A failed turn is gated together with the user's reaction to it, whether or not that
+ * reaction reads as a correction: "再试试看" after a blocked image call is about the platform.
+ * A failure in the turn that follows a correction does not reach back: the standard the user
+ * stated still stands even when the retry hit a broken tool.
  */
 export const analyzeCorrections = (messages: CorrectionMessage[]): CorrectionAnalysis => {
   const turns: { messages: CorrectionMessage[]; user?: CorrectionMessage }[] = [{ messages: [] }];
@@ -129,29 +156,28 @@ export const analyzeCorrections = (messages: CorrectionMessage[]): CorrectionAna
   }
 
   const corrections = new Map<string, CorrectionUnit>();
+  const failedTurns: string[] = [];
   const gatedMessageIds = new Set<string>();
+
+  for (const [index, turn] of turns.entries()) {
+    if (turn.messages.length === 0 || !turnFailed(turn.messages)) continue;
+    failedTurns.push(turn.messages[0].id);
+    for (const message of turn.messages) gatedMessageIds.add(message.id);
+    const reaction = turns[index + 1]?.user;
+    if (reaction) gatedMessageIds.add(reaction.id);
+  }
 
   for (let index = 1; index < turns.length; index++) {
     const user = turns[index].user!;
     const delivered = turns[index - 1].messages;
     if (delivered.length === 0) continue;
 
-    const before = delivered.some((message) => message.failed);
-    const after = turns[index].messages.some((message) => message.failed);
-    const { isCorrection, signals } = detectCorrection(user.content, before);
+    const { isCorrection, signals } = detectCorrection(user.content);
     if (!isCorrection) continue;
-
-    const failed = before || after;
-    corrections.set(user.id, { failed, messageId: user.id, signals });
-    if (failed) {
-      gatedMessageIds.add(user.id);
-      for (const message of [...delivered, ...turns[index].messages]) {
-        gatedMessageIds.add(message.id);
-      }
-    }
+    corrections.set(user.id, { failed: turnFailed(delivered), messageId: user.id, signals });
   }
 
-  return { corrections, gatedMessageIds };
+  return { corrections, failedTurns, gatedMessageIds };
 };
 
 export interface GateableObservation {
@@ -162,8 +188,8 @@ export interface GateableObservation {
 export interface CorrectionGateResult<T> {
   /** Observations dropped because they rest on a failed turn. */
   dropped: number;
-  /** Correction units whose turn failed: recorded as incidents instead of standards. */
-  incidents: CorrectionUnit[];
+  /** Failed turns, by first message: recorded as incidents instead of standards. */
+  incidents: string[];
   observations: (T & { correctionKey?: string })[];
   /** Observations whose `pass` was overridden to `violation`. */
   overridden: number;
@@ -175,14 +201,14 @@ export interface CorrectionGateResult<T> {
  * - Resting on a failed turn: dropped. A platform failure must not be learned as the user's fault.
  * - Resting on a correction: forced to `violation`, and keyed by that correction so the persist
  *   step can cap it at one new standard.
- * - Resting on no message, in a topic with a failed correction: a violation is dropped, because
+ * - Resting on no message, in a topic with a failed turn: a violation is dropped, because
  *   it cannot be told apart from one about the failed turn; a pass is kept.
  */
 export const applyCorrectionGate = <T extends GateableObservation>(
   observations: T[],
   analysis: CorrectionAnalysis,
 ): CorrectionGateResult<T> => {
-  const incidents = [...analysis.corrections.values()].filter((unit) => unit.failed);
+  const incidents = analysis.failedTurns;
   let dropped = 0;
   let overridden = 0;
   const kept: (T & { correctionKey?: string })[] = [];

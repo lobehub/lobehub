@@ -19,7 +19,11 @@ import type {
   UIChatMessage,
   WorkspaceInitResult,
 } from '@lobechat/types';
-import { getWorkingDirEffectivePath, RequestTrigger } from '@lobechat/types';
+import {
+  getWorkingDirEffectivePath,
+  isWorkingDirectorySelectionFixed,
+  RequestTrigger,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import type { AgentModel } from '@/database/models/agent';
@@ -280,6 +284,13 @@ const resolveWorkspaceInit = async (
   const { activeDeviceId, agencyConfig, deviceWaking, topicId } = params;
   if (!activeDeviceId) return { workspace: empty };
 
+  // Set once the bound directory is known. That comes from persisted rows
+  // alone; only the scan needs the device. A scan that fails or times out must
+  // not take the directory with it, or the prompt tells the model it has no
+  // working directory and its commands start in the home folder.
+  let resolvedCwd: Omit<ResolvedWorkspaceInit, 'workspace'> | undefined;
+  let lastKnownWorkspace: WorkspaceInitResult | undefined;
+
   try {
     // The active device may be personal (userId-scoped) or workspace-owned
     // (workspace-scoped) — look up both pools so the bound cwd, project
@@ -311,6 +322,7 @@ const resolveWorkspaceInit = async (
       deviceDefaultCwd: device.defaultCwd,
       deviceId: activeDeviceId,
       devicePlatform: device.platform,
+      fixedToAgentDirectory: isWorkingDirectorySelectionFixed(agencyConfig),
       // A directory that is one of the topic's repos is not a path on this
       // machine — skip it (see the resolver) and scan what the device has.
       repos: topic?.metadata?.repos,
@@ -338,11 +350,13 @@ const resolveWorkspaceInit = async (
       topicDeviceId: topic?.metadata?.boundDeviceId,
       topicWorkingDirectory,
     };
+    resolvedCwd = resolved;
 
     const workingDirs = device.workingDirs ?? [];
     const cached = workingDirs.find(
       (dir) => dir.path === boundCwd || getWorkingDirEffectivePath(dir) === boundCwd,
     );
+    lastKnownWorkspace = cached?.workspace;
 
     if (deviceWaking) return { ...resolved, workspace: cached?.workspace ?? empty };
 
@@ -450,7 +464,7 @@ const resolveWorkspaceInit = async (
     return { ...resolved, workspace: scanned ?? cached?.workspace ?? empty };
   } catch (error) {
     log('execAgent: resolveWorkspaceInit failed: %O', error);
-    return { workspace: empty };
+    return { ...resolvedCwd, workspace: lastKnownWorkspace ?? empty };
   }
 };
 

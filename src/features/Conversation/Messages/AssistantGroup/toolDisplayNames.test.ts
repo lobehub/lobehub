@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
 
 import {
+  areWorkflowToolsComplete,
   formatReasoningDuration,
   getToolDisplayName,
   getWorkflowStreamingHeadlineState,
@@ -336,5 +338,35 @@ describe('formatReasoningDuration', () => {
     expect(formatReasoningDuration(3_600_000)).toBe('1h');
     expect(formatReasoningDuration(3_660_000)).toBe('1h 1m');
     expect(formatReasoningDuration(3_599_000)).toBe('59m 59s');
+  });
+});
+
+describe('areWorkflowToolsComplete', () => {
+  it('treats an empty tool list as complete so tool-less workflows can settle', () => {
+    expect(areWorkflowToolsComplete([])).toBe(true);
+  });
+
+  it('returns false when all tools are awaiting pending intervention', () => {
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'Bash', id: 't1', intervention: { status: 'pending' } } as any,
+      ]),
+    ).toBe(false);
+  });
+
+  it('requires every non-pending tool to have a non-loading result', () => {
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'search', id: 't1', result: { content: 'ok' } } as any,
+        { apiName: 'search', id: 't2', result: { content: LOADING_FLAT } } as any,
+      ]),
+    ).toBe(false);
+
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'search', id: 't1', result: { content: 'ok' } } as any,
+        { apiName: 'search', id: 't2', result: { content: 'done' } } as any,
+      ]),
+    ).toBe(true);
   });
 });

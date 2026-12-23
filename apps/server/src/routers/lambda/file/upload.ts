@@ -99,6 +99,11 @@ export const uploadRouter = router({
       UploadFileSchema.omit({ url: true }).extend({
         /** Agent whose conversation this upload is attached to. */
         conversationAgentId: z.string().optional(),
+        /**
+         * Content hash of the uploaded bytes. Every file row references its
+         * `global_files` row by this hash, so an upload without one is malformed.
+         */
+        hash: z.string().min(1),
         parentId: z.string().optional(),
         url: z.string(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -109,7 +114,7 @@ export const uploadRouter = router({
         ? scopeOperationTokenUpload(requested, ctx.heteroOperationCapabilities)
         : requested;
       const metadata = stripAgentShareFileProvenance(input.metadata);
-      const existingFile = await ctx.fileModel.checkHash(input.hash!);
+      const existingFile = await ctx.fileModel.checkHash(input.hash);
       const { isExist } = existingFile;
       const latestUpload = await ctx.fileUploadService.findLatest(input.url);
       if (!latestUpload && (await ctx.fileUploadService.hasAnyLiveSession(input.url))) {
@@ -122,7 +127,7 @@ export const uploadRouter = router({
       // session, or through content dedup: the hash it names already maps to that
       // key in `global_files` (the `checkFileHash` hand-off). Any other key is
       // somebody else's object, or none at all.
-      const isKnownContent = !!input.hash && isExist && existingFile.url === input.url;
+      const isKnownContent = isExist && existingFile.url === input.url;
       if (!latestUpload && !isKnownContent) {
         throw new TRPCError({
           code: 'FORBIDDEN',
@@ -220,7 +225,7 @@ export const uploadRouter = router({
         // Filing the settled object again must keep the hash it was settled under:
         // removing a file releases its object once no other file shares its hash, so a
         // row under any other hash could drop an object files deduplicated onto still use.
-        const keepsSettledHash = !!input.hash && settledFile?.fileHash === input.hash;
+        const keepsSettledHash = settledFile?.fileHash === input.hash;
         if (!keepsSettledHash && !isKnownContent) {
           throw new TRPCError({
             code: 'FORBIDDEN',
@@ -294,10 +299,10 @@ export const uploadRouter = router({
       const { id } = await ctx.serverDB.transaction(async (trx) => {
         // Apply a missing-object probe only to the pointer it observed, and decide whether to
         // insert the global row from the current mapping rather than the pre-transaction read.
-        const currentFile = await ctx.fileModel.checkHash(input.hash!, trx);
+        const currentFile = await ctx.fileModel.checkHash(input.hash, trx);
         if (missingHashUrl && currentFile.isExist && currentFile.url === missingHashUrl) {
           await ctx.fileModel.updateGlobalFile(
-            input.hash!,
+            input.hash,
             {
               metadata,
               url: input.url,

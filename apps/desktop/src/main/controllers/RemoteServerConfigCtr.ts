@@ -8,7 +8,6 @@ import { safeStorage, session as electronSession } from 'electron';
 import { isDev, OFFICIAL_CLOUD_SERVER } from '@/const/env';
 import { refreshAppSignIn, withdrawAppSignIn } from '@/modules/cliEmbedding/appSignInFile';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
-import { appendVercelCookie } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
@@ -505,7 +504,6 @@ export default class RemoteServerConfigCtr extends ControllerModule {
       const headers: Record<string, string> = {
         'Content-Type': 'application/x-www-form-urlencoded',
       };
-      appendVercelCookie(headers);
       setDesktopUserAgentHeader(headers);
       const response = await netFetch(tokenUrl.toString(), { body, headers, method: 'POST' });
 

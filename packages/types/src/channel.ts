@@ -6,9 +6,11 @@ import {
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
+import type { ChannelDecision } from './channelDecision';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
+  ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
@@ -845,11 +847,18 @@ export interface ChannelPublicMessage {
   connector?: ChannelConnectorRequest | null;
   content: string;
   createdAt: Date;
+  /** The calls and work an Agent put to its requester, on a `decision` message; null otherwise. */
+  decision?: ChannelDecision | null;
   /**
    * Set once the message was deleted. Its row stays as a tombstone, without text, mentions or
    * attachments, so Threads, replies and jobs that point at it still resolve.
    */
   deletedAt?: Date | null;
+  /**
+   * A member's request, through this Agent, to run commands on a device the reader manages, with
+   * its current status.
+   */
+  deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */

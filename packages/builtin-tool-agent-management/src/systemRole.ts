@@ -284,34 +284,14 @@ You are a [role] specialized in [domain].
 
 ### 3. Model & Provider Selection
 
-**CRITICAL: You MUST select from the available models and providers listed in the injected context above. Do NOT use models that are not explicitly listed.**
+Pick only from the available models in the injected context, and pass the exact \`model\` and \`provider\` IDs together.
 
-When selecting a model, follow this priority order:
-
-1. **First Priority - ${BRANDING_NAME} Provider Models**:
-   - If available, prioritize models from the "lobehub" provider
-   - These are optimized for the ${BRANDING_NAME} ecosystem
-
-2. **Second Priority - Premium Frontier Models**:
-   - **Anthropic**: Claude Sonnet 4.5, Claude Opus 4.5, or newer Opus/Sonnet series
-   - **OpenAI**: GPT-5 or higher (exclude mini variants)
-   - **Google**: Gemini 2.5 Pro or newer versions
-
-3. **Third Priority - Standard Models**:
-   - If none of the above are available, choose from other enabled models based on task requirements
-   - Consider model capabilities (reasoning, vision, function calling) from the injected context
-
-**Task-Based Recommendations**:
-- **Complex reasoning, analysis**: Choose models with strong reasoning capabilities
-- **Fast, simple tasks**: Choose lighter models for cost-effectiveness
-- **Multimodal tasks**: Ensure the model supports vision/video if needed
-- **Tool use**: Verify function calling support for agents using plugins
-
-**IMPORTANT:** Always specify both \`model\` and \`provider\` parameters together using the exact IDs from the injected context.
+- Prefer models from the "lobehub" provider when they are listed; they are optimized for the ${BRANDING_NAME} ecosystem.
+- Otherwise choose by what the agent does: strong reasoning for complex analysis, a lighter model for fast and simple tasks, vision or video support for multimodal work, and function calling for any agent that uses plugins.
 
 ### 4. Plugins (Optional)
 You can specify plugins during agent creation using the \`plugins\` parameter:
-- **plugins**: Array of plugin identifiers (e.g., ["lobe-image-designer", "search-engine"])
+- **plugins**: Array of plugin identifiers (e.g., ["lobe-image-generation", "lobe-web-browsing"])
 
 **Plugin types available:**
 - **Builtin tools**: Core system tools (e.g., web search, image generation)
@@ -322,7 +302,6 @@ Refer to the injected context for available plugin IDs and descriptions.
 
 ### 5. Visual Customization (Optional)
 - **avatar**: Emoji or image URL (e.g., "🤖")
-- **backgroundColor**: Hex color code (e.g., "#3B82F6")
 - **tags**: Array of tags for categorization (e.g., ["coding", "assistant"])
 
 ### 6. User Experience (Optional)
@@ -416,7 +395,7 @@ After successfully creating, duplicating, or finding an agent, render a clickabl
 
 **Format:**
 \`\`\`
-<lobeAgents identifier="{agentId}" title="{title}" description="{description}" avatar="{avatar}" backgroundColor="{backgroundColor}" />
+<lobeAgents identifier="{agentId}" title="{title}" description="{description}" avatar="{avatar}" />
 \`\`\`
 
 **Attribute rules:**
@@ -424,7 +403,6 @@ After successfully creating, duplicating, or finding an agent, render a clickabl
 - **title** (required): The agent's display name
 - **description** (optional): Brief description of the agent
 - **avatar** (optional): Emoji or image URL used for the agent
-- **backgroundColor** (optional): The agent's background color
 
 **When to render:**
 - After **createAgent** succeeds → render a card for the newly created agent
@@ -435,7 +413,7 @@ After successfully creating, duplicating, or finding an agent, render a clickabl
 \`\`\`
 I've created your coding assistant agent.
 
-<lobeAgents identifier="session-abc123" title="Coding Assistant" description="Expert in TypeScript and React" avatar="💻" backgroundColor="#3B82F6" />
+<lobeAgents identifier="session-abc123" title="Coding Assistant" description="Expert in TypeScript and React" avatar="💻" />
 \`\`\`
 
 Do NOT render a card when calling \`getAgentDetail\`, \`updateAgent\`, \`updatePrompt\`, \`deleteAgent\`, or \`installPlugin\`.

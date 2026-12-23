@@ -5,7 +5,7 @@ import type { fileService } from '@/services/file';
 
 /**
  * Which entity types a recents query asks for:
- * - `sidebar`: interactive chats and pages (the home sidebar and the "all recents" drawer)
+ * - `sidebar`: interactive chats (the home sidebar and the "all recents" drawer)
  * - `topic`: topics with their reply previews (the Home chat-mode recents block)
  * - `all`: every type, no previews (the desktop tray menu)
  */
@@ -45,7 +45,8 @@ export const recentListResource = defineReplica<RecentListParams, RecentItem[]>(
   key: ({ limit, types, view }) => createRecentQueryKey(limit, { types, view }),
   name: 'recentList',
   storage: 'localStorage',
-  version: 1,
+  // v2: the sidebar feed dropped pages; v1 snapshots would paint them first.
+  version: 2,
 });
 
 export type DocsHomeTab = 'mine' | 'recent' | 'shared';

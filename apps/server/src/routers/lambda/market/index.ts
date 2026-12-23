@@ -24,6 +24,7 @@ import { credsRouter } from './creds';
 import { mapMarketError } from './marketError';
 import { mcpRouter } from './mcp';
 import { oidcRouter } from './oidc';
+import { marketPathParam } from './pathParam';
 import { skillRouter } from './skill';
 import { socialRouter } from './social';
 import { socialProfileRouter } from './socialProfile';
@@ -122,10 +123,10 @@ export const marketRouter = router({
   getAssistantDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
         source: marketSourceSchema.optional(),
-        version: z.string().optional(),
+        version: marketPathParam.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -221,9 +222,9 @@ export const marketRouter = router({
   getGroupAgentDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
-        version: z.string().optional(),
+        version: marketPathParam.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -328,9 +329,9 @@ export const marketRouter = router({
   getMcpDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
-        version: z.string().optional(),
+        version: marketPathParam.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -376,10 +377,10 @@ export const marketRouter = router({
   getMcpManifest: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         install: z.boolean().optional(),
         locale: z.string().optional(),
-        version: z.string().optional(),
+        version: marketPathParam.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -419,7 +420,7 @@ export const marketRouter = router({
   getModelDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
       }),
     )
@@ -503,7 +504,7 @@ export const marketRouter = router({
   getPluginDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
         withManifest: z.boolean().optional(),
       }),
@@ -565,7 +566,7 @@ export const marketRouter = router({
   getProviderDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
         withReadme: z.boolean().optional(),
       }),
@@ -627,7 +628,7 @@ export const marketRouter = router({
     .input(
       z.object({
         locale: z.string().optional(),
-        username: z.string(),
+        username: marketPathParam,
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -719,7 +720,7 @@ export const marketRouter = router({
     .input(
       z.object({
         event: z.enum(['add', 'chat', 'click']),
-        identifier: z.string(),
+        identifier: marketPathParam,
         source: z.string().optional(),
       }),
     )
@@ -738,7 +739,7 @@ export const marketRouter = router({
   reportAgentInstall: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -761,7 +762,7 @@ export const marketRouter = router({
         customPluginInfo: z.any().optional(),
         errorCode: z.string().optional(),
         errorMessage: z.string().optional(),
-        identifier: z.string(),
+        identifier: marketPathParam,
         isCustomPlugin: z.boolean().optional(),
         metadata: z.record(z.string(), z.any()).optional(),
         methodName: z.string(),
@@ -773,7 +774,7 @@ export const marketRouter = router({
         success: z.boolean(),
         traceId: z.string().optional(),
         userAgent: z.string().optional(),
-        version: z.string(),
+        version: marketPathParam,
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -796,7 +797,7 @@ export const marketRouter = router({
     .input(
       z.object({
         event: z.enum(['add', 'chat', 'click']),
-        identifier: z.string(),
+        identifier: marketPathParam,
         source: z.string().optional(),
       }),
     )
@@ -815,7 +816,7 @@ export const marketRouter = router({
   reportGroupAgentInstall: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -833,7 +834,7 @@ export const marketRouter = router({
     .input(
       z.object({
         event: z.enum(['click', 'install', 'activate', 'uninstall']),
-        identifier: z.string(),
+        identifier: marketPathParam,
         source: z.string().optional(),
       }),
     )
@@ -854,7 +855,7 @@ export const marketRouter = router({
       z.object({
         errorCode: z.any().optional(),
         errorMessage: z.any().optional(),
-        identifier: z.string(),
+        identifier: marketPathParam,
         installDurationMs: z.number().optional(),
         installParams: z.any().optional(),
         manifest: z.any().optional(),
@@ -862,7 +863,7 @@ export const marketRouter = router({
         platform: z.string().optional(),
         success: z.boolean(),
         userAgent: z.string().optional(),
-        version: z.string(),
+        version: marketPathParam,
       }),
     )
     .mutation(async ({ input, ctx }) => {

@@ -171,7 +171,11 @@ export const spawnInCloudSandbox = async (
   // Mint a user-scoped `cli-sandbox` token instead (still `sub: userId`,
   // ownership-gated on heteroIngest/heteroFinish) with a run-length TTL
   // so it outlives a multi-hour run.
-  const sandboxJwt = await signUserJWT(deps.userId, '4h');
+  // Keep the sandbox's user routes. Its Channel grant is bound to this one
+  // operation and issued under the very same policy as a device run.
+  const sandboxJwt = prepared.channelPost
+    ? await signUserJWT(deps.userId, '4h', { channelPostOperationId: operationId })
+    : await signUserJWT(deps.userId, '4h');
   const scheduledAt = new Date();
   spawnHeteroSandbox({
     ...heteroParams,

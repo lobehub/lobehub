@@ -246,6 +246,7 @@ export class PluginTypesActionImpl {
       const rawContent = result.content || result.error?.message || '';
       const content = await archiveToolResultViaServer({
         agentId,
+        apiName: payload.apiName,
         content: rawContent,
         identifier: payload.identifier,
         toolCallId: payload.id,

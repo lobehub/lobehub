@@ -32,6 +32,7 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
 import { agentService } from '@/services/agent';
 import { aiAgentService, MAX_CLIENT_OPERATION_SNAPSHOT } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
@@ -1489,14 +1490,10 @@ export class ConversationLifecycleActionImpl {
           ? pageSelections
           : persistedMetadata?.pageSelections;
 
-        // Read heterogeneous-agent session id from topic metadata for multi-turn
-        // resume. The sessionId is dropped when the saved cwd doesn't match the
-        // current one (else CC emits "No conversation found with session ID"),
-        // and a topic just moved from another machine resumes the session it left.
-        // Store lookup first (freshest optimistic edits), but fall back to the
-        // server row resolved above — the paginated store misses deep-linked
-        // older topics, and a miss here silently dropped `--resume` even when
-        // the cwd resolution already used the topic's bound workingDirectory.
+        // Resume the topic's session for this cwd, or one it left in another
+        // directory or on another machine. Store lookup first (freshest edits),
+        // then the server row above: the paginated store misses deep-linked
+        // older topics, and a miss here silently dropped `--resume`.
         const topic =
           (heteroContext.topicId
             ? topicSelectors.getTopicById(heteroContext.topicId)(this.#get())
@@ -1505,6 +1502,9 @@ export class ConversationLifecycleActionImpl {
         const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
           resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
             agentType: heterogeneousProvider.type,
+            latestSessionId: getLatestHeteroSessionId(
+              this.#get().dbMessagesMap[messageMapKey(heteroExecutionContext)],
+            ),
             currentBindingKey: providerBinding
               ? undefined
               : getNativeHeteroSessionBindingKey(heterogeneousProvider.type),

@@ -15,6 +15,7 @@ const routerMocks = vi.hoisted(() => ({
   assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
   assertKnowledgeBaseBrowsable: vi.fn(),
   assertCanPerformResourceAction: vi.fn(),
+  assertPersonalDocumentTransferWithinCountLimit: vi.fn(),
   businessFileTransferStorageCheck: vi.fn(),
   filterRestrictedKnowledgeBases: vi.fn(async (_ctx: unknown, items: unknown) => items),
   hasWorkspaceScopedPermission: vi.fn(),
@@ -60,6 +61,12 @@ vi.mock('@/database/repositories/agentSpace', () => ({
 
 vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileTransferStorageCheck: routerMocks.businessFileTransferStorageCheck,
+}));
+
+vi.mock('@/server/services/document/writeLimit', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  assertPersonalDocumentTransferWithinCountLimit:
+    routerMocks.assertPersonalDocumentTransferWithinCountLimit,
 }));
 
 vi.mock('@/server/services/workspacePermission', () => ({
@@ -505,6 +512,12 @@ describe('knowledgeBaseRouter', () => {
         targetUserId: 'test-user',
         targetWorkspaceId: null,
       });
+      expect(routerMocks.assertPersonalDocumentTransferWithinCountLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetUserId: 'test-user',
+          targetWorkspaceId: null,
+        }),
+      );
       expect(mockKnowledgeBaseModelCopyToWorkspace).toHaveBeenCalledWith(
         'kb-1',
         null,

@@ -6,6 +6,7 @@ import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AskUserBridge } from '../../askUser/AskUserBridge';
+import { spawnAgent } from '../../spawn/spawnAgent';
 import {
   AntigravityAcpSession,
   type AntigravityAcpSessionOptions,
@@ -28,6 +29,8 @@ interface RpcMessage {
 }
 
 const SESSION_ID = 'agy-session-1';
+const QUOTA_NOTICE =
+  'Individual quota reached. Please upgrade your subscription to increase your limits.';
 
 /** `model` select values as agy 1.5.15 lists them: families, plus fixed-tier slugs. */
 const MODEL_OPTIONS = [
@@ -82,18 +85,22 @@ type PromptHandler = (
  * and `session/cancel` ends the pending one with `cancelled`.
  */
 const createAgy = ({
+  image = true,
   newError,
   loadError,
   onClientResponse,
   onPrompt,
+  onResume,
   replayOnLoad = false,
   resumeError,
   steerAnswerInSameChunk,
 }: {
+  image?: boolean;
   loadError?: { code: number; message: string };
   newError?: { code: number; message: string };
   onClientResponse?: (message: RpcMessage, finish: () => void) => void;
   onPrompt?: PromptHandler;
+  onResume?: (resume: () => void) => void;
   replayOnLoad?: boolean;
   resumeError?: { code: number; message: string };
   /** Write the steered prompt's first text in the same stdout chunk as the end of the prompt it interrupts. */
@@ -146,7 +153,7 @@ const createAgy = ({
                 id: message.id,
                 result: {
                   agentCapabilities: {
-                    promptCapabilities: { image: true },
+                    promptCapabilities: { image },
                     sessionCapabilities: { load: {}, resume: {} },
                   },
                   protocolVersion: 1,
@@ -163,6 +170,10 @@ const createAgy = ({
               return;
             }
             case 'session/resume': {
+              if (onResume) {
+                onResume(() => send({ id: message.id, result: sessionResult() }));
+                return;
+              }
               send(
                 resumeError
                   ? { error: resumeError, id: message.id }
@@ -645,6 +656,62 @@ describe('AntigravityAcpSession', () => {
     expect(session.steer([{ text: 'late', type: 'text' }], 'msg-late')).toBe(false);
   });
 
+  it.each([false, true])('waits for resume before offering steer with image=%s', async (image) => {
+    const resume = Promise.withResolvers<() => void>();
+    const agy = createAgy({
+      image,
+      onPrompt: (prompt, { finish }) => {
+        if (prompt.params?.prompt?.[0]?.text === 'next')
+          finish(prompt.id, { stopReason: 'end_turn' });
+      },
+      onResume: resume.resolve,
+    });
+    spawnMock.mockReturnValue(agy.child);
+    const handle = await spawnAgent({
+      agentType: 'antigravity',
+      operationId: 'op-1',
+      prompt: 'hello',
+      resumeSessionId: SESSION_ID,
+    });
+    const onReady = vi.fn();
+    void Promise.resolve(handle.steerCapabilities).then(onReady);
+    const finishResume = await resume.promise;
+    expect(onReady).not.toHaveBeenCalled();
+    expect(handle.supportsSteerImageAttachments).toBeUndefined();
+    finishResume();
+
+    expect(await handle.steerCapabilities).toEqual({ acceptsImages: image });
+    expect(handle.supportsSteerImageAttachments).toBe(image || undefined);
+    const upload = {
+      source: { data: 'iVBORw0KGgo=', mediaType: 'image/png', type: 'base64' },
+      type: 'image',
+    } as const;
+    await expect(handle.sendUserMessage!([upload], { uuid: 'msg-image' })).resolves.toBe(image);
+    await expect(handle.sendUserMessage!('next', { uuid: 'msg-next' })).resolves.toBe(true);
+    await expect(handle.exit).resolves.toEqual({ code: 0, signal: null });
+    const prompts = agy.requests.filter(({ method }) => method === 'session/prompt');
+    expect(prompts.map(({ params }) => params?.prompt[0].type)).toEqual(
+      image ? ['text', 'image', 'text'] : ['text', 'text'],
+    );
+  });
+
+  it.each(['error', 'close'])('settles steer as unsupported on startup %s', async (reason) => {
+    const agy = createAgy({ newError: { code: -32_000, message: 'Authentication required' } });
+    spawnMock.mockReturnValue(agy.child);
+    const handle = await spawnAgent({
+      agentType: 'antigravity',
+      operationId: 'op-1',
+      prompt: 'hello',
+    });
+    if (reason === 'close') handle.kill('SIGTERM');
+
+    expect(await handle.steerCapabilities).toBe(false);
+    expect(handle.supportsSteerImageAttachments).toBeUndefined();
+    await expect(handle.exit).resolves.toEqual(
+      reason === 'close' ? { code: null, signal: 'SIGTERM' } : { code: 1, signal: null },
+    );
+  });
+
   it('confirms a steer before its answer when both arrive in one stdout chunk', async () => {
     const agy = createAgy({
       onPrompt: (prompt, { finish }) => {
@@ -733,6 +800,27 @@ describe('AntigravityAcpSession', () => {
     expect(methods(agy.requests).filter((method) => method === 'session/prompt')).toHaveLength(1);
   });
 
+  it('refuses steers while flushing a buffered prefix after transport failure', async () => {
+    const agy = createAgy({
+      onPrompt: (_prompt, { update }) => {
+        // Whitespace can prefix a notice but does not yet count as writing an answer.
+        update(textChunk('  '));
+        agy.child.emit('close', 1, null);
+      },
+    });
+    let accepted: boolean | undefined;
+    const { session } = createSession(agy, {
+      onEvents: (events) => {
+        if (events.some((event) => event.data?.content === '  ')) {
+          accepted = session.steer([{ text: 'Next task', type: 'text' }], 'msg-next');
+        }
+      },
+    });
+
+    await expect(session.run()).rejects.toThrow('exited unexpectedly');
+    expect(accepted).toBe(false);
+  });
+
   it('ends as interrupted when stopped after a steer, and refuses further steers', async () => {
     const agy = createAgy({ onPrompt: () => {} });
     const { events, session } = createSession(agy);
@@ -804,11 +892,27 @@ describe('AntigravityAcpSession', () => {
       loadError: { code: -32_002, message: 'Session not found: gone' },
       resumeError: { code: -32_603, message: 'Failed to read session gone' },
     });
-    const { session } = createSession(agy, { resumeSessionId: 'gone' });
+    const { events, session } = createSession(agy, { resumeSessionId: 'gone' });
 
     const error = await session.run().catch((cause) => cause);
     expect(isAntigravityAcpSessionNotFoundError(error)).toBe(true);
     expect(String(error.message)).toMatch(/session not found/i);
+    const errorEvent = events.at(-1);
+    expect(errorEvent).toMatchObject({
+      data: { details: { kind: 'resume_thread_not_found', method: 'session/load' } },
+      type: 'error',
+    });
+    const { normalizeHeterogeneousMessageError } = await import('../../errors/messageError');
+    expect(
+      normalizeHeterogeneousMessageError({
+        body: errorEvent?.data as Record<string, unknown>,
+        message: String(error.message),
+        type: 'AgentRuntimeError',
+      }),
+    ).toMatchObject({
+      body: { code: 'resume_thread_not_found' },
+      errorRef: 'H7001',
+    });
   });
 
   it('turns a signed-out agy into the Antigravity sign-in guide', async () => {
@@ -822,57 +926,103 @@ describe('AntigravityAcpSession', () => {
     });
   });
 
-  it('treats agy’s quota notice in a text update as a terminal, resettable usage limit', async () => {
-    const now = Date.now();
-    const quotaNotice =
-      '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 28m39s.';
+  it.each(['whole', 'split'])(
+    'treats a %s quota notice as a resettable usage limit',
+    async (shape) => {
+      const now = Date.now();
+      const quotaNotice = `⚠ ${QUOTA_NOTICE} Resets in 28m39s.`;
+      const agy = createAgy({
+        onPrompt: (prompt, { finish, update }) => {
+          for (const part of shape === 'whole' ? [quotaNotice] : [...quotaNotice])
+            update(textChunk(part));
+          finish(prompt.id, { stopReason: 'end_turn' });
+        },
+      });
+      const { events, session } = createSession(agy);
+
+      await expect(session.run()).rejects.toThrow('Individual quota reached');
+      expect(events.find((event) => event.type === 'error')?.data).toMatchObject({
+        agentType: 'antigravity',
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+        rateLimitInfo: { status: 'rejected' },
+      });
+      const reset = events.find((event) => event.type === 'error')?.data.rateLimitInfo.resetsAt;
+      expect(reset).toBeGreaterThanOrEqual(Math.floor(now / 1000) + 28 * 60 + 39);
+      expect(reset).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 28 * 60 + 39);
+      expect(events.some((event) => event.type === 'stream_chunk')).toBe(false);
+    },
+  );
+
+  it.each([
+    { parts: [`The CLI says “${QUOTA_NOTICE}” when its allowance runs out.`] },
+    { parts: ['The CLI says “', QUOTA_NOTICE, '” when its allowance runs out.'] },
+    { parts: [QUOTA_NOTICE, ' This is the message to expect.'] },
+    { parts: ['  Individual quota', ' reached.\n'] },
+  ])('preserves ordinary replies discussing quota: $parts', async ({ parts }) => {
     const agy = createAgy({
       onPrompt: (prompt, { finish, update }) => {
-        update(textChunk(quotaNotice));
-        finish(prompt.id, { stopReason: 'end_turn' });
-      },
-    });
-    const { events, session } = createSession(agy);
-
-    await expect(session.run()).rejects.toThrow('Individual quota reached');
-    expect(events.find((event) => event.type === 'error')?.data).toMatchObject({
-      agentType: 'antigravity',
-      code: 'rate_limit',
-      details: { kind: 'usage_limit' },
-      rateLimitInfo: { status: 'rejected' },
-    });
-    const reset = events.find((event) => event.type === 'error')?.data.rateLimitInfo.resetsAt;
-    expect(reset).toBeGreaterThanOrEqual(Math.floor(now / 1000) + 28 * 60 + 39);
-    expect(reset).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 28 * 60 + 39);
-    expect(events.some((event) => event.type === 'stream_chunk')).toBe(false);
-  });
-
-  it('does not turn an answer discussing the quota notice into a failure', async () => {
-    const answer =
-      'The CLI says “Individual quota reached. Please upgrade your subscription to increase your limits.” when its allowance runs out.';
-    const agy = createAgy({
-      onPrompt: (prompt, { finish, update }) => {
-        update(textChunk(answer));
+        for (const part of parts) update(textChunk(part));
         finish(prompt.id, { stopReason: 'end_turn' });
       },
     });
     const { events, session } = createSession(agy);
     await session.run();
 
-    expect(events.find((event) => event.type === 'stream_chunk')?.data.content).toBe(answer);
+    const text = events
+      .filter((event) => event.type === 'stream_chunk')
+      .map((event) => event.data.content);
+    expect(text.join('')).toBe(parts.join(''));
     expect(events.some((event) => event.type === 'error')).toBe(false);
   });
 
-  it('opens a step for the quota card when the steer fails before producing output', async () => {
+  it('streams a diverging prefix immediately, then checks the steered prompt independently', async () => {
     const agy = createAgy({
       onPrompt: (prompt, { finish, update }) => {
         if (prompt.params?.prompt?.[0]?.text === 'next') {
-          update(
-            textChunk(
-              'Individual quota reached. Please upgrade your subscription to increase your limits.',
-            ),
-          );
+          update(textChunk('Individual quota'));
+          update(textChunk(' reached. Please upgrade your subscription to increase your limits.'));
           finish(prompt.id, { stopReason: 'end_turn' });
+          return;
+        }
+        update(textChunk('Individual '));
+        update(textChunk('options:'));
+      },
+    });
+    const { events, session } = createSession(agy);
+    const run = session.run();
+    await vi.waitFor(() => {
+      const text = events
+        .filter((event) => event.type === 'stream_chunk')
+        .map((event) => event.data.content);
+      expect(text.join('')).toBe('Individual options:');
+    });
+    agy.update({ name: 'read_file', sessionUpdate: 'tool_call', toolCallId: 'read' });
+    await vi.waitFor(() => expect(events.some((event) => event.type === 'tool_start')).toBe(true));
+    expect(session.steer([{ text: 'next', type: 'text' }], 'msg-next')).toBe(true);
+    await expect(run).rejects.toThrow(QUOTA_NOTICE);
+    expect(events.at(-1)).toMatchObject({
+      data: { code: 'rate_limit' },
+      stepIndex: 1,
+      type: 'error',
+    });
+  });
+
+  it.each([
+    { code: 'rate_limit', message: QUOTA_NOTICE },
+    { code: 'rate_limit', message: 'third-party quota reached. Resets in 1h.' },
+    { code: 'auth_required', message: 'Authentication required' },
+    { code: undefined, message: 'Connection failed' },
+  ])('opens a step for an immediate steer failure: $message', async ({ code, message }) => {
+    const agy = createAgy({
+      onPrompt: (prompt, { finish, request, update }) => {
+        if (prompt.params?.prompt?.[0]?.text === 'next') {
+          if (message === QUOTA_NOTICE) {
+            update(textChunk(message));
+            finish(prompt.id, { stopReason: 'end_turn' });
+          } else {
+            request({ error: { code: -32_000, message }, id: prompt.id });
+          }
         } else {
           update({
             content: { text: 'Thinking', type: 'text' },
@@ -887,7 +1037,7 @@ describe('AntigravityAcpSession', () => {
       expect(events.some((event) => event.type === 'stream_chunk')).toBe(true),
     );
     expect(session.steer([{ text: 'next', type: 'text' }], 'msg-next')).toBe(true);
-    await expect(run).rejects.toThrow('Individual quota reached');
+    await expect(run).rejects.toThrow(message);
 
     const steerIndex = events.findIndex((event) => event.data?.phase === 'user_message');
     const nextIndex = events.findIndex(
@@ -895,6 +1045,7 @@ describe('AntigravityAcpSession', () => {
     );
     const errorIndex = events.findIndex((event) => event.type === 'error');
     expect(steerIndex).toBeGreaterThanOrEqual(0);
+    expect(events[errorIndex].data.code).toBe(code);
     expect(nextIndex).toBeGreaterThan(steerIndex);
     expect(errorIndex).toBeGreaterThan(nextIndex);
     expect(events[errorIndex].stepIndex).toBe(events[nextIndex].stepIndex);

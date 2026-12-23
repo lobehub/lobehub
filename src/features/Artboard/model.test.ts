@@ -272,7 +272,15 @@ describe('buildBoardModel', () => {
 
   it('lists open rounds and unanswered agent questions as what blocks finalizing', () => {
     expect(model.blockers).toEqual([
-      { groupId: 'g1', id: 'r1', kind: 'round', pageId: 'p1', text: '布局' },
+      {
+        chosen: null,
+        groupId: 'g1',
+        id: 'r1',
+        kind: 'round',
+        pageId: 'p1',
+        recommended: 'b3',
+        text: '布局',
+      },
       {
         answered: false,
         boardId: 'b1',

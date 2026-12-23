@@ -643,6 +643,50 @@ describe('AgentEvalMemoryService', () => {
     });
   });
 
+  it('updates and removes contexts, preferences and activities inside the attempt', async () => {
+    const params = await trial();
+    const service = new AgentEvalMemoryService(db, userId);
+    const reference = await service.prepare({ ...params, fixture: nativeFixture });
+    const runtime = await runtimeFor(reference, params.topicId);
+    const entries = (await service.snapshot(params)).entries;
+    const context = entries.find((e) => e.layer === 'context')!;
+    const preference = entries.find((e) => e.layer === 'preference')!;
+    const activity = entries.find((e) => e.layer === 'activity')!;
+
+    expect(
+      await runtime.updateContextMemory({
+        id: context.id,
+        set: { withContext: { currentStatus: 'completed' } },
+      } as any),
+    ).toMatchObject({ state: { contextId: context.id }, success: true });
+    const updated = (await service.snapshot(params)).entries.find((e) => e.id === context.id)!;
+    expect(updated.payload).toMatchObject({
+      currentStatus: 'completed',
+      description: 'The user is finalizing a shellfish-free menu for their wedding.',
+    });
+    expect(updated.title).toBe('Wedding catering');
+
+    // An id from another layer is not this layer's memory.
+    expect(
+      await runtime.updatePreferenceMemory({ id: context.id, set: { title: 'x' } } as any),
+    ).toMatchObject({ success: false });
+
+    expect(
+      await runtime.removePreferenceMemory({ id: preference.id, reason: 'Retracted.' }),
+    ).toMatchObject({ success: true });
+    expect(
+      await runtime.removeActivityMemory({ id: activity.id, reason: 'Duplicate.' }),
+    ).toMatchObject({ success: true });
+    const after = (await service.snapshot(params)).entries;
+    expect(after.find((e) => e.id === preference.id)).toMatchObject({
+      removedReason: 'Retracted.',
+    });
+    expect(after.find((e) => e.id === activity.id)).toMatchObject({ removedReason: 'Duplicate.' });
+    expect(await runtime.removeContextMemory({ id: 'missing', reason: 'x' })).toMatchObject({
+      success: false,
+    });
+  });
+
   it('filters by facets and time, and lists the taxonomy of what the attempt holds', async () => {
     const params = await trial();
     const service = new AgentEvalMemoryService(db, userId);

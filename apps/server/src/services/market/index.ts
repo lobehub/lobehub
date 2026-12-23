@@ -1,6 +1,8 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
+import { GITHUB_PUBLISHER_PROVIDER_ID } from '@lobechat/types/discover/mcpPublish';
 import {
+  MarketAPIError,
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
@@ -8,7 +10,6 @@ import {
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
-import { type NextRequest } from 'next/server';
 import pMap from 'p-map';
 
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
@@ -19,6 +20,7 @@ import {
   type SandboxStorageClient,
 } from '@/server/services/sandbox/storageFiles';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
+import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from './baseUrl';
 import {
@@ -58,7 +60,7 @@ const LOBEHUB_SKILL_PROVIDER_LABELS: Record<string, string> = {
 /**
  * Extract access token from Authorization header
  */
-export function extractAccessToken(req: NextRequest): string | undefined {
+export function extractAccessToken(req: RouteRequest): string | undefined {
   const authHeader = req.headers.get('authorization');
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7);
@@ -218,7 +220,7 @@ export class MarketService {
    * Create MarketService from Next.js request (server-side only)
    * Extracts accessToken from Authorization header and trustedClientToken from session
    */
-  static async createFromRequest(req: NextRequest): Promise<MarketService> {
+  static async createFromRequest(req: RouteRequest): Promise<MarketService> {
     const accessToken = extractAccessToken(req);
     const trustedClientToken = await getTrustedClientTokenForSession();
 
@@ -547,7 +549,28 @@ export class MarketService {
   async listOwnPlugins() {
     log('listOwnPlugins');
 
-    return this.market.userPublish.listPlugins();
+    return this.market.userPublish.listPlugins() as Promise<{
+      data: Array<
+        Awaited<ReturnType<MarketSDK['userPublish']['listPlugins']>>['data'][number] & {
+          enrichment?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'degraded' | 'failed' | 'processing' | 'skipped' | 'succeeded';
+            updatedAt: string;
+            workflowRunId?: string;
+          } | null;
+          hasReadme?: boolean;
+          license?: string | null;
+          metadataRefresh?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'failed' | 'succeeded';
+            updatedAt: string;
+          } | null;
+          repositoryUrl?: string | null;
+        }
+      >;
+    }>;
   }
 
   /**
@@ -599,30 +622,78 @@ export class MarketService {
   }
 
   /**
-   * Start GitHub OAuth connection flow for Market publisher verification
+   * Refresh README and repository metadata (language, license, stars) for an owned plugin
    */
-  async authorizeGithubConnect() {
-    log('authorizeGithubConnect');
+  async refreshPlugin(identifier: string): Promise<{
+    hasReadme: boolean;
+    identifier: string;
+    license: string | null;
+    licenseStatus?: 'found' | 'not_found';
+    readmeStatus?: 'found' | 'not_found';
+    repositoryUrl: string;
+    stars: number | null;
+    status: 'succeeded';
+    updated: boolean;
+    version: string;
+  }> {
+    log('refreshPlugin: %s', identifier);
 
-    return this.market.connect.authorize('github');
+    const url = new URL(
+      `/api/v1/user/plugins/${encodeURIComponent(identifier)}/refresh`,
+      getMarketServerBaseUrl(),
+    );
+    const response = await fetch(url, {
+      headers: {
+        ...this.oauthProxyHeaders,
+        Accept: 'application/json',
+      },
+      method: 'POST',
+    });
+
+    const body = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      throw new MarketAPIError(response.status, response.statusText, body);
+    }
+
+    return body;
   }
 
   /**
-   * Check GitHub OAuth connection status for the authenticated user
+   * Start isolated GitHub OAuth connection flow for Market publisher verification
+   */
+  async authorizeGithubConnect(params?: Parameters<MarketSDK['connect']['authorize']>[1]) {
+    log('authorizeGithubConnect: %O', params);
+
+    return params
+      ? this.market.connect.authorize(GITHUB_PUBLISHER_PROVIDER_ID, params)
+      : this.market.connect.authorize(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Check isolated GitHub publisher OAuth connection token health for the authenticated user
+   */
+  async getGithubConnectHealth() {
+    log('getGithubConnectHealth');
+
+    return this.market.connect.getHealth(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Check isolated GitHub publisher OAuth connection status for the authenticated user
    */
   async getGithubConnectStatus() {
     log('getGithubConnectStatus');
 
-    return this.market.connect.getStatus('github');
+    return this.market.connect.getStatus(GITHUB_PUBLISHER_PROVIDER_ID);
   }
 
   /**
-   * Revoke GitHub OAuth connection for the authenticated user
+   * Revoke isolated GitHub publisher OAuth connection for the authenticated user
    */
   async revokeGithubConnect() {
     log('revokeGithubConnect');
 
-    return this.market.connect.revoke('github');
+    return this.market.connect.revoke(GITHUB_PUBLISHER_PROVIDER_ID);
   }
 
   // ============================== Agent Methods ==============================

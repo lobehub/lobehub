@@ -4,6 +4,7 @@ import {
   CUSTOM_DOCUMENT_FILE_TYPE,
   CUSTOM_FOLDER_FILE_TYPE,
   HTML_DOCUMENT_FILE_TYPE,
+  isCountedAuthoredDocumentFileType,
 } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
@@ -18,6 +19,7 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, eq, sql } from 'drizzle-orm';
 import isEqual from 'fast-deep-equal';
+import pMap from 'p-map';
 
 import { MAX_FILE_PARSE_SIZE } from '@/const/file';
 import { DocumentModel, type QueryDocumentParams } from '@/database/models/document';
@@ -52,7 +54,7 @@ import type {
   UpdateDocumentParams,
   UpdateDocumentResult,
 } from './types';
-import { assertDocumentWriteWithinLimit } from './writeLimit';
+import { assertDocumentCreateWithinCountLimit, assertDocumentWriteWithinLimit } from './writeLimit';
 
 const log = debug('lobe-chat:service:document');
 
@@ -181,20 +183,23 @@ export class DocumentService {
   /**
    * Create a document
    */
-  async createDocument(params: {
-    content?: string;
-    editorData?: Record<string, any>;
-    fileType?: string;
-    knowledgeBaseId?: string;
-    metadata?: Record<string, any>;
-    parentId?: string;
-    rawData?: string;
-    slug?: string;
-    title: string;
-    visibility?: 'private' | 'public';
-    /** Who asked for the write; `system` skips the per-document character limit. Defaults to `user`. */
-    writeSource?: DocumentWriteSource;
-  }): Promise<DocumentItem> {
+  async createDocument(
+    params: {
+      content?: string;
+      editorData?: Record<string, any>;
+      fileType?: string;
+      knowledgeBaseId?: string;
+      metadata?: Record<string, any>;
+      parentId?: string;
+      rawData?: string;
+      slug?: string;
+      title: string;
+      visibility?: 'private' | 'public';
+      /** Who asked for the write; `system` skips the per-document character limit. Defaults to `user`. */
+      writeSource?: DocumentWriteSource;
+    },
+    options?: { skipCountLimitCheck?: boolean },
+  ): Promise<DocumentItem> {
     const {
       content,
       editorData,
@@ -205,6 +210,15 @@ export class DocumentService {
       visibility,
     } = params;
     // Refuse before any row (including the KB mirror file) is written.
+    if (!options?.skipCountLimitCheck) {
+      await assertDocumentCreateWithinCountLimit({
+        fileType,
+        getCurrentCount: () => this.documentModel.countPersonalAuthoredDocuments(),
+        source: params.writeSource,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    }
     await assertDocumentWriteWithinLimit({
       charCount: Math.max(content?.length ?? 0, countEditorDataText(editorData)),
       source: params.writeSource,
@@ -354,8 +368,25 @@ export class DocumentService {
       writeSource?: DocumentWriteSource;
     }>,
   ): Promise<DocumentItem[]> {
-    // Create all documents in parallel for better performance
-    const results = await Promise.all(documents.map((params) => this.createDocument(params)));
+    const addingCount = documents.filter(
+      (doc) => doc.writeSource !== 'system' && isCountedAuthoredDocumentFileType(doc.fileType),
+    ).length;
+    if (addingCount > 0) {
+      await assertDocumentCreateWithinCountLimit({
+        addingCount,
+        getCurrentCount: () => this.documentModel.countPersonalAuthoredDocuments(),
+        source: documents.find((doc) => doc.writeSource !== 'system')?.writeSource ?? 'user',
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    }
+
+    // Create documents with bounded concurrency to avoid DB connection bursts
+    const results = await pMap(
+      documents,
+      (params) => this.createDocument(params, { skipCountLimitCheck: true }),
+      { concurrency: 5 },
+    );
 
     return results;
   }

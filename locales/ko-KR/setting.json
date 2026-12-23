@@ -2754,7 +2754,7 @@
   "tab.llm": "언어 모델",
   "tab.manualFill": "수동 입력",
   "tab.manualFill.desc": "사용자 지정 MCP 커넥터를 수동으로 구성합니다",
-  "tab.memory": "기억 설정",
+  "tab.memory": "기억",
   "tab.messenger": "메신저",
   "tab.notification": "알림",
   "tab.profile": "내 계정",

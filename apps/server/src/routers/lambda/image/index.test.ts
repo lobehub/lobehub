@@ -114,6 +114,10 @@ vi.mock('@/business/server/image-generation/chargeAfterGenerate', () => ({
   chargeAfterGenerate: (params: any) => mockChargeAfterGenerate(params),
 }));
 
+vi.mock('@/business/server/image-generation/resolveImageModel', () => ({
+  resolveBusinessImageModel: vi.fn().mockResolvedValue(undefined),
+}));
+
 // The failure-reconciliation path is gated on ENABLE_BUSINESS_FEATURES, which
 // is false in the OSS default const package.
 vi.mock('@lobechat/business-const', async (importOriginal) => ({

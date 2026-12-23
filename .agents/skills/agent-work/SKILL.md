@@ -89,7 +89,7 @@ registerWorksForOperation (registerWorksForOperation.ts)
   └─ file Work scan                  aggregate per-path fold + sandbox export pipeline (NOT a scanner)
 ```
 
-Command parsing is split the same way: `packages/database/src/models/work/shellCommandParsing.ts` holds the command-agnostic layer (POSIX-ish tokenizer, control-operator segmenting, codex `/bin/zsh -lc` wrapper expansion — `parseShellCommandSegments`), while `githubToolResult.ts` holds only the gh-specific `parseGhSegment` + field mapping.
+Command parsing is split the same way: `packages/utils/src/shellCommandParsing.ts` holds the command-agnostic layer (POSIX-ish tokenizer, control-operator segmenting, codex `/bin/zsh -lc` wrapper expansion — `parseShellCommandSegments`), while `githubToolResult.ts` holds only the gh-specific `parseGhSegment` + field mapping.
 
 ### Cost granularity: execution-time vs completion-time
 
@@ -113,7 +113,7 @@ The whole scan returns `{attempted, failed}` and the completion backstop (`Compl
 ## Key decisions (from the Work PRs)
 
 - **Only successful create/edit results become Works** (LOBE-10967). Read-only queries, comments, merges/closes, and branch/repo operations are excluded — `gh pr view` printing an entity URL must NOT register.
-- **`owner/repo#number` is the canonical github identity**, not node_id: the gh CLI surface never returns node_id, and the same entity touched via REST tools and CLI must land on one Work row.
+- **`owner/repo#number` is the canonical github identity**, not node\_id: the gh CLI surface never returns node\_id, and the same entity touched via REST tools and CLI must land on one Work row.
 - **stdout is the source of truth for identity** on the CLI path (`gh … create/edit` prints the entity URL); the command's edit target is the fallback. The LAST gh create/edit segment of a chained command owns the trailing URL.
 - **Persisted URLs are http(s)-allowlisted** (`sanitizeExternalUrl`): gh stdout / tool results are member-controlled and the URL reaches `shell.openExternal` on desktop.
 - **Partial registrations merge version metadata too.** With `patchFields`, `registerWorkVersion` spreads the new `metadata` over the current version's, so a GitHub PR's `headBranch` / `baseBranch` (from `--head` / `--base` or REST `head.ref` / `base.ref`) survive an edit that names neither. A key cannot be cleared on that path; a provider that needs to unset one must send a complete registration.
@@ -154,7 +154,7 @@ The whole scan returns `{attempted, failed}` and the completion backstop (`Compl
 | Type registry + read gate                            | `packages/database/src/models/work/registry.ts`                          |
 | WorkModel facade + provider normalizer map           | `packages/database/src/models/work/index.ts`                             |
 | gh CLI + structured github normalizer                | `packages/database/src/models/work/githubToolResult.ts`                  |
-| Command-agnostic shell parsing                       | `packages/database/src/models/work/shellCommandParsing.ts`               |
+| Command-agnostic shell parsing                       | `packages/utils/src/shellCommandParsing.ts`                              |
 | Completion scan orchestrator (file + shell + anchor) | `apps/server/src/services/workRegistration/registerWorksForOperation.ts` |
 | Shell scan engine                                    | `apps/server/src/services/workRegistration/shellWorkRegistration.ts`     |
 | Desktop-local run scan (client-reported)             | `apps/server/src/services/workRegistration/localRunWorkRegistration.ts`  |

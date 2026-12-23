@@ -19,6 +19,8 @@ import ImperativeModal from '@/components/ImperativeModal';
 import { lambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 
+import OwnDeviceQuotaBar from './OwnDeviceQuotaBar';
+
 const styles = createStaticStyles(({ css }) => ({
   footer: css`
     margin-block-start: 4px;
@@ -212,6 +214,9 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
         onCancel={onClose}
       >
         <Flexbox gap={20}>
+          {open && (
+            <OwnDeviceQuotaBar onlyWhenFull scope={isWorkspace ? 'workspace' : 'personal'} />
+          )}
           {!isWorkspace && (
             <Text color={cssVar.colorTextTertiary}>{t('devices.connectWizard.subtitle')}</Text>
           )}

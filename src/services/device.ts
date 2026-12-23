@@ -139,6 +139,13 @@ class DeviceService {
   }
 
   /** Running-topic count and the members behind it, for every device in the list. */
+  /** Own devices in the active pool against the plan limit; `limit: null` = no limit. */
+  getOwnDeviceQuota(
+    scope?: 'personal' | 'workspace',
+  ): Promise<{ count: number; limit: number | null }> {
+    return lambdaClient.device.getOwnDeviceQuota.query(scope ? { scope } : undefined);
+  }
+
   getRunningSummary(): Promise<DeviceRunningSummary[]> {
     return lambdaClient.device.getRunningSummary.query();
   }
@@ -189,6 +196,10 @@ class DeviceService {
   /** Restart the device's desktop app into its downloaded update. */
   installAppUpdate(input: Parameters<DeviceClient['installAppUpdate']['mutate']>[0]) {
     return lambdaClient.device.installAppUpdate.mutate(input);
+  }
+
+  restartApp(input: Parameters<DeviceClient['restartApp']['mutate']>[0]) {
+    return lambdaClient.device.restartApp.mutate(input);
   }
 
   /** Read CLI maintenance state without checking the release registry. */
@@ -288,6 +299,11 @@ class DeviceService {
   /** Withdraw a member's permission to run commands on a device. */
   revokeExec(input: Parameters<DeviceClient['revokeDeviceExec']['mutate']>[0]) {
     return lambdaClient.device.revokeDeviceExec.mutate(input);
+  }
+
+  /** Approve or reject a member's pending request to run commands on a device. */
+  decideExec(input: Parameters<DeviceClient['decideDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.decideDeviceExec.mutate(input);
   }
 
   revokeTunnel(input: Parameters<DeviceClient['revokeTunnel']['mutate']>[0]) {

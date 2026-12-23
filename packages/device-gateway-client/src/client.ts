@@ -13,6 +13,7 @@ import type {
   AgentRunRequestMessage,
   ClientMessage,
   ConnectionStatus,
+  DeviceCapabilities,
   ExecSessionOpenMessage,
   GatewayClientEvents,
   MessageApiRequestMessage,
@@ -20,6 +21,7 @@ import type {
   RpcRequestMessage,
   RpcResponseMessage,
   ServerMessage,
+  StreamSignalMessage,
   SystemInfoRequestMessage,
   SystemInfoResponseMessage,
   ToolCallCompletionAckMessage,
@@ -193,6 +195,7 @@ export class GatewayClient extends EventEmitter {
    * beyond them is another client.
    */
   private inFlightAbandons: number[] = [];
+  private capabilities?: DeviceCapabilities;
   private deviceId: string;
   private connectionId: string;
   private channel?: string;
@@ -390,6 +393,20 @@ export class GatewayClient extends EventEmitter {
     });
   }
 
+  /**
+   * Capabilities declared in every later auth message. They can change while the app runs (Xcode
+   * installed, permissions granted), so they are set rather than fixed at construction; a change
+   * reaches the gateway on the next (re)connect.
+   */
+  setCapabilities(capabilities: DeviceCapabilities): void {
+    this.capabilities = capabilities;
+  }
+
+  /** Signals another device of this account for a streaming session; dropped while disconnected. */
+  sendStreamSignal(signal: Omit<StreamSignalMessage, 'type'>): void {
+    this.sendMessage({ ...signal, type: 'stream_signal' });
+  }
+
   sendSystemInfoResponse(response: Omit<SystemInfoResponseMessage, 'type'>): void {
     this.sendMessage({
       ...response,
@@ -552,6 +569,7 @@ export class GatewayClient extends EventEmitter {
 
     // Send token as first message instead of in URL
     this.sendMessage({
+      capabilities: this.capabilities,
       ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,
       token: this.token,
@@ -637,6 +655,11 @@ export class GatewayClient extends EventEmitter {
           const pending = this.pendingMetricAcks.get(message.batchId);
           this.pendingMetricAcks.delete(message.batchId);
           pending?.resolve();
+          break;
+        }
+
+        case 'stream_signal': {
+          this.emit('stream_signal', message);
           break;
         }
 
