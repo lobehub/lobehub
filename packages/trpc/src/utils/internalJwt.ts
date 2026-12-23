@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  AGENT_GATEWAY_OBSERVE_JWT_PURPOSE,
   DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
@@ -479,6 +480,22 @@ export const signTunnelAccessToken = async (params: {
     .setSubject(params.userId)
     .setIssuedAt()
     .setExpirationTime('10m')
+    .sign(key);
+};
+
+/**
+ * Sign the ticket a browser presents to the agent gateway to watch its own
+ * run. The gateway checks `sub` against the run's owner and treats the socket
+ * as read-only; login verifiers reject the purpose, so it opens nothing else.
+ */
+export const signAgentGatewayObserveToken = async (userId: string): Promise<string> => {
+  const { key, kid } = await getSigningKey();
+
+  return new SignJWT({ purpose: AGENT_GATEWAY_OBSERVE_JWT_PURPOSE })
+    .setProtectedHeader({ alg: 'RS256', kid })
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime('5m')
     .sign(key);
 };
 

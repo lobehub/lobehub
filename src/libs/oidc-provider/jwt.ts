@@ -7,6 +7,7 @@ import {
   siteReviewFromResource,
 } from '@lobechat/const';
 import {
+  AGENT_GATEWAY_OBSERVE_JWT_PURPOSE,
   DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
@@ -278,6 +279,13 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Device gateway tokens are not accepted here',
+      });
+    }
+
+    if (payload.purpose === AGENT_GATEWAY_OBSERVE_JWT_PURPOSE) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Agent gateway observe tokens are not accepted here',
       });
     }
 

@@ -4,6 +4,7 @@ export * from './agentAccount';
 export * from './agentAvailability';
 export * from './agentDelivery';
 export * from './agentExecution';
+export * from './agentGatewayToken';
 export * from './agentGroup';
 export * from './agentHook';
 export * from './agentHookResponse';
