@@ -15,9 +15,9 @@ import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { claim, decide, register } from './actions';
 import { inheritApprovalPreference } from './approvalPreference';
+import { readTool } from './execution/toolRequests';
 import { evaluateIntervention, frozenIntervention } from './intervention';
 import { readLaunch } from './planProjection';
-import { PlanChanged } from './sources';
 import { decideForOwner, deliverDecision } from './successor';
 import { readPlan, withLockedTurn } from './transaction';
 import {
@@ -146,42 +146,55 @@ describe('owner intervention preferences at a continuation', () => {
       expect((await readLaunch(db, turnId)).plan.interventionJson).toBe(after);
     },
   );
-  it.each(['preference', 'revoked-and-restored'])(
-    'fences a pending tool if external settings change independently (%s)',
-    async (change) => {
-      await preferences.mergeToolInterventionSetting({ approvalMode: 'manual' });
-      const { turnId, actionId, argsDigest } = await registerBrowserFixture(
-        db,
+  const claimApproved = (turnId: string, actionId: string, argsDigest: Uint8Array) =>
+    withLockedTurn(db, deployment, turnId, (turn) =>
+      claim(
+        turn,
         deployment,
-        fixture,
-      );
-      if (change === 'preference') {
-        await preferences.mergeToolInterventionSetting({ appendAllowList: ['reader/read'] });
-      } else {
-        const original = await preferences.getUserSettings();
-        await preferences.updateSetting({ tool: { uninstalledBuiltinTools: ['reader'] } });
-        await preferences.updateSetting({ tool: original?.tool });
-      }
-      const resolution = await withLockedTurn(db, deployment, turnId, (turn) =>
-        decide(turn, actionId, approve, userId),
-      );
-      await deliverDecision(db, deployment, resolution.eventId!);
-      expect((await attempt(turnId)).status).toBe('pending');
-      const request = create(ClaimRequestSchema, {
-        turnId,
-        epoch: 1n,
-        claimId: 'claim',
-        actionId,
-        version: 2n,
-        executor: 'browser',
-        target: 'reader',
-        argsDigest,
-      });
-      await expect(
-        withLockedTurn(db, deployment, turnId, (turn) => claim(turn, deployment, request, true)),
-      ).rejects.toBeInstanceOf(PlanChanged);
-    },
-  );
+        create(ClaimRequestSchema, {
+          turnId,
+          epoch: 1n,
+          claimId: 'claim',
+          actionId,
+          version: 2n,
+          executor: 'browser',
+          target: 'reader',
+          argsDigest,
+        }),
+        true,
+      ),
+    );
+  // "Don't ask again" saves the allow list first and then approves the call.
+  it('runs the approved call after its tool is added to the allow list', async () => {
+    await preferences.mergeToolInterventionSetting({ approvalMode: 'manual' });
+    const { turnId, actionId, argsDigest } = await registerBrowserFixture(db, deployment, fixture);
+    await preferences.mergeToolInterventionSetting({ appendAllowList: ['reader/read'] });
+    const resolution = await withLockedTurn(db, deployment, turnId, (turn) =>
+      decide(turn, actionId, approve, userId),
+    );
+    await deliverDecision(db, deployment, resolution.eventId!);
+    expect((await attempt(turnId)).status).toBe('approved');
+    expect(await claimApproved(turnId, actionId, argsDigest)).toMatchObject({
+      action: { status: 'claimed' },
+      alreadyDispatched: false,
+    });
+  });
+  it('fences a pending tool whose permission was withdrawn and restored', async () => {
+    await preferences.mergeToolInterventionSetting({ approvalMode: 'manual' });
+    const { turnId, actionId, argsDigest } = await registerBrowserFixture(db, deployment, fixture);
+    const original = await preferences.getUserSettings();
+    await preferences.updateSetting({ tool: { uninstalledBuiltinTools: ['reader'] } });
+    await preferences.updateSetting({ tool: original?.tool });
+    const resolution = await withLockedTurn(db, deployment, turnId, (turn) =>
+      decide(turn, actionId, approve, userId),
+    );
+    expect(resolution.eventId).toBeUndefined();
+    expect(await readTool(db, turnId, actionId)).toMatchObject({
+      status: 'expired',
+      dispatchedAt: null,
+    });
+    await expect(claimApproved(turnId, actionId, argsDigest)).rejects.toThrow('REVOKED');
+  });
   it('moves remembered preferences into an authorized successor without rewriting its parent', async () => {
     await preferences.mergeToolInterventionSetting({ appendAllowList: ['reader/read'] });
     const { turnId, actionId, commit } = await registerBrowserFixture(

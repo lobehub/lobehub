@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { agentGrantStamp } from '@/database/models/agent/defaultHarness';
 import { workspaceGrantStamp } from '@/database/models/agentTurn/authorization';
+import { settingsGrantStamp, settingsInstructionStamp } from '@/database/models/userSettingsGrant';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { LlmExecutorSchema } from '@/server/routers/lambda/aiAgent/execSchemas';
@@ -117,8 +118,10 @@ export class PlanChanged extends LoopHostError {
 }
 
 /** Read only row-version counters under the operation's indexed scopes. An
- * update, deletion or binding replacement invalidates the frozen inputs. A
- * refresh reads the actual records through their existing access services.
+ * update, deletion or binding replacement invalidates the frozen inputs. The
+ * settings rows also hold unrelated preferences, so only their fields that
+ * grant tools or shape instructions are included. A refresh reads the actual
+ * records through their existing access services.
  * No credentials, message text or document bodies enter this projection. */
 export function sourceClock(
   userId: string,
@@ -140,8 +143,11 @@ export function sourceClock(
     ${workspaceId ? sql`${workspaceGrantStamp(userId, agentId, workspaceId, groupId, topicId)},` : sql``}
     (select ${agentGrantStamp(sql`a`)} from agents a
      where a.id=${agentId}),
-    (select xmin::text from user_settings where id=${userId}),
-    (select xmin::text from workspace_user_settings where workspace_id=${workspaceId ?? null} and user_id=${userId}),
+    ${settingsGrantStamp(userId, workspaceId)},
+    coalesce((select jsonb_build_array(preference->'agentDeviceOverrides'->${agentId}::text,
+      preference->'agentModeOverrides'->${agentId}::text,preference->'agentModelOverrides'->${agentId}::text)
+      from workspace_user_settings where workspace_id=${workspaceId ?? null} and user_id=${userId}),
+      '[null,null,null]'::jsonb),
     (select xmin::text from agent_shares where id=${shareId ?? null}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(k.xmin::text::bigint)) from agents_knowledge_bases a
       join knowledge_bases k on k.id=a.knowledge_base_id where a.agent_id=${agentId}),
@@ -155,6 +161,7 @@ export function sourceClock(
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_installed_plugins where user_id=${userId})
   )::text, 'instructions', jsonb_build_array(
     (select slug from workspaces where id=${workspaceId ?? null}),
+    ${settingsInstructionStamp(userId)},
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(d.xmin::text::bigint)) from agent_documents a
       join documents d on d.id=a.document_id where a.agent_id=${agentId})

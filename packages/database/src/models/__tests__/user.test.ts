@@ -507,6 +507,7 @@ describe('UserModel', () => {
       });
 
       expect(settings?.tool).toEqual({
+        grantRevision: 1,
         humanIntervention: { approvalMode: 'auto-run' },
         uninstalledBuiltinTools: ['dalle'],
         uninstalledBuiltinToolsByWorkspace: {
@@ -535,6 +536,7 @@ describe('UserModel', () => {
       });
 
       expect(settings?.tool).toEqual({
+        grantRevision: 1,
         humanIntervention: { approvalMode: 'auto-run' },
         uninstalledBuiltinTools: ['dalle'],
       });
