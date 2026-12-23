@@ -32,4 +32,17 @@ describe('isOfficial model cards', () => {
       'typesafe/jev-1.14.0/decision',
     ]);
   });
+
+  it("mark fal's own hosted model cards as official prices", () => {
+    const official = officialCards.map((card) => `${card.providerId}/${card.id}/${card.type}`);
+    expect(official).toEqual(
+      expect.arrayContaining([
+        'fal/alibaba/qwen-image-3/image',
+        'fal/bytedance/seedance-2.5/video',
+        'fal/minimax/h3-max/video',
+        'fal/fal-ai/minimax-music/v2.6/text2music',
+        'fal/minimax/music-3/text2music',
+      ]),
+    );
+  });
 });
