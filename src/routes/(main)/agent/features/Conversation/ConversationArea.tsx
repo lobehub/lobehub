@@ -1,21 +1,25 @@
 'use client';
 
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
-import { memo, Suspense, useMemo } from 'react';
+import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessConversationAnalytics } from '@/business/client/hooks/useBusinessConversationAnalytics';
+import { RenderProfiler } from '@/components/RenderProfiler';
 import AgentHome from '@/features/AgentHome';
 import { useSlugRouteSendGuard } from '@/features/AgentRoute/useSlugRouteSendGuard';
 import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
+import { VLIST_CLASS_NAME } from '@/features/Conversation/ChatList/constants';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
@@ -24,6 +28,7 @@ import {
 import SplitDropZone from '@/features/Conversation/SplitDropZone';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
+import { useHomeComposerHandoff } from '@/features/Home/composerHandoff';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useScheduledRunWatch } from '@/hooks/useScheduledRunWatch';
@@ -31,16 +36,19 @@ import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { threadSelectors, topicSelectors } from '@/store/chat/selectors';
+import { operationSelectors, threadSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
-import LocateMessageFromUrl from './LocateMessageFromUrl';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import SkillCaptureBar from './SkillCaptureBar';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
+import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
+
+const FLOATING_HEADER_SPACE = 44;
 
 const styles = createStaticStyles(({ css }) => ({
   // When the chat column is wide enough for the header to float above the
@@ -52,7 +60,41 @@ const styles = createStaticStyles(({ css }) => ({
     height: 0;
 
     @container agent-chat-layout (min-width: 1200px) {
-      height: 44px;
+      height: ${FLOATING_HEADER_SPACE}px;
+    }
+  `,
+  // The standard scrollbar-width / scrollbar-color have no track inset, so the
+  // floating list opts back into the -webkit- scrollbar to start its track at
+  // the first message instead of under the floating header.
+  messageViewport: css`
+    @container agent-chat-layout (min-width: 1200px) {
+      .${VLIST_CLASS_NAME} {
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar {
+        width: 0.75em;
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar-track {
+        margin-block-start: ${FLOATING_HEADER_SPACE}px;
+        background-color: transparent;
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar-thumb {
+        border: 3px solid transparent;
+        border-radius: 10px;
+        background-clip: content-box;
+      }
+
+      .${VLIST_CLASS_NAME}:hover::-webkit-scrollbar-thumb {
+        background-color: ${cssVar.colorFill};
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar-thumb:hover {
+        background-color: ${cssVar.colorFillSecondary};
+      }
     }
   `,
 }));
@@ -67,6 +109,10 @@ const Conversation = memo(() => {
   const { t } = useTranslation('chat');
   const context = useAgentContext();
   const messageDeepLink = useMessageDeepLink();
+  // A send from Home lands here: the composer slides down from where Home had it.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const messageViewportRef = useRef<HTMLDivElement>(null);
+  useHomeComposerHandoff(composerRef, messageViewportRef);
 
   // Get raw dbMessages from ChatStore for this context
   // ConversationStore will parse them internally to generate displayMessages
@@ -96,6 +142,21 @@ const Conversation = memo(() => {
       : undefined,
   );
   useGatewayReconnect(context.topicId, runningOperation, context.agentId);
+
+  // The "Save as skill" entry belongs to a finished main-line run of a LobeHub agent (a CLI
+  // agent's tools are not LobeHub skills); it is re-checked each time a reply finishes.
+  const isGenerating = useChatStore(operationSelectors.isAgentRuntimeRunningByContext(context));
+  const skillCapture = useSkillCaptureSuggestion({
+    agentId: context.agentId,
+    enabled:
+      !isGenerating &&
+      !runningOperation &&
+      !isSubagentThread &&
+      !isHeterogeneousAgent &&
+      !context.threadId,
+    topicId: context.topicId,
+  });
+
   // A run started on another device pushes here, so it streams without a refetch.
   useTopicRunEvents(context.topicId, context.agentId);
 
@@ -127,6 +188,10 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const { reportActivity } = useConversationManagedDeviceKeepAlive({
+    agentId: context.agentId,
+    topicId: context.topicId,
+  });
 
   const hooks = useMemo(
     () =>
@@ -148,51 +213,73 @@ const Conversation = memo(() => {
     >
       <SplitDropZone>
         <Flexbox
+          className={styles.messageViewport}
           flex={1}
+          ref={messageViewportRef}
           width={'100%'}
           style={{
             overflowX: 'hidden',
             overflowY: 'auto',
             position: 'relative',
           }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+          onWheelCapture={reportActivity}
         >
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={context.agentId} topicId={context.topicId} />
           ) : (
-            <ChatList
-              printable
-              headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
-              messageDeepLink={messageDeepLink}
-              welcome={<AgentHome />}
-              footerSlot={
-                isSubagentThread ? (
-                  <Flexbox
-                    horizontal
-                    align={'center'}
-                    justify={'center'}
-                    paddingBlock={6}
-                    paddingInline={16}
-                  >
-                    <span
-                      style={{
-                        color: cssVar.colorTextDescription,
-                        fontSize: 12,
-                        textAlign: 'center',
-                      }}
+            <RenderProfiler region={'messages'}>
+              <ChatList
+                printable
+                headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
+                messageDeepLink={messageDeepLink}
+                welcome={<AgentHome />}
+                footerSlot={
+                  skillCapture.suggestion ? (
+                    <SkillCaptureBar
+                      agentId={context.agentId!}
+                      mutate={skillCapture.mutate}
+                      suggestion={skillCapture.suggestion}
+                      topicId={context.topicId!}
+                    />
+                  ) : isSubagentThread ? (
+                    <Flexbox
+                      horizontal
+                      align={'center'}
+                      justify={'center'}
+                      paddingBlock={6}
+                      paddingInline={16}
                     >
-                      {t('thread.subagentReadOnlyHint')}
-                    </span>
-                  </Flexbox>
-                ) : undefined
-              }
-            />
+                      <span
+                        style={{
+                          color: cssVar.colorTextDescription,
+                          fontSize: 12,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {t('thread.subagentReadOnlyHint')}
+                      </span>
+                    </Flexbox>
+                  ) : undefined
+                }
+              />
+            </RenderProfiler>
           )}
         </Flexbox>
       </SplitDropZone>
       {!isSubagentThread && !topicPending && (
-        <MessageForwardFooter>
-          {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
-        </MessageForwardFooter>
+        <div
+          style={{ display: 'contents' }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+        >
+          <MessageForwardFooter>
+            <div ref={composerRef} style={{ flex: 'none' }}>
+              {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+            </div>
+          </MessageForwardFooter>
+        </div>
       )}
       {topicPending && (
         <Flexbox horizontal align={'center'} justify={'center'} paddingBlock={6} paddingInline={16}>
@@ -210,13 +297,13 @@ const Conversation = memo(() => {
       <ThreadHydration />
       <ChatMiniMap />
       <ForwardMessageDispatcher />
-      <LocateMessageFromUrl />
       {/* Held back while the topic is still migrating: the composer above is
           already disabled, and letting `?message=` through would send into the
           not-yet-migrated history this screen is waiting for. The param stays
           in the URL, so the send fires once the backfill lands. */}
       {!topicPending && (
         <Suspense>
+          <ModelFromUrl />
           <MessageFromUrl />
         </Suspense>
       )}

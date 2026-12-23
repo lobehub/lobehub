@@ -10,11 +10,17 @@ import {
   oidcSessions,
 } from '@lobechat/database/schemas';
 import debug from 'debug';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
 import { stampClientLastUsed } from './clientLastUsed';
+import { rememberGrantIssuer, withGrantIssuer } from './grantIssuer';
+import {
+  CLIENT_OWNER_USER_METADATA,
+  CLIENT_OWNER_WORKSPACE_METADATA,
+  CLIENT_PENDING_APPROVAL_METADATA,
+} from './openPlatform';
 
 // Create adapter logging namespace
 const log = debug('lobe-oidc:adapter');
@@ -153,58 +159,41 @@ class OIDCAdapter {
     }
 
     if (this.name === 'Client') {
-      // Special handling for client model, directly use the passed data
-      log('[Client] Upserting client record');
+      // oidc-provider only writes clients through dynamic registration; apps
+      // created on the settings page are inserted by `OidcClientModel`.
+      log('[Client] Inserting dynamically registered client');
+      const ownerUserId = payload[CLIENT_OWNER_USER_METADATA];
+      if (!ownerUserId) {
+        // The owner policy runs on every registration; a client without an
+        // owner could never be managed, disabled or attributed.
+        throw new Error('Dynamically registered client has no owner');
+      }
+
       try {
         const clientSecret = await encryptClientSecret(payload.client_secret);
 
-        await this.db
-          .insert(table)
-          .values({
-            applicationType: payload.application_type,
-            clientSecret,
-            clientUri: payload.client_uri,
-            description: payload.description,
-            grants: payload.grant_types || [],
-            id,
-            isFirstParty: !!payload.isFirstParty,
-            logoUri: payload.logo_uri,
-            name: payload.name,
-            policyUri: payload.policy_uri,
-            redirectUris: payload.redirectUris || [],
-            responseTypes: payload.response_types || [],
-            scopes: Array.isArray(payload.scopes)
-              ? payload.scopes
-              : payload.scope
-                ? payload.scope.split(' ')
-                : [],
-            tokenEndpointAuthMethod: payload.token_endpoint_auth_method,
-            tosUri: payload.tos_uri,
-          } as any)
-          .onConflictDoUpdate({
-            set: {
-              applicationType: payload.application_type,
-              // Left untouched when the payload carries no secret, so an update
-              // that omits it cannot wipe the stored one.
-              ...(clientSecret ? { clientSecret } : {}),
-              clientUri: payload.client_uri,
-              description: payload.description,
-              grants: payload.grant_types || [],
-              isFirstParty: !!payload.isFirstParty,
-              logoUri: payload.logo_uri,
-              name: payload.name,
-              policyUri: payload.policy_uri,
-              redirectUris: payload.redirectUris || [],
-              responseTypes: payload.response_types || [],
-              scopes: payload.scope ? payload.scope.split(' ') : [],
-              tokenEndpointAuthMethod: payload.token_endpoint_auth_method,
-              tosUri: payload.tos_uri,
-            } as any,
-            target: (table as any).id,
-          });
-        log('[Client] Successfully upserted client: %s', id);
+        await this.db.insert(table).values({
+          applicationType: payload.application_type,
+          clientSecret,
+          clientUri: payload.client_uri,
+          enabled: !payload[CLIENT_PENDING_APPROVAL_METADATA],
+          grants: payload.grant_types || [],
+          id,
+          isFirstParty: false,
+          logoUri: payload.logo_uri,
+          name: payload.client_name || id,
+          policyUri: payload.policy_uri,
+          redirectUris: payload.redirect_uris || [],
+          responseTypes: payload.response_types || [],
+          scopes: payload.scope ? String(payload.scope).split(' ') : [],
+          tokenEndpointAuthMethod: payload.token_endpoint_auth_method,
+          tosUri: payload.tos_uri,
+          userId: ownerUserId,
+          workspaceId: payload[CLIENT_OWNER_WORKSPACE_METADATA] || null,
+        } as any);
+        log('[Client] Successfully inserted client: %s', id);
       } catch (error) {
-        log('[Client] ERROR upserting client: %O', error);
+        log('[Client] ERROR inserting client: %O', error);
         throw error;
       }
       return;
@@ -267,6 +256,10 @@ class OIDCAdapter {
     }
 
     try {
+      // A grant records the issuer it was created under, and keeps it when updated.
+      if (this.name === 'Grant') record.data = withGrantIssuer(payload, await this.findData(id));
+      const data = record.data;
+
       log('[%s] Executing upsert DB operation', this.name);
 
       await this.db
@@ -274,7 +267,7 @@ class OIDCAdapter {
         .values(record as any)
         .onConflictDoUpdate({
           set: {
-            data: payload,
+            data,
             expiresAt,
             ...(payload.accountId ? { userId: payload.accountId } : {}),
             ...(payload.clientId ? { clientId: payload.clientId } : {}),
@@ -297,6 +290,17 @@ class OIDCAdapter {
       console.error(`[OIDC Adapter] Error upserting ${this.name}:`, error);
       throw error;
     }
+  }
+
+  /** The stored data of a row, whatever its state (expired or consumed rows included). */
+  private async findData(id: string): Promise<Record<string, unknown> | undefined> {
+    const table = this.getTable() as any;
+    const [row] = await this.db
+      .select({ data: table.data })
+      .from(table)
+      .where(eq(table.id, id))
+      .limit(1);
+    return row?.data as Record<string, unknown> | undefined;
   }
 
   /**
@@ -346,6 +350,7 @@ class OIDCAdapter {
         const clientMetadata: Record<string, any> = {
           application_type: model.applicationType,
           client_id: model.id,
+          client_name: model.name,
           client_secret: await decryptClientSecret(model.id, model.clientSecret),
           client_uri: model.clientUri,
           grant_types: model.grants,
@@ -410,6 +415,8 @@ class OIDCAdapter {
         );
         return undefined;
       }
+
+      if (this.name === 'Grant') rememberGrantIssuer(id, model.data);
 
       log('[%s] Successfully found and returning record data', this.name);
       return model.data;
@@ -576,6 +583,11 @@ class OIDCAdapter {
 
   /**
    * Mark model instance as consumed
+   *
+   * Only the first consumption is recorded. A RefreshToken reused inside its retry
+   * window is consumed again by oidc-provider when it rotates, and moving `consumedAt`
+   * forward on that call would keep restarting the window, so the old token would
+   * never stop working as long as it is reused before the window ends.
    */
   async consume(id: string): Promise<void> {
     log('[%s] consume called - id: %s', this.name, id);
@@ -592,7 +604,7 @@ class OIDCAdapter {
         .update(table)
         // @ts-ignore
         .set({ consumedAt: new Date() })
-        .where(eq((table as any).id, id));
+        .where(and(eq((table as any).id, id), isNull((table as any).consumedAt)));
       log('[%s] Successfully consumed record: %s', this.name, id);
     } catch (error) {
       log('[%s] ERROR consuming record: %O', this.name, error);

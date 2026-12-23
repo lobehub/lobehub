@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Button, cssVar, Flexbox, Icon, Input, Spin, Text } from '@lobehub/ui';
+import { ActionIcon, Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import {
   ArrowUpIcon,
   CircleAlertIcon,
@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import NavItem from '@/features/NavPanel/components/NavItem';
+import { shinyTextStyles } from '@/styles';
 
 import { type DirectorySource, displayedDirectoryPath } from './directorySource';
 import { getFolderIcon } from './folderIcons';
@@ -51,9 +52,9 @@ const SubmitError = ({ detail }: { detail: string }) => {
   return (
     <Flexbox gap={4} role={'alert'}>
       <Flexbox horizontal align={'center'} gap={6}>
-        <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={14} />
+        <Icon color={cssVar.colorError} icon={CircleAlertIcon} />
         <Text type={'danger'}>{t('workingDirectory.useFolderFailed')}</Text>
-        <Button size={'small'} type={'link'} onClick={() => setExpanded((value) => !value)}>
+        <Button size={'small'} variant={'link'} onClick={() => setExpanded((value) => !value)}>
           {t(expanded ? 'workingDirectory.errorDetailHide' : 'workingDirectory.errorDetailShow')}
         </Button>
       </Flexbox>
@@ -98,11 +99,13 @@ export const DirectoryBrowser = ({
     directory,
     entries,
     error,
+    errorLabel,
     hasMore,
     isLoading,
     isLoadingMore,
     isRefreshing,
     loadMore,
+    loadingLabel,
     notice,
     refresh,
     retry,
@@ -196,9 +199,10 @@ export const DirectoryBrowser = ({
         style={{ height: 'min(320px, 40vh)', overflow: 'auto' }}
       >
         {isLoading ? (
-          <Flexbox align={'center'} flex={1} gap={8} justify={'center'}>
-            <Spin size="small" />
-            <Text type={'secondary'}>{t('workingDirectory.foldersLoading')}</Text>
+          <Flexbox align={'center'} flex={1} justify={'center'}>
+            <span className={shinyTextStyles.shinyText}>
+              {loadingLabel ?? t('workingDirectory.foldersLoading')}
+            </span>
           </Flexbox>
         ) : (
           <>
@@ -247,7 +251,7 @@ export const DirectoryBrowser = ({
             {error ? (
               <Flexbox align={'center'} gap={8} padding={16} role={'alert'}>
                 <Text style={{ textAlign: 'center', whiteSpace: 'normal' }} type={'secondary'}>
-                  {t(source.listErrorKey ?? 'workingDirectory.foldersLoadFailed')}
+                  {errorLabel ?? t(source.listErrorKey ?? 'workingDirectory.foldersLoadFailed')}
                 </Text>
                 <Button disabled={loading} onClick={() => void retry()}>
                   {tCommon('retry')}
@@ -288,7 +292,7 @@ export const DirectoryBrowser = ({
           <Button
             disabled={!canUseDirectory || !!blockedReason}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => directory && onSelect(directory.path)}
           >
             {t('workingDirectory.useFolder')}

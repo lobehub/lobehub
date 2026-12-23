@@ -443,7 +443,7 @@ describe('workspace command', () => {
       expect(mockGetTrpcClient).toHaveBeenCalledWith('ws_1');
       expect(consoleSpy).toHaveBeenCalledWith(
         JSON.stringify(
-          { id: 'ws_1', name: 'Acme', slug: 'acme', url: 'https://app.lobehub.com/acme' },
+          { id: 'ws_1', name: 'Acme', slug: 'acme', url: 'https://lobehub.com/acme' },
           null,
           2,
         ),

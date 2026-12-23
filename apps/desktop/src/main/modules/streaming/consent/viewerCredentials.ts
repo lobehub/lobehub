@@ -1,0 +1,49 @@
+import type { RecordBackend } from './unattendedViewers';
+
+/** Electron's safeStorage, as far as credentials need it. */
+export interface SecretCodec {
+  decrypt: (encrypted: Buffer) => string;
+  encrypt: (plain: string) => Buffer;
+  isAvailable: () => boolean;
+}
+
+/**
+ * Viewer side of unattended access: the credential each publisher Mac issued to this device, kept
+ * encrypted with the OS keychain. Without secure storage nothing is kept, and the Mac asks again
+ * every time rather than a credential sitting on disk in the clear.
+ */
+export class ViewerCredentials {
+  constructor(
+    private readonly backend: RecordBackend<string>,
+    private readonly codec: SecretCodec,
+  ) {}
+
+  /** Returns false when it could not be stored securely. */
+  save(publisherDeviceId: string, credential: string): boolean {
+    if (!this.codec.isAvailable()) return false;
+    this.backend.write({
+      ...this.backend.read(),
+      [publisherDeviceId]: this.codec.encrypt(credential).toString('base64'),
+    });
+    return true;
+  }
+
+  get(publisherDeviceId: string): string | undefined {
+    const stored = this.backend.read();
+    if (!Object.hasOwn(stored, publisherDeviceId) || !this.codec.isAvailable()) return undefined;
+    try {
+      return this.codec.decrypt(Buffer.from(stored[publisherDeviceId], 'base64'));
+    } catch {
+      // Keychain reset or another user's data: unusable, so drop it and let the Mac ask.
+      this.forget(publisherDeviceId);
+      return undefined;
+    }
+  }
+
+  forget(publisherDeviceId: string) {
+    const stored = this.backend.read();
+    if (!Object.hasOwn(stored, publisherDeviceId)) return;
+    const { [publisherDeviceId]: _forgotten, ...rest } = stored;
+    this.backend.write(rest);
+  }
+}

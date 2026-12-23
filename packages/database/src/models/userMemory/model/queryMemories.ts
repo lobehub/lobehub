@@ -6,12 +6,12 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
 import { normalizeBm25MatchQuery, SAFE_BM25_QUERY_OPTIONS } from '../../../utils/bm25';
 import { inJsonStringArray } from '../../../utils/inJsonStringArray';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryModelContext } from './context';
 import type { GetMemoriesResult, QueryUserMemoriesParams } from './types';
 import { buildTextSearchCondition, isPGliteDatabase } from './utils';
@@ -63,19 +63,6 @@ export const queryMemories = async (
         return {
           entity: 'memoryContexts' as const,
           fields: ['parent_text', 'title', 'description', 'current_status'],
-        };
-      }
-      case LayersEnum.Experience: {
-        return {
-          entity: 'memoryExperiences' as const,
-          fields: [
-            'parent_title',
-            'parent_summary',
-            'parent_details',
-            'situation',
-            'key_learning',
-            'action',
-          ],
         };
       }
       case LayersEnum.Identity: {
@@ -146,11 +133,7 @@ export const queryMemories = async (
     eq(userMemories.memoryLayer, resolvedLayer),
   ];
 
-  const filters = conditions.filter((condition): condition is SQL => condition !== undefined);
-  const whereClause =
-    filters.length > 0
-      ? and(...filters)
-      : /* v8 ignore next -- unreachable: eq()/inArray() always yield SQL, so filters is never empty */ undefined;
+  const whereClause = and(...conditions);
 
   const applyOrder = order === 'asc' ? asc : desc;
 
@@ -196,12 +179,10 @@ export const queryMemories = async (
         userMemoriesContexts.updatedAt,
         userMemoriesContexts.createdAt,
       );
+      const memoryIds = contextMemoryIds(ctx.db);
       const joinCondition = and(
         eq(userMemories.userId, userMemoriesContexts.userId),
-        // Use jsonb key-existence (jsonb_exists) to check membership without expanding the array
-        sql<boolean>`
-          COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-        `,
+        eq(userMemories.id, memoryIds.memoryId),
       );
 
       const contextFilters: Array<SQL | undefined> = [
@@ -245,20 +226,13 @@ export const queryMemories = async (
             )
           : undefined,
       ];
-      const contextWhereClause = contextFilters.some(
-        (condition): condition is SQL => condition !== undefined,
-      )
-        ? and(
-            ...(contextFilters.filter(
-              (condition): condition is SQL => condition !== undefined,
-            ) as SQL[]),
-          )
-        : /* v8 ignore next -- unreachable: the first filter is the always-defined layer whereClause */ undefined;
+      const contextWhereClause = and(...contextFilters);
 
       const rowsQuery = ctx.db
         .select({
           context: {
             accessedAt: userMemoriesContexts.accessedAt,
+            capturedAt: userMemoriesContexts.capturedAt,
             createdAt: userMemoriesContexts.createdAt,
             currentStatus: userMemoriesContexts.currentStatus,
             description: userMemoriesContexts.description,
@@ -275,16 +249,18 @@ export const queryMemories = async (
           },
           memory: baseSelection,
         })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
         .where(contextWhereClause)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)
         .offset(offset);
       const totalQuery = ctx.db
         .select({ count: sql<number>`COUNT(DISTINCT ${userMemories.id})::int` })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
         .where(contextWhereClause);
 
       const [rows, totalResult] = await Promise.all([rowsQuery, totalQuery]);
@@ -355,15 +331,7 @@ export const queryMemories = async (
             )
           : undefined,
       ];
-      const activityWhereClause = activityFilters.some(
-        (condition): condition is SQL => condition !== undefined,
-      )
-        ? and(
-            ...(activityFilters.filter(
-              (condition): condition is SQL => condition !== undefined,
-            ) as SQL[]),
-          )
-        : /* v8 ignore next -- unreachable: the first filter is the always-defined layer whereClause */ undefined;
+      const activityWhereClause = and(...activityFilters);
 
       const rowsQuery = ctx.db
         .select({
@@ -417,108 +385,6 @@ export const queryMemories = async (
         total: Number(totalResult[0]?.count ?? 0),
       };
     }
-    case LayersEnum.Experience: {
-      const scoreColumn =
-        sort === 'scoreConfidence'
-          ? userMemoriesExperiences.scoreConfidence
-          : userMemoriesExperiences.capturedAt;
-
-      const orderByClauses = buildOrderBy(
-        scoreColumn,
-        userMemoriesExperiences.updatedAt,
-        userMemoriesExperiences.createdAt,
-      );
-      const joinCondition = and(
-        eq(userMemories.id, userMemoriesExperiences.userMemoryId),
-        ctx.memoryWhere(userMemoriesExperiences),
-      );
-
-      const experienceFilters: Array<SQL | undefined> = [
-        whereClause,
-        candidateIds
-          ? inJsonStringArray(userMemoriesExperiences.id, candidateIds)
-          : buildTextSearchCondition({
-              bm25MatchQuery,
-              groups: [
-                {
-                  fallbackColumns: [userMemories.title, userMemories.summary, userMemories.details],
-                  fields: ['title', 'summary', 'details'],
-                  keyColumn: userMemories.id,
-                },
-                {
-                  fallbackColumns: [
-                    userMemoriesExperiences.situation,
-                    userMemoriesExperiences.keyLearning,
-                    userMemoriesExperiences.action,
-                  ],
-                  fields: ['situation', 'key_learning', 'action'],
-                  keyColumn: userMemoriesExperiences.id,
-                },
-              ],
-              normalizedQuery,
-              supportsBm25,
-            }),
-        types && types.length > 0 ? inArray(userMemoriesExperiences.type, types) : undefined,
-        tags && tags.length > 0
-          ? or(...tags.map((tag) => sql<boolean>`${tag} = ANY(${userMemoriesExperiences.tags})`))
-          : undefined,
-      ];
-      const experienceWhereClause = experienceFilters.some(
-        (condition): condition is SQL => condition !== undefined,
-      )
-        ? and(
-            ...(experienceFilters.filter(
-              (condition): condition is SQL => condition !== undefined,
-            ) as SQL[]),
-          )
-        : /* v8 ignore next -- unreachable: the first filter is the always-defined layer whereClause */ undefined;
-
-      const rowsQuery = ctx.db
-        .select({
-          experience: {
-            accessedAt: userMemoriesExperiences.accessedAt,
-            action: userMemoriesExperiences.action,
-            createdAt: userMemoriesExperiences.createdAt,
-            id: userMemoriesExperiences.id,
-            keyLearning: userMemoriesExperiences.keyLearning,
-            metadata: userMemoriesExperiences.metadata,
-            scoreConfidence: userMemoriesExperiences.scoreConfidence,
-            situation: userMemoriesExperiences.situation,
-            tags: userMemoriesExperiences.tags,
-            type: userMemoriesExperiences.type,
-            updatedAt: userMemoriesExperiences.updatedAt,
-            userId: userMemoriesExperiences.userId,
-            userMemoryId: userMemoriesExperiences.userMemoryId,
-          },
-          memory: baseSelection,
-        })
-        .from(userMemories)
-        .innerJoin(userMemoriesExperiences, joinCondition)
-        .where(experienceWhereClause)
-        .orderBy(...orderByClauses)
-        .limit(normalizedPageSize)
-        .offset(offset);
-      const totalQuery = ctx.db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(userMemories)
-        .innerJoin(userMemoriesExperiences, joinCondition)
-        .where(experienceWhereClause);
-
-      const [rows, totalResult] = await Promise.all([rowsQuery, totalQuery]);
-
-      return {
-        items: rows.map((row) => {
-          return {
-            experience: row.experience,
-            layer: LayersEnum.Experience,
-            memory: row.memory,
-          };
-        }),
-        page: normalizedPage,
-        pageSize: normalizedPageSize,
-        total: Number(totalResult[0]?.count ?? 0),
-      };
-    }
     case LayersEnum.Identity: {
       const orderByClauses = buildOrderBy(
         undefined,
@@ -559,15 +425,7 @@ export const queryMemories = async (
           ? or(...tags.map((tag) => sql<boolean>`${tag} = ANY(${userMemoriesIdentities.tags})`))
           : undefined,
       ];
-      const identityWhereClause = identityFilters.some(
-        (condition): condition is SQL => condition !== undefined,
-      )
-        ? and(
-            ...(identityFilters.filter(
-              (condition): condition is SQL => condition !== undefined,
-            ) as SQL[]),
-          )
-        : /* v8 ignore next -- unreachable: the first filter is the always-defined layer whereClause */ undefined;
+      const identityWhereClause = and(...identityFilters);
 
       const rowsQuery = ctx.db
         .select({
@@ -662,15 +520,7 @@ export const queryMemories = async (
           ? or(...tags.map((tag) => sql<boolean>`${tag} = ANY(${userMemoriesPreferences.tags})`))
           : undefined,
       ];
-      const preferenceWhereClause = preferenceFilters.some(
-        (condition): condition is SQL => condition !== undefined,
-      )
-        ? and(
-            ...(preferenceFilters.filter(
-              (condition): condition is SQL => condition !== undefined,
-            ) as SQL[]),
-          )
-        : /* v8 ignore next -- unreachable: the first filter is the always-defined layer whereClause */ undefined;
+      const preferenceWhereClause = and(...preferenceFilters);
 
       const rowsQuery = ctx.db
         .select({
@@ -678,6 +528,7 @@ export const queryMemories = async (
           preference: {
             accessedAt: userMemoriesPreferences.accessedAt,
             conclusionDirectives: userMemoriesPreferences.conclusionDirectives,
+            capturedAt: userMemoriesPreferences.capturedAt,
             createdAt: userMemoriesPreferences.createdAt,
             id: userMemoriesPreferences.id,
             metadata: userMemoriesPreferences.metadata,

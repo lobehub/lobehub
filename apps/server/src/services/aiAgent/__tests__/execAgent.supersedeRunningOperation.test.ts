@@ -5,6 +5,7 @@ import { AiAgentService } from '../index';
 import { ForeignLiveRunError } from '../topicStartReservation';
 
 const {
+  mockCreateOperation,
   mockFindOperationById,
   mockFindTopicById,
   mockIsOperationInterrupted,
@@ -12,9 +13,11 @@ const {
   mockGetLatestNonToolMessageId,
   mockGetLatestSpineMessageId,
   mockMessageCreate,
+  mockMessageQuery,
   mockReleaseReservation,
   mockTryReserve,
 } = vi.hoisted(() => ({
+  mockCreateOperation: vi.fn(),
   mockFindOperationById: vi.fn(),
   mockFindTopicById: vi.fn(),
   mockIsOperationInterrupted: vi.fn(),
@@ -22,6 +25,7 @@ const {
   mockGetLatestNonToolMessageId: vi.fn(),
   mockGetLatestSpineMessageId: vi.fn(),
   mockMessageCreate: vi.fn(),
+  mockMessageQuery: vi.fn(),
   mockReleaseReservation: vi.fn(),
   mockTryReserve: vi.fn(),
 }));
@@ -38,7 +42,7 @@ vi.mock('@/database/models/message', () => ({
       create: mockMessageCreate,
       getLatestNonToolMessageId: mockGetLatestNonToolMessageId,
       getLatestSpineMessageId: mockGetLatestSpineMessageId,
-      query: vi.fn().mockResolvedValue([]),
+      query: mockMessageQuery,
       update: vi.fn().mockResolvedValue({}),
     };
   }),
@@ -90,6 +94,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
       findById: mockFindTopicById,
       releaseTaskCallbackReservation: mockReleaseReservation,
@@ -127,12 +132,7 @@ vi.mock('@/database/models/chatGroup', () => ({
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: vi.fn().mockImplementation(function () {
     return {
-      createOperation: vi.fn().mockResolvedValue({
-        autoStarted: true,
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        success: true,
-      }),
+      createOperation: mockCreateOperation,
       isOperationInterrupted: mockIsOperationInterrupted,
     };
   }),
@@ -195,6 +195,13 @@ vi.mock('model-bank', async (importOriginal) => {
   };
 });
 
+const createInteractiveParams = (prompt = 'please hurry') => ({
+  agentId: 'agent-1',
+  appContext: { topicId: 'topic-1' },
+  interactiveStart: true,
+  prompt,
+});
+
 const topicWithMarker = (operationId: string) => ({
   id: 'topic-1',
   metadata: { runningOperation: { assistantMessageId: 'asst-old', operationId } },
@@ -213,6 +220,13 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCreateOperation.mockResolvedValue({
+      autoStarted: true,
+      messageId: 'queue-msg-1',
+      operationId: 'op-123',
+      success: true,
+    });
+    mockMessageQuery.mockReset().mockResolvedValue([]);
     mockMessageCreate.mockImplementation(async (payload: { role: string }) => ({
       id: payload.role === 'user' ? 'user-msg-1' : 'assistant-msg-1',
     }));
@@ -289,15 +303,25 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
   });
 
   it('interrupts the live marker holder when the client sent no replacement', async () => {
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(interruptTask).toHaveBeenCalledTimes(1);
     expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-live', topicId: 'topic-1' });
+  });
+
+  it('gives the new run the text the stopped run saved after the turn was placed', async () => {
+    const conversation = (answer: string) => [
+      { content: 'Question', id: 'msg-user', role: 'user' },
+      { content: answer, id: 'msg-answer', parentId: 'msg-user', role: 'assistant' },
+    ];
+    mockMessageQuery
+      .mockResolvedValueOnce(conversation('Half an'))
+      .mockResolvedValue(conversation('Half an answer'));
+
+    await service.execAgent(createInteractiveParams());
+
+    const { initialMessages } = mockCreateOperation.mock.calls[0][0];
+    expect(initialMessages[1]).toMatchObject({ content: 'Half an answer' });
   });
 
   it('does not interrupt the marker holder twice when it is the replaced operation', async () => {
@@ -320,34 +344,24 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
       userId: 'test-user-id',
     });
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-live', topicId: 'topic-1' });
   });
 
-  // A task-result wakeup runs on the main spine with `agent_signal`. The client
+  // A task-result wakeup runs on the main spine with `task_callback`. The client
   // never started it, so it cannot queue the send behind it; leaving both live
   // forked the conversation and hid the user's message on the losing branch.
-  it('interrupts a running agent_signal holder on the main spine', async () => {
+  it('interrupts a running task_callback holder on the main spine', async () => {
     mockFindOperationById.mockResolvedValue({
       id: 'op-live',
       status: 'running',
       topicId: 'topic-1',
-      trigger: 'agent_signal',
+      trigger: 'task_callback',
       userId: 'test-user-id',
     });
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-live', topicId: 'topic-1' });
     expect(mockMergeMetadata).toHaveBeenCalledWith(
@@ -366,12 +380,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
       },
     });
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(interruptTask).not.toHaveBeenCalled();
   });
@@ -388,14 +397,9 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
       userId: 'teammate-id',
     });
 
-    await expect(
-      service.execAgent({
-        agentId: 'agent-1',
-        appContext: { topicId: 'topic-1' },
-        interactiveStart: true,
-        prompt: 'keep going',
-      }),
-    ).rejects.toBeInstanceOf(ForeignLiveRunError);
+    await expect(service.execAgent(createInteractiveParams('keep going'))).rejects.toBeInstanceOf(
+      ForeignLiveRunError,
+    );
 
     expect(interruptTask).not.toHaveBeenCalled();
     expect(mockMessageCreate).not.toHaveBeenCalled();
@@ -435,12 +439,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
       userId: 'teammate-id',
     });
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'keep going',
-    });
+    await service.execAgent(createInteractiveParams('keep going'));
 
     expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-live', topicId: 'topic-1' });
   });
@@ -486,12 +485,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
   ])('leaves %s alone', async (_, operation) => {
     mockFindOperationById.mockResolvedValue({ id: 'op-live', ...operation });
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(interruptTask).not.toHaveBeenCalled();
   });
@@ -530,12 +524,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockIsOperationInterrupted.mockResolvedValue(true);
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(mockMergeMetadata).toHaveBeenCalledWith(expect.any(String), {
       supersede: expect.objectContaining({ kind: 'already_stopping' }),
@@ -552,12 +541,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockMergeMetadata.mockRejectedValue(new Error('db down'));
 
-    const result = await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    const result = await service.execAgent(createInteractiveParams());
 
     expect(result.success).toBe(true);
     error.mockRestore();
@@ -567,12 +551,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockIsOperationInterrupted.mockRejectedValue(new Error('redis down'));
 
-    const result = await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    const result = await service.execAgent(createInteractiveParams());
 
     expect(result.success).toBe(true);
     expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-live', topicId: 'topic-1' });
@@ -586,12 +565,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     interruptTask.mockResolvedValue({ success: false });
 
-    const result = await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    const result = await service.execAgent(createInteractiveParams());
 
     expect(result.success).toBe(true);
     expect(warn).toHaveBeenCalledWith('[execAgent] supersede of %s was not confirmed', 'op-live', {
@@ -603,12 +577,7 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
   it('records nothing when no run was superseded', async () => {
     mockFindOperationById.mockResolvedValue({ id: 'op-live', status: 'done', trigger: 'chat' });
 
-    await service.execAgent({
-      agentId: 'agent-1',
-      appContext: { topicId: 'topic-1' },
-      interactiveStart: true,
-      prompt: 'please hurry',
-    });
+    await service.execAgent(createInteractiveParams());
 
     expect(mockMergeMetadata).not.toHaveBeenCalled();
   });

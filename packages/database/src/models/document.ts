@@ -1,4 +1,9 @@
-import { AGENT_ARTIFACT_SOURCE_TYPES } from '@lobechat/const';
+import {
+  AGENT_ARTIFACT_SOURCE_TYPES,
+  AUTHORED_DOCUMENT_SOURCE_TYPES,
+  EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
+  isCountedAuthoredDocument,
+} from '@lobechat/const';
 import type { DocumentAccessScope, FileAccessScope } from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
@@ -11,13 +16,16 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   gt,
+  ilike,
   inArray,
   isNull,
   ne,
   notExists,
   notInArray,
   or,
+  sql,
   sum,
 } from 'drizzle-orm';
 
@@ -27,6 +35,7 @@ import {
   DOCUMENT_FOLDER_TYPE,
   documentCommentMentions,
   documentComments,
+  documentHistories,
   documentLikes,
   documents,
   files,
@@ -46,6 +55,20 @@ import {
 import { documentOriginalCharCount } from '../utils/originalCharCount';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
+/** Every column except the three that hold a document's body. */
+const {
+  content: _content,
+  editorData: _editorData,
+  pages: _pages,
+  ...documentSummaryColumns
+} = getTableColumns(documents);
+
+/**
+ * Cap for parent-chain walks: deep enough for any real tree, short enough that a
+ * tree which already contains a cycle still returns.
+ */
+export const MAX_DOCUMENT_PARENT_WALK_DEPTH = 512;
+
 export interface QueryDocumentParams {
   /**
    * Narrow by creator: `self` keeps the caller's own documents, `others` keeps
@@ -60,7 +83,19 @@ export interface QueryDocumentParams {
    */
   excludeKnowledgeBaseIds?: string[];
   fileTypes?: string[];
+  /**
+   * Case-insensitive substring match on the title. `%` and `_` are matched
+   * literally, so a search for `50%` does not turn into a wildcard.
+   */
+  keyword?: string;
+  /**
+   * Row offset. Takes precedence over `current`, so a cursor that resumes
+   * after a partial page does not have to land on a page boundary.
+   */
+  offset?: number;
   pageSize?: number;
+  /** Keep only direct children of this folder; `null` keeps root-level documents. */
+  parentId?: string | null;
   /**
    * Row order: `updatedAt` (default) and `createdAt` list the newest first,
    * `title` lists A→Z. Ties fall back to the id so offset pages never overlap.
@@ -167,7 +202,7 @@ export class DocumentModel {
     // collaborative space, so whatever a member (or an agent acting for them)
     // writes there is shared unless the caller explicitly asks for `'private'`.
     // Personal mode ignores the column.
-    const result = (await this.db
+    const [row] = await this.db
       .insert(documents)
       .values(
         buildWorkspacePayload(
@@ -178,9 +213,15 @@ export class DocumentModel {
           },
         ),
       )
-      .returning()) as DocumentItem[];
+      .returning(documentSummaryColumns);
 
-    return result[0]!;
+    // The caller just sent these bodies; returning them would download them again.
+    return {
+      ...row!,
+      content: params.content ?? null,
+      editorData: params.editorData ?? null,
+      pages: params.pages ?? null,
+    } as DocumentItem;
   };
 
   delete = async (id: string) => {
@@ -197,6 +238,9 @@ export class DocumentModel {
     pageSize = 9999,
     excludeKnowledgeBaseIds,
     fileTypes,
+    keyword,
+    offset: offsetParam,
+    parentId,
     sortBy = 'updatedAt',
     sourceTypes,
     standaloneOnly,
@@ -204,8 +248,17 @@ export class DocumentModel {
     items: DocumentItem[];
     total: number;
   }> => {
-    const offset = current * pageSize;
+    const offset = offsetParam ?? current * pageSize;
     const conditions = [this.readScope()];
+
+    const trimmedKeyword = keyword?.trim();
+    if (trimmedKeyword) {
+      const escaped = trimmedKeyword.replaceAll(/[%\\_]/g, (char) => `\\${char}`);
+      conditions.push(ilike(documents.title, `%${escaped}%`));
+    }
+
+    if (parentId === null) conditions.push(isNull(documents.parentId));
+    else if (parentId) conditions.push(eq(documents.parentId, parentId));
 
     if (fileTypes?.length) {
       conditions.push(inArray(documents.fileType, fileTypes));
@@ -340,6 +393,61 @@ export class DocumentModel {
   };
 
   /**
+   * Whether `ancestorId` sits on `nodeId`'s parent chain (a node counts as its
+   * own ancestor). The write path uses it to reject a move that would make a
+   * document its own ancestor and put the subtree out of reach of the root.
+   *
+   * The walk is depth-capped: a tree that already contains a cycle — written
+   * before the write path validated parents — must make this return instead of
+   * recursing until the connection is killed.
+   */
+  isAncestorOf = async (ancestorId: string, nodeId: string): Promise<boolean> => {
+    const result = await this.db.execute(sql`
+      WITH RECURSIVE ancestors (id, parent_id, depth) AS (
+        SELECT documents.id, documents.parent_id, 1
+        FROM documents
+        WHERE documents.id = ${nodeId}
+        UNION ALL
+        SELECT documents.id, documents.parent_id, ancestors.depth + 1
+        FROM documents
+        JOIN ancestors ON documents.id = ancestors.parent_id
+        WHERE ancestors.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+      )
+      SELECT 1 AS found FROM ancestors WHERE ancestors.id = ${ancestorId} LIMIT 1
+    `);
+
+    const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+
+    return rows.length > 0;
+  };
+
+  /**
+   * Whether a document backed by `fileId` sits on `nodeId`'s parent chain
+   * (`nodeId` included). Moving that file under `nodeId` would, through
+   * `syncFromFile`, make its own page an ancestor of itself. Depth-capped for
+   * the same reason as `isAncestorOf`.
+   */
+  isFileOnParentChain = async (fileId: string, nodeId: string): Promise<boolean> => {
+    const result = await this.db.execute(sql`
+      WITH RECURSIVE ancestors (id, parent_id, file_id, depth) AS (
+        SELECT documents.id, documents.parent_id, documents.file_id, 1
+        FROM documents
+        WHERE documents.id = ${nodeId}
+        UNION ALL
+        SELECT documents.id, documents.parent_id, documents.file_id, ancestors.depth + 1
+        FROM documents
+        JOIN ancestors ON documents.id = ancestors.parent_id
+        WHERE ancestors.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+      )
+      SELECT 1 AS found FROM ancestors WHERE ancestors.file_id = ${fileId} LIMIT 1
+    `);
+
+    const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+
+    return rows.length > 0;
+  };
+
+  /**
    * Whether a parsed document that prompts preview instead of inline exists for the given files or
    * for any file attached to a message in `topicId`: longer than `minChars`, or cut at parse time
    * (`metadata.originalCharCount` above the stored length). Mirrors `isOversizedFileContent` in
@@ -427,13 +535,16 @@ export class DocumentModel {
    * Crawl-style ingestion flows (`sourceType: 'web'`) use this to dedupe by URL
    * so repeated crawls of the same page update the existing row instead of
    * appending a fresh one — see .
+   *
+   * Returns only what that comparison needs: `editorData` and `pages` are
+   * several times the size of the content.
    */
   findBySource = async (
     source: string,
     sourceType: NonNullable<NewDocument['sourceType']>,
-  ): Promise<DocumentItem | undefined> => {
+  ): Promise<Pick<DocumentItem, 'content' | 'id'> | undefined> => {
     const [document] = await this.db
-      .select()
+      .select({ content: documents.content, id: documents.id })
       .from(documents)
       .where(
         and(this.readScope(), eq(documents.source, source), eq(documents.sourceType, sourceType)),
@@ -638,6 +749,17 @@ export class DocumentModel {
   };
 
   /**
+   * Count live authored documents inside `rootId` and its descendant tree.
+   */
+  countAuthoredDocumentsInSubtree = async (
+    rootId: string,
+    runner: LobeChatDatabase = this.db,
+  ): Promise<number> => {
+    const subtree = await this.collectSubtree(rootId, runner);
+    return subtree.filter(isCountedAuthoredDocument).length;
+  };
+
+  /**
    * Transfer a document (and its subtree) to another workspace / personal scope.
    * Files anchored to documents in the subtree are also re-homed so the
    * resource manager view stays consistent.
@@ -808,6 +930,18 @@ export class DocumentModel {
         .set({ ...ownershipUpdate, ...visibilityUpdate })
         .where(inArray(files.parentId, ids));
 
+      // History reads filter on the denormalized scope. A workspace target
+      // filters on `workspace_id` alone, so authors keep their attribution; a
+      // personal target reads `user_id = owner`, so the new owner takes every version.
+      await (trx as LobeChatDatabase)
+        .update(documentHistories)
+        .set(
+          targetWorkspaceId
+            ? { workspaceId: targetWorkspaceId }
+            : { userId: targetUserId, workspaceId: null },
+        )
+        .where(inArray(documentHistories.documentId, ids));
+
       return { documentIds: ids };
     });
   };
@@ -842,9 +976,10 @@ export class DocumentModel {
         const currentId = queue.shift()!;
         if (seen.has(currentId)) continue;
         seen.add(currentId);
-        const original = byId.get(currentId);
-        /* v8 ignore next -- unreachable: the queue only holds documentId (the subtree root collectSubtree fetched by that id) and ids pushed from subtree rows, so byId always has it */
-        if (!original) continue;
+        // Invariant: the queue only holds documentId (the subtree root
+        // collectSubtree fetched by that id) and ids pushed from subtree rows,
+        // all of which are byId keys.
+        const original = byId.get(currentId)!;
 
         const newParentId =
           currentId === documentId ? null : (idMap.get(original.parentId!) ?? null);
@@ -930,5 +1065,27 @@ export class DocumentModel {
     }
     // Fallback: append timestamp to guarantee uniqueness
     return `${baseSlug}-${Date.now()}`;
+  };
+
+  /**
+   * Count live personal authored documents (Pages and Notebook documents),
+   * excluding folders, runtime plan/agent/verify rows, skill entries, uploaded
+   * file parses, web-crawl cache and workspace documents.
+   */
+  countPersonalAuthoredDocuments = async (): Promise<number> => {
+    const [result] = await this.db
+      .select({ count: count(documents.id) })
+      .from(documents)
+      .where(
+        and(
+          buildWorkspaceWhere({ userId: this.userId }, documents),
+          inArray(documents.sourceType, [...AUTHORED_DOCUMENT_SOURCE_TYPES]),
+          notInArray(documents.fileType, [...EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES]),
+          sql`${documents.fileType} NOT LIKE 'skills/%'`,
+          sql`${documents.fileType} NOT LIKE 'skill/%'`,
+        ),
+      );
+
+    return Number(result?.count ?? 0);
   };
 }

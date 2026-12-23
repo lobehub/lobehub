@@ -14,8 +14,10 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ChatInputCredits from '@/business/client/features/ChatInputCredits';
+import { useHeteroQuotaMenu } from '@/business/client/heteroQuota/useHeteroQuotaMenu';
 import { SkeletonBar } from '@/components/Skeleton';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
+import DeviceWakeHint from '@/features/ChatInput/ControlBar/DeviceWakeHint';
 import WorkspaceControls from '@/features/ChatInput/ControlBar/WorkspaceControls';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
@@ -25,7 +27,14 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 
-import { ClaudeCodeQuotaMenu, CodexQuotaMenu, KimiCodeQuotaMenu } from './QuotaMenu';
+import PermissionModeSelector from './PermissionMode';
+import PlanModeSwitch from './PlanMode';
+import {
+  AntigravityQuotaMenu,
+  ClaudeCodeQuotaMenu,
+  CodexQuotaMenu,
+  KimiCodeQuotaMenu,
+} from './QuotaMenu';
 
 const styles = stylex.create({
   // Pinned to the same 28px row as the plain ControlBar so the composer footer
@@ -145,7 +154,12 @@ const HeteroControlBarSkeleton = ({ showRight }: { showRight?: boolean }) => (
   </Flexbox>
 );
 
-const HeteroControlBar = memo(() => {
+interface HeteroControlBarProps {
+  /** The selected cloud machine is waking up; says so next to the device chip. */
+  deviceWaking?: boolean;
+}
+
+const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
   const { t: tChat } = useTranslation('chat');
   const agentId = useAgentId();
   const topicId = useTopicId();
@@ -164,6 +178,16 @@ const HeteroControlBar = memo(() => {
   const { agencyConfig, workspaceScoped } = useEffectiveAgencyConfig(agentId, { topicId });
 
   const heteroProvider = agencyConfig?.heterogeneousProvider;
+  // Claude Code picks how it asks before acting, per topic.
+  const permissionModeChip =
+    heteroProvider?.type === 'claude-code' && agentId ? (
+      <PermissionModeSelector agentId={agentId} topicId={topicId} />
+    ) : null;
+  // Codex gets a Plan switch beside its unchanged full access.
+  const planModeSwitch =
+    heteroProvider?.type === 'codex' && agentId ? (
+      <PlanModeSwitch agentId={agentId} topicId={topicId} />
+    ) : null;
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,
     isHetero: !!heteroProvider,
@@ -179,11 +203,21 @@ const HeteroControlBar = memo(() => {
   // samples quota through the gateway; `auto` has no concrete device to ask
   // and the cloud sandbox has no sampler, so both stay quota-less.
   const quotaDeviceId = executionTarget === 'device' ? agencyConfig?.boundDeviceId : undefined;
+  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
+  const deploymentQuotaMenu = useHeteroQuotaMenu({
+    agentId,
+    deviceId: quotaDeviceId,
+    executionTarget,
+    providerType: heteroProvider?.type,
+  });
+  const planQuotaMenu = isSubscriptionAuth ? deploymentQuotaMenu : null;
   const shouldShowClaudeQuota =
+    !planQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'claude-code' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
   const shouldShowCodexQuota =
+    !planQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'codex' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
@@ -193,6 +227,11 @@ const HeteroControlBar = memo(() => {
   const shouldShowKimiCodeQuota =
     isSubscriptionAuth &&
     heteroProvider?.type === 'kimi-code' &&
+    (isLocalHeteroExecution || !!quotaDeviceId);
+
+  const shouldShowAntigravityQuota =
+    isSubscriptionAuth &&
+    heteroProvider?.type === 'antigravity' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
 
   if (isAccessLoading) return <HeteroControlBarSkeleton />;
@@ -208,8 +247,20 @@ const HeteroControlBar = memo(() => {
         className={stylex.props(styles.bar).className}
         justify={'space-between'}
       >
-        <DeviceSwitcher agentId={agentId} />
-        {shouldShowApiCredits && <ChatInputCredits />}
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.leftGroup).className}
+          gap={4}
+        >
+          <DeviceSwitcher agentId={agentId} />
+          {deviceWaking && <DeviceWakeHint />}
+        </Flexbox>
+        <Flexbox horizontal align={'center'} gap={4}>
+          {permissionModeChip}
+          {planModeSwitch}
+          {shouldShowApiCredits && <ChatInputCredits />}
+        </Flexbox>
       </Flexbox>
     );
   }
@@ -234,19 +285,33 @@ const HeteroControlBar = memo(() => {
           className={stylex.props(styles.leftGroup).className}
           gap={4}
         >
-          <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
+          <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
         </Flexbox>
-        {(shouldShowApiCredits ||
+        {(permissionModeChip ||
+          planModeSwitch ||
+          shouldShowApiCredits ||
+          planQuotaMenu ||
           (shouldShowClaudeQuota && quotaDeviceId) ||
           (shouldShowCodexQuota && quotaDeviceId) ||
-          (shouldShowKimiCodeQuota && quotaDeviceId)) && (
+          (shouldShowKimiCodeQuota && quotaDeviceId) ||
+          (shouldShowAntigravityQuota && quotaDeviceId)) && (
           <Flexbox
             horizontal
             align={'center'}
             className={stylex.props(styles.rightGroup).className}
             gap={4}
           >
+            {permissionModeChip}
+            {planModeSwitch}
             {shouldShowApiCredits && <ChatInputCredits />}
+            {planQuotaMenu}
+            {shouldShowAntigravityQuota && quotaDeviceId && (
+              <AntigravityQuotaMenu
+                command={heteroProvider?.command}
+                deviceId={quotaDeviceId}
+                env={heteroProvider?.env}
+              />
+            )}
             {shouldShowClaudeQuota && quotaDeviceId && (
               <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
             )}
@@ -270,7 +335,7 @@ const HeteroControlBar = memo(() => {
 
   const fullAccessBadge = (
     <div {...stylex.props(styles.fullAccess)}>
-      <Icon icon={CircleAlertIcon} size={14} />
+      <Icon icon={CircleAlertIcon} />
       <span {...stylex.props(styles.fullAccessLabel)}>{tChat('heteroAgent.fullAccess.label')}</span>
     </div>
   );
@@ -305,7 +370,7 @@ const HeteroControlBar = memo(() => {
       })}
     >
       <div {...stylex.props(styles.sdkRuntime, sdkRuntimeClassName)}>
-        <Icon icon={sdkRuntimeIcon} size={14} />
+        <Icon icon={sdkRuntimeIcon} />
         <span {...stylex.props(styles.fullAccessLabel)}>
           {tChat(`heteroAgent.claudeSdkRuntime.state.${runtimeStatus.state}`)}
         </span>
@@ -326,7 +391,7 @@ const HeteroControlBar = memo(() => {
         className={stylex.props(styles.leftGroup).className}
         gap={4}
       >
-        <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
+        <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
       </Flexbox>
       <Flexbox
         horizontal
@@ -335,6 +400,13 @@ const HeteroControlBar = memo(() => {
         gap={4}
       >
         {shouldShowApiCredits && <ChatInputCredits />}
+        {shouldShowAntigravityQuota && (
+          <AntigravityQuotaMenu
+            command={heteroProvider?.command}
+            deviceId={quotaDeviceId}
+            env={heteroProvider?.env}
+          />
+        )}
         {shouldShowCodexQuota && (
           <CodexQuotaMenu
             command={heteroProvider?.command}
@@ -348,8 +420,12 @@ const HeteroControlBar = memo(() => {
         {shouldShowClaudeQuota && (
           <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
         )}
+        {planQuotaMenu}
         {sdkRuntimeBadge}
-        <Tooltip title={tChat('heteroAgent.fullAccess.tooltip')}>{fullAccessBadge}</Tooltip>
+        {planModeSwitch}
+        {permissionModeChip ?? (
+          <Tooltip title={tChat('heteroAgent.fullAccess.tooltip')}>{fullAccessBadge}</Tooltip>
+        )}
       </Flexbox>
     </Flexbox>
   );

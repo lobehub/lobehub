@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-require-imports -- Docker launcher runs as CommonJS. */
 const dns = require('node:dns').promises;
 const fs = require('node:fs').promises;
 const path = require('node:path');
@@ -21,7 +22,7 @@ const { checkGatewayConfig } = require(
 // Set file paths
 const DB_MIGRATION_SCRIPT_PATH = '/app/docker.cjs';
 const ES_MIGRATION_SCRIPT_PATH = '/app/fts-search-elasticsearch-reindex.cjs';
-const SERVER_SCRIPT_PATH = '/app/server.js';
+const SERVER_SCRIPT_PATH = '/app/dist/standalone.js';
 const PROXYCHAINS_CONF_PATH = '/etc/proxychains4.conf';
 
 // Function to check if a string is a valid IP address
@@ -176,6 +177,11 @@ const startGateway = async () => {
 // dropped delivery or a process that dies after dispatch would strand the goal
 // forever with nothing to notice. The sweep is what makes that recoverable.
 const QSTASH_SCHEDULES = [
+  {
+    cron: '*/5 * * * *',
+    id: 'lobe-inbound-webhook-sweep',
+    path: '/api/workflows/inbound-webhook/sweep',
+  },
   {
     cron: '*/10 * * * *',
     id: 'lobe-task-schedule-dispatch',

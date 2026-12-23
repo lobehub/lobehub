@@ -1,8 +1,9 @@
 import type { Context } from 'hono';
 
-import { type ApiKeyScope, hasApiKeyScope, isFullAccessApiKey } from '@/const/apiKeyScope';
+import { type ApiKeyScope, hasApiKeyScope } from '@/const/apiKeyScope';
 
 import { BaseController } from '../common/base.controller';
+import { getCredentialScopes, isScopeRestrictedCredential } from '../middleware/permission-check';
 import { UserService } from '../services';
 import type {
   CreateUserRequest,
@@ -18,10 +19,9 @@ import type {
 export class UserController extends BaseController {
   /** Session / OIDC callers and full-access keys hold every scope implicitly. */
   private callerHasScope(c: Context, scope: ApiKeyScope): boolean {
-    if (c.get('authType') !== 'apikey') return true;
+    if (!isScopeRestrictedCredential(c)) return true;
 
-    const scopes = c.get('apiKeyScopes') as string[] | null | undefined;
-    return isFullAccessApiKey(scopes) || hasApiKeyScope(scopes, scope);
+    return hasApiKeyScope(getCredentialScopes(c), scope);
   }
 
   /**
@@ -32,16 +32,20 @@ export class UserController extends BaseController {
    * - without `user:read` the response is narrowed to the id, keeping the
    *   caller's email, phone, preferences and role names out of a key that was
    *   only granted, say, `model:invoke`
-   * - `messageCount` is chat-usage metadata and additionally needs `chat:read`
+   * - `messageCount` is opt-in (`?includeCount=1`) and additionally needs
+   *   `chat:read`: counting a user's messages scans every row they own, which
+   *   takes tens of seconds for heavy users, while most callers (`lh login`,
+   *   the agent gateway verifying an API key) only need identity. Callers that
+   *   want the number can also use `GET /api/v1/messages/count`.
    *
-   * Narrowed rather than rejected throughout: `includeCount` defaults to true,
-   * so answering with 403 would make identity resolution depend on a query
-   * parameter — the exact trap this endpoint just came out of.
+   * Narrowed rather than rejected throughout: answering with 403 would make
+   * identity resolution depend on a query parameter — the exact trap this
+   * endpoint just came out of.
    */
   async getCurrentUser(c: Context): Promise<Response> {
     try {
       const includeCountQuery = c.req.query('includeCount');
-      const countRequested = includeCountQuery !== '0' && includeCountQuery !== 'false';
+      const countRequested = includeCountQuery === '1' || includeCountQuery === 'true';
       const includeCount = countRequested && this.callerHasScope(c, 'chat:read');
 
       // Get database connection and create service instance
@@ -74,7 +78,10 @@ export class UserController extends BaseController {
 
       const userList = await userService.queryUsers(request);
 
-      return this.success(c, userList, 'User list retrieved successfully');
+      return this.list(c, 'users', userList, {
+        message: 'User list retrieved successfully',
+        pagination: request,
+      });
     } catch (error) {
       return this.handleError(c, error);
     }

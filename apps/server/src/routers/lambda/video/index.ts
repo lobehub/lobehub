@@ -25,7 +25,6 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { chargeAfterGenerate } from '@/business/server/video-generation/chargeAfterGenerate';
 import { chargeBeforeGenerate } from '@/business/server/video-generation/chargeBeforeGenerate';
-import { getVideoFreeQuota } from '@/business/server/video-generation/getVideoFreeQuota';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { GenerationModel } from '@/database/models/generation';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
@@ -44,6 +43,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { FileService } from '@/server/services/file';
+import { assertFfmpegAvailable } from '@/server/services/generation/ffmpeg';
 import { getVideoAvgLatencies, getVideoLatencyKey } from '@/server/services/generation/latency';
 import { processBackgroundVideoPolling } from '@/server/services/generation/videoBackgroundPolling';
 import { fillVideoPricingDefaults } from '@/server/services/generation/videoPricingDefaults';
@@ -414,6 +414,10 @@ export const videoRouter = router({
 
       // Step 2: Call model runtime to submit video generation task
       try {
+        // The finished video is processed with ffmpeg; without it, fail here instead of after the
+        // provider has generated and billed a video the deployment cannot process.
+        await assertFfmpegAvailable();
+
         const modelRuntime = await initModelRuntimeFromDB(serverDB, userId, provider, wsId);
 
         const callbackBaseUrl = appEnv.WEBHOOK_PROXY_URL || appEnv.APP_URL;
@@ -586,11 +590,13 @@ export const videoRouter = router({
       }));
     }),
 
+  /**
+   * @deprecated The daily free video quota is retired. Kept for released desktop builds and
+   * web pages loaded before the removal, which still query it; always reports no quota.
+   */
   getVideoFreeQuota: authedProcedure
     .input(z.object({ model: z.string() }))
-    .query(async ({ ctx, input }) => {
-      return getVideoFreeQuota(ctx.userId, input.model);
-    }),
+    .query((): { limit: number; used: number } | null => null),
 });
 
 export type VideoRouter = typeof videoRouter;

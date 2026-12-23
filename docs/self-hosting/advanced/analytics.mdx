@@ -7,7 +7,9 @@ tags:
   - LobeHub
   - data analytics
   - user usage analysis
-  - Vercel Analytics
+  - Google Analytics
+  - PostHog
+  - Umami
   - web analytics
 ---
 
@@ -15,17 +17,14 @@ tags:
 
 To better help analyze the usage of LobeHub users, we have integrated several free/open-source data analytics services in LobeHub for collecting user usage data, which you can enable as needed.
 
-<Callout type={'warning'}>
-  Currently, the integrated data analytics platforms only support deployment and usage on
-  Vercel/Zeit platforms and do not support Docker/Docker Compose deployment.
-</Callout>
+The LobeHub server adds the analytics scripts to the page at runtime, so they work on Docker, Docker Compose, and every other deployment. Set the variable for a service to enable it:
 
-## Vercel Analytics
+| Service          | Variable that enables it          |
+| ---------------- | --------------------------------- |
+| Google Analytics | `GOOGLE_ANALYTICS_MEASUREMENT_ID` |
+| PostHog          | `POSTHOG_KEY`                     |
+| Umami            | `UMAMI_WEBSITE_ID`                |
 
-[Vercel Analytics](https://vercel.com/analytics) is a data analytics service launched by Vercel, which can help you collect website visit data, including traffic, sources, and devices used for access.
+After you restart LobeHub with the variable set, open LobeHub in a browser and check that the visit appears in the service's dashboard.
 
-We have integrated Vercel Analytics into the code, and you can enable it by setting the environment variable `ENABLE_VERCEL_ANALYTICS=1`, and then open the Analytics tab in your Vercel deployment project to view your app's visit data.
-
-Vercel Analytics provides 2500 free Web Analytics Events per month (which can be understood as page views), which is generally sufficient for personal deployment and self-use products.
-
-If you need to learn more about using Vercel Analytics, please refer to the [Vercel Web Analytics Quick Start](https://vercel.com/docs/analytics/quickstart).
+See [Data Analytics environment variables](/docs/self-hosting/environment-variables/analytics) for every option, such as a self-hosted PostHog or Umami address.

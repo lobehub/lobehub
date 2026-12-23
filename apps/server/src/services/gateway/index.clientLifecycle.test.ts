@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * Characterization of the per-provider client lifecycle (`startClient`,
- * `stopClient`, `stop`) in gateway mode and in the in-process (non-Vercel)
+ * `stopClient`, `stop`) in gateway mode and in the in-process
  * legacy mode.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,9 @@ import {
   mockFindEnabledByPlatformAndAppId,
   mockGatewayClient,
   mockGatewayManager,
+  mockGetBotRuntimeStatus,
+  mockNodeGateway,
+  mockNodeGatewayClient,
   mockResolveConnectionMode,
   mockUpdateBotRuntimeStatus,
   resetGatewayServiceMocks,
@@ -65,6 +68,68 @@ describe('GatewayService client lifecycle', () => {
   describe('via the message gateway', () => {
     beforeEach(() => {
       mockGatewayClient.isEnabled = true;
+    });
+
+    it('refuses a persistent connection the gateway cannot host, with an actionable error', async () => {
+      mockFindEnabledByPlatformAndAppId.mockResolvedValue(provider);
+      mockResolveConnectionMode.mockReturnValue('websocket');
+
+      await expect(service.startClient('dingtalk', 'app-1', 'user-1')).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+        message: expect.stringMatching(/switch the connection mode to webhook/i),
+      });
+
+      expect(mockGatewayClient.connect).not.toHaveBeenCalled();
+      expect(mockUpdateBotRuntimeStatus).toHaveBeenCalledWith({
+        applicationId: 'app-1',
+        errorCode: 'webhook_mode_required',
+        errorMessage: expect.stringMatching(/switch the connection mode to webhook/i),
+        platform: 'dingtalk',
+        status: 'failed',
+      });
+    });
+
+    it('still starts webhook mode on a platform the gateway cannot host', async () => {
+      mockFindEnabledByPlatformAndAppId.mockResolvedValue(provider);
+      mockResolveConnectionMode.mockReturnValue('webhook');
+
+      await expect(service.startClient('dingtalk', 'app-1', 'user-1')).resolves.toBe('started');
+
+      expect(mockGatewayManager.startClient).toHaveBeenCalledWith('dingtalk', 'app-1');
+      expect(mockGatewayClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('connects Stream through the Node gateway once DingTalk is routed there', async () => {
+      mockNodeGateway.configured = true;
+      mockNodeGateway.platforms = ['dingtalk'];
+      mockNodeGatewayClient.isConfigured = true;
+      mockFindEnabledByPlatformAndAppId.mockResolvedValue(provider);
+      mockResolveConnectionMode.mockReturnValue('websocket');
+
+      await expect(service.startClient('dingtalk', 'app-1', 'user-1')).resolves.toBe('started');
+
+      expect(mockNodeGatewayClient.connect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          connectionMode: 'websocket',
+          platform: 'dingtalk',
+          webhookPath: '/api/agent/webhooks/dingtalk/app-1',
+        }),
+      );
+      expect(mockGatewayClient.connect).not.toHaveBeenCalled();
+      expect(mockUpdateBotRuntimeStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ errorCode: 'webhook_mode_required' }),
+      );
+    });
+
+    it('keeps the refusal visible instead of overwriting it with gateway status', async () => {
+      const cached = { errorMessage: 'refused', status: 'failed' };
+      mockGetBotRuntimeStatus.mockResolvedValue(cached);
+      mockFindEnabledByPlatformAndAppId.mockResolvedValue(provider);
+      mockResolveConnectionMode.mockReturnValue('websocket');
+
+      await expect(service.refreshBotRuntimeStatus('dingtalk', 'app-1')).resolves.toBe(cached);
+
+      expect(mockGatewayClient.getStatus).not.toHaveBeenCalled();
     });
 
     it('connects a persistent provider with its capabilities and marks it connected', async () => {
@@ -152,7 +217,7 @@ describe('GatewayService client lifecycle', () => {
     });
   });
 
-  describe('in-process (gateway disabled, not on Vercel)', () => {
+  describe('in-process (gateway disabled)', () => {
     it('starts the manager on demand, then the client', async () => {
       mockGatewayManager.start.mockImplementation(async () => {
         mockGatewayManager.isRunning = true;
@@ -177,7 +242,7 @@ describe('GatewayService client lifecycle', () => {
     it('stops the client on a running manager and marks it disconnected', async () => {
       mockGatewayManager.isRunning = true;
 
-      await service.stopClient('discord', 'app-1', 'user-1');
+      await service.stopClient('discord', 'app-1');
 
       expect(mockGatewayManager.stopClient).toHaveBeenCalledWith('discord', 'app-1');
       expect(mockUpdateBotRuntimeStatus).toHaveBeenCalledWith({

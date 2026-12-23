@@ -1,4 +1,5 @@
 import { useAgentStore } from '@/store/agent';
+import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -121,12 +122,54 @@ export const projectActiveConversationCoordinate = (
     return;
   }
 
-  if (!coordinate.routeAgentId) {
-    if (useAgentStore.getState().activeAgentId !== undefined) {
+  if (coordinate.topicBasePath) {
+    // A standalone topic: its agent arrives with the topic detail. Until then
+    // only the topic is projected, so the page waits instead of clearing it.
+    const chatState = useChatStore.getState();
+    const agentId = coordinate.agentId;
+
+    if (agentId !== undefined && useAgentStore.getState().activeAgentId !== agentId) {
       useAgentStore.setState(
-        { activeAgentId: undefined },
+        { activeAgentId: agentId },
         false,
-        'ActiveConversationBridge/leaveAgent',
+        'ActiveConversationBridge/syncTopicAgent',
+      );
+    }
+    if (agentId !== undefined && currentAgentId !== undefined && currentAgentId !== agentId)
+      useChatStore.getState().clearPortalStack();
+
+    if (
+      (agentId !== undefined && chatState.activeAgentId !== agentId) ||
+      chatState.activeGroupId !== undefined ||
+      chatState.activeThreadId !== coordinate.threadId ||
+      chatState.activeTopicId !== coordinate.topicId
+    ) {
+      useChatStore.setState(
+        {
+          ...(agentId !== undefined ? { activeAgentId: agentId } : {}),
+          activeGroupId: undefined,
+          activeThreadId: coordinate.threadId!,
+          activeTopicId: coordinate.topicId!,
+        },
+        false,
+        'ActiveConversationBridge/syncTopicConversation',
+      );
+    }
+    return;
+  }
+
+  if (!coordinate.routeAgentId) {
+    // Home works against the inbox agent; every other route-less page has none.
+    const routeLessAgentId = coordinate.isHome
+      ? builtinAgentSelectors.inboxAgentId(useAgentStore.getState())
+      : undefined;
+    if (useAgentStore.getState().activeAgentId !== routeLessAgentId) {
+      useAgentStore.setState(
+        { activeAgentId: routeLessAgentId },
+        false,
+        coordinate.isHome
+          ? 'ActiveConversationBridge/syncHomeAgent'
+          : 'ActiveConversationBridge/leaveAgent',
       );
     }
     if (

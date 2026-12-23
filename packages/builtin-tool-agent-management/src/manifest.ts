@@ -29,13 +29,9 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             description: 'Agent avatar (emoji like "🤖" or image URL)',
             type: 'string',
           },
-          backgroundColor: {
-            description: 'Background color for the agent card (hex color code)',
-            type: 'string',
-          },
           model: {
             description:
-              'The AI model to use (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022")',
+              'The AI model to use: an exact ID from the available models in the injected context. Set provider together with it.',
             type: 'string',
           },
           provider: {
@@ -123,10 +119,6 @@ export const AgentManagementManifest: BuiltinToolManifest = {
                 description: 'Agent avatar',
                 type: 'string',
               },
-              backgroundColor: {
-                description: 'Background color',
-                type: 'string',
-              },
               tags: {
                 description: 'Tags for categorization',
                 items: { type: 'string' },
@@ -194,7 +186,9 @@ export const AgentManagementManifest: BuiltinToolManifest = {
     },
     {
       description:
-        "Install a plugin/tool for an agent. Use 'official' source for builtin tools, Composio integrations, and LobehubSkill providers. Use 'market' source for MCP marketplace plugins.",
+        "Install a plugin/tool for an agent. This tool ALWAYS REQUIRES user approval before installation, even in auto-run mode. Use 'official' source for builtin tools, Composio integrations, and LobehubSkill providers. Use 'market' source for MCP marketplace plugins.",
+      // An install adds a third-party endpoint the agent's later runs call
+      humanIntervention: 'always',
       name: AgentManagementApiName.installPlugin,
       parameters: {
         properties: {
@@ -339,7 +333,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
   identifier: AgentManagementIdentifier,
   meta: {
     avatar: '🤖',
-    description: 'Create, manage, and orchestrate AI agents',
+    description:
+      'Create, manage, and orchestrate AI agents, including updating your own system prompt, name, and settings',
     title: 'Agent Management',
   },
   systemRole: systemPrompt,

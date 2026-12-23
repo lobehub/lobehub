@@ -16,13 +16,16 @@ import {
   Plug,
   Puzzle,
   Sparkles,
+  Target,
   Users,
 } from 'lucide-react';
 import { memo, type ReactNode, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { FtsSearchResult } from '@/database/repositories/ftsSearch';
+import { goalItemPath } from '@/features/AgentGoals/goalItemPath';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import { useCommandMenuContext } from '@/features/CommandMenu/CommandMenuContext';
 import { docsFilePath, docsPagePath } from '@/features/ResourceHome/paths';
@@ -35,10 +38,12 @@ import { generationTopicSelectors as videoGenerationTopicSelectors } from '@/sto
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import type { CommandMenuResultClick } from './analytics';
-import { CommandItem } from './components';
+import { CommandItem, HighlightedText } from './components';
 import { styles } from './styles';
+import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
 import { type ValidSearchType } from './utils/queryParser';
+import { taskResultStatusKey } from './utils/taskResults';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
@@ -148,15 +153,15 @@ const SearchResults = memo<SearchResultsProps>(
           break;
         }
         case 'mcp': {
-          navigate(`/community/mcp/${result.identifier}`);
+          navigate(`/marketplace/mcp/${result.identifier}`);
           break;
         }
         case 'plugin': {
-          navigate(`/community/mcp/${result.identifier}`);
+          navigate(`/marketplace/mcp/${result.identifier}`);
           break;
         }
         case 'communityAgent': {
-          navigate(`/community/agent/${result.identifier}`);
+          navigate(`/marketplace/agent/${result.identifier}`);
           break;
         }
         case 'memory': {
@@ -171,6 +176,12 @@ const SearchResults = memo<SearchResultsProps>(
           navigate(taskDetailPath(result.identifier ?? result.id, undefined, result.title));
           break;
         }
+        case 'goal': {
+          // Under its agent when it has one, like an agent's Goals page row;
+          // an agent-less (project) goal opens on the bare route.
+          navigate(goalItemPath({ agentId: result.agentId, goalId: result.id }));
+          break;
+        }
       }
       onClose();
     };
@@ -178,43 +189,46 @@ const SearchResults = memo<SearchResultsProps>(
     const getIcon = (type: FtsSearchResult['type']) => {
       switch (type) {
         case 'agent': {
-          return <Sparkles size={16} />;
+          return <Sparkles size={ICON_SIZE.sm} />;
         }
         case 'chatGroup': {
-          return <Users size={16} />;
+          return <Users size={ICON_SIZE.sm} />;
         }
         case 'topic': {
-          return <MessageSquare size={16} />;
+          return <MessageSquare size={ICON_SIZE.sm} />;
         }
         case 'message': {
-          return <MessageCircle size={16} />;
+          return <MessageCircle size={ICON_SIZE.sm} />;
         }
         case 'file': {
-          return <FileText size={16} />;
+          return <FileText size={ICON_SIZE.sm} />;
         }
         case 'folder': {
-          return <Folder size={16} />;
+          return <Folder size={ICON_SIZE.sm} />;
         }
         case 'page': {
-          return <FileText size={16} />;
+          return <FileText size={ICON_SIZE.sm} />;
         }
         case 'mcp': {
-          return <Puzzle size={16} />;
+          return <Puzzle size={ICON_SIZE.sm} />;
         }
         case 'plugin': {
-          return <Plug size={16} />;
+          return <Plug size={ICON_SIZE.sm} />;
         }
         case 'communityAgent': {
-          return <Bot size={16} />;
+          return <Bot size={ICON_SIZE.sm} />;
         }
         case 'memory': {
-          return <Brain size={16} />;
+          return <Brain size={ICON_SIZE.sm} />;
         }
         case 'knowledgeBase': {
-          return <Library size={16} />;
+          return <Library size={ICON_SIZE.sm} />;
         }
         case 'task': {
-          return <ListTodo size={16} />;
+          return <ListTodo size={ICON_SIZE.sm} />;
+        }
+        case 'goal': {
+          return <Target size={ICON_SIZE.sm} />;
         }
       }
     };
@@ -260,6 +274,9 @@ const SearchResults = memo<SearchResultsProps>(
         case 'task': {
           return t('cmdk.search.task');
         }
+        case 'goal': {
+          return t('cmdk.search.goal');
+        }
       }
     };
 
@@ -278,8 +295,8 @@ const SearchResults = memo<SearchResultsProps>(
 
     const getDescription = (result: FtsSearchResult) => {
       if (!result.description) return null;
-      // Sanitize markdown content for message search results
-      if (result.type === 'message') {
+      // Message, page and file snippets carry raw markdown
+      if (result.type === 'message' || result.type === 'page' || result.type === 'file') {
         return markdownToTxt(result.description);
       }
       return result.description;
@@ -324,10 +341,17 @@ const SearchResults = memo<SearchResultsProps>(
 
       // Task results: identifier first so the ID the user typed stays visible.
       if (result.type === 'task') {
-        const status = tChat(`taskDetail.status.${result.status}` as any, {
+        const status = tChat(taskResultStatusKey(result) as any, {
           defaultValue: result.status,
         });
         return [result.identifier, status, description].filter(Boolean).join(' · ');
+      }
+
+      // Goal results: lifecycle first, then the requirement the query may have matched.
+      if (result.type === 'goal') {
+        const statusKey = goalResultStatusKey(result.status);
+        const status = statusKey ? tChat(statusKey) : result.status;
+        return [status, description].filter(Boolean).join(' · ');
       }
 
       // For message results, append creation date
@@ -337,6 +361,10 @@ const SearchResults = memo<SearchResultsProps>(
           return `${description} · ${formattedDate}`;
         }
         return formattedDate;
+      }
+
+      if (description && (result.type === 'page' || result.type === 'file')) {
+        return <HighlightedText query={searchQuery} text={description} />;
       }
 
       return description;
@@ -406,11 +434,13 @@ const SearchResults = memo<SearchResultsProps>(
     const pluginResults = results.filter((r) => r.type === 'plugin');
     const knowledgeBaseResults = results.filter((r) => r.type === 'knowledgeBase');
     const taskResults = results.filter((r) => r.type === 'task');
+    const goalResults = results.filter((r) => r.type === 'goal');
     const assistantResults = results.filter((r) => r.type === 'communityAgent');
     const localResultCount = localImageTopicResults.length + localVideoTopicResults.length;
     const visibleResultPositions = createVisibleResultPositionMap<FtsSearchResult>(
       [
         taskResults,
+        goalResults,
         messageResults,
         agentResults,
         chatGroupResults,
@@ -453,7 +483,7 @@ const SearchResults = memo<SearchResultsProps>(
         <>
           <span style={{ opacity: 0.5 }}>{typeLabel}</span>
           <ChevronRight
-            size={14}
+            size="1em"
             style={{
               display: 'inline',
               marginInline: '6px',
@@ -525,7 +555,7 @@ const SearchResults = memo<SearchResultsProps>(
                 <CommandItem
                   forceMount
                   description={formattedDate}
-                  icon={<MessageSquare size={16} />}
+                  icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`image-topic-${result.id}`}
                   value={`local-image-topic ${result.id} ${result.title}`}
                   variant="detailed"
@@ -533,7 +563,7 @@ const SearchResults = memo<SearchResultsProps>(
                     <>
                       <span style={{ opacity: 0.5 }}>{t('tab.image')}</span>
                       <ChevronRight
-                        size={14}
+                        size="1em"
                         style={{
                           display: 'inline',
                           marginInline: '6px',
@@ -563,7 +593,7 @@ const SearchResults = memo<SearchResultsProps>(
                 <CommandItem
                   forceMount
                   description={formattedDate}
-                  icon={<MessageSquare size={16} />}
+                  icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`video-topic-${result.id}`}
                   value={`local-video-topic ${result.id} ${result.title}`}
                   variant="detailed"
@@ -571,7 +601,7 @@ const SearchResults = memo<SearchResultsProps>(
                     <>
                       <span style={{ opacity: 0.5 }}>{t('tab.video')}</span>
                       <ChevronRight
-                        size={14}
+                        size="1em"
                         style={{
                           display: 'inline',
                           marginInline: '6px',
@@ -601,6 +631,13 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount>
             {taskResults.map((result) => renderResultItem(result))}
             {renderSearchMore('task', taskResults.length)}
+          </Command.Group>
+        )}
+
+        {goalResults.length > 0 && (
+          <Command.Group forceMount>
+            {goalResults.map((result) => renderResultItem(result))}
+            {renderSearchMore('goal', goalResults.length)}
           </Command.Group>
         )}
 

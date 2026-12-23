@@ -235,7 +235,10 @@ export class DeviceActionImpl {
    * confirms it in the background. A surface that tracks presence live passes
    * its own `refreshInterval`.
    */
-  useFetchDevices = (enabled = false, schedule?: { refreshInterval?: number }): ReplicaSyncResult =>
+  useFetchDevices = (
+    enabled = false,
+    schedule?: { refreshInterval?: number; revalidateOnMount?: boolean },
+  ): ReplicaSyncResult =>
     this.#list.useSync(LIST_PARAMS, {
       dedupingInterval: DEVICE_LIST_DEDUPING_INTERVAL,
       enabled,

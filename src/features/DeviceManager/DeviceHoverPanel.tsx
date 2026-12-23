@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { formatSize } from '@/utils/format';
 
 import { DeviceRunningSummaryValue } from './DeviceActivity/RunningUsers';
+import { LOAD_THRESHOLDS } from './DeviceHealth/format';
 import { useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
@@ -98,7 +99,7 @@ const InfoRow = ({
 }) => (
   <Flexbox horizontal align={'center'} className={styles.row} gap={16} justify={'space-between'}>
     <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
-      <Icon icon={icon} size={13} />
+      <Icon icon={icon} />
       <span>{label}</span>
     </Flexbox>
     <Flexbox horizontal align={'center'} className={styles.value} gap={6} justify={'flex-end'}>
@@ -185,6 +186,7 @@ const DeviceHoverPanel = ({ device }: DeviceHoverPanelProps) => {
                 {usage.reportsLoad && (
                   <UsageMeter
                     label={t('devices.detail.loadUsage')}
+                    thresholds={LOAD_THRESHOLDS}
                     value={usage.latest?.loadPercent}
                   />
                 )}
@@ -205,7 +207,7 @@ const DeviceHoverPanel = ({ device }: DeviceHoverPanelProps) => {
         {summary.platformLabel ? (
           <>
             <span style={{ display: 'flex', flex: 'none' }}>
-              {getDeviceIcon(device.platform, 13)}
+              {getDeviceIcon(device.platform, '1em')}
             </span>
             <span>{summary.platformLabel}</span>
           </>

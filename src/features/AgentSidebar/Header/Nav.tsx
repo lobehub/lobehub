@@ -1,21 +1,21 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { BotPromptIcon } from '@lobehub/ui/icons';
+import { BotPromptIcon, SkillsIcon } from '@lobehub/ui/icons';
 import {
+  CalendarClockIcon,
   DnaIcon,
   ListTodoIcon,
   MessageSquarePlusIcon,
-  MessagesSquareIcon,
   SearchIcon,
-  TargetIcon,
 } from 'lucide-react';
-import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import { buildAgentSkillPath } from '@/features/AgentDocumentPage/navigation';
+import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import NavItem from '@/features/NavPanel/components/NavItem';
-import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
+import { isMacDesktop } from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate/useSelfLearningSurface';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
@@ -23,49 +23,57 @@ import { usePermission } from '@/hooks/usePermission';
 import { useQueryRoute } from '@/hooks/useQueryRoute';
 import { useActionSWR } from '@/libs/swr';
 import { topicActionKeys } from '@/libs/swr/keys';
+import {
+  agentOwnedSkillActions,
+  agentOwnedSkillSelectors,
+  useAgentOwnedSkillStore,
+} from '@/store/agentOwnedSkill';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
-import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
+import { resolveAgentTaskNavEntry } from './agentTaskNavEntry';
 import { isAgentProfileRoute } from './isAgentProfileRoute';
+import { isAgentSkillPageRoute } from './isAgentSkillPageRoute';
 
-const Nav = memo(() => {
+interface NavProps {
+  onOpenProfile: () => void;
+  showProfile: boolean;
+}
+
+const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
   const { t } = useTranslation('chat');
   const { t: tTopic } = useTranslation('topic');
   const { t: tSelfLearning } = useTranslation('selfLearning');
   const params = useActiveRouteParams();
   const agentId = params.aid;
-  const { pathname } = useActiveLocation();
-  // The profile entry now owns a group of sub-views — profile / channels /
-  // statistics — switched by a Segmented in the page header, so all three keep
-  // this entry lit instead of leaving the sidebar with nothing selected.
-  const isProfileActive = isAgentProfileRoute(pathname);
-  const isGoalsActive = pathname.endsWith('/goals');
+  const { pathname, search } = useActiveLocation();
+  // The profile entry owns a group of sub-views — profile / channels /
+  // statistics / share. On mobile they stay switched by a Segmented while this
+  // list remains in the drawer, so every one of them keeps this entry lit.
   // 下钻页 /self-evolving/:domainId 也算在这个入口下，否则点进去侧边栏就失焦了
   const isSelfLearningActive = pathname.includes('/self-evolving');
-  const isTasksActive = pathname.endsWith('/tasks') || pathname.includes('/task/');
-  // Topic IDs are prefixed `topics_`, so /agent/:aid/topics_abc would also match
-  // pathname.includes('/topics') — anchor to end to avoid that false positive.
-  const isTopicsActive = pathname.endsWith('/topics');
+  const isProfileActive = isAgentProfileRoute(pathname) && !isSelfLearningActive;
+  const taskNavEntry = resolveAgentTaskNavEntry({ pathname, search });
   const router = useQueryRoute();
   const { allowed: canCreateTopic } = usePermission('create_content');
-  const { allowed: canEditContent } = usePermission('edit_own_content');
-  const { canEditResource } = useResourceAccess('agent', agentId);
-  const { isAgentEditable } = useServerConfigStore(featureFlagsSelectors);
   const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
-  // Only a server-confirmed edit denial hides the entry. `canEditResource` stays
-  // permissive while workspace access is loading, so the entry no longer drops
-  // out each time an agent is opened; the profile page itself is still guarded by
-  // `ResourceConfigAccessGate`.
-  const hideProfile = !isAgentEditable || !canEditContent || !canEditResource;
   const switchTopic = useChatStore((s) => s.switchTopic);
   const [openNewTopicOrSaveTopic] = useChatStore((s) => [s.openNewTopicOrSaveTopic]);
   const isNewTopicSendInFlight = useChatStore(topicSelectors.isNewTopicSendInFlight);
-  const enableGoals = useUserStore(labPreferSelectors.enableGoals);
   const { enabled: enableSelfLearning } = useSelfLearningSurface();
+  // Self-evolving lives in the profile group; it stays here only where that group
+  // cannot reach it: members with no profile entry, and the mobile Segmented.
+  const showSelfLearningEntry = enableSelfLearning && (!showProfile || isMobileSurface());
+
+  // The Skills entry opens the agent's first own skill; with none yet, the profile
+  // Skills tab where skills are added.
+  agentOwnedSkillActions.useFetchSkillList(agentId);
+  const firstSkillId = useAgentOwnedSkillStore(
+    (s) => agentOwnedSkillSelectors.getSkillList(agentId)(s)?.[0]?.id,
+  );
+  const isSkillPageActive = isAgentSkillPageRoute(pathname);
 
   const { mutate } = useActionSWR(topicActionKeys.openNewOrSave(), openNewTopicOrSaveTopic);
   const handleNewTopic = () => {
@@ -87,34 +95,23 @@ const Nav = memo(() => {
         title={tTopic('actions.addNewTopic')}
         onClick={handleNewTopic}
       />
-      <NavItem
-        icon={SearchIcon}
-        title={t('tab.search')}
-        onClick={() => {
-          toggleCommandMenu(true);
-        }}
-      />
-      <NavItem
-        active={isTopicsActive}
-        icon={MessagesSquareIcon}
-        title={tTopic('management.sidebarEntry')}
-        onClick={() => {
-          switchTopic(null, { skipRefreshMessage: true });
-          router.push(urlJoin('/agent', agentId!, 'topics'));
-        }}
-      />
-      {!hideProfile && (
+      {/* The macOS app opens search from the header instead. */}
+      {!isMacDesktop && (
+        <NavItem
+          icon={SearchIcon}
+          title={t('tab.search')}
+          onClick={() => toggleCommandMenu(true)}
+        />
+      )}
+      {showProfile && isMobileSurface() && (
         <NavItem
           active={isProfileActive}
           icon={BotPromptIcon}
           title={t('tab.profile')}
-          onClick={() => {
-            switchTopic(null, { skipRefreshMessage: true });
-            router.push(urlJoin('/agent', agentId!, 'profile'));
-          }}
+          onClick={onOpenProfile}
         />
       )}
-      {enableSelfLearning && (
+      {showSelfLearningEntry && (
         <NavItem
           active={isSelfLearningActive}
           icon={DnaIcon}
@@ -125,28 +122,45 @@ const Nav = memo(() => {
           }}
         />
       )}
-      {enableGoals && (
-        <NavItem
-          active={isGoalsActive}
-          icon={TargetIcon}
-          title={t('goalList.title')}
-          onClick={() => {
-            switchTopic(null, { skipRefreshMessage: true });
-            router.push(urlJoin('/agent', agentId!, 'goals'));
-          }}
-        />
-      )}
       <NavItem
-        active={isTasksActive}
+        active={taskNavEntry === 'goalsAndTasks'}
         icon={ListTodoIcon}
-        title={t('tab.tasks')}
+        title={t('tab.goalsAndTasks')}
         onClick={() => {
           switchTopic(null, { skipRefreshMessage: true });
-          router.push(urlJoin('/agent', agentId!, 'tasks'));
+          // push() carries the current query over; drop the scheduled collection
+          // so leaving the scheduled entry for this one lands on the task list.
+          router.push(urlJoin('/agent', agentId!, 'tasks'), { query: { collection: null } });
+        }}
+      />
+      <NavItem
+        active={taskNavEntry === 'scheduled'}
+        icon={CalendarClockIcon}
+        title={t('taskList.scheduled.title')}
+        onClick={() => {
+          switchTopic(null, { skipRefreshMessage: true });
+          router.push(urlJoin('/agent', agentId!, 'tasks'), {
+            query: { collection: 'scheduled' },
+          });
+        }}
+      />
+      <NavItem
+        active={isSkillPageActive}
+        icon={SkillsIcon}
+        title={t('tab.skills')}
+        onClick={() => {
+          if (!agentId) return;
+          switchTopic(null, { skipRefreshMessage: true });
+          router.push(
+            firstSkillId
+              ? buildAgentSkillPath(agentId, firstSkillId)
+              : buildAgentProfileTabPath(agentId, 'skills'),
+            { query: { collection: null } },
+          );
         }}
       />
     </Flexbox>
   );
-});
+};
 
 export default Nav;

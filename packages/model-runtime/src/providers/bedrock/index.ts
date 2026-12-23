@@ -6,18 +6,21 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import { ModelProvider } from 'model-bank';
 
-import type { AnthropicGenerateObjectResponse } from '../../core/anthropicCompatibleFactory/generateObject';
+import type { LobeRuntimeAI } from '../../core/BaseAI';
+import { resolveModelSamplingParameters } from '../../core/parameterResolver';
+import type { AnthropicGenerateObjectResponse } from '../../core/protocols/anthropicMessages/generateObject';
 import {
   buildAnthropicGenerateObjectRequest,
   emitAnthropicGenerateObjectUsage,
   parseAnthropicGenerateObjectResponse,
-} from '../../core/anthropicCompatibleFactory/generateObject';
-import { resolveCacheTTL } from '../../core/anthropicCompatibleFactory/resolveCacheTTL';
-import { resolveMaxTokens } from '../../core/anthropicCompatibleFactory/resolveMaxTokens';
-import { resolveClaudeThinkingConfig } from '../../core/anthropicCompatibleFactory/resolveThinkingConfig';
-import type { LobeRuntimeAI } from '../../core/BaseAI';
-import { buildAnthropicMessages, buildAnthropicTools } from '../../core/contextBuilders/anthropic';
-import { resolveModelSamplingParameters } from '../../core/parameterResolver';
+} from '../../core/protocols/anthropicMessages/generateObject';
+import {
+  buildAnthropicMessages,
+  buildAnthropicTools,
+} from '../../core/protocols/anthropicMessages/messages';
+import { resolveCacheTTL } from '../../core/protocols/anthropicMessages/resolveCacheTTL';
+import { resolveMaxTokens } from '../../core/protocols/anthropicMessages/resolveMaxTokens';
+import { resolveClaudeThinkingConfig } from '../../core/protocols/anthropicMessages/resolveThinkingConfig';
 import {
   finalizeProviderResponse,
   initializeProviderDiagnostics,
@@ -45,9 +48,10 @@ import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { getModelPricing } from '../../utils/getModelPricing';
 import { StreamingResponse } from '../../utils/response';
+import { systemPromptText as joinSystemPrompts } from '../../utils/systemPromptText';
 import { stripUnsupportedClaudeAssistantPrefill } from '../anthropic/claudePrefill';
 import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
-import { rejectsDisabledThinkingAtEffort } from '../anthropic/modelId';
+import { rejectsDisabledThinkingAtEffort, resolveAnthropicEffort } from '../anthropic/modelId';
 import { recordBedrockResponseEvent } from './providerDiagnostics';
 
 /**
@@ -279,7 +283,6 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     options?: ChatMethodOptions,
   ): Promise<Response> => {
     const {
-      effort,
       enabledContextCaching = true,
       max_tokens,
       messages,
@@ -289,16 +292,12 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       tools,
       thinking,
     } = payload;
+    const effort = resolveAnthropicEffort(model, payload.effort, payload.reasoning_effort);
     const inputStartAt = Date.now();
-    const system_message = messages.find((m) => m.role === 'system');
     const user_messages = normalizeClaudeThinkingHistoryMessages(
       messages.filter((m) => m.role !== 'system'),
     );
-    // Filter out empty/whitespace-only system prompts — Anthropic API rejects them
-    const systemPromptText =
-      typeof system_message?.content === 'string' && system_message.content.trim()
-        ? system_message.content
-        : undefined;
+    const systemPromptText = joinSystemPrompts(messages);
 
     const { bedrock: bedrockModels } = await import('model-bank');
 
@@ -418,7 +417,9 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       }
 
       const pricing = await getModelPricing(payload.model, this.id, options?.pricingContext);
-      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicBase);
+      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicBase, {
+        anthropicCache: true,
+      });
       const pricingOptions = cacheTTL ? { lookupParams: { ttl: cacheTTL } } : undefined;
 
       // Respond with the stream

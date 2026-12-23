@@ -127,11 +127,7 @@ const DecisionRowView = memo<{
           {...stylex.props(styles.toggle)}
           onClick={() => setOpen(!open)}
         >
-          <Icon
-            icon={ChevronRight}
-            size={14}
-            {...stylex.props(styles.arrow, open && styles.arrowOpen)}
-          />
+          <Icon icon={ChevronRight} {...stylex.props(styles.arrow, open && styles.arrowOpen)} />
           <Text ellipsis style={{ flex: 1, minWidth: 0 }} weight={500}>
             {copy.question}
           </Text>
@@ -186,7 +182,6 @@ const DecisionRowView = memo<{
               <Icon
                 color={cssVar.colorPrimary}
                 icon={ArrowRight}
-                size={14}
                 style={{ flex: 'none', marginBlockStart: 3 }}
               />
               <Text style={{ wordBreak: 'break-word' }} weight={500}>

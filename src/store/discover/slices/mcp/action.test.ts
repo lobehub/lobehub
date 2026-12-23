@@ -7,6 +7,7 @@ import type { McpListResponse } from '@/types/discover';
 
 import { mcpSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
+import type { MCPSliceState } from './initialState';
 import { mcpCategoriesQueryKey, mcpDetailQueryKey, mcpListQueryKey } from './projection';
 
 vi.mock('@/services/discover', () => ({
@@ -33,7 +34,7 @@ const makeList = (identifier = 'mcp-1'): McpListResponse =>
     totalPages: 1,
   }) as McpListResponse;
 
-const emptyMcpState = () => ({
+const emptyMcpState = (): MCPSliceState => ({
   mcpCategoriesMap: {},
   mcpCategoriesReplica: createReplicaState(),
   mcpDetailMap: {},
@@ -222,19 +223,13 @@ describe('MCPSlice (replica)', () => {
   });
 
   describe('useMcpCategories', () => {
-    it('does not revalidate the categories on window focus', async () => {
-      renderHook(() => useStore.getState().useMcpCategories({ q: 'github' }));
-
-      const [call] = await syncCalls('mcpCategories');
-      expect(call.config.revalidateOnFocus).toBe(false);
-    });
-
     it('requests category counts with the search term and the locale', async () => {
       const { discoverService } = await import('@/services/discover');
 
       renderHook(() => useStore.getState().useMcpCategories({ q: 'github' }));
 
       const [call] = await syncCalls('mcpCategories');
+      expect(call.config.revalidateOnFocus).toBe(false);
       await call.fetcher();
 
       expect(discoverService.getMcpCategories).toHaveBeenCalledWith({

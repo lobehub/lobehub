@@ -7,6 +7,8 @@ export enum KnowledgeBaseTabs {
 }
 
 export interface KnowledgeBaseItem {
+  /** The agent this knowledge base is dedicated to; its identity stands in for the library's own. */
+  agent?: AgentKnowledgeSpaceOwner;
   avatar: string | null;
 
   createdAt: Date;
@@ -29,6 +31,32 @@ export interface KnowledgeBaseItem {
   visibility?: 'private' | 'public';
 }
 
+/** How an agent's dedicated knowledge base is presented: by its agent. */
+export interface AgentKnowledgeSpaceOwner {
+  agentId: string;
+  avatar: string | null;
+  backgroundColor: string | null;
+  description: string | null;
+  /** The agent's display label; `null` when it has neither a name nor a title. */
+  title: string | null;
+}
+
+/** An agent's dedicated knowledge base, identified to the user by its agent. */
+export interface AgentKnowledgeSpaceItem extends AgentKnowledgeSpaceOwner {
+  /** Opening text of the newest item; `null` when it has none to show, as an uploaded file. */
+  excerpt: string | null;
+  /** The knowledge base id; `null` until the agent's documents are first moved into one. */
+  id: string | null;
+  /** Documents and files the library shows, those still waiting to be moved in included. */
+  itemCount: number;
+  /** Some documents are still outside the library, so opening it has to move them in first. */
+  pending: boolean;
+  /** The most recently changed items, newest first; a taste of what is inside. */
+  recentItems: { id: string; title: string }[];
+  /** Latest change of a listed item; `null` for an empty library. */
+  updatedAt: Date | null;
+}
+
 export interface CreateKnowledgeBaseParams {
   avatar?: string;
   /** Cover image: a preset key (`preset:<id>`) or an uploaded image URL. */
@@ -47,6 +75,8 @@ export enum KnowledgeType {
 export interface KnowledgeItem {
   avatar?: string | null;
   content?: string;
+  /** Creation time: one of the picker's sort orders. */
+  createdAt?: Date | string;
   description?: string | null;
   enabled?: boolean;
   fileType?: string;
@@ -60,7 +90,11 @@ export interface KnowledgeItem {
   name: string;
   /** Creator's user id — used by the picker to gate creator-only actions and identify ownership. */
   ownerUserId?: string;
+  /** File only: bytes, so the picker can tell two similar documents apart. */
+  size?: number;
   type: KnowledgeType;
+  /** Last change: sorts the picker, and is shown next to a file's size. */
+  updatedAt?: Date | string;
   /** Workspace-scoped visibility of the underlying resource (file or KB). */
   visibility?: 'private' | 'public';
 }

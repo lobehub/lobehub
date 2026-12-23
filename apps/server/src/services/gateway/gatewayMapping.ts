@@ -2,12 +2,15 @@
  * Translation between bot-provider / messenger-link rows and the message
  * gateway: connect payloads out, connection status in.
  */
+import { resolveLarkWebhookToken } from '@lobechat/chat-adapter-feishu';
+import { resolveWechatWebhookToken } from '@lobechat/chat-adapter-wechat';
+
 import type { DecryptedMessengerAccountLink } from '@/database/models/messengerAccountLink';
 import { gatewayEnv } from '@/envs/gateway';
 import type { BotRuntimeStatus } from '@/types/botRuntimeStatus';
 
-import { hasPassiveListeningRule } from '../agentSignal/scenarios/botWake/config';
-import { extractWatchKeywordEntries } from '../bot/platforms';
+import { extractWatchKeywordEntries, type PlatformDefinition } from '../bot/platforms';
+import { hasPassiveListeningRule } from '../conversationWake/config';
 import type {
   MessageGatewayCapabilities,
   MessageGatewayConnectionConfig,
@@ -39,6 +42,22 @@ export function mapGatewayStatusToRuntimeStatus(
 }
 
 /**
+ * Runtime status for a provider asking for a persistent connection on a platform
+ * the message gateway has no handler for. Shared by the explicit connect and the
+ * reconcile, so a bot that never went through connect still explains itself.
+ */
+export const buildMessageGatewayRefusalStatus = (
+  definition: Pick<PlatformDefinition, 'id' | 'name'>,
+  applicationId: string,
+) => ({
+  applicationId,
+  errorCode: 'webhook_mode_required',
+  errorMessage: `${definition.name} cannot use a persistent connection on this deployment yet. Switch the connection mode to Webhook and set the platform's callback address to the Webhook URL shown here.`,
+  platform: definition.id,
+  status: BOT_RUNTIME_STATUSES.failed,
+});
+
+/**
  * Derive edge-filtering capabilities for a bot-channel connection from its
  * settings. Monitoring is enabled by "has any passive-listening rule": watch
  * keywords, or an enabled bot-wake scenario (its policies judge messages nobody
@@ -61,6 +80,48 @@ export const resolveBotGatewayCapabilities = (
     ),
   },
 });
+
+/**
+ * Add the token the gateway must stamp on every event it forwards to the
+ * platform webhook. Those webhook URLs are public; the adapters reject events
+ * without the token, so a connection that lacks it would silently stop
+ * delivering messages.
+ *
+ * - Feishu / Lark: the gateway injects `credentials.verificationToken` into the
+ *   forwarded payload's `header.token`.
+ * - WeChat: the gateway sends `credentials.webhookToken` as a Bearer token.
+ */
+export const withInboundWebhookToken = (
+  platform: string,
+  credentials: Record<string, string>,
+): Record<string, string> => {
+  switch (platform) {
+    case 'feishu':
+    case 'lark': {
+      if (!credentials.appSecret) return credentials;
+      return {
+        ...credentials,
+        verificationToken: resolveLarkWebhookToken({
+          appSecret: credentials.appSecret,
+          verificationToken: credentials.verificationToken,
+        }),
+      };
+    }
+    case 'wechat': {
+      if (!credentials.botToken) return credentials;
+      return {
+        ...credentials,
+        webhookToken: resolveWechatWebhookToken({
+          botToken: credentials.botToken,
+          webhookToken: credentials.webhookToken,
+        }),
+      };
+    }
+    default: {
+      return credentials;
+    }
+  }
+};
 
 /**
  * The connect payload for one bot-channel provider.
@@ -86,7 +147,7 @@ export const buildBotProviderConnectConfig = ({
   capabilities: resolveBotGatewayCapabilities(provider.settings),
   connectionId: provider.id,
   connectionMode,
-  credentials: provider.credentials,
+  credentials: withInboundWebhookToken(platform, provider.credentials),
   platform,
   userId: provider.userId,
   webhookPath: `/api/agent/webhooks/${platform}/${provider.applicationId}`,

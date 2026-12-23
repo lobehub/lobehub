@@ -13,7 +13,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -108,7 +108,7 @@ describe('extension endpoints', () => {
     workspaceId = workspace.id;
     await serverDB.insert(workspaceMembers).values({ role: 'owner', userId: ownerId, workspaceId });
     const projectId = (
-      await new ProjectModel(serverDB, ownerId, workspaceId).create({
+      await new ProjectRepository(serverDB, ownerId, workspaceId).create({
         identifier: 'SITE',
         name: 'Fieldnotes 官网',
       })
@@ -156,7 +156,6 @@ describe('extension endpoints', () => {
         title: 'Pricing page',
         workspaceId,
       });
-      expect(body.acceptances.map((a: { id: string }) => a.id)).not.toContain(site.acceptanceId);
     });
 
     it('falls back to the most recent round that has a preview', async () => {

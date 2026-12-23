@@ -78,15 +78,20 @@ vi.mock('@/store/session', () => ({
   },
 }));
 
-vi.mock(import('@/store/user/selectors'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  systemAgentSelectors: {
-    thread: vi.fn(() => ({})),
-  },
-  userGeneralSettingsSelectors: {
-    currentResponseLanguage: vi.fn(() => 'en-US'),
-  },
-}));
+vi.mock(import('@/store/user/selectors'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    systemAgentSelectors: {
+      ...actual.systemAgentSelectors,
+      thread: vi.fn(() => ({}) as any),
+    },
+    userGeneralSettingsSelectors: {
+      ...actual.userGeneralSettingsSelectors,
+      currentResponseLanguage: vi.fn(() => 'en-US' as const),
+    },
+  };
+});
 
 const SCOPE = 'thread-test-user:personal';
 
@@ -100,6 +105,19 @@ const makeThread = (id: string, title: string, topicId = 'test-topic-id'): Threa
   topicId,
   type: ThreadType.Continuation,
   updatedAt: new Date('2026-10-01T00:00:00Z'),
+  userId: 'user-1',
+});
+
+const makeUpdateThread = (title: string): ThreadItem => ({
+  createdAt: new Date(),
+  id: 'thread-id',
+  lastActiveAt: new Date(),
+  sourceMessageId: 'msg-1',
+  status: ThreadStatus.Active,
+  title,
+  topicId: 'test-topic-id',
+  type: ThreadType.Continuation,
+  updatedAt: new Date(),
   userId: 'user-1',
 });
 
@@ -585,18 +603,7 @@ describe('thread action', () => {
     it('should generate and update thread title via AI', async () => {
       const { result } = renderHook(() => useChatStore());
 
-      const mockThread: ThreadItem = {
-        createdAt: new Date(),
-        id: 'thread-id',
-        lastActiveAt: new Date(),
-        sourceMessageId: 'msg-1',
-        status: ThreadStatus.Active,
-        title: 'Old Title',
-        topicId: 'test-topic-id',
-        type: ThreadType.Continuation,
-        updatedAt: new Date(),
-        userId: 'user-1',
-      };
+      const mockThread: ThreadItem = makeUpdateThread('Old Title');
 
       act(() => {
         useChatStore.setState({
@@ -647,18 +654,7 @@ describe('thread action', () => {
     it('should show loading indicator during generation', async () => {
       const { result } = renderHook(() => useChatStore());
 
-      const mockThread: ThreadItem = {
-        createdAt: new Date(),
-        id: 'thread-id',
-        lastActiveAt: new Date(),
-        sourceMessageId: 'msg-1',
-        status: ThreadStatus.Active,
-        title: 'Old Title',
-        topicId: 'test-topic-id',
-        type: ThreadType.Continuation,
-        updatedAt: new Date(),
-        userId: 'user-1',
-      };
+      const mockThread: ThreadItem = makeUpdateThread('Old Title');
 
       act(() => {
         useChatStore.setState({
@@ -688,18 +684,7 @@ describe('thread action', () => {
     it('should revert title on error', async () => {
       const { result } = renderHook(() => useChatStore());
 
-      const mockThread: ThreadItem = {
-        createdAt: new Date(),
-        id: 'thread-id',
-        lastActiveAt: new Date(),
-        sourceMessageId: 'msg-1',
-        status: ThreadStatus.Active,
-        title: 'Old Title',
-        topicId: 'test-topic-id',
-        type: ThreadType.Continuation,
-        updatedAt: new Date(),
-        userId: 'user-1',
-      };
+      const mockThread: ThreadItem = makeUpdateThread('Old Title');
 
       act(() => {
         useChatStore.setState({
@@ -754,20 +739,7 @@ describe('thread action', () => {
         useChatStore.setState({
           activeTopicId: 'test-topic-id',
           threadMaps: {
-            'test-topic-id': [
-              {
-                createdAt: new Date(),
-                id: 'thread-id',
-                lastActiveAt: new Date(),
-                sourceMessageId: 'msg-1',
-                status: ThreadStatus.Active,
-                title: 'Old Title',
-                topicId: 'test-topic-id',
-                type: ThreadType.Continuation,
-                updatedAt: new Date(),
-                userId: 'user-1',
-              },
-            ],
+            'test-topic-id': [makeUpdateThread('Old Title')],
           },
         });
       });
@@ -882,18 +854,7 @@ describe('thread action', () => {
     it('should update threadMaps with reducer result', () => {
       const { result } = renderHook(() => useChatStore());
 
-      const mockThread: ThreadItem = {
-        createdAt: new Date(),
-        id: 'thread-id',
-        lastActiveAt: new Date(),
-        sourceMessageId: 'msg-1',
-        status: ThreadStatus.Active,
-        title: 'Old Title',
-        topicId: 'test-topic-id',
-        type: ThreadType.Continuation,
-        updatedAt: new Date(),
-        userId: 'user-1',
-      };
+      const mockThread: ThreadItem = makeUpdateThread('Old Title');
 
       act(() => {
         useChatStore.setState({
@@ -921,18 +882,7 @@ describe('thread action', () => {
     it('should not update if result is the same', () => {
       const { result } = renderHook(() => useChatStore());
 
-      const mockThread: ThreadItem = {
-        createdAt: new Date(),
-        id: 'thread-id',
-        lastActiveAt: new Date(),
-        sourceMessageId: 'msg-1',
-        status: ThreadStatus.Active,
-        title: 'Title',
-        topicId: 'test-topic-id',
-        type: ThreadType.Continuation,
-        updatedAt: new Date(),
-        userId: 'user-1',
-      };
+      const mockThread: ThreadItem = makeUpdateThread('Title');
 
       act(() => {
         useChatStore.setState({

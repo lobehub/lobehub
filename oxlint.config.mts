@@ -8,6 +8,7 @@ import {
   performanceRestrictedImportPaths,
   performanceRestrictedImportPatterns,
 } from './lint.bundleBoundaries.mjs';
+import { iconSizeOverrides } from './scripts/iconSizeToken/oxlint.mjs';
 import { stylexMigrationOverrides } from './scripts/stylexMigration/oxlint.mjs';
 
 const [, uiRestrictedImportOptions] = restrictedImports.rules['no-restricted-imports'] as [
@@ -27,9 +28,19 @@ const baseRestrictedImportOptions = {
         'The root entry re-exports every icon (~3,450 modules), which Vitest and the Vite dev server load one by one. Import each icon from "@icons-pack/react-simple-icons/icons/<Name>".',
       name: '@icons-pack/react-simple-icons',
     },
+    {
+      message:
+        'Next.js is gone from this app; the server runs on Hono. Use Request / Response and the helpers in apps/server.',
+      name: 'next',
+    },
   ],
   patterns: [
     ...(uiRestrictedImportOptions.patterns ?? []),
+    {
+      regex: '^next/',
+      message:
+        'Next.js is gone from this app; the server runs on Hono. Use Request / Response and the helpers in apps/server.',
+    },
     {
       regex: '^@modelcontextprotocol/(?:sdk)(/|$)',
       message:
@@ -322,6 +333,21 @@ const uppercaseRestrictedSyntax = [
   },
 ];
 
+const stylexCallMessage =
+  'Pass styles to sx() / stylex.props() as separate arguments: no array wrapper, no undefined placeholder.';
+const stylexCallRestrictedSyntax = [
+  {
+    message: stylexCallMessage,
+    selector:
+      "CallExpression:matches([callee.name='sx'], [callee.object.name='stylex'][callee.property.name='props']) > ArrayExpression.arguments",
+  },
+  {
+    message: stylexCallMessage,
+    selector:
+      "CallExpression:matches([callee.name='sx'], [callee.object.name='stylex'][callee.property.name='props']) > Identifier.arguments[name='undefined']",
+  },
+];
+
 const electronIpcRemoveListenerRestrictedSyntax = {
   message:
     'Do not use removeListener in renderer code. Electron contextBridge does not preserve listener identity across calls; use the disposer returned by ipcRenderer.on().',
@@ -401,7 +427,7 @@ export default defineConfig(
       // generated files (regenerate with `bun generate` in packages/sdk)
       'packages/sdk/src/generated/**',
       // generated files (regenerate with `codex app-server generate-ts`)
-      'packages/heterogeneous-agents/src/codex/protocol/generated.ts',
+      'packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/generated.ts',
     ],
     next: true,
     react: 'next',
@@ -707,7 +733,11 @@ export default defineConfig(
   },
   restrictSyntax(
     ['**/*.{ts,tsx}'],
-    [...useRefLazyInitRestrictedSyntax, ...uppercaseRestrictedSyntax],
+    [
+      ...useRefLazyInitRestrictedSyntax,
+      ...uppercaseRestrictedSyntax,
+      ...stylexCallRestrictedSyntax,
+    ],
   ),
   restrictImports(
     ['apps/server/src/**/*.{ts,tsx}'],
@@ -779,6 +809,7 @@ export default defineConfig(
     [
       ...useRefLazyInitRestrictedSyntax,
       ...uppercaseRestrictedSyntax,
+      ...stylexCallRestrictedSyntax,
       electronIpcRemoveListenerRestrictedSyntax,
     ],
     ['src/hooks/usePWAInstall.ts'],
@@ -811,6 +842,7 @@ export default defineConfig(
   {
     files: [
       'packages/agent-tracing/**/*',
+      'packages/style-equivalence/src/cli/**/*',
       'apps/cli/**/*',
       'packages/model-runtime/src/utils/debugStream.ts',
     ],
@@ -825,11 +857,36 @@ export default defineConfig(
       'src/business/client/hooks/useBusinessSignup.tsx',
       'src/business/client/hooks/useRenderBusinessBatchItem.tsx',
       'src/business/client/hooks/useRenderBusinessChatErrorMessageExtra.tsx',
+      'src/business/client/hooks/useRenderBusinessImageToolError.tsx',
       'src/business/client/hooks/useRenderBusinessVideoBatchItem.tsx',
     ],
     rules: { '@eslint-react/no-unnecessary-use-prefix': 'off' },
   },
+  restrictImports(
+    ['packages/style-equivalence/**/*'],
+    [
+      'error',
+      {
+        ...baseRestrictedImportOptions,
+        patterns: [
+          ...baseRestrictedImportOptions.patterns,
+          {
+            message:
+              'style-equivalence is project-agnostic; pass lobe-chat specifics through its config.',
+            regex: '^@/',
+          },
+          {
+            message:
+              'style-equivalence is project-agnostic; pass lobe-chat specifics through its config.',
+            regex:
+              '^(?:\\.\\./)+(?:apps|scripts|src/(?:app|business|components|config|const|envs|features|helpers|hooks|layout|libs|locales|routes|server|services|spa|store|styles|types|utils))/',
+          },
+        ],
+      },
+    ],
+  ),
   ...(stylexMigrationOverrides as UserOverride[]),
+  ...(iconSizeOverrides as UserOverride[]),
   // CommonJS files rely on `require()` by design
   {
     files: ['**/*.cjs', 'apps/desktop/shell/**/*.js'],

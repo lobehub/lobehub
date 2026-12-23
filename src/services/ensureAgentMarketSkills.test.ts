@@ -112,6 +112,35 @@ describe('ensureAgentMarketSkills', () => {
     expect(ensureFromMarket).toHaveBeenCalledWith(['my-own-skill', 'fresh-skill']);
   });
 
+  // An MCP pinned to an agent is no Market skill: a `notSkill` answer for it
+  // would let the profile's stale-plugin cleanup unpin it
+  it('leaves out MCP connectors: custom ones and finished marketplace installs', async () => {
+    const state = useToolStore.getState();
+    vi.spyOn(useToolStore, 'getState').mockReturnValue({
+      ...state,
+      connectors: [
+        { identifier: 'custom-mcp', mcpServerUrl: 'https://c.example.com', sourceType: 'custom' },
+        {
+          identifier: 'market-mcp',
+          mcpConnectionType: 'cloud',
+          metadata: { marketplaceInstalled: true },
+          sourceType: 'marketplace',
+        },
+        // A canceled install's row is not an install
+        {
+          identifier: 'unfinished-mcp',
+          mcpServerUrl: 'https://u.example.com',
+          metadata: {},
+          sourceType: 'marketplace',
+        },
+      ],
+    } as unknown as ReturnType<typeof useToolStore.getState>);
+
+    await ensureAgentMarketSkills(['custom-mcp', 'market-mcp', 'unfinished-mcp']);
+
+    expect(ensureFromMarket).toHaveBeenCalledWith(['unfinished-mcp']);
+  });
+
   it('still asks the server about installed Market skills while the list is only the persisted copy', async () => {
     // A hydrated list can predate a skill installed elsewhere; the server is
     // idempotent and answers `installed` for the ones already there.
@@ -120,6 +149,30 @@ describe('ensureAgentMarketSkills', () => {
     await ensureAgentMarketSkills(['installed-market', 'fresh-skill']);
 
     expect(ensureFromMarket).toHaveBeenCalledWith(['installed-market', 'fresh-skill']);
+  });
+
+  it('does not treat Market skills confirmed in a previous workspace as installed in the new scope', async () => {
+    vi.spyOn(agentSkillListResource.scope, 'get').mockReturnValue('user-1:personal');
+    vi.spyOn(useToolStore, 'getState').mockReturnValue({
+      ...initialState,
+      agentSkillListMap: {
+        [AGENT_SKILL_LIST_KEY]: [
+          { identifier: 'minimax-ai-skills-pptx-generator', source: 'market' },
+        ],
+      },
+      agentSkillListReplica: {
+        ...initialState.agentSkillListReplica,
+        entries: {
+          [AGENT_SKILL_LIST_KEY]: { pending: [], source: 'server', updatedAt: 1 },
+        },
+        scope: 'user-1:workspace-1',
+      },
+      refreshAgentSkills,
+    } as unknown as ReturnType<typeof useToolStore.getState>);
+
+    await ensureAgentMarketSkills(['minimax-ai-skills-pptx-generator']);
+
+    expect(ensureFromMarket).toHaveBeenCalledWith(['minimax-ai-skills-pptx-generator']);
   });
 
   it('sends nothing when every identifier is already resolved locally', async () => {

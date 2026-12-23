@@ -1,13 +1,33 @@
 import { describe, expect, it } from 'vitest';
 
+import type { PipelineContext } from '../../types';
 import {
   buildContentPreview,
+  ConversationLiteralGuardProcessor,
+  createConversationLiteralMark,
   formatPlaceholderValues,
   parsePlaceholderVariables,
   parsePlaceholderVariablesMessages,
   PlaceholderVariablesProcessor,
   renderPlaceholderTemplate,
 } from '../PlaceholderVariables';
+
+const createContext = (messages: PipelineContext['messages']) => ({
+  initialState: {
+    messages: [],
+    model: 'gpt-4',
+    provider: 'openai',
+    systemRole: '',
+    tools: [],
+  },
+  messages,
+  metadata: {
+    model: 'gpt-4',
+    maxTokens: 4096,
+  },
+  isAborted: false,
+  executedProcessors: [],
+});
 
 describe('PlaceholderVariablesProcessor', () => {
   const mockVariableGenerators = {
@@ -218,30 +238,15 @@ describe('PlaceholderVariablesProcessor', () => {
         variableGenerators: mockVariableGenerators,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: 'Hello {{username}}, today is {{date}}',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: 'Hello {{username}}, today is {{date}}',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       const result = await processor.process(context);
 
@@ -261,37 +266,22 @@ describe('PlaceholderVariablesProcessor', () => {
         variableGenerators: faultyGenerators,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: 'bad',
+          role: 'user',
+          content: 'This {{working}} but this {{error}} fails',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: 'bad',
-            role: 'user',
-            content: 'This {{working}} but this {{error}} fails',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-          {
-            id: 'good',
-            role: 'user',
-            content: 'Only {{working}} here',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
+        {
+          id: 'good',
+          role: 'user',
+          content: 'Only {{working}} here',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       const result = await processor.process(context);
 
@@ -310,30 +300,15 @@ describe('PlaceholderVariablesProcessor', () => {
         variableGenerators: undefined as unknown as Record<string, () => string>,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: 'Hello {{username}}',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: 'Hello {{username}}',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       await expect(processor.process(context)).rejects.toThrow(
         /variableGenerators config is missing or invalid/,
@@ -345,30 +320,15 @@ describe('PlaceholderVariablesProcessor', () => {
         variableGenerators: null as unknown as Record<string, () => string>,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: 'Hello {{username}}',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: 'Hello {{username}}',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       await expect(processor.process(context)).rejects.toThrow(
         /variableGenerators config is missing or invalid/,
@@ -381,30 +341,15 @@ describe('PlaceholderVariablesProcessor', () => {
         depth: 1,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: 'Nested: {{nested}}',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: 'Nested: {{nested}}',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       const result = await processor.process(context);
 
@@ -416,30 +361,15 @@ describe('PlaceholderVariablesProcessor', () => {
         variableGenerators: mockVariableGenerators,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: 'No variables here',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: 'No variables here',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       const result = await processor.process(context);
 
@@ -452,30 +382,15 @@ describe('PlaceholderVariablesProcessor', () => {
       });
 
       const originalContent = 'Hello {{missing}}, see also {{alsoMissing}}';
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: originalContent,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: originalContent,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       const result = await processor.process(context);
 
@@ -495,30 +410,15 @@ describe('PlaceholderVariablesProcessor', () => {
         { type: 'text', text: 'Only {{missing}} here' },
         { type: 'image', image_url: 'https://example.com/x.png' },
       ];
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: arrayContent,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: arrayContent,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
-        },
-        isAborted: false,
-        executedProcessors: [],
-      };
+      ]);
 
       const result = await processor.process(context);
 
@@ -532,44 +432,29 @@ describe('PlaceholderVariablesProcessor', () => {
         variableGenerators: mockVariableGenerators,
       });
 
-      const context = {
-        initialState: {
-          messages: [],
-          model: 'gpt-4',
-          provider: 'openai',
-          systemRole: '',
-          tools: [],
+      const context = createContext([
+        {
+          id: '1',
+          role: 'user',
+          content: 'No placeholders',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        messages: [
-          {
-            id: '1',
-            role: 'user',
-            content: 'No placeholders',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-          {
-            id: '2',
-            role: 'user',
-            content: 'Hello {{username}}',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-          {
-            id: '3',
-            role: 'user',
-            content: 'Only {{missing}}',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ],
-        metadata: {
-          model: 'gpt-4',
-          maxTokens: 4096,
+        {
+          id: '2',
+          role: 'user',
+          content: 'Hello {{username}}',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
         },
-        isAborted: false,
-        executedProcessors: [],
-      };
+        {
+          id: '3',
+          role: 'user',
+          content: 'Only {{missing}}',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ]);
 
       const result = await processor.process(context);
 
@@ -605,5 +490,61 @@ describe('PlaceholderVariablesProcessor', () => {
 
       expect(result).toBe('Hello World! Categories: work, personal');
     });
+  });
+});
+
+describe('conversation literal marks', () => {
+  const variableGenerators = { email: () => 'owner@example.com', username: () => 'Owner' };
+
+  const guardThenHydrate = async (messages: PipelineContext['messages']) => {
+    const guarded = await new ConversationLiteralGuardProcessor().process(
+      createContext(messages) as PipelineContext,
+    );
+    const hydrated = await new PlaceholderVariablesProcessor({ variableGenerators }).process(
+      guarded,
+    );
+    return { guarded, hydrated };
+  };
+
+  it('picks a mark that does not occur in the messages', () => {
+    const messages = [{ content: 'x {{y}} ', role: 'user' }];
+    const mark = createConversationLiteralMark(messages);
+
+    expect(mark.length).toBeGreaterThan(2);
+    expect(mark).not.toMatch(/[{}]/);
+    expect(JSON.stringify(messages)).not.toContain(mark);
+  });
+
+  it('returns user text containing private-use characters after `{` unchanged', async () => {
+    const typed = 'raw {{username}} and {{email}} and {{username}} ';
+    const { guarded, hydrated } = await guardThenHydrate([
+      { content: typed, id: 'u1', role: 'user' },
+      { content: [{ text: typed, type: 'text' }], id: 'u2', role: 'user' },
+      { content: typed, id: 'a1', role: 'assistant' },
+    ]);
+
+    expect(guarded.metadata.conversationLiteralMark).toBeTruthy();
+    expect(hydrated.messages[0].content).toBe(typed);
+    expect(hydrated.messages[1].content).toEqual([{ text: typed, type: 'text' }]);
+    expect(hydrated.messages[2].content).toBe(typed);
+  });
+
+  it('only removes the mark of its own run from harness text', async () => {
+    const systemText = 'Keep { and {x for {{username}}';
+    const { hydrated } = await guardThenHydrate([
+      { content: systemText, id: 's1', role: 'system' },
+      { content: 'hi {{email}}', id: 'u1', role: 'user' },
+    ]);
+
+    expect(hydrated.messages[0].content).toBe('Keep { and {x for Owner');
+    expect(hydrated.messages[1].content).toBe('hi {{email}}');
+  });
+
+  it('leaves text alone when no guard ran', async () => {
+    const result = await new PlaceholderVariablesProcessor({ variableGenerators }).process(
+      createContext([{ content: 'a {{b}} {{username}}', role: 'user' }]) as PipelineContext,
+    );
+
+    expect(result.messages[0].content).toBe('a {{b}} Owner');
   });
 });

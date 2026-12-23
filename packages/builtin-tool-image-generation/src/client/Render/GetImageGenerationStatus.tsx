@@ -2,10 +2,12 @@
 
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Alert, Button, Text } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRenderBusinessImageToolError } from '@/business/client/hooks/useRenderBusinessImageToolError';
 import { downloadPreviewImage } from '@/features/Conversation/Messages/components/downloadPreviewImage';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
@@ -20,19 +22,26 @@ import {
   useGenerationStatus,
 } from '../components/useGenerationStatus';
 
-const styles = createStaticStyles(({ css }) => ({
-  root: css`
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  `,
-}));
+const styles = stylex.create({ root: { display: 'flex', flexDirection: 'column', gap: '8px' } });
 
 const getAsset = (state?: GetImageGenerationStatusState) => state?.generation?.asset;
 
+const getPluginErrorMessage = (pluginError: unknown): string | undefined => {
+  if (!pluginError) return undefined;
+  if (typeof pluginError === 'string') return pluginError;
+  if (
+    typeof pluginError === 'object' &&
+    'message' in pluginError &&
+    typeof pluginError.message === 'string'
+  ) {
+    return pluginError.message;
+  }
+  return undefined;
+};
+
 export const GetImageGenerationStatusRender = memo<
   BuiltinRenderProps<GetImageGenerationStatusParams, GetImageGenerationStatusState>
->(({ pluginError, pluginState }) => {
+>(({ apiName, args, messageId, pluginError, pluginState, toolCallId }) => {
   const { t } = useTranslation('plugin');
   // The stored result is the snapshot taken when the tool returned. Keep polling
   // from there so a card left mid-generation finishes on screen by itself.
@@ -43,21 +52,34 @@ export const GetImageGenerationStatusRender = memo<
     },
     !!pluginState && !isTerminalStatus(pluginState.status),
   );
+  const live = data ?? pluginState;
+  const businessError = useRenderBusinessImageToolError({
+    apiName,
+    args,
+    errors: [live?.error],
+    messageId,
+    pluginError,
+    requestedModelId: live?.requestedModelId ?? pluginState?.requestedModelId,
+    toolCallId,
+  });
+
+  if (businessError) {
+    return <div {...stylex.props(styles.root)}>{businessError}</div>;
+  }
 
   if (pluginError) {
     return (
       <Alert
         showIcon
-        description={pluginError.message}
+        description={getPluginErrorMessage(pluginError)}
         title={t('builtins.lobe-image-generation.render.statusCheckFailed')}
         type={'error'}
       />
     );
   }
 
-  if (!pluginState) return null;
+  if (!live) return null;
 
-  const live = data ?? pluginState;
   const status = error ? 'error' : live.status;
   const url = getStateAssetUrl(live);
   const asset = getAsset(live);
@@ -66,7 +88,7 @@ export const GetImageGenerationStatusRender = memo<
   const canRetry = Boolean(error) && normalizeAsyncError(error).retryable;
 
   return (
-    <div className={styles.root}>
+    <div {...stylex.props(styles.root)}>
       {/* Same canvas the generateImage card uses, so a follow-up status check
           reads as the same image continuing rather than a second card. */}
       <ImageCanvasGrid count={1} ratio={ratio}>

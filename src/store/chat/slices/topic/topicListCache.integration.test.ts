@@ -21,31 +21,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope, createReplicaState } from '@/libs/replica';
 import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
-import { localDataCache } from '@/libs/swr/localDataCache';
-import { createCacheProvider } from '@/libs/swr/localStorageProvider';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { topicService } from '@/services/topic';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 
 import { useChatStore } from '../../store';
-import { topicListResource } from './projection';
+import { topicDetailResource, topicListResource } from './projection';
 
 vi.mock('@/services/topic', () => ({
-  topicService: { getTopics: vi.fn() },
+  topicService: { getTopicDetail: vi.fn(), getTopics: vi.fn() },
 }));
 
 const SCOPE_PREFIX = 'topic-cache-user:personal';
 const AGENT_ID = 'agent-topic-cache-test';
 const CONTAINER_KEY = topicMapKey({ agentId: AGENT_ID });
 
-/** SWR provider as in the app: `topic:` (agent view, search) still persists via SWR. */
-const makeProvider = (scope: string) =>
-  createCacheProvider({
-    debounceMs: 5,
-    getScope: () => scope,
-    idbPatterns: ['topic:'],
-    localPatterns: [],
-  });
+/** A fresh in-memory SWR cache per session, as after a reload (SWR persists nothing). */
+const makeProvider = () => () => new Map();
 
 /** Publish the scoped mutate the way `SWRProvider` does in the app. */
 const MutateBridge = () => {
@@ -55,7 +47,7 @@ const MutateBridge = () => {
 };
 
 const wrapper =
-  (provider: ReturnType<typeof createCacheProvider>) =>
+  (provider: ReturnType<typeof makeProvider>) =>
   ({ children }: PropsWithChildren) =>
     createElement(
       SWRConfig,
@@ -101,20 +93,62 @@ describe('persisted topic list across a reload', () => {
         activeGroupId: undefined,
         topicDataMap: {},
         topicListReplica: createReplicaState(),
+        topicDetailReplica: createReplicaState(),
+        topicDetailMap: {},
       });
     });
   });
 
   afterEach(async () => {
     await Promise.all(
-      [...scopes].flatMap((scope) => [
-        localDataCache.clearScope(scope),
+      [...scopes].map((scope) =>
         topicListResource.storage!.remove({ queryKey: SIDEBAR_STORAGE_KEY, scope }),
-      ]),
+      ),
     );
     scopes.clear();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it('omits the operation from persisted detail even without a list row', async () => {
+    const scope = createScope();
+    const key = { queryKey: topicDetailResource.storageKey(runningTopic.id), scope };
+    const marker = { assistantMessageId: 'msg', operationId: 'live' };
+    const row = { ...runningTopic, metadata: { runningOperation: marker, model: 'test' } };
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(row as any);
+    try {
+      await useChatStore.getState().refreshTopicDetail(row.id, true);
+      expect(useChatStore.getState().topicDetailMap[row.id]?.metadata?.runningOperation).toEqual(
+        marker,
+      );
+      await waitFor(async () => {
+        const stored = await topicDetailResource.storage!.get(key);
+        expect(stored?.data.metadata).toEqual({ model: 'test' });
+      });
+    } finally {
+      await topicDetailResource.storage!.remove(key);
+    }
+  });
+
+  it('keeps the live marker in memory but never restores it from a cached list', async () => {
+    const scope = createScope();
+    const marker = { assistantMessageId: 'msg', operationId: 'live' };
+    const row = { ...runningTopic, metadata: { runningOperation: marker, model: 'test' } };
+    vi.mocked(topicService.getTopics).mockResolvedValue({ items: [row], total: 1 } as any);
+    const session = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
+      wrapper: wrapper(makeProvider()),
+    });
+    await waitFor(async () => expect(await persistedTopicStatus(scope)).toBe('running'));
+    const current = () => useChatStore.getState().topicDataMap[CONTAINER_KEY]?.items[0];
+    expect(current()?.metadata?.runningOperation).toEqual(marker);
+    session.unmount();
+    reloadStore();
+    vi.mocked(topicService.getTopics).mockReturnValue(new Promise<never>(() => {}));
+    renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
+      wrapper: wrapper(makeProvider()),
+    });
+    await waitFor(() => expect(current()?.id).toBe(row.id));
+    expect(current()?.metadata).toEqual({ model: 'test' });
   });
 
   it('paints the run’s terminal status, not the mid-run `running` snapshot', async () => {
@@ -123,7 +157,7 @@ describe('persisted topic list across a reload', () => {
     vi.mocked(topicService.getTopics).mockResolvedValue({ items: [runningTopic], total: 1 } as any);
 
     const session1 = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scope)),
+      wrapper: wrapper(makeProvider()),
     });
 
     await waitFor(() =>
@@ -148,7 +182,7 @@ describe('persisted topic list across a reload', () => {
     vi.mocked(topicService.getTopics).mockReturnValue(new Promise<never>(() => {}) as any);
 
     const session2 = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scope)),
+      wrapper: wrapper(makeProvider()),
     });
 
     await waitFor(() =>
@@ -170,7 +204,7 @@ describe('persisted topic list across a reload', () => {
     vi.mocked(topicService.getTopics).mockResolvedValue({ items: [runningTopic], total: 1 } as any);
 
     const session1 = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scope)),
+      wrapper: wrapper(makeProvider()),
     });
 
     await waitFor(() =>
@@ -220,7 +254,7 @@ describe('persisted topic list across a reload', () => {
     vi.mocked(topicService.getTopics).mockReturnValue(new Promise<never>(() => {}) as any);
 
     const session2 = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scope)),
+      wrapper: wrapper(makeProvider()),
     });
 
     await waitFor(() =>
@@ -233,7 +267,7 @@ describe('persisted topic list across a reload', () => {
 
   it('does not treat a cached agent-view row as server confirmation', async () => {
     const scope = createScope();
-    const provider = makeProvider(scope);
+    const provider = makeProvider();
     const activeTopic = { ...runningTopic, status: 'active' };
 
     // Prime the management-page cache with the same status a later terminal
@@ -312,7 +346,7 @@ describe('persisted topic list across a reload', () => {
     const topic = { ...runningTopic, id: 'tpc-unloaded-container' };
     vi.mocked(topicService.getTopics).mockResolvedValue({ items: [topic], total: 1 } as any);
     const session1 = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scope)),
+      wrapper: wrapper(makeProvider()),
     });
     await waitFor(async () => expect(await persistedTopicStatus(scope, topic.id)).toBe('running'));
     session1.unmount();
@@ -337,7 +371,7 @@ describe('persisted topic list across a reload', () => {
     act(() => useChatStore.setState({ activeAgentId: AGENT_ID }));
     vi.mocked(topicService.getTopics).mockReturnValue(new Promise<never>(() => {}) as any);
     const visit = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scope)),
+      wrapper: wrapper(makeProvider()),
     });
     await waitFor(() =>
       expect(useChatStore.getState().topicDataMap[CONTAINER_KEY]?.items[0]?.status).toBe('unread'),
@@ -349,7 +383,7 @@ describe('persisted topic list across a reload', () => {
     const scopeA = createScope();
     vi.mocked(topicService.getTopics).mockResolvedValue({ items: [runningTopic], total: 1 } as any);
     const sessionA = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scopeA)),
+      wrapper: wrapper(makeProvider()),
     });
     // (status may carry an earlier test's pending pin — only presence matters)
     await waitFor(async () => expect(await persistedTopicStatus(scopeA)).toBeDefined());
@@ -359,7 +393,7 @@ describe('persisted topic list across a reload', () => {
     const scopeB = useScope(`${SCOPE_PREFIX}:${randomUUID()}`);
     vi.mocked(topicService.getTopics).mockReturnValue(new Promise<never>(() => {}) as any);
     const sessionB = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scopeB)),
+      wrapper: wrapper(makeProvider()),
     });
 
     await waitFor(() => expect(sessionB.result.current.isHydrated).toBe(true));
@@ -372,10 +406,10 @@ describe('persisted topic list across a reload', () => {
   /** @example A workspace switch while the "only mine" preference loads must not keep the previous workspace's topics on screen. */
   it('drops another scope’s list on a scope switch while the sync is gated off', async () => {
     resetCacheScopeBroadcast();
-    const scopeA = createScope();
+    createScope();
     vi.mocked(topicService.getTopics).mockResolvedValue({ items: [runningTopic], total: 1 } as any);
     const sessionA = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scopeA)),
+      wrapper: wrapper(makeProvider()),
     });
     await waitFor(() =>
       expect(useChatStore.getState().topicDataMap[CONTAINER_KEY]?.items).toHaveLength(1),
@@ -384,7 +418,7 @@ describe('persisted topic list across a reload', () => {
 
     const scopeB = useScope(`${SCOPE_PREFIX}:${randomUUID()}`);
     const gated = renderHook(() => useChatStore().useFetchTopics(false, { agentId: AGENT_ID }), {
-      wrapper: wrapper(makeProvider(scopeB)),
+      wrapper: wrapper(makeProvider()),
     });
     act(() => broadcastCacheScope(scopeB));
 

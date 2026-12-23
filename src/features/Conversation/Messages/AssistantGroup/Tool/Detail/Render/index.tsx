@@ -15,19 +15,22 @@ import { dataSelectors, useConversationStore } from '../../../../../store';
 import CustomRender from './CustomRender';
 import { FallbackArgumentRender } from './FallbacktArgumentRender';
 
-const McpAppView = dynamic(() => import('@/features/MCPApp/McpAppView'), { ssr: false });
+const McpAppView = dynamic(() => import('./InlineMcpAppView').then((m) => m.InlineMcpAppView), {
+  ssr: false,
+});
 
 interface ToolRenderProps {
   content: string;
   messageId?: string;
   plugin?: ChatPluginPayload;
+  pluginError?: any;
   pluginState?: any;
   showCustomToolRender?: boolean;
   toolCallId: string;
 }
 
 const ToolRender = memo<ToolRenderProps>(
-  ({ showCustomToolRender, content, messageId, plugin, pluginState, toolCallId }) => {
+  ({ showCustomToolRender, content, messageId, plugin, pluginError, pluginState, toolCallId }) => {
     const hasCustomRender = !!getBuiltinRender(plugin?.identifier, plugin?.apiName);
     const enableMcpApps = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const [currentDeviceId, useFetchGatewayStableDeviceId] = useElectronStore((s) => [
@@ -68,6 +71,7 @@ const ToolRender = memo<ToolRenderProps>(
           content={resolvedContent}
           messageId={messageId}
           plugin={plugin}
+          pluginError={pluginError}
           pluginState={resolvedState}
           toolCallId={toolCallId}
         />
@@ -77,6 +81,9 @@ const ToolRender = memo<ToolRenderProps>(
     const fallback = (
       <FallbackArgumentRender
         content={resolvedContent}
+        identifier={plugin?.identifier}
+        messageId={messageId}
+        pluginState={unwrapMcpToolState(resolvedState)}
         requestArgs={plugin?.arguments}
         toolCallId={toolCallId}
       />
@@ -91,6 +98,9 @@ const ToolRender = memo<ToolRenderProps>(
           fallback={fallback}
           identifier={plugin.identifier}
           messageId={messageId}
+          preferred={mcpApp.preferredModelDisplayMode}
+          relayDeviceId={mcpApp.relayDeviceId}
+          relayWorkspaceId={mcpApp.relayWorkspaceId}
           resourceUri={mcpApp.resourceUri}
           result={{ content: resolvedContent, state: unwrapMcpToolState(resolvedState) }}
           server={mcpApp.server}

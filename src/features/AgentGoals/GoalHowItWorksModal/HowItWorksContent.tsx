@@ -5,12 +5,15 @@ import { RotateCcwIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityVars } from '@/styles/densityVars';
+
 const styles = createStaticStyles(({ css }) => ({
   loopBack: css`
     padding-block: 10px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px dashed ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadius};
+    font-size: 12px;
   `,
   loopIcon: css`
     flex: none;
@@ -50,7 +53,7 @@ const HowItWorksContent = memo(() => {
         }}
       />
       <Flexbox horizontal align={'flex-start'} className={styles.loopBack} gap={8}>
-        <Icon className={styles.loopIcon} icon={RotateCcwIcon} size={13} />
+        <Icon className={styles.loopIcon} icon={RotateCcwIcon} />
         <Text fontSize={12} style={{ lineHeight: 1.6 }} type={'secondary'}>
           {t('goalEmpty.loop')}
         </Text>

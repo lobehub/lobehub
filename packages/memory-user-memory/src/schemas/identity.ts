@@ -1,7 +1,7 @@
 import { MergeStrategyEnum } from '@lobechat/types';
 import { z } from 'zod';
 
-import { MemoryTypeSchema } from './common';
+import { dropNullFields, MemoryTypeSchema } from './common';
 
 export const RELATIONSHIP_ENUM = [
   'self',
@@ -59,8 +59,9 @@ export const AddIdentityActionSchema = z
         relationship: RelationshipEnum,
         role: z
           .string()
+          .nullable()
           .describe(
-            'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists',
+            'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists, otherwise null',
           ),
         scoreConfidence: z.number(),
         sourceIds: z
@@ -137,14 +138,6 @@ export const UpdateIdentityActionSchema = z
     }),
   })
   .strict();
-
-type WithoutNullFields<T> = { [K in keyof T]?: Exclude<T[K], null> };
-
-/** Drop null-valued keys, narrowing the nullable input shape to the optional output one. */
-const dropNullFields = <T extends Record<string, unknown>>(value: T) =>
-  Object.fromEntries(
-    Object.entries(value).filter(([, field]) => field !== null),
-  ) as WithoutNullFields<T>;
 
 /**
  * Input of the updateIdentityMemory tool. The tool manifest only requires `set.withIdentity`

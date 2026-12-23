@@ -7,6 +7,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { and, eq, isNull } from 'drizzle-orm';
 import pMap from 'p-map';
 
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { users, workspaceMembers } from '@/database/schemas';
 import { MarketService } from '@/server/services/market';
 
@@ -112,18 +113,19 @@ export const readDriveUsage = async ({
         others,
         async (row) => {
           const key = keyOf(row.userId);
-          const info = key
-            ? await new MarketService({
-                userInfo: {
-                  sandboxStorage: { key, quotaBytes: claim.quotaBytes },
-                  userId,
-                  workspaceId,
-                },
-              })
-                .getSandboxStorageClient()
-                .getStorage()
-                .catch(() => null)
-            : null;
+          const info =
+            key && getSandboxStorageAccess(key, row.userId)?.quotaBytes !== null
+              ? await new MarketService({
+                  userInfo: {
+                    sandboxStorage: { key, quotaBytes: claim.quotaBytes },
+                    userId,
+                    workspaceId,
+                  },
+                })
+                  .getSandboxStorageClient()
+                  .getStorage()
+                  .catch(() => null)
+              : null;
 
           return describe(row, info?.usageBytes ?? null);
         },

@@ -1,41 +1,20 @@
 import { AGENT_SIGNAL_SOURCE_TYPES } from '@lobechat/agent-signal/source';
-import { messages } from '@lobechat/database/schemas';
 import debug from 'debug';
-import { and, asc, eq, gte, isNull } from 'drizzle-orm';
 
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
-import { buildWorkspaceWhere } from '@/database/utils/workspace';
 
 import type { RuntimeProcessorContext } from '../../runtime/context';
 import { defineSourceHandler } from '../../runtime/middleware';
 import {
   type ActionSkillManagementHandle,
   AGENT_SIGNAL_POLICY_ACTION_TYPES,
-  type AgentSignalFeedbackEvidence,
+  type AgentSignalSkillSourceRef,
 } from '../types';
 import type { SkillManagementActionHandlerOptions } from './actions';
 import { executeSkillManagementAction } from './actions';
 
 const log = debug('lobe-server:agent-signal:completion-skill-synthesis');
-
-/** Cap on the number of turn messages serialized into the trajectory context. */
-const MAX_TRAJECTORY_MESSAGES = 40;
-
-const escapeXml = (value: string) =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
-
-type CompletedTurnMessage = {
-  content: string | null;
-  id: string;
-  role: string;
-  tools: unknown;
-};
 
 interface CompletedTurnAnchors {
   /** Thread the completed turn ran under (assistant row), null on the main line. */
@@ -87,92 +66,6 @@ const resolveCompletedTurnAnchors = async (
   return undefined;
 };
 
-const renderToolCalls = (tools: unknown): string => {
-  if (!Array.isArray(tools)) return '';
-
-  return tools
-    .map((tool) => {
-      if (!tool || typeof tool !== 'object') return '';
-      const {
-        apiName,
-        arguments: args,
-        identifier,
-      } = tool as {
-        apiName?: string;
-        arguments?: string;
-        identifier?: string;
-      };
-      const name = [identifier, apiName].filter(Boolean).join('.') || 'tool';
-      const argText = typeof args === 'string' ? args : '';
-
-      return `<tool_call name="${escapeXml(name)}">${escapeXml(argText)}</tool_call>`;
-    })
-    .filter(Boolean)
-    .join('');
-};
-
-const renderTrajectoryMessage = (message: CompletedTurnMessage): string => {
-  const content = escapeXml((message.content ?? '').trim());
-  const toolCalls = message.role === 'assistant' ? renderToolCalls(message.tools) : '';
-
-  return [
-    `<message id="${escapeXml(message.id)}" role="${escapeXml(message.role)}">`,
-    `<content>${content}</content>`,
-    toolCalls,
-    `</message>`,
-  ].join('');
-};
-
-/**
- * Assembles the completed-turn trajectory (user request, the tool-call sequence,
- * tool results, and the final assistant product) into one XML envelope used as
- * the deferred skill synthesis context. This is the evidence the inbound prompt
- * alone could not provide (deferred synthesis: evidence carries the tool
- * sequence + final product, not just the user prompt).
- */
-const assembleTrajectoryContext = async (input: {
-  db: LobeChatDatabase;
-  threadId?: string;
-  topicId: string;
-  turnStartAt: Date;
-  userId: string;
-  workspaceId?: string;
-}): Promise<{ serializedContext: string; toolNames: string[] }> => {
-  const threadScopeFilter =
-    typeof input.threadId === 'string'
-      ? eq(messages.threadId, input.threadId)
-      : isNull(messages.threadId);
-
-  const rows = (await input.db.query.messages.findMany({
-    columns: { content: true, id: true, role: true, tools: true },
-    limit: MAX_TRAJECTORY_MESSAGES,
-    orderBy: [asc(messages.createdAt)],
-    where: and(
-      buildWorkspaceWhere({ userId: input.userId, workspaceId: input.workspaceId }, messages),
-      eq(messages.topicId, input.topicId),
-      gte(messages.createdAt, input.turnStartAt),
-      threadScopeFilter,
-    ),
-  })) as CompletedTurnMessage[];
-
-  const toolNames = rows
-    .filter((row) => row.role === 'assistant' && Array.isArray(row.tools))
-    .flatMap((row) =>
-      (row.tools as Array<{ apiName?: string; identifier?: string }>).map((tool) =>
-        [tool?.identifier, tool?.apiName].filter(Boolean).join('.'),
-      ),
-    )
-    .filter(Boolean);
-
-  const serializedContext = [
-    '<turn_trajectory>',
-    rows.map(renderTrajectoryMessage).join(''),
-    '</turn_trajectory>',
-  ].join('');
-
-  return { serializedContext, toolNames };
-};
-
 /**
  * Options for the deferred completion-stage skill synthesis source handler.
  * Reuses the skill-management action handler dependencies; `procedureState`
@@ -188,9 +81,11 @@ export type CompletionSkillSynthesisOptions = SkillManagementActionHandlerOption
  * For a normal, non-error, non-self-iteration server execAgent turn it:
  * 1. Hydrates the completed turn (assistant -> user parent).
  * 2. Reads the candidate the inbound `agent.user.message` detect stage parked.
- * 3. Assembles the turn trajectory (tool sequence + final product) as context.
- * 4. Dispatches the skill-management run anchored to the assistant message,
- *    consuming the parked candidate so it synthesizes exactly once.
+ * 3. Dispatches the skill-management run in its own topic with a reference to
+ *    the turn (user message → final assistant reply); the run reads the whole
+ *    turn through `readTopicTrajectory`. The receipt stays anchored to the
+ *    assistant message, and the parked candidate is consumed so it synthesizes
+ *    exactly once.
  *
  * Self-iteration completions (the skill run's own completion) carry a
  * `selfIteration` payload and are skipped, preventing recursion.
@@ -229,7 +124,7 @@ export const createCompletionSkillSynthesisSourceHandler = (
         assistantMessageId,
       );
       if (!anchors) return;
-      const { threadId, turnStartAt, userMessageId } = anchors;
+      const { threadId, userMessageId } = anchors;
 
       const record = await skillIntentRecords.read({
         scopeKey: ctx.scopeKey,
@@ -241,23 +136,17 @@ export const createCompletionSkillSynthesisSourceHandler = (
 
       const { pendingSynthesis } = record;
 
-      const { serializedContext, toolNames } = await assembleTrajectoryContext({
-        db: options.db,
-        ...(threadId ? { threadId } : {}),
-        topicId,
-        turnStartAt,
-        userId: options.userId,
-        ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
-      });
-
-      const trajectoryEvidence: AgentSignalFeedbackEvidence[] = toolNames.length
-        ? [
-            {
-              cue: 'completion_trajectory',
-              excerpt: `Executed tools: ${[...new Set(toolNames)].join(', ')}`,
-            },
-          ]
-        : [];
+      // The run reads this turn itself, page by page, in its own topic — a turn
+      // can hold hundreds of tool calls, and embedding a prefix of them (the old
+      // 40-message cap) only ever showed how the workflow started.
+      const sources: AgentSignalSkillSourceRef[] = [
+        {
+          sinceMessageId: userMessageId,
+          ...(threadId ? { threadId } : {}),
+          topicId,
+          untilMessageId: assistantMessageId,
+        },
+      ];
 
       const idempotencyKey = `${userMessageId}:skill:${userMessageId}`;
       const action: ActionSkillManagementHandle = {
@@ -272,13 +161,13 @@ export const createCompletionSkillSynthesisSourceHandler = (
           ...(pendingSynthesis.conflictPolicy
             ? { conflictPolicy: pendingSynthesis.conflictPolicy }
             : {}),
-          evidence: [...trajectoryEvidence, ...(pendingSynthesis.evidence ?? [])],
+          evidence: pendingSynthesis.evidence ?? [],
           idempotencyKey,
           message: pendingSynthesis.message,
           messageId: userMessageId,
           ...(record.reason ? { reason: record.reason } : {}),
-          serializedContext,
           ...(pendingSynthesis.sourceHints ? { sourceHints: pendingSynthesis.sourceHints } : {}),
+          sources,
           topicId,
         },
         signal: {
@@ -290,11 +179,10 @@ export const createCompletionSkillSynthesisSourceHandler = (
       };
 
       log(
-        '[completion-skill-synthesis] dispatching deferred skill synthesis user=%s assistant=%s op=%s tools=%d',
+        '[completion-skill-synthesis] dispatching deferred skill synthesis user=%s assistant=%s op=%s',
         userMessageId,
         assistantMessageId,
         payload.operationId,
-        toolNames.length,
       );
 
       const result = await executeSkillManagementAction(action, options, ctx);

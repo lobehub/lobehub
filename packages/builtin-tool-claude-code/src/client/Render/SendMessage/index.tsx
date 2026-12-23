@@ -1,10 +1,10 @@
 'use client';
 
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Icon, Markdown } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from '@lobehub/ui';
-import { CircleCheckBig, SendHorizontal } from 'lucide-react';
+import { Flexbox, Icon, Markdown, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { CircleCheckBig } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,33 +20,28 @@ const parseResult = (content: unknown): SendMessageResult | undefined => {
   }
 };
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  bodyBox: css`
-    overflow: hidden;
+const styles = stylex.create({
+  bodyBox: {
+    overflow: 'hidden',
+    paddingBlock: '4px',
+    paddingInline: '8px',
+    borderRadius: '8px',
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  container: { paddingBlock: '4px' },
+  status: { paddingInline: '4px' },
+});
 
-    padding-block: 4px;
-    padding-inline: 8px;
-    border-radius: 8px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  container: css`
-    padding-block: 4px;
-  `,
-  header: css`
-    padding-inline: 4px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  status: css`
-    padding-inline: 4px;
-  `,
-}));
-
+/**
+ * Unfolded body of a message to a subagent. The inspector header above it
+ * already reads "Message subagent: <summary>", so the card shows only what
+ * the header cannot: the full message and whether it was delivered.
+ */
 const SendMessage = memo<BuiltinRenderProps<SendMessageArgs>>(({ args, content }) => {
   const { t } = useTranslation('plugin');
 
   const body = args?.message ?? args?.content;
-  const summary = args?.summary?.trim();
 
   const result = parseResult(content);
   // The tool's own confirmation embeds the opaque recipient id ("… to <id> at
@@ -55,16 +50,9 @@ const SendMessage = memo<BuiltinRenderProps<SendMessageArgs>>(({ args, content }
   const delivered = result?.success === true;
 
   return (
-    <Flexbox className={styles.container} gap={8}>
-      <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
-        <Icon icon={SendHorizontal} size={'small'} />
-        <Text ellipsis strong>
-          {summary || t('builtins.lobe-claude-code.sendMessage.title')}
-        </Text>
-      </Flexbox>
-
+    <Flexbox className={stylex.props(styles.container).className} gap={8}>
       {body && (
-        <Flexbox className={styles.bodyBox}>
+        <Flexbox className={stylex.props(styles.bodyBox).className}>
           <Markdown style={{ maxHeight: 240, overflow: 'auto' }} variant={'chat'}>
             {body}
           </Markdown>
@@ -72,10 +60,15 @@ const SendMessage = memo<BuiltinRenderProps<SendMessageArgs>>(({ args, content }
       )}
 
       {delivered && (
-        <Flexbox horizontal align={'center'} className={styles.status} gap={6}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.status).className}
+          gap={6}
+        >
           <Icon icon={CircleCheckBig} size={'small'} style={{ color: cssVar.colorSuccess }} />
           <Text style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>
-            {t('builtins.lobe-claude-code.sendMessage.queued')}
+            {t('builtins.lobe-claude-code.sendMessage.sent')}
           </Text>
         </Flexbox>
       )}

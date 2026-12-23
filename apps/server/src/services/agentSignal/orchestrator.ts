@@ -10,6 +10,7 @@ import type {
 import type { AgentSignalSourceType } from '@lobechat/agent-signal/source';
 import { createSourceEvent } from '@lobechat/agent-signal/source';
 
+import type { WakeDecision } from '@/server/services/conversationWake/types';
 import { ExpertiseIngestionService } from '@/server/services/expertise/ingestion';
 
 import { acquireAgentSignalDailyBudget } from './budget';
@@ -25,12 +26,13 @@ import { createDefaultAgentSignalPolicies } from './policies';
 import { createProcedurePolicyOptions } from './procedure';
 import type { RuntimeGuardBackend } from './runtime/AgentSignalRuntime';
 import { createAgentSignalRuntime } from './runtime/AgentSignalRuntime';
-import type { AgentSignalScenarioId, WakeDecision } from './scenarios';
+import type { AgentSignalScenarioId } from './scenarios';
 import { AGENT_SIGNAL_SCENARIO_IDS, createScenarioPolicies } from './scenarios';
 import { persistAgentSignalReceipts, projectAgentSignalReceipts } from './services/receiptService';
 import { createSelfIterationCompletionHandler } from './services/selfIteration/completion';
 import { createServerSelfReviewBriefWriter } from './services/selfIteration/review/brief';
 import { claimNightlyReviewTopics } from './services/selfIteration/review/topicQuota';
+import { SkillCaptureService } from './services/skillCapture';
 import { emitSourceEvent } from './sources';
 import { redisPolicyStateStore } from './store/adapters/redis/policyStateStore';
 import type { AgentSignalReceiptStore, AgentSignalSourceEventStore } from './store/types';
@@ -126,6 +128,19 @@ const createPolicyOptions = (
           },
           ...(options.receiptStore ? { receiptStore: options.receiptStore } : {}),
         })(input);
+        // A skill run started for a conversation, by the user or the nightly review, reports
+        // back to that topic.
+        if (input.selfIteration?.marker.trigger) {
+          try {
+            await new SkillCaptureService(
+              context.db,
+              context.userId,
+              context.workspaceId,
+            ).recordCompletion(input.selfIteration, input.reason);
+          } catch (error) {
+            console.error('[AgentSignal] failed to record the skill capture outcome', error);
+          }
+        }
         await new ExpertiseIngestionService(
           context.db,
           context.userId,

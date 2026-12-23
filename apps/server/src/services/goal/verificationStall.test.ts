@@ -1,17 +1,42 @@
+import type { VerifyCheckItem, VerifyRunMetadata, VerifyRunStatus } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { failureSignature, isVerificationStalled } from './verificationStall';
 
-const plan = [
-  { id: 'c1', required: true, title: 'Input reaches the game' },
-  { id: 'c2', required: true, title: 'Latency is measured' },
-  { id: 'c3', required: false, title: 'Optional screenshot' },
+const plan: VerifyCheckItem[] = [
+  {
+    id: 'c1',
+    index: 0,
+    onFail: 'manual',
+    required: true,
+    title: 'Input reaches the game',
+    verifierConfig: {},
+    verifierType: 'agent',
+  },
+  {
+    id: 'c2',
+    index: 1,
+    onFail: 'manual',
+    required: true,
+    title: 'Latency is measured',
+    verifierConfig: {},
+    verifierType: 'agent',
+  },
+  {
+    id: 'c3',
+    index: 2,
+    onFail: 'manual',
+    required: false,
+    title: 'Optional screenshot',
+    verifierConfig: {},
+    verifierType: 'agent',
+  },
 ];
 
 let createdAt = Date.parse('2026-10-11T15:00:00Z');
 const round = (
-  status: string,
-  metadata: Record<string, unknown> = { taskDrivenAt: 'settled' },
+  status: VerifyRunStatus,
+  metadata: VerifyRunMetadata = { taskDrivenAt: 'settled' },
   id = `r${createdAt}`,
 ) => ({
   createdAt: new Date((createdAt += 60_000)),
@@ -20,8 +45,34 @@ const round = (
   plan,
   status,
 });
-const passed = (checkItemId: string) => ({ checkItemId, status: 'passed', verdict: 'passed' });
-const failed = (checkItemId: string) => ({ checkItemId, status: 'failed', verdict: 'failed' });
+const passed = (checkItemId: string) => ({
+  checkItemId,
+  status: 'passed' as const,
+  verdict: 'passed' as const,
+});
+const failed = (checkItemId: string) => ({
+  checkItemId,
+  status: 'failed' as const,
+  verdict: 'failed' as const,
+});
+/** A failed result whose `invalid_criterion` dispute a panel upheld. */
+const waived = (checkItemId: string) => ({
+  checkItemId,
+  metadata: {
+    dispute: {
+      arbitration: {
+        decidedAt: '2026-10-11T15:00:00Z',
+        outcome: 'upheld' as const,
+        votes: [],
+      },
+      filedAt: '2026-10-11T15:00:00Z',
+      kind: 'invalid_criterion' as const,
+      reason: 'Criterion is invalid',
+    },
+  },
+  status: 'failed' as const,
+  verdict: 'failed' as const,
+});
 
 const rejectedByReview = (feedback: string) =>
   round('passed', {
@@ -32,6 +83,15 @@ const rejectedByReview = (feedback: string) =>
 describe('failureSignature', () => {
   it('names the required checks a failed round left open', () => {
     expect(failureSignature(round('failed'), [passed('c1'), failed('c3')])).toBe('checks:c2');
+  });
+
+  /**
+   * An upheld dispute waives the check, so it stops gating the attempt and has
+   * to leave the signature: a retry that only shrank the blocking set would
+   * otherwise read like the attempt before it.
+   */
+  it('leaves out a check an upheld dispute waived', () => {
+    expect(failureSignature(round('failed'), [waived('c1'), failed('c2')])).toBe('checks:c2');
   });
 
   it('reads a review rejection by its feedback', () => {
@@ -87,6 +147,15 @@ describe('isVerificationStalled', () => {
         { results: [passed('c1'), failed('c2')], round: retry },
       ]),
     ).toBe(true);
+  });
+
+  it('keeps retrying when a dispute shrank the blocking set', () => {
+    expect(
+      isVerificationStalled([
+        { results: [failed('c1'), failed('c2')], round: round('failed') },
+        { results: [waived('c1'), failed('c2')], round: round('failed') },
+      ]),
+    ).toBe(false);
   });
 
   it('keeps retrying while each attempt fails on something else', () => {

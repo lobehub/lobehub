@@ -2,6 +2,7 @@ import { ActivatorApiName, LobeActivatorIdentifier } from '@lobechat/builtin-too
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS } from '@lobechat/builtin-tools';
 import {
   hasShareToolGrant,
   resolveShareAllowedSkillIds,
@@ -10,6 +11,7 @@ import {
 } from '@lobechat/const';
 
 import { isGovernedByBuiltinAllowlist } from './allowlist';
+import { isShareDeviceBuiltin } from './deviceAccess';
 import type { AgentShareGate, ShareDataToolPermissions } from './types';
 
 /**
@@ -25,7 +27,14 @@ import type { AgentShareGate, ShareDataToolPermissions } from './types';
 export const filterPluginsByShareGate = (pluginIds: string[], gate: AgentShareGate): string[] => {
   const grants = resolveShareToolGrants(gate.shareConfig.toolGrants);
 
-  return pluginIds.filter((id) => hasShareToolGrant(grants, id));
+  // Device builtins (a pinned Computer Use, say) follow the device grant, not
+  // the tool picker, exactly as `applyShareGateToToolSet` decides them. The
+  // implied builtins need no grant (see `resolveEffectiveShareToolGrants`).
+  return pluginIds.filter((id) =>
+    isShareDeviceBuiltin(id)
+      ? !!gate.canUseDevice
+      : AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS.has(id) || hasShareToolGrant(grants, id),
+  );
 };
 
 /**
@@ -34,7 +43,7 @@ export const filterPluginsByShareGate = (pluginIds: string[], gate: AgentShareGa
  * Skills are governed by `shareConfig.skillGrants`, not `toolGrants`: a skill
  * grant also authorizes the no-tool path (a pinned skill's body is injected
  * straight into context), so it cannot be expressed as a grant on the
- * `lobe-skills` tool entry. See {@link resolveShareAllowedSkillIds} for the
+ * `builtin-skills` tool entry. See {@link resolveShareAllowedSkillIds} for the
  * default-closed semantics.
  *
  * Kept next to {@link filterPluginsByShareGate} so the two read as the pair
@@ -51,11 +60,18 @@ export const filterSkillsByShareGate = (skillIds: string[], gate: AgentShareGate
  * `agentConfig.plugins`. Adding it here only after an explicit Share grant
  * lets the picker act as that opt-in for visitor runs while keeping the
  * default-closed behavior. The final tool-set gate still narrows its APIs.
+ *
+ * The implied builtins (`lobe-work`) are on in every visitor run with no
+ * grant at all: a visitor's Works stay in their own topic (see
+ * {@link resolveEffectiveShareToolGrants}).
  */
 export const getShareGrantActivatedPluginIds = (gate: AgentShareGate): string[] => {
   const grants = resolveShareToolGrants(gate.shareConfig.toolGrants);
 
-  return hasShareToolGrant(grants, AgentDocumentsIdentifier) ? [AgentDocumentsIdentifier] : [];
+  return [
+    ...(hasShareToolGrant(grants, AgentDocumentsIdentifier) ? [AgentDocumentsIdentifier] : []),
+    ...AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS,
+  ];
 };
 
 /**
@@ -109,10 +125,10 @@ export const applyShareGateToAgentConfig = (agentConfig: {
 
 /**
  * Whether this share authorizes any skill at all — the condition under which
- * the `lobe-skills` tool itself becomes available to a visitor.
+ * the `builtin-skills` tool itself becomes available to a visitor.
  *
  * Skills are NOT picked in the tool picker, so no creator ever writes a
- * `lobe-skills` entry into `toolGrants`; the skill list IS the opt-in, the same
+ * `builtin-skills` entry into `toolGrants`; the skill list IS the opt-in, the same
  * way {@link getShareGrantActivatedPluginIds} lets the Documents grant double as
  * that tool's runtime opt-in. Without this, a share could list skills the
  * visitor's model has no tool to load.
@@ -123,18 +139,25 @@ export const hasShareSkillAuthorization = (permissions: ShareDataToolPermissions
 /**
  * `resolveShareToolGrants` plus the grants that are implied rather than picked.
  *
- * - `lobe-skills`, whose opt-in lives in `skillGrants` (see
+ * - `builtin-skills`, whose opt-in lives in `skillGrants` (see
  *   {@link hasShareSkillAuthorization}). The synthetic grant is toolset-level
  *   (`'all'`) on purpose: narrowing the Skills tool down to its two
  *   visitor-safe APIs is {@link DATA_TOOL_ACCESS_RULES}' job, and expressing it
  *   twice would let the two lists drift.
- * - `lobe-activator`, implied by ANY tool grant: it is a runtime capability,
+ * - `lobe-activator`, implied by ANY tool grant or by the device grant
+ *   (`canUseDevice`): Computer Use is discoverable, not enabled by default,
+ *   so a device-only share needs it to turn that tool on. It is a runtime capability,
  *   not a tool the owner picks, and it can only surface manifests the gated
  *   tool set already holds. Whether a run actually keeps it (only while a
  *   granted tool is left to activate) is decided at assembly in
  *   `applyShareGateToToolSet`. Always written as `activateTools` only, so a
  *   stored or hand-edited `lobe-activator` entry can never widen it to the
  *   runtime's unlisted `activateSkill` method.
+ * - `lobe-work` (every {@link AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS} entry),
+ *   on in every visitor run: it registers what the visitor run produced as
+ *   Works fenced to the visitor topic, never the creator's lists. Added
+ *   after the activator check, so it alone never implies the activator: it is
+ *   enabled directly (`getShareGrantActivatedPluginIds`), not activated.
  *
  * Every gate that asks "did the creator grant this identifier" must go through
  * here, or the tool passes one layer and is rejected by the next.
@@ -145,11 +168,13 @@ export const resolveEffectiveShareToolGrants = (
   const grants = resolveShareToolGrants(permissions.toolGrants);
 
   grants.delete(LobeActivatorIdentifier);
-  if (grants.size > 0) {
+  if (grants.size > 0 || permissions.canUseDevice) {
     grants.set(LobeActivatorIdentifier, new Set([ActivatorApiName.activateTools]));
   }
 
   if (hasShareSkillAuthorization(permissions)) grants.set(SkillsIdentifier, 'all');
+
+  for (const identifier of AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS) grants.set(identifier, 'all');
 
   return grants;
 };

@@ -2,8 +2,9 @@ import type { InvokeModelWithResponseStreamResponse } from '@aws-sdk/client-bedr
 
 import type { ChatStreamCallbacks } from '../../../types';
 import { nanoid } from '../../../utils/uuid';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../events';
+import { fuseStages } from '../fuse';
 import type { StreamContext, StreamProtocolChunk } from '../protocol';
-import { createCallbacksTransformer, createSSEProtocolTransformer } from '../protocol';
 import { createBedrockStream } from './common';
 
 interface AmazonBedrockInvocationMetrics {
@@ -40,7 +41,11 @@ export const AWSBedrockLlamaStream = (
 
   const stream = res instanceof ReadableStream ? res : createBedrockStream(res);
 
-  return stream
-    .pipeThrough(createSSEProtocolTransformer(transformLlamaStream, streamStack))
-    .pipeThrough(createCallbacksTransformer(cb));
+  return stream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      modelEventStage(transformLlamaStream, streamStack),
+      eventCallbacksStage(cb),
+      sseEncoderStage(),
+    ]),
+  );
 };

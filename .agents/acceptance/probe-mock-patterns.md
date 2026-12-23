@@ -57,7 +57,7 @@ drive / probe / capture / publish. Skip a row only when its surface AND runtime 
 | P33 | web, electron | any             | fixture        | Backfill `pluginState` from each tool message's result after Agent Mock playback                                                                             |
 | P34 | web, electron | any             | fixture        | Dispatch an assistant+tool pair into an empty conversation; truncate args to reach the Streaming render                                                      |
 | P87 | web, electron | any             | fixture        | Render a pending intervention card: explicit dispatch context, `messagesInit`, `intervention` on BOTH projections, a registered operation                    |
-| P35 | web           | gateway         | probe          | Step-boundary `uiMessages` snapshots overwrite the bucket; record `replaceMessages` stacks, A/B with `disableGatewayMode`                                    |
+| P35 | web           | gateway         | probe          | Step-boundary `uiMessages` snapshots overwrite the bucket; record `replaceMessages` stacks, compare with a gateway-disabled deployment                       |
 | P36 | web           | gateway         | env            | Run the JWT handshake probe after every gateway restart; `/health` 200 proves nothing                                                                        |
 | P37 | any           | gateway         | env            | QStash / s3rver on fixed ports may belong to a sibling session; read the start log before stopping anything                                                  |
 | P38 | web           | any             | fixture        | Call the real load-more store action when the fixture is too short for the observer                                                                          |
@@ -110,6 +110,8 @@ drive / probe / capture / publish. Skip a row only when its surface AND runtime 
 | P86 | electron, cli | any             | env, auth      | A session spawned by the desktop hetero runtime inherits `LOBEHUB_JWT` (production) and `ELECTRON_RUN_AS_NODE=1` — strip both before local Electron/CLI work |
 | P90 | any           | gateway         | env, fixture   | Closed loop through a local device-gateway with desktop + `lh connect` on ONE device: gateway worktree + `.dev.vars`, `--device-id`, Responses stub          |
 | P91 | any           | any             | env, probe     | A server-side before/after needs a dev-server restart after the file swap; never install `apps/desktop` / `apps/cli` deps while the server runs              |
+| P92 | any           | any             | env            | Next 16 allows one `next dev` per checkout; a second topology (`dev:hono`) needs its own worktree                                                            |
+| P93 | web           | any             | drive          | `agent-browser cookies set --curl` takes a one-line `Cookie:` header file, not a curl jar                                                                    |
 
 ## Choose the least invasive mechanism
 
@@ -415,7 +417,7 @@ client view model has its own `DEFAULT_LEASE_TIMEOUT_MS = 15 min` and only honor
 goal with an explicit `--operation-lease-timeout-ms`. Liveness = the newer of the
 node row and `runHeartbeats` (the running operation's `updated_at` served by
 `goal.graph`), so the A/B is: node stale + op fresh → 运行中；both stale → 失联.
-Restore the forced rows (node/task/task_topics/operation status + timestamps) after
+Restore the forced rows (node/task/task\_topics/operation status + timestamps) after
 capturing.
 
 #### P13 · A CLI-created topic has no trigger/status and is filtered out of the Agent paged view
@@ -463,9 +465,9 @@ docker exec lobehub-agent-testing-postgres psql -U postgres -d postgres -tAc \
   "update agents set agency_config = '{\"executionTarget\":\"local\",\"heterogeneousProvider\":{\"type\":\"claude-code\",\"command\":\"claude\"}}'::jsonb where id='<agentId>';"
 ```
 
-Then cold-load: a plain reload keeps serving the agent config from the tiered SWR
-cache, so the renderer still shows the pre-write value (generic M6). Clear
-`lobechat-swr-cache*` + `lobehub-local-data` through
+Then cold-load: a plain reload keeps serving the agent config from its persisted
+replica, so the renderer still shows the pre-write value (generic M6). Clear
+`lobehub-local-data` (and the `replica:*` localStorage rows) through
 `Page.addScriptToEvaluateOnNewDocument` and reload (see "Cold SWR cache" above),
 then assert `agentMap[id].agencyConfig` before drawing any conclusion.
 
@@ -490,6 +492,11 @@ client's real request window (fetch wrapper on the batch URL) against the seeded
 timestamps before suspecting the query.
 
 #### P16 · Cold SWR cache: clearing then reloading is undone by the outgoing page
+
+> The tiered SWR cache this entry describes has been removed: SWR persists nothing,
+> and persisted server data lives in replicas (`query-projections` in
+> `lobehub-local-data`, plus `replica:*` localStorage rows). Clear those at
+> document start the same way to force a cold first load.
 
 **applies-to:** surface=web, electron · runtime=any · phase=fixture
 
@@ -1258,8 +1265,8 @@ buffer, run the flow once, and read `action` (`gateway/step_start`,
 culprit. Verified in this catalogue: a subtopic run whose snapshot lacked `threadId`
 kept replacing the thread's bucket with the topic's main spine.
 
-**Corollary — use the non-gateway path as the control.** The same UI action with
-`chatConfig.disableGatewayMode = true` runs through `sendMessageInServer` and never
+**Corollary — use the non-gateway path as the control.** On a test deployment with the gateway disabled,
+the same UI action runs through `sendMessageInServer` and never
 applies a pushed snapshot. If the behavior is correct there and wrong in gateway
 mode, the defect is in the gateway transport or in the server snapshot, and you have
 halved the search space before reading any code.
@@ -1382,7 +1389,7 @@ second message AND ends on a tool round, so the first turn renders as an
 - Pointing the openai provider at the chat-completions `llm-stub.mjs`. The openai
   provider calls `/v1/responses` (the stub 404s and the turn dies with
   `ProviderBizError … retrying 4/6`). Side requests (topic title) hit the same endpoint
-  with `stream: false` and a `text.format` json_schema — answer them with a JSON
+  with `stream: false` and a `text.format` json\_schema — answer them with a JSON
   `{"title":…}` string, never with SSE.
 - Setting `model: 'gpt-4o'` on the agent. Only models present in
   `aiInfra().enabledAiModels` for the provider carry `abilities.functionCall`; an
@@ -1433,8 +1440,8 @@ for the `agencyConfig.heterogeneousProvider` SQL seed, and the Electron auth/por
 command: 'claude' }` and call `selectRuntimeType(ctx, { isDesktop: true })`.
 
 Line order that streams live: `system/init` → `stream_event message_start` → `assistant`
-(tool_use Bash) → `user` (tool_result) → `stream_event message_start` → `content_block_delta`
-text_delta ×N → `assistant` (full text) → `result`. The op shows as `execHeterogeneousAgent`,
+(tool\_use Bash) → `user` (tool\_result) → `stream_event message_start` → `content_block_delta`
+text\_delta ×N → `assistant` (full text) → `result`. The op shows as `execHeterogeneousAgent`,
 the bubble shows "Claude Code is running…", and the topic persists user → assistant(Bash) →
 tool → assistant(text) rows. Capture mid-turn by polling the top-level `[data-index]` rows,
 not `body.innerText`, and key turn-2 captures on the store/DOM state you assert rather than a
@@ -1569,7 +1576,10 @@ column rather than being duplicated or lost.
 by viewport `y`:
 
 ```js
-const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
+const own = [...el.childNodes]
+  .filter((n) => n.nodeType === 3)
+  .map((n) => n.textContent.trim())
+  .join('');
 if (!label.test(own)) continue;
 if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
 ```
@@ -2019,8 +2029,9 @@ breaks the Electron renderer outright — the local database adapter registered 
 HTML loading screen stays up forever. The symptom reads as "the phase under test never
 appears", i.e. exactly like the product defect you were looking for.
 
-**Works:** use the stall only on the web entry, where it holds `CacheHydrationGate`
-for its full `HYDRATION_TIMEOUT` (about 8s) — ample for a screenshot plus
+**Works:** use the stall only on the web entry, where it held the former
+`CacheHydrationGate` for its full `HYDRATION_TIMEOUT` (about 8s; the gate is removed,
+so route loaders now wait at most `PRE_PAINT_HYDRATE_TIMEOUT` instead) — ample for a screenshot plus
 `getBoundingClientRect` / `getComputedStyle` measurements over the same CDP
 connection. For desktop, do not stall storage: observe the natural boot with the
 in-page sampler above. Either way, disarm with
@@ -2102,7 +2113,8 @@ for this worktree and assuming the app will follow. The desktop app is a thin
 client — `BackendProxyProtocolManager` proxies `app://renderer/trpc/*` to whatever
 `dataSyncConfig.remoteServerUrl` the seeded login snapshot carries, which is the
 port an _earlier_ run allocated. The mismatch surfaces as `app-probe.sh server-auth`
-returning **502** (proxy reached nothing), not as an auth error. And once the port
+returning **500** with an `X-Proxy-Error` header (proxy reached nothing; 502
+before lobehub#24964), not as an auth error. And once the port
 matches, the snapshot's OAuth tokens are usually expired anyway — the app shows
 「登录已过期」 and `server-auth` returns **401**, while `auth` still reports
 `isSignedIn: true` from renderer state alone.
@@ -2119,7 +2131,7 @@ It must be `SERVER_PORT=`, not `PORT=`. The last line of `cmd_dev_next` is
 `exec pnpm exec next dev -p "$SERVER_PORT"`, and `SERVER_PORT` falls back to the
 ports-file allocation only when it is not passed explicitly. `PORT=` is exported but
 never reaches `-p`, so the server still comes up on the ports-file port: the log
-looks entirely normal and only BackendProxy keeps returning 502.
+looks entirely normal and only BackendProxy keeps returning 500 (`X-Proxy-Error`).
 
 For the expired login, do **not** drive the OAuth flow. The proxy forwards the
 Electron session's cookies alongside its `Oidc-Auth` header, and the server accepts
@@ -2162,7 +2174,8 @@ loading shell once, so reload once before probing (see L-S8). Gate on
 **applies-to:** surface=electron · runtime=any · phase=auth, env
 
 **Situation:** starting the Electron surface inside a worktree to verify a pure
-frontend change; the renderer looks fine, but `app-probe.sh server-auth` returns 502
+frontend change; the renderer looks fine, but `app-probe.sh server-auth` returns 500
+(`X-Proxy-Error`; 502 on older builds)
 and `isUserStateInit` stays false (UI gated on it — the Labs section, for instance —
 silently does not render, so the store state reads as "set but not taking effect").
 
@@ -2226,6 +2239,40 @@ delta. Also: read the feed server's 404 line after boot to learn the exact
 `<channel>/<mainHash>` path the running app expects instead of recomputing it.
 
 ### Dev server, install, and ports
+
+#### P92 · Next 16 allows one `next dev` per checkout — a second topology needs a worktree
+
+**applies-to:** surface=any · runtime=any · phase=env
+
+**Situation:** the user's `dev:next` is already listening (3010) and the run needs a
+second Next instance with different env (for example `bun run dev:hono`, which needs
+`LOBE_DEV_TOPOLOGY=hono` at Next start so its `/trpc` rewrite is registered).
+
+**Doesn't work:** starting the second launcher with other ports from the same
+directory. Next 16 refuses with `Another next dev server is already running`
+(lock under `.next/dev`), the launcher then tears its own children down and exits
+143 — it reads like a port clash but no port was shared.
+
+**Works:** `git worktree add --detach ../<name> HEAD && pnpm install` (\~1 min with
+the shared store) and start the stack from there with absolute paths. Point it at
+the managed acceptance DB (`DB_PORT`/`REDIS_PORT` overrides when 5433/6380 are
+taken) instead of copying the user's `.env`, whose database may be behind the
+branch's migrations. Remove the worktree at teardown.
+
+#### P93 · `agent-browser cookies set --curl` wants a `Cookie:` header file, not a curl jar
+
+**applies-to:** surface=web · runtime=any · phase=drive
+
+**Situation:** a session cookie obtained with `curl -c jar` from the app's sign-in
+endpoint must be injected into an isolated agent-browser session.
+
+**Doesn't work:** `cookies set --curl jar.txt` — the Netscape jar format yields
+`no cookies found in input`.
+
+**Works:** write one line `Cookie: name=value; name2=value2` and pass that file
+(`--domain localhost`); `cookies get` then lists the HttpOnly session cookie and the
+next `open` lands signed in. Use a dedicated `--session` name so the harness's
+`lobehub-dev` session and its saved state are untouched.
 
 #### P70 · A backgrounded `init-dev-env.sh dev` looks dead while the server is alive on a dynamic port
 
@@ -2538,7 +2585,7 @@ rate-limit (429) or ship JSON-disabled (HTML back).
 `SEARCH_PROVIDERS=searxng SEARXNG_URL=http://localhost:8888`. It aggregates real
 engines, so the whole product path (server search impl → result cards → tool
 message persistence) is genuine. English queries return results more reliably
-than Chinese ones. One trap when the model is a tool_call-emitting stub AND a
+than Chinese ones. One trap when the model is a tool\_call-emitting stub AND a
 synthetic context injector is active (e.g. `getGoalContext`): "last message is a
 tool result → answer" fires on the injected pair and skips the search — key the
 stub's answer-mode off the NAME of the last `function_call` instead.
@@ -2597,7 +2644,7 @@ adapter's seeded CLI profile (§4 CLI) points at the wrong backend, and cloud's
 **Doesn't work:** `dev:runtime:auth` for the CLI (cookies, not a token); an
 interactive device-code login (hijacks the user's browser and is forbidden).
 
-**Works:** insert an api_keys row into the runtime's main database and use it as
+**Works:** insert an api\_keys row into the runtime's main database and use it as
 `LOBEHUB_CLI_API_KEY`. `key_hash` is `HMAC-SHA256(key, KEY_VAULTS_SECRET)`;
 `key` is the same plaintext AES-GCM encrypted with that secret as
 `iv:authTag:ciphertext` hex — the shapes `init-dev-env.sh seed-user` uses. Read
@@ -2699,7 +2746,7 @@ the code as the variable.
 Vite server, letting HMR settle between measurements — same route, same data,
 same viewport, same injected state. In a shared working tree take the "after"
 copy with `cp` first and restore from it (never `git stash`, see
-\[\[feedback_no_git_stash_shared_worktrees]] in the user memory); recover the
+\[\[feedback\_no\_git\_stash\_shared\_worktrees]] in the user memory); recover the
 "before" with `git show HEAD:<path>`. When the tree sits on an unrelated branch,
 write the PR branch's exact file content in for the capture and record the
 sha256 of both sides in the evidence.

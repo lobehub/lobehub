@@ -84,14 +84,46 @@ describe('generate tts', () => {
   it("omits params and voice so the server applies the model's defaults", async () => {
     await run('hello', '-o', output);
 
+    // The default is a Gemini model the server routes to google, not OpenAI's retiring tts-1.
     expect(synthesize).toHaveBeenCalledWith({
       input: 'hello',
-      model: 'tts-1',
+      model: 'gemini-3.8-flash-tts',
       params: undefined,
-      provider: 'openai',
+      provider: undefined,
       speed: undefined,
       voice: undefined,
     });
+  });
+
+  it('lets the server pick the provider of a bare Gemini TTS model id', async () => {
+    await run(
+      '你好，Gemini',
+      '-m',
+      'gemini-3.8-flash-tts',
+      '--voice',
+      'Kore',
+      '--instructions',
+      'Say cheerfully',
+      '-o',
+      output,
+    );
+
+    expect(synthesize).toHaveBeenCalledWith({
+      input: '你好，Gemini',
+      model: 'gemini-3.8-flash-tts',
+      params: { instructions: 'Say cheerfully' },
+      provider: undefined,
+      speed: undefined,
+      voice: 'Kore',
+    });
+  });
+
+  it('sends an explicit provider for a Gemini TTS model', async () => {
+    await run('hello', '-p', 'google', '-m', 'gemini-2.5-flash-preview-tts', '-o', output);
+
+    expect(synthesize).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'gemini-2.5-flash-preview-tts', provider: 'google' }),
+    );
   });
 
   it('names the default output file after the returned format', async () => {

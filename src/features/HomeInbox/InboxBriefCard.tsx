@@ -11,6 +11,7 @@ import { openGateReportModal } from '@/features/Acceptance/Viewer/Gate';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import BriefCardActions from '@/features/DailyBrief/BriefCardActions';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
+import BriefCardDecision from '@/features/DailyBrief/BriefCardDecision';
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
 import BriefPriorityIcon from '@/features/DailyBrief/BriefPriorityIcon';
 import SelfReviewBriefDetails from '@/features/DailyBrief/SelfReviewBriefDetails';
@@ -20,6 +21,7 @@ import { useSelfReviewBriefView } from '@/features/DailyBrief/useSelfReviewBrief
 import { homeType } from '@/features/Home/components/homeType';
 import Time from '@/features/Home/components/Time';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useDensity } from '@/styles/density';
 
 import StatusGlyph from './StatusGlyph';
 
@@ -51,6 +53,7 @@ interface InboxBriefCardProps {
  */
 const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
   const { t } = useTranslation('common');
+  const { compact } = useDensity();
   const navigate = useWorkspaceAwareNavigate();
 
   const agent = brief.agent;
@@ -73,6 +76,8 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
   // A goal brief has no task of its own; the goal it speaks for takes the
   // meta row, and a click there lands on the goal.
   const goal = brief.metadata?.goal;
+  // A decision brief's own advice, evidence and draft, laid out under its summary.
+  const decision = brief.type === 'decision' ? brief.metadata?.decision : undefined;
   const openGoal = () => {
     if (!goal) return;
     navigate(
@@ -97,8 +102,15 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           left the meta row as an empty band with a lone timestamp. Drop the row
           entirely in that case and let the title line carry the time. */}
       {!hasTaskMeta && goal && (
-        <Flexbox horizontal align={'center'} className={styles.meta} gap={7} onClick={openGoal}>
-          <Icon color={cssVar.colorTextTertiary} icon={Target} size={14} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={styles.meta}
+          gap={7}
+          style={{ fontSize: 12 }}
+          onClick={openGoal}
+        >
+          <Icon color={cssVar.colorTextTertiary} icon={Target} />
           <span className={cx(homeType.meta, styles.taskName)}>{goal.goalTitle}</span>
           <Flexbox flex={1} />
           <Time date={brief.createdAt} />
@@ -140,7 +152,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
             avatar={isInbox ? agent.avatar || DEFAULT_INBOX_AVATAR : agent.avatar}
             background={agent.backgroundColor || cssVar.colorBgContainer}
             shape={'circle'}
-            size={28}
+            size={compact ? 24 : 28}
             style={{ flex: 'none' }}
             title={agentName}
           />
@@ -164,6 +176,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           ) : (
             <BriefCardSummary summary={brief.summary} />
           )}
+          {decision && <BriefCardDecision decision={decision} />}
           <BriefCardArtifacts
             agentId={brief.agentId ?? brief.agent?.id}
             artifacts={brief.artifacts}
@@ -177,7 +190,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
         briefId={brief.id}
         briefType={brief.type}
         labelsLocalized={!!goal}
-        recommendedActionKey={goal?.recommendedAction}
+        recommendedActionKey={goal?.recommendedAction ?? decision?.recommendedAction}
         resolvedAction={brief.resolvedAction}
         taskId={brief.taskId}
         taskIdentifier={brief.taskIdentifier}
@@ -188,7 +201,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           // A held batch release is decided in its report, opened right here.
           goal?.reviewAcceptanceId && (
             <Button
-              type={'primary'}
+              variant={'primary'}
               onClick={() => openGateReportModal({ acceptanceId: goal.reviewAcceptanceId! })}
             >
               {t('goalProcess.gate.openReview', { ns: 'chat' })}

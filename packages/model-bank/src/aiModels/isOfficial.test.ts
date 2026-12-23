@@ -22,4 +22,27 @@ describe('isOfficial model cards', () => {
       expect.arrayContaining(['meta/muse-wonder-1.0', 'meta/muse-spark-1.3']),
     );
   });
+
+  it("mark TypeSafe's own Jev cards, the only vendor-priced listings of the decision models", () => {
+    const jev = officialCards.filter(
+      (card) => card.id === 'jev-1.16.0' || card.id === 'jev-1.14.0',
+    );
+    expect(jev.map((card) => `${card.providerId}/${card.id}/${card.type}`)).toEqual([
+      'typesafe/jev-1.16.0/decision',
+      'typesafe/jev-1.14.0/decision',
+    ]);
+  });
+
+  it("mark fal's own hosted model cards as official prices", () => {
+    const official = officialCards.map((card) => `${card.providerId}/${card.id}/${card.type}`);
+    expect(official).toEqual(
+      expect.arrayContaining([
+        'fal/alibaba/qwen-image-3/image',
+        'fal/bytedance/seedance-2.5/video',
+        'fal/minimax/h3-max/video',
+        'fal/fal-ai/minimax-music/v2.6/text2music',
+        'fal/minimax/music-3/text2music',
+      ]),
+    );
+  });
 });

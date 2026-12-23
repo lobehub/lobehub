@@ -2,6 +2,50 @@
 
 LobeHub command-line interface.
 
+## Release to npm
+
+The `Release CLI` GitHub Actions workflow publishes to npm's `latest` tag when
+CLI production inputs change on `canary`. Merge the feature or fix PR after its
+checks and required product acceptance; no separate version-bump PR is needed.
+
+Automatic inputs are `apps/cli/src/**`, build scripts, `package.json`, the CLI
+workspace/TypeScript/tsdown configuration, and the release workflow/helper.
+Tests, fixtures, Markdown documentation, E2E-only changes and generated manuals
+are excluded. Changes only to shared workspace packages or the offline report
+can be released by manually dispatching `Release CLI` on `canary`.
+
+CI allocates the next patch above the highest stable npm version (for example,
+`0.0.78` → `0.0.79`). A higher stable version intentionally set in `package.json`
+is honored for a minor/major release. The generated version is used for the
+bundle and manual; CI does not commit version changes back to the branch. The
+checked-in version is therefore a development baseline, not necessarily npm's
+latest release. Use `npm view @lobehub/cli version` to check the published version.
+
+The workflow tests the bundle, runs the complete `prepublishOnly` build, checks
+the built CLI and packs it. Immediately before publication it creates a
+`cli-release/v<version>` Git tag pointing at the source commit. The tag reserves
+the version for retries; the published package also records `gitHead`.
+Publication is serialized and the workflow waits up to ten minutes for npm to
+expose the matching version/source under `latest`. A successful upload alone is
+not reported as a verified publication.
+
+Use **Re-run failed jobs** on the original run to recover a failed publication.
+A retry reuses its reserved version or skips it if already published. If npm is
+still processing an earlier reserved release, a different commit's release stops
+with a recovery message instead of allocating another version. Older reruns do
+not publish over newer source commits. Build/test failures before reservation
+can be fixed by the next PR normally. Do not delete reservation tags to retry a
+release. Registry errors stop the workflow.
+
+GitHub may coalesce queued runs while another release is running; the surviving
+newer commit includes the earlier merged changes. This publishes source snapshots,
+not necessarily one version per merged PR.
+
+Publishing uses the repository's `NPM_TOKEN` secret, as the SDK release does.
+It must have publish permission for `@lobehub/cli` and support unattended
+publishing under the package's npm authentication policy. PR previews continue
+to publish separately to `pkg.pr.new`.
+
 ## Update a connected device
 
 ```bash
@@ -87,6 +131,32 @@ hide the secret from the device: other processes of the same user can still
 read the environment the CLI started with (for example `/proc/<pid>/environ`).
 The secret only gets tokens for this device, and it stops working when the
 device is deleted.
+
+**Commands using saved credentials.** Only `lh connect --managed` accepts a
+ticket for one of these foreground commands. It redeems the ticket with its
+current device JWT at the configured HTTPS origin, without following redirects.
+Even loopback HTTP is refused for redemption. The command inherits installed
+tools through `PATH`, `HOME` and the host's CA paths, not the connector's JWT,
+bootstrap secret or other platform environment variables. Credential names are
+validated individually; `DATABASE_URL`, `CLOUD_DATABASE_URL`,
+`MARKET_DATABASE_URL` and `LOBEHUB_DATABASE_URL` can be used together.
+
+The managed image needs x86-64 or arm64 Linux, `/bin/sh`, `/usr/bin/python3`
+with the standard library, procfs with `/proc/thread-self/children`, and a
+kernel and container policy permitting Landlock ABI 6 or later (normally Linux
+6.12+), child subreaping and `no_new_privs`. A missing prerequisite refuses
+execution. Landlock prevents the command from reading the connector through
+`/proc` or signalling its supervisor; shell descendants, including detached
+ones, are reclaimed on exit. If the ticket requires Local Sandbox, its normal
+filesystem and network fence must also be available. There is no unfenced retry.
+
+The connector runs one job at a time, for up to 20 seconds, with a 4 GiB
+per-process address-space limit (or the host's lower limit). It holds at most
+64 KiB of combined shell output in memory; output overflow discards both
+streams. It returns redacted output, not output files. Exact-value redaction
+does not stop an authorized program from encoding, saving or sending its own
+credential. Keep the managed image isolated and apply container-wide memory,
+process and storage quotas; unsandboxed commands can access ordinary files.
 
 **Token.** The CLI sends `POST {LOBEHUB_SERVER}/api/device/managed/token` with
 `{ "deviceId", "secret" }` and gets `{ "token", "expiresAt" }`, where

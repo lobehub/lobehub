@@ -1,6 +1,7 @@
 'use client';
 
 import { Button, Center, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -48,9 +49,7 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
     focus,
     gutterThreads,
     handleCreate,
-    handlePinnedRootUpdate,
     handleReplyFocusMissing,
-    handleUpdate,
     hasMoreListThreads,
     isAnchoredInitialError,
     isAnchoredLoading,
@@ -65,9 +64,6 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
     refreshPinned,
     reloadAnchored,
     summary,
-    updatePinnedReplyCount,
-    updateReplyCount,
-    updateSummaryTotal,
   } = state;
   const isLoadingInitial = documentThreads.isLoadingInitial || isAnchoredLoading;
   const isHeaderLoading = isLoadingInitial || (summary.isLoading && !summary.data);
@@ -87,11 +83,16 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
   return (
     <Flexbox
       data-document-comments
-      className={styles.section}
+      className={stylex.props(styles.section).className}
       gap={24}
       onClick={(event) => event.stopPropagation()}
     >
-      <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.header).className}
+        gap={8}
+      >
         {isHeaderLoading ? (
           <>
             <Skeleton height={28} width={48} />
@@ -103,7 +104,7 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
               {t('pageEditor.comments.title')}
             </Text>
             {summary.data && (
-              <Text className={styles.meta} fontSize={14}>
+              <Text className={stylex.props(styles.meta).className} fontSize={14}>
                 {summary.data.total}
               </Text>
             )}
@@ -118,7 +119,7 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
       isLoadingInitial ||
       listThreads.length > 0 ||
       pinnedThreadInList ? (
-        <Flexbox className={styles.threadList}>
+        <Flexbox className={stylex.props(styles.threadList).className}>
           {pinnedThreadInList && (
             <Thread
               documentId={documentId}
@@ -127,9 +128,6 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
               replyCount={pinnedThreadInList.replyCount}
               root={pinnedThreadInList.root}
               onMutated={refreshPinned}
-              onReplyCountChange={updatePinnedReplyCount}
-              onRootUpdate={handlePinnedRootUpdate}
-              onSummaryChange={updateSummaryTotal}
               onFocusMissing={
                 listThreadOwnsFocusMiss(gutterShownIds, pinnedThreadInList.root.id)
                   ? handleReplyFocusMissing
@@ -146,9 +144,6 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
                 replyCount={replyCount}
                 root={root}
                 onMutated={refresh}
-                onReplyCountChange={updateReplyCount}
-                onRootUpdate={handleUpdate}
-                onSummaryChange={updateSummaryTotal}
                 onFocusMissing={
                   listThreadOwnsFocusMiss(gutterShownIds, root.id)
                     ? handleReplyFocusMissing
@@ -201,7 +196,7 @@ const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) =
               <Center paddingBlock={12}>
                 <Button
                   loading={isLoadingMoreListThreads}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={() => void loadMoreListThreads()}
                 >
                   {t('pageEditor.comments.loadMore')}

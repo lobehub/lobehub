@@ -120,7 +120,7 @@ const PanelHost = memo(() => {
     <section className={styles.host} style={{ height }}>
       {!maximized && <div className={styles.resizeHandle} onPointerDown={handleDragStart} />}
       <Flexbox horizontal align={'center'} className={styles.header} gap={6}>
-        <Icon size={12} />
+        <Icon size={'1em'} />
         <span>{item.label}</span>
         <span style={{ flex: 1 }} />
         <ActionIcon

@@ -1,9 +1,11 @@
-import { getActivePluginIds } from '@lobechat/types';
+import { isOptInMcpConnector } from '@lobechat/const';
+import { getConnectorMode, upsertConnectorEnabled } from '@lobechat/types';
 import { Switch } from '@lobehub/ui';
 import { LinkIcon } from 'lucide-react';
 import { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
 import { connectorSelectors } from '@/store/tool/slices/connector';
 
@@ -12,10 +14,15 @@ import { useStore } from '../store';
 const AgentConnectors = memo(() => {
   const { t } = useTranslation('setting');
 
-  const [userEnabledPlugins, toggleAgentPlugin] = useStore((s) => [
-    getActivePluginIds(s.config.plugins),
-    s.toggleAgentPlugin,
+  const [agentId, agentPlugins, chatConfig, setAgentConfig] = useStore((s) => [
+    s.id,
+    s.config.plugins,
+    s.config.chatConfig,
+    s.setAgentConfig,
   ]);
+  const agentCreatedAt = useAgentStore((s) =>
+    agentId ? s.agentMap?.[agentId]?.createdAt : undefined,
+  );
 
   const connectors = useToolStore(connectorSelectors.connectorList);
   const fetchConnectors = useToolStore((s) => s.fetchConnectors);
@@ -38,7 +45,14 @@ const AgentConnectors = memo(() => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {connectors.map((connector) => {
-        const isEnabled = userEnabledPlugins.includes(connector.identifier);
+        const isConnected = connector.isEnabled && connector.status === 'connected';
+        const isEnabled =
+          getConnectorMode(
+            agentPlugins,
+            connector.identifier,
+            chatConfig,
+            isOptInMcpConnector(connector, agentCreatedAt),
+          ) === 'auto';
         const enabledCount = connector.tools.filter((t) => t.permission !== 'disabled').length;
 
         return (
@@ -52,7 +66,7 @@ const AgentConnectors = memo(() => {
               padding: '10px 12px',
             }}
           >
-            <LinkIcon size={16} style={{ flexShrink: 0 }} />
+            <LinkIcon size="1em" style={{ flexShrink: 0 }} />
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 500 }}>{connector.name}</div>
               <div style={{ color: 'var(--lobe-colors-neutral-500)', fontSize: 12 }}>
@@ -60,9 +74,14 @@ const AgentConnectors = memo(() => {
               </div>
             </div>
             <Switch
-              checked={isEnabled}
+              checked={isConnected && isEnabled}
+              disabled={!isConnected}
               size="small"
-              onChange={() => toggleAgentPlugin(connector.identifier)}
+              onChange={() =>
+                setAgentConfig({
+                  plugins: upsertConnectorEnabled(agentPlugins, connector.identifier, !isEnabled),
+                })
+              }
             />
           </div>
         );

@@ -42,13 +42,14 @@ const styles = stylex.create({
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
   },
-  popover: { width: '292px' },
+  popover: { width: '312px' },
   progressFill: {
     height: '100%',
     borderRadius: 'inherit',
     backgroundColor: cssVar.colorSuccess,
     backgroundImage: 'none',
   },
+  progressFillExhausted: { backgroundColor: cssVar.colorTextQuaternary },
   progressFillWarning: { backgroundColor: cssVar.colorWarning },
   progressTrack: {
     overflow: 'hidden',
@@ -103,10 +104,16 @@ const styles = stylex.create({
   windowLabel: { flex: 'none', width: '84px', color: cssVar.colorTextSecondary },
 });
 
-const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
-const LOW_QUOTA_THRESHOLD = 15;
+const clampPercent = (value: number) => {
+  const clamped = Math.min(100, Math.max(0, value));
+  const rounded = Math.round(clamped);
+  if (clamped > 0 && rounded === 0) return 1;
+  if (clamped < 100 && rounded === 100) return 99;
+  return rounded;
+};
+const HIGH_USAGE_THRESHOLD = 85;
 
-const isLowQuota = (leftPercent: number) => leftPercent < LOW_QUOTA_THRESHOLD;
+const isHighUsage = (usedPercent: number) => usedPercent > HIGH_USAGE_THRESHOLD;
 
 type QuotaSourcePart = Record<string, string | undefined> | string | null | undefined;
 
@@ -131,25 +138,32 @@ export interface QuotaSnapshotBase {
 }
 
 export interface QuotaWindowItem {
-  /** Windows in the same compact group collapse to their tightest remaining value. */
+  /** Windows in the same compact group collapse to their highest usage value. */
   compactGroup?: string;
   /** Optional scope label shown before this window's compact percentage. */
   compactLabel?: string;
+  /** Listed in the panel only, not in the compact trigger. */
+  hideInCompact?: boolean;
   key: string;
   label: string;
   window: HeteroQuotaWindow | null;
 }
 
-interface CompactQuotaItem {
+export interface CompactQuotaItem {
   key: string;
   label?: string;
-  leftPercent: number;
+  usedPercent: number;
 }
 
 export interface QuotaMenuHelpers<S> {
   applyQuota: (quota: S) => void;
   formatDuration: (ms: number) => string | undefined;
   now: number;
+}
+
+export interface QuotaBodyHelpers<S> extends QuotaMenuHelpers<S> {
+  /** The standard window row (label · bar · used% · reset), for bodies that group windows. */
+  renderWindow: (item: QuotaWindowItem) => ReactNode;
 }
 
 export interface FetchQuotaOptions<S = unknown> {
@@ -168,6 +182,8 @@ export interface FetchQuotaOptions<S = unknown> {
 }
 
 interface QuotaMenuProps<S extends QuotaSnapshotBase> {
+  /** Keep `renderFooter` on screen in every state, for footers that do not depend on the windows. */
+  alwaysRenderFooter?: boolean;
   /**
    * Keep `renderHeader` on screen when there are no windows to show (an
    * unavailable / failed / empty sample), for headers that carry controls the
@@ -183,6 +199,8 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   contentWidth?: number;
   createErrorSnapshot: (error: unknown) => S;
   fetchQuota: (options?: FetchQuotaOptions<S>) => Promise<S>;
+  /** Non-window providers keep their own native bucket semantics. */
+  getCompactItems?: (quota: S) => CompactQuotaItem[];
   /** Localized explanation for `status: 'error'`; falls back to `error`. */
   getErrorText?: (quota: S) => string | undefined;
   /** Localized explanation for a manual refresh error when stale data is preserved. */
@@ -197,9 +215,29 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   getWindows: (quota: S) => QuotaWindowItem[];
   /** Extra agent-specific data (beyond windows) that makes the body worth rendering. */
   hasExtraData?: (quota: S) => boolean;
+  /**
+   * A control at the top-right of the panel, on the title row, in every state —
+   * e.g. which account the runs use. The refresh button sits by the "updated"
+   * time instead, so this corner is free for it.
+   */
+  headerAction?: ReactNode;
+  /**
+   * Pause automatic background polling, focus/visibility revalidation, and
+   * popover-open auto-revalidation (e.g. when the target device is confirmed
+   * offline). Hydrated cached snapshots still render and manual refresh still works.
+   */
+  paused?: boolean;
+  renderBody?: (quota: S, helpers: QuotaBodyHelpers<S>) => ReactNode;
   renderFooter?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
   /** Agent-specific content rendered above the quota windows (e.g. account switcher). */
   renderHeader?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
+  /** Disable the generic fallback when the reader supplies account-scoped failure data. */
+  retainLastSnapshotOnError?: boolean;
+  /**
+   * Stop automatic background polling and auto-revalidation when the current
+   * snapshot indicates a permanent capability mismatch (e.g. unsupported client).
+   */
+  shouldStopPolling?: (quota: S | null) => boolean;
   sourceKey?: string;
   title: string;
   tooltip: string;
@@ -219,8 +257,8 @@ interface PendingQuotaError<S> {
 }
 
 /**
- * Shared quota popover for local CLI agents: gauge trigger with the tightest
- * remaining percent in each compact group, plus per-window progress bars and
+ * Shared quota popover for local CLI agents: gauge trigger with the highest
+ * usage percent in each compact group, plus per-window progress bars and
  * reset countdowns. Agent specifics come in through the props.
  */
 const QuotaMenu = <S extends QuotaSnapshotBase>({
@@ -233,10 +271,17 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   getStaleNotice,
   getUnavailableText,
   getWindows,
+  getCompactItems,
+  headerAction,
+  paused = false,
+  renderBody,
   hasExtraData,
   renderFooter,
   renderHeader,
+  retainLastSnapshotOnError = true,
+  shouldStopPolling,
   alwaysRenderHeader,
+  alwaysRenderFooter,
   sourceKey = 'default',
   title,
   tooltip,
@@ -250,6 +295,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   const useHydrateQuotaPanel = useAgentQuotaStore((s) => s.useHydrateQuotaPanel);
   const { isHydrated } = useHydrateQuotaPanel(sourceKey);
   const quota = (useAgentQuotaStore(agentQuotaSelectors.panel(sourceKey)) as S | undefined) ?? null;
+  const pollingStopped = paused || !!shouldStopPolling?.(quota);
   const [refreshError, setRefreshError] = useState<S | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const lastTransientErrorAtRef = useRef(0);
@@ -330,7 +376,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         }
 
         // A failed refresh keeps the last good snapshot on screen (and in storage).
-        if (hasQuotaDataForSnapshot(readQuota(requestSourceKey))) {
+        if (retainLastSnapshotOnError && hasQuotaDataForSnapshot(readQuota(requestSourceKey))) {
           if (options.manual) setRefreshError(nextQuota);
           return;
         }
@@ -341,7 +387,13 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       setRefreshError(null);
       setQuotaSnapshot(nextQuota, requestSourceKey, requestContext);
     },
-    [hasQuotaDataForSnapshot, isCurrentRequest, readQuota, setQuotaSnapshot],
+    [
+      hasQuotaDataForSnapshot,
+      isCurrentRequest,
+      readQuota,
+      retainLastSnapshotOnError,
+      setQuotaSnapshot,
+    ],
   );
 
   const loadQuota = useCallback(
@@ -423,7 +475,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   // Each tick re-checks staleness and the transient-error cooldown, and the
   // sampler-side snapshot cache still coalesces concurrent pollers.
   useEffect(() => {
-    if (!autoRefreshMs) return;
+    if (!autoRefreshMs || pollingStopped) return;
 
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'hidden' || loading) return;
@@ -442,13 +494,15 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     return () => {
       window.clearInterval(interval);
     };
-  }, [autoRefreshMs, loadQuota, loading, quota]);
+  }, [autoRefreshMs, loadQuota, loading, pollingStopped, quota]);
 
   // Revalidate when the window regains focus: the user may have burned quota
   // elsewhere (another device, a terminal CLI session) meanwhile. Upstream
   // snapshot caches (90 s fresh window + error cooldown in the sampler host)
   // keep this from hammering the rate-limited live endpoints.
   useEffect(() => {
+    if (pollingStopped) return;
+
     const revalidateOnFocus = () => {
       if (document.visibilityState === 'hidden' || loading) return;
 
@@ -470,7 +524,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       window.removeEventListener('focus', revalidateOnFocus);
       document.removeEventListener('visibilitychange', revalidateOnFocus);
     };
-  }, [loadQuota, loading, quota]);
+  }, [loadQuota, loading, pollingStopped, quota]);
 
   const formatDuration = useCallback(
     (ms: number) => {
@@ -507,21 +561,23 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   const windows = quota ? getWindows(quota) : [];
   const compactItemsByGroup = new Map<string, CompactQuotaItem>();
   for (const item of windows) {
-    if (!item.window) continue;
+    // With nothing left to show, the trigger falls back to its icon; the panel lists every window.
+    if (!item.window || item.hideInCompact) continue;
 
-    const leftPercent = clampPercent(100 - item.window.usedPercent);
+    const usedPercent = clampPercent(item.window.usedPercent);
     const compactGroup = item.compactGroup ?? 'default';
     const existing = compactItemsByGroup.get(compactGroup);
 
-    if (!existing || leftPercent < existing.leftPercent) {
+    if (!existing || usedPercent > existing.usedPercent) {
       compactItemsByGroup.set(compactGroup, {
         key: compactGroup,
         label: item.compactLabel,
-        leftPercent,
+        usedPercent,
       });
     }
   }
-  const compactItems = [...compactItemsByGroup.values()];
+  const compactItems =
+    quota && getCompactItems ? getCompactItems(quota) : [...compactItemsByGroup.values()];
   const hasQuotaData = hasQuotaDataForSnapshot(quota);
   const manualRefreshErrorText =
     refreshError && (getRefreshErrorText?.(refreshError) || t('heteroAgent.quota.refreshFailed'));
@@ -539,7 +595,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     (nextOpen: boolean) => {
       setOpen(nextOpen);
 
-      if (!nextOpen || loading) return;
+      if (!nextOpen || loading || pollingStopped) return;
       const currentTime = Date.now();
       const recentlyFailed =
         lastTransientErrorAtRef.current > 0 &&
@@ -549,20 +605,19 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         void loadQuota({ revalidate: true });
       }
     },
-    [loadQuota, loading, quota],
+    [loadQuota, loading, pollingStopped, quota],
   );
 
   const renderQuotaWindow = ({ key, label, window }: QuotaWindowItem) => {
     if (!window) return null;
 
-    const leftPercent = clampPercent(100 - window.usedPercent);
+    const usedPercent = clampPercent(window.usedPercent);
     const resetShort = window.resetsAt ? formatDuration(window.resetsAt - now) : undefined;
-    const exhausted = leftPercent === 0;
+    const exhausted = usedPercent >= 100;
     // Exhausted reads as "nothing to do until reset" → grey it out, not alarm-orange.
-    const lowQuota = !exhausted && isLowQuota(leftPercent);
+    const highUsage = !exhausted && isHighUsage(usedPercent);
 
-    // One compact row per window: label · bar · NN% · short reset. The bar fill
-    // already reads as "remaining", so the percent stands alone without "left".
+    // One compact row per window: label · bar · used% · short reset.
     return (
       <Flexbox
         horizontal
@@ -580,18 +635,24 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         </Text>
         <div {...stylex.props(styles.progressTrack)}>
           <div
-            data-quota-level={lowQuota ? 'low' : 'normal'}
-            style={{ width: `${leftPercent}%` }}
+            data-quota-level={highUsage ? 'low' : 'normal'}
+            style={{ width: `${usedPercent}%` }}
             className={
-              stylex.props(styles.progressFill, lowQuota && styles.progressFillWarning).className
+              stylex.props(
+                styles.progressFill,
+                exhausted && styles.progressFillExhausted,
+                highUsage && styles.progressFillWarning,
+              ).className
             }
           />
         </div>
         <Text
-          className={stylex.props(styles.value, lowQuota && styles.valueWarning).className}
+          className={stylex.props(styles.value, highUsage && styles.valueWarning).className}
           style={{ fontSize: 12 }}
         >
-          {exhausted ? t('heteroAgent.quota.exhausted') : `${leftPercent}%`}
+          {exhausted
+            ? t('heteroAgent.quota.exhausted')
+            : t('heteroAgent.quota.used', { percent: usedPercent })}
         </Text>
         {resetShort && (
           <Text
@@ -619,8 +680,8 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         gap={8}
         justify={'space-between'}
       >
-        <Flexbox horizontal align={'baseline'} gap={6} style={{ minWidth: 0 }}>
-          <Text strong style={{ fontSize: 13 }}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+          <Text strong style={{ flex: 'none', fontSize: 13 }}>
             {title}
           </Text>
           {quota?.updatedAt && (
@@ -628,16 +689,20 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
               {formatUpdatedAt(quota.updatedAt)}
             </Text>
           )}
+          {/* Refresh belongs to the "updated" time it renews, not to the panel corner. */}
+          <Tooltip title={t('heteroAgent.quota.refresh')}>
+            <ActionIcon
+              aria-label={t('heteroAgent.quota.refresh')}
+              disabled={loading}
+              icon={RefreshCwIcon}
+              size={'small'}
+              spin={loading}
+              style={{ flex: 'none' }}
+              onClick={() => void loadQuota({ manual: true })}
+            />
+          </Tooltip>
         </Flexbox>
-        <Tooltip title={t('heteroAgent.quota.refresh')}>
-          <ActionIcon
-            disabled={loading}
-            icon={RefreshCwIcon}
-            size={'small'}
-            spin={loading}
-            onClick={() => void loadQuota({ manual: true })}
-          />
-        </Tooltip>
+        {headerAction}
       </Flexbox>
 
       {loading && !hasQuotaData && !hasStatusMessage ? (
@@ -663,7 +728,16 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       ) : hasQuotaData ? (
         <>
           {quota && renderHeader?.(quota, { applyQuota, formatDuration, now })}
-          <Flexbox gap={10}>{windows.map((item) => renderQuotaWindow(item))}</Flexbox>
+          <Flexbox gap={10}>
+            {quota && renderBody
+              ? renderBody(quota, {
+                  applyQuota,
+                  formatDuration,
+                  now,
+                  renderWindow: renderQuotaWindow,
+                })
+              : windows.map((item) => renderQuotaWindow(item))}
+          </Flexbox>
           {quota && renderFooter?.(quota, { applyQuota, formatDuration, now })}
           {refreshErrorText && (
             // Stale windows stay the subject; the notice only annotates them.
@@ -684,12 +758,16 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           <div {...stylex.props(styles.emptyState)}>{t('heteroAgent.quota.noData')}</div>
         </>
       )}
+      {alwaysRenderFooter &&
+        quota &&
+        !hasQuotaData &&
+        renderFooter?.(quota, { applyQuota, formatDuration, now })}
     </Flexbox>
   );
 
   const triggerQuotaLevel =
     compactItems.length === 1
-      ? isLowQuota(compactItems[0].leftPercent)
+      ? isHighUsage(compactItems[0].usedPercent)
         ? 'low'
         : 'normal'
       : undefined;
@@ -707,13 +785,13 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         triggerQuotaLevel === 'low' && styles.triggerLow,
       )}
     >
-      <Icon icon={GaugeIcon} size={14} />
+      <Icon icon={GaugeIcon} />
       {compactItems.length > 0 && (
         <span {...stylex.props(styles.compactItems)}>
           {compactItems.map((item, index) => {
             const itemQuotaLevel =
               compactItems.length > 1
-                ? isLowQuota(item.leftPercent)
+                ? isHighUsage(item.usedPercent)
                   ? 'low'
                   : 'normal'
                 : undefined;
@@ -732,16 +810,16 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
                   )}
                 >
                   {item.label && `${item.label} `}
-                  {item.leftPercent === 0 && !item.label
+                  {item.usedPercent >= 100 && !item.label
                     ? t('heteroAgent.quota.exhausted')
-                    : t('heteroAgent.quota.compactLeft', { percent: item.leftPercent })}
+                    : t('heteroAgent.quota.used', { percent: item.usedPercent })}
                 </span>
               </span>
             );
           })}
         </span>
       )}
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </button>
   );
 

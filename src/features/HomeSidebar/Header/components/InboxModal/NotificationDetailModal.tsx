@@ -38,7 +38,7 @@ const NotificationDetailContent = memo<Omit<NotificationDetailParams, 'title'>>(
         {onAction && (
           <Flexbox horizontal justify="flex-end">
             <Button
-              type="primary"
+              variant="primary"
               onClick={() => {
                 close();
                 onAction();

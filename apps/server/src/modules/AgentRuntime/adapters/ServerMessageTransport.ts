@@ -9,10 +9,17 @@ import type {
 } from '@lobechat/agent-runtime';
 import { omitToolWorkRegistration } from '@lobechat/agent-runtime';
 import { parse } from '@lobechat/conversation-flow';
-import type { CreateMessageParams, UIChatMessage, UpdateMessageParams } from '@lobechat/types';
+import type {
+  ContextReplaySnapshot,
+  CreateMessageParams,
+  UIChatMessage,
+  UpdateMessageParams,
+} from '@lobechat/types';
 
 import { type MessageModel } from '@/database/models/message';
+import { redisService } from '@/server/services/redis';
 
+import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
 import {
   createConversationParentMissingError,
   isMidOperationReferenceMissingError,
@@ -23,6 +30,10 @@ import { unwrapPgError } from '../pgError';
  * Server {@link MessageTransport} adapter — delegates to `MessageModel` (DB).
  */
 export class ServerMessageTransport implements MessageTransport {
+  commitContextReplay = async (id: string, snapshot: ContextReplaySnapshot) => {
+    if (!this.options.userId) throw new Error('Context snapshots require a user');
+    return redisService.contextReplay.commit(this.options.userId, snapshot, id);
+  };
   constructor(
     private readonly messageModel: MessageModel,
     private readonly options: {
@@ -30,6 +41,7 @@ export class ServerMessageTransport implements MessageTransport {
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      userId?: string;
     } = {},
   ) {}
 
@@ -60,6 +72,7 @@ export class ServerMessageTransport implements MessageTransport {
 
       return {
         agentId: existingMessage.agentId,
+        createdAt: existingMessage.createdAt,
         groupId: existingMessage.groupId,
         id: existingMessage.id,
         model: existingMessage.model,
@@ -111,6 +124,7 @@ export class ServerMessageTransport implements MessageTransport {
       ? {
           agentId: message.agentId,
           content: message.content,
+          createdAt: message.createdAt,
           groupId: message.groupId,
           id: message.id,
           metadata: message.metadata,
@@ -143,20 +157,29 @@ export class ServerMessageTransport implements MessageTransport {
     };
   }
 
+  /**
+   * Every server step starts with `queryStepEntryMessages`, which overwrites
+   * `state.messages` from the DB (`AgentRuntimeService/messages.ts`).
+   */
+  readonly rehydratesAtStepEntry = true;
+
   async query(
     params?: QueryMessagesInput,
     options?: QueryMessagesOptions,
   ): Promise<UIChatMessage[]> {
     const messages = (
-      await this.messageModel.query(params, {
-        // Executors only ever read the operation's own, already-authorized topic.
-        // An agent-share visitor run executes under the CREATOR's identity, so
-        // without this opt-in `query()`'s creator-facing agent-share exclusion
-        // would blank the visitor's conversation mid-run (see `tool.ts`, which
-        // re-reads `state.messages` from the DB after every tool call).
-        allowShareVisitor: true,
-        postProcessUrl: options?.resolveAssetUrls ? this.options.postProcessUrl : undefined,
-      })
+      await this.messageModel.query(
+        { ...RUNTIME_HISTORY_WINDOW, ...params },
+        {
+          // Executors only ever read the operation's own, already-authorized topic.
+          // An agent-share visitor run executes under the CREATOR's identity, so
+          // without this opt-in `query()`'s creator-facing agent-share exclusion
+          // would blank the visitor's conversation mid-run (see `tool.ts`, which
+          // re-reads `state.messages` from the DB after every tool call).
+          allowShareVisitor: true,
+          postProcessUrl: options?.resolveAssetUrls ? this.options.postProcessUrl : undefined,
+        },
+      )
     ).map(omitToolWorkRegistration);
 
     if (!options?.flatten) return messages;

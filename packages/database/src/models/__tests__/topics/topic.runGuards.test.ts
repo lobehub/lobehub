@@ -57,6 +57,23 @@ describe('TopicModel running-operation guards', () => {
     expect(await readStatus()).toBe('active');
   });
 
+  it('settles a topic left waiting for a human only when the producer ended the run', async () => {
+    const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
+    await serverDB.insert(topics).values([
+      { id: topicId, metadata: { runningOperation }, status: 'waitingForHuman', userId },
+      { id: otherTopicId, metadata: { runningOperation }, status: 'waitingForHuman', userId },
+    ]);
+
+    await topicModel.settleRunningOperation(topicId, 'op-root', 'active', {
+      settleWaitingForHuman: true,
+    });
+    // A client settling a run parked for approval keeps the approval badge.
+    await topicModel.settleRunningOperation(otherTopicId, 'op-root', 'active');
+
+    expect(await readStatus()).toBe('active');
+    expect(await readStatus(otherTopicId)).toBe('waitingForHuman');
+  });
+
   it('refuses to append a child under a parent that does not own the topic', async () => {
     const runningOperation = { assistantMessageId: 'msg-root', operationId: 'op-root' };
     await serverDB.insert(topics).values({ id: topicId, metadata: { runningOperation }, userId });
@@ -357,6 +374,39 @@ describe('TopicModel scheduled-run guards', () => {
     expect(await readMetadata(otherTopicId)).toEqual({});
   });
 
+  it('only re-arms a failed worktree turn for its owner and keeps the same reservation', async () => {
+    const at = '2026-10-01T00:00:00.000Z';
+    const run = {
+      createdAt: at,
+      error: 'Checkout failed',
+      kind: 'worktree_start',
+      operationId,
+      retryable: true,
+      runAt: at,
+      updatedAt: at,
+      userMessageId: 'msg_saved',
+    } as const;
+    await serverDB.insert(topics).values([
+      { id: topicId, metadata: { scheduledRun: run }, status: 'failed', userId },
+      {
+        id: otherTopicId,
+        metadata: { scheduledRun: run },
+        status: 'failed',
+        userId: otherUserId,
+      },
+    ]);
+
+    expect(await topicModel.retryWorktreeStart(otherTopicId)).toBeUndefined();
+    expect(await readStatus(otherTopicId)).toBe('failed');
+    expect((await readMetadata(otherTopicId))?.scheduledRun).toEqual(run);
+    await expect(topicModel.retryWorktreeStart(topicId)).resolves.toMatchObject({
+      operationId,
+      userMessageId: run.userMessageId,
+    });
+    expect(await readStatus()).toBe('scheduled');
+    expect((await readMetadata())?.scheduledRun).not.toHaveProperty('error');
+  });
+
   it('will not claim a scheduled topic that carries no scheduled run', async () => {
     await serverDB
       .insert(topics)
@@ -395,5 +445,99 @@ describe('TopicModel scheduled-run guards', () => {
     await TopicModel.repointScheduledRunFailedMessage(serverDB, topicId, 'msg-failed', 'claim-1');
 
     expect(await readMetadata()).toEqual({});
+  });
+});
+
+// A Claude Code run whose approval is rejected exits at once: the server settles
+// while the topic still shows the approval card, and the client's resume write
+// can land after that settle. Either left the topic spinning with no marker.
+describe('TopicModel run status after a rejected approval', () => {
+  const seedParked = () =>
+    serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { runningOperation: { assistantMessageId: 'msg-root', operationId: 'op-root' } },
+      status: 'waitingForHuman',
+      userId,
+    });
+
+  it('releases a topic parked on an approval once the run process ended', async () => {
+    await seedParked();
+
+    const result = await topicModel.settleRunningOperation(topicId, 'op-root', 'unread', {
+      settleWaitingForHuman: true,
+    });
+
+    expect(result.status).toBe('settled');
+    expect(await readStatus()).toBe('unread');
+    expect(await readMetadata()).toMatchObject({
+      lastSettledOperationId: 'op-root',
+      runningOperation: null,
+    });
+  });
+
+  it('keeps a parked server run waiting when a client settles it', async () => {
+    await seedParked();
+
+    await topicModel.settleRunningOperation(topicId, 'op-root', 'active');
+
+    expect(await readStatus()).toBe('waitingForHuman');
+  });
+
+  it('drops a run-status write that lands after its run settled the topic', async () => {
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { lastSettledOperationId: 'op-root' },
+      status: 'unread',
+      userId,
+    });
+
+    const updated = await topicModel.update(
+      topicId,
+      { status: 'running' },
+      { runOperationId: 'op-root' },
+    );
+
+    expect(updated).toEqual([]);
+    expect(await readStatus()).toBe('unread');
+  });
+
+  it('keeps the settled marker when a client replaces metadata from a pre-settle snapshot', async () => {
+    // Regression: the replacement dropped `lastSettledOperationId`, so the next
+    // stale `running` write of the settled run was no longer blocked.
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { lastSettledOperationId: 'op-root' },
+      status: 'unread',
+      userId,
+    });
+
+    await topicModel.update(topicId, { metadata: { botCreator: null } });
+    expect(await readMetadata()).toMatchObject({
+      lastSettledOperationId: 'op-root',
+      botCreator: null,
+    });
+
+    const updated = await topicModel.update(
+      topicId,
+      { status: 'running' },
+      { runOperationId: 'op-root' },
+    );
+    expect(updated).toEqual([]);
+    expect(await readStatus()).toBe('unread');
+  });
+
+  it('applies a run-status write while its run still owns the topic', async () => {
+    await seedParked();
+
+    await topicModel.update(topicId, { status: 'running' }, { runOperationId: 'op-root' });
+    expect(await readStatus()).toBe('running');
+
+    // A topic another run settled earlier still takes this run's status.
+    await serverDB
+      .update(topics)
+      .set({ metadata: { lastSettledOperationId: 'op-older' } })
+      .where(inArray(topics.id, [topicId]));
+    await topicModel.update(topicId, { status: 'waitingForHuman' }, { runOperationId: 'op-root' });
+    expect(await readStatus()).toBe('waitingForHuman');
   });
 });

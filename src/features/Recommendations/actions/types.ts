@@ -1,9 +1,9 @@
 import type { BinaryStatus, HeterogeneousCliAgentType } from '@lobechat/electron-client-ipc';
-import type { HeterogeneousAgentClientConfig } from '@lobechat/heterogeneous-agents/client';
 import type { SidebarAgentItem } from '@lobechat/types';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 
+import type { HeterogeneousAgentClientConfig } from '@/features/HeterogeneousAgent/clientConfig';
 import type { CreateHeteroAgentOptions } from '@/hooks/useCreateHeteroAgent';
 
 export type HeteroDetectionMap = Partial<Record<HeterogeneousCliAgentType, BinaryStatus>>;

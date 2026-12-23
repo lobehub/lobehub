@@ -1,11 +1,14 @@
 import { EventEmitter } from 'node:events';
 
 import type { GatewayClient } from '@lobechat/device-gateway-client';
+import { UnsecuredJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
 
 import GatewayConnectionService from '../gatewayConnectionSrv';
+import { setStreamingServer } from '../gatewayDeviceSessions';
+import { resolveFreshPersonalToken } from '../gatewayTokenFreshness';
 
 const { getShellInfoMock, execFileMock } = vi.hoisted(() => ({
   getShellInfoMock: vi.fn(),
@@ -66,6 +69,22 @@ describe('GatewayConnectionService system_info_request', () => {
     });
   });
 
+  /** @example The server keeps a relayed result's MCP Apps view only for a client that serves it. */
+  it('reports that its tunneled MCP calls support MCP Apps views', async () => {
+    getShellInfoMock.mockResolvedValue({ displayName: 'zsh' });
+    const client = createClient();
+
+    await (service as any).handleSystemInfoRequest(client, { requestId: 'req-apps' });
+
+    expect(client.sendSystemInfoResponse).toHaveBeenCalledWith({
+      requestId: 'req-apps',
+      result: {
+        success: true,
+        systemInfo: expect.objectContaining({ supportedMcpFeatures: ['apps'] }),
+      },
+    });
+  });
+
   /** @example A capable bundled CLI enables native app-server runs on a Desktop gateway connection. */
   it('advertises the native runtimes reported by the bundled execution CLI', async () => {
     // ROOT CAUSE:
@@ -74,7 +93,9 @@ describe('GatewayConnectionService system_info_request', () => {
     // Probe that bundled runtime instead of a potentially older global lh binary.
     getShellInfoMock.mockResolvedValue({ displayName: 'zsh' });
     execFileMock.mockResolvedValue({
-      stdout: JSON.stringify({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+      stdout: JSON.stringify({
+        supportedAgentRuntimes: ['codex-app-server-v1', 'codex-collaboration-mode-v1', 'future'],
+      }),
     });
     const client = createClient();
     await service['handleSystemInfoRequest'](client, {
@@ -86,7 +107,16 @@ describe('GatewayConnectionService system_info_request', () => {
       expect.objectContaining({
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+          // The Plan switch capability passes through; one this build does not know does not.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: [
+              'codex-app-server-v1',
+              'codex-collaboration-mode-v1',
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
+            ],
+          }),
         },
       }),
     );
@@ -124,10 +154,123 @@ describe('GatewayConnectionService system_info_request', () => {
         requestId: 'third',
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: [
+              'codex-app-server-v1',
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
+            ],
+          }),
         },
       }),
     );
+  });
+
+  /** @example Topics archived while this device was offline get their worktrees cleaned on reconnect. */
+  it('runs the connected handler with the registered device id on every (re)connect', async () => {
+    vi.spyOn(service as any, 'syncPowerSaveBlocker').mockImplementation(() => {});
+    vi.spyOn(service as any, 'scheduleStatusBroadcast').mockImplementation(() => {});
+    const handler = vi.fn(async () => {});
+    service.setConnectedHandler(handler);
+
+    // Not registered yet (signed out): nothing to name the device by.
+    service['setStatus']('connected');
+    expect(handler).not.toHaveBeenCalled();
+
+    service['connectedDeviceId'] = 'device-1';
+    service['setStatus']('reconnecting');
+    service['setStatus']('connected');
+    service['setStatus']('reconnecting');
+    service['setStatus']('connected');
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenLastCalledWith({ deviceId: 'device-1' });
+  });
+
+  /** @example A workspace share connection drains the cleanups waiting on its own device id. */
+  it('runs the connected handler for a workspace share connection with its workspace', async () => {
+    const handler = vi.fn(async () => {});
+    service.setConnectedHandler(handler);
+    const listeners: Record<string, () => void> = {};
+    const shareClient = {
+      currentDeviceId: 'ws-device-1',
+      on: (event: string, listener: () => void) => {
+        listeners[event] = listener;
+      },
+    };
+    service['setupClientEvents'](shareClient as any, {
+      deviceId: 'ws-device-1',
+      workspaceId: 'ws-1',
+    });
+
+    listeners.connected();
+    expect(handler).toHaveBeenCalledWith({ deviceId: 'ws-device-1', workspaceId: 'ws-1' });
+  });
+
+  /** @example A device RPC knows which connection it came over, so it can act as that device. */
+  it('hands an RPC the workspace scope of the share connection it arrived on', async () => {
+    const handler = vi.fn(async () => 'ok');
+    service.setRpcHandler(handler);
+    const createClient = () => {
+      const listeners: Record<string, (request: unknown) => void> = {};
+      return {
+        client: {
+          on: (event: string, listener: (request: unknown) => void) => {
+            listeners[event] = listener;
+          },
+          sendRpcResponse: vi.fn(),
+        },
+        listeners,
+      };
+    };
+    const personal = createClient();
+    const share = createClient();
+    service['setupClientEvents'](personal.client as any);
+    service['setupClientEvents'](share.client as any, {
+      deviceId: 'ws-device-1',
+      workspaceId: 'ws-1',
+    });
+
+    const request = {
+      method: 'createDeviceSecretRequest',
+      params: { label: 'x' },
+      requestId: 'r1',
+    };
+    personal.listeners.rpc_request(request);
+    share.listeners.rpc_request(request);
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(2));
+    expect(handler).toHaveBeenNthCalledWith(
+      1,
+      'createDeviceSecretRequest',
+      { label: 'x' },
+      undefined,
+    );
+    expect(handler).toHaveBeenNthCalledWith(
+      2,
+      'createDeviceSecretRequest',
+      { label: 'x' },
+      {
+        deviceId: 'ws-device-1',
+        workspaceId: 'ws-1',
+      },
+    );
+  });
+
+  /** @example Device streaming runs only between personal devices, never over a workspace share. */
+  it('binds streaming to the personal connection only', () => {
+    const server = vi.fn();
+    setStreamingServer(server);
+    const createSessionClient = () => ({ getGatewayUrl: () => 'https://gw', on: vi.fn() });
+    const personal = createSessionClient();
+    const share = createSessionClient();
+
+    service['setupClientEvents'](personal as any);
+    service['setupClientEvents'](share as any, { deviceId: 'ws-device-1', workspaceId: 'ws-1' });
+
+    expect(server).toHaveBeenCalledTimes(1);
+    expect(server).toHaveBeenCalledWith(personal);
+    setStreamingServer(undefined);
   });
 
   /** @example Updating or removing Codex changes the capability after reconnecting. */
@@ -157,7 +300,14 @@ describe('GatewayConnectionService system_info_request', () => {
         requestId: 'second',
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: [] }),
+          // Only the desktop's own Codex account routing is left.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: [
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
+            ],
+          }),
         },
       }),
     );
@@ -178,7 +328,14 @@ describe('GatewayConnectionService system_info_request', () => {
       expect.objectContaining({
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: [] }),
+          // Only the desktop's own Codex account routing is left.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: [
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
+            ],
+          }),
         },
       }),
     );
@@ -771,5 +928,56 @@ describe('GatewayConnectionService resolveCurrentDeviceId', () => {
     user = 'user-2';
     await expect(service.resolveCurrentDeviceId()).resolves.toBe('stable-user-2');
     expect(deriveDeviceIdMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('resolveFreshPersonalToken', () => {
+  const makeJwt = (sub: string, expOffsetSec: number) =>
+    new UnsecuredJWT({ exp: Math.floor(Date.now() / 1000) + expOffsetSec, sub }).encode();
+
+  const noopLogger = { info: vi.fn(), warn: vi.fn() };
+
+  it('refreshes an expired personal token before opening the gateway connection', async () => {
+    const expiredToken = makeJwt('user-1', -60);
+    const freshToken = makeJwt('user-1', 3600);
+    let currentToken = expiredToken;
+
+    const refresher = vi.fn(async () => {
+      currentToken = freshToken;
+      return { success: true };
+    });
+
+    const token = await resolveFreshPersonalToken({
+      logger: noopLogger,
+      tokenProvider: async () => currentToken,
+      tokenRefresher: refresher,
+    });
+
+    expect(refresher).toHaveBeenCalledTimes(1);
+    expect(token).toBe(freshToken);
+  });
+
+  it('returns null when an expired token cannot be refreshed', async () => {
+    const token = await resolveFreshPersonalToken({
+      logger: noopLogger,
+      tokenProvider: async () => makeJwt('user-1', -60),
+      tokenRefresher: async () => ({ error: 'refresh failed', success: false }),
+    });
+
+    expect(token).toBeNull();
+  });
+
+  it('returns a still-valid personal token without calling tokenRefresher', async () => {
+    const validToken = makeJwt('user-1', 3600);
+    const refresher = vi.fn(async () => ({ success: true }));
+
+    const token = await resolveFreshPersonalToken({
+      logger: noopLogger,
+      tokenProvider: async () => validToken,
+      tokenRefresher: refresher,
+    });
+
+    expect(refresher).not.toHaveBeenCalled();
+    expect(token).toBe(validToken);
   });
 });

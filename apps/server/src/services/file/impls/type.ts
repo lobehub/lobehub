@@ -1,4 +1,4 @@
-import type { PreSignedUpload } from '@/server/modules/S3';
+import type { PreSignedUpload, ReadObjectOptions } from '@/server/modules/S3';
 
 export type { PreSignedUpload };
 
@@ -51,14 +51,18 @@ export interface FileServiceImpl {
   deleteFiles: (keys: string[]) => Promise<any>;
 
   /**
-   * Get file byte array
+   * Get file byte array. `options.maxBytes` refuses larger files before reading them.
    */
-  getFileByteArray: (key: string) => Promise<Uint8Array>;
+  getFileByteArray: (key: string, options?: ReadObjectOptions) => Promise<Uint8Array>;
 
   /**
    * Get file content
    */
-  getFileContent: (key: string, byteLength?: number) => Promise<string>;
+  getFileContent: (
+    key: string,
+    byteLength?: number,
+    options?: ReadObjectOptions,
+  ) => Promise<string>;
 
   /**
    * Get file metadata from storage
@@ -82,9 +86,22 @@ export interface FileServiceImpl {
   listFileKeys: (prefix: string, limit?: number) => Promise<string[]>;
 
   /**
+   * Like listFileKeys, with each object's ETag (unquoted) and size
+   */
+  listFileObjects: (
+    prefix: string,
+    limit?: number,
+  ) => Promise<{ etag: string; key: string; size: number }[]>;
+
+  /**
    * Upload buffer with specified content type (for any file type)
    */
-  uploadBuffer: (key: string, buffer: Buffer, contentType: string) => Promise<{ key: string }>;
+  uploadBuffer: (
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ) => Promise<{ key: string }>;
 
   /**
    * Upload content
@@ -95,4 +112,14 @@ export interface FileServiceImpl {
    * Upload media file (images only)
    */
   uploadMedia: (key: string, buffer: Buffer) => Promise<{ key: string }>;
+
+  /**
+   * Upload content produced piece by piece without holding all of it in memory
+   */
+  uploadStream: (
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ) => Promise<{ key: string; size: number }>;
 }

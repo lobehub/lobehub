@@ -3,17 +3,28 @@
 import type { AgentModelSelectionPolicy, AgentTopicSharePolicy } from '@lobechat/types';
 import { Alert, createStaticStyles, Empty, Icon } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
-import { Bot, InfoIcon, LockIcon, MonitorSmartphone, Share2, UsersIcon } from 'lucide-react';
+import {
+  Bot,
+  FolderLock,
+  InfoIcon,
+  LockIcon,
+  MonitorSmartphone,
+  Share2,
+  UsersIcon,
+} from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import PolicySelect, { type PolicyOption } from '@/features/ResourcePermission/PolicySelect';
 import { getSelectionPolicyLabelKeys } from '@/features/ResourcePermission/selectionPolicyLabels';
 import { useAccessLevelOptions } from '@/features/ResourcePermission/useAccessLevelOptions';
+import { useWorkingDirectoryPolicyOptions } from '@/features/ResourcePermission/useWorkingDirectoryPolicyOptions';
 
 import { useAgentPermission } from './useAgentPermission';
+import { useSharingGroup } from './useSharingGroup';
 
 const styles = createStaticStyles(({ css }) => ({
   // FormTitle centres the avatar against title+description; a one-line icon
@@ -50,9 +61,13 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     setExecutionTargetPolicy,
     setModelPolicy,
     setTopicSharePolicy,
+    setWorkingDirectoryPolicy,
     topicSharePolicy,
+    workingDirectoryFixBlocker,
+    workingDirectoryPolicy,
   } = useAgentPermission(agentId);
   const form = useForm();
+  const sharingGroup = useSharingGroup(agentId);
 
   const labelKeys = getSelectionPolicyLabelKeys(isPrivate);
 
@@ -132,6 +147,11 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     [canFixExecutionTarget, labelKeys, t],
   );
 
+  const workingDirectoryPolicyOptions = useWorkingDirectoryPolicyOptions({
+    blocker: workingDirectoryFixBlocker,
+    isPrivate,
+  });
+
   if (!isWorkspaceAgent) {
     return (
       <Empty
@@ -149,7 +169,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={UsersIcon} size={16} />
+                <Icon icon={UsersIcon} size={ICON_SIZE.md} />
               </span>
             ),
             children: (
@@ -179,7 +199,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={Share2} size={16} />
+                <Icon icon={Share2} size={ICON_SIZE.md} />
               </span>
             ),
             children: (
@@ -205,7 +225,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
       {
         avatar: (
           <span className={styles.rowIcon}>
-            <Icon icon={Bot} size={16} />
+            <Icon icon={Bot} size={ICON_SIZE.md} />
           </span>
         ),
         children: (
@@ -224,7 +244,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
       {
         avatar: (
           <span className={styles.rowIcon}>
-            <Icon icon={MonitorSmartphone} size={16} />
+            <Icon icon={MonitorSmartphone} size={ICON_SIZE.md} />
           </span>
         ),
         children: (
@@ -239,6 +259,25 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
           ? t('permission.page.devicePolicyDesc')
           : t('permission.noManagePermission'),
         label: t('settingAgent.devicePolicy.title'),
+      },
+      {
+        avatar: (
+          <span className={styles.rowIcon}>
+            <Icon icon={FolderLock} size={ICON_SIZE.md} />
+          </span>
+        ),
+        children: (
+          <PolicySelect
+            disabled={policiesDisabled}
+            options={workingDirectoryPolicyOptions}
+            value={workingDirectoryPolicy}
+            onChange={setWorkingDirectoryPolicy}
+          />
+        ),
+        desc: canEditPolicies
+          ? t('permission.page.workingDirectoryPolicyDesc')
+          : t('permission.noManagePermission'),
+        label: t('settingAgent.workingDirectoryPolicy.title'),
       },
     ],
     title: t('permission.page.configGroup'),
@@ -265,9 +304,13 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
       <Form
         collapsible={false}
         form={form}
-        items={[...(memberGroup ? [memberGroup] : []), configGroup]}
         itemsType={'group'}
         variant={'filled'}
+        items={[
+          ...(sharingGroup ? [sharingGroup] : []),
+          ...(memberGroup ? [memberGroup] : []),
+          configGroup,
+        ]}
         {...FORM_STYLE}
       />
     </>

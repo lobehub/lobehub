@@ -8,11 +8,13 @@ import type {
   ListNightlyReviewEligibleUsersInput,
   NightlyReviewAgentTarget,
   NightlyReviewEligibleUser,
+  NightlyReviewEnqueueOptions,
 } from '../schedule';
 import {
   buildNightlyReviewSourceId,
   createSelfReviewScheduleService,
   createServerNightlyReviewScheduleService,
+  NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS,
 } from '../schedule';
 
 const mocks = vi.hoisted(() => ({
@@ -38,7 +40,10 @@ vi.mock('@/server/services/agentSignal/emitter', () => ({
 const createDeps = () => ({
   enqueueSource: vi
     .fn<
-      (input: AgentSignalSourceEventInput<'agent.nightly_review.requested'>) => Promise<unknown>
+      (
+        input: AgentSignalSourceEventInput<'agent.nightly_review.requested'>,
+        options: NightlyReviewEnqueueOptions,
+      ) => Promise<unknown>
     >()
     .mockResolvedValue(undefined),
   listActiveAgentTargets: vi
@@ -89,20 +94,62 @@ describe('nightlyReviewScheduleService', () => {
         windowEnd: new Date('2026-05-03T16:00:00.000Z'),
         windowStart: new Date('2026-05-02T16:00:00.000Z'),
       });
-      expect(deps.enqueueSource).toHaveBeenCalledWith({
-        payload: {
-          agentId: 'agent-1',
-          localDate: '2026-05-03',
-          requestedAt: '2026-05-03T18:30:00.000Z',
-          reviewWindowEnd: '2026-05-03T16:00:00.000Z',
-          reviewWindowStart: '2026-05-02T16:00:00.000Z',
-          timezone: 'Asia/Shanghai',
-          userId: 'user-1',
+      expect(deps.enqueueSource).toHaveBeenCalledWith(
+        {
+          payload: {
+            agentId: 'agent-1',
+            localDate: '2026-05-03',
+            requestedAt: '2026-05-03T18:30:00.000Z',
+            reviewWindowEnd: '2026-05-03T16:00:00.000Z',
+            reviewWindowStart: '2026-05-02T16:00:00.000Z',
+            timezone: 'Asia/Shanghai',
+            userId: 'user-1',
+          },
+          sourceId: 'nightly-review:user-1:agent-1:2026-05-03',
+          sourceType: 'agent.nightly_review.requested',
+          timestamp: new Date('2026-05-03T18:30:00.000Z').getTime(),
         },
-        sourceId: 'nightly-review:user-1:agent-1:2026-05-03',
-        sourceType: 'agent.nightly_review.requested',
-        timestamp: new Date('2026-05-03T18:30:00.000Z').getTime(),
+        { delaySeconds: 0 },
+      );
+    });
+
+    it('staggers the queued start of each agent review for the same user', async () => {
+      /**
+       * Every review run locks the same user's budget rows; enqueueing all of a user's agents
+       * at once makes those runs queue on their own rows.
+       *
+       * @example
+       * expect(delays).toEqual([0, 45, 90]);
+       */
+      const deps = createDeps();
+      deps.listActiveAgentTargets.mockResolvedValue([
+        { agentId: 'agent-1' },
+        { agentId: 'agent-2' },
+        { agentId: 'agent-3' },
+      ]);
+      const service = createSelfReviewScheduleService(deps);
+
+      const summary = await service.dispatchNightlyReviewForUser({
+        requestedAt: new Date('2026-05-03T18:30:00.000Z'),
+        user: {
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          id: 'user-1',
+          timezone: 'Asia/Shanghai',
+        },
       });
+
+      expect(summary).toEqual({ enqueued: 3, skipped: 0 });
+      expect(NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS).toBeGreaterThanOrEqual(30);
+      expect(
+        deps.enqueueSource.mock.calls.map(([input, options]) => [
+          input.payload.agentId,
+          options.delaySeconds,
+        ]),
+      ).toEqual([
+        ['agent-1', 0],
+        ['agent-2', NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS],
+        ['agent-3', 2 * NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS],
+      ]);
     });
 
     it('skips users outside the local night window without enqueueing', async () => {
@@ -157,6 +204,7 @@ describe('nightlyReviewScheduleService', () => {
           }),
           sourceId: 'nightly-review:user-1:agent-1:2026-05-03',
         }),
+        { delaySeconds: 0 },
       );
     });
   });
@@ -416,6 +464,7 @@ describe('nightlyReviewScheduleService', () => {
           agentId: 'agent-1',
           userId: 'user-1',
         },
+        { delaySeconds: 0 },
       );
     });
   });

@@ -111,43 +111,22 @@ lh skill read-resource <id> <path>
 
 ---
 
-## Plugin Management (`lh plugin`)
+## Legacy Plugin Management (`lh legacy-plugin`)
 
-Install and manage plugins (external tool integrations).
+List, search and uninstall legacy 1.0 plugins stored in `user_installed_plugins`. Legacy plugins are read-only: they cannot be created or edited here. Add an MCP server with `lh connector add --url <url>`, and re-sync an existing connection with `lh connector refresh <idOrIdentifier>`.
 
 **Source**: `apps/cli/src/commands/plugin.ts`
 
-### `lh plugin list`
+### `lh legacy-plugin list`
 
 ```bash
-lh plugin list [--json [fields]]
+lh legacy-plugin list [--json [fields]]
 ```
 
 **Table columns**: ID, IDENTIFIER, TYPE, TITLE
 
-### `lh plugin install`
+### `lh legacy-plugin uninstall <id>`
 
 ```bash
-lh plugin install -i <id> --manifest <json> [--type <type>] [--settings <json>]
-```
-
-| Option                  | Description                | Required               |
-| ----------------------- | -------------------------- | ---------------------- |
-| `-i, --identifier <id>` | Plugin identifier          | Yes                    |
-| `--manifest <json>`     | Plugin manifest JSON       | Yes                    |
-| `--type <type>`         | `plugin` or `customPlugin` | No (default: `plugin`) |
-| `--settings <json>`     | Plugin settings JSON       | No                     |
-
-### `lh plugin uninstall <id>`
-
-```bash
-lh plugin uninstall <id> [--yes]
-```
-
-### `lh plugin update <id>`
-
-Requires `--manifest` or `--settings` (at least one); errors if neither is specified.
-
-```bash
-lh plugin update <id> [--manifest <json>] [--settings <json>]
+lh legacy-plugin uninstall <id> [--yes]
 ```

@@ -1,5 +1,6 @@
 // --------------- Core types & utilities ---------------
 // --------------- Registry singleton ---------------
+import { dingtalk } from './dingtalk/definition';
 import { discord } from './discord/definition';
 import { feishu } from './feishu/definitions/feishu';
 import { lark } from './feishu/definitions/lark';
@@ -9,7 +10,9 @@ import { qq } from './qq/definition';
 import { PlatformRegistry } from './registry';
 import { slack } from './slack/definition';
 import { telegram } from './telegram/definition';
+import { webhook } from './webhook/definition';
 import { wechat } from './wechat/definition';
+import { wecom } from './wecom/definition';
 
 export {
   allowFromField,
@@ -111,12 +114,14 @@ export {
   resolveBotConcurrency,
   resolveBotProviderConfig,
   resolveConnectionMode,
+  restrictPlatformToWebhook,
   withResolvedConcurrencySettings,
 } from './utils';
 export type { BotProviderFieldValues, FieldFormatViolation } from './validateFieldFormats';
 export { collectFieldFormatViolations, formatFieldFormatViolations } from './validateFieldFormats';
 
 // --------------- Platform definitions ---------------
+export { dingtalk } from './dingtalk/definition';
 export { discord } from './discord/definition';
 export { feishu } from './feishu/definitions/feishu';
 export { lark } from './feishu/definitions/lark';
@@ -125,7 +130,9 @@ export { line } from './line/definition';
 export { qq } from './qq/definition';
 export { slack } from './slack/definition';
 export { telegram } from './telegram/definition';
+export { webhook } from './webhook/definition';
 export { wechat } from './wechat/definition';
+export { wecom } from './wecom/definition';
 
 export const platformRegistry = new PlatformRegistry();
 
@@ -138,3 +145,6 @@ platformRegistry.register(lark);
 platformRegistry.register(qq);
 platformRegistry.register(wechat);
 platformRegistry.register(line);
+platformRegistry.register(wecom);
+platformRegistry.register(dingtalk);
+platformRegistry.register(webhook);

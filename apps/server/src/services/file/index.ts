@@ -1,7 +1,7 @@
 import { type LobeChatDatabase, type Transaction } from '@lobechat/database';
 import type { FileAccessScope, FileSource } from '@lobechat/types';
 import { ordinaryFileAccessScope } from '@lobechat/types';
-import { inferContentTypeFromImageUrl, nanoid, uuid } from '@lobechat/utils';
+import { inferContentTypeFromImageUrl, nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 import { sha256 } from 'js-sha256';
 
@@ -9,13 +9,19 @@ import { serverDBEnv } from '@/config/db';
 import { FileModel } from '@/database/models/file';
 import { type FileItem } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
+import type { ReadObjectOptions } from '@/server/modules/S3';
 import { TempFileManager } from '@/server/utils/tempFileManager';
 import { isDev } from '@/utils/env';
 
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
 
-export const getFileProxyUrl = (fileId: string): string => `${appEnv.APP_URL}/f/${fileId}`;
+/**
+ * The public `/f/:id` link for a file. Built on `EDGE_URL` or `LOBEHUB_URL` when set (hosts
+ * that answer `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
+ */
+export const getFileProxyUrl = (fileId: string): string =>
+  `${(appEnv.EDGE_URL || appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
 
 export interface FileAccessUrlItem {
   fileId?: string | null;
@@ -26,7 +32,6 @@ export interface FileAccessUrlItem {
 interface FileRecordParams {
   fileHash: string;
   fileType: string;
-  id?: string;
   metadata?: Record<string, unknown>;
   name: string;
   size: number;
@@ -103,19 +108,32 @@ export class FileService {
   }
 
   /**
+   * Like listFileKeys, with each object's ETag (unquoted) and size
+   */
+  public async listFileObjects(prefix: string, limit?: number) {
+    return this.impl.listFileObjects(prefix, limit);
+  }
+
+  /**
    * Get file content
    */
-  public async getFileContent(key: string, byteLength?: number): Promise<string> {
+  public async getFileContent(
+    key: string,
+    byteLength?: number,
+    options?: ReadObjectOptions,
+  ): Promise<string> {
+    if (options) return this.impl.getFileContent(key, byteLength, options);
     return byteLength === undefined
       ? this.impl.getFileContent(key)
       : this.impl.getFileContent(key, byteLength);
   }
 
   /**
-   * Get file byte array
+   * Get file byte array. `options.maxBytes` refuses larger files before reading
+   * them (FileTooLargeError); files of 64 MiB or more are logged.
    */
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.impl.getFileByteArray(key);
+  public async getFileByteArray(key: string, options?: ReadObjectOptions): Promise<Uint8Array> {
+    return options ? this.impl.getFileByteArray(key, options) : this.impl.getFileByteArray(key);
   }
 
   /**
@@ -184,6 +202,9 @@ export class FileService {
    * Get full file URL
    */
   public async getFullFileUrl(url?: string | null, expiresIn?: number): Promise<string> {
+    // Native documents keep their content in the database, not object storage.
+    if (url?.startsWith('internal://')) return '';
+
     return this.impl.getFullFileUrl(url, expiresIn);
   }
 
@@ -223,8 +244,31 @@ export class FileService {
     key: string,
     buffer: Buffer,
     contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
   ): Promise<{ key: string }> {
-    return this.impl.uploadBuffer(key, buffer, contentType);
+    return this.impl.uploadBuffer(key, buffer, contentType, options);
+  }
+
+  /**
+   * Upload content produced piece by piece (e.g. a large export) without
+   * holding all of it in memory.
+   */
+  public async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    return this.impl.uploadStream(key, chunks, contentType, options);
+  }
+
+  /**
+   * Whether this content is already stored under `keyPrefix`: its global file
+   * points there and the object is still in place.
+   */
+  public async isContentStored(fileHash: string, keyPrefix: string): Promise<boolean> {
+    const { isExist, url } = await this.fileModel.checkHash(fileHash);
+    return isExist && !!url?.startsWith(keyPrefix) && (await this.isStoredFileAvailable(url));
   }
 
   private async isStoredFileAvailable(url: string): Promise<boolean> {
@@ -288,7 +332,6 @@ export class FileService {
         {
           fileHash: params.fileHash,
           fileType: params.fileType,
-          id: params.id,
           metadata: params.metadata,
           name: params.name,
           size: params.size,
@@ -422,14 +465,10 @@ export class FileService {
     }
     const hash = sha256(buffer);
 
-    // Generate UUID for cleaner URLs
-    const fileId = uuid();
-
     // Use common method to create file record
     const { fileId: createdId, url } = await this.createFileRecord({
       fileHash: hash,
       fileType,
-      id: fileId, // Use UUID instead of auto-generated ID
       // Keep generated/base64 uploads compatible with UI hash-dedup, which reads metadata.path.
       metadata: {
         date: new Date().toISOString().slice(0, 10),
@@ -468,7 +507,6 @@ export class FileService {
     const name = pathname.split('/').pop() || 'unknown';
     const size = buffer.length;
     const hash = sha256(buffer);
-    const fileId = uuid();
 
     // Derive dirname from pathname for metadata compatibility with UI upload path.
     // UI stores { date, dirname, filename, path } in globalFiles.metadata;
@@ -481,7 +519,6 @@ export class FileService {
       {
         fileHash: hash,
         fileType: mimeType,
-        id: fileId,
         metadata: {
           date: new Date().toISOString().slice(0, 10),
           dirname,
@@ -504,69 +541,27 @@ export class FileService {
   }
 
   /**
-   * Download file from external URL, upload to S3, and create database record
-   * @param externalUrl - External file URL to download (e.g., Discord CDN)
-   * @param pathname - File storage path in S3 (must include file extension)
-   * @returns Contains key (storage path), fileId (database record ID) and url (proxy access path)
+   * Downloads a stored file to a temp path. `maxBytes` (optional) refuses a file larger than the
+   * limit before any bytes are read, by the stored size, and again by the bytes actually received.
+   * Callers that do not pass it (skill ZIP import) keep their own limits.
    */
-  public async uploadFromUrl(
-    externalUrl: string,
-    pathname: string,
-  ): Promise<{ fileId: string; key: string; url: string }> {
-    const response = await fetch(externalUrl);
-
-    if (!response.ok) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `Failed to download file from URL: ${response.status} ${response.statusText}`,
-      });
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-
-    // Upload to storage (S3 or local)
-    const { key } = await this.uploadMedia(pathname, buffer);
-
-    // Extract filename from pathname
-    const name = pathname.split('/').pop() || 'unknown';
-
-    // Calculate file metadata
-    const size = buffer.length;
-    let fileType = response.headers.get('content-type') || '';
-    if (!fileType || fileType === 'application/octet-stream') {
-      try {
-        fileType = inferContentTypeFromImageUrl(pathname);
-      } catch {
-        // inferContentTypeFromImageUrl throws for non-image extensions — fall back
-        fileType = fileType || 'application/octet-stream';
-      }
-    }
-    const hash = sha256(buffer);
-
-    // Generate UUID for cleaner URLs
-    const fileId = uuid();
-
-    // Use common method to create file record
-    const { fileId: createdId, url } = await this.createFileRecord({
-      fileHash: hash,
-      fileType,
-      id: fileId,
-      name,
-      size,
-      url: key,
-    });
-
-    return { fileId: createdId, key, url };
-  }
-
   async downloadFileToLocal(
     fileId: string,
     accessScope: FileAccessScope = ordinaryFileAccessScope,
-  ): Promise<{ cleanup: () => void; file: FileItem; filePath: string }> {
+    options: { maxBytes?: number } = {},
+  ): Promise<{ cleanup: () => Promise<void>; file: FileItem; filePath: string }> {
     const file = await this.fileModel.findById(fileId, { accessScope });
     if (!file) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
     }
+
+    const { maxBytes } = options;
+    const tooLarge = () =>
+      new TRPCError({
+        code: 'PAYLOAD_TOO_LARGE',
+        message: `Files larger than ${maxBytes} bytes cannot be parsed in memory`,
+      });
+    if (maxBytes !== undefined && file.size > maxBytes) throw tooLarge();
 
     let content: Uint8Array | undefined;
     try {
@@ -584,6 +579,7 @@ export class FileService {
     }
 
     if (!content) throw new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' });
+    if (maxBytes !== undefined && content.byteLength > maxBytes) throw tooLarge();
 
     const dir = nanoid();
     const tempManager = new TempFileManager(dir);

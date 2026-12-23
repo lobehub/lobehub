@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import type { IdentityForInjection, IdentityListItem } from '@lobechat/types';
+import type { IdentityListItem } from '@lobechat/types';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement, useEffect } from 'react';
@@ -19,6 +19,7 @@ import { setScopedMutate } from '@/libs/swr/mutate';
 import { memoryCRUDService, userMemoryService } from '@/services/userMemory';
 import { identitySelectors, useUserMemoryStore } from '@/store/userMemory';
 
+import type { IdentityForInjection } from '../../types';
 import { identityScopeOf } from '../../utils/replica';
 import { identityInitialState } from './initialState';
 import { globalIdentitiesResource, identityListResource } from './projection';

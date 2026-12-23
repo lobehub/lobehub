@@ -1,5 +1,5 @@
 import type { SignalMetadata, SignalStatus } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createInsertSchema } from 'drizzle-zod';
 
@@ -89,6 +89,8 @@ export const signals = pgTable(
     index('signals_status_created_at_idx').on(t.status, t.createdAt),
     index('signals_account_created_at_idx').on(t.accountId, t.createdAt),
     index('signals_user_id_idx').on(t.userId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('signals_agent_id_idx').on(t.agentId).where(isNotNull(t.agentId)),
     // Retention sweep: newest-first within one (user, channel, source) bucket.
     index('signals_user_scope_source_created_at_idx').on(
       t.userId,

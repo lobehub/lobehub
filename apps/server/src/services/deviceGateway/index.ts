@@ -1,4 +1,5 @@
 import { type DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
+import type { ManagedCredentialCommandResult } from '@lobechat/device-control';
 import {
   describeGatewayRequestFailure,
   type DeviceStatusResult,
@@ -11,6 +12,7 @@ import debug from 'debug';
 import { gatewayEnv } from '@/envs/gateway';
 import { redisService } from '@/server/services/redis';
 
+import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
 import { resolveDeviceClientKinds } from './clientKinds';
 import * as clientUpdate from './clientUpdate';
@@ -24,6 +26,7 @@ import * as workspace from './workspace';
 
 const log = debug('lobe-server:device-gateway');
 
+export type { AgentCredentialRpcAddress, AgentCredentialRpcResult } from './agentCredentials';
 export { isPathWithinRoot, joinDevicePath } from './paths';
 export { isValidDirectoryName } from '@lobechat/utils/directoryName';
 
@@ -102,6 +105,17 @@ export class DeviceGateway {
     );
   }
 
+  async runManagedCredentialCommand(
+    address: { deviceId: string; userId: string; workspaceId?: string },
+    ticket: string,
+  ) {
+    const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
+      { ...address, clientKinds: ['cli'], timeout: 55_000 },
+      { method: 'runManagedCredentialCommand', params: { ticket } },
+    );
+    return response?.success ? response.data : undefined;
+  }
+
   // Pass a `workspaceId` to address a workspace-owned device pool (the gateway
   // routes to the `workspace:<id>` principal); omit it for the personal pool.
   async queryDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[]> {
@@ -111,40 +125,58 @@ export class DeviceGateway {
     return this.readDevices(
       'queryDeviceList',
       { userId, workspaceId },
-      async () => {
-        const devices = await client.queryDeviceList(userId, workspaceId);
-        // The gateway already dedupes to one entry per physical device, with its
-        // live connections nested as `channels`. Map to the runtime shape; every
-        // returned device has at least one channel, so it's online.
-        return devices.map((d) => ({
-          // `channels` may be absent if the gateway worker deploy lags behind the
-          // server (separate Cloudflare deploy); tolerate the legacy flat shape.
-          //
-          // Sorted newest-first because every consumer reads `channels[0]` as
-          // "this device's current connection" — the settings row's
-          // "Connected {time}", a ghost row's `lastSeen`, its hostname/platform
-          // fallback — while `sortDevicesByActivity` ranks by the FRESHEST
-          // channel. The gateway promises no order, so leaving it raw lets a
-          // multi-channel device rank by one connection and get labelled with
-          // another. Normalising here (the single entry point both `listDevices`
-          // and `getScopedOnlineDevices` pull channels through) makes
-          // `channels[0]` mean the same thing everywhere.
-          channels: (d.channels ?? [])
-            .map((c) => ({
-              channel: c.channel,
-              connectedAt: new Date(c.connectedAt).toISOString(),
-              connectionId: c.connectionId,
-            }))
-            .sort((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt)),
-          deviceId: d.deviceId,
-          hostname: d.hostname,
-          lastSeen: new Date(d.connectedAt).toISOString(),
-          online: true,
-          platform: d.platform,
-        }));
-      },
+      () => this.fetchDeviceList(client, userId, workspaceId),
       [],
     );
+  }
+
+  async readDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[] | null> {
+    const client = this.getClient();
+    if (!client) return null;
+
+    return this.readDevices<DeviceAttachment[] | null>(
+      'readDeviceList',
+      { userId, workspaceId },
+      () => this.fetchDeviceList(client, userId, workspaceId),
+      null,
+    );
+  }
+
+  private async fetchDeviceList(
+    client: GatewayHttpClient,
+    userId: string,
+    workspaceId?: string,
+  ): Promise<DeviceAttachment[]> {
+    const devices = await client.queryDeviceList(userId, workspaceId);
+    // The gateway already dedupes to one entry per physical device, with its
+    // live connections nested as `channels`. Map to the runtime shape; every
+    // returned device has at least one channel, so it's online.
+    return devices.map((d) => ({
+      // `channels` may be absent if the gateway worker deploy lags behind the
+      // server (separate Cloudflare deploy); tolerate the legacy flat shape.
+      //
+      // Sorted newest-first because every consumer reads `channels[0]` as
+      // "this device's current connection" — the settings row's
+      // "Connected {time}", a ghost row's `lastSeen`, its hostname/platform
+      // fallback — while `sortDevicesByActivity` ranks by the FRESHEST
+      // channel. The gateway promises no order, so leaving it raw lets a
+      // multi-channel device rank by one connection and get labelled with
+      // another. Normalising here (the single entry point both `listDevices`
+      // and `getScopedOnlineDevices` pull channels through) makes
+      // `channels[0]` mean the same thing everywhere.
+      channels: (d.channels ?? [])
+        .map((c) => ({
+          channel: c.channel,
+          connectedAt: new Date(c.connectedAt).toISOString(),
+          connectionId: c.connectionId,
+        }))
+        .sort((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt)),
+      deviceId: d.deviceId,
+      hostname: d.hostname,
+      lastSeen: new Date(d.connectedAt).toISOString(),
+      online: true,
+      platform: d.platform,
+    }));
   }
 
   /**
@@ -303,6 +335,10 @@ export class DeviceGateway {
     return agents.claudeCodeQuota(this.clientGetter, ...args);
   }
 
+  antigravityQuota(...args: DeviceRpcArgs<typeof agents.antigravityQuota>) {
+    return agents.antigravityQuota(this.clientGetter, ...args);
+  }
+
   codexQuota(...args: DeviceRpcArgs<typeof agents.codexQuota>) {
     return agents.codexQuota(this.clientGetter, ...args);
   }
@@ -341,6 +377,14 @@ export class DeviceGateway {
 
   addGitWorktree(...args: DeviceRpcArgs<typeof gitWrite.addGitWorktree>) {
     return gitWrite.addGitWorktree(this.clientGetter, ...args);
+  }
+
+  cleanupOwnedWorktree(...args: DeviceRpcArgs<typeof gitWrite.cleanupOwnedWorktree>) {
+    return gitWrite.cleanupOwnedWorktree(this.clientGetter, ...args);
+  }
+
+  restoreOwnedWorktree(...args: DeviceRpcArgs<typeof gitWrite.restoreOwnedWorktree>) {
+    return gitWrite.restoreOwnedWorktree(this.clientGetter, ...args);
   }
 
   pullGitBranch(...args: DeviceRpcArgs<typeof gitWrite.pullGitBranch>) {
@@ -385,6 +429,10 @@ export class DeviceGateway {
 
   getLocalFilePreview(...args: DeviceRpcArgs<typeof projectFiles.getLocalFilePreview>) {
     return projectFiles.getLocalFilePreview(this.clientGetter, ...args);
+  }
+
+  readFileForExport(...args: DeviceRpcArgs<typeof projectFiles.readFileForExport>) {
+    return projectFiles.readFileForExport(this.clientGetter, ...args);
   }
 
   copyAssetForPublish(...args: DeviceRpcArgs<typeof projectFiles.copyAssetForPublish>) {
@@ -463,6 +511,14 @@ export class DeviceGateway {
     return agents.executeMcpCall(this.clientGetter, ...args);
   }
 
+  listMcpTools(...args: DeviceRpcArgs<typeof agents.listMcpTools>) {
+    return agents.listMcpTools(this.clientGetter, ...args);
+  }
+
+  readMcpUiResource(...args: DeviceRpcArgs<typeof agents.readMcpUiResource>) {
+    return agents.readMcpUiResource(this.clientGetter, ...args);
+  }
+
   executeMessageApi(...args: DeviceRpcArgs<typeof agents.executeMessageApi>) {
     return agents.executeMessageApi(this.clientGetter, ...args);
   }
@@ -481,6 +537,10 @@ export class DeviceGateway {
 
   installAppUpdate(...args: DeviceRpcArgs<typeof clientUpdate.installAppUpdate>) {
     return clientUpdate.installAppUpdate(this.clientGetter, ...args);
+  }
+
+  restartApp(...args: DeviceRpcArgs<typeof clientUpdate.restartApp>) {
+    return clientUpdate.restartApp(this.clientGetter, ...args);
   }
 
   createTerminalSession(...args: DeviceRpcArgs<typeof terminal.createTerminalSession>) {
@@ -513,6 +573,51 @@ export class DeviceGateway {
 
   restartCli(...args: DeviceRpcArgs<typeof clientUpdate.restartCli>) {
     return clientUpdate.restartCli(this.clientGetter, ...args);
+  }
+
+  installAgentCredential(...args: DeviceRpcArgs<typeof agentCredentials.installAgentCredential>) {
+    return agentCredentials.installAgentCredential(this.clientGetter, ...args);
+  }
+
+  removeAgentCredential(...args: DeviceRpcArgs<typeof agentCredentials.removeAgentCredential>) {
+    return agentCredentials.removeAgentCredential(this.clientGetter, ...args);
+  }
+
+  checkAgentCredential(...args: DeviceRpcArgs<typeof agentCredentials.checkAgentCredential>) {
+    return agentCredentials.checkAgentCredential(this.clientGetter, ...args);
+  }
+
+  /**
+   * Nudge a connected managed cloud device's activity reporter while a person
+   * is actively reading, editing or typing against it. Best-effort: an offline
+   * device or unconfigured gateway resolves `false` without throwing.
+   */
+  async touchDeviceActivity(address: {
+    deviceId: string;
+    userId: string;
+    workspaceId?: string;
+  }): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+
+    try {
+      const response = await client.invokeRpc<{ ok: boolean }>(
+        { ...address, channel: 'cli', timeout: 5000 },
+        { method: 'touchActivity', params: {} },
+      );
+      if (!response?.success) {
+        log(
+          'touchDeviceActivity unsuccessful for deviceId=%s: %s',
+          address.deviceId,
+          response?.error ?? 'no response',
+        );
+        return false;
+      }
+      return true;
+    } catch (error) {
+      log('touchDeviceActivity failed for deviceId=%s: %O', address.deviceId, error);
+      return false;
+    }
   }
 
   private getClient(): GatewayHttpClient | null {

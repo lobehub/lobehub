@@ -1,6 +1,10 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 
-import { lambdaClient } from '@/libs/trpc/client';
+import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
+import {
+  handleDocumentCountLimitError,
+  revalidateAuthoredDocumentCount,
+} from '@/services/document/countLimit';
 import {
   type CheckFileHashResult,
   type FileItem,
@@ -11,8 +15,10 @@ import {
   type UploadFileParams,
 } from '@/types/files';
 
-interface CreateFileParams extends Omit<UploadFileParams, 'url'> {
+interface CreateFileParams extends Omit<UploadFileParams, 'hash' | 'url'> {
   conversationAgentId?: string;
+  /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
+  hash: string;
   knowledgeBaseId?: string;
   parentId?: string;
   url: string;
@@ -23,10 +29,13 @@ export class FileService {
   rehostImage = async (url: string) => lambdaClient.file.rehostImage.mutate({ url });
 
   createFile = async (
-    params: UploadFileParams & {
+    params: Omit<UploadFileParams, 'hash' | 'url'> & {
       /** Agent whose conversation this upload is attached to; the server resolves its visibility. */
       conversationAgentId?: string;
+      /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
+      hash: string;
       parentId?: string;
+      url: string;
       /**
        * Workspace visibility for the new file. `undefined` lets the server
        * apply its default (top-level workspace uploads default to `'private'`,
@@ -35,8 +44,13 @@ export class FileService {
       visibility?: 'private' | 'public';
     },
     knowledgeBaseId?: string,
+    /** Pins the scope the file is created in; `undefined` follows the active workspace. */
+    workspaceId?: string | null,
   ): Promise<{ id: string; url: string }> => {
-    return lambdaClient.file.createFile.mutate({ ...params, knowledgeBaseId } as CreateFileParams);
+    return scopedLambdaClient(workspaceId).file.createFile.mutate({
+      ...params,
+      knowledgeBaseId,
+    } satisfies CreateFileParams);
   };
 
   getFile = async (id: string): Promise<FileItem> => {
@@ -76,6 +90,12 @@ export class FileService {
     await lambdaClient.file.removeFiles.mutate({ ids });
   };
 
+  /** The caller's unlinked files: uploads whose owner is gone but that still count toward storage. */
+  listOrphanedFiles = async () => lambdaClient.file.listOrphanedFiles.query();
+
+  removeOrphanedFiles = async (ids: string[]) =>
+    lambdaClient.file.removeOrphanedFiles.mutate({ ids });
+
   // V2.0 Migrate from getFiles to getKnowledgeItems
   getKnowledgeItems = async (params: QueryFileListParams) => {
     return lambdaClient.file.getKnowledgeItems.query(params as QueryFileListSchemaType);
@@ -110,19 +130,21 @@ export class FileService {
         ? await lambdaClient.file.getFileItemById.query({ id: doc.fileId })
         : undefined;
 
-      // Convert document to FileListItem format
+      // Convert document to FileListItem format. A parsed file is addressed by its
+      // `docs_` id while its chunks and tasks belong to the backing `file_` row, so
+      // take them from there instead of reporting "no chunks" (#18051).
       return {
-        chunkCount: null,
-        chunkingError: null,
-        chunkingStatus: null,
+        chunkCount: backingFile?.chunkCount ?? null,
+        chunkingError: backingFile?.chunkingError ?? null,
+        chunkingStatus: backingFile?.chunkingStatus ?? null,
         content: doc.content,
         createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
         editorData: doc.editorData,
-        embeddingError: null,
-        embeddingStatus: null,
+        embeddingError: backingFile?.embeddingError ?? null,
+        embeddingStatus: backingFile?.embeddingStatus ?? null,
         fileId: doc.fileId,
         fileType: backingFile?.fileType || doc.fileType || CUSTOM_DOCUMENT_FILE_TYPE,
-        finishEmbedding: false,
+        finishEmbedding: backingFile?.finishEmbedding ?? false,
         id: doc.id,
         metadata: doc.metadata,
         name: backingFile?.name || doc.title || doc.filename || 'Untitled',
@@ -143,8 +165,11 @@ export class FileService {
     return lambdaClient.document.getFolderBreadcrumb.query({ slug });
   };
 
-  checkFileHash = async (hash: string): Promise<CheckFileHashResult> => {
-    return lambdaClient.file.checkFileHash.mutate({ hash });
+  checkFileHash = async (
+    hash: string,
+    workspaceId?: string | null,
+  ): Promise<CheckFileHashResult> => {
+    return scopedLambdaClient(workspaceId).file.checkFileHash.mutate({ hash });
   };
 
   removeFileAsyncTask = async (id: string, type: 'embedding' | 'chunk') => {
@@ -181,12 +206,23 @@ export class FileService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ) => {
-    return lambdaClient.file.transferEntity.mutate({
-      entityType,
-      id,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const result = await lambdaClient.file.transferEntity.mutate({
+        entityType,
+        id,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      if (entityType !== 'file') {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[FileService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return result;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   copyEntityToWorkspace = async (
@@ -195,12 +231,23 @@ export class FileService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ) => {
-    return lambdaClient.file.copyEntityToWorkspace.mutate({
-      entityType,
-      id,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const result = await lambdaClient.file.copyEntityToWorkspace.mutate({
+        entityType,
+        id,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      if (entityType !== 'file' && targetWorkspaceId === null) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[FileService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return result;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   publishFileToWorkspace = async (id: string): Promise<void> => {

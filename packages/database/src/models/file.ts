@@ -1,5 +1,6 @@
-import type { FileAccessScope, FileSource, QueryFileListParams } from '@lobechat/types';
+import type { FileAccessScope, QueryFileListParams } from '@lobechat/types';
 import {
+  FileSource,
   FilesTabs,
   getAgentShareFileProvenance,
   ordinaryFileAccessScope,
@@ -21,32 +22,31 @@ import {
   sql,
   sum,
 } from 'drizzle-orm';
-import type { PgTransaction } from 'drizzle-orm/pg-core';
 
+import {
+  deleteFileChunks,
+  FileDeletionRepository,
+  findEmojiReferences,
+  findReferencedFileIds,
+} from '../repositories/fileDeletion';
 import type { FileItem, NewFile, NewGlobalFile } from '../schemas';
 import {
-  agentsFiles,
   asyncTasks,
   channelMessageFiles,
-  chunks,
-  documentChunks,
   documents,
-  embeddings,
-  fileChunks,
   files,
   filesToSessions,
-  generations,
   globalFiles,
   knowledgeBaseFiles,
   knowledgeBases,
+  meetings,
   messages,
   messagesFiles,
-  messageTTS,
   topics,
   users,
-  verifyEvidence,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
@@ -108,6 +108,22 @@ export class FileModel {
     insertToGlobalFiles?: boolean,
     trx?: Transaction,
   ): Promise<{ id: string }> => {
+    // Entry points validate the name; this keeps a writer that still loses it
+    // (see `resolveMissingFileRecordName`) from failing the NOT NULL column and
+    // dropping the file. Warn with type, source and the call stack only (no
+    // url or metadata), so the writer that lost it can be found and fixed.
+    const defaultName = resolveMissingFileRecordName(params);
+    if (defaultName) {
+      console.warn(
+        '[FileModel.create] file record had no name; defaulted it (source=%s, fileType=%s, knowledgeBase=%s)\n%s',
+        params.source ?? 'none',
+        params.fileType,
+        params.knowledgeBaseId ? 'yes' : 'no',
+        new Error('file record without a name').stack,
+      );
+      params = { ...params, name: defaultName };
+    }
+
     const executeInTransaction = async (tx: Transaction): Promise<FileItem> => {
       if (insertToGlobalFiles) {
         await tx
@@ -157,7 +173,15 @@ export class FileModel {
   };
 
   createGlobalFile = async (file: Omit<NewGlobalFile, 'id' | 'userId'>) => {
-    return this.db.insert(globalFiles).values(file).returning();
+    return this.db
+      .insert(globalFiles)
+      .values(file)
+      .onConflictDoUpdate({
+        target: globalFiles.hashId,
+        set: { metadata: file.metadata, url: file.url },
+        setWhere: ne(globalFiles.url, file.url),
+      })
+      .returning();
   };
 
   updateGlobalFile = async (
@@ -200,7 +224,7 @@ export class FileModel {
     const fileHash = file.fileHash;
 
     // 1. Delete related chunks
-    await this.deleteFileChunks(tx as any, [id]);
+    await deleteFileChunks(tx, [id]);
 
     // 2. Delete mirror documents whose source is this file. Without this,
     // documents.fileId would be set null by FK and leave orphan rows behind
@@ -241,7 +265,7 @@ export class FileModel {
 
     // delete the file from global file if it is not used by other files
     // if `DISABLE_REMOVE_GLOBAL_FILE` is true, we will not remove the global file
-    if (fileCount === 0 && removeGlobalFile) {
+    if (fileCount === 0 && removeGlobalFile && !(await this.hasEmojiReference(tx, [fileHash]))) {
       await tx.delete(globalFiles).where(eq(globalFiles.hashId, fileHash));
 
       return file;
@@ -304,66 +328,14 @@ export class FileModel {
         .for('update');
       if (!file) return;
 
-      const [messageReference] = await trx
-        .select({ id: messagesFiles.fileId })
-        .from(messagesFiles)
-        .where(eq(messagesFiles.fileId, id))
-        .limit(1);
-      if (messageReference) return;
-      const [channelReference] = await trx
-        .select({ id: channelMessageFiles.fileId })
-        .from(channelMessageFiles)
-        .where(eq(channelMessageFiles.fileId, id))
-        .limit(1);
-      if (channelReference) return;
-
-      const [sessionReference] = await trx
-        .select({ id: filesToSessions.fileId })
-        .from(filesToSessions)
-        .where(eq(filesToSessions.fileId, id))
-        .limit(1);
-      if (sessionReference) return;
-
-      // Content references keep hidden uploads alive, including soft-deleted documents.
-      // The file lock conflicts with FK inserts, so concurrent attachments cannot be lost.
-      // Upload sessions and derived chunks are bookkeeping, not surviving content owners.
-      const [contentReference] = await trx
-        .select({ id: documents.fileId })
-        .from(documents)
-        .where(eq(documents.fileId, id))
-        .unionAll(
-          trx
-            .select({ id: knowledgeBaseFiles.fileId })
-            .from(knowledgeBaseFiles)
-            .where(eq(knowledgeBaseFiles.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: agentsFiles.fileId })
-            .from(agentsFiles)
-            .where(eq(agentsFiles.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: generations.fileId })
-            .from(generations)
-            .where(eq(generations.fileId, id)),
-        )
-        .unionAll(
-          trx.select({ id: messageTTS.fileId }).from(messageTTS).where(eq(messageTTS.fileId, id)),
-        )
-        .unionAll(
-          trx
-            .select({ id: verifyEvidence.fileId })
-            .from(verifyEvidence)
-            .where(eq(verifyEvidence.fileId, id)),
-        )
-        .limit(1);
-      if (contentReference) return;
+      if ((await findReferencedFileIds(trx, [id])).size > 0) return;
 
       return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope);
     });
   };
+
+  private hasEmojiReference = async (db: Transaction, hashList: string[]) =>
+    (await findEmojiReferences(db, hashList)).length > 0;
 
   deleteGlobalFile = async (hashId: string) => {
     return this.db.delete(globalFiles).where(eq(globalFiles.hashId, hashId));
@@ -399,86 +371,14 @@ export class FileModel {
     return Number(row?.totalSize ?? 0);
   };
 
-  deleteMany = async (
-    ids: string[],
-    removeGlobalFile: boolean = true,
-    options?: { restrictToCreator?: boolean },
-  ) => {
-    if (ids.length === 0) return [];
-
-    return await this.db.transaction(async (trx) => {
-      // 1. First get the file list to return the deleted files
-      const fileList = await trx.query.files.findMany({
-        where: and(
-          inArray(files.id, ids),
-          this.ownership(),
-          notAgentShareFile(files.metadata),
-          // Workspace bulk deletes from non-owner members only touch their own rows.
-          options?.restrictToCreator ? eq(files.userId, this.userId) : undefined,
-        ),
-      });
-
-      if (fileList.length === 0) return [];
-
-      const targetIds = fileList.map((file) => file.id);
-
-      // Extract file hashes that need to be checked
-      const hashList = fileList.map((file) => file.fileHash!).filter(Boolean);
-
-      // 2. Delete related chunks
-      await this.deleteFileChunks(trx as any, targetIds);
-
-      // 3. Delete mirror documents (sourceType='file') so they don't linger as
-      // orphans with fileId set to null after the file row is removed.
-      await trx
-        .delete(documents)
-        .where(
-          and(
-            inArray(documents.fileId, targetIds),
-            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-            eq(documents.sourceType, 'file'),
-          ),
-        );
-
-      // 4. Delete chunk/embedding asyncTasks attached to these files.
-      const taskIds = fileList
-        .flatMap((file) => [file.chunkTaskId, file.embeddingTaskId])
-        .filter((taskId): taskId is string => Boolean(taskId));
-      if (taskIds.length > 0) {
-        await trx.delete(asyncTasks).where(inArray(asyncTasks.id, taskIds));
-      }
-
-      // 5. Delete file records
-      await trx.delete(files).where(and(inArray(files.id, targetIds), this.ownership()));
-
-      // If global files don't need to be deleted, no storage object should be removed.
-      if (!removeGlobalFile || hashList.length === 0) return [];
-
-      // 4. Find hashes that are no longer referenced
-      const remainingFiles = await trx
-        .select({
-          fileHash: files.fileHash,
-        })
-        .from(files)
-        .where(inArray(files.fileHash, hashList));
-
-      // Put still-in-use hashes into a Set for quick lookup
-      const usedHashes = new Set(remainingFiles.map((file) => file.fileHash));
-
-      // Find hashes to delete (those no longer used by any file)
-      const hashesToDelete = hashList.filter((hash) => !usedHashes.has(hash));
-
-      if (hashesToDelete.length === 0) return [];
-
-      // 5. Delete global files that are no longer referenced
-      await trx.delete(globalFiles).where(inArray(globalFiles.hashId, hashesToDelete));
-
-      const hashesToDeleteSet = new Set(hashesToDelete);
-
-      // Return only files whose backing global object became unreferenced.
-      return fileList.filter((file) => file.fileHash && hashesToDeleteSet.has(file.fileHash));
-    });
-  };
+  /**
+   * Delete the caller's library files with their chunks, mirror documents and
+   * tasks, releasing `global_files` no remaining row uses. The unit of work
+   * spans those aggregates, so it lives in {@link FileDeletionRepository}; this
+   * forwards to it.
+   */
+  deleteMany = (...args: Parameters<FileDeletionRepository['deleteMany']>) =>
+    new FileDeletionRepository(this.db, this.userId, this.workspaceId).deleteMany(...args);
 
   clear = async () => {
     return this.db.delete(files).where(this.ownership());
@@ -652,6 +552,24 @@ export class FileModel {
     return rows.map((row) => row.id);
   };
 
+  /**
+   * Audio owned by a meeting, reached through the meeting rather than the
+   * resource library. A member who can read a public meeting may play its
+   * recording even though the upload itself stays private to the creator.
+   * Only `meeting`-source uploads of that creator qualify, so arbitrary
+   * attachments keep their own visibility.
+   */
+  findMeetingAudio = async (id: string, ownerId: string) => {
+    return this.db.query.files.findFirst({
+      where: and(
+        eq(files.id, id),
+        eq(files.userId, ownerId),
+        eq(files.source, FileSource.Meeting),
+        notAgentShareFile(files.metadata),
+      ),
+    });
+  };
+
   findById = async (
     id: string,
     options: { accessScope?: FileAccessScope; transaction?: Transaction } = {},
@@ -741,8 +659,9 @@ export class FileModel {
    * so a file still referenced elsewhere would silently disappear from there.
    * A candidate is therefore preserved (excluded) when it is still attached:
    * - to a message in another topic (or a message with no topic),
-   * - at the session level (`files_to_sessions`), which outlives a single topic, or
-   * - to a public Channel message (`channel_message_files`).
+   * - at the session level (`files_to_sessions`), which outlives a single topic,
+   * - to a public Channel message (`channel_message_files`), or
+   * - as a meeting recording (`meetings.audio_file_id`), which outlives the topic too.
    *
    * Session-level files are likewise never returned, matching the behaviour
    * documented on {@link findFilesToInitInSandbox}.
@@ -757,7 +676,7 @@ export class FileModel {
     const candidateIds = candidates.map((row) => row.id);
     if (candidateIds.length === 0) return [];
 
-    const [messageRefsOutsideTopic, sessionRefs, channelRefs] = await Promise.all([
+    const [messageRefsOutsideTopic, sessionRefs, channelRefs, meetingRefs] = await Promise.all([
       // same file attached to a message in a different topic (or no topic)
       this.db
         .selectDistinct({ id: messagesFiles.fileId })
@@ -783,12 +702,20 @@ export class FileModel {
         .selectDistinct({ id: channelMessageFiles.fileId })
         .from(channelMessageFiles)
         .where(inArray(channelMessageFiles.fileId, candidateIds)),
+      // same file is the recording of a meeting — the FK would null it out
+      this.db
+        .selectDistinct({ id: meetings.audioFileId })
+        .from(meetings)
+        .where(inArray(meetings.audioFileId, candidateIds)),
     ]);
 
     const referencedElsewhere = new Set<string>([
       ...messageRefsOutsideTopic.map((row) => row.id),
       ...sessionRefs.map((row) => row.id),
       ...channelRefs.map((row) => row.id),
+      // `audio_file_id` is nullable; `inArray` already excludes NULL rows, the
+      // filter only narrows the type for the set below.
+      ...meetingRefs.map((row) => row.id).filter((id): id is string => Boolean(id)),
     ]);
 
     return candidateIds.filter((id) => !referencedElsewhere.has(id));
@@ -848,58 +775,6 @@ export class FileModel {
     this.db.query.files.findMany({
       where: and(or(...fileNames.map((name) => like(files.name, `${name}%`))), this.ownership()),
     });
-
-  // Abstract common method for deleting chunks
-  private deleteFileChunks = async (trx: PgTransaction<any>, fileIds: string[]) => {
-    /* v8 ignore next -- unreachable: both callers pass a non-empty list ([id] in deleteInTransaction; deleteMany returns early when no file matched) */
-    if (fileIds.length === 0) return;
-
-    // Get all chunk IDs related to the files to be deleted (knowledge base protection logic removed)
-    const relatedChunks = await trx
-      .select({ chunkId: fileChunks.chunkId })
-      .from(fileChunks)
-      .where(inArray(fileChunks.fileId, fileIds));
-
-    const chunkIds = relatedChunks.map((c) => c.chunkId).filter(Boolean) as string[];
-
-    if (chunkIds.length === 0) return;
-
-    // Batch processing configuration
-    const BATCH_SIZE = 1000;
-    const MAX_CONCURRENT_BATCHES = 3;
-
-    // Process in batches concurrently
-    for (let i = 0; i < chunkIds.length; i += BATCH_SIZE * MAX_CONCURRENT_BATCHES) {
-      const batchPromises = [];
-
-      // Create multiple parallel batches
-      for (let j = 0; j < MAX_CONCURRENT_BATCHES; j++) {
-        const startIdx = i + j * BATCH_SIZE;
-        if (startIdx >= chunkIds.length) break;
-
-        const batchChunkIds = chunkIds.slice(startIdx, startIdx + BATCH_SIZE);
-        /* v8 ignore next -- unreachable: the break above guarantees startIdx < chunkIds.length, so the slice is never empty */
-        if (batchChunkIds.length === 0) continue;
-
-        // Process each batch in the correct deletion order.
-        const batchPromise = (async () => {
-          await trx.delete(embeddings).where(inArray(embeddings.chunkId, batchChunkIds));
-          await trx.delete(documentChunks).where(inArray(documentChunks.chunkId, batchChunkIds));
-          await trx.delete(chunks).where(inArray(chunks.id, batchChunkIds));
-        })();
-
-        batchPromises.push(batchPromise);
-      }
-
-      // Wait for all tasks in the current batch to complete
-      await Promise.all(batchPromises);
-    }
-
-    // 4. Finally delete fileChunks association table records
-    await trx.delete(fileChunks).where(inArray(fileChunks.fileId, fileIds));
-
-    return chunkIds;
-  };
 
   // ========== Transfer / Copy ==========
 

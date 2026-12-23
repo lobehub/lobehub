@@ -8,6 +8,7 @@ import { ONBOARDING_UNDERSTANDING } from './agents/onboarding-understanding';
 import { PAGE_AGENT } from './agents/page-agent';
 import { SELF_FEEDBACK_INTENT } from './agents/self-feedback-intent';
 import { SELF_REFLECTION } from './agents/self-reflection';
+import { SKILL_CURATOR } from './agents/skill-curator';
 import { SKILL_MANAGEMENT } from './agents/skill-management';
 import { TASK_AGENT } from './agents/task-agent';
 import { VERIFY_AGENT } from './agents/verify-agent';
@@ -31,6 +32,7 @@ export type { ProjectCoordinatorContext } from './agents/project-coordinator';
 export { createProjectCoordinatorAgentConfig } from './agents/project-coordinator';
 export { SELF_FEEDBACK_INTENT } from './agents/self-feedback-intent';
 export { SELF_REFLECTION } from './agents/self-reflection';
+export { SKILL_CURATOR } from './agents/skill-curator';
 export { SKILL_MANAGEMENT } from './agents/skill-management';
 export { TASK_AGENT } from './agents/task-agent';
 export { VERIFY_AGENT } from './agents/verify-agent';
@@ -50,6 +52,7 @@ export const BUILTIN_AGENTS: Record<BuiltinAgentSlug, BuiltinAgentDefinition> = 
   [BUILTIN_AGENT_SLUGS.pageAgent]: PAGE_AGENT,
   [BUILTIN_AGENT_SLUGS.selfFeedbackIntent]: SELF_FEEDBACK_INTENT,
   [BUILTIN_AGENT_SLUGS.selfReflection]: SELF_REFLECTION,
+  [BUILTIN_AGENT_SLUGS.skillCurator]: SKILL_CURATOR,
   [BUILTIN_AGENT_SLUGS.skillManagement]: SKILL_MANAGEMENT,
   [BUILTIN_AGENT_SLUGS.taskAgent]: TASK_AGENT,
   [BUILTIN_AGENT_SLUGS.verifyAgent]: VERIFY_AGENT,
@@ -67,6 +70,7 @@ export const SELF_ITERATION_AGENT_SLUGS = new Set<BuiltinAgentSlug>([
   BUILTIN_AGENT_SLUGS.nightlyReview,
   BUILTIN_AGENT_SLUGS.selfFeedbackIntent,
   BUILTIN_AGENT_SLUGS.selfReflection,
+  BUILTIN_AGENT_SLUGS.skillCurator,
   BUILTIN_AGENT_SLUGS.skillManagement,
 ]);
 
@@ -82,6 +86,10 @@ export const getAgentPersistConfig = (slug: string) => {
   return { ...agent.persist, slug: agent.slug };
 };
 
+/** A reply-language preference is injected only when the user chose a locale. */
+export const getReplyLanguageInstruction = (locale: string) =>
+  `Preferred reply language: ${locale}. Use this language unless the user explicitly asks to switch.`;
+
 /**
  * Get runtime config for a builtin agent
  * @param slug - The builtin agent slug
@@ -94,5 +102,13 @@ export const getAgentRuntimeConfig = (slug: string, ctx: RuntimeContext) => {
 
   // Handle both function and plain object forms
   const runtime = agent.runtime;
-  return typeof runtime === 'function' ? runtime(ctx) : runtime;
+  const config = typeof runtime === 'function' ? runtime(ctx) : runtime;
+  if (!ctx.userLocale) return config;
+
+  return {
+    ...config,
+    systemRole: [config.systemRole, getReplyLanguageInstruction(ctx.userLocale)]
+      .filter(Boolean)
+      .join('\n\n'),
+  };
 };

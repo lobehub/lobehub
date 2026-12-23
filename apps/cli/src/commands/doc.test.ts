@@ -108,11 +108,7 @@ describe('doc command', () => {
       await program.parseAsync(['node', 'test', 'doc', 'list', '--json']);
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        JSON.stringify(
-          [{ ...docs[0], url: 'https://app.lobehub.com/resource/page/doc1' }],
-          null,
-          2,
-        ),
+        JSON.stringify([{ ...docs[0], url: 'https://lobehub.com/resource/page/doc1' }], null, 2),
       );
     });
 
@@ -225,12 +221,10 @@ describe('doc command', () => {
 
     it('should report truncation when --all reaches its page cap', async () => {
       mockTrpcClient.document.queryDocuments.query.mockReset();
-      mockTrpcClient.document.queryDocuments.query.mockImplementation(
-        async ({ current }: any) => ({
-          items: [{ id: `doc${current}`, title: 'A' }],
-          total: 5000,
-        }),
-      );
+      mockTrpcClient.document.queryDocuments.query.mockImplementation(async ({ current }: any) => ({
+        items: [{ id: `doc${current}`, title: 'A' }],
+        total: 5000,
+      }));
       const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
       try {
@@ -260,12 +254,10 @@ describe('doc command', () => {
 
     it('should not report a complete total when --all is capped in table mode', async () => {
       mockTrpcClient.document.queryDocuments.query.mockReset();
-      mockTrpcClient.document.queryDocuments.query.mockImplementation(
-        async ({ current }: any) => ({
-          items: [{ id: `doc${current}`, title: 'A' }],
-          total: 1200,
-        }),
-      );
+      mockTrpcClient.document.queryDocuments.query.mockImplementation(async ({ current }: any) => ({
+        items: [{ id: `doc${current}`, title: 'A' }],
+        total: 1200,
+      }));
 
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'doc', 'list', '-L', '1', '--all']);
@@ -332,7 +324,7 @@ describe('doc command', () => {
 
       expect(consoleSpy).toHaveBeenCalledWith(
         JSON.stringify(
-          { ...doc, url: 'https://app.lobehub.com/resource/library/kb1/file/doc1' },
+          { ...doc, url: 'https://lobehub.com/resource/library/kb1/file/doc1' },
           null,
           2,
         ),
@@ -799,11 +791,7 @@ describe('doc command', () => {
       await program.parseAsync(['node', 'test', 'doc', 'topic-docs', 'topic_123', '--json']);
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        JSON.stringify(
-          [{ ...docs[0], url: 'https://app.lobehub.com/resource/page/doc1' }],
-          null,
-          2,
-        ),
+        JSON.stringify([{ ...docs[0], url: 'https://lobehub.com/resource/page/doc1' }], null, 2),
       );
     });
 

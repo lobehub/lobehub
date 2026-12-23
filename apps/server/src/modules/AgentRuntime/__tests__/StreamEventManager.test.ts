@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  compareStreamIds,
   getDefaultReasonDetail,
   StreamEventManager,
   stripFinalStateInEventData,
@@ -18,13 +19,39 @@ const mockBlockingRedis = {
   xread: vi.fn(),
 };
 
-const mockRedis = {
+const mockRedis: Record<string, any> = {
   del: vi.fn(),
   duplicate: vi.fn(() => mockBlockingRedis),
   expire: vi.fn(),
   keys: vi.fn(),
+  /** Runs the queued XADD / EXPIRE mocks; a rejection becomes that command's error reply. */
+  pipeline: vi.fn(() => {
+    const queued: (() => unknown)[] = [];
+    const pipeline = {
+      exec: async () =>
+        Promise.all(
+          queued.map(async (run) => {
+            try {
+              return [null, await run()];
+            } catch (error) {
+              return [error, null];
+            }
+          }),
+        ),
+      expire: (...args: unknown[]) => {
+        queued.push(() => mockRedis.expire(...args));
+        return pipeline;
+      },
+      xadd: (...args: unknown[]) => {
+        queued.push(() => mockRedis.xadd(...args));
+        return pipeline;
+      },
+    };
+    return pipeline;
+  }),
   quit: vi.fn(),
   xadd: vi.fn(),
+  xdel: vi.fn(),
   xread: vi.fn(),
   xrevrange: vi.fn(),
   xrange: vi.fn(),
@@ -40,6 +67,34 @@ describe('StreamEventManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     streamManager = new StreamEventManager();
+  });
+
+  describe('compareStreamIds', () => {
+    it('orders by milliseconds, then sequence', () => {
+      expect(compareStreamIds('9-5', '10-0')).toBeLessThan(0);
+      expect(compareStreamIds('10-2', '10-10')).toBeLessThan(0);
+      expect(compareStreamIds('10-1', '10-1')).toBe(0);
+      expect(compareStreamIds('11', '10-99')).toBeGreaterThan(0);
+    });
+
+    it('fails closed for a cursor that is not a stream id', () => {
+      expect(compareStreamIds('missing', '1-0')).toBeNaN();
+      expect(compareStreamIds('1-0', '1-x')).toBeNaN();
+    });
+  });
+
+  describe('deleteStreamEvents', () => {
+    it('removes the given entries from the operation stream', async () => {
+      await streamManager.deleteStreamEvents('op-1', ['1-0', '2-0']);
+
+      expect(mockRedis.xdel).toHaveBeenCalledWith('agent_runtime_stream:op-1', '1-0', '2-0');
+    });
+
+    it('skips the round trip when there is nothing to delete', async () => {
+      await streamManager.deleteStreamEvents('op-1', []);
+
+      expect(mockRedis.xdel).not.toHaveBeenCalled();
+    });
   });
 
   describe('publishAgentRuntimeInit', () => {
@@ -111,13 +166,65 @@ describe('StreamEventManager', () => {
       expect((await streamManager.getStreamHistoryPage('op-1')).available).toBe(false);
       mockRedis.xrange.mockResolvedValueOnce([]);
       expect((await streamManager.getStreamHistoryPage('op-1')).available).toBe(false);
-      mockRedis.xrange.mockResolvedValueOnce([]);
+      // Missing cursor on an expired stream: no entry, and no init to anchor it.
+      mockRedis.xrange.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
       expect((await streamManager.getStreamHistoryPage('op-1', '1-0')).available).toBe(false);
+    });
+
+    // A superseded `tools_calling` snapshot is removed after a newer entry lands,
+    // so a follower whose cursor was that snapshot must keep paging, not fail.
+    it('continues after a cursor whose snapshot was removed mid-stream', async () => {
+      mockRedis.xrange
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([row('1-0', 'agent_runtime_init')])
+        .mockResolvedValueOnce([row('4-0', 'stream_chunk')]);
+
+      const page = await streamManager.getStreamHistoryPage('op-1', '3-0', 2);
+
+      expect(page).toMatchObject({ available: true, hasMore: false, nextCursor: '4-0' });
+      expect(page.events.map((event) => event.id)).toEqual(['4-0']);
+    });
+
+    it('fails closed for a missing cursor with nothing after it or no init before it', async () => {
+      mockRedis.xrange
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([row('1-0', 'agent_runtime_init')])
+        .mockResolvedValueOnce([]);
+      expect((await streamManager.getStreamHistoryPage('op-1', '3-0')).available).toBe(false);
+
+      mockRedis.xrange
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([row('5-0', 'agent_runtime_init')]);
+      expect((await streamManager.getStreamHistoryPage('op-1', '3-0')).available).toBe(false);
+
+      mockRedis.xrange
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([row('1-0', 'stream_chunk')]);
+      expect((await streamManager.getStreamHistoryPage('op-1', '3-0')).available).toBe(false);
     });
 
     it('propagates Redis errors instead of reporting an empty successful history', async () => {
       mockRedis.xrange.mockRejectedValueOnce(new Error('Redis unavailable'));
       await expect(streamManager.getStreamHistoryPage('op-1')).rejects.toThrow('Redis unavailable');
+    });
+  });
+
+  describe('publish failure logging', () => {
+    it('logs the error message, not the ReplyError that carries the event payload', async () => {
+      const error = Object.assign(new Error('OOM command not allowed'), {
+        command: { args: ['secret-conversation-payload'], name: 'xadd' },
+      });
+      mockRedis.xadd.mockRejectedValueOnce(error);
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(
+        streamManager.publishAgentRuntimeInit('op-1', { createdAt: '', status: 'idle' } as any),
+      ).rejects.toThrow('OOM command not allowed');
+
+      const logged = JSON.stringify(spy.mock.calls);
+      expect(logged).toContain('OOM command not allowed');
+      expect(logged).not.toContain('secret-conversation-payload');
+      spy.mockRestore();
     });
   });
 
@@ -579,6 +686,42 @@ describe('StreamEventManager', () => {
       expect(mockBlockingRedis.xread).toHaveBeenCalledTimes(1);
       expect(mockRedis.xread).not.toHaveBeenCalled();
       expect(mockBlockingRedis.disconnect).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('publishStreamEvent step_start', () => {
+    const storedData = () => {
+      const dataArg = mockRedis.xadd.mock.calls[0]?.find(
+        (a: any) => typeof a === 'string' && a.startsWith('{'),
+      );
+      return JSON.parse(dataArg);
+    };
+
+    // The snapshot is a whole message list per step (megabytes on a long topic).
+    // Its consumers get it from the gateway push; nothing reads it back from the
+    // stream, so keeping a copy per step only grew the stream and every replay.
+    it('keeps the uiMessages snapshot out of the stored stream entry', async () => {
+      mockRedis.xadd.mockResolvedValue('event-id-step');
+
+      await streamManager.publishStreamEvent('op-step', {
+        data: { llmCalls: 3, uiMessages: [{ content: 'x'.repeat(64), id: 'msg_1' }] },
+        stepIndex: 4,
+        type: 'step_start',
+      });
+
+      expect(storedData()).toEqual({ llmCalls: 3 });
+    });
+
+    it('stores a protocol-2 step_start unchanged', async () => {
+      mockRedis.xadd.mockResolvedValue('event-id-step');
+
+      await streamManager.publishStreamEvent('op-step', {
+        data: { llmCalls: 1, messageRevision: 4 },
+        stepIndex: 4,
+        type: 'step_start',
+      });
+
+      expect(storedData()).toEqual({ llmCalls: 1, messageRevision: 4 });
     });
   });
 

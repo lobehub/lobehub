@@ -504,44 +504,18 @@ describe('AgentRuntimeService', () => {
       const mockRuntime = { step: vi.fn().mockResolvedValue(mockStepResult) };
       vi.spyOn(service as any, 'createAgentRuntime').mockReturnValue({ runtime: mockRuntime });
 
-      // Initial load returns running state; the post-step interrupt check
-      // reads the sentinel instead of the state blob
+      // Initial load returns running state; the stop lands while the step runs
       mockCoordinator.loadAgentState.mockResolvedValueOnce(mockState);
-      mockCoordinator.isInterrupted.mockResolvedValueOnce(true);
+      mockCoordinator.isStopped.mockResolvedValueOnce(true);
 
       const result = await service.executeStep(mockParams);
 
       // The step result should reflect the interrupted status
       expect(result.state).toEqual(expect.objectContaining({ status: 'interrupted' }));
       expect(result.nextStepScheduled).toBe(false);
+      // The check does not load a second copy of the state blob.
+      expect(mockCoordinator.loadAgentState).toHaveBeenCalledTimes(1);
       // saveStepResult should be called with interrupted state
-      expect(mockCoordinator.saveStepResult).toHaveBeenCalledWith(
-        'test-operation-1',
-        expect.objectContaining({
-          newState: expect.objectContaining({ status: 'interrupted' }),
-        }),
-      );
-    });
-
-    it('should detect an interruption written by an old worker without a sentinel', async () => {
-      const mockStepResult = {
-        events: [],
-        newState: { ...mockState, status: 'running', stepCount: 2 },
-        nextContext: mockParams.context,
-      };
-
-      const mockRuntime = { step: vi.fn().mockResolvedValue(mockStepResult) };
-      vi.spyOn(service as any, 'createAgentRuntime').mockReturnValue({ runtime: mockRuntime });
-      mockCoordinator.loadAgentState
-        .mockResolvedValueOnce(mockState)
-        .mockResolvedValueOnce({ ...mockState, status: 'interrupted' });
-      mockCoordinator.isInterrupted.mockResolvedValueOnce(false);
-
-      const result = await service.executeStep(mockParams);
-
-      expect(result.state).toEqual(expect.objectContaining({ status: 'interrupted' }));
-      expect(result.nextStepScheduled).toBe(false);
-      expect(mockCoordinator.loadAgentState).toHaveBeenCalledTimes(2);
       expect(mockCoordinator.saveStepResult).toHaveBeenCalledWith(
         'test-operation-1',
         expect.objectContaining({
@@ -575,10 +549,10 @@ describe('AgentRuntimeService', () => {
             },
           };
         });
-        mockCoordinator.loadAgentState
-          .mockResolvedValueOnce(mockState)
-          .mockResolvedValue({ ...mockState, status: 'interrupted' });
+        mockCoordinator.loadAgentState.mockResolvedValueOnce(mockState);
         mockCoordinator.isInterrupted.mockResolvedValue(false);
+        mockCoordinator.loadAgentStatus.mockResolvedValue('interrupted');
+        mockCoordinator.isStopped.mockResolvedValue(true);
 
         const execution = service.executeStep(mockParams);
         await vi.advanceTimersByTimeAsync(0);
@@ -644,7 +618,7 @@ describe('AgentRuntimeService', () => {
       };
       vi.spyOn(service as any, 'createAgentRuntime').mockReturnValue({ runtime: mockRuntime });
       mockCoordinator.loadAgentState.mockResolvedValueOnce(mockState);
-      mockCoordinator.isInterrupted.mockResolvedValueOnce(true);
+      mockCoordinator.isStopped.mockResolvedValueOnce(true);
 
       const mixedBatchContext = {
         ...mockParams.context!,

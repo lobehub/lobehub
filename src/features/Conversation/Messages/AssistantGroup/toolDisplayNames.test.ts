@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
 
 import {
+  areWorkflowToolsComplete,
   formatReasoningDuration,
   getToolDisplayName,
   getWorkflowStreamingHeadlineState,
@@ -223,8 +225,30 @@ describe('reasoning headline extraction', () => {
     // the plugin i18n namespace is not registered in the test harness, so the
     // label falls back to the apiName; the shape under test is label + keyword.
     expect(state.kind).toBe('tool');
-    expect((state as any).fallbackTool).toMatch(/ monthly\.ts$/);
+    expect((state as any).fallbackTool).toMatch(/ npx tsx scripts\/gross-margin\/monthly\.ts$/);
     expect((state as any).fallbackTool).not.toContain('set -a');
+  });
+
+  it('renders a running undescribed shell command as what it does', () => {
+    const state = getWorkflowStreamingHeadlineState([
+      blk({
+        id: '0',
+        tools: [
+          {
+            apiName: 'Bash',
+            arguments: JSON.stringify({ command: 'cd /repo && rg -n "TODO" src' }),
+            id: 't1',
+            identifier: 'claude-code',
+          } as any,
+        ],
+      }),
+    ]);
+
+    // The plugin namespace is not loaded here, so the label resolves to its key.
+    expect(state).toMatchObject({
+      fallbackTool: 'builtins.shellCommand.search TODO in src',
+      kind: 'tool',
+    });
   });
 
   it('uses prose state when the trailing block is prose', () => {
@@ -314,5 +338,35 @@ describe('formatReasoningDuration', () => {
     expect(formatReasoningDuration(3_600_000)).toBe('1h');
     expect(formatReasoningDuration(3_660_000)).toBe('1h 1m');
     expect(formatReasoningDuration(3_599_000)).toBe('59m 59s');
+  });
+});
+
+describe('areWorkflowToolsComplete', () => {
+  it('treats an empty tool list as complete so tool-less workflows can settle', () => {
+    expect(areWorkflowToolsComplete([])).toBe(true);
+  });
+
+  it('returns false when all tools are awaiting pending intervention', () => {
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'Bash', id: 't1', intervention: { status: 'pending' } } as any,
+      ]),
+    ).toBe(false);
+  });
+
+  it('requires every non-pending tool to have a non-loading result', () => {
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'search', id: 't1', result: { content: 'ok' } } as any,
+        { apiName: 'search', id: 't2', result: { content: LOADING_FLAT } } as any,
+      ]),
+    ).toBe(false);
+
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'search', id: 't1', result: { content: 'ok' } } as any,
+        { apiName: 'search', id: 't2', result: { content: 'done' } } as any,
+      ]),
+    ).toBe(true);
   });
 });

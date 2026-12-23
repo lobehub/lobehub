@@ -37,13 +37,13 @@ const PromptTransformAction = memo<PromptTransformActionProps>(
     const menuItems = useMemo(
       () => [
         {
-          icon: <Sparkles size={16} />,
+          icon: <Sparkles size="1em" />,
           key: 'rewrite',
           label: t('promptTransform.actions.rewrite'),
           onClick: rewritePrompt,
         },
         {
-          icon: <Languages size={16} />,
+          icon: <Languages size="1em" />,
           key: 'translate',
           label: t('promptTransform.actions.translate'),
           onClick: translatePrompt,

@@ -4,6 +4,7 @@ export const LobeAgentApiName = {
   analyzeMedia: 'analyzeMedia',
   askUserQuestion: 'askUserQuestion',
   callSubAgent: 'callSubAgent',
+  cancelSubAgent: 'cancelSubAgent',
   clearTodos: 'clearTodos',
   createPlan: 'createPlan',
   createTodos: 'createTodos',
@@ -155,7 +156,38 @@ export interface CallSubAgentParams {
    * keeps its previous history, instead of starting a fresh one.
    */
   subAgentId?: string;
+  /** Stop the sub-agent after this many ms. Defaults to {@link DEFAULT_SUB_AGENT_TIMEOUT_MS}. */
   timeout?: number;
+}
+
+/** `callSubAgent` deadline when the call sets no `timeout` (the manifest documents it as 30 min). */
+export const DEFAULT_SUB_AGENT_TIMEOUT_MS = 30 * 60 * 1000;
+
+/**
+ * Shortest `callSubAgent` timeout accepted. Anything below reads as seconds or
+ * minutes passed for milliseconds and would stop the sub-agent at once.
+ */
+export const MIN_SUB_AGENT_TIMEOUT_MS = 60 * 1000;
+
+/**
+ * Parameters for cancelSubAgent API
+ * Stop a running sub-agent dispatched earlier by callSubAgent.
+ */
+export interface CancelSubAgentParams {
+  /** Why the sub-agent is no longer needed; kept on the tool call for the UI. */
+  reason?: string;
+  /** Id of the sub-agent to stop (from its `<sub_agent id>` trailer). */
+  subAgentId: string;
+}
+
+/** State persisted on the cancelSubAgent tool message. */
+export interface CancelSubAgentState {
+  /**
+   * - `cancelled`: the sub-agent was stopped.
+   * - `not_running`: it had already finished or stopped; nothing was cancelled.
+   */
+  status: 'cancelled' | 'not_running';
+  threadId: string;
 }
 
 /** Execution stats reported back by a finished sub-agent run. */
@@ -217,7 +249,18 @@ export interface CallSubAgentState extends SubAgentRunStats {
    */
   sender?: { agentId: string; name: string };
   status?: 'pending' | 'completed' | 'error';
+  /**
+   * This call sent its instruction to a sub-agent that was still running: it
+   * was queued for that run's next step, and the row only holds the receipt.
+   */
+  steered?: boolean;
   threadId: string;
+  /**
+   * The run hit its `timeout`. With `status: 'completed'` it wrapped up and the
+   * result is its summary, marked as cut short; with `status: 'error'` it was
+   * stopped before it could, and the result says so.
+   */
+  timedOut?: boolean;
 }
 
 // ==================== Todo Item ====================

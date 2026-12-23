@@ -3,7 +3,8 @@ import type { ToolIntervention } from '@lobechat/types';
 
 import type { PersistToolBatchEntry, SubagentRunsState } from '../subagentCoordinator';
 import { createSubagentRunsState } from '../subagentCoordinator';
-import type { ExternalSignalContext, ToolCallPayload } from '../types';
+import type { HeteroResyncChannel } from '../textSnapshot';
+import type { ExternalSignalContext, HeteroBackgroundTask, ToolCallPayload } from '../types';
 
 /**
  * Main-agent run coordinator — shared, side-effect-free state machine for the
@@ -121,6 +122,15 @@ export interface MainAgentRunState {
    * tool batches; never reset across turns.
    */
   lastToolMsgIdEver: string | undefined;
+  /**
+   * Snapshot channels where the reducer skipped a `splice` because it started
+   * beyond the text held (it is never appended). Not a protocol by itself: the
+   * server's ingest dry-runs a batch through the reducer BEFORE applying
+   * anything and answers a gap with a whole-batch resync request; the same flag
+   * is what the dry run reads, so the rule has one source. A gap seen on the
+   * real pass is unreachable after that pre-check. Cleared by the interpreter.
+   */
+  resyncSnapshots?: HeteroResyncChannel[];
   /** Nested subagent runs — delegated to `reduceSubagentRuns`. */
   subagents: SubagentRunsState;
   /** Per-turn tool persistence state. */
@@ -193,6 +203,7 @@ export type MainAgentIntent =
   | MainStreamContentIntent
   | MainPersistToolBatchIntent
   | MainUpdateToolStateIntent
+  | MainUpdateBackgroundTaskIntent
   | MainResolveToolResultIntent
   | MainSetToolInterventionIntent
   | MainRecordUsageIntent
@@ -262,6 +273,18 @@ export interface MainUpdateToolStateIntent {
   kind: 'updateToolState';
   pluginState: Record<string, unknown>;
   snapshotSeq: number;
+  toolCallId: string;
+}
+
+/**
+ * Store a background task's latest snapshot on the tool message that started
+ * it, as `pluginState.backgroundTask`. It replaces that one key and leaves the
+ * rest of the plugin state alone; unlike `updateToolState` it may land after
+ * the tool's own result, since a background task outlives its call.
+ */
+export interface MainUpdateBackgroundTaskIntent {
+  backgroundTask: HeteroBackgroundTask;
+  kind: 'updateBackgroundTask';
   toolCallId: string;
 }
 

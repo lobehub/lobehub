@@ -103,6 +103,34 @@ describe('buildStepPresentation', () => {
       expect(presentation.toolsResult).toHaveLength(2);
       expect(presentation.toolsResult?.[1].output).toBe('{"x":1}');
     });
+
+    // The final unresolvable tool names are rejected and the run stops in the
+    // same step; the log line must not read like an ordinary tool step.
+    it('appends the finish reason when the step also ended the run', () => {
+      const { summary } = buildStepPresentation(
+        {
+          events: [{ reason: 'tool_name_unresolved', type: 'done' }],
+          newState: baseState,
+          nextContext: {
+            payload: {
+              toolCount: 1,
+              toolResults: [
+                {
+                  data: 'rejected',
+                  toolCall: { apiName: 'executeCode', identifier: 'builtin-skills' },
+                },
+              ],
+            },
+            phase: 'tools_batch_result',
+          },
+        },
+        5,
+      );
+
+      expect(summary).toBe(
+        '[tools×1] builtin-skills/executeCode → [done] reason=tool_name_unresolved',
+      );
+    });
   });
 
   describe('phase=other / done event', () => {
@@ -151,6 +179,27 @@ describe('buildStepPresentation', () => {
       // summary should include the reasoning preview AND content preview
       expect(summary).toContain('💭 "thinking out loud"');
       expect(summary).toContain('"final answer"');
+    });
+
+    it('keeps each tool call id so the trace can match the call to its result', () => {
+      const { presentation } = buildStepPresentation(
+        {
+          events: [{ result: { content: '' }, type: 'llm_result' }],
+          newState: baseState,
+          nextContext: {
+            payload: {
+              toolsCalling: [
+                { apiName: 'q', arguments: '{}', id: 'call_1', identifier: 'sql' },
+                { apiName: 'r', arguments: '{}', id: 'call_2', identifier: 'web' },
+              ],
+            },
+            phase: 'tool_use',
+          },
+        },
+        25,
+      );
+
+      expect(presentation.toolsCalling?.map((call) => call.id)).toEqual(['call_1', 'call_2']);
     });
 
     it('shows the call-tools arrow when there is no content but tools are calling', () => {

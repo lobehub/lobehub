@@ -2,9 +2,12 @@
 
 import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { cx } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AppWindow,
   Camera,
   Globe,
   Keyboard,
@@ -13,6 +16,7 @@ import {
   MoveVertical,
   ScanText,
   TextCursorInput,
+  X,
 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,38 +24,33 @@ import { useTranslation } from 'react-i18next';
 import type { BrowserApiNameType } from '../../types';
 import { BrowserApiName } from '../../types';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chip: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    gap: 6px;
-    align-items: center;
-
-    min-width: 0;
-    margin-inline-start: 6px;
-    padding-block: 2px;
-    padding-inline: 10px;
-    border-radius: 999px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  icon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextDescription};
-  `,
-  value: css`
-    overflow: hidden;
-
-    min-width: 0;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+const styles = stylex.create({
+  chip: {
+    overflow: 'hidden',
+    display: 'inline-flex',
+    flexShrink: 1,
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: '0',
+    marginInlineStart: '6px',
+    paddingBlock: '2px',
+    paddingInline: '10px',
+    borderRadius: '999px',
+    fontSize: '12px',
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  icon: { flexShrink: 0, color: cssVar.colorTextDescription },
+  value: {
+    overflow: 'hidden',
+    minWidth: '0',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 interface BrowserArgs {
   dx?: number;
@@ -59,6 +58,7 @@ interface BrowserArgs {
   height?: number;
   key?: string;
   ref?: string;
+  tabId?: string;
   text?: string;
   url?: string;
   width?: number;
@@ -68,7 +68,9 @@ interface BrowserArgs {
 
 const API_ICONS: Record<BrowserApiNameType, LucideIcon> = {
   [BrowserApiName.click]: MousePointerClick,
+  [BrowserApiName.closeTab]: X,
   [BrowserApiName.fill]: TextCursorInput,
+  [BrowserApiName.listTabs]: AppWindow,
   [BrowserApiName.navigate]: Globe,
   [BrowserApiName.press]: Keyboard,
   [BrowserApiName.readPage]: ScanText,
@@ -76,6 +78,7 @@ const API_ICONS: Record<BrowserApiNameType, LucideIcon> = {
   [BrowserApiName.scroll]: MoveVertical,
   [BrowserApiName.setViewport]: Monitor,
   [BrowserApiName.snapshot]: ScanText,
+  [BrowserApiName.switchTab]: AppWindow,
 };
 
 const stripProtocol = (url: string): string => url.replace(/^https?:\/\//i, '');
@@ -107,6 +110,10 @@ const getChipValue = (apiName: BrowserApiNameType, args: BrowserArgs): string =>
     case BrowserApiName.scroll: {
       return formatScroll(args);
     }
+    case BrowserApiName.switchTab:
+    case BrowserApiName.closeTab: {
+      return args.tabId || '';
+    }
     case BrowserApiName.setViewport: {
       const { height, width } = args;
       return typeof width === 'number' && typeof height === 'number' ? `${width}×${height}` : '';
@@ -131,9 +138,9 @@ export const BrowserInspector = memo<BuiltinInspectorProps<BrowserArgs>>(
           {value ? `${label}:` : label}
         </span>
         {value && Icon && (
-          <span className={styles.chip}>
-            <Icon className={styles.icon} size={14} />
-            <span className={styles.value}>{value}</span>
+          <span {...stylex.props(styles.chip)}>
+            <Icon className={stylex.props(styles.icon).className} size="1em" />
+            <span {...stylex.props(styles.value)}>{value}</span>
           </span>
         )}
       </div>

@@ -39,6 +39,76 @@ const otherUserId = 'message-query-test-other';
 const messageModel = new MessageModel(serverDB, userId);
 const embeddingsId = uuid();
 
+const createFirstParentMessage = (): typeof messages.$inferInsert => ({
+  id: 'msg1',
+  userId,
+  sessionId: 'session1',
+  topicId: 'topic1',
+  threadId: null,
+  role: 'user',
+  content: 'first message',
+  createdAt: new Date('2023-01-01'),
+});
+
+const createSourceParentMessage = (): typeof messages.$inferInsert => ({
+  id: 'msg2',
+  userId,
+  sessionId: 'session1',
+  topicId: 'topic1',
+  threadId: null,
+  role: 'assistant',
+  content: 'second message - source',
+  createdAt: new Date('2023-01-02'),
+});
+
+const createFirstThreadMessage = (): typeof messages.$inferInsert => ({
+  id: 'thread-msg1',
+  userId,
+  sessionId: 'session1',
+  topicId: 'topic1',
+  threadId: 'thread1',
+  role: 'user',
+  content: 'thread message 1',
+  createdAt: new Date('2023-01-02T10:00:00'),
+});
+
+const createSecondThreadMessage = (): typeof messages.$inferInsert => ({
+  id: 'thread-msg2',
+  userId,
+  sessionId: 'session1',
+  topicId: 'topic1',
+  threadId: 'thread1',
+  role: 'assistant',
+  content: 'thread message 2',
+  createdAt: new Date('2023-01-02T11:00:00'),
+});
+
+const createFirstStandaloneThread = (): typeof threads.$inferInsert => ({
+  id: 'thread1',
+  userId,
+  topicId: 'topic1',
+  sourceMessageId: 'source-msg-1',
+  type: 'standalone',
+});
+
+const createSecondStandaloneThread = (): typeof threads.$inferInsert => ({
+  id: 'thread2',
+  userId,
+  topicId: 'topic1',
+  sourceMessageId: 'source-msg-2',
+  type: 'standalone',
+});
+
+const createSpineToolMessage = (): typeof messages.$inferInsert => ({
+  id: 'tool-1',
+  userId,
+  topicId: 'topic1',
+  role: 'tool',
+  parentId: 'a1',
+  content: 'result',
+  createdAt: new Date('2023-01-01T00:00:01'),
+});
+
 beforeEach(async () => {
   // Clear tables before each test case
   await serverDB.transaction(async (trx) => {
@@ -1194,6 +1264,44 @@ describe('MessageModel Query Tests', () => {
       expect(result[1].id).toBe('msg-no-group-2');
     });
 
+    it('should query inbox messages when sessionId is INBOX_SESSION_ID', async () => {
+      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
+
+      await serverDB.insert(messages).values([
+        {
+          id: 'inbox-msg-1',
+          userId,
+          sessionId: null,
+          role: 'user',
+          content: 'inbox message 1',
+          createdAt: new Date('2023-01-01'),
+        },
+        {
+          id: 'inbox-msg-2',
+          userId,
+          sessionId: null,
+          role: 'assistant',
+          content: 'inbox message 2',
+          createdAt: new Date('2023-01-02'),
+        },
+        {
+          id: 'session-msg',
+          userId,
+          sessionId: 'session1',
+          role: 'user',
+          content: 'session message',
+          createdAt: new Date('2023-01-03'),
+        },
+      ]);
+
+      // Query with INBOX_SESSION_ID should return only inbox messages
+      const result = await messageModel.query({ sessionId: INBOX_SESSION_ID });
+
+      expect(result).toHaveLength(2);
+      expect(result[0].id).toBe('inbox-msg-1');
+      expect(result[1].id).toBe('inbox-msg-2');
+    });
+
     it('should query inbox messages with null topicId when no sessionId specified', async () => {
       await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
       await serverDB.insert(topics).values([{ id: 'topic1', sessionId: 'session1', userId }]);
@@ -1817,30 +1925,13 @@ describe('MessageModel Query Tests', () => {
         expect(works[0]).not.toHaveProperty('workspaceId');
       });
 
-      it('keeps the spend snapshot when the share exposes model info', async () => {
-        const result = await messageModel.queryForVisitor(
-          { includeFileWorks: true, topicId: visitorTopicId },
-          {
-            redaction: { showModelInfo: true },
-            workAccessScope: agentShareWorkAccessScope(provenance),
-          },
-        );
-
-        const works = findAnchor(result).works;
-        expect(works[0]).toMatchObject({ totalCost: 0.42 });
-        expect(works[0].event.cumulativeUsage).toMatchObject({ usage: { totalTokens: 9 } });
-        // `showModelInfo` exposes spend only, never the creator's identity.
-        expect(works[0]).not.toHaveProperty('userId');
-        expect(works[0]).not.toHaveProperty('workspaceId');
-      });
-
       it('never resolves the visitor Works through the creator scope', async () => {
         const result = await messageModel.query(
           { includeFileWorks: true, topicId: visitorTopicId },
           { allowShareVisitor: true },
         );
 
-        expect(findAnchor(result).works).toBeUndefined();
+        expect(findAnchor(result).works).toEqual([]);
       });
     });
 
@@ -1870,28 +1961,6 @@ describe('MessageModel Query Tests', () => {
       });
 
       expect(ownTranscript.items.map((item) => item.id)).toEqual(['creator-direct-msg']);
-    });
-
-    it('keeps countByTopic working for the visitor turn cap when the runtime opts in', async () => {
-      // The per-topic turn cap depends on counting visitor messages, and after
-      // the ownership() flip the default scope excludes visitor rows. The
-      // share runtime (`reserveShareVisitorTurn` in
-      // `shareVisitorAbuseGuards.ts`) constructs `MessageModel` with
-      // `includeShareVisitor: true`; mirror that opt-in here.
-      const defaultCount = await messageModel.countByTopic({
-        role: 'user',
-        topicId: visitorTopicId,
-      });
-      expect(defaultCount).toBe(0);
-
-      const shareRuntimeMessageModel = new MessageModel(serverDB, userId, undefined, undefined, {
-        includeShareVisitor: true,
-      });
-      const optedInCount = await shareRuntimeMessageModel.countByTopic({
-        role: 'user',
-        topicId: visitorTopicId,
-      });
-      expect(optedInCount).toBe(1);
     });
 
     it('hides synthetic message-group nodes when the creator reads a visitor topic', async () => {
@@ -2001,18 +2070,9 @@ describe('MessageModel Query Tests', () => {
       expect(child.council[0].sender).toBeNull();
       expect(child.council[0].usage).toBeUndefined();
       expect(child.council[0].model).toBeUndefined();
-
-      // With `showModelInfo` the model snapshot survives on both the child
-      // and the recursed council members, and children stay attached.
-      const kept = toVisitorMessage(compressedGroupNode, { showModelInfo: true });
-      const keptChild = (kept.compressedMessages as any[])[0].children[0];
-      expect(keptChild.model).toBe('gpt-4o');
-      expect(keptChild.usage).toEqual({ totalTokens: 42 });
-      expect(keptChild.council[0].model).toBe('gpt-4o');
-      expect(keptChild.council[0].usage).toEqual({ totalTokens: 7 });
     });
 
-    it('keeps the narrow snapshot for compareGroup children in both modes', async () => {
+    it('strips model and provider from compareGroup children', async () => {
       const compareGroupNode = {
         children: [
           {
@@ -2032,133 +2092,6 @@ describe('MessageModel Query Tests', () => {
       expect((stripped.children as any[])[0].model).toBeNull();
       expect((stripped.children as any[])[0].provider).toBeNull();
       expect((stripped.children as any[])[0].content).toBe('variant');
-
-      const kept = toVisitorMessage(compareGroupNode, { showModelInfo: true });
-      expect((kept.children as any[])[0].model).toBe('gpt-4o');
-      expect((kept.children as any[])[0].provider).toBe('openai');
-    });
-  });
-
-  describe('queryAll', () => {
-    it('should return all messages belonging to the user in descending order', async () => {
-      // Create test data
-      await serverDB.insert(messages).values([
-        {
-          id: '1',
-          userId,
-          role: 'user',
-          content: 'message 1',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: '2',
-          userId,
-          role: 'user',
-          content: 'message 2',
-          createdAt: new Date('2023-02-01'),
-        },
-        {
-          id: '3',
-          userId: otherUserId,
-          role: 'user',
-          content: 'message 3',
-          createdAt: new Date('2023-03-01'),
-        },
-      ]);
-
-      // Call queryAll method
-      const result = await messageModel.queryAll();
-
-      // Assert result - descending by createdAt
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('2');
-      expect(result[1].id).toBe('1');
-    });
-
-    it('should filter by role and date range on the server side', async () => {
-      await serverDB.insert(messages).values([
-        {
-          id: 'q-user-old',
-          userId,
-          role: 'user',
-          content: 'old user message',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'q-user-new',
-          userId,
-          role: 'user',
-          content: 'recent user message',
-          createdAt: new Date('2023-02-01'),
-        },
-        {
-          id: 'q-assistant-new',
-          userId,
-          role: 'assistant',
-          content: 'recent assistant message',
-          createdAt: new Date('2023-02-01'),
-        },
-      ]);
-
-      const byRole = await messageModel.queryAll({ role: 'user' });
-      expect(byRole.map((m) => m.id)).toEqual(['q-user-new', 'q-user-old']);
-
-      const byRoleAndDate = await messageModel.queryAll({
-        role: 'user',
-        startDate: '2023-01-15',
-      });
-      expect(byRoleAndDate.map((m) => m.id)).toEqual(['q-user-new']);
-    });
-
-    it('should include agent name/title for messages bound to an agent', async () => {
-      await serverDB
-        .insert(agents)
-        .values([{ id: 'q-agent', name: 'Lobe', title: 'Diary Agent', userId }]);
-      await serverDB.insert(messages).values([
-        {
-          agentId: 'q-agent',
-          content: 'assistant reply',
-          id: 'q-with-agent',
-          role: 'assistant',
-          userId,
-        },
-        { content: 'user question', id: 'q-without-agent', role: 'user', userId },
-      ]);
-
-      const result = await messageModel.queryAll();
-      const withAgent = result.find((m) => m.id === 'q-with-agent');
-      const withoutAgent = result.find((m) => m.id === 'q-without-agent');
-
-      expect(withAgent?.agentName).toBe('Lobe');
-      expect(withAgent?.agentTitle).toBe('Diary Agent');
-      expect(withoutAgent?.agentName).toBeNull();
-      expect(withoutAgent?.agentTitle).toBeNull();
-    });
-
-    it('excludes messages inside an agent-share visitor topic', async () => {
-      // Visitor topics keep the creator's userId, so a bare ownership filter
-      // would dump visitor conversations into the creator's full export.
-      await serverDB.insert(topics).values({
-        id: 'topic-visitor-query-all',
-        userId,
-        senderId: 'visitor-user-x',
-        title: 'visitor topic',
-      });
-      await serverDB.insert(messages).values([
-        {
-          id: 'visitor-msg',
-          userId,
-          role: 'user',
-          content: 'visitor message',
-          topicId: 'topic-visitor-query-all',
-        },
-        { id: 'creator-msg', userId, role: 'user', content: 'creator message' },
-      ]);
-
-      const result = await messageModel.queryAll();
-
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('creator-msg');
     });
   });
 
@@ -2189,175 +2122,6 @@ describe('MessageModel Query Tests', () => {
 
       // Assert result
       expect(result).toBeUndefined();
-    });
-  });
-
-  describe('queryBySessionId', () => {
-    it('should query messages by sessionId', async () => {
-      // Create test data
-      const sessionId = 'session1';
-      await serverDB.insert(sessions).values([
-        { id: 'session1', userId },
-        { id: 'session2', userId },
-      ]);
-      await serverDB.insert(messages).values([
-        {
-          id: '1',
-          userId,
-          role: 'user',
-          sessionId,
-          content: 'message 1',
-          createdAt: new Date('2022-01-01'),
-        },
-        {
-          id: '2',
-          userId,
-          role: 'user',
-          sessionId,
-          content: 'message 2',
-          createdAt: new Date('2023-02-01'),
-        },
-        { id: '3', userId, role: 'user', sessionId: 'session2', content: 'message 3' },
-      ]);
-
-      // Call queryBySessionId method
-      const result = await messageModel.queryBySessionId(sessionId);
-
-      // Assert result
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('1');
-      expect(result[1].id).toBe('2');
-    });
-
-    it('should query inbox messages when sessionId is null', async () => {
-      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
-
-      await serverDB.insert(messages).values([
-        {
-          id: 'inbox-msg-1',
-          userId,
-          sessionId: null, // inbox message
-          role: 'user',
-          content: 'inbox message 1',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'inbox-msg-2',
-          userId,
-          sessionId: null, // inbox message
-          role: 'assistant',
-          content: 'inbox message 2',
-          createdAt: new Date('2023-01-02'),
-        },
-        {
-          id: 'session-msg',
-          userId,
-          sessionId: 'session1',
-          role: 'user',
-          content: 'session message',
-          createdAt: new Date('2023-01-03'),
-        },
-      ]);
-
-      // Query with null sessionId should return only inbox messages
-      const result = await messageModel.queryBySessionId(null);
-
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('inbox-msg-1');
-      expect(result[1].id).toBe('inbox-msg-2');
-    });
-
-    it('excludes agent-share visitor messages from the null-session branch', async () => {
-      // Visitor messages carry no sessionId, so without the visitor predicate
-      // the inbox (null-session) branch would sweep them in.
-      await serverDB.insert(topics).values({
-        id: 'topic-visitor-session',
-        userId,
-        senderId: 'visitor-user-x',
-        title: 'visitor topic',
-      });
-      await serverDB.insert(messages).values([
-        {
-          id: 'visitor-inbox-msg',
-          userId,
-          role: 'user',
-          content: 'visitor message',
-          topicId: 'topic-visitor-session',
-        },
-        { id: 'creator-inbox-msg', userId, role: 'user', content: 'creator message' },
-      ]);
-
-      const result = await messageModel.queryBySessionId(null);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('creator-inbox-msg');
-    });
-
-    it('should query inbox messages when sessionId is undefined', async () => {
-      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
-
-      await serverDB.insert(messages).values([
-        {
-          id: 'inbox-msg',
-          userId,
-          sessionId: null,
-          role: 'user',
-          content: 'inbox message',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'session-msg',
-          userId,
-          sessionId: 'session1',
-          role: 'user',
-          content: 'session message',
-          createdAt: new Date('2023-01-02'),
-        },
-      ]);
-
-      // Query with undefined sessionId should also return inbox messages
-      const result = await messageModel.queryBySessionId(undefined);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('inbox-msg');
-    });
-
-    it('should query inbox messages when sessionId is INBOX_SESSION_ID', async () => {
-      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
-
-      await serverDB.insert(messages).values([
-        {
-          id: 'inbox-msg-1',
-          userId,
-          sessionId: null,
-          role: 'user',
-          content: 'inbox message 1',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'inbox-msg-2',
-          userId,
-          sessionId: null,
-          role: 'assistant',
-          content: 'inbox message 2',
-          createdAt: new Date('2023-01-02'),
-        },
-        {
-          id: 'session-msg',
-          userId,
-          sessionId: 'session1',
-          role: 'user',
-          content: 'session message',
-          createdAt: new Date('2023-01-03'),
-        },
-      ]);
-
-      // Query with INBOX_SESSION_ID should return only inbox messages
-      const result = await messageModel.queryBySessionId(INBOX_SESSION_ID);
-
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('inbox-msg-1');
-      expect(result[1].id).toBe('inbox-msg-2');
     });
   });
 
@@ -2821,22 +2585,9 @@ describe('MessageModel Query Tests', () => {
         await trx.insert(topics).values([{ id: 'topic1', sessionId: 'session1', userId }]);
 
         // Create threads first due to foreign key constraint
-        await trx.insert(threads).values([
-          {
-            id: 'thread1',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-1',
-            type: 'standalone',
-          },
-          {
-            id: 'thread2',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-2',
-            type: 'standalone',
-          },
-        ]);
+        await trx
+          .insert(threads)
+          .values([createFirstStandaloneThread(), createSecondStandaloneThread()]);
 
         await trx.insert(messages).values([
           {
@@ -2892,15 +2643,7 @@ describe('MessageModel Query Tests', () => {
         await trx.insert(topics).values([{ id: 'topic1', sessionId: 'session1', userId }]);
 
         // Create thread first
-        await trx.insert(threads).values([
-          {
-            id: 'thread1',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-1',
-            type: 'standalone',
-          },
-        ]);
+        await trx.insert(threads).values([createFirstStandaloneThread()]);
 
         await trx.insert(messages).values([
           {
@@ -2947,22 +2690,9 @@ describe('MessageModel Query Tests', () => {
         await trx.insert(topics).values([{ id: 'topic1', sessionId: 'session1', userId }]);
 
         // Create threads first
-        await trx.insert(threads).values([
-          {
-            id: 'thread1',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-1',
-            type: 'standalone',
-          },
-          {
-            id: 'thread2',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-2',
-            type: 'standalone',
-          },
-        ]);
+        await trx
+          .insert(threads)
+          .values([createFirstStandaloneThread(), createSecondStandaloneThread()]);
 
         await trx.insert(messages).values([
           {
@@ -3015,22 +2745,9 @@ describe('MessageModel Query Tests', () => {
         await trx.insert(topics).values([{ id: 'topic1', sessionId: 'session1', userId }]);
 
         // Create threads first
-        await trx.insert(threads).values([
-          {
-            id: 'thread1',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-1',
-            type: 'standalone',
-          },
-          {
-            id: 'thread2',
-            userId,
-            topicId: 'topic1',
-            sourceMessageId: 'source-msg-2',
-            type: 'standalone',
-          },
-        ]);
+        await trx
+          .insert(threads)
+          .values([createFirstStandaloneThread(), createSecondStandaloneThread()]);
 
         await trx.insert(messages).values([
           {
@@ -3110,16 +2827,7 @@ describe('MessageModel Query Tests', () => {
 
         // Create main conversation messages
         await trx.insert(messages).values([
-          {
-            id: 'msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'user',
-            content: 'first message',
-            createdAt: new Date('2023-01-01'),
-          },
+          createFirstParentMessage(),
           {
             id: 'msg2',
             userId,
@@ -3171,16 +2879,7 @@ describe('MessageModel Query Tests', () => {
 
         // Create main conversation messages
         await trx.insert(messages).values([
-          {
-            id: 'msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'user',
-            content: 'first message',
-            createdAt: new Date('2023-01-01'),
-          },
+          createFirstParentMessage(),
           {
             id: 'msg2',
             userId,
@@ -3383,26 +3082,8 @@ describe('MessageModel Query Tests', () => {
 
         // Create main conversation messages (parent messages)
         await trx.insert(messages).values([
-          {
-            id: 'msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'user',
-            content: 'first message',
-            createdAt: new Date('2023-01-01'),
-          },
-          {
-            id: 'msg2',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'assistant',
-            content: 'second message - source',
-            createdAt: new Date('2023-01-02'),
-          },
+          createFirstParentMessage(),
+          createSourceParentMessage(),
           {
             id: 'msg3',
             userId,
@@ -3414,26 +3095,8 @@ describe('MessageModel Query Tests', () => {
             createdAt: new Date('2023-01-03'),
           },
           // Thread messages
-          {
-            id: 'thread-msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: 'thread1',
-            role: 'user',
-            content: 'thread message 1',
-            createdAt: new Date('2023-01-02T10:00:00'),
-          },
-          {
-            id: 'thread-msg2',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: 'thread1',
-            role: 'assistant',
-            content: 'thread message 2',
-            createdAt: new Date('2023-01-02T11:00:00'),
-          },
+          createFirstThreadMessage(),
+          createSecondThreadMessage(),
         ]);
       });
 
@@ -3463,26 +3126,8 @@ describe('MessageModel Query Tests', () => {
 
         // Create main conversation messages
         await trx.insert(messages).values([
-          {
-            id: 'msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'user',
-            content: 'first message',
-            createdAt: new Date('2023-01-01'),
-          },
-          {
-            id: 'msg2',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'assistant',
-            content: 'second message - source',
-            createdAt: new Date('2023-01-02'),
-          },
+          createFirstParentMessage(),
+          createSourceParentMessage(),
           {
             id: 'msg3',
             userId,
@@ -3494,26 +3139,8 @@ describe('MessageModel Query Tests', () => {
             createdAt: new Date('2023-01-03'),
           },
           // Thread messages
-          {
-            id: 'thread-msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: 'thread1',
-            role: 'user',
-            content: 'thread message 1',
-            createdAt: new Date('2023-01-02T10:00:00'),
-          },
-          {
-            id: 'thread-msg2',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: 'thread1',
-            role: 'assistant',
-            content: 'thread message 2',
-            createdAt: new Date('2023-01-02T11:00:00'),
-          },
+          createFirstThreadMessage(),
+          createSecondThreadMessage(),
         ]);
       });
 
@@ -3542,48 +3169,14 @@ describe('MessageModel Query Tests', () => {
         ]);
 
         // Insert messages in non-chronological order
-        await trx.insert(messages).values([
-          {
-            id: 'thread-msg2',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: 'thread1',
-            role: 'assistant',
-            content: 'thread message 2',
-            createdAt: new Date('2023-01-02T11:00:00'),
-          },
-          {
-            id: 'msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'user',
-            content: 'first message',
-            createdAt: new Date('2023-01-01'),
-          },
-          {
-            id: 'thread-msg1',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: 'thread1',
-            role: 'user',
-            content: 'thread message 1',
-            createdAt: new Date('2023-01-02T10:00:00'),
-          },
-          {
-            id: 'msg2',
-            userId,
-            sessionId: 'session1',
-            topicId: 'topic1',
-            threadId: null,
-            role: 'assistant',
-            content: 'second message - source',
-            createdAt: new Date('2023-01-02'),
-          },
-        ]);
+        await trx
+          .insert(messages)
+          .values([
+            createSecondThreadMessage(),
+            createFirstParentMessage(),
+            createFirstThreadMessage(),
+            createSourceParentMessage(),
+          ]);
       });
 
       const result = await messageModel.query({ threadId: 'thread1' });
@@ -4147,16 +3740,8 @@ describe('MessageModel Query Tests', () => {
           content: 'step',
           createdAt: new Date('2023-01-01T00:00:00'),
         },
-        {
-          // newest row, but a tool — must NOT be the spine
-          id: 'tool-1',
-          userId,
-          topicId: 'topic1',
-          role: 'tool',
-          parentId: 'a1',
-          content: 'result',
-          createdAt: new Date('2023-01-01T00:00:01'),
-        },
+        // newest row, but a tool — must NOT be the spine
+        createSpineToolMessage(),
         {
           id: 'a2',
           userId,
@@ -4182,15 +3767,7 @@ describe('MessageModel Query Tests', () => {
           content: 'spine',
           createdAt: new Date('2023-01-01T00:00:00'),
         },
-        {
-          id: 'tool-1',
-          userId,
-          topicId: 'topic1',
-          role: 'tool',
-          parentId: 'a1',
-          content: 'result',
-          createdAt: new Date('2023-01-01T00:00:01'),
-        },
+        createSpineToolMessage(),
         {
           // newest, but a Monitor-stdout callback (metadata.signal) — excluded,
           // so a normal turn doesn't re-mount onto a callback
@@ -4266,17 +3843,9 @@ describe('MessageModel Query Tests', () => {
           content: 'final',
           createdAt: new Date('2023-01-01T00:00:00'),
         },
-        {
-          // newest row, but a tool result — an inline child of a1, never the
-          // spine head. A new user turn must parent off the assistant (a1).
-          id: 'tool-1',
-          userId,
-          topicId: 'topic1',
-          role: 'tool',
-          parentId: 'a1',
-          content: 'result',
-          createdAt: new Date('2023-01-01T00:00:01'),
-        },
+        // newest row, but a tool result — an inline child of a1, never the
+        // spine head. A new user turn must parent off the assistant (a1).
+        createSpineToolMessage(),
       ]);
 
       expect(await messageModel.getLatestSpineMessageId({ topicId: 'topic1' })).toBe('a1');

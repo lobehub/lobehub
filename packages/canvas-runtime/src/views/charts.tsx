@@ -2,26 +2,38 @@ import {
   AreaChart,
   BarChart,
   BarList,
+  CandlestickChart,
+  CategoryBar,
+  ChartFrame,
   DonutChart,
   FunnelChart,
+  GaugeChart,
   Heatmaps,
   Legend,
   LineChart,
   RadarChart,
+  SankeyChart,
   ScatterChart,
   SparkAreaChart,
   SparkBarChart,
   SparkLineChart,
   Tracker,
+  TreemapChart,
+  useThemeColorRange,
 } from '@lobehub/charts';
 import { Flexbox, useTheme } from '@lobehub/ui';
+import type { ReactNode } from 'react';
 import { memo } from 'react';
 
 import type { CanvasView } from '../element';
 import { formatValue, heatmapLevel } from '../format';
-import { donutLegendCategories, showsDonutTotal } from './donut';
+import { chartFormat, chartHeight, showLegend, trackerColor } from './chartProps';
+import { showsDonutTotal } from './donut';
+import { asArray } from './shared';
 
 type Props = Record<string, any>;
+
+export const CHART_CLASS = 'lobe-canvas-chart';
 
 const usePaletteColors = (names: unknown): string[] | undefined => {
   const theme = useTheme() as unknown as Record<string, string>;
@@ -30,20 +42,32 @@ const usePaletteColors = (names: unknown): string[] | undefined => {
   return colors.length > 0 ? colors : undefined;
 };
 
-const asArray = (value: unknown) => (Array.isArray(value) ? value : []);
+const heading = (props: Props) => ({ subtitle: props.subtitle, title: props.title });
 
-const baseChartProps = (props: Props) => ({
-  categories: asArray(props.categories),
-  data: asArray(props.data),
-  height: props.height ?? 280,
-  index: props.index,
-  showLegend: props['show-legend'] ?? true,
-  valueFormatter: (value: number) => formatValue(value, props['value-format'], props.unit),
-});
+const seriesChartProps = (props: Props) => {
+  const categories = asArray(props.categories);
+  return {
+    ...chartFormat(props),
+    ...heading(props),
+    categories,
+    className: CHART_CLASS,
+    data: asArray(props.data),
+    height: chartHeight(props),
+    index: props.index,
+    showLegend: showLegend(props, categories.length),
+    variant: 'a2ui' as const,
+  };
+};
+
+export const Framed = ({ children, props }: { children: ReactNode; props: Props }) => (
+  <ChartFrame className={CHART_CLASS} subtitle={props.subtitle} title={props.title}>
+    {children}
+  </ChartFrame>
+);
 
 const Area = memo<{ props: Props }>(({ props }) => (
   <AreaChart
-    {...baseChartProps(props)}
+    {...seriesChartProps(props)}
     colors={usePaletteColors(props.colors)}
     stack={props.stack}
   />
@@ -51,7 +75,7 @@ const Area = memo<{ props: Props }>(({ props }) => (
 
 const Bar = memo<{ props: Props }>(({ props }) => (
   <BarChart
-    {...baseChartProps(props)}
+    {...seriesChartProps(props)}
     colors={usePaletteColors(props.colors)}
     layout={props.layout === 'horizontal' ? 'vertical' : 'horizontal'}
     stack={props.stack}
@@ -59,50 +83,52 @@ const Bar = memo<{ props: Props }>(({ props }) => (
 ));
 
 const Line = memo<{ props: Props }>(({ props }) => (
-  <LineChart {...baseChartProps(props)} colors={usePaletteColors(props.colors)} />
+  <LineChart {...seriesChartProps(props)} colors={usePaletteColors(props.colors)} />
 ));
 
 const Radar = memo<{ props: Props }>(({ props }) => (
-  <RadarChart {...baseChartProps(props)} colors={usePaletteColors(props.colors)} />
+  <RadarChart {...seriesChartProps(props)} colors={usePaletteColors(props.colors)} />
 ));
 
-const Scatter = memo<{ props: Props }>(({ props }) => (
-  <ScatterChart
-    category={props.category}
-    colors={usePaletteColors(props.colors)}
-    data={asArray(props.data)}
-    height={props.height ?? 280}
-    showLegend={props['show-legend'] ?? true}
-    size={props.size}
-    x={props.x}
-    y={props.y}
-  />
-));
-
-const Donut = memo<{ props: Props }>(({ props }) => {
-  const colors = usePaletteColors(props.colors);
+const Scatter = memo<{ props: Props }>(({ props }) => {
   const data = asArray(props.data);
+  const groups = props.category ? new Set(data.map((row) => row[props.category])).size : 1;
   return (
-    <Flexbox align={'center'} gap={12}>
-      <DonutChart
-        category={props.category}
-        colors={colors}
-        data={data}
-        index={props.index}
-        showLabel={showsDonutTotal(props)}
-        valueFormatter={(value: number) => formatValue(value, props['value-format'], props.unit)}
-        variant={props.variant ?? 'donut'}
-      />
-      <Legend categories={donutLegendCategories(data, props.index)} colors={colors} />
-    </Flexbox>
+    <ScatterChart
+      {...heading(props)}
+      category={props.category}
+      className={CHART_CLASS}
+      colors={usePaletteColors(props.colors)}
+      data={data}
+      height={chartHeight(props)}
+      showLegend={showLegend(props, groups)}
+      size={props.size}
+      variant={'a2ui'}
+      x={props.x}
+      y={props.y}
+    />
   );
 });
 
+const Donut = memo<{ props: Props }>(({ props }) => (
+  <DonutChart
+    {...chartFormat(props)}
+    {...heading(props)}
+    category={props.category}
+    className={CHART_CLASS}
+    colors={usePaletteColors(props.colors)}
+    data={asArray(props.data)}
+    donut={props.variant !== 'pie'}
+    index={props.index}
+    showLabel={showsDonutTotal(props)}
+    variant={'a2ui'}
+  />
+));
+
 const Spark = memo<{ props: Props }>(({ props }) => {
-  const colors = usePaletteColors(props.colors);
   const common = {
     categories: asArray(props.categories),
-    colors,
+    colors: usePaletteColors(props.colors),
     data: asArray(props.data),
     index: props.index,
   };
@@ -114,11 +140,15 @@ const Spark = memo<{ props: Props }>(({ props }) => {
 const TrackerView = memo<{ props: Props }>(({ props }) => {
   const theme = useTheme() as unknown as Record<string, string>;
   const data = asArray(props.data).map((item: Props, index) => ({
-    color: theme[item.color] ?? item.color,
+    color: trackerColor(item.color, theme),
     key: String(index),
     tooltip: item.tooltip,
   }));
-  return <Tracker data={data} />;
+  return (
+    <Framed props={props}>
+      <Tracker data={data} />
+    </Framed>
+  );
 });
 
 const Heatmap = memo<{ props: Props }>(({ props }) => {
@@ -129,20 +159,91 @@ const Heatmap = memo<{ props: Props }>(({ props }) => {
     date: String(row.date),
     level: typeof row.level === 'number' ? row.level : heatmapLevel(Number(row.count) || 0, max),
   }));
-  return <Heatmaps data={data} />;
+  return (
+    <Framed props={props}>
+      <Heatmaps data={data} />
+    </Framed>
+  );
 });
+
+const CategoryBarView = memo<{ props: Props }>(({ props }) => {
+  const range = useThemeColorRange();
+  const colors = usePaletteColors(props.colors) ?? range;
+  const data = asArray(props.data);
+  return (
+    <Flexbox gap={8}>
+      <CategoryBar colors={colors} values={data.map((item) => Number(item.value) || 0)} />
+      <Legend categories={data.map((item) => String(item.name ?? ''))} colors={colors} />
+    </Flexbox>
+  );
+});
+
+const Treemap = memo<{ props: Props }>(({ props }) => (
+  <TreemapChart
+    {...chartFormat(props)}
+    {...heading(props)}
+    className={CHART_CLASS}
+    colors={usePaletteColors(props.colors)}
+    data={asArray(props.data)}
+    height={chartHeight(props)}
+    variant={'a2ui'}
+  />
+));
+
+const Sankey = memo<{ props: Props }>(({ props }) => (
+  <SankeyChart
+    {...chartFormat(props)}
+    {...heading(props)}
+    className={CHART_CLASS}
+    colors={usePaletteColors(props.colors)}
+    data={asArray(props.links)}
+    height={chartHeight(props)}
+    variant={'a2ui'}
+  />
+));
 
 export const chartViews: Record<string, CanvasView> = {
   'lobe-area-chart': ({ props }) => <Area props={props} />,
   'lobe-bar-chart': ({ props }) => <Bar props={props} />,
-  'lobe-bar-list': ({ props }) => (
-    <BarList
+  'lobe-candlestick-chart': ({ props }) => (
+    <CandlestickChart
+      {...heading(props)}
+      className={CHART_CLASS}
       data={asArray(props.data)}
-      valueFormatter={(value: number) => formatValue(value, props['value-format'], props.unit)}
+      height={chartHeight(props)}
+      unit={props.unit}
+      variant={'a2ui'}
     />
   ),
+  'lobe-category-bar': ({ props }) => <CategoryBarView props={props} />,
+  'lobe-gauge': ({ props }) => (
+    <GaugeChart
+      {...chartFormat(props)}
+      className={CHART_CLASS}
+      label={props.label}
+      max={props.max}
+      min={props.min}
+      title={props.title}
+      value={props.value ?? 0}
+      variant={'a2ui'}
+    />
+  ),
+  'lobe-sankey-chart': ({ props }) => <Sankey props={props} />,
+  'lobe-treemap': ({ props }) => <Treemap props={props} />,
+  'lobe-bar-list': ({ props }) => (
+    <Framed props={props}>
+      <BarList
+        data={asArray(props.data)}
+        valueFormatter={(value: number) => formatValue(value, props['value-format'], props.unit)}
+      />
+    </Framed>
+  ),
   'lobe-donut-chart': ({ props }) => <Donut props={props} />,
-  'lobe-funnel-chart': ({ props }) => <FunnelChart data={asArray(props.data)} />,
+  'lobe-funnel-chart': ({ props }) => (
+    <Framed props={props}>
+      <FunnelChart data={asArray(props.data)} />
+    </Framed>
+  ),
   'lobe-heatmap': ({ props }) => <Heatmap props={props} />,
   'lobe-line-chart': ({ props }) => <Line props={props} />,
   'lobe-radar-chart': ({ props }) => <Radar props={props} />,

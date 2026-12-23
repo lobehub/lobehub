@@ -13,7 +13,8 @@ import {
   CopyIcon,
   EyeOffIcon,
   FileTextIcon,
-  LinkIcon,
+  HashIcon,
+  Link2Icon,
   MoreHorizontal,
   Trash,
   UsersIcon,
@@ -23,7 +24,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useTaskTransferMenuItem } from '@/business/client/hooks/useTaskTransferMenuItem';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { FavoriteButton, useFavoriteMenuItem } from '@/features/Favorites';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -32,16 +32,21 @@ import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { getArchiveErrorKey } from '../features/archiveErrorKey';
 import { useTaskArchiveGate } from '../features/useTaskArchiveGate';
+import { useTaskListCrumbTarget } from '../shared/taskListOrigin';
 import { useTaskCopyActions } from './useTaskCopyActions';
 import { useTaskFavoriteTarget } from './useTaskFavoriteTarget';
 
 const TaskDetailHeaderActions = memo(() => {
   const { t } = useTranslation(['chat', 'common']);
+  const headerActionSmallSize = useHeaderActionSize(true);
 
   const navigate = useWorkspaceAwareNavigate();
+  const allTasksTarget = useTaskListCrumbTarget('/tasks');
   const activeWorkspaceId = useActiveWorkspaceId();
   const { allowed: canEditTask } = usePermission('create_content');
   const { copyContent, copyId, copyLink, hasContent, taskId } = useTaskCopyActions();
@@ -70,11 +75,11 @@ const TaskDetailHeaderActions = memo(() => {
       okText: t('taskDetail.deleteConfirm.ok'),
       onOk: async () => {
         await deleteTask(taskId);
-        navigate('/tasks');
+        navigate(allTasksTarget.to, { escape: allTasksTarget.escape });
       },
       title: t('taskDetail.deleteConfirm.title'),
     });
-  }, [canEditTask, taskId, t, deleteTask, navigate]);
+  }, [canEditTask, taskId, t, deleteTask, navigate, allTasksTarget.to, allTasksTarget.escape]);
 
   const toggleArchive = useCallback(async () => {
     if (!taskId) return;
@@ -169,26 +174,44 @@ const TaskDetailHeaderActions = memo(() => {
   const menuItems = useMemo<DropdownItem[]>(() => {
     if (!taskId) return [];
 
-    const baseItems: DropdownItem[] = [
+    const mobile = isMobileSurface();
+    const copyItems: DropdownItem[] = [
       {
-        icon: <Icon icon={CopyIcon} />,
+        icon: <Icon icon={HashIcon} />,
         key: 'copyId',
-        label: t('taskList.contextMenu.copyId'),
+        label: mobile ? t('taskList.contextMenu.copyId') : t('taskList.contextMenu.copyMenu.id'),
         onClick: copyId,
       },
       {
-        icon: <Icon icon={LinkIcon} />,
+        icon: <Icon icon={Link2Icon} />,
         key: 'copyLink',
-        label: t('taskList.contextMenu.copyLink'),
+        label: mobile
+          ? t('taskList.contextMenu.copyLink')
+          : t('taskList.contextMenu.copyMenu.link'),
         onClick: copyLink,
       },
       {
         disabled: !hasContent,
         icon: <Icon icon={FileTextIcon} />,
         key: 'copyContent',
-        label: t('taskList.contextMenu.copyContent'),
+        label: mobile
+          ? t('taskList.contextMenu.copyContent')
+          : t('taskList.contextMenu.copyMenu.content'),
         onClick: copyContent,
       },
+    ];
+
+    const baseItems: DropdownItem[] = [
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={CopyIcon} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+            },
+          ]),
       { type: 'divider' },
       ...(favoriteMenuItem ? [favoriteMenuItem, { type: 'divider' as const }] : []),
       {
@@ -287,14 +310,18 @@ const TaskDetailHeaderActions = memo(() => {
         aria-label={archiveLabel}
         color={canArchive ? undefined : cssVar.colorTextDisabled}
         icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon}
-        size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+        size={headerActionSmallSize}
         style={canArchive ? undefined : { cursor: 'not-allowed' }}
         title={archiveDeniedReason ?? archiveLabel}
         tooltipProps={{ placement: 'bottom' }}
         onClick={() => void toggleArchive()}
       />
       <DropdownMenu items={menuItems}>
-        <ActionIcon icon={MoreHorizontal} size={'small'} />
+        <ActionIcon
+          aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+          icon={MoreHorizontal}
+          size={headerActionSmallSize}
+        />
       </DropdownMenu>
     </>
   );

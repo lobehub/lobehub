@@ -152,10 +152,43 @@ export const processContentBlocks = async (
   });
 };
 
+/** An uploaded image, as tool-result state carries it for vision models. */
+export interface McpResultImage {
+  mediaType: string;
+  url: string;
+}
+
+/**
+ * The images {@link processContentBlocks} uploaded, at the URLs their markdown
+ * links: the `state.images` a chat forwards to a vision model as image input
+ * (or a visual-analysis ref for a model without vision), as for `readFile` and
+ * browser screenshots. A block still holding the server's base64 was not
+ * uploaded, and is not an image the model can be given by URL.
+ */
+export const uploadedImagesOf = (blocks: ToolCallContent[] | null | undefined): McpResultImage[] =>
+  (blocks ?? []).flatMap((block) =>
+    block.type === 'image' && /^https?:\/\//i.test((block as ImageContent).data)
+      ? [{ mediaType: (block as ImageContent).mimeType, url: (block as ImageContent).data }]
+      : [],
+  );
+
+/**
+ * The tool-result state of an MCP result whose blocks were processed: the
+ * result with those blocks, and their uploaded images on `images`.
+ */
+export const toMcpResultState = <T extends object>(
+  result: T,
+  content: ToolCallContent[] | null | undefined,
+) => {
+  const images = uploadedImagesOf(content);
+  return { ...result, content, ...(images.length > 0 && { images }) };
+};
+
 /**
  * Convert content blocks to string
  * - text: Extract text field
  * - image/audio: Extract data field (usually the proxy URL after upload)
+ * - resource/resource_link: Serialize the resource or the link's uri, name and description
  * - others: Return empty string
  */
 export const contentBlocksToString = (blocks: ToolCallContent[] | null | undefined): string => {
@@ -178,6 +211,12 @@ export const contentBlocksToString = (blocks: ToolCallContent[] | null | undefin
 
         case 'resource': {
           return `<resource type="${item.type}">${JSON.stringify(item.resource)}</resource>`;
+        }
+
+        case 'resource_link': {
+          // `_meta` is protocol metadata and icons are only for display
+          const { _meta, icons: _icons, type, ...link } = item;
+          return `<resource type="${type}">${JSON.stringify(link)}</resource>`;
         }
 
         default: {

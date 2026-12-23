@@ -37,7 +37,7 @@ const DeviceCodeConfirm = memo<DeviceCodeConfirmProps>(
                 htmlType="submit"
                 loading={isLoading}
                 size="large"
-                type="primary"
+                variant="primary"
                 onClick={() => setIsLoading(true)}
               >
                 {t('device.confirm.authorize')}

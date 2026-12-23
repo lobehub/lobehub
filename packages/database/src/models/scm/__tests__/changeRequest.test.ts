@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { ScmUpsertChangeRequestParams } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -405,7 +406,7 @@ describe('ScmChangeRequestModel', () => {
     await serverDB.insert(topics).values({ id: 'scm-wake-topic', title: 't', userId });
     const has = (scope = { userId }) =>
       ScmChangeRequestModel.hasWakeTarget(serverDB, scope, 'scm-wake-topic', 2);
-    const link = (number: number, extra: Partial<typeof snapshot> & { isDraft?: boolean } = {}) =>
+    const link = (number: number, extra: Partial<ScmUpsertChangeRequestParams> = {}) =>
       ScmChangeRequestModel.upsert(serverDB, {
         ...snapshot,
         ...extra,
@@ -647,7 +648,15 @@ describe('ScmChangeRequestModel', () => {
       .values([
         {
           metadata: {
-            pullRequests: [{ number: 7, provider: 'github', repoFullName: 'lobehub/lobehub' }],
+            pullRequests: [
+              {
+                linkedAt: '2026-09-20T00:00:00.000Z',
+                number: 7,
+                provider: 'github',
+                repoFullName: 'lobehub/lobehub',
+                url: 'https://github.com/lobehub/lobehub/pull/7',
+              },
+            ],
           },
           subjectId: 'linked',
           subjectType: 'standalone',
@@ -682,7 +691,10 @@ describe('ScmChangeRequestModel', () => {
     // the write — no longer carries it: an unlink committed in between.
     const echoed = await ScmChangeRequestModel.upsert(serverDB, {
       ...snapshot,
-      links: { acceptanceId: '11111111-2222-4333-8444-555555555555', acceptanceSource: 'row-binding' },
+      links: {
+        acceptanceId: '11111111-2222-4333-8444-555555555555',
+        acceptanceSource: 'row-binding',
+      },
     });
 
     expect(echoed.acceptanceId).toBeNull();

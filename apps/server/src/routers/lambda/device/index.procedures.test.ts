@@ -19,6 +19,13 @@ describe('deviceRouter procedures', () => {
     expect(procedures[name]._def.type).toBe(type);
     expect(procedures[name]._def.middlewares).toHaveLength(middlewares);
   });
+
+  it('accepts Antigravity model discovery requests from connected devices', () => {
+    const input = { deviceId: 'device-agy', type: 'antigravity' };
+    const schema = procedures.listHeterogeneousAgentModels._def.inputs.at(-1);
+    expect(schema.parse(input)).toEqual(input);
+    expect(schema.safeParse({ ...input, type: 'unknown-agent' }).success).toBe(false);
+  });
 });
 
 function expected(): Array<
@@ -35,25 +42,34 @@ function expected(): Array<
     ['closeTerminal', 'mutation', 12],
     ['copyAssetForPublish', 'mutation', 15],
     ['copyProjectFiles', 'mutation', 15],
+    ['countRunningTopicsInDirectory', 'query', 12],
     ['createDirectory', 'mutation', 12],
     ['createProjectDirectory', 'mutation', 15],
     ['createProjectFile', 'mutation', 15],
     ['createTerminalSession', 'mutation', 12],
     ['createTunnel', 'mutation', 12],
+    ['decideDeviceExec', 'mutation', 13],
     ['deleteGitBranch', 'mutation', 12],
+    ['drainWorktreeCleanups', 'mutation', 12],
     ['getAgentDeviceBindings', 'query', 12],
     ['getAgentProfile', 'query', 12],
+    ['getAgentRunRuntimes', 'query', 12],
+    ['getAntigravityQuota', 'query', 12],
     ['getAppUpdateState', 'query', 12],
     ['getClaudeCodeQuota', 'query', 12],
     ['getCliUpdateState', 'query', 12],
     ['getDeviceActivity', 'query', 12],
+    ['getDeviceExecRequest', 'query', 12],
     ['getDeviceSystemInfo', 'query', 12],
+    ['getFixedAgentBindings', 'query', 11],
     ['getGitBranchDiff', 'query', 12],
     ['getGitWorkingTreeFiles', 'query', 12],
     ['getGitWorkingTreePatches', 'query', 12],
     ['getLocalFilePreview', 'query', 14],
+    ['getOwnDeviceQuota', 'query', 12],
     ['getProjectFileIndex', 'query', 12],
     ['getRunningSummary', 'query', 11],
+    ['getShellCommandStatus', 'mutation', 12],
     ['gitAheadBehind', 'query', 12],
     ['gitBranch', 'query', 12],
     ['gitLinkedPullRequest', 'query', 12],
@@ -61,17 +77,22 @@ function expected(): Array<
     ['gitPullRequestDetail', 'query', 12],
     ['gitPullRequestMergeContext', 'query', 12],
     ['gitWorkingTreeStatus', 'query', 12],
+    ['grantDeviceExec', 'mutation', 13],
     ['installAppUpdate', 'mutation', 12],
+    ['killShellCommand', 'mutation', 12],
     ['listClaudeCodeMemory', 'query', 14],
+    ['listDeviceExecGrants', 'query', 13],
     ['listDevices', 'query', 11],
     ['listGitBranches', 'query', 12],
     ['listGitRemoteBranches', 'query', 12],
     ['listGitWorktrees', 'query', 12],
     ['listHeterogeneousAgentModels', 'query', 12],
     ['listListeningPorts', 'query', 12],
+    ['listManagedDeviceExecGrants', 'query', 11],
     ['listProjectDirectory', 'query', 12],
     ['listProjectSkills', 'query', 12],
     ['listTunnels', 'query', 12],
+    ['mintDeviceExecToken', 'mutation', 12],
     ['mintWorkspaceConnectToken', 'mutation', 10],
     ['moveProjectFiles', 'mutation', 15],
     ['openTunnel', 'mutation', 12],
@@ -87,9 +108,12 @@ function expected(): Array<
     ['removeWorkspaceDeviceWorkingDir', 'mutation', 13],
     ['renameGitBranch', 'mutation', 12],
     ['renameProjectFile', 'mutation', 15],
+    ['requestDeviceExec', 'mutation', 12],
     ['resizeTerminal', 'mutation', 12],
+    ['restartApp', 'mutation', 12],
     ['restartCli', 'mutation', 12],
     ['revertGitFile', 'mutation', 12],
+    ['revokeDeviceExec', 'mutation', 13],
     ['revokeTunnel', 'mutation', 12],
     ['runGitPullRequestAction', 'mutation', 13],
     ['scanAgents', 'query', 12],
@@ -98,6 +122,7 @@ function expected(): Array<
     ['shareDeviceToWorkspace', 'mutation', 12],
     ['statPath', 'query', 12],
     ['status', 'query', 11],
+    ['touchDeviceActivity', 'mutation', 12],
     ['trashProjectFiles', 'mutation', 15],
     ['updateDevice', 'mutation', 12],
     ['updateDeviceInfo', 'mutation', 12],

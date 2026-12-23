@@ -1,3 +1,5 @@
+import type { LobeAgentChatConfig } from '@lobechat/types';
+import type { AiModelReasoningEffortSettings } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -8,30 +10,37 @@ import {
 } from './resolveModelParams';
 import type { ModelCardFacts, ModelParamsProviders, ModelParamsRequest } from './types';
 
+const GPT_EFFORT: AiModelReasoningEffortSettings = {
+  default: 'medium',
+  levels: ['low', 'medium', 'high'],
+};
+
 const cards: ModelCardFacts[] = [
   {
     abilities: { functionCall: true, vision: true },
     displayName: 'GPT-4',
-    extendParams: ['reasoningEffort'],
+    extendParams: ['urlContext'],
     id: 'gpt-4',
     knowledgeCutoff: '2024-01',
     providerId: 'openai',
+    reasoningEffort: GPT_EFFORT,
   },
   {
     abilities: {},
     displayName: 'DeepSeek V4 Pro',
-    extendParams: ['deepseekV4ReasoningEffort'],
     id: 'deepseek-v4-pro',
     providerId: 'deepseek',
+    reasoningEffort: { controlsThinking: true, default: 'high', levels: ['none', 'high', 'max'] },
   },
   { abilities: { functionCall: false }, displayName: 'Plain', id: 'plain', providerId: 'openai' },
   {
     abilities: { vision: true },
     displayName: 'GPT-4 (hub)',
-    extendParams: ['reasoningEffort'],
+    extendParams: ['urlContext'],
     id: 'gpt-4',
     knowledgeCutoff: '2024-01',
     providerId: 'lobehub',
+    reasoningEffort: GPT_EFFORT,
   },
 ];
 
@@ -56,7 +65,8 @@ describe('resolveModelParams', () => {
         providers({ getUserModelRow: async () => ({ extendParams: ['thinking'] }) }),
       );
       expect(own.modelExtendParams).toEqual(['thinking']);
-      expect(own.modelHasReasoningExtendParams).toBe(false);
+      // A user row without its own effort control keeps the card's.
+      expect(own.modelHasReasoningControls).toBe(true);
 
       const optedOut = await resolveModelParams(
         request(),
@@ -65,19 +75,68 @@ describe('resolveModelParams', () => {
       expect(optedOut.modelExtendParams).toEqual([]);
 
       const fromCard = await resolveModelParams(request(), providers());
-      expect(fromCard.modelExtendParams).toEqual(['reasoningEffort']);
-      expect(fromCard.modelHasReasoningExtendParams).toBe(true);
+      expect(fromCard.modelExtendParams).toEqual(['urlContext']);
+      expect(fromCard.modelHasReasoningControls).toBe(true);
     });
 
     it('falls back to the canonical card for an aggregation provider', async () => {
       const facts = await resolveModelParams(
         request({ provider: 'lobehub' }),
         providers({
-          listModelCards: () => [{ ...cards[3], extendParams: undefined }, cards[0]],
+          listModelCards: () => [
+            { ...cards[3], extendParams: undefined, reasoningEffort: undefined },
+            cards[0],
+          ],
         }),
       );
-      expect(facts.modelExtendParams).toEqual(['reasoningEffort']);
+      expect(facts.modelExtendParams).toEqual(['urlContext']);
+      expect(facts.modelReasoningEffort).toEqual(GPT_EFFORT);
       expect(facts.modelKnowledgeCutoff).toBe('2024-01');
+    });
+
+    it('keeps an effort-only own card from inheriting the canonical card extend params', async () => {
+      const facts = await resolveModelParams(
+        request({ model: 'glm-5', provider: 'opencode' }),
+        providers({
+          listModelCards: () => [
+            {
+              abilities: {},
+              id: 'glm-5',
+              providerId: 'opencode',
+              reasoningEffort: { levels: ['low', 'medium', 'high'] },
+            },
+            {
+              abilities: {},
+              extendParams: ['enableReasoning', 'reasoningBudgetToken32k'],
+              id: 'glm-5',
+              providerId: 'qwen',
+            },
+          ],
+        }),
+      );
+      expect(facts.modelExtendParams).toBeUndefined();
+      expect(facts.modelReasoningEffort?.levels).toEqual(['low', 'medium', 'high']);
+    });
+
+    it('keeps an effort-only custom model row from inheriting the canonical card extend params', async () => {
+      const facts = await resolveModelParams(
+        request({ model: 'glm-5', provider: 'my-custom' }),
+        providers({
+          getUserModelRow: async () => ({
+            reasoningEffort: { levels: ['low', 'medium', 'high'] },
+          }),
+          listModelCards: () => [
+            {
+              abilities: {},
+              extendParams: ['enableReasoning', 'reasoningBudgetToken32k'],
+              id: 'glm-5',
+              providerId: 'qwen',
+            },
+          ],
+        }),
+      );
+      expect(facts.modelExtendParams).toBeUndefined();
+      expect(facts.modelReasoningEffort?.levels).toEqual(['low', 'medium', 'high']);
     });
 
     it('applies the effective config to the payload params', async () => {
@@ -86,6 +145,103 @@ describe('resolveModelParams', () => {
         providers({ getModelReasoningConfig: async () => ({ reasoningEffort: 'high' }) }),
       );
       expect(facts.resolvedExtendParams).toMatchObject({ reasoning_effort: 'high' });
+    });
+
+    // The shown default must be the level that is sent.
+    it('sends the card default effort when nothing was picked', async () => {
+      const facts = await resolveModelParams(request(), providers());
+      expect(facts.resolvedExtendParams).toMatchObject({ reasoning_effort: 'medium' });
+    });
+
+    it('lets a user row spec win over the card spec', async () => {
+      const facts = await resolveModelParams(
+        request(),
+        providers({
+          getUserModelRow: async () => ({
+            reasoningEffort: { default: 'high', levels: ['low', 'high'] },
+          }),
+        }),
+      );
+      expect(facts.modelReasoningEffort).toEqual({ default: 'high', levels: ['low', 'high'] });
+      expect(facts.resolvedExtendParams).toMatchObject({ reasoning_effort: 'high' });
+    });
+
+    it('takes an undeclared default from the same model under another provider', async () => {
+      const facts = await resolveModelParams(
+        request({ provider: 'lobehub' }),
+        providers({
+          listModelCards: () => [
+            { ...cards[3], reasoningEffort: { levels: ['low', 'medium', 'high'] } },
+            {
+              ...cards[0],
+              reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
+            },
+          ],
+        }),
+      );
+      expect(facts.modelReasoningEffort?.default).toBe('high');
+      expect(facts.resolvedExtendParams).toMatchObject({ reasoning_effort: 'high' });
+    });
+
+    it('falls back to the middle level when no card declares a default', async () => {
+      const facts = await resolveModelParams(
+        request(),
+        providers({
+          listModelCards: () => [{ ...cards[0], reasoningEffort: { levels: ['high', 'max'] } }],
+        }),
+      );
+      expect(facts.resolvedExtendParams).toMatchObject({ reasoning_effort: 'max' });
+    });
+
+    it('lets a user row spec without a default inherit the card default', async () => {
+      const facts = await resolveModelParams(
+        request(),
+        providers({
+          getUserModelRow: async () => ({ reasoningEffort: { levels: ['low', 'medium'] } }),
+        }),
+      );
+      expect(facts.modelReasoningEffort).toEqual({ default: 'medium', levels: ['low', 'medium'] });
+    });
+  });
+
+  describe('image resolution levels', () => {
+    const NB3_LEVELS = ['1K', '2K', '4K', '8K'];
+    const nb3 = (providerId: string, card: Partial<ModelCardFacts> = {}): ModelCardFacts => ({
+      id: 'gemini-nano-banana-3',
+      providerId,
+      ...card,
+    });
+    const run = (provider: string, nbCards: ModelCardFacts[]) =>
+      resolveModelParams(
+        request({
+          agent: { chatConfig: { imageResolution: '8K' }, id: 'agt_1' },
+          model: 'gemini-nano-banana-3',
+          provider,
+        }),
+        providers({ listModelCards: () => nbCards }),
+      );
+
+    it('sends 8K for a card that lists it', async () => {
+      const facts = await run('google', [
+        nb3('google', { extendParams: ['imageResolution'], imageResolutions: NB3_LEVELS }),
+      ]);
+      expect(facts.resolvedExtendParams?.imageResolution).toBe('8K');
+    });
+
+    it('keeps a provider card without a list on the defaults instead of the canonical 8K', async () => {
+      const facts = await run('openrouter', [
+        nb3('google', { extendParams: ['imageResolution'], imageResolutions: NB3_LEVELS }),
+        nb3('openrouter', { extendParams: ['imageResolution'] }),
+      ]);
+      expect(facts.resolvedExtendParams).not.toHaveProperty('imageResolution');
+    });
+
+    it('takes the list with the extend params when those come from the canonical card', async () => {
+      const facts = await run('lobehub', [
+        nb3('google', { extendParams: ['imageResolution'], imageResolutions: NB3_LEVELS }),
+        nb3('lobehub'),
+      ]);
+      expect(facts.resolvedExtendParams?.imageResolution).toBe('8K');
     });
   });
 
@@ -150,7 +306,8 @@ describe('resolveModelParams', () => {
         }),
       );
       expect(getModelReasoningConfig).not.toHaveBeenCalled();
-      expect(pinned.resolvedExtendParams).toEqual({});
+      // An empty pin runs at the card default, not the user-level pick.
+      expect(pinned.resolvedExtendParams).toEqual({ reasoning_effort: 'medium' });
 
       const legacy = await resolveModelParams(
         request(),
@@ -185,27 +342,116 @@ describe('resolveModelParams', () => {
   });
 
   describe('assistant reasoning replay', () => {
-    it('replays only when configured and supported by the card', async () => {
-      const off = await resolveModelParams(request(), providers());
-      expect(off.shouldReplayAssistantReasoning).toBe(false);
-      expect(off.preserveThinkingForPayload).toBeUndefined();
+    describe('user setting for the model', () => {
+      const replayCard: ModelCardFacts = { ...cards[0], extendParams: ['preserveThinking'] };
+      /** Declares nothing else, so it has no reasoning control to trigger the read. */
+      const replayOnlyCard: ModelCardFacts = {
+        abilities: {},
+        extendParams: ['preserveThinking'],
+        id: 'gpt-4',
+        providerId: 'openai',
+      };
+      const saved = (
+        preserveThinking: boolean | undefined,
+        overrides: Partial<ModelParamsProviders> = {},
+      ) =>
+        providers({
+          getModelReasoningConfig: async () => ({ preserveThinking }),
+          listModelCards: () => [replayCard],
+          ...overrides,
+        });
 
-      const withCard = providers({
-        listModelCards: () => [{ ...cards[0], extendParams: ['preserveThinking'] }],
+      it.each([undefined, true, false])('resolves a saved value of %s', async (value) => {
+        const facts = await resolveModelParams(request(), saved(value));
+        expect(facts.shouldReplayAssistantReasoning).toBe(value === true);
+        expect(facts.preserveThinkingForPayload).toBe(value);
+        expect(facts.resolvedExtendParams?.preserveThinking).toBe(value);
       });
-      const on = await resolveModelParams(
-        request({ agent: { chatConfig: { preserveThinking: true } } }),
-        withCard,
-      );
-      expect(on.shouldReplayAssistantReasoning).toBe(true);
-      expect(on.preserveThinkingForPayload).toBe(true);
 
-      const declined = await resolveModelParams(
-        request({ agent: { chatConfig: { preserveThinking: false } } }),
-        withCard,
+      it('ignores a value left over in the agent config', async () => {
+        // The agent field no longer exists, but stored configs may still carry it.
+        const chatConfig = { preserveThinking: true } as LobeAgentChatConfig;
+        const facts = await resolveModelParams(
+          request({ agent: { chatConfig, id: 'agt_1', subAgentChatConfigOverride: chatConfig } }),
+          saved(undefined),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+        expect(facts.preserveThinkingForPayload).toBeUndefined();
+        expect(facts.resolvedExtendParams).not.toHaveProperty('preserveThinking');
+      });
+
+      it.each([
+        { expected: true, override: true, savedValue: false },
+        { expected: false, override: false, savedValue: true },
+        // `null` names no choice, and still keeps the user's setting out of the run.
+        { expected: undefined, override: null, savedValue: true },
+        { expected: true, override: undefined, savedValue: true },
+      ])(
+        'lets a run override of $override decide over a saved $savedValue',
+        async ({ expected, override, savedValue }) => {
+          const facts = await resolveModelParams(
+            request({ agent: { chatConfig: {}, preserveThinkingOverride: override } }),
+            saved(savedValue),
+          );
+          expect(facts.preserveThinkingForPayload).toBe(expected);
+          expect(facts.shouldReplayAssistantReasoning).toBe(expected === true);
+        },
       );
-      expect(declined.shouldReplayAssistantReasoning).toBe(false);
-      expect(declined.preserveThinkingForPayload).toBe(false);
+
+      it('applies to a model whose only control is preserveThinking', async () => {
+        const facts = await resolveModelParams(
+          request(),
+          saved(true, { listModelCards: () => [replayOnlyCard] }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(true);
+      });
+
+      it('is ignored for a model that does not declare the param', async () => {
+        const facts = await resolveModelParams(
+          request(),
+          saved(true, { listModelCards: () => cards }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+        expect(facts.preserveThinkingForPayload).toBeUndefined();
+      });
+
+      it('reaches a topic that pinned its effort, and never comes from the pin', async () => {
+        const pin = (reasoningConfig: object): Partial<ModelParamsProviders> => ({
+          findTopicReasoningPin: async () => ({
+            model: 'gpt-4',
+            provider: 'openai',
+            reasoningConfig,
+          }),
+        });
+
+        const on = await resolveModelParams(
+          request(),
+          saved(true, pin({ reasoningEffort: 'low' })),
+        );
+        expect(on.shouldReplayAssistantReasoning).toBe(true);
+        expect(on.resolvedExtendParams).toMatchObject({ reasoning_effort: 'low' });
+
+        const stray = await resolveModelParams(
+          request(),
+          saved(undefined, pin({ preserveThinking: true })),
+        );
+        expect(stray.shouldReplayAssistantReasoning).toBe(false);
+      });
+
+      it('is frozen with the run, next to the topic pin', async () => {
+        const source = saved(true, {
+          findTopicReasoningPin: async () => ({
+            model: 'gpt-4',
+            provider: 'openai',
+            reasoningConfig: { reasoningEffort: 'low' },
+          }),
+        });
+        const facts = await readFrozenModelFacts(request(), source);
+        expect(facts.reasoningConfig).toEqual({ preserveThinking: true, reasoningEffort: 'low' });
+
+        const frozen = await resolveModelParams(request(), createFrozenModelParamsProviders(facts));
+        expect(frozen.shouldReplayAssistantReasoning).toBe(true);
+      });
     });
 
     it('forces replay for DeepSeek thinking models unless V4 thinking is disabled', async () => {
@@ -219,28 +465,18 @@ describe('resolveModelParams', () => {
       const disabled = await resolveModelParams(
         request({ model: 'deepseek-v4-pro', provider: 'deepseek' }),
         providers({
-          getModelReasoningConfig: async () => ({ deepseekV4ReasoningEffort: 'none' }),
+          getModelReasoningConfig: async () => ({ reasoningEffort: 'none' }),
         }),
       );
       expect(disabled.shouldReplayAssistantReasoning).toBe(false);
     });
 
-    it('forces replay for Meta and falls back to the provider for an unknown qwen model', async () => {
+    it('forces replay for Meta', async () => {
       const meta = await resolveModelParams(
         request({ model: 'llama-x', provider: 'meta' }),
         providers(),
       );
       expect(meta.shouldReplayAssistantReasoning).toBe(true);
-
-      const qwen = await resolveModelParams(
-        request({
-          agent: { chatConfig: { preserveThinking: true } },
-          model: 'qwen-unknown',
-          provider: 'qwen',
-        }),
-        providers(),
-      );
-      expect(qwen.shouldReplayAssistantReasoning).toBe(true);
     });
   });
 
@@ -373,6 +609,37 @@ describe('frozen model facts', () => {
     ]);
   });
 
+  it('freezes the effort an aggregator inherits from a card it does not keep', async () => {
+    // OpenRouter `openai/o3`: neither its own card nor the first same-id card
+    // carries the control; a later provider's card does.
+    const o3 = (providerId: string, reasoningEffort?: AiModelReasoningEffortSettings) => ({
+      abilities: {},
+      id: 'o3',
+      providerId,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+    });
+    const live = providers({
+      getModelReasoningConfig: async () => ({ reasoningEffort: 'high' }),
+      listModelCards: () => [
+        o3('openrouter'),
+        o3('github'),
+        o3('vercelaigateway', { levels: ['low', 'medium', 'high'] }),
+        o3('openai', { default: 'medium', levels: ['low', 'medium', 'high'] }),
+      ],
+    });
+    const req = request({ model: 'o3', provider: 'openrouter' });
+
+    const facts = await readFrozenModelFacts(req, live);
+    expect(facts.cards.map((card) => card.providerId)).toEqual(['openrouter', 'github']);
+
+    const fromSnapshot = await resolveModelParams(req, createFrozenModelParamsProviders(facts));
+    expect(fromSnapshot.modelReasoningEffort).toEqual({
+      default: 'medium',
+      levels: ['low', 'medium', 'high'],
+    });
+    expect(fromSnapshot.resolvedExtendParams).toMatchObject({ reasoning_effort: 'high' });
+  });
+
   it('keeps the effort the run started with when the user edits it mid-run', async () => {
     const live = liveProviders();
     const facts = await readFrozenModelFacts(request(), live);
@@ -442,6 +709,8 @@ describe('frozen model facts', () => {
       deploymentName: 'prod-endpoint',
       id: 'deepseek-v4-pro',
       providerId: 'volcengine',
+      // Inherited from the same model under deepseek, frozen resolved.
+      reasoningEffort: { controlsThinking: true, default: 'high', levels: ['none', 'high', 'max'] },
     });
     // The canonical card of the same id elsewhere is frozen untouched.
     expect(facts.cards.slice(1)).not.toContainEqual(

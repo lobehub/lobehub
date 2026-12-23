@@ -1,7 +1,6 @@
 import { GROUP_CHAT_URL } from '@lobechat/const';
 import { type SidebarAgentItem } from '@lobechat/types';
-import { ActionIcon, cssVar, Flexbox, Spin, Tag } from '@lobehub/ui';
-import { PinIcon } from 'lucide-react';
+import { cssVar, Flexbox, Spin, Tag } from '@lobehub/ui';
 import { type CSSProperties, type DragEvent } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +11,9 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useGlobalStore } from '@/store/global';
 import { useHomeStore } from '@/store/home';
 
+import { useSidebarPinState } from '../../useSidebarPinState';
 import Actions from '../Item/Actions';
+import RowStatusIcons from '../Item/RowStatusIcons';
 import { useGroupDropdownMenu } from './useDropdownMenu';
 
 interface GroupItemProps {
@@ -23,9 +24,10 @@ interface GroupItemProps {
 }
 
 const GroupItem = memo<GroupItemProps>(({ item, style, className, onNavigate }) => {
-  const { id, avatar, backgroundColor, description, title, pinned, userId } = item;
+  const { id, avatar, backgroundColor, title, pinned, userId, visibility } = item;
   const { t } = useTranslation('chat');
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { isMyPinned, isPrivate } = useSidebarPinState({ id, pinned, visibility });
 
   const openAgentInNewWindow = useGlobalStore((s) => s.openAgentInNewWindow);
 
@@ -70,13 +72,12 @@ const GroupItem = memo<GroupItemProps>(({ item, style, className, onNavigate }) 
     [id, openAgentInNewWindow],
   );
 
-  // Memoize pin icon
-  const pinIcon = useMemo(
+  const statusIcons = useMemo(
     () =>
-      pinned ? (
-        <ActionIcon icon={PinIcon} size={12} style={{ opacity: 0.5, pointerEvents: 'none' }} />
+      isMyPinned || isPrivate ? (
+        <RowStatusIcons isMyPinned={isMyPinned} isPrivate={isPrivate} />
       ) : undefined,
-    [pinned],
+    [isMyPinned, isPrivate],
   );
 
   // Memoize avatar icon (show loader when updating)
@@ -107,12 +108,12 @@ const GroupItem = memo<GroupItemProps>(({ item, style, className, onNavigate }) 
     anchor,
     avatar: customAvatar,
     backgroundColor: backgroundColor || undefined,
-    description,
     id,
     memberAvatars,
     pinned: pinned ?? false,
     title: displayTitle,
     userId,
+    visibility,
   });
 
   return (
@@ -123,7 +124,7 @@ const GroupItem = memo<GroupItemProps>(({ item, style, className, onNavigate }) 
         contextMenuItems={dropdownMenu}
         disabled={isUpdating}
         draggable={!isUpdating}
-        extra={pinIcon}
+        extra={statusIcons}
         icon={avatarIcon}
         key={id}
         style={style}

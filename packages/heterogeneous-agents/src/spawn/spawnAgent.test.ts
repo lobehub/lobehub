@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveClaudeCodeTranscriptPath } from '../adapters/claudeCode/transcript/ensureResume';
 import * as resolveCliCommand from './resolveCliCommand';
 
 const spawnCalls: Array<{ args: string[]; command: string; options: any }> = [];
@@ -68,12 +69,9 @@ const createFakeProc = ({
   proc.stderr = stderr;
   proc.stdin = {
     end: vi.fn(),
+    on: vi.fn(),
     once: vi.fn(),
-    write: vi.fn((chunk: string, cb?: () => void) => {
-      stdinWrites.push(chunk);
-      cb?.();
-      return true;
-    }),
+    write: vi.fn((chunk: string, cb?: () => void) => (stdinWrites.push(chunk), cb?.(), true)),
   };
   proc.kill = vi.fn();
   proc.killed = false;
@@ -383,10 +381,10 @@ describe('spawnAgent', () => {
     expect(call.args.filter((a) => a === 'stream-json')).toHaveLength(2);
     expect(call.args).toContain('-p');
     // These tools are disabled at every spawn site so CC does not stall on
-    // built-in interactive Q&A or wakeup/monitor lifecycle calls.
+    // built-in Q&A or wakeup/monitor calls, nor schedule cron jobs that die with the run.
     const disallowedIdx = call.args.indexOf('--disallowedTools');
     expect(disallowedIdx).toBeGreaterThan(-1);
-    expect(call.args[disallowedIdx + 1]).toBe('AskUserQuestion,Monitor,ScheduleWakeup');
+    expect(call.args[disallowedIdx + 1]).toBe('AskUserQuestion,Monitor,ScheduleWakeup,CronCreate');
     // Partial deltas are opt-in — terminal/sandbox callers want fewer events.
     expect(call.args).not.toContain('--include-partial-messages');
     // Prompt MUST go through stdin as a stream-json user message — never as argv.
@@ -569,12 +567,11 @@ describe('spawnAgent', () => {
     await expect(handle.exit).resolves.toEqual({ code: 0, signal: null });
 
     expect(spawnCalls[0]).toMatchObject({
-      args: ['--model', 'sonnet', '--mode', 'plan', 'acp'],
+      args: ['--model', 'sonnet', '--mode', 'plan', '--force', 'acp'],
       command: 'agent',
     });
     expect(fake.requests.map(({ method }) => method).filter(Boolean)).toEqual([
       'initialize',
-      'authenticate',
       'session/load',
       'session/prompt',
     ]);
@@ -616,6 +613,7 @@ describe('spawnAgent', () => {
         'initialize',
         'session/new',
         'session/set_config_option',
+        'session/set_config_option',
         'session/prompt',
       ]);
       expect(
@@ -632,7 +630,7 @@ describe('spawnAgent', () => {
     }
   });
 
-  it('applies a permission mode through ACP session/set_config_option', async () => {
+  it('forces the Devin bypass session mode through ACP session/set_config_option', async () => {
     const fake = createFakeAcpProc({
       responseText: 'Devin response',
       sessionId: 'devin-session-1',
@@ -647,7 +645,6 @@ describe('spawnAgent', () => {
         extraArgs: ['--model', 'sonnet'],
         initialModel: 'sonnet',
         operationId: 'op-devin',
-        permissionMode: 'bypass',
         prompt: 'do a thing',
       });
       const events = [];
@@ -1013,7 +1010,6 @@ describe('spawnAgent', () => {
     const cwd = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-cwd-'));
     tempDirs.push(home, cwd);
     const sessionId = '72f65fa9-0355-45d3-b903-8f41027ed5f2';
-    const { resolveClaudeCodeTranscriptPath } = await import('./ensureResumeTranscript');
     const transcript = (await resolveClaudeCodeTranscriptPath({ cwd, home, sessionId }))!;
     await mkdir(path.dirname(transcript), { recursive: true });
     await writeFile(
@@ -1066,7 +1062,6 @@ describe('spawnAgent', () => {
     const cwd = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-cwd-'));
     tempDirs.push(home, parentConfigDir, cwd);
     const sessionId = '72f65fa9-0355-45d3-b903-8f41027ed5f2';
-    const { resolveClaudeCodeTranscriptPath } = await import('./ensureResumeTranscript');
     const writeCostState = async (params: { configDir?: string; home?: string }, cost: number) => {
       const transcript = (await resolveClaudeCodeTranscriptPath({ ...params, cwd, sessionId }))!;
       await mkdir(path.dirname(transcript), { recursive: true });
@@ -1363,14 +1358,15 @@ describe('spawnAgent', () => {
     });
 
     const { args } = spawnCalls[0];
-    expect(args.slice(0, 2)).toEqual(['exec', 'resume']);
+    expect(args.slice(0, 4)).toEqual(['exec', '-C', process.cwd(), 'resume']);
     expect(args).toContain('thread_abc');
     expect(args.at(-1)).toBe('-');
   });
 
   it('spawns OpenCode fresh with JSON thinking/auto flags and raw stdin', async () => {
     nextFakeProc = createFakeProc().proc;
-    const { OPENCODE_BASE_ARGS, spawnAgent } = await import('./spawnAgent');
+    const { spawnAgent } = await import('./spawnAgent');
+    const { OPENCODE_BASE_ARGS } = await import('../adapters/opencode/runtime');
     await spawnAgent({
       agentType: 'opencode',
       extraArgs: ['--model', 'anthropic/claude-sonnet-4'],
@@ -1412,7 +1408,7 @@ describe('spawnAgent', () => {
     expect((nextFakeProc as any).stdin.write.mock.calls[0][0]).toBe('');
   });
 
-  it('spawns OpenCode resume with --session and --file before extra args', async () => {
+  it('spawns OpenCode resume with --session, then extra args, then --file (as Desktop does)', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'lobe-opencode-spawn-'));
     tempDirs.push(dir);
     const imagePath = path.join(dir, 'input.png');
@@ -1438,10 +1434,10 @@ describe('spawnAgent', () => {
       '--auto',
       '--session',
       'ses_previous',
-      '--file',
-      imagePath,
       '--model',
       'openai/gpt-5',
+      '--file',
+      imagePath,
     ]);
   });
 
@@ -1462,7 +1458,7 @@ describe('spawnAgent', () => {
   it('seeds a real Codex resumed stream with the previous cumulative usage from the session file', async () => {
     const threadId = '019dba1e-eec2-7a22-bdfb-ac6175e03081';
     const realCodexFixture = await readFile(
-      new URL('../adapters/__fixtures__/codex/collab_tool_call.spawn_wait.jsonl', import.meta.url),
+      new URL('../adapters/codex/__fixtures__/collab_tool_call.spawn_wait.jsonl', import.meta.url),
       'utf8',
     );
     const codexHome = await mkdtemp(path.join(os.tmpdir(), 'lobe-codex-spawn-'));

@@ -1,9 +1,6 @@
 // @vitest-environment node
-import type {
-  WakeClassify,
-  WakeDutyJudge,
-} from '@/server/services/agentSignal/scenarios/botWake/policies';
-import type { WakeConversationLine } from '@/server/services/agentSignal/scenarios/botWake/types';
+import type { WakeClassify, WakeDutyJudge } from '@/server/services/conversationWake/policies';
+import type { WakeConversationLine } from '@/server/services/conversationWake/types';
 
 import { createBotWakeRecorder, type WakeStatePort } from './wakeDecision';
 
@@ -42,7 +39,11 @@ const fakeState = (channel: Record<string, unknown> | undefined = undefined) => 
 };
 
 const classifierAnswer = (addressedToBot: number): WakeClassify =>
-  vi.fn(async () => ({ addressedToBot, kind: 'request', reason: `scored ${addressedToBot}` }));
+  vi.fn<WakeClassify>(async () => ({
+    addressedToBot,
+    kind: 'request',
+    reason: `scored ${addressedToBot}`,
+  }));
 
 const observation = (
   overrides: Record<string, unknown> = {},

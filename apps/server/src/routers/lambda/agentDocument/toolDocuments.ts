@@ -1,21 +1,30 @@
-import { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
+import {
+  DocumentLoadFormat,
+  DocumentLoadRule,
+  isLoadRuleRegexpSupported,
+  LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+  MAX_LOAD_RULE_REGEXP_LENGTH,
+} from '@lobechat/agent-templates';
 import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { TaskModel } from '@/database/models/task';
 import { router } from '@/libs/trpc/lambda';
+import { AgentDocumentEditRejectedError } from '@/server/services/agentDocuments/editRejectedError';
+import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
 
+import { assertCanUseTopicTargets } from '../_helpers/conversationResourceGuard';
 import {
   agentDocumentProcedure,
   agentDocumentProcedureWrite,
+  assertCanBindAgentDocument,
   handleAgentDocumentVfsError,
+  rethrowMissingAgentForBinding,
 } from './procedures';
-
-const MAX_RULE_REGEXP_LENGTH = 512;
 
 const toolLoadRuleSchema = z.object({
   keywordMatchMode: z.enum(['any', 'all']).optional(),
@@ -23,7 +32,11 @@ const toolLoadRuleSchema = z.object({
   maxTokens: z.number().int().min(0).optional(),
   policyLoadFormat: z.nativeEnum(DocumentLoadFormat).optional(),
   priority: z.number().int().min(0).optional(),
-  regexp: z.string().max(MAX_RULE_REGEXP_LENGTH).optional(),
+  regexp: z
+    .string()
+    .max(MAX_LOAD_RULE_REGEXP_LENGTH)
+    .refine(isLoadRuleRegexpSupported, { message: LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE })
+    .optional(),
   rule: z.nativeEnum(DocumentLoadRule).optional(),
   timeRange: z.object({ from: z.string().optional(), to: z.string().optional() }).optional(),
 });
@@ -128,7 +141,16 @@ export const toolDocumentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.agentDocumentService.associateDocument(input.agentId, input.documentId);
+      await assertCanBindAgentDocument({
+        agentId: input.agentId,
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
+      return ctx.agentDocumentService
+        .associateDocument(input.agentId, input.documentId)
+        .catch(rethrowMissingAgentForBinding);
     }),
   importFile: agentDocumentProcedureWrite
     .input(
@@ -235,6 +257,12 @@ export const toolDocumentsRouter = router({
         const topic = input.title.trim()
           ? undefined
           : await ctx.topicModel.findOwnTopicById(input.topicId);
+        // Workspace ownership matches every member's topics: the document is
+        // attached to this topic (and may copy its title), so it needs `use`.
+        await assertCanUseTopicTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [topic ?? input.topicId],
+        );
         const title = input.title.trim() || topic?.title || '';
         const doc = await ctx.agentDocumentService.createForTopic(
           input.agentId,
@@ -333,6 +361,21 @@ export const toolDocumentsRouter = router({
   /**
    * Tool-oriented: read document by id
    */
+  /**
+   * Of the document ids earlier turns of a conversation read, those whose content must no
+   * longer reach the model for this agent (deleted, disabled, or permanently removed). Used by
+   * browser-side context assembly; the server runtime calls the same resolver directly.
+   */
+  listRevokedDocumentReads: agentDocumentProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        documentIds: z.array(z.string()).max(500),
+      }),
+    )
+    .query(async ({ ctx, input }) =>
+      findRevokedDocumentReads(ctx.agentDocumentModel, input.agentId, input.documentIds),
+    ),
   readDocument: agentDocumentProcedure
     .input(
       z.object({
@@ -360,13 +403,18 @@ export const toolDocumentsRouter = router({
         .and(agentDocumentToolTriggerSchema),
     )
     .mutation(async ({ ctx, input }) => {
-      const doc = await ctx.agentDocumentService.modifyDocumentNodesById(
-        input.id,
-        input.operations,
-        input.agentId,
-      );
-
-      return doc;
+      try {
+        return await ctx.agentDocumentService.modifyDocumentNodesById(
+          input.id,
+          input.operations,
+          input.agentId,
+        );
+      } catch (error) {
+        if (error instanceof AgentDocumentEditRejectedError) {
+          throw new TRPCError({ cause: error, code: 'BAD_REQUEST', message: error.message });
+        }
+        throw error;
+      }
     }),
   /**
    * Tool-oriented: replace document content by id

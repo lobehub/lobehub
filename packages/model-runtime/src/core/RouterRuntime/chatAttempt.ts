@@ -198,6 +198,7 @@ export const observeChatAttempt = async (
           finishReason: outcome === 'cancelled' ? 'abort' : finishData?.finishReason,
           grounding: finishData?.grounding ?? grounding,
           reasoning: finishData?.reasoning,
+          safetyRatings: finishData?.safetyRatings,
           text: finishData?.text ?? content,
           thinking: finishData?.thinking ?? reasoning,
           toolsCalling: finishData?.toolsCalling,

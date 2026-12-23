@@ -10,9 +10,13 @@ import { marketSDK, marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/mi
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { generateTrustedClientToken } from '@/libs/trusted-client';
 import { normalizeLocale } from '@/locales/resources';
+import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
 import type { AgentForkBatchResult, AgentForkResponse } from '@/types/discover';
 
-const MARKET_BASE_URL = process.env.MARKET_BASE_URL || 'https://market.lobehub.com';
+import { marketPathParam } from './pathParam';
+
+/** Public origin, kept for the Market OIDC userinfo request, which belongs to sign-in. */
+const MARKET_BASE_URL = getMarketPublicBaseUrl();
 
 interface MarketUserInfo {
   accountId: number;
@@ -162,7 +166,7 @@ const forkOneAgent = async (
   baseHeaders: Record<string, string>,
 ): Promise<AgentForkBatchResult> => {
   try {
-    const forkUrl = `${MARKET_BASE_URL}/api/v1/agents/${item.sourceIdentifier}/fork`;
+    const forkUrl = `${getMarketServerBaseUrl()}/api/v1/agents/${encodeURIComponent(item.sourceIdentifier)}/fork`;
     // Clone so per-item actAs doesn't leak across the batch.
     const headers = { ...baseHeaders };
     if (item.actAs !== undefined) {
@@ -222,9 +226,9 @@ const forkAgentItemSchema = z.object({
    * resolving the organization account id before passing this field.
    */
   actAs: z.number().int().positive().optional(),
-  identifier: z.string(),
+  identifier: marketPathParam,
   name: z.string().optional(),
-  sourceIdentifier: z.string(),
+  sourceIdentifier: marketPathParam,
   status: z.enum(['published', 'unpublished', 'archived', 'deprecated']).optional(),
   versionNumber: z.number().optional(),
   visibility: z.enum(['public', 'private', 'internal']).optional(),
@@ -262,7 +266,7 @@ const agentWriteProcedure = agentProcedure.use(withScopedPermission('agent:creat
 const createAgentSchema = z.object({
   actAs: z.number().int().positive().optional(),
   homepage: z.string().optional(),
-  identifier: z.string(),
+  identifier: marketPathParam,
   isFeatured: z.boolean().optional(),
   name: z.string(),
   status: z.enum(['published', 'unpublished', 'archived', 'deprecated']).optional(),
@@ -285,7 +289,7 @@ const createAgentVersionSchema = z.object({
   hasPushNotifications: z.boolean().optional(),
   hasStateTransitionHistory: z.boolean().optional(),
   hasStreaming: z.boolean().optional(),
-  identifier: z.string(),
+  identifier: marketPathParam,
   interfaces: z.array(z.record(z.string(), z.any())).optional(),
   name: z.string().optional(),
   preferredTransport: z.string().optional(),
@@ -321,7 +325,7 @@ const publishOrCreateSchema = z.object({
   editorData: z.record(z.string(), z.any()).optional(),
 
   // Agent basic info
-  identifier: z.string().nullish(),
+  identifier: marketPathParam.nullish(),
   // Optional - if not provided or not owned, will create new (allow null or undefined)
   name: z.string(),
   tags: z.array(z.string()).optional(),
@@ -334,7 +338,7 @@ export const agentRouter = router({
    * Returns ownership status and original agent info for fork scenario
    */
   checkOwnership: agentProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .query(async ({ input, ctx }) => {
       log('checkOwnership input: %O', input);
 
@@ -445,7 +449,7 @@ export const agentRouter = router({
    * POST /market/agent/:identifier/deprecate
    */
   deprecateAgent: agentWriteProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .mutation(async ({ input, ctx }) => {
       log('deprecateAgent input: %O', input);
 
@@ -484,7 +488,7 @@ export const agentRouter = router({
    * GET /market/agent/:identifier
    */
   getAgentDetail: agentProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .query(async ({ input, ctx }) => {
       log('getAgentDetail input: %O', input);
 
@@ -509,7 +513,7 @@ export const agentRouter = router({
   getOnboardingFull: agentProcedure
     .input(z.object({ locale: z.string().optional() }).optional().default({}))
     .query(async ({ input, ctx }) => {
-      const url = new URL('/api/v1/agents/onboarding-full', MARKET_BASE_URL);
+      const url = new URL('/api/v1/agents/onboarding-full', getMarketServerBaseUrl());
       url.searchParams.set('_ts', String(Date.now()));
       url.searchParams.set('locale', normalizeLocale(input.locale));
 
@@ -561,12 +565,12 @@ export const agentRouter = router({
    * GET /market/agent/:identifier/fork-source
    */
   getAgentForkSource: agentProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .query(async ({ input, ctx }) => {
       log('getAgentForkSource input: %O', input);
 
       try {
-        const forkSourceUrl = `${MARKET_BASE_URL}/api/v1/agents/${input.identifier}/fork-source`;
+        const forkSourceUrl = `${getMarketServerBaseUrl()}/api/v1/agents/${encodeURIComponent(input.identifier)}/fork-source`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -619,12 +623,12 @@ export const agentRouter = router({
    * GET /market/agent/:identifier/forks
    */
   getAgentForks: agentProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .query(async ({ input, ctx }) => {
       log('getAgentForks input: %O', input);
 
       try {
-        const forksUrl = `${MARKET_BASE_URL}/api/v1/agents/${input.identifier}/forks`;
+        const forksUrl = `${getMarketServerBaseUrl()}/api/v1/agents/${encodeURIComponent(input.identifier)}/forks`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -700,7 +704,7 @@ export const agentRouter = router({
    * POST /market/agent/:identifier/publish
    */
   publishAgent: agentWriteProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .mutation(async ({ input, ctx }) => {
       log('publishAgent input: %O', input);
 
@@ -821,7 +825,7 @@ export const agentRouter = router({
    * POST /market/agent/:identifier/unpublish
    */
   unpublishAgent: agentWriteProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .mutation(async ({ input, ctx }) => {
       log('unpublishAgent input: %O', input);
 

@@ -1,16 +1,17 @@
 import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 
-import { goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
-import { tasksRouteMeta } from '@/features/AgentTasks/routeMeta';
-import { channelRouteMeta } from '@/features/Channels/routeMeta';
-import { dashboardRouteMeta, dashboardsRouteMeta } from '@/features/Dashboard/routeMeta';
+import { projectChannelRoutes } from '@/business/client/channel/routes';
+import { dashboardRouteMeta } from '@/features/Dashboard/routeMeta';
 import {
   projectConversationRouteMeta,
+  projectDashboardsRouteMeta,
   projectDirectoriesRouteMeta,
+  projectGoalsRouteMeta,
   projectHomeRouteMeta,
+  projectTasksRouteMeta,
 } from '@/features/Projects/routeMeta';
 import { projectAcceptanceRoute } from '@/spa/router/projectAcceptanceRoutes';
-import { scheduledTaskListLoader } from '@/spa/router/scheduledTaskListLoader';
+import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, ErrorBoundary } from '@/utils/router';
 
 /** Topics used to live under `conversation/`: keep old links and restored tabs working. */
@@ -48,22 +49,14 @@ export const projectWorkspaceRoute: RouteObject = {
       path: 'topic/:topicId?',
     },
     { element: <LegacyProjectConversationRedirect />, path: 'conversation/:topicId?' },
-    {
-      element: dynamicElement(
-        () => import('@/routes/(main)/project/[projectId]/channels/[channelId]'),
-        'Desktop > Project Channel',
-        { preloadId: 'channels' },
-      ),
-      handle: { meta: channelRouteMeta },
-      path: 'channels/:channelId',
-    },
+    ...projectChannelRoutes,
     {
       element: dynamicElement(
         () => import('@/routes/(main)/project/[projectId]/tasks'),
         'Desktop > Project Tasks',
       ),
-      handle: { meta: tasksRouteMeta },
-      loader: scheduledTaskListLoader,
+      handle: { meta: projectTasksRouteMeta },
+      loader: taskListLoader,
       path: 'tasks',
     },
     {
@@ -80,7 +73,7 @@ export const projectWorkspaceRoute: RouteObject = {
         () => import('@/routes/(main)/project/[projectId]/goals'),
         'Desktop > Project Goals',
       ),
-      handle: { meta: goalsRouteMeta },
+      handle: { meta: projectGoalsRouteMeta },
       path: 'goals',
     },
     {
@@ -91,7 +84,7 @@ export const projectWorkspaceRoute: RouteObject = {
             'Desktop > Project Dashboards',
             { preloadId: 'dashboard' },
           ),
-          handle: { meta: dashboardsRouteMeta },
+          handle: { meta: projectDashboardsRouteMeta },
           index: true,
         },
         {

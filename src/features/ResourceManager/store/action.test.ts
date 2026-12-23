@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initialState as fileInitialState } from '@/store/file/initialState';
 import { useFileStore } from '@/store/file/store';
+import { SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import { useResourceManagerStore } from '.';
@@ -198,7 +199,15 @@ describe('resource manager store actions', () => {
   it('should drop the deleted rows from the cached explorer searches', async () => {
     const params = { pageSize: 50, q: 'report' } as any;
     const key = explorerSearchResource.key(params);
-    const row = (id: string): ResourceItem => ({ fileType: 'custom/document', id, name: id });
+    const row = (id: string): ResourceItem => ({
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      fileType: 'custom/document',
+      id,
+      name: id,
+      size: 0,
+      sourceType: 'document',
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
 
     useResourceManagerStore.setState({
       explorerSearchEntries: {
@@ -235,7 +244,17 @@ describe('resource manager store actions', () => {
         [key]: {
           currentPage: 0,
           hasMore: false,
-          items: [{ fileType: 'custom/document', id: 'file-1', name: 'file-1' }],
+          items: [
+            {
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+              fileType: 'custom/document',
+              id: 'file-1',
+              name: 'file-1',
+              size: 0,
+              sourceType: 'document',
+              updatedAt: new Date('2026-01-01T00:00:00Z'),
+            },
+          ],
           pageSize: 50,
           searchParams: params,
           total: 1,
@@ -293,7 +312,17 @@ describe('resource manager store actions', () => {
         [key]: {
           currentPage: 0,
           hasMore: false,
-          items: [{ fileType: 'application/pdf', id: 'hit-1', name: 'hit-1' }],
+          items: [
+            {
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+              fileType: 'application/pdf',
+              id: 'hit-1',
+              name: 'hit-1',
+              size: 0,
+              sourceType: 'file',
+              updatedAt: new Date('2026-01-01T00:00:00Z'),
+            },
+          ],
           pageSize: 50,
           searchParams: params,
           total: 1,
@@ -317,7 +346,11 @@ describe('resource manager store actions', () => {
   // the user had never seen instead of the search hits.
   describe('while the search overlay is up', () => {
     beforeEach(() => {
-      useResourceManagerStore.setState({ searchQuery: 'report' });
+      useResourceManagerStore.setState({
+        searchQuery: 'report',
+        sorter: 'custom',
+        sortType: SortType.Desc,
+      });
       useFileStore.setState({ queryParams: { parentId: 'folder-a' } as any });
     });
 
@@ -327,7 +360,12 @@ describe('resource manager store actions', () => {
       await useResourceManagerStore.getState().selectAllResources();
 
       const query = mockResolveSelectionIds.mock.calls[0][0];
-      expect(query).toMatchObject({ filesOnly: true, q: 'report' });
+      expect(query).toMatchObject({
+        filesOnly: true,
+        q: 'report',
+        sorter: 'custom',
+        sortType: SortType.Desc,
+      });
       expect(query).not.toHaveProperty('parentId');
       expect(useResourceManagerStore.getState().selectionTotal).toBe(2);
     });
@@ -363,7 +401,17 @@ describe('resource manager store actions', () => {
           [explorerSearchResource.key(params)]: {
             currentPage: 0,
             hasMore: false,
-            items: [{ fileType: 'application/pdf', id: 'hit-1', name: 'report.pdf' }],
+            items: [
+              {
+                createdAt: new Date('2026-01-01T00:00:00Z'),
+                fileType: 'application/pdf',
+                id: 'hit-1',
+                name: 'report.pdf',
+                size: 0,
+                sourceType: 'file',
+                updatedAt: new Date('2026-01-01T00:00:00Z'),
+              },
+            ],
             pageSize: 50,
             searchParams: params,
             total: 1,

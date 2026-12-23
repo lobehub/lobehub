@@ -1,10 +1,12 @@
 import * as Icons from '@lobehub/ui/icons';
+import { Webhook } from 'lucide-react';
 import type { FC } from 'react';
 
 import type { SerializedPlatformDefinition } from '@/server/services/bot/platforms/types';
 
 /** Known icon names from @lobehub/ui/icons that correspond to chat platforms. */
 const ICON_NAMES = [
+  'DingTalk',
   'Discord',
   'GoogleChat',
   'IMessage',
@@ -15,6 +17,7 @@ const ICON_NAMES = [
   'Slack',
   'Telegram',
   'WeChat',
+  'WeCom',
   'WhatsApp',
 ] as const;
 
@@ -28,6 +31,9 @@ const ICON_ALIASES: Record<string, string> = {
  * Accepts either a platform display name (e.g. "Feishu / Lark") or id (e.g. "discord").
  */
 export function getPlatformIcon(nameOrId: string): FC<any> | undefined {
+  // The custom webhook channel is not a brand, so it takes a generic glyph.
+  if (/webhook/i.test(nameOrId)) return Webhook as FC<any>;
+
   const alias = ICON_ALIASES[nameOrId.toLowerCase()];
   if (alias) return (Icons as Record<string, any>)[alias];
 

@@ -40,7 +40,7 @@ const CommentInput = memo<CommentInputProps>(({ onSubmit, onCancel }) => {
             disabled={submitting}
             icon={ChevronLeft}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             style={{
               color: cssVar.colorTextDescription,
             }}

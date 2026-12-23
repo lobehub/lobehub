@@ -23,9 +23,11 @@ const ENTRY_FILES: Record<string, string> = {
   'dist/renderer/apps/desktop/index.html': '<script src="/assets/index.js"></script>',
   'dist/renderer/apps/desktop/overlay.html': '<script src="/assets/overlay.js"></script>',
   'dist/renderer/apps/desktop/popup.html': '<script src="/assets/popup.js"></script>',
+  'dist/renderer/apps/desktop/stream.html': '<script src="/assets/stream.js"></script>',
   'dist/renderer/assets/index.js': 'index',
   'dist/renderer/assets/overlay.js': 'overlay',
   'dist/renderer/assets/popup.js': 'popup',
+  'dist/renderer/assets/stream.js': 'stream',
 };
 
 let root: string;
@@ -151,7 +153,7 @@ describe('CoreStore.stage', () => {
 
     expect(result.dir).toBe(path.join(root, 'ota/cores/1.1.0'));
     expect(result.fallbackFull).toBe(false);
-    expect(result.downloaded).toMatchObject({ objects: 7, patches: 0 });
+    expect(result.downloaded).toMatchObject({ objects: 9, patches: 0 });
     expect(result.downloaded.bytes).toBeGreaterThan(0);
     expect(readVersion(result.dir, builtin)).toEqual(files);
     expect(JSON.parse(readFileSync(path.join(result.dir, 'manifest.json'), 'utf8'))).toEqual(

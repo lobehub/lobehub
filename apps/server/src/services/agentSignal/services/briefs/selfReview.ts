@@ -6,7 +6,7 @@ import { BriefModel } from '@/database/models/brief';
 import type { BriefItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AGENT_SIGNAL_DEFAULTS } from '@/server/services/agentSignal/constants';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import { isNightlyReviewEnabledForUser } from '@/server/services/agentSignal/featureGate';
 import { persistAgentSignalReceipts } from '@/server/services/agentSignal/services/receiptService';
 import {
   createBriefSelfReviewService,
@@ -27,7 +27,7 @@ import { Risk } from '@/server/services/agentSignal/services/selfIteration/types
 import { redisSourceEventStore } from '@/server/services/agentSignal/store/adapters/redis/sourceEventStore';
 import type { BriefResolveOptions } from '@/server/services/brief';
 import { BriefService } from '@/server/services/brief';
-import { SkillManagementDocumentService } from '@/server/services/skillManagement/SkillManagementDocumentService';
+import { SkillManagementService } from '@/server/services/skillManagement/SkillManagementService';
 
 export interface SelfReviewProposalBriefResolutionInput {
   /** User action requested by the Daily Brief card. */
@@ -217,11 +217,7 @@ export class AgentSignalSelfReviewBriefService {
       typeof metadata?.sourceId === 'string'
         ? metadata.sourceId
         : `self-review-proposal-approve:${brief.id}`;
-    const skillDocumentService = new SkillManagementDocumentService(
-      this.db,
-      this.userId,
-      this.workspaceId,
-    );
+    const skillDocumentService = new SkillManagementService(this.db, this.userId, this.workspaceId);
     const agentModel = new AgentModel(this.db, this.userId, this.workspaceId);
     const readAgentPromptSnapshot = async (agentId: string) => {
       if (agentId !== brief.agentId) return;
@@ -256,6 +252,8 @@ export class AgentSignalSelfReviewBriefService {
           bodyMarkdown: toolInput.bodyMarkdown,
           description: toolInput.description ?? '',
           name: toolInput.name,
+          note: 'Created from an approved self-review proposal.',
+          origin: { agentId: brief.agentId ?? undefined, kind: 'system' },
           title: toolInput.title ?? toolInput.name,
         });
 
@@ -296,6 +294,8 @@ export class AgentSignalSelfReviewBriefService {
           agentDocumentId: toolInput.skillDocumentId,
           bodyMarkdown: toolInput.bodyMarkdown,
           description: toolInput.description,
+          origin: { agentId: brief.agentId ?? undefined, kind: 'system' },
+          updateReason: 'Applied an approved self-review proposal.',
         });
 
         if (!result) throw new Error('Skill target not found');
@@ -403,7 +403,8 @@ export class AgentSignalSelfReviewBriefService {
               this.workspaceId,
             ).canAgentRunSelfIteration(brief.agentId ?? ''),
           checkServerGate: () => true,
-          checkUserGate: () => isAgentSignalEnabledForUser(this.db, this.userId),
+          // Self-review proposals come from nightly review, which has its own switch.
+          checkUserGate: () => isNightlyReviewEnabledForUser(this.db, this.userId),
         }),
       replaceAgentPrompt: async ({ agentId, systemRole }) => {
         if (agentId !== brief.agentId) throw new Error('Prompt proposal target changed.');

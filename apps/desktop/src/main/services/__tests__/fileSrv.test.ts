@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
 
-import FileService, { FileNotFoundError } from '../fileSrv';
+import FileService, {
+  FileNotFoundError,
+  InvalidFilePathError,
+  resolvePathWithin,
+} from '../fileSrv';
 
 // Mock electron
 vi.mock('electron', () => ({
@@ -325,6 +329,67 @@ describe('FileService', () => {
     it('should throw error for invalid path without desktop:// prefix', async () => {
       await expect(fileService.getFile('/invalid/path.txt')).rejects.toThrow(
         'Invalid desktop file path',
+      );
+    });
+  });
+
+  describe('paths outside the file storage', () => {
+    it.each([
+      ['parent segments', 'desktop://../../../etc/passwd'],
+      ['parent segments behind a folder', 'desktop://images/../../../../etc/passwd'],
+      [
+        'parent segments behind a legacy timestamp folder',
+        'desktop://1234567890/../../../../etc/passwd',
+      ],
+      ['the storage root itself', 'desktop://'],
+    ])('getFile rejects %s without touching the disk', async (_label, path) => {
+      await expect(fileService.getFile(path)).rejects.toThrow(InvalidFilePathError);
+      expect(mockFsReadFile).not.toHaveBeenCalled();
+    });
+
+    it('getFile still reads a file whose name starts with two dots', async () => {
+      mockFsReadFile.mockImplementation((_path: any, ...args: any[]) => {
+        const callback = args.at(-1);
+        callback(null, Buffer.from('ok'));
+      });
+
+      await fileService.getFile('desktop://images/..hidden.png');
+
+      expect(mockFsReadFile).toHaveBeenCalledWith(
+        '/mock/app/storage/file-storage/images/..hidden.png',
+        expect.any(Function),
+      );
+    });
+
+    it('getFilePath rejects parent segments', async () => {
+      await expect(fileService.getFilePath('desktop://../secret.txt')).rejects.toThrow(
+        InvalidFilePathError,
+      );
+    });
+
+    it('deleteFile does not unlink outside the storage', async () => {
+      await expect(fileService.deleteFile('desktop://../../outside.txt')).rejects.toThrow();
+      expect(mockFsUnlink).not.toHaveBeenCalled();
+    });
+
+    it('uploadFile does not write outside the storage', async () => {
+      await expect(
+        fileService.uploadFile({
+          content: 'aGVsbG8=',
+          filename: 'x.txt',
+          hash: 'h',
+          path: '../../outside.txt',
+          type: 'text/plain',
+        }),
+      ).rejects.toThrow();
+      expect(mockWriteFile).not.toHaveBeenCalled();
+    });
+
+    it('resolvePathWithin keeps nested paths and rejects escapes', () => {
+      expect(resolvePathWithin('/root/store', 'a/../b.png')).toBe('/root/store/b.png');
+      expect(() => resolvePathWithin('/root/store', '/etc/passwd')).toThrow(InvalidFilePathError);
+      expect(() => resolvePathWithin('/root/store', '../store-sibling/x')).toThrow(
+        InvalidFilePathError,
       );
     });
   });

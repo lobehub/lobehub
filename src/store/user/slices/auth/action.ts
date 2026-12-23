@@ -1,6 +1,7 @@
 import { type SSOProvider } from '@lobechat/types';
 
 import { clearActiveScopeKey } from '@/libs/swr/useCacheScope';
+import { clearCachedRuntimeConfig } from '@/store/serverConfig/desktopCache';
 import { type StoreSetter } from '@/store/types';
 
 import { clearUserDisplaySnapshot } from '../../displaySnapshot';
@@ -22,9 +23,10 @@ const fetchAuthProvidersData = async (): Promise<AuthProvidersData> => {
       .map(async (account) => {
         // In theory, the id_token could be decrypted from the accounts table, but I found that better-auth on GitHub does not save the id_token
         const info = await accountInfo({
-          query: { accountId: account.accountId },
+          query: { accountId: account.id },
         });
         return {
+          accountId: account.id,
           email: info.data?.user?.email ?? undefined,
           provider: account.providerId,
           providerAccountId: account.accountId,
@@ -84,6 +86,8 @@ export class UserAuthActionImpl {
           // signed-out user's cache (localStorage survives the reload below).
           clearActiveScopeKey();
           clearUserDisplaySnapshot(signingOutUserId);
+          void clearCachedRuntimeConfig(signingOutUserId);
+          void this.#get().clearPersistedUserState(signingOutUserId);
           // Use window.location.href to trigger a full page reload
           // This ensures all client-side state (React, Zustand, cache) is cleared
           window.location.href = options?.redirectTo || '/signin';

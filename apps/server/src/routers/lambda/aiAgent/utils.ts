@@ -25,3 +25,13 @@ export const acceptsMemberRuntimeEndOf = (streamFeatures: string[] | undefined):
  */
 export const acceptsFileWorksOf = (streamFeatures: string[] | undefined): boolean =>
   streamFeatures?.includes('file_works') ?? false;
+
+export const acceptsArtboardWorksOf = (streamFeatures: string[] | undefined): boolean =>
+  streamFeatures?.includes('artboard_works') ?? false;
+
+/**
+ * Whether the calling client renders structured recovery cards inside failed
+ * image-generation tool results (`image_tool_error_card` stream feature).
+ */
+export const acceptsImageToolErrorCardOf = (streamFeatures: string[] | undefined): boolean =>
+  streamFeatures?.includes('image_tool_error_card') ?? false;

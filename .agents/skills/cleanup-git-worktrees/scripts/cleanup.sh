@@ -2,23 +2,34 @@
 
 set -euo pipefail
 
+# The repo may be a partial clone: never let a probe for a missing object (an
+# old PR head) trigger a network fetch per branch.
+export GIT_NO_LAZY_FETCH=1
+
 usage() {
   cat <<'EOF'
 Usage:
   cleanup.sh audit [--fetch] [--gh] [--stale-days <n>] [--base <ref>] [--noise <regex>]
+                   [--scratch <regex>]
   cleanup.sh clean [--gh] [--stale-days <n>] [--base <ref>] [--noise <regex>] \
-                   --branch <name> [--branch <name> ...] [--apply]
+                   [--scratch <regex>] [--apply] \
+                   (--branch <name> [--branch <name> ...] | --branches-file <path>)
 
 Audit is read-only except for optional fetch/prune. Clean defaults to a dry run.
 
   --fetch          git fetch --prune the base remote first.
-  --gh             Query GitHub PR state per branch (needs `gh`). Enables the
-                   candidate-pr-merged / candidate-pr-closed classifications.
+  --gh             Query GitHub PR state (needs `gh`). Enables the
+                   candidate-pr-* classifications. Recent PRs are prefetched in
+                   one call; only branches missing from it are looked up singly.
   --stale-days n   Treat a clean branch whose last commit is older than n days
                    and which has no unpushed commits as candidate-stale.
   --noise regex    Untracked paths matching this regex do not count as dirty
                    (default: node_modules|\.goal-tracing/). They are removed
                    together with the worktree.
+  --scratch regex  Untracked paths that are disposable local scratch (default:
+                   probe tests, screenshots, PR body drafts, .records*). Like
+                   noise they do not count as dirty and are removed with --force.
+  --branches-file  Read target branches from a file, one per line.
 
 Pass the same --gh / --stale-days / --noise flags to clean that you used for
 audit, otherwise the pre-deletion re-classification will refuse the target.
@@ -46,6 +57,7 @@ fetch_remote=false
 use_gh=false
 stale_days=0
 noise_regex='node_modules|\.goal-tracing/'
+scratch_regex='\.probe\.test\.tsx?$|\.png$|(^|/)pr-body[^/]*\.md$|(^|/)\.records[^/]*'
 apply=false
 branches=()
 
@@ -65,6 +77,14 @@ while (($#)); do
       branches+=("$2")
       shift 2
       ;;
+    --branches-file)
+      (($# >= 2)) || die '--branches-file requires a path'
+      [[ -r "$2" ]] || die "cannot read branches file: $2"
+      while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -n "$line" ]] && branches+=("$line")
+      done < "$2"
+      shift 2
+      ;;
     --fetch)
       fetch_remote=true
       shift
@@ -76,6 +96,11 @@ while (($#)); do
     --noise)
       (($# >= 2)) || die '--noise requires a regex'
       noise_regex=$2
+      shift 2
+      ;;
+    --scratch)
+      (($# >= 2)) || die '--scratch requires a regex'
+      scratch_regex=$2
       shift 2
       ;;
     --stale-days)
@@ -94,10 +119,6 @@ while (($#)); do
   esac
 done
 
-git show-ref --verify --quiet "refs/remotes/$base_ref" \
-  || git show-ref --verify --quiet "refs/heads/$base_ref" \
-  || die "base ref does not exist: $base_ref"
-
 remote=${base_ref%%/*}
 [[ "$remote" != "$base_ref" ]] || remote=origin
 
@@ -105,11 +126,27 @@ if $fetch_remote; then
   git fetch --prune "$remote"
 fi
 
+# Resolve full ref names so a tag cannot shadow the base or a local branch.
+base_commit=$(git show-ref --verify --hash "refs/remotes/$base_ref" 2>/dev/null \
+  || git show-ref --verify --hash "refs/heads/$base_ref" 2>/dev/null) \
+  || die "base ref does not exist: $base_ref"
+
+scratch_dir=$(mktemp -d)
+trap 'rm -f "$scratch_dir/status" "$scratch_dir/prs" "$scratch_dir/branches"; rmdir "$scratch_dir"' EXIT
+pr_cache="$scratch_dir/prs"
 if $use_gh; then
   command -v gh >/dev/null 2>&1 || die '--gh requires the gh CLI'
+  # One bulk call instead of one per branch. Newest PR first, so the first
+  # match for a head branch is its latest PR.
+  gh pr list --state all --limit 3000 \
+    --json number,state,headRefName,headRefOid,mergedAt \
+    --jq '.[] | "\(.headRefName)\t\(.number)\t\(.state)\t\(.headRefOid)\t\(.mergedAt // "-")"' \
+    > "$pr_cache" 2>/dev/null || : > "$pr_cache"
 fi
 
 now_epoch=$(date +%s)
+# The main worktree holds the repository itself and cannot be removed.
+main_worktree=$(cd "$common_dir/.." && pwd -P)
 
 # ---------------------------------------------------------------------------
 # Worktree enumeration. Emits: path <TAB> branch <TAB> prunable-reason
@@ -132,7 +169,19 @@ list_worktrees() {
 }
 
 branch_worktree() {
-  list_worktrees | awk -F'\t' -v b="$1" '$2 == b { print $1; exit }'
+  list_worktrees | awk -F'\t' -v b="$1" '$2 == b { print $1 }'
+}
+
+# A process whose cwd is inside the worktree means another session may be
+# working there, whatever its Git state says.
+worktree_in_use() {
+  command -v lsof >/dev/null 2>&1 || return 1
+  local path
+  path=$(cd "$1" && pwd -P)
+  lsof -d cwd -Fn 2>/dev/null | awk -v p="$path" '
+    substr($0, 1, 1) == "n" { d = substr($0, 2); if (d == p || index(d, p "/") == 1) found = 1 }
+    END { exit !found }
+  '
 }
 
 worktree_is_usable() {
@@ -140,15 +189,47 @@ worktree_is_usable() {
   [[ -d "$path" ]] && git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1
 }
 
-# Real dirt: any tracked change, plus untracked paths that do not match the
-# noise regex. Noise: untracked paths that match it (safe to drop with --force).
-dirty_count() {
-  # grep exits 1 when nothing survives the filter; that is "clean", not an error.
-  { git -C "$1" status --porcelain | grep -Ev "^\?\? .*(${noise_regex})" || true; } | wc -l | tr -d ' '
+# Only a single-sided change can be residue. Mixed changes can hide a
+# staged edit even if the working copy matches the base. Keep conflicts too.
+matches_base() {
+  local path=$1 xy=$2 file=$3
+  case "$xy" in
+    ' M'|' D'|' T') git -C "$path" --literal-pathspecs diff --quiet "$base_commit" -- "$file" ;;
+    'M '|'D '|'T '|'A ') git -C "$path" --literal-pathspecs diff --cached --quiet "$base_commit" -- "$file" ;;
+    *) return 1 ;;
+  esac
 }
 
-noise_count() {
-  { git -C "$1" status --porcelain | grep -E "^\?\? .*(${noise_regex})" || true; } | wc -l | tr -d ' '
+# Splits `git status` into real dirt and disposable entries (safe to drop with
+# --force): untracked noise or scratch, and tracked files whose content equals
+# the base (stale residue of a branch that is merely behind). Prints
+# "<dirty> <disposable>".
+dirt_counts() {
+  local path=$1 dirty=0 disposable=0 line file xy
+  # Check the producer's exit status before counting. A failed status piped
+  # through process substitution otherwise looks like a clean checkout.
+  git -C "$path" status --porcelain=v1 -z --untracked-files=normal > "$scratch_dir/status" \
+    || die "cannot read Git status in $path"
+  while IFS= read -r -d '' line; do
+    xy=${line:0:2}
+    file=${line:3}
+    if [[ "$xy" == '??' ]]; then
+      if [[ "$file" =~ $noise_regex || "$file" =~ $scratch_regex ]]; then
+        disposable=$((disposable + 1))
+      else
+        dirty=$((dirty + 1))
+      fi
+    elif [[ "$xy" == [RC]* || "$xy" == ?[RC] ]]; then
+      # Porcelain -z emits the original path as a second record.
+      IFS= read -r -d '' _ || die "incomplete rename or copy in $path"
+      dirty=$((dirty + 1))
+    elif matches_base "$path" "$xy" "$file"; then
+      disposable=$((disposable + 1))
+    else
+      dirty=$((dirty + 1))
+    fi
+  done < "$scratch_dir/status"
+  printf '%s %s\n' "$dirty" "$disposable"
 }
 
 upstream_track() {
@@ -160,42 +241,53 @@ upstream_name() {
 }
 
 is_merged() {
-  git merge-base --is-ancestor "$1" "$base_ref"
+  git merge-base --is-ancestor "refs/heads/$1" "$base_commit"
 }
 
 age_days() {
   local ct
-  ct=$(git log -1 --format=%ct "$1")
+  ct=$(git log -1 --format=%ct "refs/heads/$1")
   printf '%d' $(( (now_epoch - ct) / 86400 ))
 }
 
 # Commits on the branch that no ref on the remote can reach. Zero means every
 # local commit already lives on the remote, so deleting the branch loses nothing.
 unpushed_count() {
-  git rev-list --count "$1" --not --remotes="$remote"
+  git rev-list --count "refs/heads/$1" --not --remotes="$remote"
 }
 
-# Emits: number <TAB> state <TAB> tip_eq_head (eq|ne) — or "-\t-\t-" without --gh.
+# The PR head is used for ancestry checks. Keep after_merge for the audit
+# table only: local commits can predate a merge without being in the PR.
 pr_info() {
   local branch=$1
   if ! $use_gh; then
-    printf -- '-\t-\t-\n'
+    printf -- '-\t-\t-\t-\t-\n'
     return
   fi
-  local raw number state head
-  raw=$(gh pr list --state all --head "$branch" --limit 1 \
-    --json number,state,headRefOid \
-    --jq '.[0] | "\(.number)\t\(.state)\t\(.headRefOid)"' 2>/dev/null || true)
-  if [[ -z "$raw" || "$raw" == $'null\tnull\tnull' ]]; then
-    printf -- '-\t-\t-\n'
+  local raw number state head merged_at
+  raw=$(awk -F'\t' -v b="$branch" '$1 == b { print $2 "\t" $3 "\t" $4 "\t" $5; exit }' "$pr_cache")
+  if [[ -z "$raw" ]]; then
+    raw=$(gh pr list --state all --head "$branch" --limit 1 \
+      --json number,state,headRefOid,mergedAt \
+      --jq '.[0] | "\(.number)\t\(.state)\t\(.headRefOid)\t\(.mergedAt // "-")"' 2>/dev/null || true)
+  fi
+  if [[ -z "$raw" || "$raw" == null* ]]; then
+    printf -- '-\t-\t-\t-\t-\n'
     return
   fi
-  IFS=$'\t' read -r number state head <<<"$raw"
-  if [[ "$(git rev-parse "$branch")" == "$head" ]]; then
-    printf '%s\t%s\teq\n' "$number" "$state"
-  else
-    printf '%s\t%s\tne\n' "$number" "$state"
+  IFS=$'\t' read -r number state head merged_at <<<"$raw"
+  if [[ "$(git rev-parse "refs/heads/$branch")" == "$head" ]]; then
+    printf '%s\t%s\teq\t0\t%s\n' "$number" "$state" "$head"
+    return
   fi
+  local after=-
+  if [[ "$state" == MERGED && "$merged_at" != - ]]; then
+    local merged_epoch
+    merged_epoch=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$merged_at" +%s 2>/dev/null \
+      || date -u -d "$merged_at" +%s)
+    after=$(git log --format=%ct "refs/heads/$branch" --not "$base_commit" | awk -v m="$merged_epoch" '$1 > m' | wc -l | tr -d ' ')
+  fi
+  printf '%s\t%s\tne\t%s\t%s\n' "$number" "$state" "$after" "$head"
 }
 
 is_protected_branch() {
@@ -204,10 +296,10 @@ is_protected_branch() {
   [[ "$branch" == main || "$branch" == canary || "$branch" == "$base_ref" || "$branch" == "$base_short" ]]
 }
 
-# classify <branch> <worktree> <dirty> <age> <unpushed> <pr_state> <tip_eq>
+# classify <branch> <worktree> <dirty> <age> <unpushed> <pr_state> <tip_eq> <pr_head>
 classify() {
   local branch=$1 worktree=${2:-} dirty=${3:-0} age=${4:-0} unpushed=${5:-0}
-  local pr_state=${6:--} tip_eq=${7:--}
+  local pr_state=${6:--} tip_eq=${7:--} pr_head=${8:--}
   local track
   track=$(upstream_track "$branch")
 
@@ -215,15 +307,27 @@ classify() {
     printf 'protected-branch'
   elif [[ -n "$worktree" && "$(cd "$worktree" && pwd -P)" == "$(pwd -P)" ]]; then
     printf 'protect-current'
+  elif [[ -n "$worktree" && "$(cd "$worktree" && pwd -P)" == "$main_worktree" ]]; then
+    printf 'protect-main'
+  elif ((dirty > 0)) && [[ "$pr_state" == MERGED || "$pr_state" == CLOSED ]]; then
+    # Merging or closing a PR does not preserve uncommitted edits.
+    printf 'review-pr-done-dirty'
   elif ((dirty > 0)); then
     printf 'protect-dirty'
   elif is_merged "$branch"; then
     printf 'candidate-merged'
   elif [[ "$pr_state" == MERGED && "$tip_eq" == eq ]]; then
     printf 'candidate-pr-merged'
+  elif [[ "$pr_state" == MERGED && "$pr_head" != - ]] \
+    && git merge-base --is-ancestor "refs/heads/$branch" "$pr_head" 2>/dev/null; then
+    # Even after a squash, the original PR head can prove inclusion. A
+    # missing object or divergent history cannot establish that proof.
+    printf 'candidate-pr-merged-history'
+  elif [[ "$pr_state" == MERGED && "$unpushed" == 0 ]]; then
+    # A remote ref keeps every commit, including any outside the PR.
+    printf 'candidate-pr-merged-pushed'
   elif [[ "$pr_state" == MERGED ]]; then
-    # Local tip moved past the PR head: check the extra commits by subject
-    # against the base log before deleting.
+    # Some local history is unaccounted for.
     printf 'review-pr-merged-ahead'
   elif [[ "$pr_state" == CLOSED && ( "$tip_eq" == eq || "$unpushed" == 0 ) ]]; then
     printf 'candidate-pr-closed'
@@ -242,37 +346,37 @@ classify() {
 }
 
 print_header() {
-  printf 'scope\tpath\tbranch\tdirty\tnoise\tage_days\tunpushed\tupstream\ttrack\tmerged_into_base\tpr\tpr_state\ttip_eq_pr\tclassification\n'
+  printf 'scope\tpath\tbranch\tdirty\tnoise\tage_days\tunpushed\tupstream\ttrack\tmerged_into_base\tpr\tpr_state\ttip_eq_pr\tafter_merge\tclassification\n'
 }
 
 print_row() {
   local scope=$1 path=$2 branch=$3
-  local dirty noise age unpushed upstream track merged pr_number pr_state tip_eq classification
+  local dirty noise age unpushed upstream track merged pr_number pr_state tip_eq after pr_head classification
   local worktree=''
+  # A concurrent cleanup may delete the branch after it was enumerated.
+  git show-ref --verify --quiet "refs/heads/$branch" || return 0
   [[ "$scope" == worktree ]] && worktree=$path
   dirty=0; noise=0
   if [[ -n "$worktree" ]]; then
-    dirty=$(dirty_count "$worktree")
-    noise=$(noise_count "$worktree")
+    read -r dirty noise < <(dirt_counts "$worktree")
   fi
   age=$(age_days "$branch")
   unpushed=$(unpushed_count "$branch")
   upstream=$(upstream_name "$branch")
   track=$(upstream_track "$branch")
   if is_merged "$branch"; then merged=yes; else merged=no; fi
-  IFS=$'\t' read -r pr_number pr_state tip_eq < <(pr_info "$branch") || true
-  classification=$(classify "$branch" "$worktree" "$dirty" "$age" "$unpushed" "$pr_state" "$tip_eq")
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+  IFS=$'\t' read -r pr_number pr_state tip_eq after pr_head < <(pr_info "$branch")
+  classification=$(classify "$branch" "$worktree" "$dirty" "$age" "$unpushed" "$pr_state" "$tip_eq" "$pr_head")
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$scope" "$path" "$branch" "$dirty" "$noise" "$age" "$unpushed" \
-    "${upstream:-none}" "${track:-none}" "$merged" "$pr_number" "$pr_state" "$tip_eq" "$classification"
+    "${upstream:-none}" "${track:-none}" "$merged" "$pr_number" "$pr_state" "$tip_eq" "$after" "$classification"
 }
 
 audit() {
   print_header
 
-  local bound_file
-  bound_file=$(mktemp)
-  trap 'rm -f "$bound_file"' RETURN
+  local bound_file="$scratch_dir/branches"
+  : > "$bound_file"
 
   while IFS=$'\t' read -r worktree branch prunable; do
     [[ -n "$worktree" ]] || continue
@@ -285,17 +389,17 @@ audit() {
       local reason=${prunable:-directory is not a git worktree}
       local present=missing
       [[ -d "$worktree" ]] && present=directory-present
-      printf 'worktree\t%s\t%s\t?\t?\t-\t-\t-\t-\t-\t-\t-\t-\tbroken-registration(%s; %s)\n' \
+      printf 'worktree\t%s\t%s\t?\t?\t-\t-\t-\t-\t-\t-\t-\t-\t-\tbroken-registration(%s; %s)\n' \
         "$worktree" "${branch:--}" "$present" "$reason"
       [[ -n "$branch" ]] && printf '%s\n' "$branch" >> "$bound_file"
       continue
     fi
     if [[ -z "$branch" ]]; then
-      local head dirty
+      local head dirty noise
       head=$(git -C "$worktree" rev-parse --short HEAD)
-      dirty=$(dirty_count "$worktree")
-      printf 'worktree\t%s\t(detached %s)\t%s\t%s\t-\t-\t-\t-\t-\t-\t-\t-\treview-detached\n' \
-        "$worktree" "$head" "$dirty" "$(noise_count "$worktree")"
+      read -r dirty noise < <(dirt_counts "$worktree")
+      printf 'worktree\t%s\t(detached %s)\t%s\t%s\t-\t-\t-\t-\t-\t-\t-\t-\t-\treview-detached\n' \
+        "$worktree" "$head" "$dirty" "$noise"
       continue
     fi
     printf '%s\n' "$branch" >> "$bound_file"
@@ -305,31 +409,46 @@ audit() {
   while IFS= read -r branch; do
     grep -Fxq "$branch" "$bound_file" && continue
     print_row branch - "$branch"
-  done < <(git for-each-ref refs/heads --format='%(refname:short)')
+  done < <(git for-each-ref refs/heads --format='%(refname:strip=2)')
 }
 
 clean() {
   ((${#branches[@]} > 0)) || die 'clean requires at least one --branch'
 
-  local branch worktree dirty noise age unpushed pr_number pr_state tip_eq classification
+  local branch worktree dirty noise age unpushed pr_number pr_state tip_eq after pr_head classification tip_sha
   for branch in "${branches[@]}"; do
-    git show-ref --verify --quiet "refs/heads/$branch" || die "local branch not found: $branch"
+    if ! git show-ref --verify --quiet "refs/heads/$branch"; then
+      printf 'MISSING\t%s\n' "$branch" >&2
+      continue
+    fi
     worktree=$(branch_worktree "$branch")
     dirty=0; noise=0
     if [[ -n "$worktree" ]]; then
-      worktree_is_usable "$worktree" || die "$branch: worktree $worktree is a broken registration; run 'git worktree prune' and inspect the directory first"
-      dirty=$(dirty_count "$worktree")
-      noise=$(noise_count "$worktree")
+      if ! worktree_is_usable "$worktree"; then
+        printf 'REFUSED\t%s\tbroken-registration %s (git worktree prune, then inspect the directory)\n' "$branch" "$worktree" >&2
+        continue
+      fi
+      read -r dirty noise < <(dirt_counts "$worktree")
     fi
     age=$(age_days "$branch")
     unpushed=$(unpushed_count "$branch")
-    IFS=$'\t' read -r pr_number pr_state tip_eq < <(pr_info "$branch") || true
-    classification=$(classify "$branch" "$worktree" "$dirty" "$age" "$unpushed" "$pr_state" "$tip_eq")
+    IFS=$'\t' read -r pr_number pr_state tip_eq after pr_head < <(pr_info "$branch")
+    classification=$(classify "$branch" "$worktree" "$dirty" "$age" "$unpushed" "$pr_state" "$tip_eq" "$pr_head")
 
     case "$classification" in
       candidate-*) ;;
-      *) die "$branch is $classification; refusing cleanup" ;;
+      *)
+        # Skip rather than abort, so one refused target does not strand the
+        # rest of a long batch.
+        printf 'REFUSED\t%s\t%s\n' "$branch" "$classification" >&2
+        continue
+        ;;
     esac
+
+    if [[ -n "$worktree" ]] && worktree_in_use "$worktree"; then
+      printf 'REFUSED\t%s\tin-use (a process has its cwd in %s)\n' "$branch" "$worktree" >&2
+      continue
+    fi
 
     if ! $apply; then
       printf 'DRY-RUN\t%s\t%s\t%s\tnoise=%s\n' "$branch" "${worktree:--}" "$classification" "$noise"
@@ -344,8 +463,9 @@ clean() {
       fi
       printf 'REMOVED-WORKTREE\t%s\n' "$worktree"
     fi
-    printf 'REMOVED-BRANCH\t%s\t%s\t(was %s)\n' "$branch" "$classification" "$(git rev-parse --short "$branch")"
-    git branch -D "$branch" >/dev/null
+    tip_sha=$(git rev-parse --short "refs/heads/$branch")
+    git branch -D -- "$branch" >/dev/null
+    printf 'REMOVED-BRANCH\t%s\t%s\t(was %s)\n' "$branch" "$classification" "$tip_sha"
   done
 }
 

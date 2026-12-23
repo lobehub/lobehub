@@ -1,6 +1,7 @@
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   arrayEntity,
@@ -17,7 +18,7 @@ import {
   type ProjectKnowledgeBaseBindingPatch,
   projectService,
 } from '@/services/project';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
+import { projectReviewService } from '@/services/projectReview';
 import { createDevtools } from '@/store/middleware/createDevtools';
 import { expose } from '@/store/middleware/expose';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
@@ -28,9 +29,12 @@ import {
   projectDetailResource,
   type ProjectListItem,
   projectListResource,
+  type ProjectOverview,
+  type ProjectOverviewMap,
+  projectOverviewResource,
 } from './projection';
 
-export type { ProjectDetail, ProjectListItem } from './projection';
+export type { ProjectDetail, ProjectListItem, ProjectOverview } from './projection';
 
 export interface ProjectStoreState {
   /** Project pages by route param (id or slug). */
@@ -41,6 +45,10 @@ export interface ProjectStoreState {
   projectListMap: Record<string, ProjectListItem[]>;
   /** Replica bookkeeping for `projectListMap`. */
   projectListReplica: ReplicaState<ProjectListItem[]>;
+  /** `projectOverviewMap.all`: folder-card content of every project, by project id. */
+  projectOverviewMap: Record<string, ProjectOverviewMap>;
+  /** Replica bookkeeping for `projectOverviewMap`. */
+  projectOverviewReplica: ReplicaState<ProjectOverviewMap>;
 }
 
 interface ProjectStore extends ProjectStoreState {
@@ -50,8 +58,16 @@ interface ProjectStore extends ProjectStoreState {
   createProject: (input: {
     avatar?: string;
     coordinatorAgentId?: string;
+    /** Reserved id of the dedicated main agent; see `reserveProjectIds`. */
+    dedicatedAgentId?: string;
+    /** Reserved project id; see `reserveProjectIds`. */
+    id?: string;
     identifier?: string;
     name: string;
+    /** More repositories the project's environment checks out beside `repository`. */
+    additionalRepositories?: { defaultBranch?: string; url: string }[];
+    /** GitHub repository to attach as the project's environment, in the same write. */
+    repository?: { defaultBranch?: string; name: string; url: string };
     slug?: string;
   }) => Promise<ProjectListItem>;
   deleteProject: (id: string) => Promise<void>;
@@ -66,6 +82,8 @@ interface ProjectStore extends ProjectStoreState {
   removeProjectKnowledgeBase: (projectId: string, knowledgeBaseId: string) => Promise<void>;
   /** Make another agent the main agent; a dedicated coordinator hands over its history and goes. */
   replaceProjectCoordinator: (projectId: string, agentId: string) => Promise<void>;
+  /** Hand a workspace project to another active member; every loaded page shows the new creator. */
+  transferProject: (projectId: string, userId: string) => Promise<void>;
   updateProject: (
     id: string,
     input: Parameters<typeof projectService.update>[1],
@@ -84,6 +102,8 @@ interface ProjectStore extends ProjectStoreState {
   useFetchProjectDetail: (idOrSlug?: string) => ReplicaSyncResult;
   /** Fetch orchestration only; read the rows with `useCurrentProjectList`. */
   useFetchProjectList: (enabled?: boolean) => ReplicaSyncResult;
+  /** Fetch orchestration only; read a card's content with `useProjectOverview`. */
+  useFetchProjectOverviews: (enabled?: boolean) => ReplicaSyncResult;
 }
 
 export const initialProjectState: ProjectStoreState = {
@@ -91,6 +111,8 @@ export const initialProjectState: ProjectStoreState = {
   projectDetailReplica: createReplicaState(),
   projectListMap: {},
   projectListReplica: createReplicaState(),
+  projectOverviewMap: {},
+  projectOverviewReplica: createReplicaState(),
 };
 
 const LIST_PARAMS = {} as Record<string, never>;
@@ -139,6 +161,16 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
       set,
       stateKey: 'projectDetailReplica',
       view: recordLens<ProjectStore, ProjectDetail>('projectDetailMap'),
+    });
+    const overviews = createReplicaSlice(projectOverviewResource, {
+      actionPrefix: 'project/overview',
+      fetcher: () => projectService.listOverviews(),
+      get,
+      merge: (response) =>
+        Object.fromEntries(response.data.map((overview) => [overview.projectId, overview])),
+      set,
+      stateKey: 'projectOverviewReplica',
+      view: recordLens<ProjectStore, ProjectOverviewMap>('projectOverviewMap'),
     });
     // The same project lives in the list and in every loaded project page.
     const projectEntity = linkReplicaEntity<ProjectListItem>([list, detail]);
@@ -202,9 +234,16 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
         await projectService.delete(id);
         projectEntity.remove(id);
         void refreshList();
+        // Its Channels stay, now standalone and named after it: show them in the home sidebar.
+        refreshChannelListIfEnabled();
       },
       refreshProjectList: async () => {
         await refreshList();
+      },
+      transferProject: async (projectId, userId) => {
+        await projectReviewService.transferProject(projectId, userId);
+        await refreshDetail(projectId);
+        void refreshList();
       },
       moveProject: (id, ids) => {
         // After a failed move the visible order is stale until the refetch
@@ -326,6 +365,7 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
       },
       useFetchProjectDetail: (idOrSlug) => detail.useSync(idOrSlug || null),
       useFetchProjectList: (enabled = true) => list.useSync(LIST_PARAMS, { enabled }),
+      useFetchProjectOverviews: (enabled = true) => overviews.useSync(LIST_PARAMS, { enabled }),
     };
   }),
   shallow,
@@ -344,6 +384,20 @@ export const useCurrentProjectList = () =>
  */
 export const useLoadedProjectList = () =>
   useProjectStore((state): ProjectListItem[] | undefined => state.projectListMap[PROJECT_LIST_KEY]);
+
+/** A project's folder-card content; `undefined` until loaded or when it has none. */
+export const useProjectOverview = (projectId: string): ProjectOverview | undefined =>
+  useProjectStore((state) => state.projectOverviewMap[PROJECT_LIST_KEY]?.[projectId]);
+
+/** Whether the overview batch has arrived, so a card without a row really has no content. */
+export const useProjectOverviewsLoaded = () =>
+  useProjectStore((state) => state.projectOverviewMap[PROJECT_LIST_KEY] !== undefined);
+
+/** One row of the cached project list; `undefined` when it is not (yet) in the list. */
+export const projectListItemSelector =
+  (id: string | null | undefined) =>
+  (state: ProjectStoreState): ProjectListItem | undefined =>
+    id ? state.projectListMap[PROJECT_LIST_KEY]?.find((project) => project.id === id) : undefined;
 
 export const useCurrentProjectDetail = (idOrSlug?: string) =>
   useProjectStore((state) => (idOrSlug ? state.projectDetailMap[idOrSlug] : undefined));

@@ -5,6 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __resetOperationStatesForTesting } from '.';
 import { buildEvent, createHarness } from './testUtils';
 
+const conversationAnchor = () => ({
+  assistantMessageId: 'asst-1',
+  operationId: 'op-1',
+  topicId: 'topic-1',
+});
+
+const staleIngestInput = () => ({
+  assistantMessageId: 'asst-1',
+  events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'x' })],
+  operationId: 'op-1',
+  topicId: 'topic-1',
+});
+
 describe('HeterogeneousPersistenceHandler', () => {
   beforeEach(() => {
     __resetOperationStatesForTesting();
@@ -34,18 +47,154 @@ describe('HeterogeneousPersistenceHandler', () => {
 
       expect(h.topicModel.findById).toHaveBeenCalledWith('topic-1');
       // Text chunks accumulate; flushed to DB at end of each batch (multi-replica fix)
-      expect(h.messageModel.update).toHaveBeenCalledWith('asst-seeded', {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith('asst-seeded', {
         content: 'hello world',
         metadata: { operationId: 'op-1' },
       });
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
     });
 
-    it('throws when the topic has no matching runningOperation', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
+    it('reuses a cold restore when an advanced batch still targets the restored assistant', async () => {
+      const h = createHarness(conversationAnchor());
+      h.messages.set('asst-2', {
+        agentId: null,
+        content: 'persisted',
+        id: 'asst-2',
+        role: 'assistant',
+        topicId: 'topic-1',
+      });
+      h.topicModel.findById.mockResolvedValue({
+        agentId: null,
+        id: 'topic-1',
+        metadata: {
+          heteroCurrentMsgId: { msgId: 'asst-2', operationId: 'op-1' },
+          runningOperation: { assistantMessageId: 'asst-1', operationId: 'op-1' },
+        },
+      });
+
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 1, { chunkType: 'text', content: ' next' })],
         operationId: 'op-1',
         topicId: 'topic-1',
       });
+
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
+      expect(h.messages.get('asst-2')?.content).toBe('persisted next');
+    });
+
+    it('restores a changed advanced-step pointer once before replaying the batch', async () => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messages.set('asst-2', {
+        agentId: null,
+        content: 'persisted',
+        id: 'asst-2',
+        role: 'assistant',
+        topicId: 'topic-1',
+      });
+      h.topicModel.findById.mockResolvedValue({
+        agentId: null,
+        id: 'topic-1',
+        metadata: {
+          heteroCurrentMsgId: { msgId: 'asst-2', operationId: 'op-1' },
+          runningOperation: { assistantMessageId: 'asst-1', operationId: 'op-1' },
+        },
+      });
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 1, { chunkType: 'text', content: ' next' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
+      expect(h.messages.get('asst-2')?.content).toBe('persisted next');
+    });
+
+    it('restores cross-replica text without scanning the topic tool index', async () => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messages.get('asst-1')!.content = 'from another replica';
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [
+          buildEvent('stream_chunk', 0, { chunkType: 'text', content: ' next' }, 1_700_000_000_999),
+        ],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).not.toHaveBeenCalled();
+      expect(h.messages.get('asst-1')?.content).toBe('from another replica next');
+    });
+
+    it.each<[string, AgentStreamEvent['type'], Record<string, unknown>]>([
+      ['text', 'stream_chunk', { chunkType: 'text', content: ' next' }],
+      ['reasoning', 'stream_chunk', { chunkType: 'reasoning', reasoning: ' next' }],
+      ['turn metadata', 'step_complete', { phase: 'turn_metadata', usage: {} }],
+      ['visible output flush', 'visible_output_end', {}],
+      ['stream end', 'stream_end', {}],
+    ])('skips the tool index for a warm %s batch', async (_, type, data) => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [buildEvent(type, 0, data, 1_700_000_000_999)],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, AgentStreamEvent['type'], Record<string, unknown>]>([
+      ['tool creation', 'stream_chunk', { chunkType: 'tools_calling', toolsCalling: [] }],
+      [
+        'tool state update',
+        'stream_chunk',
+        { chunkType: 'tool_state', pluginState: {}, toolCallId: 'call-1' },
+      ],
+      ['tool result', 'tool_result', {}],
+      ['intervention request', 'agent_intervention_request', {}],
+      ['intervention response', 'agent_intervention_response', {}],
+      ['background task', 'background_task', {}],
+      ['runtime end', 'agent_runtime_end', {}],
+      ['runtime error', 'error', {}],
+    ])('refreshes the tool index for a warm %s batch', async (_, type, data) => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [buildEvent(type, 0, data, 1_700_000_000_999)],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws when the topic has no matching runningOperation', async () => {
+      const h = createHarness(conversationAnchor());
       h.topicModel.findById.mockResolvedValueOnce({
         agentId: null,
         id: 'topic-1',
@@ -67,25 +216,16 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('rejects seeded assistant ids once runningOperation has been cleared', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
       h.topicModel.findById.mockResolvedValueOnce({
         agentId: null,
         id: 'topic-1',
         metadata: {} as any,
       });
 
-      await expect(
-        h.handler.ingest({
-          assistantMessageId: 'asst-1',
-          events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'x' })],
-          operationId: 'op-1',
-          topicId: 'topic-1',
-        }),
-      ).rejects.toThrow(/no active runningOperation/);
+      await expect(h.handler.ingest(staleIngestInput())).rejects.toThrow(
+        /no active runningOperation/,
+      );
     });
 
     it('keeps persisting when the marker is gone but the operation is still running', async () => {
@@ -114,7 +254,7 @@ describe('HeterogeneousPersistenceHandler', () => {
       });
 
       expect(isOperationLiveOnTopic).toHaveBeenCalledWith('op-1', 'topic-1');
-      expect(h.messageModel.update).toHaveBeenCalledWith('asst-1', {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith('asst-1', {
         content: 'kept',
         metadata: { operationId: 'op-1' },
       });
@@ -142,7 +282,7 @@ describe('HeterogeneousPersistenceHandler', () => {
         topicId: 'topic-1',
       });
 
-      expect(h.messageModel.update).toHaveBeenCalledWith('asst-1', {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith('asst-1', {
         content: 'kept',
         metadata: { operationId: 'op-1' },
       });
@@ -161,14 +301,9 @@ describe('HeterogeneousPersistenceHandler', () => {
         metadata: {} as any,
       });
 
-      await expect(
-        h.handler.ingest({
-          assistantMessageId: 'asst-1',
-          events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'x' })],
-          operationId: 'op-1',
-          topicId: 'topic-1',
-        }),
-      ).rejects.toThrow(/no active runningOperation/);
+      await expect(h.handler.ingest(staleIngestInput())).rejects.toThrow(
+        /no active runningOperation/,
+      );
     });
 
     it('refuses a superseded batch even while its own operation row is alive', async () => {
@@ -189,23 +324,14 @@ describe('HeterogeneousPersistenceHandler', () => {
         },
       });
 
-      await expect(
-        h.handler.ingest({
-          assistantMessageId: 'asst-1',
-          events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'x' })],
-          operationId: 'op-1',
-          topicId: 'topic-1',
-        }),
-      ).rejects.toThrow(/current operation is op-OTHER/);
+      await expect(h.handler.ingest(staleIngestInput())).rejects.toThrow(
+        /current operation is op-OTHER/,
+      );
       expect(isOperationLiveOnTopic).not.toHaveBeenCalled();
     });
 
     it('validates seeded assistant ids belong to the current topic', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       h.messages.set('asst-other-topic', {
         agentId: null,
@@ -226,11 +352,7 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('rejects mid-flight topic mismatch on the same operationId', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       await h.handler.ingest({
         events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'x' })],
@@ -250,11 +372,7 @@ describe('HeterogeneousPersistenceHandler', () => {
 
   describe('idempotency', () => {
     it('replaces text with the latest full snapshot and ignores older snapshot seq values', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       await h.handler.ingest({
         events: [
@@ -293,11 +411,7 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('replaces reasoning snapshots idempotently instead of re-appending on redelivery', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       await h.handler.ingest({
         events: [
@@ -339,12 +453,89 @@ describe('HeterogeneousPersistenceHandler', () => {
       expect(asst.metadata?.heteroReasoningSnapshotSeq).toBe(1);
     });
 
-    it('drops events with the same (stepIndex, type, timestamp, dataFingerprint) key', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
+    it('applies splice snapshots from the persisted row, so a cold replica never duplicates or loses text', async () => {
+      const h = createHarness(conversationAnchor());
+      const ingest = (events: AgentStreamEvent[]) =>
+        h.handler.ingest({ events, operationId: 'op-1', topicId: 'topic-1' });
+      const first = buildEvent('stream_chunk', 0, {
+        chunkType: 'text',
+        content: 'Hello ',
+        snapshotMode: 'replace',
+        snapshotSeq: 1,
       });
+      const second = buildEvent(
+        'stream_chunk',
+        0,
+        {
+          chunkType: 'text',
+          content: 'world',
+          snapshotMode: 'splice',
+          snapshotOffset: 6,
+          snapshotSeq: 2,
+        },
+        1_700_000_000_100,
+      );
+      const third = buildEvent(
+        'stream_chunk',
+        0,
+        {
+          chunkType: 'text',
+          content: 'world!',
+          snapshotMode: 'splice',
+          snapshotOffset: 6,
+          snapshotSeq: 3,
+        },
+        1_700_000_000_200,
+      );
+
+      await ingest([first, second]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world');
+
+      // A retry of that batch reaches a replica with no in-memory state, then
+      // the next batch reaches another cold one: only the row carries the text.
+      __resetOperationStatesForTesting();
+      await ingest([first, second]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world');
+
+      __resetOperationStatesForTesting();
+      await ingest([third]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world!');
+      expect(h.messages.get('asst-1')!.metadata?.heteroTextSnapshotSeq).toBe(3);
+
+      __resetOperationStatesForTesting();
+      await ingest([second, third]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world!');
+    });
+
+    it('splices reasoning from the persisted row on a cold replica', async () => {
+      const h = createHarness(conversationAnchor());
+      const reasoning = (text: string, seq: number, offset?: number) =>
+        buildEvent(
+          'stream_chunk',
+          0,
+          {
+            chunkType: 'reasoning',
+            reasoning: text,
+            snapshotMode: offset === undefined ? 'replace' : 'splice',
+            ...(offset === undefined ? {} : { snapshotOffset: offset }),
+            snapshotSeq: seq,
+          },
+          1_700_000_000_000 + seq,
+        );
+      const ingest = (events: AgentStreamEvent[]) =>
+        h.handler.ingest({ events, operationId: 'op-1', topicId: 'topic-1' });
+
+      await ingest([reasoning('think ', 1)]);
+      __resetOperationStatesForTesting();
+      await ingest([reasoning('more', 2, 6)]);
+      __resetOperationStatesForTesting();
+      await ingest([reasoning('more', 2, 6)]);
+
+      expect(h.messages.get('asst-1')!.reasoning?.content).toBe('think more');
+    });
+
+    it('drops events with the same (stepIndex, type, timestamp, dataFingerprint) key', async () => {
+      const h = createHarness(conversationAnchor());
 
       const tools = [
         {
@@ -370,11 +561,7 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('gates publishing per operation and releases the gate when the operation finishes', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
       const first = buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'x' });
       const second = buildEvent('stream_chunk', 1, { chunkType: 'text', content: 'y' });
 
@@ -403,11 +590,7 @@ describe('HeterogeneousPersistenceHandler', () => {
       // so multiple `stream_chunk` events within the same step burst through
       // a single millisecond. Without a content fingerprint in the dedupe
       // key, all but the first would be dropped → truncated assistant text.
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       const sameTimestamp = 1_700_000_000_000;
       const events: AgentStreamEvent[] = [
@@ -433,11 +616,7 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('mark-processed-AFTER-success contract: a thrown handler leaves the event un-marked so retry replays it', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       // First call to messageModel.update on asst-1 throws once.
       let updateAttempts = 0;
@@ -523,11 +702,7 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('writes assistant.tools[] then tool message then backfilled result_msg_id in order', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       // Capture call order across both methods so we can assert phase
       // sequence (renderer mutates the tools[] array in place across phases,
@@ -539,6 +714,11 @@ describe('HeterogeneousPersistenceHandler', () => {
       h.messageModel.update.mockImplementation(async (id: string, patch: any) => {
         if (id === 'asst-1') order.push('update-asst');
         return origUpdate(id, patch);
+      });
+      const origFlush = h.messageModel.updateStreamedContent.getMockImplementation()!;
+      h.messageModel.updateStreamedContent.mockImplementation(async (id: string, input: any) => {
+        if (id === 'asst-1') order.push('update-asst');
+        return origFlush(id, input);
       });
       h.messageModel.create.mockImplementation(async (input: any, id?: string) => {
         order.push(input.role === 'tool' ? 'create-tool' : 'create-other');
@@ -586,11 +766,7 @@ describe('HeterogeneousPersistenceHandler', () => {
     });
 
     it('skips tool_use that have already been persisted in the same turn', async () => {
-      const h = createHarness({
-        assistantMessageId: 'asst-1',
-        operationId: 'op-1',
-        topicId: 'topic-1',
-      });
+      const h = createHarness(conversationAnchor());
 
       const tool = {
         apiName: 'Bash',

@@ -1,6 +1,6 @@
 import type { ModelSearchImplementType, SearchDecision } from 'model-bank';
 import { resolveModelSearchDefaultSettings, resolveSearchDecision } from 'model-bank';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 interface SearchModelCard {
   abilities?: { search?: boolean };
@@ -53,8 +53,9 @@ export const resolveServerSearchDecision = ({
         (resolvedModelSearchAbility
           ? resolveModelSearchDefaultSettings(provider, builtinModel?.id ?? model).searchImpl
           : undefined));
-  const builtinProviderSearchMode = DEFAULT_MODEL_PROVIDER_LIST.find((item) => item.id === provider)
-    ?.settings.searchMode;
+  const builtinProviderSearchMode = getDefaultModelProviderList().find(
+    (item) => item.id === provider,
+  )?.settings.searchMode;
 
   return resolveSearchDecision({
     modelSearchImpl: resolvedModelSearchImpl,

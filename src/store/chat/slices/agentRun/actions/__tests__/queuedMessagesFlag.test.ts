@@ -62,6 +62,61 @@ describe('queued messages flag', () => {
     expect(setQueuedMessages).toHaveBeenCalledWith({ operationId: 'server-gw', pending: true });
   });
 
+  it('names the behavior a message was sent with (Cmd/Ctrl+Enter), so the server need not read the setting', () => {
+    seedOperations([operation('gw')]);
+
+    useChatStore
+      .getState()
+      .enqueueMessage(contextKey, { ...queued('q1'), followUpMode: 'queue' }, 'gw');
+
+    expect(setQueuedMessages).toHaveBeenCalledWith({
+      followUpMode: 'queue',
+      operationId: 'server-gw',
+      pending: true,
+    });
+  });
+
+  it('follows the first waiting message: a later one sent the other way changes nothing', async () => {
+    seedOperations([operation('gw')]);
+    const store = useChatStore.getState();
+    store.enqueueMessage(contextKey, queued('q1'), 'gw');
+    store.enqueueMessage(contextKey, { ...queued('q2'), followUpMode: 'steer' }, 'gw');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(setQueuedMessages).toHaveBeenCalledTimes(1);
+    expect(setQueuedMessages).toHaveBeenCalledWith({ operationId: 'server-gw', pending: true });
+
+    store.removeQueuedMessage(contextKey, 'q1');
+    await vi.waitFor(() =>
+      expect(setQueuedMessages).toHaveBeenLastCalledWith({
+        followUpMode: 'steer',
+        operationId: 'server-gw',
+        pending: true,
+      }),
+    );
+  });
+
+  // A client-held Steer behind a follow-up the server holds in Queue mode must
+  // not end the run early: the queue keeps its order.
+  it('lets the run finish when a server-held Queue follow-up waits ahead of a client-held steer', () => {
+    seedOperations([operation('gw')]);
+    useChatStore.setState({
+      queuedMessages: {
+        [contextKey]: [{ ...queued('srv'), followUpMode: 'queue', serverDelivery: 'server' }],
+      },
+    });
+
+    useChatStore
+      .getState()
+      .enqueueMessage(contextKey, { ...queued('q1'), followUpMode: 'steer' }, 'gw');
+
+    expect(setQueuedMessages).toHaveBeenCalledWith({
+      followUpMode: 'queue',
+      operationId: 'server-gw',
+      pending: true,
+    });
+  });
+
   it('clears the flag only once the last queued message is removed', async () => {
     seedOperations([operation('gw')]);
     const store = useChatStore.getState();
