@@ -30,8 +30,16 @@ const storeZips = async (...rows: ReturnType<typeof zip>[]) => {
     .values(rows.map((row) => ({ ...row, accessedAt: sql`now() - interval '1 day'` })));
 };
 
+/** This file's own rows: the server database is shared with other test files. */
 const storedHashes = async () =>
-  (await serverDB.select({ hash: globalFiles.hashId }).from(globalFiles)).map((r) => r.hash).sort();
+  (
+    await serverDB
+      .select({ hash: globalFiles.hashId })
+      .from(globalFiles)
+      .where(eq(globalFiles.creator, userId))
+  )
+    .map((row) => row.hash)
+    .sort();
 
 const createSkill = async (name: string, owner: string, zipFileHash: string | null = null) => {
   const [skill] = await serverDB
