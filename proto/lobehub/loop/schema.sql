@@ -710,6 +710,7 @@ CREATE TABLE "users" (
 	"first_name" text,
 	"last_name" text,
 	"full_name" text,
+	"bio" text,
 	"interests" varchar(64)[],
 	"is_onboarded" boolean DEFAULT false,
 	"agent_onboarding" jsonb,
