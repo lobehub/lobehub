@@ -36,6 +36,7 @@ const TABLES = [
   'resource_permissions',
   'tasks',
   'threads',
+  'topic_shares',
   'topics',
   'user_connector_tools',
   'user_connectors',
@@ -43,6 +44,7 @@ const TABLES = [
   'user_settings',
   'users',
   'workspace_members',
+  'workspace_user_settings',
   'workspaces',
 ];
 
