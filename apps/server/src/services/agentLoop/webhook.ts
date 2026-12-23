@@ -8,6 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
 import type { InternalExecAgentParams } from '../aiAgent/types';
+import { webhookRouteGrantKey } from '../inboundWebhook/routeGrant';
 import type { WebhookSignalClaim } from '../inboundWebhook/wakeClaim';
 import { canonical } from './sources';
 import { type LoopState, revoked, type Scope, sha256 } from './state';
@@ -62,7 +63,8 @@ export function webhookSource(
   const grant: Binding = {
     id: row.id,
     revision: revision(row),
-    channel: !!row.config.delivery,
+    // Routes replace the single target, as they do for a legacy wake.
+    channel: !routed && !!row.config.delivery,
     termination:
       row.kind === 'mcp_events' &&
       claim.batch.some((item) => item.metadata.extra?.control === 'terminated'),
@@ -84,7 +86,7 @@ export function webhookSource(
 export function requireWakeSource(source: WebhookSource, params: InternalExecAgentParams) {
   if (
     !source[issuer] ||
-    source.routed ||
+    source.routed !== !!params[webhookRouteGrantKey] ||
     source.trigger !== params.trigger ||
     params.externalOrigin?.resourceId !== source.grant.id ||
     (params.trigger === RequestTrigger.McpEvent

@@ -359,6 +359,44 @@ describe('admission through the original turn setup', () => {
   });
 });
 
+it('keeps the business fields of the request on the operation', async () => {
+  const result = await send({
+    apiKeyId: 'key_1',
+    appContext: {
+      agentSignal: { agentId },
+      defaultTaskAssigneeAgentId: 'agt_assignee',
+      documentId: 'doc_1',
+      editingAgentId: 'agt_edited',
+      editingGroupId: 'cg_edited',
+      scope: 'agent_builder',
+      sessionId: 'ssn_1',
+    } as never,
+    maxSteps: 7,
+    oauthClientId: 'client_1',
+  });
+  const [row] = await db
+    .select()
+    .from(agentOperations)
+    .where(eq(agentOperations.id, result.operationId));
+  expect(row.maxSteps).toBe(7);
+  expect(row.appContext).toMatchObject({
+    defaultTaskAssigneeAgentId: 'agt_assignee',
+    documentId: 'doc_1',
+    editingAgentId: 'agt_edited',
+    scope: 'agent_builder',
+    sessionId: 'ssn_1',
+    sourceMessageId: userMessageId,
+  });
+  // Legacy only names an edited group for the group builder itself.
+  expect(row.appContext).not.toHaveProperty('editingGroupId');
+  expect(row.metadata).toMatchObject({
+    agentSignal: { agentId },
+    apiKeyId: 'key_1',
+    clientId: 'client_1',
+    loop: expect.any(Object),
+  });
+});
+
 describe('share projection', () => {
   it('keeps the visitor audience separate from billing, checks the live link and revokes on every boundary', async () => {
     await new UserPersonaModel(db, userId).upsertPersona({ persona: 'owner only' });

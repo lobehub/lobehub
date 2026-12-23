@@ -43,6 +43,7 @@ import { operationModelConfig } from './frozenContext';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
 import { launchSourceDigest } from './launchSource';
+import { assertRouteDelivery, requestFields } from './operationFields';
 import { buildPlan, prepareSelection, reserveBranch, setSignalCapture, storePlan } from './plan';
 import { planServices } from './planServices';
 import { resolveRelay } from './sender';
@@ -733,6 +734,7 @@ export async function acceptLoopTurn(
           selection.plan,
         );
         if (child) await constrainChildPlan(plan, child);
+        assertRouteDelivery(params, { agentId: resolvedAgentId, userId, workspaceId }, plan);
         if (!profile) conflict();
         const agentSignals = !external && optedIn;
         setSignalCapture(plan, profile.supported, agentSignals);
@@ -779,10 +781,16 @@ export async function acceptLoopTurn(
           pending: true,
           phase: 'queued',
         };
+        const fields = requestFields(
+          { ...params, appContext },
+          operationId,
+          turn.topicEditingGroupId,
+        );
         const values = {
           agentId: resolvedAgentId,
+          maxSteps: fields.maxSteps,
           appContext: {
-            scope: appContext?.scope,
+            ...fields.appContext,
             ...(channel && { channelBinding: channel }),
             sourceMessageId: userMessageId,
             sourceBinding: sourceBinding({
@@ -800,7 +808,7 @@ export async function acceptLoopTurn(
           chatGroupId: appContext?.groupId,
           workspaceId,
           id: operationId,
-          metadata: { ...existing?.metadata, loop: operationLink(state) },
+          metadata: { ...existing?.metadata, ...fields.metadata, loop: operationLink(state) },
           parentOperationId: child?.child.parentTurn,
           model: turn.model,
           modelRuntimeConfig: operationModelConfig(plan, turn.model, turn.provider),
