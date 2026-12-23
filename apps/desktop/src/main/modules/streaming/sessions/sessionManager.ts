@@ -102,6 +102,11 @@ export class StreamingSessionManager {
 
   constructor(private readonly deps: StreamingSessionDeps) {}
 
+  /** Sessions not yet ended, either role. */
+  get size() {
+    return this.sessions.size;
+  }
+
   attachGateway(gateway: GatewayLink) {
     this.gateway = gateway;
     gateway.onStreamSignal((message) => this.onSignal(message));
