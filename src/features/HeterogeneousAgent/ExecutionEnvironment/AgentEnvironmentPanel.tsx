@@ -6,15 +6,26 @@ import {
   agentDisplayName,
   type DeviceExecutionTarget,
   type DeviceListItem,
+  type HeterogeneousProviderConfig,
+  isCodingPlanDevice,
   isManagedCloudDevice,
   isWakeableManagedDevice,
 } from '@lobechat/types';
-import { Alert, Button, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import {
+  Alert,
+  Button,
+  Flexbox,
+  Icon,
+  Select,
+  type SelectOption,
+  type SelectOptions,
+  Tag,
+  Text,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   BoxIcon,
-  CheckIcon,
   ClockIcon,
   CloudIcon,
   HardDriveIcon,
@@ -24,7 +35,7 @@ import {
   SettingsIcon,
   ZapIcon,
 } from 'lucide-react';
-import { type ReactElement, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
@@ -38,13 +49,12 @@ import {
   splitPickerDevices,
   useCurrentMachine,
 } from '@/features/DeviceManager/devicePicker';
-import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
-import { PrivateDeviceBlockPopover } from '@/features/DeviceManager/PrivateDeviceBlock';
 import {
-  devicePoolForAgent,
-  ExecutionTargetDeviceStatus,
-  ExecutionTargetIcon,
-} from '@/features/ExecutionTargetPicker';
+  getManagedDeviceStatus,
+  managedStatusLabelKey,
+  presenceDotColor,
+} from '@/features/DeviceManager/managedDeviceStatus';
+import { devicePoolForAgent, ExecutionTargetIcon } from '@/features/ExecutionTargetPicker';
 import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -52,61 +62,23 @@ import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTar
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { userProfileSelectors } from '@/store/user/selectors';
-import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
+import { AgentDefaultWorkingDirectoryCard } from './AgentDefaultWorkingDirectoryCard';
 import CloudMachineSummaryCard from './CloudMachineSummaryCard';
 import type { ExecutionScope } from './executionScope';
 
 type EnvironmentMode = 'auto' | 'cloud' | 'device' | 'none' | 'sandbox';
 
+const DEVICE_VALUE_PREFIX = 'device:';
+const toDeviceOptionValue = (id: string) => `${DEVICE_VALUE_PREFIX}${id}`;
+
 const styles = stylex.create({
-  card: {
-    backgroundColor: cssVar.colorBgContainer,
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    paddingBlock: densityTokens['--lobe-density-card-padding'],
-    paddingInline: densityTokens['--lobe-density-card-padding'],
-  },
-  deviceRow: {
-    alignItems: 'center',
-    backgroundColor: {
-      ':hover': cssVar.colorFillTertiary,
-      'default': 'transparent',
-    },
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    cursor: 'pointer',
-    display: 'flex',
-    gap: 12,
-    paddingBlock: 10,
-    paddingInline: 12,
-    textAlign: 'start',
-    width: '100%',
-  },
-  deviceRowActive: {
-    backgroundColor: {
-      ':hover': cssVar.colorFillTertiary,
-      'default': cssVar.colorFillQuaternary,
-    },
-    borderColor: cssVar.colorPrimary,
-  },
-  deviceRowLocked: {
-    borderStyle: 'dashed',
+  countBadge: {
     color: cssVar.colorTextTertiary,
-  },
-  deviceRowDisabled: {
-    backgroundColor: {
-      ':hover': 'transparent',
-      'default': 'transparent',
-    },
-    cursor: 'not-allowed',
-    opacity: 0.55,
+    flexShrink: 0,
+    fontSize: 12,
+    whiteSpace: 'nowrap',
   },
   emptyHero: {
     backgroundColor: cssVar.colorBgContainer,
@@ -141,10 +113,10 @@ const styles = stylex.create({
     cursor: 'pointer',
     display: 'flex',
     flexDirection: 'column',
-    gap: 8,
+    gap: 6,
     minWidth: 0,
-    paddingBlock: 12,
-    paddingInline: 14,
+    paddingBlock: 10,
+    paddingInline: 12,
     textAlign: 'start',
     width: '100%',
   },
@@ -200,9 +172,9 @@ const styles = stylex.create({
     color: cssVar.colorText,
     display: 'flex',
     flexShrink: 0,
-    height: 28,
+    height: 24,
     justifyContent: 'center',
-    width: 28,
+    width: 24,
   },
   modeIconCloud: {
     backgroundColor: cssVar.colorInfoBg,
@@ -221,29 +193,34 @@ const styles = stylex.create({
     paddingBlock: 6,
     paddingInline: 10,
   },
-  rowIcon: {
+  pickerBar: {
     alignItems: 'center',
-    backgroundColor: cssVar.colorFillTertiary,
-    borderRadius: 8,
-    color: cssVar.colorTextSecondary,
     display: 'flex',
-    flexShrink: 0,
-    height: 30,
-    justifyContent: 'center',
-    width: 30,
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  rowIconCloud: {
-    backgroundColor: cssVar.colorInfoBg,
-    color: cssVar.colorInfo,
+  pickerSelect: {
+    flex: '1',
+    minWidth: 220,
+  },
+  statusDot: {
+    borderRadius: '50%',
+    flexShrink: 0,
+    height: 7,
+    width: 7,
   },
 });
 
 interface AgentEnvironmentPanelProps {
   agentId: string;
+  canEdit?: boolean;
   deviceId?: string;
   executionScope?: ExecutionScope;
   isPending: boolean;
   isSelectable: boolean;
+  onEnvChange?: (env: Record<string, string>) => Promise<void> | void;
+  /** Heterogeneous CLI provider config; absent for built-in agents. */
+  provider?: HeterogeneousProviderConfig;
   /** The heterogeneous runtime; absent for a LobeHub agent. */
   providerType?: string;
   target?: DeviceExecutionTarget;
@@ -267,25 +244,28 @@ const resolveInitialMode = ({
 };
 
 /**
- * Full-page visual execution-environment selector for an Agent:
- * lays out Auto-select (LobeHub agents only), Cloud Machine, Cloud Sandbox, and My Devices as scannable
- * decision cards, followed by the contextual configuration / summary panel for
- * the selected mode.
+ * Execution-environment selector for an Agent:
+ * compact run-mode decision strip (Auto-select first, LobeHub agents only) + single-line device dropdown (with Create / Manage),
+ * followed by the unified Current Device card (header, abnormal-only CLI alert,
+ * Config Directory, and Environment Variables).
  */
 const AgentEnvironmentPanel = ({
   agentId,
+  canEdit = false,
   deviceId,
   isPending,
   isSelectable,
   executionScope,
+  onEnvChange,
+  provider,
   providerType,
   target,
 }: AgentEnvironmentPanelProps) => {
   const { t } = useTranslation(['setting', 'chat', 'device']);
   const navigate = useWorkspaceAwareNavigate();
   const currentMachine = useCurrentMachine();
-  const [showOffline, setShowOffline] = useState(false);
 
+  const resolvedProviderType = provider?.type ?? providerType;
   const agent = useAgentStore((s) => s.agentMap[agentId]);
   const isWorkspaceAgent = !!agent?.workspaceId;
   const scope = isWorkspaceAgent ? 'workspace' : 'personal';
@@ -299,8 +279,8 @@ const AgentEnvironmentPanel = ({
     isWorkspaceAgent,
     scope: executionScope,
   });
-  const supportsSandbox = isHeterogeneousSandboxExecutionAvailable(providerType);
-  const builtin = !providerType;
+  const supportsSandbox = isHeterogeneousSandboxExecutionAvailable(resolvedProviderType);
+  const builtin = !resolvedProviderType;
   const showManagedDeviceCreate = useServerConfigStore(
     serverConfigSelectors.enableManagedCloudDevice,
   );
@@ -342,39 +322,15 @@ const AgentEnvironmentPanel = ({
   const isDeviceBlocked = (device: DeviceListItem) =>
     device.scope === 'workspace' && device.visibility === 'private' && !!privateDeviceBlockedReason;
 
-  const currentUserId = useUserStore(userProfileSelectors.userId);
-  const agentName = agent ? agentDisplayName(agent, t('chat:untitledAgent')) : '';
-  const renderBlockedDevice = (device: DeviceListItem, trigger: ReactElement) =>
-    privateDeviceBlock ? (
-      <PrivateDeviceBlockPopover
-        agentId={agentId}
-        agentName={agentName}
-        block={privateDeviceBlock}
-        deviceId={device.deviceId}
-        deviceName={device.friendlyName || device.hostname || device.deviceId}
-        isEnroller={!!currentUserId && device.enroller?.userId === currentUserId}
-        key={device.deviceId}
-      >
-        {trigger}
-      </PrivateDeviceBlockPopover>
-    ) : (
-      trigger
-    );
-
   const pickableCloudDevices = cloudDevices.filter((d) => !isDeviceBlocked(d));
   const selectedCloudDevice =
     boundDevice && isManagedCloudDevice(boundDevice) ? boundDevice : undefined;
+  const selectedConnectedDevice =
+    boundDevice && !isManagedCloudDevice(boundDevice) ? boundDevice : undefined;
 
   const { available: availableConnected, offline: offlineConnected } = splitPickerDevices(
     connectedDevices,
     currentMachine,
-  );
-  const visibleConnected = [
-    ...availableConnected,
-    ...offlineConnected.filter((d) => target === 'device' && d.deviceId === deviceId),
-  ];
-  const foldedConnected = offlineConnected.filter(
-    (d) => !(target === 'device' && d.deviceId === deviceId),
   );
 
   const handleChooseMode = (mode: EnvironmentMode) => {
@@ -439,7 +395,7 @@ const AgentEnvironmentPanel = ({
       ? [
           {
             desc: t('chat:heteroAgent.executionTarget.autoDesc'),
-            icon: <ExecutionTargetIcon size={ICON_SIZE.md} target={'auto'} />,
+            icon: <ExecutionTargetIcon size={ICON_SIZE.sm} target={'auto'} />,
             key: 'auto' as const,
             title: t('chat:heteroAgent.executionTarget.auto'),
           },
@@ -447,123 +403,168 @@ const AgentEnvironmentPanel = ({
       : []),
     {
       badge: (
-        <Tag color={'info'} size={'small'} style={{ flex: 'none' }}>
+        <Tag color={'info'} size={'small'} style={{ flex: 'none', marginInlineEnd: 0 }}>
           {t('settingAgent.envPage.modes.cloud.badge')}
         </Tag>
       ),
       desc: t('settingAgent.envPage.modes.cloud.desc'),
-      icon: <Icon icon={CloudIcon} size={ICON_SIZE.md} />,
+      icon: <Icon icon={CloudIcon} size={ICON_SIZE.sm} />,
       key: 'cloud',
       title: t('settingAgent.envPage.modes.cloud.title'),
     },
     {
       badge: supportsSandbox ? (
-        <Tag color={'green'} size={'small'} style={{ flex: 'none' }}>
+        <Tag color={'green'} size={'small'} style={{ flex: 'none', marginInlineEnd: 0 }}>
           {t('settingAgent.envPage.modes.sandbox.badge')}
         </Tag>
       ) : undefined,
       desc: supportsSandbox
         ? t('settingAgent.envPage.modes.sandbox.desc')
         : t('chat:heteroAgent.executionTarget.sandboxUnsupported', {
-            name: providerType
-              ? HETEROGENEOUS_TYPE_LABELS[providerType as keyof typeof HETEROGENEOUS_TYPE_LABELS]
+            name: resolvedProviderType
+              ? HETEROGENEOUS_TYPE_LABELS[
+                  resolvedProviderType as keyof typeof HETEROGENEOUS_TYPE_LABELS
+                ]
               : undefined,
           }),
       disabled: !supportsSandbox,
-      icon: <Icon icon={BoxIcon} size={ICON_SIZE.md} />,
+      icon: <Icon icon={BoxIcon} size={ICON_SIZE.sm} />,
       key: 'sandbox',
       title: t('settingAgent.envPage.modes.sandbox.title'),
     },
     {
       desc: t('settingAgent.envPage.modes.device.desc'),
-      icon: <Icon icon={isDesktop ? LaptopIcon : MonitorSmartphoneIcon} size={ICON_SIZE.md} />,
+      icon: <Icon icon={isDesktop ? LaptopIcon : MonitorSmartphoneIcon} size={ICON_SIZE.sm} />,
       key: 'device',
       title: t('settingAgent.envPage.modes.device.title'),
     },
   ];
 
-  const renderDeviceRow = (device: DeviceListItem) => {
-    const isManaged = isManagedCloudDevice(device);
-    const wakeable = isWakeableManagedDevice(device);
-    const blocked = isDeviceBlocked(device);
-    const selected = target === 'device' && deviceId === device.deviceId;
-    const disabled = isPending || !isSelectable || !isConfirmed;
-    const locked = blocked && !disabled;
-    const label = isCurrentMachineDevice(device, currentMachine)
-      ? `${device.friendlyName || device.hostname || device.deviceId} · ${t('device:picker.thisDevice')}`
-      : device.friendlyName || device.hostname || device.deviceId;
-
-    const row = (
-      <button
-        aria-checked={selected}
-        disabled={disabled}
-        key={device.deviceId}
-        role={'radio'}
-        type={'button'}
-        {...stylex.props(
-          styles.deviceRow,
-          selected && styles.deviceRowActive,
-          disabled && styles.deviceRowDisabled,
-          locked && styles.deviceRowLocked,
-        )}
-        onClick={() => {
-          if (disabled || locked) return;
-          setPreviewMode(null);
-          void selectExecutionTarget('device', device.deviceId);
-        }}
-      >
-        <span {...stylex.props(styles.rowIcon, isManaged && styles.rowIconCloud)}>
-          <ExecutionTargetIcon
-            devicePlatform={device.platform}
-            isCloud={isManaged}
-            size={ICON_SIZE.sm}
-            target={'device'}
-          />
-        </span>
-        <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-          <Text ellipsis fontSize={14} weight={500}>
-            {label}
-          </Text>
-          <Text fontSize={12} type={'secondary'}>
-            {blocked ? (
-              <Flexbox horizontal align={'center'} as={'span'} gap={4}>
-                <Icon icon={LockIcon} />
-                {privateDeviceBlockedReason}
-              </Flexbox>
-            ) : (
-              <ExecutionTargetDeviceStatus
-                offlineLabel={t('chat:heteroAgent.executionTarget.offline')}
-                online={device.online}
-                onlineLabel={t('chat:heteroAgent.executionTarget.online')}
-                sleeping={wakeable}
-                sleepingLabel={t('chat:heteroAgent.executionTarget.wakesWhenUsed')}
-                unknown={device.onlineUnknown}
-                unknownLabel={t('chat:heteroAgent.executionTarget.presenceChecking')}
-              />
-            )}
-          </Text>
-        </Flexbox>
-        {selected && (
-          <Icon
-            icon={CheckIcon}
-            size={ICON_SIZE.md}
-            style={{ color: 'var(--lobe-color-primary)' }}
-          />
-        )}
-      </button>
-    );
-
-    return locked ? renderBlockedDevice(device, row) : row;
+  const deviceStatusText = (device: DeviceListItem) => {
+    const managedStatus = getManagedDeviceStatus(device);
+    if (managedStatus) return t(managedStatusLabelKey[managedStatus]);
+    if (device.onlineUnknown) return t('chat:heteroAgent.executionTarget.presenceChecking');
+    return (device.channels ?? []).length > 0
+      ? t('chat:heteroAgent.executionTarget.online')
+      : t('chat:heteroAgent.executionTarget.offline');
   };
 
+  const deviceLabelText = (device: DeviceListItem) => {
+    const base = device.friendlyName || device.hostname || device.deviceId;
+    return isCurrentMachineDevice(device, currentMachine)
+      ? `${base} · ${t('device:picker.thisDevice')}`
+      : base;
+  };
+
+  const renderDeviceSelectRow = (device: DeviceListItem, compact = false, countNote?: string) => {
+    const blocked = isDeviceBlocked(device);
+    const managedStatus = getManagedDeviceStatus(device);
+    const online = (device.channels ?? []).length > 0;
+    const label = deviceLabelText(device);
+
+    return (
+      <Flexbox
+        horizontal
+        align={'center'}
+        flex={1}
+        gap={8}
+        justify={'space-between'}
+        style={{ minWidth: 0, width: '100%' }}
+      >
+        <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
+          <span
+            aria-hidden
+            {...sx(styles.statusDot, {
+              backgroundColor: presenceDotColor(managedStatus, online),
+            })}
+          />
+          <Text ellipsis fontSize={13} weight={compact ? 500 : 400}>
+            {label}
+          </Text>
+          {isCodingPlanDevice(device) && (
+            <Tag color={'purple'} size={'small'} style={{ flex: 'none', marginInlineEnd: 0 }}>
+              {t('chat:heteroAgent.executionTarget.codingPlanTag')}
+            </Tag>
+          )}
+          {blocked && <Icon icon={LockIcon} style={{ color: cssVar.colorTextTertiary }} />}
+        </Flexbox>
+        {compact && countNote ? (
+          <span {...stylex.props(styles.countBadge)}>{countNote}</span>
+        ) : !compact ? (
+          <Text fontSize={12} style={{ flexShrink: 0 }} type={'secondary'}>
+            {blocked ? privateDeviceBlockedReason : deviceStatusText(device)}
+          </Text>
+        ) : null}
+      </Flexbox>
+    );
+  };
+
+  const pickerDisabled = isPending || !isSelectable || !isConfirmed;
+
+  const cloudSelectOptions: SelectOption<string>[] = cloudDevices.map((device) => ({
+    disabled: pickerDisabled || isDeviceBlocked(device),
+    label: renderDeviceSelectRow(device),
+    title: deviceLabelText(device),
+    value: toDeviceOptionValue(device.deviceId),
+  }));
+
+  const deviceSelectOptions: SelectOptions<string> = [
+    ...(offersThisComputer
+      ? [
+          {
+            label: (
+              <Flexbox horizontal align={'center'} gap={8}>
+                <ExecutionTargetIcon size={ICON_SIZE.sm} target={'local'} />
+                <Text fontSize={13}>{t('chat:heteroAgent.executionTarget.local')}</Text>
+              </Flexbox>
+            ),
+            title: t('chat:heteroAgent.executionTarget.local'),
+            value: 'local',
+          },
+        ]
+      : []),
+    ...availableConnected.map((device) => ({
+      disabled: pickerDisabled || isDeviceBlocked(device),
+      label: renderDeviceSelectRow(device),
+      title: deviceLabelText(device),
+      value: toDeviceOptionValue(device.deviceId),
+    })),
+    ...(offlineConnected.length > 0
+      ? [
+          {
+            label: t('settingAgent.envPage.device.offlineGroup', {
+              count: offlineConnected.length,
+            }),
+            options: offlineConnected.map((device) => ({
+              disabled: pickerDisabled || isDeviceBlocked(device),
+              label: renderDeviceSelectRow(device),
+              title: deviceLabelText(device),
+              value: toDeviceOptionValue(device.deviceId),
+            })),
+          },
+        ]
+      : []),
+  ];
+
+  const selectedDeviceSelectValue =
+    target === 'local'
+      ? 'local'
+      : selectedConnectedDevice
+        ? toDeviceOptionValue(selectedConnectedDevice.deviceId)
+        : undefined;
+
+  const hasDeviceChoices =
+    offersThisComputer || availableConnected.length > 0 || offlineConnected.length > 0;
+
   return (
-    <Flexbox gap={16}>
+    <Flexbox gap={20}>
       {!executionScope && !isSelectable && (
         <Alert showIcon title={t('settingAgent.envPage.fixedNotice')} type={'info'} />
       )}
 
+      {/* ─── Section 1: Running location (compact mode cards + 1-line device dropdown) ─── */}
       <Flexbox gap={10}>
-        <Text fontSize={14} weight={600}>
+        <Text fontSize={13} type={'secondary'} weight={500}>
           {t('settingAgent.envPage.modeTitle')}
         </Text>
         <div
@@ -591,235 +592,134 @@ const AgentEnvironmentPanel = ({
                 )}
                 onClick={() => handleChooseMode(mode.key)}
               >
-                <Flexbox
-                  horizontal
-                  align={'center'}
-                  gap={8}
-                  justify={'space-between'}
-                  style={{ width: '100%' }}
-                >
+                <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
                   <span {...stylex.props(styles.modeIcon, isCloud && styles.modeIconCloud)}>
                     {mode.icon}
                   </span>
-                  {mode.badge}
-                </Flexbox>
-                <Flexbox gap={4} style={{ minWidth: 0, width: '100%' }}>
-                  <Text ellipsis fontSize={14} weight={600}>
+                  <Text ellipsis fontSize={14} style={{ flex: 1, minWidth: 0 }} weight={600}>
                     {mode.title}
                   </Text>
-                  <Text fontSize={12} style={{ lineHeight: 1.5 }} type={'secondary'}>
-                    {mode.desc}
-                  </Text>
+                  {mode.badge}
                 </Flexbox>
+                <Text fontSize={12} style={{ width: '100%' }} type={'secondary'}>
+                  {mode.desc}
+                </Text>
               </button>
             );
           })}
         </div>
-      </Flexbox>
 
-      {error ? <AsyncError error={error} variant={'inline'} onRetry={() => void mutate()} /> : null}
-
-      {/* ─── Contextual panel for the active mode ─── */}
-      {activeMode === 'cloud' && (
-        <Flexbox gap={12}>
-          {cloudDevices.length > 0 ? (
-            selectedCloudDevice ? (
-              <CloudMachineSummaryCard
-                device={selectedCloudDevice}
-                devices={cloudDevices}
-                isDeviceDisabled={() => isPending || !isSelectable || !isConfirmed}
-                isDeviceLocked={isDeviceBlocked}
-                renderLockedDevice={renderBlockedDevice}
-                createAction={
-                  canCreateAndBindCloudDevice ? (
-                    <ManagedDeviceCreateEntry
-                      defaultName={agentDefaultDeviceName}
-                      placement={'toolbar'}
-                      scope={scope}
-                      size={'small'}
-                      surface={'agent_env'}
-                      visibility={createVisibility}
-                      onCreated={(created) => {
-                        setPreviewMode(null);
-                        void selectExecutionTarget('device', created.deviceId);
-                      }}
-                    />
-                  ) : null
-                }
-                onSelectDevice={(nextDeviceId) => {
-                  setPreviewMode(null);
-                  void selectExecutionTarget('device', nextDeviceId);
-                }}
-              />
-            ) : (
-              <Flexbox gap={12} {...stylex.props(styles.card)}>
-                <Flexbox
-                  horizontal
-                  align={'center'}
-                  gap={8}
-                  justify={'space-between'}
-                  wrap={'wrap'}
-                >
-                  <Text fontSize={14} weight={600}>
-                    {t('settingAgent.envPage.cloud.listTitle')}
-                  </Text>
-                  <Flexbox horizontal align={'center'} gap={8}>
-                    {canCreateAndBindCloudDevice && (
-                      <ManagedDeviceCreateEntry
-                        defaultName={agentDefaultDeviceName}
-                        placement={'toolbar'}
-                        scope={scope}
-                        size={'small'}
-                        surface={'agent_env'}
-                        visibility={createVisibility}
-                        onCreated={(created) => {
-                          setPreviewMode(null);
-                          void selectExecutionTarget('device', created.deviceId);
-                        }}
-                      />
-                    )}
-                    <Button
-                      icon={<Icon icon={SettingsIcon} />}
-                      size={'small'}
-                      onClick={() => navigate('/settings/devices')}
-                    >
-                      {t('settingAgent.envPage.cloud.manageAction')}
-                    </Button>
-                  </Flexbox>
-                </Flexbox>
-                <Flexbox gap={8} role={'radiogroup'}>
-                  {cloudDevices.map((d) => renderDeviceRow(d))}
-                </Flexbox>
-              </Flexbox>
-            )
-          ) : canCreateAndBindCloudDevice && managedDeviceFeatured ? (
-            <ManagedDeviceCreateEntry
-              defaultName={agentDefaultDeviceName}
-              placement={'banner'}
-              scope={scope}
-              surface={'agent_env'}
-              visibility={createVisibility}
-              onCreated={(created) => {
+        {/* Single-line Cloud Machine dropdown */}
+        {activeMode === 'cloud' && cloudDevices.length > 0 && (
+          <div {...stylex.props(styles.pickerBar)}>
+            <Select
+              {...stylex.props(styles.pickerSelect)}
+              disabled={pickerDisabled}
+              optionRender={(option) => option.label}
+              options={cloudSelectOptions}
+              placeholder={t('settingAgent.envPage.cloud.listTitle')}
+              popupMatchSelectWidth={true}
+              labelRender={(option) => {
+                if (typeof option.value !== 'string') return option.label;
+                const id = option.value.startsWith(DEVICE_VALUE_PREFIX)
+                  ? option.value.slice(DEVICE_VALUE_PREFIX.length)
+                  : option.value;
+                const matched = cloudDevices.find((d) => d.deviceId === id);
+                if (!matched) return option.label;
+                return renderDeviceSelectRow(
+                  matched,
+                  true,
+                  t('settingAgent.envPage.cloud.countSummary', { count: cloudDevices.length }),
+                );
+              }}
+              value={
+                selectedCloudDevice ? toDeviceOptionValue(selectedCloudDevice.deviceId) : undefined
+              }
+              onChange={(next) => {
+                if (typeof next !== 'string' || !next.startsWith(DEVICE_VALUE_PREFIX)) return;
+                const nextId = next.slice(DEVICE_VALUE_PREFIX.length);
                 setPreviewMode(null);
-                void selectExecutionTarget('device', created.deviceId);
+                void selectExecutionTarget('device', nextId);
               }}
             />
-          ) : (
-            <Flexbox gap={16} {...stylex.props(styles.emptyHero)}>
-              <Flexbox horizontal align={'flex-start'} gap={14}>
-                <span {...stylex.props(styles.emptyIconTile)}>
-                  <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
-                </span>
-                <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
-                  <Text fontSize={16} weight={600}>
-                    {t('settingAgent.envPage.cloud.emptyTitle')}
-                  </Text>
-                  <Text fontSize={13} type={'secondary'}>
-                    {t('settingAgent.envPage.cloud.emptyDesc')}
-                  </Text>
-                </Flexbox>
-              </Flexbox>
-
-              <Flexbox horizontal gap={8} wrap={'wrap'}>
-                <span {...stylex.props(styles.perkChip)}>
-                  <Icon icon={HardDriveIcon} />
-                  <span>{t('settingAgent.envPage.cloud.perkPersist')}</span>
-                </span>
-                <span {...stylex.props(styles.perkChip)}>
-                  <Icon icon={ZapIcon} />
-                  <span>{t('settingAgent.envPage.cloud.perkAlwaysOn')}</span>
-                </span>
-                <span {...stylex.props(styles.perkChip)}>
-                  <Icon icon={ClockIcon} />
-                  <span>{t('settingAgent.envPage.cloud.perkSleepFree')}</span>
-                </span>
-              </Flexbox>
-
-              {canCreateAndBindCloudDevice && (
-                <ManagedDeviceCreateEntry
-                  defaultName={agentDefaultDeviceName}
-                  placement={'empty'}
-                  scope={scope}
-                  surface={'agent_env'}
-                  visibility={createVisibility}
-                  onCreated={(created) => {
-                    setPreviewMode(null);
-                    void selectExecutionTarget('device', created.deviceId);
-                  }}
-                />
-              )}
-            </Flexbox>
-          )}
-        </Flexbox>
-      )}
-
-      {activeMode === 'device' && (
-        <Flexbox gap={12} {...stylex.props(styles.card)}>
-          <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
-            <Text fontSize={14} weight={600}>
-              {t('settingAgent.envPage.device.listTitle')}
-            </Text>
+            {canCreateAndBindCloudDevice && (
+              <ManagedDeviceCreateEntry
+                defaultName={agentDefaultDeviceName}
+                placement={'toolbar'}
+                scope={scope}
+                size={'small'}
+                surface={'agent_env'}
+                visibility={createVisibility}
+                onCreated={(created) => {
+                  setPreviewMode(null);
+                  void selectExecutionTarget('device', created.deviceId);
+                }}
+              />
+            )}
             <Button
               icon={<Icon icon={SettingsIcon} />}
               size={'small'}
+              variant={'text'}
               onClick={() => navigate('/settings/devices')}
             >
-              {t('settingAgent.envPage.device.manageDevices')}
+              {t('settingAgent.envPage.cloud.manageShort')}
             </Button>
-          </Flexbox>
+          </div>
+        )}
 
-          <Flexbox gap={8} role={'radiogroup'}>
-            {offersThisComputer && (
-              <button
-                aria-checked={target === 'local'}
+        {/* Single-line My Devices dropdown */}
+        {activeMode === 'device' && (
+          <div {...stylex.props(styles.pickerBar)}>
+            {hasDeviceChoices ? (
+              <Select
+                {...stylex.props(styles.pickerSelect)}
                 disabled={isPending || !isSelectable}
-                role={'radio'}
-                type={'button'}
-                {...stylex.props(
-                  styles.deviceRow,
-                  target === 'local' && styles.deviceRowActive,
-                  (isPending || !isSelectable) && styles.deviceRowDisabled,
-                )}
-                onClick={() => {
-                  if (isPending || !isSelectable) return;
-                  setPreviewMode(null);
-                  void selectExecutionTarget('local');
+                optionRender={(option) => option.label}
+                options={deviceSelectOptions}
+                placeholder={t('settingAgent.envPage.device.listTitle')}
+                popupMatchSelectWidth={true}
+                value={selectedDeviceSelectValue}
+                labelRender={(option) => {
+                  if (typeof option.value !== 'string') return option.label;
+                  if (option.value === 'local') {
+                    return (
+                      <Flexbox horizontal align={'center'} gap={8}>
+                        <ExecutionTargetIcon size={ICON_SIZE.sm} target={'local'} />
+                        <Text fontSize={13} weight={500}>
+                          {t('chat:heteroAgent.executionTarget.local')}
+                        </Text>
+                      </Flexbox>
+                    );
+                  }
+                  const id = option.value.startsWith(DEVICE_VALUE_PREFIX)
+                    ? option.value.slice(DEVICE_VALUE_PREFIX.length)
+                    : option.value;
+                  const matched = connectedDevices.find((d) => d.deviceId === id);
+                  if (!matched) return option.label;
+                  return renderDeviceSelectRow(
+                    matched,
+                    true,
+                    connectedDevices.length > 0
+                      ? t('settingAgent.envPage.device.countSummary', {
+                          count: connectedDevices.length,
+                        })
+                      : undefined,
+                  );
                 }}
-              >
-                <span {...stylex.props(styles.rowIcon)}>
-                  <ExecutionTargetIcon size={ICON_SIZE.sm} target={'local'} />
-                </span>
-                <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-                  <Text fontSize={14} weight={500}>
-                    {t('chat:heteroAgent.executionTarget.local')}
-                  </Text>
-                  <Text fontSize={12} type={'secondary'}>
-                    {t('chat:heteroAgent.executionTarget.localDesc')}
-                  </Text>
-                </Flexbox>
-                {target === 'local' && (
-                  <Icon
-                    icon={CheckIcon}
-                    size={ICON_SIZE.md}
-                    style={{ color: 'var(--lobe-color-primary)' }}
-                  />
-                )}
-              </button>
-            )}
-
-            {visibleConnected.map((d) => renderDeviceRow(d))}
-
-            {foldedConnected.length > 0 && (
-              <OfflineDevicesToggle
-                count={foldedConnected.length}
-                expanded={showOffline}
-                onToggle={() => setShowOffline((v) => !v)}
+                onChange={(next) => {
+                  if (typeof next !== 'string') return;
+                  setPreviewMode(null);
+                  if (next === 'local') {
+                    void selectExecutionTarget('local');
+                    return;
+                  }
+                  if (next.startsWith(DEVICE_VALUE_PREFIX)) {
+                    void selectExecutionTarget('device', next.slice(DEVICE_VALUE_PREFIX.length));
+                  }
+                }}
               />
-            )}
-            {showOffline && foldedConnected.map((d) => renderDeviceRow(d))}
-
-            {!isDesktop && visibleConnected.length === 0 && foldedConnected.length === 0 && (
-              <Text fontSize={12} type={'secondary'}>
+            ) : (
+              <Text fontSize={13} style={{ flex: 1 }} type={'secondary'}>
                 {t(
                   isWorkspaceAgent
                     ? 'settingAgent.devicePolicy.noPublicDevice'
@@ -827,9 +727,112 @@ const AgentEnvironmentPanel = ({
                 )}
               </Text>
             )}
+            <Button
+              icon={<Icon icon={SettingsIcon} />}
+              size={'small'}
+              variant={'text'}
+              onClick={() => navigate('/settings/devices')}
+            >
+              {t('settingAgent.envPage.device.manageDevices')}
+            </Button>
+          </div>
+        )}
+      </Flexbox>
+
+      {error ? <AsyncError error={error} variant={'inline'} onRetry={() => void mutate()} /> : null}
+
+      {/* ─── Section 2: Current Device unified card (or empty cloud hero) ─── */}
+      {activeMode === 'cloud' && cloudDevices.length === 0 ? (
+        canCreateAndBindCloudDevice && managedDeviceFeatured ? (
+          <ManagedDeviceCreateEntry
+            defaultName={agentDefaultDeviceName}
+            placement={'banner'}
+            scope={scope}
+            surface={'agent_env'}
+            visibility={createVisibility}
+            onCreated={(created) => {
+              setPreviewMode(null);
+              void selectExecutionTarget('device', created.deviceId);
+            }}
+          />
+        ) : (
+          <Flexbox gap={16} {...stylex.props(styles.emptyHero)}>
+            <Flexbox horizontal align={'flex-start'} gap={14}>
+              <span {...stylex.props(styles.emptyIconTile)}>
+                <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
+              </span>
+              <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
+                <Text fontSize={16} weight={600}>
+                  {t('settingAgent.envPage.cloud.emptyTitle')}
+                </Text>
+                <Text fontSize={13} type={'secondary'}>
+                  {t('settingAgent.envPage.cloud.emptyDesc')}
+                </Text>
+              </Flexbox>
+            </Flexbox>
+
+            <Flexbox horizontal gap={8} wrap={'wrap'}>
+              <span {...stylex.props(styles.perkChip)}>
+                <Icon icon={HardDriveIcon} />
+                <span>{t('settingAgent.envPage.cloud.perkPersist')}</span>
+              </span>
+              <span {...stylex.props(styles.perkChip)}>
+                <Icon icon={ZapIcon} />
+                <span>{t('settingAgent.envPage.cloud.perkAlwaysOn')}</span>
+              </span>
+              <span {...stylex.props(styles.perkChip)}>
+                <Icon icon={ClockIcon} />
+                <span>{t('settingAgent.envPage.cloud.perkSleepFree')}</span>
+              </span>
+            </Flexbox>
+
+            {canCreateAndBindCloudDevice && (
+              <ManagedDeviceCreateEntry
+                defaultName={agentDefaultDeviceName}
+                placement={'empty'}
+                scope={scope}
+                surface={'agent_env'}
+                visibility={createVisibility}
+                onCreated={(created) => {
+                  setPreviewMode(null);
+                  void selectExecutionTarget('device', created.deviceId);
+                }}
+              />
+            )}
           </Flexbox>
-        </Flexbox>
+        )
+      ) : boundDevice ? (
+        <CloudMachineSummaryCard
+          canEdit={canEdit}
+          device={boundDevice}
+          provider={provider}
+          onEnvChange={onEnvChange}
+        />
+      ) : null}
+
+      {/* ─── Section 3: The Agent's default working directory on that device ─── */}
+      {activeMode === 'cloud' && selectedCloudDevice && (
+        <AgentDefaultWorkingDirectoryCard
+          agentId={agentId}
+          deviceId={selectedCloudDevice.deviceId}
+          executionScope={executionScope}
+          isPending={isPending}
+          isSelectable={isSelectable}
+          target={'device'}
+        />
       )}
+      {activeMode === 'device' &&
+        (target === 'local' ||
+          (target === 'device' && !selectedCloudDevice && Boolean(deviceId))) && (
+          <AgentDefaultWorkingDirectoryCard
+            agentId={agentId}
+            deviceId={deviceId}
+            executionScope={executionScope}
+            isPending={isPending}
+            isSelectable={isSelectable}
+            target={target}
+          />
+        )}
     </Flexbox>
   );
 };

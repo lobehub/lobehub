@@ -2,6 +2,10 @@ import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobech
 
 import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 import {
+  handleDocumentCountLimitError,
+  revalidateAuthoredDocumentCount,
+} from '@/services/document/countLimit';
+import {
   type CheckFileHashResult,
   type FileItem,
   type FileListItem,
@@ -202,12 +206,23 @@ export class FileService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ) => {
-    return lambdaClient.file.transferEntity.mutate({
-      entityType,
-      id,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const result = await lambdaClient.file.transferEntity.mutate({
+        entityType,
+        id,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      if (entityType !== 'file') {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[FileService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return result;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   copyEntityToWorkspace = async (
@@ -216,12 +231,23 @@ export class FileService {
     targetWorkspaceId: string | null,
     targetVisibility?: 'private' | 'public',
   ) => {
-    return lambdaClient.file.copyEntityToWorkspace.mutate({
-      entityType,
-      id,
-      targetVisibility,
-      targetWorkspaceId,
-    });
+    try {
+      const result = await lambdaClient.file.copyEntityToWorkspace.mutate({
+        entityType,
+        id,
+        targetVisibility,
+        targetWorkspaceId,
+      });
+      if (entityType !== 'file' && targetWorkspaceId === null) {
+        void Promise.resolve(revalidateAuthoredDocumentCount()).catch((error) => {
+          console.error('[FileService] Failed to revalidate authored document count:', error);
+        });
+      }
+      return result;
+    } catch (error) {
+      handleDocumentCountLimitError(error);
+      throw error;
+    }
   };
 
   publishFileToWorkspace = async (id: string): Promise<void> => {

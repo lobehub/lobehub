@@ -17,6 +17,7 @@ import {
 } from '@/server/services/verify';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
+import { isSuccessLikeCompletionReason } from '../completionReason';
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
 import {
   markInterruptedTurn,
@@ -32,7 +33,7 @@ import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
 import { scheduleOperationClassification } from './operationAnalysis';
 import { persistCompletion, settleRunThread } from './persistence';
-import { isSuccessLikeCompletionReason, isTopicRunSettledReason } from './reasons';
+import { isTopicRunSettledReason } from './reasons';
 import { recallUserOnCompletion } from './recall';
 import { recordShareRunCompletion } from './shareRun';
 import { emitSignalEvents, isAgentShareRun } from './signals';
@@ -45,6 +46,7 @@ import type {
 } from './types';
 import { createVerifyMessage } from './verifyCard';
 
+export { isSuccessLikeCompletionReason } from '../completionReason';
 export { CriticalAgentInterventionPersistenceError } from './intervention';
 export {
   extractTextFromMessage,
@@ -52,7 +54,6 @@ export {
   findLastAssistantMessage,
   normalizeCompletionMessages,
 } from './messageContent';
-export { isSuccessLikeCompletionReason } from './reasons';
 export { isAgentShareRun } from './signals';
 export type {
   CompleteOperationOptions,
@@ -513,7 +514,9 @@ export class CompletionLifecycle {
       // Delivery checker: on a successful completion, run the confirmed verify
       // plan against the deliverable. Fire-and-forget and self-guarded — a run
       // without an opted-in plan is a no-op, and failures never affect the run.
-      if (reason === 'done') {
+      // A capped run delivered too, and its Task settles it as `done` and
+      // waits for this verify, so gating on `done` alone would strand it.
+      if (isSuccessLikeCompletionReason(reason)) {
         // The task's verify plan is instantiated fire-and-forget at run start; a
         // fast or no-op run can reach completion before it settles. Await the
         // in-flight instantiation (if any) so the gate sees the confirmed plan

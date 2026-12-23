@@ -11,11 +11,11 @@ import { registerFileWorks } from '../agentRuntime/CompletionLifecycle/fileWorks
 import type { buildLifecycleEvent } from '../agentRuntime/CompletionLifecycle/lifecycleEvent';
 import { extractTextFromMessage } from '../agentRuntime/CompletionLifecycle/messageContent';
 import { scheduleOperationClassification } from '../agentRuntime/CompletionLifecycle/operationAnalysis';
-import { isSuccessLikeCompletionReason } from '../agentRuntime/CompletionLifecycle/reasons';
 import { recallUserOnCompletion } from '../agentRuntime/CompletionLifecycle/recall';
 import { recordShareRunCompletion } from '../agentRuntime/CompletionLifecycle/shareRun';
 import type { CompletionLifecycleDeps } from '../agentRuntime/CompletionLifecycle/types';
 import { createVerifyMessage } from '../agentRuntime/CompletionLifecycle/verifyCard';
+import { isSuccessLikeCompletionReason } from '../agentRuntime/completionReason';
 import {
   instantiateVerifyPlanOnStart,
   releaseUndeliveredRound,
@@ -111,7 +111,8 @@ export async function runCompletionEffects(
         workspaceId,
       }),
     );
-  if (reason === 'done')
+  // A turn that stopped at a limit delivered too, and its task waits for the verdict.
+  if (answered)
     await step(turnId, 'verify', async () => {
       await planVerification(db, { ...row, parentOperationId: operation.parentOperationId });
       if ((await createVerifyMessage(deps, turnId, operation.answerId, row.userId)) === null)

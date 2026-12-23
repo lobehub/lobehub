@@ -2,9 +2,9 @@ import { RequestTrigger } from '@lobechat/types';
 
 import { recordShareRunResult } from '@/server/services/aiAgent/shareGate/runMetrics';
 
+import { isSuccessLikeCompletionReason } from '../completionReason';
 import type { buildLifecycleEvent } from './lifecycleEvent';
 import type { CompletionTransition } from './persistence';
-import { isSuccessLikeCompletionReason } from './reasons';
 import { isAgentShareRun } from './signals';
 
 /**

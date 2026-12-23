@@ -31,6 +31,7 @@ Choose the correct memory API based on the feedback:
 - addIdentityMemory / updateIdentityMemory / removeIdentityMemory for enduring identity facts or corrections
 - addContextMemory / updateContextMemory / removeContextMemory for ongoing situations, environments, or projects
 - addActivityMemory / updateActivityMemory / removeActivityMemory for notable concrete events worth remembering
+Write only what would change an answer in a new conversation tomorrow. It must be about the user, their team, customers, or direction; still be true after this conversation; and not be recorded elsewhere, such as in code, pull requests, or tasks. Skip general knowledge, finished one-off work, and temporary states, unless the user explicitly asks to remember it.
 When searchUserMemory already returns a memory of the same layer about the same thing, update it (or remove it when the user retracts it) instead of adding a duplicate.
 
 Do not use memory tools for requests to create, update, refine, merge, consolidate, or store reusable skills, procedures, workflows, playbooks, checklists, agent capabilities, agent prompts, or agent documents.

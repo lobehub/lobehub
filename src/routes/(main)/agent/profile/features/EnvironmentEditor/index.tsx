@@ -14,9 +14,9 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
+import { AgentDefaultWorkingDirectoryCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentDefaultWorkingDirectoryCard';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
-import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
 import { resolvePanelSelection } from '@/features/HeterogeneousAgent/ExecutionEnvironment/executionScope';
 import ExecutionScopeBar from '@/features/HeterogeneousAgent/ExecutionEnvironment/ExecutionScopeBar';
 import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
@@ -171,7 +171,9 @@ const EnvironmentEditor = memo(() => {
         );
       }
       case 'device': {
-        return <DeviceCliStatusCard deviceId={panel.deviceId} provider={heterogeneousProvider} />;
+        // CLI abnormal states are surfaced inline inside the unified Current Device card;
+        // healthy CLI status and version are intentionally omitted from the main view.
+        return null;
       }
       case 'local':
       case 'runtime': {
@@ -278,6 +280,15 @@ const EnvironmentEditor = memo(() => {
               provider={heterogeneousProvider}
               onBoundDeviceChange={updateBoundDeviceId}
             />
+            {config?.agencyConfig?.boundDeviceId && (
+              <AgentDefaultWorkingDirectoryCard
+                agentId={agentId}
+                deviceId={config.agencyConfig.boundDeviceId}
+                isPending={executionTarget.isPending}
+                isSelectable={executionTarget.isSelectable}
+                target={'device'}
+              />
+            )}
             <WorkspaceAgentDevicePolicy agentId={agentId} showDevicePicker={false} />
           </>
         ) : isHeterogeneous && heterogeneousProvider ? (
@@ -285,12 +296,15 @@ const EnvironmentEditor = memo(() => {
           <>
             <AgentEnvironmentPanel
               agentId={agentId}
+              canEdit={canEdit}
               deviceId={panelSelection.deviceId}
               executionScope={scopeView.scope}
               isPending={executionTarget.isPending}
               isSelectable={panelSelection.isSelectable}
+              provider={heterogeneousProvider}
               providerType={heterogeneousProvider.type}
               target={panelSelection.target}
+              onEnvChange={updateHeterogeneousEnv}
             />
             {showsDeviceAccount && panelDevice && (
               <HeteroDeviceAccountField

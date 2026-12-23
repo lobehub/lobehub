@@ -485,7 +485,6 @@
     "remark": "^15.0.1",
     "remark-gfm": "^4.0.1",
     "remark-html": "^16.0.1",
-    "remove-markdown": "^0.6.4",
     "resend": "6.8.0",
     "resolve-accept-language": "^3.2.2",
     "rtl-detect": "^1.1.2",

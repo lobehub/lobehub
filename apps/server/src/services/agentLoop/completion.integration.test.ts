@@ -134,6 +134,17 @@ describe('what a finished turn hands to the rest of the product', () => {
     expect(await cards()).toHaveLength(1);
   });
 
+  it('judges a delivery that ended at the step limit', async () => {
+    const { turnId, dispatch, commit } = await fixture();
+    await planned(turnId);
+    await dispatch();
+    await commit(1n, 1n, undefined, { finishReason: 'max_steps' });
+    await drain();
+    expect((await operation(turnId)).completionReason).toBe('max_steps');
+    expect(await cards()).toHaveLength(1);
+    expect(runVerifyOnCompletion).toHaveBeenCalledTimes(1);
+  });
+
   it('turns the acceptance policy of a task into a plan when its turn starts', async () => {
     const task = await new TaskModel(db, userId).create({
       assigneeAgentId: agentId,

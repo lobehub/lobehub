@@ -406,6 +406,11 @@ export interface TrashLocalFilesResult {
 export interface ManagedCredentialCommandResult {
   error?: string;
   exitCode?: number;
+  /**
+   * Why there is no exit code: `isolation`, `start`, `timeout` or `output`. A plain string because
+   * the device's CLI may be older or newer than the server; treat unknown values as unexplained.
+   */
+  reason?: string;
   stderr?: string;
   stdout?: string;
   success: boolean;

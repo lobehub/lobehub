@@ -674,6 +674,7 @@ export default {
   'plans.compare.concurrentAgentRuns': 'Concurrent agent tasks',
   'plans.compare.deviceMonthlySpend': 'Monthly runtime',
   'plans.compare.documentCharacters': 'Characters per document',
+  'plans.compare.documents': 'Documents',
   'plans.compare.earlyAccess': 'Early access to new features',
   'plans.compare.included': 'Included',
   'plans.compare.managedDeviceClasses': 'Max machine size',
@@ -751,6 +752,8 @@ export default {
     'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
+  'plans.limits.documents': 'Up to {{value}} documents',
+  'plans.limits.documents.unlimited': 'No document count limit',
   'plans.limits.earlyAccess.unavailable': 'Early access to new features',
   'plans.limits.earlyAccess.unlimited': 'Early access to new features',
   'plans.limits.embeddingVectors': '{{value}} vector entries',
@@ -950,6 +953,9 @@ export default {
   'plansModal.creditLimit.title': 'You’ve reached your usage limit',
   'plansModal.default.desc': 'Unlock more capacity and advanced features.',
   'plansModal.default.title': 'Upgrade your plan',
+  'plansModal.documentCountLimit.desc':
+    'You have reached your plan’s document limit. Existing documents stay editable. Upgrade to create more, or delete unused documents on the <1>Library page</1>.',
+  'plansModal.documentCountLimit.title': 'Document limit reached',
   'plansModal.fileStorageLimit.desc':
     'Your file storage is full. Upgrade to keep uploading, or delete unused files on the <1>Library page</1> to free up space.',
   'plansModal.fileStorageLimit.title': 'Storage limit reached',
@@ -1263,6 +1269,20 @@ export default {
     '{{hobby}} does not include subscription usage; configure your own model API or top up your balance',
   'balance.subscriptionQuota': 'Subscription usage',
   'balance.subscriptionQuotaDesc': 'Subscription usage is spent first, then your balance',
+  'byokHint.action.close': 'Dismiss',
+  'byokHint.action.switchAuto': 'Switch to Auto and retry',
+  'byokHint.action.switchOfficial': 'Switch to LobeHub and retry',
+  'byokHint.action.upgrade': 'Upgrade to {{plan}}',
+  'byokHint.action.upgradeFor': 'Upgrade to {{plan}} for {{model}}',
+  'byokHint.desc.auto': 'Auto picks an available model for you. No API key needed.',
+  'byokHint.desc.official':
+    "Your plan includes {{model}} on LobeHub. It draws on your plan's usage.",
+  'byokHint.desc.upgrade':
+    "Your current plan doesn't include {{model}} on LobeHub. {{plan}} does, no API key needed.",
+  'byokHint.desc.upgradeGeneric': '{{plan}} includes models hosted by LobeHub, no API key needed.',
+  'byokHint.title.config': "{{provider}} is misconfigured, so retrying won't help",
+  'byokHint.title.unstable':
+    'In the last hour, <rate>{{rate}}%</rate> of your {{total}} requests through {{provider}} failed, wasting about {{minutes}} min',
   'cancelPlan.failed': "Couldn't cancel the subscription. Check your connection and try again.",
   'compare.monthlyQuota': 'Monthly usage',
   'plans.quota.freeLimit': 'One-time trial credits',

@@ -208,13 +208,15 @@ export function createTurnFixture({
       seq: bigint,
       epoch = 1n,
       pending?: { actionId: string; callId: string },
-      outcome?: { traceSeq?: bigint; errorMessage?: string },
+      outcome?: { traceSeq?: bigint; errorMessage?: string; finishReason?: string },
     ) => {
       const result = create(ModelResultSchema, {
         ...outcome,
         attemptId: 'model-1',
         outputText: outcome?.errorMessage ? '' : 'answer',
-        finishReason: outcome?.errorMessage ? 'error' : pending ? 'max_steps' : 'stop',
+        finishReason:
+          outcome?.finishReason ??
+          (outcome?.errorMessage ? 'error' : pending ? 'max_steps' : 'stop'),
         causeId: acquired.plan?.causeId ?? 'command',
         runs: [
           {

@@ -1,7 +1,7 @@
 import type { ChannelRunTopic, TopicGroupMode } from '@lobechat/types';
 
 import { useChannelRunTopics } from '@/features/ChannelRunTopics/useChannelRunTopics';
-import { useChannelSidebarEnabled } from '@/hooks/useChannelSidebarEnabled';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useChatStore } from '@/store/chat';
 
 import { useTopicListScope } from '../TopicListScope';
@@ -18,14 +18,14 @@ const EMPTY: ChannelRunTopic[] = [];
  * - `inline`: among its own topics by time, in the time and flat modes of the Agent's list;
  * - `groups`: as `# channel` groups after the list, in modes with no time axis (project, status,
  *   agent, device) and in a project-scoped list;
- * - `none`: the source is not picked, or Channels are off in the outer sidebar.
+ * - `none`: the source is not picked, or Channels are off.
  *
  * `topics` is filled only for `inline`; the trailing groups read their own list.
  */
 export const useSidebarChannelRunTopics = () => {
   const agentId = useChatStore((s) => s.activeAgentId);
   const { sources } = useAgentTopicSources();
-  const channelsEnabled = useChannelSidebarEnabled();
+  const channelsEnabled = useChannelsEnabled();
   const { topicGroupMode } = useAgentTopicGroupMode();
   const scope = useTopicListScope();
 

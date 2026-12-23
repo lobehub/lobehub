@@ -14,6 +14,7 @@ const KNOWN_ERROR_TYPES = new Set<string>([
   'cost_limit',
   'max_steps',
   'tool_call_repeat_limit',
+  'tool_name_unresolved',
 ]);
 
 const KNOWN_ATTRIBUTIONS = new Set(['harness', 'provider', 'system', 'user']);

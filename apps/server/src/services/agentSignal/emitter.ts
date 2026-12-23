@@ -99,7 +99,8 @@ const withSelfIterationPolicy = (
  *
  * Returns:
  * - `true` for the completion of a run the user started (`marker.trigger === 'user'`), or of a
- *   nightly review while nightly review is on; `false` for everything else
+ *   nightly review and the skill runs it started while nightly review is on; `false` for
+ *   everything else
  */
 const isGatedRunCompletionAllowed = async (
   input: AgentSignalSourceEventInput<AgentSignalSourceType>,
@@ -110,7 +111,7 @@ const isGatedRunCompletionAllowed = async (
   const marker = parseAgentSignalMarker(selfIteration?.marker);
   if (!marker) return false;
   if (marker.trigger === 'user') return true;
-  if (marker.kind === 'nightly-review') {
+  if (marker.kind === 'nightly-review' || marker.trigger === 'nightly-review') {
     return isNightlyReviewEnabledForUser(context.db, context.userId);
   }
 

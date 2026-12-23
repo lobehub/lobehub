@@ -323,8 +323,8 @@ export class MemoryConsolidationService {
     return this.model.listFiledContextIds(this.runId, ids);
   }
 
-  markRouted(routes: Record<string, ConsolidationRoute>) {
-    return this.model.markRouted(this.runId, routes);
+  markRouted(routes: Record<string, ConsolidationRoute>, options?: { keepVisible?: boolean }) {
+    return this.model.markRouted(this.runId, routes, options);
   }
 }
 

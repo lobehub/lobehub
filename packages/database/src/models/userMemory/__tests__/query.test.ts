@@ -430,6 +430,43 @@ describe('user memory query layer', () => {
       expect(semanticSpy).toHaveBeenCalledOnce();
     });
 
+    it('returns one evidence hit per dossier unless the question is about a period', async () => {
+      const queryModel = Reflect.get(memoryModel, 'queryModel') as {
+        searchHybridActivities: (...args: unknown[]) => Promise<unknown[]>;
+      };
+      const hit = (id: string, dossierId: string | null, final: number) => ({
+        item: { dossierId, id },
+        score: { final },
+      });
+      vi.spyOn(queryModel, 'searchHybridActivities').mockImplementation(async () => [
+        hit('older', 'dossier-1', 0.6),
+        hit('best', 'dossier-1', 0.9),
+        hit('other-matter', 'dossier-2', 0.5),
+        hit('standalone-a', null, 0.4),
+        hit('standalone-b', null, 0.3),
+      ]);
+      const params = {
+        layers: [LayersEnum.Activity],
+        queries: ['scheduler'],
+        topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
+      };
+
+      const result = await memoryModel.searchMemory(params, []);
+      expect(result.activities.map(({ id }) => id)).toEqual([
+        'best',
+        'other-matter',
+        'standalone-a',
+        'standalone-b',
+      ]);
+      expect(result.meta.layers.activities).toMatchObject({ hasMore: false, total: 4 });
+
+      const inPeriod = await memoryModel.searchMemory(
+        { ...params, timeRange: { start: new Date('2026-05-01') } },
+        [],
+      );
+      expect(inPeriod.activities).toHaveLength(5);
+    });
+
     it('caps the lexical retrievals per layer at five queries', async () => {
       const queryModel = Reflect.get(memoryModel, 'queryModel') as {
         searchActivitiesLexical: (...args: unknown[]) => Promise<unknown[]>;

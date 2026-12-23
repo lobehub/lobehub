@@ -128,8 +128,9 @@ const createPolicyOptions = (
           },
           ...(options.receiptStore ? { receiptStore: options.receiptStore } : {}),
         })(input);
-        // A skill run the user started from the conversation reports back to that topic.
-        if (input.selfIteration?.marker.trigger === 'user') {
+        // A skill run started for a conversation, by the user or the nightly review, reports
+        // back to that topic.
+        if (input.selfIteration?.marker.trigger) {
           try {
             await new SkillCaptureService(
               context.db,

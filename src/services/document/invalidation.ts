@@ -11,6 +11,8 @@ import { notebookDocumentsResource } from '@/store/notebook/projection';
 import { pageDetailResource, pageListResource } from '@/store/page/projection';
 import { agentDocumentSkillsResource } from '@/store/tool/slices/agentDocumentSkills/projection';
 
+import { revalidateAuthoredDocumentCount } from './countLimit';
+
 export type DocumentMutationCause =
   'agent-document' | 'document-service' | 'notebook' | 'page-title';
 
@@ -35,7 +37,7 @@ export const invalidateDocumentMutation = async (
     refreshResources,
     topicId,
   } = params;
-  const revalidations: Promise<unknown>[] = [];
+  const revalidations: Promise<unknown>[] = [Promise.resolve(revalidateAuthoredDocumentCount())];
 
   if (documentId) {
     if (refreshDocumentEditor !== false) {

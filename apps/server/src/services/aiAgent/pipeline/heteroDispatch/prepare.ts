@@ -8,6 +8,7 @@ import {
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
+  sanitizeDeviceAgentEnv,
   shareVisitorContextPrompt,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
@@ -486,10 +487,13 @@ export const prepareHeteroRun = async (
       : undefined;
 
   await permissionModeReportPromise;
+  const agentEnv = sanitizeDeviceAgentEnv(
+    heterogeneousProvider?.type === heteroType ? heterogeneousProvider.env : undefined,
+  );
   const heteroParams = {
+    ...(agentEnv && { agentEnv }),
     agentType: heteroType,
     assistantMessageId,
-    // Forward only the launch source choice to the device, not the agent's env.
     claudeCodeEntrypoint:
       heteroType === 'claude-code'
         ? resolveClaudeCodeEntrypoint(

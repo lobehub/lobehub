@@ -218,6 +218,8 @@ export interface TopicSkillCaptureState {
   threadId?: string;
   /** Tool keys (`identifier/apiName`) of the workflow the entry was offered for. */
   toolKeys: string[];
+  /** Set when the nightly review started the run; absent when the user did. */
+  trigger?: 'nightly-review';
 }
 
 export interface ChatTopicMetadata {

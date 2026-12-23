@@ -9,7 +9,7 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors, userProfileSelectors } from '@/store/user/selectors';
 
-import { removeDraft } from '../draftStorage';
+import { completeDraftHydration, removeDraft } from '../draftStorage';
 import { readDocument, writeDocument } from '../editorDocument';
 import { getInstalledSkillIdentifiers } from '../InputEditor/ActionTag/useInstalledSkillsAndTools';
 import {
@@ -280,9 +280,10 @@ export const store: CreateStore = (publicState) => (set, get) => ({
   },
 
   updateMarkdownContent: () => {
-    if (!get().onMarkdownContentChange) return;
-
     const content = get().getMarkdownContent();
+    completeDraftHydration(get().draftKey, content);
+
+    if (!get().onMarkdownContentChange) return;
 
     if (content === get().markdownContent) return;
 
