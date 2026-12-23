@@ -107,6 +107,10 @@ message RecordReceiptResponse {
   uint64 accepted_seq = 2;
   bool duplicate = 3;
   string owner_turn = 4;
+  // Set when the host shortened a long result, for example one that a device
+  // sent directly to the worker. It replaces the content of the receipt for
+  // the model. The host archived the full text if the run can read it.
+  optional string content = 5;
 }
 
 message InvokeToolRequest {

@@ -1,6 +1,7 @@
 import './runtime.testHelper';
 
 import { create } from '@bufbuild/protobuf';
+import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { LocalSystemIdentifier, LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
 import { and, eq, sql } from 'drizzle-orm';
@@ -13,7 +14,9 @@ import {
   agents,
   agentSkills,
   devices,
+  documents,
   globalFiles,
+  messagePlugins,
   messages,
   topics,
   users,
@@ -21,6 +24,7 @@ import {
 import * as loopConfiguration from '@/server/modules/AgentLoop/configuration';
 import {
   ClaimRequestSchema,
+  InvokeToolRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
@@ -31,6 +35,7 @@ import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { changeTool, readTool } from './execution/toolRequests';
 import { storePlan } from './plan';
 import { inspectTurn } from './public';
+import { acceptWorkerReceipt } from './receipt.testHelper';
 import { sha256 } from './state';
 import { deliverDecision } from './successor';
 import { notices } from './toolNotices';
@@ -575,6 +580,75 @@ describe('authorized directory and approval', () => {
       env: { VARIABLE: 'yes', LOBEHUB_OPERATION_ID: turnId, LOBEHUB_TOPIC_ID: topicId },
     });
     expect(args).not.toHaveProperty('sandboxRoot');
+  });
+});
+
+describe('long device results', () => {
+  const content = Array.from({ length: 300 }, (_, i) => `line ${i} of the file`).join('\n');
+
+  it.each([true, false])(
+    'shortens the text for the model and keeps it readable (documents=%s)',
+    async (readable) => {
+      await db
+        .update(agents)
+        .set({ chatConfig: { newTopicHarness: 'go-v1', toolResultMaxLength: 1000 } })
+        .where(eq(agents.id, agentId));
+      const { turnId, decideOnce, claimOnce } = await setup();
+      await decideOnce();
+      const { grant } = await claimOnce();
+      if (readable)
+        await withLockedTurn(db, deployment, turnId, async (turn) => {
+          const { plan, sources } = await readPlanBundle(turn);
+          plan.tools.push(
+            create(ToolDefinitionSchema, { name: 'docs', namespace: AgentDocumentsIdentifier }),
+          );
+          await storePlan(turn.db, turnId, turn.state.branchId!, plan, undefined, sources);
+        });
+      const receipt = makeReceipt(
+        actionId,
+        'dispatch-dir',
+        'device-dispatch-dir',
+        'completed',
+        JSON.stringify({ state: { path }, success: true, content }),
+        1,
+        2,
+      );
+      const saved = await acceptWorkerReceipt(
+        db,
+        deployment,
+        create(InvokeToolRequestSchema, { turnId, actionId, epoch: 1n, grant }),
+        receipt,
+      );
+      expect(saved.content?.startsWith('line 0 of the file')).toBe(true);
+      expect(saved.content).not.toContain('line 80 ');
+      expect(saved.content?.includes('Full content archived')).toBe(readable);
+      const stored = await db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(and(eq(documents.userId, userId), eq(documents.content, content)));
+      expect(stored).toHaveLength(readable ? 1 : 0);
+      // Later turns read the text that this turn received.
+      const [card] = await db
+        .select({ content: messages.content, state: messagePlugins.state })
+        .from(messages)
+        .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+        .where(eq(messages.topicId, topicId));
+      expect(card).toEqual({ content: saved.content, state: { path } });
+    },
+  );
+
+  it('leaves a short result unchanged', async () => {
+    const { turnId, decideOnce, claimOnce } = await setup();
+    await decideOnce();
+    const { grant } = await claimOnce();
+    const body = JSON.stringify({ success: true, content });
+    const saved = await acceptWorkerReceipt(
+      db,
+      deployment,
+      create(InvokeToolRequestSchema, { turnId, actionId, epoch: 1n, grant }),
+      makeReceipt(actionId, 'dispatch-dir', 'r', 'completed', body, 1, 2),
+    );
+    expect(saved.content).toBeUndefined();
   });
 });
 

@@ -4,13 +4,19 @@ import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  ClaimRequestSchema,
+  RecordReceiptRequestSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
+import { claim, makeReceipt, receive } from './actions';
 import { actionOwner } from './actionState';
 import { loopApi } from './api';
 import { connection, records } from './execution';
 import { notifyFollowUp } from './inbox';
 import { db, deployment, fixture, operation, send, store, userId } from './recovery.testHelper';
+import { withLockedTurn } from './transaction';
 import { acquireRequest, registerBrowserFixture, runtimeFixture } from './turnFixture';
 
 vi.mock('@/server/routers/lambda/aiAgent/procedures', async () => ({
@@ -67,6 +73,58 @@ describe('Go execution control', () => {
     expect(await decide()).toMatchObject({ turnId: next, acceptedSeq: 1, duplicate: true });
     await expect(decide('changed')).rejects.toThrow();
     expect(runtimeFixture.starts.get(next)).toHaveLength(1);
+  });
+  it('shortens a long client result before the worker reads it', async () => {
+    const { turnId, actionId, argsDigest } = await registerBrowserFixture(db, deployment, fixture);
+    const caller = loopApi.createCaller({ userId, serverDB: db } as Parameters<
+      typeof loopApi.createCaller
+    >[0]);
+    await caller.decision({
+      actionId,
+      body: { commandId: 'decision-long', decision: 'approve', version: 1 },
+    });
+    const { grant } = await withLockedTurn(db, deployment, turnId, (turn) =>
+      claim(
+        turn,
+        deployment,
+        create(ClaimRequestSchema, {
+          turnId,
+          epoch: 1n,
+          claimId: 'claim',
+          actionId,
+          version: 2n,
+          executor: 'browser',
+          target: 'reader',
+          argsDigest,
+        }),
+        true,
+      ),
+    );
+    const content = 'a long line of text\n'.repeat(2000);
+    const resultJson = JSON.stringify({ success: true, content });
+    const body = {
+      dispatchId: 'dispatch',
+      receiptId: 'client',
+      status: 'completed' as const,
+      resultJson,
+      startedAtMs: 1,
+      finishedAtMs: 2,
+      grant,
+    };
+    // Another user must not be able to store anything for this agent.
+    const stranger = loopApi.createCaller({ userId: 'stranger', serverDB: db } as never);
+    await expect(stranger.receipt({ actionId, body })).rejects.toThrow();
+    await caller.receipt({ actionId, body });
+    // The worker reads the original from its inbox and confirms it here.
+    const receipt = makeReceipt(actionId, 'dispatch', 'client', 'completed', resultJson, 1, 2);
+    const saved = await receive(
+      db,
+      deployment,
+      create(RecordReceiptRequestSchema, { turnId, actionId, epoch: 1n, receipt }),
+    );
+    expect(saved.duplicate).toBe(true);
+    expect(saved.content!.length).toBeLessThan(26_000);
+    expect(saved.content).toContain('[Showing lines');
   });
   it('rejects stale record changes as a unit even after an acknowledgement was lost', async () => {
     const { turnId } = await fixture();

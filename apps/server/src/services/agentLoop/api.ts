@@ -40,6 +40,7 @@ import { compactContext, contextQuery, previewContext } from './previewContext';
 import { refreshPlan } from './sourceRefresh';
 import { revoked } from './state';
 import { decideForOwner } from './successor';
+import { shortenReceipt } from './toolResult';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
 import { controlledTurn, readPlan, readTurn } from './transaction';
@@ -228,30 +229,36 @@ export const loopApi = router({
     .mutation(async ({ ctx, input }) => {
       const config = requireLoopDeployment();
       const owner = await actionOwner(ctx.serverDB, input.actionId);
+      const { body } = input;
+      const receipt = makeReceipt(
+        input.actionId,
+        body.dispatchId,
+        body.receiptId,
+        body.status,
+        body.resultJson,
+        body.startedAtMs,
+        body.finishedAtMs,
+      );
+      const content = await shortenReceipt(
+        ctx.serverDB,
+        config,
+        { actionId: input.actionId, turnId: owner },
+        receipt,
+        async (turn) => {
+          if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+        },
+      );
       const result = await controlledTurn(
         ctx.serverDB,
         config,
         owner,
-        receiptChange(input.actionId, input.body),
+        receiptChange(input.actionId, body),
         async (turn) => {
           if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
           const stored = await lockAction(turn, input.actionId);
           if (stored.executor !== 'browser') revoked();
-          const body = input.body;
           verifyGrant(config, stored, body.grant);
-          return record(
-            turn,
-            stored,
-            makeReceipt(
-              input.actionId,
-              body.dispatchId,
-              body.receiptId,
-              body.status,
-              body.resultJson,
-              body.startedAtMs,
-              body.finishedAtMs,
-            ),
-          );
+          return record(turn, stored, receipt, undefined, undefined, undefined, undefined, content);
         },
         async (snapshot) => {
           if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();

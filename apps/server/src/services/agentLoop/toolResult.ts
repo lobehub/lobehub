@@ -1,11 +1,23 @@
+import { clone } from '@bufbuild/protobuf';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 
 import { AgentModel } from '@/database/models/agent';
 import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  ProposalSchema,
+  type Receipt,
+  ReceiptSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
 import type { Plan, ToolCall, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import type { HeteroToolRun } from '../heteroToolBridge';
 import { archiveToolResultIfNeeded } from '../toolExecution/archiveToolResult';
+import type { StoredAction } from './actionState';
+import { bindRuntime } from './execution';
+import { readTool } from './execution/toolRequests';
+import { decode, type LockedTurn, sha256 } from './state';
+import { readPlan, readTurn } from './transaction';
 
 /** Only a run with the documents tool can page through an archived result. */
 export const canReadArchive = (plan: Plan) =>
@@ -38,4 +50,76 @@ export async function limitResult<T extends { content?: string }>(
     workspaceId: run.workspaceId,
   });
   return content === result.content ? result : { ...result, content };
+}
+
+const resultContent = (receipt: Receipt): string | undefined => {
+  try {
+    const content = JSON.parse(receipt.resultJson)?.content;
+    return typeof content === 'string' ? content : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const sentDirectly = (stored: StoredAction) => ['device', 'browser'].includes(stored.executor);
+
+/** A device or a client sends its result without passing through the tools of
+ * this host, so the length is applied when the receipt arrives. Call this
+ * before the turn is locked: archiving takes a lock on the agent and then one
+ * on the topic, which other results of this turn can take at the same time. */
+export async function shortenReceipt(
+  db: LobeChatDatabase,
+  config: LoopDeployment,
+  target: { actionId: string; turnId: string },
+  receipt: Receipt,
+  authorize?: (turn: LockedTurn) => Promise<unknown>,
+) {
+  const content = resultContent(receipt);
+  if (!content) return;
+  bindRuntime(db, config);
+  const stored = await readTool(db, target.turnId, target.actionId);
+  if (
+    !stored?.dispatchedAt ||
+    stored.receipt ||
+    !sentDirectly(stored) ||
+    stored.dispatchId !== receipt.dispatchId
+  )
+    return;
+  const turn = await readTurn(db, config, target.turnId);
+  await authorize?.(turn);
+  const { row, state } = turn;
+  if (state.external || state.accessRevoked || !row.agentId || !row.topicId) return;
+  const { call } = decode(ProposalSchema, stored.proposal);
+  const plan = await readPlan(turn);
+  const tool = plan.tools.find((item) => item.name === call?.name);
+  if (!call || !tool) return;
+  const limited = await limitResult(
+    db,
+    {
+      agentId: row.agentId,
+      operationId: row.id,
+      topicId: row.topicId,
+      userId: row.userId,
+      workspaceId: row.workspaceId ?? undefined,
+    },
+    { call, readable: canReadArchive(plan), tool },
+    { content },
+  );
+  return limited.content === content ? undefined : limited.content;
+}
+
+/** The receipt that the host keeps. The digest of the action still covers the
+ * result as it was sent, so a repeated delivery is recognized. */
+export function withContent(receipt: Receipt, content?: string) {
+  if (content === undefined) return receipt;
+  const kept = clone(ReceiptSchema, receipt);
+  kept.resultJson = JSON.stringify({ ...JSON.parse(receipt.resultJson), content });
+  kept.resultDigest = Buffer.from(sha256(kept.resultJson), 'hex');
+  return kept;
+}
+
+/** The text that replaces the one in this delivery, if a shorter one was kept. */
+export function keptContent(stored: StoredAction, receipt: Receipt) {
+  if (!stored.receipt || !sentDirectly(stored)) return;
+  const kept = resultContent(decode(ReceiptSchema, stored.receipt));
+  return kept === resultContent(receipt) ? undefined : kept;
 }

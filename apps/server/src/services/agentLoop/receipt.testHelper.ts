@@ -49,7 +49,9 @@ export async function acceptWorkerReceipt(
   const input = create(RecordReceiptRequestSchema, { turnId, actionId, epoch, grant, receipt });
   const saved = await receive(db, deployment, input);
   expect(saved.duplicate).toBe(false);
-  expect(await receive(db, deployment, input)).toMatchObject({
+  const repeated = await receive(db, deployment, input);
+  expect(repeated.content).toBe(saved.content);
+  expect(repeated).toMatchObject({
     duplicate: true,
     version: saved.version,
     acceptedSeq: saved.acceptedSeq,

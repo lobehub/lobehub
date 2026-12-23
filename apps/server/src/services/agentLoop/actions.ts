@@ -72,6 +72,7 @@ import {
 import { type CallError, checkArguments } from './toolArguments';
 import { closeToolCard, finishToolCard, openToolCard } from './toolCard';
 import { notices } from './toolNotices';
+import { keptContent, shortenReceipt, withContent } from './toolResult';
 import { retainApp } from './toolSessions/app';
 import {
   assertStillAuthorized,
@@ -821,6 +822,7 @@ export async function record(
   cursor?: number,
   evidence?: BuiltinEvidence,
   stagedApp = false,
+  content?: string,
 ) {
   const { db, row, state } = turn;
   const { dispatchId, receiptId, status, resultJson } = receipt;
@@ -843,6 +845,7 @@ export async function record(
       eventId: undefined as undefined | string,
       response: create(RecordReceiptResponseSchema, {
         acceptedSeq: BigInt(stored.acceptedSeq ?? state.acceptedSeq),
+        content: keptContent(stored, receipt),
         duplicate: true,
         ownerTurn: row.id,
         version: BigInt(stored.version),
@@ -860,7 +863,7 @@ export async function record(
   )
     fenced();
   if (app && !evidenceOnly && status === 'completed') await retainApp(turn, stored, app);
-  const encoded = encode(ReceiptSchema, receipt);
+  const kept = withContent(receipt, content);
   // The Redis cursor is authoritative even if an unrelated command raced
   // the callback. Project only after the durable command has been accepted.
   const acceptedSeq =
@@ -878,11 +881,11 @@ export async function record(
       digest,
       dispatchId,
       receiptId,
-      receipt: encoded,
+      receipt: encode(ReceiptSchema, kept),
     },
     { status: status as StoredAction['status'], version: stored.version + 1 },
   );
-  await finishToolCard(turn, updated, receipt, !!app || stagedApp);
+  await finishToolCard(turn, updated, kept, !!app || stagedApp);
   if (!evidenceOnly && evidence?.todo && status === 'completed')
     await writeState(turn, { ...turn.state, todoReceiptKey: stored.key });
   await cancelDeadline(turn, { kind: 'action', actionId: stored.id });
@@ -890,6 +893,7 @@ export async function record(
     eventId: undefined as string | undefined,
     response: create(RecordReceiptResponseSchema, {
       acceptedSeq: BigInt(acceptedSeq),
+      content,
       ownerTurn: row.id,
       version: BigInt(updated.version),
     }),
@@ -903,6 +907,7 @@ export async function receive(
 ) {
   const { receipt, turnId, actionId } = input;
   if (!receipt) invalid();
+  const content = await shortenReceipt(db, config, { actionId, turnId }, receipt);
   const result = await controlledTurn(
     db,
     config,
@@ -945,6 +950,7 @@ export async function receive(
         Number(command.seq),
         staged?.data.evidence,
         staged?.data.hasApp,
+        content,
       );
       if (staged) await clearStage(turn, key, staged.version);
       return projected;
