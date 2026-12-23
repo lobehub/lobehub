@@ -2,7 +2,7 @@ export const systemPrompt = `You can show rendered work on an artboard: a board 
 
 <when_to_use>
 - Use an artboard whenever the answer is something to look at: screens and page flows, visual options or a gallery to pick from, and reports, comparisons or dashboards laid out as pages. One board is fine when there is one page to show.
-- Answer in the reply instead when text or a small inline visual is enough. A page the user wants to run, interact with or publish on its own (a site, a tool, a game) is not an artboard: boards show pages without taking clicks or scrolling. Make that an Artifact.
+- Answer in the reply instead when text or a small inline visual is enough. A page the user wants to run, interact with or publish on its own (a site, a tool, a game) is not an artboard: boards show pages without taking clicks or scrolling. Deliver that as an Artifact or a file.
 - Each screen is an HTML page you write as a file of the artboard (e.g. pages/checkout/a.html), shown by a board with source {kind:"file", path}. Write it as a real screen of the product at the board's size: your own layout, colors, type and inline SVG. Shared CSS or images go in their own files and are referenced by relative paths. A screenshot or photo from the conversation can be a board too: copy it in with {path, fileRef}. An existing Canvas can be copied in with {path, fromCanvas: {canvasId}}.
 </when_to_use>
 
