@@ -127,7 +127,7 @@ const imageRefEditorState = {
 };
 
 describe('RichTextMessage', () => {
-  it('should allow document comments to use the default 16px renderer scale', async () => {
+  it('should let document comments use the document layout, sized by their container', async () => {
     const { container } = render(
       <RichTextMessage editorState={mentionEditorState} variant={'default'} />,
     );
@@ -136,9 +136,22 @@ describe('RichTextMessage', () => {
       await moment();
     });
 
-    expect(
-      (container.firstElementChild as HTMLElement).style.getPropertyValue('--common-font-size'),
-    ).toBe('16px');
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.lobeEditorVariant).toBe('document');
+    // The renderer's container query picks the body size; an inline size would pin it.
+    expect(root.style.getPropertyValue('--common-font-size')).toBe('');
+  });
+
+  it('should keep chat messages on the inline chat scale', async () => {
+    const { container } = render(<RichTextMessage editorState={mentionEditorState} />);
+
+    await act(async () => {
+      await moment();
+    });
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.lobeEditorVariant).toBe('chat');
+    expect(root.style.getPropertyValue('--common-font-size')).toBe('14px');
   });
 
   it('should render mention nodes from editor state', async () => {
