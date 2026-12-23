@@ -75,8 +75,6 @@ const styles = stylex.create({
     fontWeight: 500,
     lineHeight: '22px',
     minWidth: 0,
-    // The app's focus ring would cover the line below.
-    outlineOffset: -2,
     overflow: 'hidden',
     padding: 0,
     textAlign: 'start',
@@ -167,7 +165,7 @@ const ArtboardWorkCard = memo<ArtboardWorkCardProps>(
             ))
           )}
         </div>
-        <Flexbox {...stylex.props(styles.info)}>
+        <Flexbox gap={4} {...stylex.props(styles.info)}>
           <Flexbox horizontal align={'center'} gap={8}>
             {/* Its click bubbles to the card, which gives the card a keyboard way in. */}
             <button
