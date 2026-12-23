@@ -864,7 +864,8 @@ export async function buildPlan(
       deadlineMs: BigInt(
         Date.now() + (external?.timeoutMs ?? params.timeLimitMs ?? defaultTimeLimitMs),
       ),
-      parentTurn: params.parentOperationId,
+      // Only a child answers a parent. A verification round just belongs to one.
+      parentTurn: params.loopSource?.kind === 'child' ? params.parentOperationId : undefined,
     },
     causeId,
     contextJson,

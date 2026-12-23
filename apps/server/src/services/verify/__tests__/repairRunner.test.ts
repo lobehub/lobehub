@@ -65,7 +65,11 @@ describe('maybeAutoRepair', () => {
     // in development. Inheriting `chat` would make the completion gate push the
     // user for this internal round.
     expect(execAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ parentOperationId: 'work-op', trigger: RequestTrigger.Verify }),
+      expect.objectContaining({
+        loopSource: { kind: 'verify', sourceId: 'repair:work-op' },
+        parentOperationId: 'work-op',
+        trigger: RequestTrigger.Verify,
+      }),
     );
   });
 });

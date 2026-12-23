@@ -267,7 +267,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   llmExecutor?: AgentRunLlmExecutor;
   /** Set by the authenticated host entry point only. Never read from an HTTP body. */
   loopSource?:
-    | { kind: 'scheduled' | 'task' | 'bot' | 'callback'; sourceId: string }
+    | { kind: 'scheduled' | 'task' | 'bot' | 'callback' | 'verify'; sourceId: string }
     | ChildSource
     | WebhookSource;
   /**

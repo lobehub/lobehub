@@ -153,7 +153,7 @@ async function readPromptHistory({ deps, params, input, turn }: PromptInput) {
   const userMessageId = turn.userMessageId ?? params.parentMessageId;
   if (!userMessageId) return [];
   const config = input.agentConfig.chatConfig;
-  return readHistoryRows(
+  const rows = await readHistoryRows(
     {
       db,
       row: {
@@ -174,6 +174,19 @@ async function readPromptHistory({ deps, params, input, turn }: PromptInput) {
       resolveUrl: fileUrls(db, userId, workspaceId),
     },
   );
+  if (!params.ephemeralUserMessage) return rows;
+  // This instruction drives the turn but never becomes a message.
+  const now = Date.now();
+  return [
+    ...rows,
+    {
+      content: params.ephemeralUserMessage,
+      createdAt: now,
+      id: `${turn.assistantMessageId}-instruction`,
+      role: 'user' as const,
+      updatedAt: now,
+    },
+  ];
 }
 
 /** One complete legacy context build at admission. Only the resulting prompt

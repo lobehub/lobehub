@@ -2,6 +2,7 @@ import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -109,6 +110,8 @@ export async function acceptLoopTurn(
   const { agentConfig, resolvedAgentId, runFee, runSlot } = input;
   const { shareGate, loopSource } = params;
   const webhook = loopSource?.kind === 'webhook' ? loopSource : undefined;
+  // A round of checking a finished turn: a repair, or the evidence it lacks.
+  const verify = loopSource?.kind === 'verify';
   if (webhook) {
     requireWakeSource(webhook, params);
     // Cloud delivers through the post-commit queue.
@@ -187,7 +190,12 @@ export async function acceptLoopTurn(
         !appContext?.isSubAgent ||
         !appContext.isolationThread ||
         !appContext.topicId
-      : !!params.parentOperationId || !!appContext?.isSubAgent || !!appContext?.isolationThread) ||
+      : verify !== !!params.parentOperationId ||
+        !!appContext?.isSubAgent ||
+        !!appContext?.isolationThread) ||
+    verify !== (params.trigger === RequestTrigger.Verify) ||
+    (verify && (!params.suppressUserMessage || !appContext?.topicId)) ||
+    (!!params.ephemeralUserMessage && !verify) ||
     appContext?.orchestrationRole === 'member' ||
     params.approvalResolutionRequestId ||
     params.autoStart === false ||
@@ -196,6 +204,7 @@ export async function acceptLoopTurn(
       (hook) => !hook.webhook || !['afterStep', 'onComplete'].includes(hook.type),
     ) ||
     (params.suppressUserMessage &&
+      !verify &&
       ((loopSource?.kind !== 'scheduled' && loopSource?.kind !== 'callback') ||
         !params.parentMessageId)) ||
     (loopSource?.kind === 'callback' && params.trigger !== RequestTrigger.TaskCallback) ||
@@ -545,6 +554,15 @@ export async function acceptLoopTurn(
         const starting = await startingModel(topicModel);
         preview?.verify(starting);
         grant.check(starting.model, starting.provider, agentShare);
+        if (verify && !params.parentMessageId)
+          params = {
+            ...params,
+            parentMessageId: await new MessageModel(
+              db,
+              userId,
+              workspaceId,
+            ).getLastMainThreadSpineMessageId(appContext!.topicId!),
+          };
         if (params.parentMessageId) {
           if (!appContext?.topicId) unsupported();
           const [parent] = await tx
@@ -808,7 +826,7 @@ export async function acceptLoopTurn(
           workspaceId,
           id: operationId,
           metadata: { ...existing?.metadata, ...fields.metadata, loop: operationLink(state) },
-          parentOperationId: child?.child.parentTurn,
+          parentOperationId: child?.child.parentTurn ?? params.parentOperationId,
           model: turn.model,
           modelRuntimeConfig: operationModelConfig(plan, turn.model, turn.provider),
           provider: turn.provider,
