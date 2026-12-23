@@ -250,6 +250,26 @@ export async function resolveInGroupMemberReply(
 }
 
 /**
+ * The final reply of a broadcast member whose state cannot name its own
+ * assistant row: an external agent (Claude Code, Codex, …) never writes runtime
+ * state, so a queue-mode callback loads none and a local one gets a synthetic
+ * state without `origin.assistantMessageId`. Every reply row it stores carries
+ * its operation id, which also keeps a sibling member's reply out.
+ */
+async function resolveMemberReplyByOperation(
+  deps: GroupMemberDeps,
+  operationId: string,
+  state?: AgentState,
+): Promise<string | undefined> {
+  const topicId =
+    state?.origin?.topicId ?? (await deps.agentOperationModel.findById(operationId))?.topicId;
+  if (!topicId) return undefined;
+
+  const reply = await deps.messageModel.findLatestAssistantByOperationId({ operationId, topicId });
+  return extractTextFromMessage(reply) || undefined;
+}
+
+/**
  * Completion bridge for the group orchestration "call agent member" path
  * (`lobe-group-management`: speak / broadcast / delegate / executeAgentTask(s)).
  * Mirrors {@link completeSubAgentBridge} but enforces a K=N member barrier:
@@ -362,9 +382,11 @@ export async function completeGroupActionMember(
   // already reads, so its receipt stays short.
   const isCouncilMember = mode === 'in_group' && anchorMessageId !== groupToolMessageId;
   let councilReply: string | undefined;
-  if (!failed && isCouncilMember && finalState) {
+  if (!failed && isCouncilMember) {
     try {
-      councilReply = await resolveInGroupMemberReply(deps, finalState);
+      councilReply =
+        (finalState && (await resolveInGroupMemberReply(deps, finalState))) ||
+        (await resolveMemberReplyByOperation(deps, operationId, finalState));
     } catch (error) {
       console.error(
         '[%s] group-member bridge: failed to resolve in-group reply from DB: %O',
@@ -377,7 +399,7 @@ export async function completeGroupActionMember(
       console.warn(
         '[%s] group-member bridge: no in-group reply under %s, writing a receipt',
         operationId,
-        finalState.origin?.assistantMessageId,
+        finalState?.origin?.assistantMessageId,
       );
   }
   const agentLabel = (finalState?.origin?.agentId as string | undefined) ?? 'member';

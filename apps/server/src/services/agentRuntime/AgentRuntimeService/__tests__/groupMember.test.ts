@@ -597,6 +597,75 @@ describe('AgentRuntimeService', () => {
       expect(groupWrite?.[1].content).not.toContain('Merged');
     });
 
+    // External agents (Claude Code, Codex, …) keep no runtime state: a queue-mode
+    // callback loads none, a local one gets a synthetic state whose origin names
+    // no assistant row. Their reply is found by the operation id on its row.
+    it.each([
+      ['no state (queue callback)', undefined],
+      [
+        'a synthetic state without an assistant row id (local)',
+        {
+          messages: [
+            { content: 'goal', role: 'user' },
+            { content: 'CC reply', role: 'assistant' },
+          ],
+          metadata: { assistantMessageId: 'cc-1' },
+          origin: { agentId: 'agent-cc', topicId: 'topic-1' },
+        },
+      ],
+    ])('broadcast external agent member: carries its reply with %s', async (_, finalState) => {
+      mockCoordinator.loadAgentState.mockResolvedValue(null);
+      (service as any).agentOperationModel.findById.mockResolvedValue({
+        agentId: 'agent-cc',
+        metadata: { _hooks: [] },
+        topicId: 'topic-1',
+      });
+      const findReply = vi.fn().mockResolvedValue({ content: 'CC reply', role: 'assistant' });
+      (service as any).messageModel.findLatestAssistantByOperationId = findReply;
+      const anchors = [
+        {
+          content: '',
+          id: 'anchor-0',
+          metadata: { groupMemberAnchor: { agentId: 'agent-cc', index: 0 } },
+          role: 'tool',
+        },
+        {
+          content: 'B reply',
+          id: 'anchor-1',
+          metadata: { groupMemberAnchor: { agentId: 'agent-b', index: 1 } },
+          role: 'tool',
+        },
+      ];
+      updateToolMessage.mockImplementation(async (id, value) => {
+        const anchor = anchors.find((row) => row.id === id);
+        if (anchor) anchor.content = value.content;
+        return { success: true };
+      });
+      (service as any).serverDB.query = {
+        messagePlugins: { findMany: vi.fn().mockResolvedValue([]) },
+        messages: { findMany: vi.fn(async () => anchors) },
+      };
+
+      await service.completeGroupActionMember({
+        anchorMessageId: 'anchor-0',
+        expectedMembers: 2,
+        finalState: finalState as any,
+        groupToolMessageId: 'grp-tool-1',
+        mode: 'in_group',
+        onComplete: 'resume',
+        operationId: 'child-cc',
+        parentOperationId: 'parent-1',
+        reason: 'done',
+      });
+
+      expect(findReply).toHaveBeenCalledWith({ operationId: 'child-cc', topicId: 'topic-1' });
+      const groupWrite = updateToolMessage.mock.calls.find(([id]) => id === 'grp-tool-1');
+      expect(groupWrite?.[1].content).toContain(
+        'agentId="agent-cc" status="completed">\nCC reply\n',
+      );
+      expect(groupWrite?.[1].content).toContain('agentId="agent-b" status="completed">\nB reply\n');
+    });
+
     it('completes a multi-member empty-reason denial and retains it after callback replay', async () => {
       const privateContent = 'synthetic-private-member-answer';
       const defaultReason = 'Blocked by afterToolCall hook.';
@@ -722,7 +791,7 @@ describe('AgentRuntimeService', () => {
 
     it('throws GroupMemberAnchorNotFoundError when the group tool message is gone', async () => {
       (service as any).serverDB.query = {
-        messagePlugins: { findFirst: vi.fn() },
+        messagePlugins: { findMany: vi.fn().mockResolvedValue([]) },
         messages: {
           findMany: vi.fn().mockResolvedValue([
             { content: 'a', id: 'anchor-0', role: 'tool' },
