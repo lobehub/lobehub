@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { StreamSignalDeliveryMessage } from '@lobechat/device-gateway-client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { HostCommand, HostEvent } from '../../host/hostCommands';
 import type { AppToDaemon, DaemonGatewayConfig, DaemonToApp } from '../protocol';
@@ -67,9 +67,9 @@ const fakeApp = () => {
 
 let gateways: ReturnType<typeof fakeGateway>[];
 let hosts: ReturnType<typeof fakeHost>[];
-let exit: ReturnType<typeof vi.fn>;
-let powerRelease: ReturnType<typeof vi.fn>;
-let powerStart: ReturnType<typeof vi.fn>;
+let exit: Mock<(code: number) => void>;
+let powerRelease: Mock<() => void>;
+let powerStart: Mock<() => () => void>;
 
 const makeDaemon = () =>
   new StreamHostDaemon({
@@ -111,9 +111,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   gateways = [];
   hosts = [];
-  exit = vi.fn();
-  powerRelease = vi.fn();
-  powerStart = vi.fn(() => powerRelease);
+  exit = vi.fn<(code: number) => void>();
+  powerRelease = vi.fn<() => void>();
+  powerStart = vi.fn<() => () => void>(() => powerRelease);
 });
 
 afterEach(() => {

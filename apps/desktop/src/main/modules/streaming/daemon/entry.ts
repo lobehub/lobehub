@@ -3,12 +3,12 @@
 // Device Gateway connection and forks one stream host per session. Built to
 // dist/streamHost/streamDaemon.js, next to the stream host bundle it forks.
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { forkNodeStreamHost } from '../host/nodeHostProcess';
 import { STREAM_DAEMON_USER_DATA_ENV, STREAM_DAEMON_VERSION_ENV } from './env';
-import { daemonFiles, readOrCreateConnectionId } from './files';
+import { daemonFiles, readOrCreateConnectionId, writeDaemonStatus } from './files';
 import { createDaemonGateway } from './gatewayAdapter';
 import { listenJson } from './jsonSocket';
 import type { AppToDaemon, DaemonToApp } from './protocol';
@@ -54,7 +54,7 @@ let server: Awaited<ReturnType<typeof listenJson>> | undefined;
 const exit = (code: number) => {
   server?.close();
   try {
-    rmSync(files.pid, { force: true });
+    rmSync(files.status, { force: true });
   } catch {
     // Already gone.
   }
@@ -97,7 +97,7 @@ process.on('uncaughtException', (error) => {
 listenJson<AppToDaemon, DaemonToApp>(files.socket, (link) => daemon.attachApp(link)).then(
   (listening) => {
     server = listening;
-    writeFileSync(files.pid, String(process.pid));
+    writeDaemonStatus(files.status, { pid: process.pid, script: __filename });
     log(`stream host daemon ${version} listening on ${files.socket}`);
   },
   (error: NodeJS.ErrnoException) => {

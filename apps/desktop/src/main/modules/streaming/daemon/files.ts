@@ -11,7 +11,7 @@ export const daemonFiles = (userDataDir: string) => {
     connectionId: path.join(dir, 'connection-id'),
     dir,
     log: path.join(dir, 'daemon.log'),
-    pid: path.join(dir, 'daemon.pid'),
+    status: path.join(dir, 'daemon.json'),
     socket: daemonSocketPath(userDataDir),
   };
 };
@@ -33,12 +33,51 @@ export const readOrCreateConnectionId = (file: string) => {
   return id;
 };
 
-/** Reads the pid a running daemon wrote; undefined when there is none or it is unreadable. */
-export const readDaemonPid = (file: string) => {
+/** What a running daemon records about itself. */
+export interface DaemonStatus {
+  pid: number;
+  /** The daemon bundle it runs: inside the core it was started from. */
+  script: string;
+}
+
+export const writeDaemonStatus = (file: string, status: DaemonStatus) =>
+  writeFileSync(file, JSON.stringify(status));
+
+/** The status a daemon wrote; undefined when there is none or it is unreadable. */
+export const readDaemonStatus = (file: string): DaemonStatus | undefined => {
   try {
-    const pid = Number.parseInt(readFileSync(file, 'utf8'), 10);
-    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+    const status = JSON.parse(readFileSync(file, 'utf8')) as Partial<DaemonStatus>;
+    return Number.isInteger(status.pid) &&
+      (status.pid ?? 0) > 0 &&
+      typeof status.script === 'string'
+      ? (status as DaemonStatus)
+      : undefined;
   } catch {
     return undefined;
   }
+};
+
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/**
+ * The core a live daemon runs from, as its folder name under `coresDir`; core GC must keep it,
+ * since the daemon forks that core's stream host for every new session.
+ */
+export const pinnedDaemonCore = (
+  statusFile: string,
+  coresDir: string,
+  alive: (pid: number) => boolean = isAlive,
+): string | undefined => {
+  const status = readDaemonStatus(statusFile);
+  if (!status || !alive(status.pid)) return undefined;
+  const relative = path.relative(coresDir, status.script);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) return undefined;
+  return relative.split(path.sep)[0] || undefined;
 };

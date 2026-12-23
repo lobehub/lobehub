@@ -4,7 +4,13 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { daemonFiles, readDaemonPid, readOrCreateConnectionId } from '../files';
+import {
+  daemonFiles,
+  pinnedDaemonCore,
+  readDaemonStatus,
+  readOrCreateConnectionId,
+  writeDaemonStatus,
+} from '../files';
 
 let dir: string;
 beforeEach(() => {
@@ -25,12 +31,31 @@ describe('daemon files', () => {
     expect(readOrCreateConnectionId(file)).toBe(first);
   });
 
-  it('reads a pid only when it is one', () => {
-    const file = path.join(dir, 'daemon.pid');
-    expect(readDaemonPid(file)).toBeUndefined();
+  it('reads a status only when it is one', () => {
+    const file = path.join(dir, 'daemon.json');
+    expect(readDaemonStatus(file)).toBeUndefined();
     writeFileSync(file, 'garbage');
-    expect(readDaemonPid(file)).toBeUndefined();
-    writeFileSync(file, '4242\n');
-    expect(readDaemonPid(file)).toBe(4242);
+    expect(readDaemonStatus(file)).toBeUndefined();
+    writeDaemonStatus(file, { pid: 4242, script: '/x/streamDaemon.js' });
+    expect(readDaemonStatus(file)).toEqual({ pid: 4242, script: '/x/streamDaemon.js' });
+  });
+
+  it('pins the core a live daemon runs from', () => {
+    const file = path.join(dir, 'daemon.json');
+    const cores = '/ota/cores';
+    writeDaemonStatus(file, {
+      pid: 4242,
+      script: '/ota/cores/2.4.0-core.3/dist/streamHost/streamDaemon.js',
+    });
+    expect(pinnedDaemonCore(file, cores, () => true)).toBe('2.4.0-core.3');
+    expect(pinnedDaemonCore(file, cores, () => false)).toBeUndefined();
+
+    // A daemon from the app's builtin core pins no OTA core.
+    writeDaemonStatus(file, {
+      pid: 4242,
+      script:
+        '/Applications/LobeHub.app/Contents/Resources/core.asar/dist/streamHost/streamDaemon.js',
+    });
+    expect(pinnedDaemonCore(file, cores, () => true)).toBeUndefined();
   });
 });
