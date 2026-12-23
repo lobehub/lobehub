@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "無制限",
   "credits.memberBudget.unlimitedMemberHint": "単一メンバーに無制限の上書きを追加する前に、全メンバーのルールを設定してください。",
   "credits.memberBudget.upgradeCta": "プランを見る",
+  "credits.memberBudget.upgradeHint": "有料プランに加入して、メンバーごとの使用制限を設定し、予期しない超過を防ぎましょう。",
   "credits.memberBudget.userPanel.exhaustedDesc": "クォータを調整するには、ワークスペース管理者に連絡してください。",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "予算設定に移動してメンバー予算を調整してください。",
   "credits.memberBudget.userPanel.label": "私の予算",

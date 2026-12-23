@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "無限制",
   "credits.memberBudget.unlimitedMemberHint": "請先設定所有成員的規則，再為單一成員新增無限制的覆蓋設定。",
   "credits.memberBudget.upgradeCta": "查看方案",
+  "credits.memberBudget.upgradeHint": "訂閱付費方案以設定每位成員的支出限制，並防止意外超支。",
   "credits.memberBudget.userPanel.exhaustedDesc": "聯絡您的工作區管理員以調整配額。",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "前往預算設定以調整成員預算。",
   "credits.memberBudget.userPanel.label": "我的預算",

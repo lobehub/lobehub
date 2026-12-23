@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "무제한",
   "credits.memberBudget.unlimitedMemberHint": "단일 멤버에 대한 무제한 예외를 추가하기 전에 모든 멤버 규칙을 먼저 설정하세요.",
   "credits.memberBudget.upgradeCta": "요금제 보기",
+  "credits.memberBudget.upgradeHint": "유료 요금제에 가입하여 멤버별 사용 한도를 설정하고 예상치 못한 초과 사용을 방지하세요.",
   "credits.memberBudget.userPanel.exhaustedDesc": "워크스페이스 관리자에게 연락하여 할당량을 조정하세요.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "멤버 예산을 조정하려면 예산 설정으로 이동하세요.",
   "credits.memberBudget.userPanel.label": "내 예산",

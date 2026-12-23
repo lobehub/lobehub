@@ -407,6 +407,8 @@ export default {
   'credits.memberBudget.userPanel.exhaustedOwnerDesc':
     'Go to budget settings to adjust member budgets.',
   'credits.memberBudget.userPanel.label': 'My budget',
+  'credits.memberBudget.upgradeHint':
+    'Subscribe to a paid plan to set per-member spend limits and prevent unexpected overages.',
   'credits.memberBudget.unlimitedMemberHint':
     'Set an all-members rule first before adding an unlimited override for a single member.',
   'credits.memberBudget.emptyTitle': 'No member limits yet',

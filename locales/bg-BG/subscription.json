@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "Неограничено",
   "credits.memberBudget.unlimitedMemberHint": "Първо задайте правило за всички членове, преди да добавите неограничено изключение за отделен член.",
   "credits.memberBudget.upgradeCta": "Преглед на плановете",
+  "credits.memberBudget.upgradeHint": "Абонирайте се за платен план, за да зададете лимити за разходи на членове и да предотвратите неочаквани превишения.",
   "credits.memberBudget.userPanel.exhaustedDesc": "Свържете се с администратора на работното пространство, за да коригирате квотата.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "Отидете в настройките на бюджета, за да коригирате бюджетите на членовете.",
   "credits.memberBudget.userPanel.label": "Моят бюджет",

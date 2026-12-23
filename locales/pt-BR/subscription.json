@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "Ilimitado",
   "credits.memberBudget.unlimitedMemberHint": "Defina uma regra para todos os membros antes de adicionar uma exceção ilimitada para um único membro.",
   "credits.memberBudget.upgradeCta": "Ver planos",
+  "credits.memberBudget.upgradeHint": "Assine um plano pago para definir limites de gastos por membro e evitar custos inesperados.",
   "credits.memberBudget.userPanel.exhaustedDesc": "Entre em contato com o administrador do workspace para ajustar a cota.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "Vá para as configurações de orçamento para ajustar os orçamentos dos membros.",
   "credits.memberBudget.userPanel.label": "Meu orçamento",

@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "غير محدود",
   "credits.memberBudget.unlimitedMemberHint": "قم بتعيين قاعدة لجميع الأعضاء أولاً قبل إضافة تجاوز غير محدود لعضو واحد.",
   "credits.memberBudget.upgradeCta": "عرض الخطط",
+  "credits.memberBudget.upgradeHint": "اشترك في خطة مدفوعة لتعيين حدود الإنفاق لكل عضو ومنع التجاوزات غير المتوقعة.",
   "credits.memberBudget.userPanel.exhaustedDesc": "اتصل بمسؤول مساحة العمل لتعديل الحصة.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "انتقل إلى إعدادات الميزانية لتعديل ميزانيات الأعضاء.",
   "credits.memberBudget.userPanel.label": "ميزانيتي",

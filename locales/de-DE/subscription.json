@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "Unbegrenzt",
   "credits.memberBudget.unlimitedMemberHint": "Legen Sie zuerst eine Regel für alle Mitglieder fest, bevor Sie eine unbegrenzte Ausnahme für ein einzelnes Mitglied hinzufügen.",
   "credits.memberBudget.upgradeCta": "Pläne anzeigen",
+  "credits.memberBudget.upgradeHint": "Abonnieren Sie einen kostenpflichtigen Plan, um pro-Mitglied-Ausgabelimits festzulegen und unerwartete Überschreitungen zu vermeiden.",
   "credits.memberBudget.userPanel.exhaustedDesc": "Kontaktieren Sie Ihren Arbeitsbereichs-Administrator, um das Kontingent anzupassen.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "Öffnen Sie die Budget-Einstellungen, um die Mitglieder-Budgets anzupassen.",
   "credits.memberBudget.userPanel.label": "Mein Budget",

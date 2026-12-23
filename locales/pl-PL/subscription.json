@@ -298,6 +298,7 @@
   "credits.memberBudget.unlimited": "Bez limitu",
   "credits.memberBudget.unlimitedMemberHint": "Najpierw ustaw regułę dla wszystkich członków, zanim dodasz wyjątek bez limitu dla pojedynczego członka.",
   "credits.memberBudget.upgradeCta": "Zobacz plany",
+  "credits.memberBudget.upgradeHint": "Subskrybuj płatny plan, aby ustawić limity wydatków na członka i zapobiec nieoczekiwanym przekroczeniom.",
   "credits.memberBudget.userPanel.exhaustedDesc": "Skontaktuj się z administratorem workspace, aby dostosować limit.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "Przejdź do ustawień budżetu, aby dostosować budżety członków.",
   "credits.memberBudget.userPanel.label": "Mój budżet",
