@@ -57,18 +57,35 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
 ]);
 
 /**
- * The current identifier of a renamed builtin tool, or `identifier` itself.
- * Stored configs are never migrated: every read goes through this, and the
- * next write of a touched entry stores the current id.
+ * A Market skill installed through a raw-URL import of its download link
+ * (`<market>/api/v1/skills/<slug>/download`). The importer derives that
+ * identifier from the URL as `url.<host>.<path with slashes as dots>`, while
+ * every other install path — and the agent's `plugins` — uses the bare
+ * `<slug>`. The host is left open because the download origin is
+ * `NEXT_PUBLIC_MARKET_BASE_URL`; the path is anchored so other URL imports
+ * (`url.<host>.<anything else>`) keep their identifier.
+ *
+ * @see https://github.com/lobehub/lobehub/issues/18708
+ */
+const MARKET_SKILL_DOWNLOAD_URL_IDENTIFIER = /^url\..+?\.api\.v1\.skills\.(.+)\.download$/;
+
+/**
+ * The canonical identifier of a plugin entry or skill: the current id of a
+ * renamed builtin tool, the Market slug of a skill keyed by its download URL,
+ * or `identifier` itself. Stored configs and skill rows are never migrated:
+ * every comparison goes through this on both sides, and the next write of a
+ * touched entry stores the canonical id.
  */
 export const normalizeBuiltinToolIdentifier = (identifier: string): string =>
-  RENAMED_BUILTIN_TOOL_IDENTIFIERS.get(identifier) ?? identifier;
+  RENAMED_BUILTIN_TOOL_IDENTIFIERS.get(identifier) ??
+  MARKET_SKILL_DOWNLOAD_URL_IDENTIFIER.exec(identifier)?.[1] ??
+  identifier;
 
 /**
  * Normalizes a single entry: legacy strings and mode-less objects both
  * resolve to `'pinned'`, matching the pre-existing "present in the array ==
- * pinned" behavior. A renamed builtin tool reads as its current identifier
- * ({@link normalizeBuiltinToolIdentifier}).
+ * pinned" behavior. A renamed builtin tool reads as its current identifier and
+ * a URL-keyed Market skill as its slug ({@link normalizeBuiltinToolIdentifier}).
  */
 export const parsePluginEntry = (
   entry: AgentPluginEntry,

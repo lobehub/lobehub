@@ -1,5 +1,6 @@
 import {
   getOptedInPluginIds,
+  normalizeBuiltinToolIdentifier,
   type SkillItem,
   type SkillListItem,
   type SkillResourceMeta,
@@ -51,7 +52,9 @@ export class ProviderSkillsInstalledActive implements SkillMountProvider {
   ): Promise<InstalledSkillProjection> {
     const enabledIdentifiers = await this.getEnabledIdentifiers(agentId);
 
-    if (!enabledIdentifiers.has(identifier)) {
+    // Canonical ids: a Market skill installed under its download-URL
+    // identifier is the agent's slug entry, and the reverse (#18708).
+    if (!enabledIdentifiers.has(normalizeBuiltinToolIdentifier(identifier))) {
       throw new AgentDocumentVfsError(
         `Active installed skill "${identifier}" not found`,
         'NOT_FOUND',
@@ -127,7 +130,9 @@ export class ProviderSkillsInstalledActive implements SkillMountProvider {
       return listReadonlySkillRootNodes(
         'installed-active',
         data
-          .filter((skill) => enabledIdentifiers.has(skill.identifier))
+          .filter((skill) =>
+            enabledIdentifiers.has(normalizeBuiltinToolIdentifier(skill.identifier)),
+          )
           .map((skill) => ({ identifier: skill.identifier })),
       );
     }

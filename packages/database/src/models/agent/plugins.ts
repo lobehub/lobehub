@@ -1,5 +1,10 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import { type AgentPluginEntry, type AgentPluginMode, getPluginMode } from '@lobechat/types';
+import {
+  type AgentPluginEntry,
+  type AgentPluginMode,
+  getPluginMode,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 import { and, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { agents } from '../../schemas';
@@ -13,16 +18,38 @@ export interface AgentPluginModeItem {
 }
 
 /**
+ * The identifiers an entry for `identifier` can be stored under: itself and
+ * its canonical form. An entry for a Market skill keyed by its download URL is
+ * written back as the skill's slug once touched (#18708).
+ */
+const storedIdentifiers = (identifier: string): string[] => [
+  ...new Set([identifier, normalizeBuiltinToolIdentifier(identifier)]),
+];
+
+/**
  * `agents.plugins` mixes legacy bare identifiers with `{ identifier, mode }`
- * objects, so "carries the plugin" is one containment test per shape. Both
- * are plain `@>` checks a GIN index on `plugins` could serve.
+ * objects, so "carries the plugin" is one containment test per shape and
+ * stored identifier. All are plain `@>` checks a GIN index on `plugins` could
+ * serve.
  */
 const carriesPlugin = (identifier: string): SQL =>
-  sql`(${agents.plugins} @> ${JSON.stringify([identifier])}::jsonb OR ${agents.plugins} @> ${JSON.stringify([{ identifier }])}::jsonb)`;
+  sql`(${sql.join(
+    storedIdentifiers(identifier).map(
+      (id) =>
+        sql`${agents.plugins} @> ${JSON.stringify([id])}::jsonb OR ${agents.plugins} @> ${JSON.stringify([{ identifier: id }])}::jsonb`,
+    ),
+    sql` OR `,
+  )})`;
 
 /** One `plugins[]` element (aliased `e`) that names `identifier`, in either shape. */
 const isEntryFor = (identifier: string): SQL =>
-  sql`(e.value = to_jsonb(${identifier}::text) OR (jsonb_typeof(e.value) = 'object' AND e.value->>'identifier' = ${identifier}))`;
+  sql`(${sql.join(
+    storedIdentifiers(identifier).map(
+      (id) =>
+        sql`e.value = to_jsonb(${id}::text) OR (jsonb_typeof(e.value) = 'object' AND e.value->>'identifier' = ${id})`,
+    ),
+    sql` OR `,
+  )})`;
 
 /**
  * The caller's own LobeHub agents: created by them (not just visible in the
@@ -91,7 +118,7 @@ export const setPluginMode = async (
                        ELSE jsonb_build_object('identifier', e.value, 'mode', ${mode}::text) END
                   ORDER BY e.ord)
                 FROM jsonb_array_elements(${current}) WITH ORDINALITY AS e(value, ord))
-          ELSE ${current} || jsonb_build_array(jsonb_build_object('identifier', ${identifier}::text, 'mode', ${mode}::text))
+          ELSE ${current} || jsonb_build_array(jsonb_build_object('identifier', ${normalizeBuiltinToolIdentifier(identifier)}::text, 'mode', ${mode}::text))
         END`;
 
   const rows = await ctx.db

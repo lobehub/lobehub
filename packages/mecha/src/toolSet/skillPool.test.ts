@@ -178,4 +178,36 @@ describe('assembleSkillPool', () => {
     expect(pool.enabledPluginIds).toEqual(['pinned']);
     expect(pool.skills.map((s) => s.identifier)).toEqual(['pinned', 'listed']);
   });
+
+  describe('a Market skill keyed by its download URL (#18708)', () => {
+    const slug = 'openclaw-skills-homebrew';
+    const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+
+    it('offers it for an agent entry naming the slug, and the reverse', () => {
+      for (const [stored, installed] of [
+        [slug, urlId],
+        [urlId, slug],
+      ]) {
+        const pool = assembleSkillPool(
+          { db: [skill(installed, 'homebrew')] },
+          { enabledPluginIds: [stored] },
+        );
+        expect(pool.skills.map((s) => s.identifier)).toEqual([installed]);
+
+        const auto = assembleSkillPool(
+          { db: [skill(installed, 'homebrew')] },
+          { autoSkillIds: [stored], skillActivateMode: 'manual' },
+        );
+        expect(auto.skills.map((s) => s.identifier)).toEqual([installed]);
+      }
+    });
+
+    it('still drops it when the agent disabled it under the other form', () => {
+      const pool = assembleSkillPool(
+        { db: [skill(urlId, 'homebrew')] },
+        { autoSkillIds: [urlId], disabledIds: [slug] },
+      );
+      expect(pool.skills).toEqual([]);
+    });
+  });
 });

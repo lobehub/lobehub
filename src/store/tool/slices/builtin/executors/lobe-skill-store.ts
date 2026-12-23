@@ -6,7 +6,11 @@
  */
 import { SkillStoreExecutionRuntime } from '@lobechat/builtin-tool-skill-store/executionRuntime';
 import { SkillStoreExecutor } from '@lobechat/builtin-tool-skill-store/executor';
-import { LIBRARY_SKILL_IMPLICIT_MODE, parsePluginEntry } from '@lobechat/types';
+import {
+  LIBRARY_SKILL_IMPLICIT_MODE,
+  normalizeBuiltinToolIdentifier,
+  parsePluginEntry,
+} from '@lobechat/types';
 
 import { marketApiService } from '@/services/marketApi';
 import { agentSkillService } from '@/services/skill';
@@ -23,7 +27,10 @@ const turnOnForActiveAgent = async (skill: { identifier: string }) => {
   const { agentSelectors } = await import('@/store/agent/selectors');
   const agentState = getAgentStoreState();
   const plugins = agentSelectors.currentAgentConfig(agentState)?.plugins ?? [];
-  if (plugins.some((entry) => parsePluginEntry(entry).identifier === skill.identifier)) return;
+  // Canonical on both sides: an entry naming the slug is this skill even when
+  // the import keyed it by its Market download URL (#18708).
+  const identifier = normalizeBuiltinToolIdentifier(skill.identifier);
+  if (plugins.some((entry) => parsePluginEntry(entry).identifier === identifier)) return;
 
   await agentState.setPluginMode(skill.identifier, 'auto', LIBRARY_SKILL_IMPLICIT_MODE);
 };

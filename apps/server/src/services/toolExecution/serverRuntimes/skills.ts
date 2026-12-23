@@ -15,7 +15,12 @@ import {
   SkillsExecutionRuntime,
 } from '@lobechat/builtin-tool-skills/executionRuntime';
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { type SkillItem, type SkillListItem, type SkillResourceContent } from '@lobechat/types';
+import {
+  normalizeBuiltinToolIdentifier,
+  type SkillItem,
+  type SkillListItem,
+  type SkillResourceContent,
+} from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 
@@ -273,7 +278,8 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    * library skill at all: a skill the run's agent owns needs no opt-in.
    */
   private isSkillReachable = (skill: SkillGateRow): boolean =>
-    !this.disabledSkillIds.has(skill.identifier) &&
+    // `disabledSkillIds` holds canonical ids (`getDisabledPluginIds`).
+    !this.disabledSkillIds.has(normalizeBuiltinToolIdentifier(skill.identifier)) &&
     (!requiresLibraryOptIn(skill) || (this.isLibrarySkillEnabled?.(skill.identifier) ?? true)) &&
     (this.isSkillGranted?.(skill.identifier) ?? true);
 
