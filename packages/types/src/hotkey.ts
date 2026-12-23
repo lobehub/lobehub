@@ -4,6 +4,7 @@ export type HotkeyId =
   | 'deleteLastMessage'
   | 'editMessage'
   | 'findInTopic'
+  | 'globalSearch'
   | 'navigateToChat'
   | 'nextTab'
   | 'openChatSettings'

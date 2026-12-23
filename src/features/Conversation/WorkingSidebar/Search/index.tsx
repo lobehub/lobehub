@@ -2,16 +2,7 @@
 
 import { TOPIC_MESSAGE_SEARCH_LIMIT } from '@lobechat/const';
 import type { TopicMessageSearchMatch } from '@lobechat/types';
-import {
-  ActionIcon,
-  Button,
-  Center,
-  cssVar as lobeCssVar,
-  Empty,
-  Flexbox,
-  Icon,
-  Input,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Center, Empty, Flexbox, Icon, Input } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useDebounce } from 'ahooks';
@@ -29,22 +20,18 @@ import { agentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { sidebarRow } from '@/styles/density.stylex';
 
-import { TOPIC_SEARCH_HIGHLIGHT } from './conversationHighlights';
+import {
+  consumeSearchRevealHandoff,
+  setTopicSearchPaneActive,
+  subscribeSearchRevealHandoff,
+} from '../../utils/searchRevealHandoff';
 import { splitHighlightSegments } from './highlightSegments';
+import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from './highlightSheet';
 import { useConversationHighlight } from './useConversationHighlight';
 import { useMatchNavigation } from './useMatchNavigation';
 import { useTopicSearch } from './useTopicSearch';
 
 const SEARCH_DEBOUNCE_MS = 250;
-
-// `::highlight()` is a document-level pseudo-element, so it cannot be a scoped
-// StyleX rule. React hoists and dedupes this sheet by its `href`. It sets the
-// text color with the fill so matches stay readable whatever color the message
-// text has.
-const HIGHLIGHT_SHEET = `
-::highlight(${TOPIC_SEARCH_HIGHLIGHT.all}) { background-color: ${lobeCssVar.colorWarningBgHover}; color: ${lobeCssVar.colorText}; }
-::highlight(${TOPIC_SEARCH_HIGHLIGHT.active}) { background-color: ${lobeCssVar.colorWarningBorder}; color: ${lobeCssVar.colorText}; }
-`;
 
 const styles = stylex.create({
   header: {
@@ -183,7 +170,53 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
       : undefined,
   );
 
+  const [pendingHandoff, setPendingHandoff] = useState<{
+    keyword: string;
+    messageId?: string;
+    openTopicSearch?: boolean;
+  }>();
+
   useConversationHighlight({ activeMessageId: activeId, enabled: active, keyword });
+
+  useEffect(() => {
+    if (!active) return;
+    setTopicSearchPaneActive(topicId, true);
+    return () => setTopicSearchPaneActive(topicId, false);
+  }, [active, topicId]);
+
+  // Consume unified-search handoffs targeted at this topic to prefill and jump.
+  useEffect(() => {
+    const consume = () => {
+      const handoff = consumeSearchRevealHandoff(topicId, (entry) =>
+        Boolean(entry.openTopicSearch),
+      );
+      if (!handoff) return;
+      setValue(handoff.query);
+      setPendingHandoff({
+        keyword: handoff.query.trim(),
+        messageId: handoff.messageId,
+        openTopicSearch: handoff.openTopicSearch,
+      });
+    };
+    consume();
+    return subscribeSearchRevealHandoff((updatedTopicId) => {
+      if (updatedTopicId === topicId) consume();
+    });
+  }, [topicId]);
+
+  useEffect(() => {
+    if (!pendingHandoff || isSearching || keyword !== pendingHandoff.keyword) return;
+    if (matches.length === 0) {
+      setPendingHandoff(undefined);
+      return;
+    }
+    const targetId =
+      pendingHandoff.messageId && matches.some((m) => m.id === pendingHandoff.messageId)
+        ? pendingHandoff.messageId
+        : matches[0]?.id;
+    if (targetId) select(targetId);
+    setPendingHandoff(undefined);
+  }, [isSearching, keyword, matches, pendingHandoff, select]);
 
   // Mod+F lands here: focus and select, so typing replaces the last keyword.
   useEffect(() => {
@@ -266,7 +299,7 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
   return (
     <Flexbox flex={1} style={{ minHeight: 0 }}>
       <style href={'lobe-topic-search-highlight'} precedence={'default'}>
-        {HIGHLIGHT_SHEET}
+        {TOPIC_SEARCH_HIGHLIGHT_SHEET}
       </style>
       <div {...stylex.props(styles.header)}>
         <Input

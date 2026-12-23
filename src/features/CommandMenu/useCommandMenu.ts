@@ -1,6 +1,6 @@
 import { useDebounce } from 'ahooks';
 import { useTheme as useNextThemesTheme } from 'next-themes';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import useSWR from 'swr';
 
 import type { FtsSearchResult } from '@/database/repositories/ftsSearch';
@@ -24,6 +24,11 @@ import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import { useCommandMenuContext } from './CommandMenuContext';
 import { type ThemeMode } from './types';
+import {
+  type CommandSearchData,
+  resolveTimeRange,
+  selectCommandSearchView,
+} from './utils/searchFilters';
 
 /**
  * Shared methods for CommandMenu
@@ -39,6 +44,8 @@ export const useCommandMenu = () => {
     setPages,
     typeFilter,
     setTypeFilter,
+    timeRangePreset,
+    sortMode,
     page,
     pathname,
     selectedAgent,
@@ -55,23 +62,32 @@ export const useCommandMenu = () => {
   const { createGroupWithMembers, createGroupFromTemplate, createPage } = useCreateMenuItems();
   const { open: openCreateLibraryModal } = useCreateNewModal();
 
-  // Debounce search input to reduce API calls
-  const debouncedSearch = useDebounce(search, { wait: 600 });
+  // Debounce search input to reduce API calls while keeping typing snappy
+  const debouncedSearch = useDebounce(search, { wait: 200 });
 
-  // Search functionality
-  const hasSearch = debouncedSearch.trim().length > 0;
-  const searchQuery = debouncedSearch.trim();
+  // Search functionality (suppress server search when in explicit `>` command mode)
+  const isDebouncedCommandPrefix = debouncedSearch.trimStart().startsWith('>');
+  const searchQuery = isDebouncedCommandPrefix ? '' : debouncedSearch.trim();
+  const hasSearch = searchQuery.length > 0;
+  const timeRange = useMemo(() => resolveTimeRange(timeRangePreset), [timeRangePreset]);
+  const requestKey = JSON.stringify([
+    searchQuery,
+    agentId ?? null,
+    typeFilter ?? null,
+    timeRangePreset,
+    sortMode,
+  ]);
 
   const {
-    data: searchResults,
+    data: searchPayload,
     error: searchError,
-    isLoading: isSearching,
     isValidating: isSearchValidating,
-  } = useSWR<FtsSearchResult[]>(
-    hasSearch ? ['search', searchQuery, agentId, typeFilter] : null,
+    mutate: retrySearch,
+  } = useSWR<CommandSearchData<FtsSearchResult>>(
+    hasSearch ? ['search', requestKey] : null,
     async () => {
       const locale = globalHelpers.getCurrentLanguage();
-      return lambdaClient.search.query.query({
+      const results = await lambdaClient.search.query.query({
         agentId,
         // Keep the aggregate response DB-only: marketplace results are reached
         // through the permanent typed-search entries instead of gating every
@@ -83,13 +99,27 @@ export const useCommandMenu = () => {
         limitPerType: typeFilter ? 50 : 5, // Show more results when filtering by type
         locale,
         query: searchQuery,
+        sort: sortMode,
+        timeRange,
         type: typeFilter,
       });
+      return { key: requestKey, results };
     },
     {
+      keepPreviousData: true,
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
     },
+  );
+  const searchView = useMemo(
+    () =>
+      selectCommandSearchView({
+        data: searchPayload,
+        error: searchError,
+        hasSearch,
+        requestKey,
+      }),
+    [hasSearch, requestKey, searchError, searchPayload],
   );
 
   // Close on Escape key and prevent body scroll
@@ -243,18 +273,20 @@ export const useCommandMenu = () => {
     handleSendToSelectedAgent,
     handleThemeChange,
     hasSearch,
-    hasSearchResponse: searchResults !== undefined,
-    isSearching,
+    hasSearchResponse: searchView.hasCurrentResponse,
+    isSearching: searchView.isInitialLoading,
+    isSearchRefreshing: searchView.isRefreshing,
     isSearchValidating,
     mounted,
     open,
     page,
     pages,
     pathname,
+    retrySearch,
     search,
-    searchError,
+    searchError: searchView.searchError,
     searchQuery,
-    searchResults: searchResults || ([] as FtsSearchResult[]),
+    searchResults: searchView.results,
     selectedAgent,
     setSearch,
     setSelectedAgent,

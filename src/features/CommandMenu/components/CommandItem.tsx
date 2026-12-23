@@ -22,6 +22,7 @@ type SimpleCommandItemProps = BaseCommandItemProps & {
 type DetailedCommandItemProps = BaseCommandItemProps & {
   description?: ReactNode;
   icon: ReactNode;
+  multilineDescription?: boolean;
   title: ReactNode;
   trailingLabel?: ReactNode;
   variant: 'detailed';
@@ -44,14 +45,30 @@ const CommandItem = memo<CommandItemProps>((props) => {
   }
 
   if (props.variant === 'detailed') {
-    const { icon, title, description, trailingLabel, unpinned: _unpinned, ...itemProps } = props;
+    const {
+      icon,
+      title,
+      description,
+      multilineDescription,
+      trailingLabel,
+      unpinned: _unpinned,
+      ...itemProps
+    } = props;
     return (
       <Command.Item {...itemProps}>
         <div className={styles.itemContent}>
           <div className={styles.itemIcon}>{icon}</div>
           <div className={styles.itemDetails}>
             <div className={styles.itemTitle}>{title}</div>
-            {description && <div className={styles.itemDescription}>{description}</div>}
+            {description && (
+              <div
+                className={
+                  multilineDescription ? styles.itemDescriptionMultiline : styles.itemDescription
+                }
+              >
+                {description}
+              </div>
+            )}
           </div>
           {trailingLabel && <div className={styles.itemType}>{trailingLabel}</div>}
         </div>

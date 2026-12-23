@@ -47,6 +47,7 @@ export const HotkeyEnum = {
   DeleteLastMessage: 'deleteLastMessage',
   EditMessage: 'editMessage',
   FindInTopic: 'findInTopic',
+  GlobalSearch: 'globalSearch',
   NavigateToChat: 'navigateToChat',
   NextTab: 'nextTab',
   OpenChatSettings: 'openChatSettings',
@@ -85,6 +86,12 @@ export const HOTKEYS_REGISTRATION: HotkeyRegistration = [
     group: HotkeyGroupEnum.Essential,
     id: HotkeyEnum.CommandPalette,
     keys: combineKeys([KeyEnum.Mod, 'k']),
+    scopes: [HotkeyScopeEnum.Global],
+  },
+  {
+    group: HotkeyGroupEnum.Essential,
+    id: HotkeyEnum.GlobalSearch,
+    keys: combineKeys([KeyEnum.Mod, KeyEnum.Shift, 'f']),
     scopes: [HotkeyScopeEnum.Global],
   },
   {

@@ -374,19 +374,19 @@ export const searchElasticsearchCandidates = async (
   let shouldContinue = true;
   let total = 0;
 
-  // Product topic/message search renders results strictly by recency
+  // Product topic/message search renders results strictly by recency by default
   // (`updatedAt DESC` / `createdAt DESC`). Sorting bounded candidate pages by
   // BM25 `_score` caused newer matches with slightly lower BM25 scores to miss
   // small untyped pools (`limit=3`/`6`) and only appear under "Search more"
-  // (`limit=50`). Keep candidate-only mode on `_score` for relevance-ranked callers.
-  const recencySortField =
-    request.mode !== 'candidates'
-      ? entity === 'messages'
-        ? 'created_at'
-        : entity === 'topics'
-          ? 'updated_at'
-          : undefined
-      : undefined;
+  // (`limit=50`). Candidate-only mode and explicit `sort: 'relevance'` keep `_score`.
+  const useRecencySort = request.mode !== 'candidates' && request.filters.sort !== 'relevance';
+  const recencySortField = useRecencySort
+    ? entity === 'messages'
+      ? 'created_at'
+      : entity === 'topics'
+        ? 'updated_at'
+        : undefined
+    : undefined;
   const sort = recencySortField
     ? [{ [recencySortField]: 'desc' }, { id: 'asc' }]
     : [{ _score: 'desc' }, { id: 'asc' }];

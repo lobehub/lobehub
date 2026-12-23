@@ -36,6 +36,7 @@ import {
 } from '../toolDisplayNames';
 import { getBlocksEndCreatedAt, getFirstBlockCreatedAt } from './groupChain';
 import LiveViewButton from './LiveViewButton';
+import { findRevealBlockIndex, type RevealTarget } from './revealTarget';
 import type { RenderableAssistantContentBlock } from './types';
 import WorkflowExpandedList from './WorkflowExpandedList';
 
@@ -87,6 +88,11 @@ interface WorkflowCollapseProps {
    * multi-frame animation, once as the fold swap — is what makes the
    * conversation visibly jitter when a turn with tool calls finishes.
    */
+  /**
+   * Transient reveal target from search or deep links; when it matches a block
+   * inside this workflow, forces full expansion and ensures that step mounts.
+   */
+  revealTarget?: RevealTarget;
   suppressAutoCollapse?: boolean;
   workflowChromeComplete?: boolean;
 }
@@ -167,6 +173,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     blocks,
     defaultWorkflowExpandLevel,
     disableEditing,
+    revealTarget,
     suppressAutoCollapse = false,
     workflowChromeComplete = false,
   }) => {
@@ -232,12 +239,24 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     // full list (see manualExpandLevel), so nothing is two hops deep.
     const completionInitialLevel: WorkflowExpandLevel = completionDefault ?? 'collapsed';
 
-    const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
-      allComplete ? completionInitialLevel : streamingInitialLevel,
+    const revealBlockIndex = useMemo(
+      () => findRevealBlockIndex(blocks, revealTarget?.messageId),
+      [blocks, revealTarget?.messageId],
     );
-    const userOpenedRef = useRef(false);
+    const hasRevealTarget = revealBlockIndex !== undefined;
+
+    const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
+      hasRevealTarget ? 'full' : allComplete ? completionInitialLevel : streamingInitialLevel,
+    );
+    const userOpenedRef = useRef(hasRevealTarget);
     const prevCompleteRef = useRef(allComplete);
     const prevSuppressRef = useRef(suppressAutoCollapse);
+
+    useEffect(() => {
+      if (!hasRevealTarget) return;
+      userOpenedRef.current = true;
+      setExpandLevel('full');
+    }, [hasRevealTarget, revealTarget?.nonce]);
 
     useEffect(() => {
       const wasComplete = prevCompleteRef.current;
@@ -581,6 +600,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
                 blocks={blocks}
                 constrained={constrained}
                 disableEditing={disableEditing}
+                revealIndex={revealBlockIndex}
                 scrollRef={scrollRef}
                 onScroll={handleAutoScroll}
               />

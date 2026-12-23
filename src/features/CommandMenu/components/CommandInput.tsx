@@ -1,8 +1,8 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Tag } from '@lobehub/ui';
+import { Icon, Spin, Tag } from '@lobehub/ui';
 import { Command } from 'cmdk';
-import { ArrowLeft, X } from 'lucide-react';
-import { memo, useRef } from 'react';
+import { ArrowLeft, SearchIcon } from 'lucide-react';
+import { memo, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -12,114 +12,102 @@ import { agentSelectors } from '@/store/agent/selectors';
 
 import { useCommandMenuContext } from '../CommandMenuContext';
 import { styles } from '../styles';
-import { useCommandMenu } from '../useCommandMenu';
-import { type ValidSearchType } from '../utils/queryParser';
 
 interface CommandInputProps {
+  inputRef: RefObject<HTMLInputElement | null>;
+  isValidating?: boolean;
+  onAskAI?: () => void;
+  onBack: () => void;
   onInputChange: (value: string) => void;
   onTypeFilterChange: () => void;
 }
 
-const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChange }) => {
-  const { t } = useTranslation('common');
+const CommandInput = memo<CommandInputProps>(
+  ({ inputRef, isValidating, onAskAI, onBack, onInputChange, onTypeFilterChange }) => {
+    const { t } = useTranslation('common');
 
-  const { handleBack } = useCommandMenu();
-  const {
-    activeAgentId,
-    clearAgentScope,
-    menuContext,
-    pages,
-    page,
-    search,
-    setSearch,
-    typeFilter,
-    setTypeFilter,
-    selectedAgent,
-    setSelectedAgent,
-  } = useCommandMenuContext();
-  const inputRef = useRef<HTMLInputElement>(null);
+    const {
+      activeAgentId,
+      clearAgentScope,
+      launchMode,
+      menuContext,
+      pages,
+      page,
+      search,
+      setSearch,
+      selectedAgent,
+      setSelectedAgent,
+    } = useCommandMenuContext();
 
-  const activeAgentMeta = useAgentStore((s) =>
-    activeAgentId ? agentSelectors.getAgentMetaById(activeAgentId)(s) : undefined,
-  );
+    const activeAgentMeta = useAgentStore((s) =>
+      activeAgentId ? agentSelectors.getAgentMetaById(activeAgentId)(s) : undefined,
+    );
 
-  const hasPages = pages.length > 0;
-  const hasSelectedAgent = !!selectedAgent;
-  const hasActiveAgent = !!activeAgentId && menuContext === 'agent';
-  const showContextTag = hasActiveAgent || (menuContext !== 'general' && menuContext !== 'agent');
+    const hasPages = pages.length > 0;
+    const hasSelectedAgent = !!selectedAgent;
+    const hasActiveAgent = !!activeAgentId && menuContext === 'agent';
+    const agentName = agentDisplayName(activeAgentMeta, t('defaultAgent'));
 
-  // Get localized context name
-  const contextName = t(`cmdk.context.${menuContext}`, { defaultValue: menuContext });
+    const getPlaceholder = () => {
+      if (hasSelectedAgent) {
+        return t('cmdk.askAgentPlaceholder', { agent: agentDisplayName(selectedAgent) });
+      }
+      if (page === 'ask-ai') {
+        return t('cmdk.aiModePlaceholder');
+      }
+      if (launchMode === 'search' && hasActiveAgent) {
+        return t('cmdk.searchInAgentPlaceholder', { agent: agentName });
+      }
+      return t('cmdk.searchPlaceholder');
+    };
 
-  const getTypeLabel = (type: ValidSearchType) => {
-    return t(`cmdk.search.${type}`);
-  };
+    const showAskAI = page !== 'ask-ai' && !hasSelectedAgent && search.trim().length > 0;
 
-  const getPlaceholder = () => {
-    if (hasSelectedAgent) {
-      return t('cmdk.askAgentPlaceholder', { agent: agentDisplayName(selectedAgent) });
-    }
-    if (page === 'ask-ai') {
-      return t('cmdk.aiModePlaceholder');
-    }
-    return t('cmdk.searchPlaceholder');
-  };
-
-  return (
-    <>
-      {(showContextTag || typeFilter) && !hasPages && !hasSelectedAgent && (
-        <div className={styles.contextWrapper}>
-          {hasActiveAgent ? (
-            <Tag
-              closable
-              className={styles.contextTag}
-              icon={
-                <AgentAvatar
-                  agentId={activeAgentId}
-                  avatar={activeAgentMeta?.avatar}
-                  background={activeAgentMeta?.backgroundColor}
-                  name={agentDisplayName(activeAgentMeta, t('defaultAgent'))}
-                  shape="square"
-                  size={14}
-                />
-              }
-              onClose={() => {
-                onTypeFilterChange();
-                clearAgentScope();
-                inputRef.current?.focus();
-              }}
-            >
-              {agentDisplayName(activeAgentMeta, t('defaultAgent'))}
-            </Tag>
-          ) : (
-            showContextTag && <Tag className={styles.contextTag}>{contextName}</Tag>
-          )}
-          {typeFilter && (
-            <Tag
-              className={styles.backTag}
-              icon={<X size="1em" />}
-              onClick={() => {
-                onTypeFilterChange();
-                setTypeFilter(undefined);
-                inputRef.current?.focus();
-              }}
-            >
-              {getTypeLabel(typeFilter)}
-            </Tag>
-          )}
-        </div>
-      )}
+    return (
       <div className={styles.inputWrapper}>
-        {hasPages && !hasSelectedAgent && (
+        {hasPages && !hasSelectedAgent ? (
           <Tag
             className={styles.backTag}
             icon={<ArrowLeft size={ICON_SIZE.xs} />}
-            onClick={handleBack}
+            onClick={onBack}
+            onMouseDown={(event) => event.preventDefault()}
           />
+        ) : isValidating ? (
+          <Spin size="small" style={{ flexShrink: 0 }} />
+        ) : (
+          <Icon className={styles.icon} icon={SearchIcon} size={ICON_SIZE.sm} />
         )}
+
+        {hasActiveAgent && !hasPages && !hasSelectedAgent && (
+          <Tag
+            closable
+            className={styles.contextTag}
+            style={{ flexShrink: 0 }}
+            icon={
+              <AgentAvatar
+                agentId={activeAgentId}
+                avatar={activeAgentMeta?.avatar}
+                background={activeAgentMeta?.backgroundColor}
+                name={agentName}
+                shape="square"
+                size={14}
+              />
+            }
+            onMouseDown={(event) => event.preventDefault()}
+            onClose={() => {
+              onTypeFilterChange();
+              clearAgentScope();
+              inputRef.current?.focus();
+            }}
+          >
+            {agentName}
+          </Tag>
+        )}
+
         {hasSelectedAgent && (
           <Tag
             closable
+            style={{ flexShrink: 0 }}
             icon={
               <AgentAvatar
                 agentId={selectedAgent.id}
@@ -130,10 +118,12 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
               />
             }
             onClose={() => setSelectedAgent(undefined)}
+            onMouseDown={(event) => event.preventDefault()}
           >
             {agentDisplayName(selectedAgent)}
           </Tag>
         )}
+
         <Command.Input
           autoFocus
           maxLength={500}
@@ -145,18 +135,33 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
             setSearch(value);
           }}
         />
-        {page !== 'ask-ai' && !hasSelectedAgent && search.trim() ? (
-          <>
-            <span style={{ fontSize: '14px', opacity: 0.6 }}>{t('cmdk.askAI')}</span>
-            <Tag>{t('cmdk.keyboard.Tab')}</Tag>
-          </>
-        ) : (
-          <Tag>{t('cmdk.keyboard.ESC')}</Tag>
+
+        {showAskAI && onAskAI && (
+          <button
+            type="button"
+            style={{
+              alignItems: 'center',
+              background: 'transparent',
+              border: 'none',
+              color: 'inherit',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              flexShrink: 0,
+              gap: 6,
+              padding: 0,
+            }}
+            onClick={onAskAI}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <span style={{ fontSize: 12, opacity: 0.7 }}>{t('cmdk.askAI')}</span>
+            <Tag>{t('cmdk.keyboard.ShiftEnter')}</Tag>
+          </button>
         )}
+        <Tag style={{ flexShrink: 0 }}>{t('cmdk.keyboard.ESC')}</Tag>
       </div>
-    </>
-  );
-});
+    );
+  },
+);
 
 CommandInput.displayName = 'CommandInput';
 
