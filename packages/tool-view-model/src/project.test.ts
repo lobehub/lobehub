@@ -155,6 +155,7 @@ describe('registry', () => {
       'codex/command_execution',
       'lobe-agent-documents/listDocuments',
       'lobe-agent-documents/readDocument',
+      'lobe-agent-documents/searchKnowledgeBase',
       'lobe-cloud-sandbox/grepContent',
       'lobe-local-system/grepContent',
       'lobe-local-system/readFile',
