@@ -3,7 +3,7 @@ import type { SkillResourceMeta } from '@lobechat/types';
 
 import { FileService } from '../file';
 import { SkillResourceService } from '../skill/resource';
-import { releaseSkillZips, storeSkillZip } from '../skill/zipStorage';
+import { releaseSkillVersions, storeSkillZip } from '../skill/versionStorage';
 
 interface StorageOwner {
   db: LobeChatDatabase;
@@ -31,8 +31,8 @@ export const skillRegistryStorage = {
       files,
     ),
 
-  /** Deletes the zips of dropped versions that nothing else uses. */
-  releaseZips: releaseSkillZips,
+  /** Deletes what dropped versions held in storage that nothing else uses. */
+  releaseVersions: releaseSkillVersions,
 
   storeZip: storeSkillZip,
 };

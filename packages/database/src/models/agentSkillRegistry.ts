@@ -16,7 +16,7 @@ import {
   agentSkillVersions,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
-import { pruneSkillVersions } from '../utils/skillVersionRetention';
+import { type DroppedSkillVersion, pruneSkillVersions } from '../utils/skillVersionRetention';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /** One published package: what a version snapshots and the skill row mirrors. */
@@ -33,10 +33,10 @@ export interface SkillPackage {
 
 export interface PublishVersionInput extends SkillPackage {
   /**
-   * Collects the package hashes of the versions this write drops, for the
+   * Collects what the versions this write drops held in storage, for the
    * caller to release once it has committed (see `pruneSkillVersions`).
    */
-  droppedZips?: string[];
+  droppedVersions?: DroppedSkillVersion[];
   note?: string;
   origin?: SkillVersionOrigin;
 }
@@ -373,7 +373,7 @@ export class AgentSkillRegistryModel {
       }),
     );
     const dropped = await pruneSkillVersions(tx, skillId, version);
-    input.droppedZips?.push(...dropped);
+    input.droppedVersions?.push(...dropped);
   };
 
   /**

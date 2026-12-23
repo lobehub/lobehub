@@ -9,6 +9,7 @@ import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filenam
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
+import type { DroppedSkillVersion } from '@/database/utils/skillVersionRetention';
 import { router } from '@/libs/trpc/lambda';
 import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -24,7 +25,7 @@ import {
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
-import { releaseSkillZips } from '@/server/services/skill/zipStorage';
+import { releaseSkillVersions } from '@/server/services/skill/versionStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
@@ -641,7 +642,7 @@ export const agentSkillsRouter = router({
     assertWorkspaceRowManageable(ctx, target.userId, 'skill');
 
     const { id, content, manifest } = input;
-    const droppedZips: string[] = [];
+    const droppedVersions: DroppedSkillVersion[] = [];
     const skill = await ctx.skillModel.update(
       id,
       {
@@ -651,11 +652,11 @@ export const agentSkillsRouter = router({
         manifest: manifest as SkillManifest | undefined,
         name: manifest?.name,
       },
-      { droppedZips },
+      { droppedVersions },
     );
-    await releaseSkillZips(
+    await releaseSkillVersions(
       { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-      droppedZips,
+      droppedVersions,
     );
     return skill;
   }),

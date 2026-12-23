@@ -15,6 +15,7 @@ import {
   type SkillVersionSummary,
 } from '@/database/models/agentSkillRegistry';
 import { WorkspaceModel } from '@/database/models/workspace';
+import type { DroppedSkillVersion } from '@/database/utils/skillVersionRetention';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { appEnv } from '@/envs/app';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
@@ -430,16 +431,16 @@ export class SkillRegistryService {
         name: target.name,
       });
 
-      const droppedZips: string[] = [];
+      const droppedVersions: DroppedSkillVersion[] = [];
       const result = await this.model.publishVersion(target.id, latest, {
         ...pkg,
-        droppedZips,
+        droppedVersions,
         note: params.note,
         origin: params.origin,
       });
       if (result !== 'stale') {
         if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);
-        await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
+        await skillRegistryStorage.releaseVersions(this.owner(), droppedVersions);
         return result;
       }
 
@@ -512,11 +513,11 @@ export class SkillRegistryService {
         `Skill "${skill.name}" has no version ${params.toVersion}.`,
       );
 
-    const droppedZips: string[] = [];
+    const droppedVersions: DroppedSkillVersion[] = [];
     const result = await this.model.publishVersion(skill.id, params.baseVersion, {
       content: target.content,
       description: target.manifest?.description ?? skill.description,
-      droppedZips,
+      droppedVersions,
       manifest: target.manifest,
       note: params.note ?? `Rolled back to version ${params.toVersion}.`,
       origin: { fromVersion: params.toVersion, kind: 'rollback' },
@@ -529,7 +530,7 @@ export class SkillRegistryService {
         `Skill "${skill.name}" changed after version ${params.baseVersion}; it was not rolled back.`,
       );
     if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
-    await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
+    await skillRegistryStorage.releaseVersions(this.owner(), droppedVersions);
     return result;
   };
 

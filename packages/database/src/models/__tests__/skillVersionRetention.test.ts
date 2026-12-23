@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { agents, agentSkills, agentSkillVersions, globalFiles, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { MAX_SKILL_VERSIONS } from '../../utils/skillVersionRetention';
+import {
+  MAX_DROPPED_VERSIONS_PER_PUBLISH,
+  MAX_SKILL_VERSIONS,
+} from '../../utils/skillVersionRetention';
 import { AgentSkillModel } from '../agentSkill';
 import { AgentSkillRegistryModel } from '../agentSkillRegistry';
 
@@ -98,13 +101,21 @@ describe('skill version retention', () => {
     expect(await versionsOf(skill.id)).toEqual(range(3, MAX_SKILL_VERSIONS + 2));
   });
 
-  it('brings a skill far over the limit back to it on the next publish, leaving others alone', async () => {
-    const skill = await seedSkill('runaway', 1119, agentId);
+  it('brings a skill far over the limit back to it over several publishes', async () => {
+    const start = MAX_SKILL_VERSIONS + 45;
+    const skill = await seedSkill('runaway', start, agentId);
     const other = await seedSkill('other', MAX_SKILL_VERSIONS + 5, agentId);
 
-    await registry.publishVersion(skill.id, 1119, pkg('# next'));
+    const counts: number[] = [];
+    for (let version = start; version < start + 4; version++) {
+      await registry.publishVersion(skill.id, version, pkg(`# ${version + 1}`));
+      counts.push((await versionsOf(skill.id)).length);
+    }
 
-    expect(await versionsOf(skill.id)).toEqual(range(1021, 1120));
+    // Each publish adds one version and drops at most a batch of the oldest.
+    const perPublish = MAX_DROPPED_VERSIONS_PER_PUBLISH - 1;
+    expect(counts).toEqual([start - perPublish, start - 2 * perPublish, 100, 100]);
+    expect(await versionsOf(skill.id)).toEqual(range(start + 5 - 100, start + 4));
     expect(await versionsOf(other.id)).toHaveLength(MAX_SKILL_VERSIONS + 5);
   });
 

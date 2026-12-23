@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../../core/getTestDB';
 import { agentSkills, agentSkillVersions, globalFiles, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
-import { SkillZipRepository } from '../index';
+import { SkillStorageRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
-const repository = new SkillZipRepository(serverDB);
+const repository = new SkillStorageRepository(serverDB);
 
 const userId = 'skill-zip-concurrency-user';
 const skillId = 'skill-zip-concurrency-skill';
@@ -58,11 +58,11 @@ afterEach(async () => {
 });
 
 // Two transactions at once need two connections; PGlite has one.
-describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillZipRepository races', () => {
+describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillStorageRepository races', () => {
   it('keeps the upload of a writer that stores the package while it is being released', async () => {
     const deleting = deferred();
     const proceed = deferred();
-    const release = repository.releaseUnused([zip.hashId], async (keys) => {
+    const release = repository.releaseUnusedZips([zip.hashId], async (keys) => {
       deleting.resolve();
       await proceed.promise;
       return deleteObjects(keys);
@@ -91,7 +91,7 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillZipRepository races', 
     });
     await inserted.promise;
 
-    const release = repository.releaseUnused([zip.hashId], deleteObjects);
+    const release = repository.releaseUnusedZips([zip.hashId], deleteObjects);
     await reachLock();
     proceed.resolve();
     await publish;
