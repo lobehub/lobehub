@@ -18,23 +18,12 @@ export const toolSlice = (set: Setter, get: () => ConversationStore, _api?: unkn
 
 export class ToolActionImpl {
   readonly #get: () => ConversationStore;
-  readonly #set: Setter;
 
-  constructor(set: Setter, get: () => ConversationStore, _api?: unknown) {
+  constructor(_set: Setter, get: () => ConversationStore, _api?: unknown) {
+    void _set;
     void _api;
-    this.#set = set;
     this.#get = get;
   }
-
-  /** Keep arguments edited on an approval card until its approval sends them. */
-  stageToolArguments = (toolMessageId: string, args: Record<string, unknown> | undefined): void => {
-    const { [toolMessageId]: _previous, ...others } = this.#get().stagedToolArguments;
-    this.#set(
-      { stagedToolArguments: args ? { ...others, [toolMessageId]: args } : others },
-      false,
-      'stageToolArguments',
-    );
-  };
 
   approveToolCall = async (
     toolMessageId: string,
@@ -74,7 +63,6 @@ export class ToolActionImpl {
     } else {
       await chatStore.approveToolCalling(toolMessageId, assistantGroupId, context);
     }
-    if (editedArguments) this.#get().stageToolArguments(toolMessageId, undefined);
 
     // ===== Hook: onToolCallComplete =====
     if (hooks.onToolCallComplete) {
@@ -106,6 +94,7 @@ export class ToolActionImpl {
       rememberToolKey?: string;
     },
   ): Promise<void> => {
+    const { stagedToolArguments } = useChatStore.getState();
     const pending = dataSelectors.pendingInterventions(this.#get());
     const active = pending.find((item) => item.toolMessageId === toolMessageId);
     const siblings = editedArguments
@@ -113,6 +102,7 @@ export class ToolActionImpl {
       : getInterventionBatch(pending, active).filter(
           (item) =>
             item.toolMessageId !== toolMessageId &&
+            !stagedToolArguments[item.toolMessageId] &&
             item.identifier === active?.identifier &&
             item.apiName === active?.apiName,
         );

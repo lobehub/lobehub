@@ -1,26 +1,26 @@
 import { useCallback } from 'react';
 
-import { useConversationStore, useConversationStoreApi } from '../../../../../store';
+import { useChatStore } from '@/store/chat';
 
 /**
- * Arguments edited on an approval card that only the approval itself sends.
+ * Arguments edited on an approval card. Only the approval sends them.
  *
- * They live in the conversation store because an approval hides the card at
- * once: when it fails, the card comes back as a new instance and must still
- * show, and send, what the user wrote.
+ * They live in the chat store because an approval hides the card at once: when
+ * it fails or is stopped, the card comes back as a new instance (in the global
+ * approval island, with a new conversation store) and must still show, and
+ * send, what the user wrote.
  */
 export const useStagedArguments = (toolMessageId: string) => {
-  const storeApi = useConversationStoreApi();
-  const stagedArguments = useConversationStore(
+  const stagedArguments = useChatStore(
     (s): Record<string, unknown> | undefined => s.stagedToolArguments[toolMessageId],
   );
-  const stageToolArguments = useConversationStore((s) => s.stageToolArguments);
+  const stageToolArguments = useChatStore((s) => s.stageToolArguments);
 
   // Read at approval time, after the editor flushed its last change.
   const getStagedArguments = useCallback(
     (): Record<string, unknown> | undefined =>
-      storeApi.getState().stagedToolArguments[toolMessageId],
-    [storeApi, toolMessageId],
+      useChatStore.getState().stagedToolArguments[toolMessageId],
+    [toolMessageId],
   );
   const stageArguments = useCallback(
     (args: Record<string, unknown> | undefined) => stageToolArguments(toolMessageId, args),

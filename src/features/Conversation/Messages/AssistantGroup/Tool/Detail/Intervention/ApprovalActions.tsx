@@ -230,6 +230,15 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       isShare,
     });
 
+    // The card may already be a new instance by now, so the failure is told in a toast.
+    const reportFailure = useCallback(
+      (error: unknown) => {
+        console.error('[ApprovalActions] submitting the decision failed:', error);
+        toast.error(t('tool.intervention.submitFailed'));
+      },
+      [t],
+    );
+
     /**
      * "Stop here — don't continue." Sits beside Submit because it answers the
      * same question the card is asking; splitting the two across the bar makes
@@ -243,6 +252,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       setStopping(true);
       try {
         await stopPendingApprovalForCard(messageId);
+      } catch (error) {
+        reportFailure(error);
       } finally {
         setStopping(false);
       }
@@ -253,15 +264,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       canUseResource,
       stopPendingApprovalForCard,
       messageId,
+      reportFailure,
     ]);
-    // The card may already be a new instance by now, so the failure is told in a toast.
-    const reportFailure = useCallback(
-      (error: unknown) => {
-        console.error('[ApprovalActions] submitting the decision failed:', error);
-        toast.error(t('tool.intervention.submitFailed'));
-      },
-      [t],
-    );
     const submitBlocked = isChoiceSubmitBlocked(effectiveChoice, approveDisabled);
     const submitChoice = useCallback(
       async (submitted: Choice) => {

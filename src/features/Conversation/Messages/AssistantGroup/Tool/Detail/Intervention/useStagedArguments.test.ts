@@ -2,18 +2,17 @@
  * @vitest-environment happy-dom
  */
 import { act, renderHook } from '@testing-library/react';
-import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createStore, Provider } from '../../../../../store';
+import { useChatStore } from '@/store/chat';
+
 import { useStagedArguments } from './useStagedArguments';
 
 describe('useStagedArguments', () => {
+  beforeEach(() => useChatStore.setState({ stagedToolArguments: {} }));
+
   it('gives the edit back to the card a failed approval mounts again', () => {
-    const store = createStore({ context: { agentId: 'agent', threadId: null, topicId: 'topic' } });
-    const wrapper = ({ children }: { children: ReactNode }) =>
-      createElement(Provider, { children, createStore: () => store });
-    const mountCard = (id: string) => renderHook(() => useStagedArguments(id), { wrapper });
+    const mountCard = (id: string) => renderHook(() => useStagedArguments(id));
 
     const card = mountCard('tool-a');
     act(() => card.result.current.stageArguments({ path: 'edited' }));
@@ -21,7 +20,11 @@ describe('useStagedArguments', () => {
     expect(card.result.current.getStagedArguments()).toEqual({ path: 'edited' });
     card.unmount();
 
-    expect(mountCard('tool-a').result.current.stagedArguments).toEqual({ path: 'edited' });
+    const again = mountCard('tool-a');
+    expect(again.result.current.stagedArguments).toEqual({ path: 'edited' });
     expect(mountCard('tool-b').result.current.stagedArguments).toBeUndefined();
+
+    act(() => again.result.current.stageArguments(undefined));
+    expect(useChatStore.getState().stagedToolArguments).toEqual({});
   });
 });

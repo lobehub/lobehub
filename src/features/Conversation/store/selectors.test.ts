@@ -21,7 +21,6 @@ const createMockState = (overrides: Partial<State> = {}): State => ({
   pendingArgsUpdates: new Map(),
   selectedMessageIds: [],
   selectionMode: false,
-  stagedToolArguments: {},
 
   // VirtuaList state
   activeIndex: null,

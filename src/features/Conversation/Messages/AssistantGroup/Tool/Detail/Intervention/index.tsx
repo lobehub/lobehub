@@ -63,7 +63,6 @@ const Intervention = memo<InterventionProps>(
       setRememberOption(option);
       return () => setRememberOption((current) => (current === option ? undefined : current));
     }, []);
-    const updatePluginArguments = useConversationStore((s) => s.updatePluginArguments);
     const message = useConversationStore((s) => dataSelectors.getDbMessageById(id)(s));
     const usesDurableServerClaim = Boolean(
       message?.pluginIntervention?.operationId && message.pluginIntervention.batchId,
@@ -87,42 +86,29 @@ const Intervention = memo<InterventionProps>(
     const handleBeforeApprove = useCallback(async () => {
       const callbacks = Array.from(beforeApproveCallbacks.values());
       await Promise.all(callbacks.map((cb) => cb()));
-      return usesDurableServerClaim ? getStagedArguments() : undefined;
-    }, [beforeApproveCallbacks, getStagedArguments, usesDurableServerClaim]);
+      return getStagedArguments();
+    }, [beforeApproveCallbacks, getStagedArguments]);
 
     const handleCancel = useCallback(() => {
       setIsEditing(false);
     }, []);
 
     const handleFinish = useCallback(
-      async (editedObject: Record<string, any>) => {
-        if (!toolCallId) return;
-
-        try {
-          const newArgsString = JSON.stringify(editedObject, null, 2);
-
-          const changed = newArgsString !== requestArgs;
-          if (usesDurableServerClaim) stageArguments(changed ? editedObject : undefined);
-          else if (changed) await updatePluginArguments(toolCallId, editedObject, true);
-          setIsEditing(false);
-        } catch (error) {
-          console.error('Error stringifying arguments:', error);
-        }
+      (editedObject: Record<string, any>) => {
+        const changed = JSON.stringify(editedObject, null, 2) !== requestArgs;
+        stageArguments(changed ? editedObject : undefined);
+        setIsEditing(false);
       },
-      [requestArgs, stageArguments, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [requestArgs, stageArguments],
     );
 
     // Callback for builtin intervention components to update arguments
     const handleArgsChange = useCallback(
-      async (newArgs: unknown) => {
-        if (!toolCallId || !canUseResource) return;
-        if (usesDurableServerClaim && newArgs && typeof newArgs === 'object') {
+      (newArgs: unknown) => {
+        if (canUseResource && newArgs && typeof newArgs === 'object')
           stageArguments(newArgs as Record<string, unknown>);
-          return;
-        }
-        await updatePluginArguments(toolCallId, newArgs, true);
       },
-      [canUseResource, stageArguments, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [canUseResource, stageArguments],
     );
 
     const parsedArgs = useMemo(

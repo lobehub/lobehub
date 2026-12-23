@@ -20,7 +20,6 @@ import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
-import { dataSelectors, useConversationStore } from '../../../../../store';
 import Arguments from '../Arguments';
 import { useConnectorAccountNames } from '../useConnectorAccountNames';
 import ApprovalActions from './ApprovalActions';
@@ -69,11 +68,6 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     const approvalMode = useUserStore(toolInterventionSelectors.approvalMode);
     const [isEditing, setIsEditing] = useState(false);
     const [showArgs, setShowArgs] = useState(false);
-    const updatePluginArguments = useConversationStore((s) => s.updatePluginArguments);
-    const message = useConversationStore((s) => dataSelectors.getDbMessageById(id)(s));
-    const usesDurableServerClaim = Boolean(
-      message?.pluginIntervention?.operationId && message.pluginIntervention.batchId,
-    );
     const { getStagedArguments, stageArguments, stagedArguments } = useStagedArguments(id);
 
     const pluginMeta = useToolStore(toolSelectors.getMetaById(identifier));
@@ -136,21 +130,12 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     }, []);
 
     const handleFinish = useCallback(
-      async (editedObject: Record<string, any>) => {
-        if (!toolCallId) return;
-
-        try {
-          const newArgsString = JSON.stringify(editedObject, null, 2);
-
-          const changed = newArgsString !== requestArgs;
-          if (usesDurableServerClaim) stageArguments(changed ? editedObject : undefined);
-          else if (changed) await updatePluginArguments(toolCallId, editedObject, true);
-          setIsEditing(false);
-        } catch (error) {
-          console.error('Error stringifying arguments:', error);
-        }
+      (editedObject: Record<string, any>) => {
+        const changed = JSON.stringify(editedObject, null, 2) !== requestArgs;
+        stageArguments(changed ? editedObject : undefined);
+        setIsEditing(false);
       },
-      [requestArgs, stageArguments, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [requestArgs, stageArguments],
     );
 
     if (isEditing)

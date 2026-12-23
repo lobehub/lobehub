@@ -115,6 +115,7 @@ export const conversationControl = (set: Setter, get: () => ChatStore, _api?: un
 export class ConversationControlActionImpl {
   readonly #get: () => ChatStore;
   /** Stable generic claim key shared by retries of one active Web action. */
+  readonly #set: Setter;
   readonly #interventionResolutionRequestIds = new Map<string, string>();
   /** Stable per-intervention idempotency key reused by transport retries. */
   readonly #heteroResolutionRequestIds = new Map<string, string>();
@@ -124,9 +125,15 @@ export class ConversationControlActionImpl {
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
     void _api;
-    void set;
+    this.#set = set;
     this.#get = get;
   }
+
+  /** Keep arguments edited on an approval card until its approval sends them. */
+  stageToolArguments = (toolMessageId: string, args?: Record<string, unknown>): void => {
+    const { [toolMessageId]: _previous, ...others } = this.#get().stagedToolArguments;
+    this.#set({ stagedToolArguments: args ? { ...others, [toolMessageId]: args } : others });
+  };
 
   /**
    * Resolve an active Gateway card through the same durable generic claim as

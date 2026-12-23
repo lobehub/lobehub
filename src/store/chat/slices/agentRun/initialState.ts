@@ -50,6 +50,8 @@ export interface ChatAIChatState {
   /** Local UI feedback only; never persisted as the server intervention status. */
   questionSubmissions: Record<string, QuestionSubmissionPhase>;
   searchWorkflowLoadingIds: string[];
+  /** Arguments edited on an approval card, by tool message id; its approval sends them. */
+  stagedToolArguments: Record<string, Record<string, unknown>>;
   threadInputEditor: ChatInputEditor | null;
   /**
    * the tool calling stream ids
@@ -67,6 +69,7 @@ export const initialAiChatState: ChatAIChatState = {
   pendingClientToolExecutions: {},
   questionSubmissions: {},
   searchWorkflowLoadingIds: [],
+  stagedToolArguments: {},
   threadInputEditor: null,
   toolCallingStreamIds: {},
 };

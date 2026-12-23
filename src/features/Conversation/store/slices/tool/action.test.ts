@@ -13,6 +13,7 @@ const mockRejectAndContinueToolCalling = vi.fn();
 const mockSubmitHeteroIntervention = vi.fn();
 const mockApproveAllToolCalls = vi.fn();
 const mockAddToolToAllowList = vi.fn();
+let stagedToolArguments: Record<string, object> = {};
 
 vi.mock('@/store/chat', () => ({
   useChatStore: {
@@ -20,6 +21,7 @@ vi.mock('@/store/chat', () => ({
       dbMessagesMap: {},
       messagesMap: {},
       operations: {},
+      stagedToolArguments,
       approveToolCalling: mockApproveToolCalling,
       approveAllToolCalls: mockApproveAllToolCalls,
       rejectToolCalling: mockRejectToolCalling,
@@ -86,6 +88,7 @@ const builderContext = (): ConversationContext => ({
 describe('Tool Actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    stagedToolArguments = {};
   });
 
   afterEach(() => {
@@ -93,22 +96,6 @@ describe('Tool Actions', () => {
   });
 
   describe('approveToolCall', () => {
-    it('keeps the edited arguments until an approval has sent them', async () => {
-      const store = createStore({ context: chatContext() });
-      const editedArguments = { path: 'edited' };
-      const approve = () =>
-        store.getState().approveToolCall('tool-msg-1', 'group-1', { editedArguments });
-      store.getState().stageToolArguments('tool-msg-1', editedArguments);
-      store.getState().stageToolArguments('tool-msg-2', { path: 'other' });
-
-      mockApproveToolCalling.mockRejectedValueOnce(new Error('offline'));
-      await expect(approve()).rejects.toThrow('offline');
-      expect(store.getState().stagedToolArguments['tool-msg-1']).toEqual(editedArguments);
-
-      await approve();
-      expect(store.getState().stagedToolArguments).toEqual({ 'tool-msg-2': { path: 'other' } });
-    });
-
     it('should pass entire context object to ChatStore.approveToolCalling', async () => {
       const context: ConversationContext = chatContext();
 
@@ -575,6 +562,20 @@ describe('Tool Actions', () => {
       expect(isCovered).toHaveBeenCalledTimes(1);
       expect(mockApproveAllToolCalls).toHaveBeenCalledWith(['tool-a', 'tool-b'], context);
       expect(mockApproveToolCalling).not.toHaveBeenCalled();
+    });
+
+    it('leaves a sibling with edited arguments for its own approval', async () => {
+      withPending([pending('tool-a'), pending('tool-b'), pending('tool-c')]);
+      stagedToolArguments = { 'tool-b': { versionId: 'edited' } };
+      const store = createStore({ context });
+
+      await act(async () => {
+        await store
+          .getState()
+          .approveToolCallAndCovered('tool-a', 'group-1', { isCovered: async () => true });
+      });
+
+      expect(mockApproveAllToolCalls).toHaveBeenCalledWith(['tool-a', 'tool-c'], context);
     });
 
     it('approves the card alone when no sibling is covered', async () => {

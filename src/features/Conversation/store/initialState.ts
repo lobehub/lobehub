@@ -89,6 +89,5 @@ export const createEphemeralResetState = (): Partial<State> => ({
   selectedMessageIds: [],
   selectionAnchorId: undefined,
   selectionMode: false,
-  stagedToolArguments: {},
   visibleItems: new Map(),
 });

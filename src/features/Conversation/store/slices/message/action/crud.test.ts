@@ -972,6 +972,16 @@ describe('Message CRUD Actions', () => {
       expect(storedArguments()).toBe('{"key":"new"}');
     });
 
+    it('rejects when the tool call is no longer loaded, so an approval cannot go on', async () => {
+      const save = vi.spyOn(messageServiceModule.messageService, 'updateToolArguments');
+      const store = createTestStore();
+
+      await expect(
+        store.getState().updatePluginArguments('tool-call-1', { key: 'new' }, true),
+      ).rejects.toThrow('tool-call-1');
+      expect(save).not.toHaveBeenCalled();
+    });
+
     it('should skip update if value is equal', async () => {
       const updateToolArgsSpy = vi.spyOn(
         messageServiceModule.messageService,

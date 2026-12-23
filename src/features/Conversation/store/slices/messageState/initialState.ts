@@ -52,12 +52,6 @@ export interface MessageStateState {
    * the per-message action bar is suppressed.
    */
   selectionMode: boolean;
-
-  /**
-   * Arguments edited on an approval card and not sent yet, by tool message id.
-   * The approval sends them; see `useStagedArguments`.
-   */
-  stagedToolArguments: Record<string, Record<string, unknown>>;
 }
 
 export const messageStateInitialState: MessageStateState = {
@@ -69,5 +63,4 @@ export const messageStateInitialState: MessageStateState = {
   selectionAnchorId: undefined,
   selectedMessageIds: [],
   selectionMode: false,
-  stagedToolArguments: {},
 };

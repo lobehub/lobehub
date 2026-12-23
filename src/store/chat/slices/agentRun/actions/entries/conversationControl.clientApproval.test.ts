@@ -56,6 +56,11 @@ const query = (ctx?: { groupId?: string | null }) =>
 
 const rowOf = (id: string) => database.find((row) => row.id === id)!;
 
+/** What the card reads. */
+const shownStatus = (id: string) =>
+  useChatStore.getState().dbMessagesMap[messageMapKey(context)].find((row) => row.id === id)
+    ?.pluginIntervention?.status;
+
 const seed = (names: string[]) => {
   const intervention = {
     batchId: 'parked-op:1:assistant',
@@ -258,6 +263,7 @@ describe('approving a tool of a browser-run conversation', () => {
 
     expect(executed).toEqual([]);
     expect(rowOf('tool-a').pluginIntervention?.status).toBe('pending');
+    expect(shownStatus('tool-a')).toBe('pending');
     expect(store.updateTopicStatus).not.toHaveBeenCalled();
   });
 
@@ -276,6 +282,7 @@ describe('approving a tool of a browser-run conversation', () => {
     expect(executed).toEqual([]);
     expect(llm.call).not.toHaveBeenCalled();
     expect(rowOf('tool-a').pluginIntervention?.status).toBe('pending');
+    expect(shownStatus('tool-a')).toBe('pending');
   });
 
   it('continues the model after the only pending call is rejected', async () => {

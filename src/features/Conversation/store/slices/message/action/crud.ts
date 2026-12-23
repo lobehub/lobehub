@@ -588,8 +588,8 @@ export const messageCRUDSlice: StateCreator<
 
     // If we can't find the tool anywhere, return early
     if (prevArguments === undefined && !parentMessageId) {
-      console.warn('[updatePluginArguments] Cannot find tool with toolCallId:', toolCallId);
-      return;
+      // The approval waits for this save: returning would run the original arguments.
+      throw new Error(`Cannot find the tool call to update: ${toolCallId}`);
     }
 
     const prevJson = safeParseJSON(prevArguments || '');
@@ -648,7 +648,11 @@ export const messageCRUDSlice: StateCreator<
         writeLocalArguments(prevArguments ?? '');
       throw error;
     } finally {
-      if (isSameConversationContext(context, get().context)) {
+      // A newer save keeps its own entry.
+      if (
+        get().pendingArgsUpdates.get(toolCallId) === updatePromise &&
+        isSameConversationContext(context, get().context)
+      ) {
         // Remove the completed promise
         set(
           (state) => {
