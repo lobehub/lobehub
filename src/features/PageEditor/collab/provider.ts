@@ -129,6 +129,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
   private resetting = false;
   private subscribedAt = 0;
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
+  private browserOffline = false;
 
   constructor(
     private readonly documentId: string,
@@ -157,6 +158,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
 
   connect() {
     if (this.channel) return;
+    this.listenToBrowser(true);
     this.emit('status', { status: 'connecting' });
     this.events.onStatus?.('connecting');
     this.channel = this.mux.openDocument(this.documentId, {
@@ -168,6 +170,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
 
   disconnect() {
     if (!this.channel) return;
+    this.listenToBrowser(false);
     this.channel.close();
     this.channel = null;
     this.subscribed = false;
@@ -243,6 +246,29 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
     });
   };
 
+  // The mux notices a dead socket only after missed heartbeats, minutes later; the
+  // browser says at once that it lost the network.
+  private listenToBrowser(on: boolean) {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    window[method]('offline', this.handleBrowserOffline);
+    window[method]('online', this.handleBrowserOnline);
+  }
+
+  private handleBrowserOffline = () => {
+    if (!this.channel || this.browserOffline) return;
+    this.browserOffline = true;
+    this.handleStatus('disconnected');
+  };
+
+  // A socket that survived the outage gets no new `onReady`: rejoin over it. One that
+  // dropped is redialed by the mux, whose `onReady` rejoins.
+  private handleBrowserOnline = () => {
+    if (!this.browserOffline) return;
+    this.browserOffline = false;
+    if (this.channel && this.mux.status === 'connected') this.subscribe();
+  };
+
   private handleStatus = (status: GatewayMuxStatus) => {
     if (status !== 'connected') {
       this.synced = false;
@@ -264,6 +290,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
     if (this.synced) return;
     clearTimeout(this.syncTimer);
     this.failed = false;
+    this.browserOffline = false;
     this.synced = true;
     this.waitingForSeed = false;
     this.emit('status', { status: 'connected' });

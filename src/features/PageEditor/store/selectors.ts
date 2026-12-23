@@ -5,5 +5,7 @@ export const selectors = {
   editor: (s: Store) => s.editor,
   emoji: (s: Store) => s.emoji,
   rightPanelMode: (s: Store) => s.rightPanelMode,
+  /** The page edits through a room that is not live: connecting, offline or failed. */
+  roomNotSynced: (s: Store) => !!s.collab && s.collab.status !== 'synced',
   title: (s: Store) => s.title,
 };
