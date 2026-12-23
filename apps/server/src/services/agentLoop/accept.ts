@@ -689,6 +689,29 @@ export async function acceptLoopTurn(
             operationId,
             appContext?.threadId,
             preview?.historyRev ?? params.historyRev,
+            child || appContext?.threadId
+              ? undefined
+              : async (next) => {
+                  // One write claims the branch and shows the topic as running.
+                  const [saved] = await topicModel.updateMetadata(
+                    turn.topicId,
+                    {
+                      harness: 'go-v1',
+                      runningOperation: {
+                        assistantMessageId: turn.assistantMessageId,
+                        engine: 'go-v1',
+                        generation: next.generation,
+                        turnId: operationId,
+                        heteroType: external?.head.agentType ?? null,
+                        operationId,
+                        scope: appContext?.scope ?? undefined,
+                        startedAt: startedAt.toISOString(),
+                      },
+                    },
+                    { loopBranch: next, status: 'running' },
+                  );
+                  return !!saved;
+                },
           ));
         const { plan, sources } = await buildPlan(
           {
@@ -817,26 +840,6 @@ export async function acceptLoopTurn(
             topicId: turn.topicId,
           });
         const eventId = state.startPending ? undefined : operationId;
-        if (!initialLoop && !child && !appContext?.threadId) {
-          const [saved] = await topicModel.updateMetadata(
-            turn.topicId,
-            {
-              harness: 'go-v1',
-              runningOperation: {
-                assistantMessageId: turn.assistantMessageId,
-                engine: 'go-v1',
-                generation: branch.generation,
-                turnId: operationId,
-                heteroType: external?.head.agentType ?? null,
-                operationId,
-                scope: appContext?.scope ?? undefined,
-                startedAt: startedAt.toISOString(),
-              },
-            },
-            { status: 'running' },
-          );
-          if (!saved) conflict();
-        }
         await grant.bind(
           db,
           {
