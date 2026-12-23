@@ -65,10 +65,13 @@ const FileDetail = memo<FileDetailProps>((props) => {
     },
   ];
 
+  // Pull a tag left by its inline padding (8 at the default size) so its text lines up with the plain values.
+  const alignTag = { marginInlineStart: -8 };
+
   const dataItems = [
     {
       children: chunkCount ? (
-        <Tag icon={<Icon icon={BoltIcon} />} variant={'filled'}>
+        <Tag icon={<Icon icon={BoltIcon} />} style={alignTag} variant={'filled'}>
           {' '}
           {chunkCount}
         </Tag>
@@ -81,7 +84,7 @@ const FileDetail = memo<FileDetailProps>((props) => {
     },
     {
       children: (
-        <Tag color={embeddingStatus || 'default'} variant={'filled'}>
+        <Tag color={embeddingStatus || 'default'} style={alignTag} variant={'filled'}>
           {t(`detail.data.embedding.${embeddingStatus || 'default'}`)}
         </Tag>
       ),
