@@ -1,5 +1,6 @@
 import { CLIENT_LLM_WAIT_CAPABILITY, LLM_RELAY_CAPABILITY } from '@lobechat/agent-gateway-client';
 import type { ExecAgentLlmExecutor } from '@lobechat/types';
+import { isLocalProvider } from 'model-bank/modelProviders';
 
 import { initializeWithClientStore } from '@/services/chat/mecha/clientModelRuntime';
 import { aiProviderSelectors, getAiInfraStoreState, useAiInfraStore } from '@/store/aiInfra';
@@ -32,6 +33,23 @@ const getConfigState = () =>
 
 const isLlmRelayEnabled = () => !!getConfigState()?.featureFlags?.enableLlmRelay;
 
+/** A deployment that can relay calls back to this tab (Agent Gateway + Redis). */
+const isLlmRelayDeploymentAvailable = () => {
+  const serverConfig = getConfigState()?.serverConfig;
+  return !!serverConfig?.agentGatewayUrl && !!serverConfig.llmRelayAvailable;
+};
+
+/**
+ * Whether the server relays calls to `provider` back to this tab. The
+ * `agent_llm_relay` rollout covers every device-only provider; local providers
+ * (Ollama, LM Studio, …) are relayed on any deployment that can relay, because
+ * a hosted server can never reach them itself.
+ */
+export const isProviderRelayed = (provider: string | undefined): boolean =>
+  !!provider &&
+  isLlmRelayDeploymentAvailable() &&
+  (isLlmRelayEnabled() || isLocalProvider(provider));
+
 /** How long a one-shot call waits for the provider runtime state to load. */
 const PROVIDER_STATE_WAIT_MS = 5000;
 
@@ -63,19 +81,15 @@ const waitForProviderRuntimeState = () => {
  * The page-wide one-shot relay: LLM calls this tab asks the server for (preset
  * tasks, structured output, model lists) whose provider only this device can
  * reach are relayed back here instead of being called from the browser.
- * Active only within the `agent_llm_relay` rollout on a deployment that can
- * relay (Agent Gateway + Redis); elsewhere `oneShotRelay.run` just makes the
- * request.
+ * Active on a deployment that can relay (Agent Gateway + Redis) within the
+ * `agent_llm_relay` rollout, and for local providers on any such deployment;
+ * elsewhere `oneShotRelay.run` just makes the request.
  */
 export const oneShotRelay = new OneShotRelay({
   // `llmRelayAvailable`: the server can relay (gateway + Redis); otherwise it
   // would call a device-only provider itself, so keep the browser path.
-  isAvailable: () => {
-    const serverConfig = getConfigState()?.serverConfig;
-    return (
-      isLlmRelayEnabled() && !!serverConfig?.agentGatewayUrl && !!serverConfig.llmRelayAvailable
-    );
-  },
+  isAvailable: (provider) =>
+    provider ? isProviderRelayed(provider) : isLlmRelayDeploymentAvailable(),
   isDeviceProvider: (provider) =>
     aiProviderSelectors.isProviderFetchOnClient(provider)(getAiInfraStoreState()),
   endOperation: (operationId) => llmRelayExecutor.cancelOperation(operationId),
@@ -104,16 +118,22 @@ export const oneShotRelay = new OneShotRelay({
  * `execAgent`'s `llmExecutor`: this client can run relayed LLM attempts for
  * the providers it has configured. The server still decides per provider
  * whether a call needs the device at all (`fetchOnClient`, a private base
- * URL). Absent outside the `agent_llm_relay` rollout.
+ * URL). Within the `agent_llm_relay` rollout it declares every enabled
+ * provider; outside it, local providers are declared on deployments that can
+ * relay.
  */
 export const buildLlmExecutorDeclaration = (): ExecAgentLlmExecutor | undefined => {
-  if (!isLlmRelayEnabled()) return;
+  const relayAll = isLlmRelayEnabled();
+  if (!relayAll && !isLlmRelayDeploymentAvailable()) return;
 
   // The runtime state every chat surface loads (the full `aiProviderList` is
   // only fetched by the provider settings page).
   const providers = (getAiInfraStoreState().enabledAiProviders ?? [])
     .map((provider) => provider.id)
+    .filter((provider) => relayAll || isLocalProvider(provider))
     .slice(0, 256);
+
+  if (!relayAll && providers.length === 0) return;
 
   return {
     capabilities: [LLM_RELAY_CAPABILITY, CLIENT_LLM_WAIT_CAPABILITY],

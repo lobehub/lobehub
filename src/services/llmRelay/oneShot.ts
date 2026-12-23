@@ -43,8 +43,11 @@ export interface OneShotRelayDeps {
    * channel, so its in-flight call would otherwise outlive the wait.
    */
   endOperation?: (operationId: string) => void;
-  /** The deployment can relay: `agent_llm_relay` is on and an Agent Gateway is configured. */
-  isAvailable: () => boolean;
+  /**
+   * Whether the deployment relays calls to `provider` (rollout flag or a local
+   * provider). Without `provider`, whether it can relay at all.
+   */
+  isAvailable: (provider?: string) => boolean;
   /** Whether calls to `provider` leave from this device (shared `fetchOnClient` rule). */
   isDeviceProvider: (provider: string) => boolean;
   /** Run a relayed call this channel delivered. */
@@ -106,15 +109,15 @@ export class OneShotRelay {
   constructor(private readonly deps: OneShotRelayDeps) {}
 
   /**
-   * Whether a call to `provider` is relayed back to this tab: the deployment
-   * relays, the provider only runs from the device, and the user is known (a
+   * Whether the server relays this call back to this tab: the deployment can
+   * relay, the provider only runs from the device, and the user is known (a
    * channel is named after them). Callers drop their browser fetcher on this,
    * so it must match what `run` actually does.
    */
   needsRelay(provider: string | undefined): provider is string {
     return (
       !!provider &&
-      this.deps.isAvailable() &&
+      this.deps.isAvailable(provider) &&
       this.deps.isDeviceProvider(provider) &&
       !!this.deps.userId()
     );
@@ -141,8 +144,14 @@ export class OneShotRelay {
       signal?: AbortSignal;
     } = {},
   ): Promise<T> {
-    const providersLoading =
-      provider && this.deps.isAvailable() ? this.deps.whenProvidersKnown?.() : undefined;
+    const possibleProviders =
+      typeof provider === 'function' ? undefined : Array.isArray(provider) ? provider : [provider];
+    // A provider list only read once the runtime state is known can still turn
+    // out to be local, so ask whether the deployment can relay at all.
+    const canRelay = possibleProviders
+      ? possibleProviders.some((item) => this.deps.isAvailable(item))
+      : this.deps.isAvailable();
+    const providersLoading = provider && canRelay ? this.deps.whenProvidersKnown?.() : undefined;
     if (providersLoading) {
       // Bounded by the dependency; an aborted caller stops waiting at once and
       // its request settles without a channel.

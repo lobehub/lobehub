@@ -8,7 +8,24 @@ import { resolveLlmExecutionSite } from '../resolveLlmExecutionSite';
 
 const providerRow = vi.hoisted(() => ({ current: undefined as any }));
 const getAiProviderById = vi.hoisted(() => vi.fn(async () => providerRow.current));
+const relayEnv = vi.hoisted(() => ({
+  gatewayUrl: undefined as string | undefined,
+  token: undefined as string | undefined,
+}));
 
+vi.mock('@/envs/app', () => ({
+  appEnv: {
+    get AGENT_GATEWAY_INTERNAL_URL() {
+      return undefined;
+    },
+    get AGENT_GATEWAY_SERVICE_TOKEN() {
+      return relayEnv.token;
+    },
+    get AGENT_GATEWAY_URL() {
+      return relayEnv.gatewayUrl;
+    },
+  },
+}));
 vi.mock('@/database/models/aiProvider', () => ({
   AiProviderModel: vi.fn(function (this: any) {
     this.getAiProviderById = getAiProviderById;
@@ -22,7 +39,9 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
 }));
 vi.mock('@/server/modules/ModelRuntime', () => ({
   resolveRuntimeProvider: (provider: string, sdkType?: string) =>
-    ['ollama', 'lmstudio', 'openai'].includes(provider) ? provider : sdkType || 'openai',
+    ['lmstudio', 'magpie', 'ollama', 'openai', 'unsloth'].includes(provider)
+      ? provider
+      : sdkType || 'openai',
 }));
 const executor = (providers: string[]) => ({
   host: {
@@ -36,6 +55,8 @@ const resolve = (provider: string, state?: any) =>
 describe('resolveLlmExecutionSite', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    relayEnv.gatewayUrl = undefined;
+    relayEnv.token = undefined;
     providerRow.current = { fetchOnClient: undefined, keyVaults: {} };
     vi.mocked(getServerFeatureFlagsStateFromRuntimeConfig).mockResolvedValue({
       enableLlmRelay: true,
@@ -49,6 +70,44 @@ describe('resolveLlmExecutionSite', () => {
 
     expect(await resolve('ollama', executor(['ollama']))).toEqual({ site: 'server' });
     expect(getAiProviderById).not.toHaveBeenCalled();
+  });
+
+  describe('local providers when the deployment can relay', () => {
+    beforeEach(() => {
+      relayEnv.gatewayUrl = 'https://gw';
+      relayEnv.token = 'service-token';
+      vi.mocked(getServerFeatureFlagsStateFromRuntimeConfig).mockResolvedValue({
+        enableLlmRelay: false,
+      } as any);
+    });
+
+    it.each(['ollama', 'lmstudio', 'unsloth', 'magpie'])(
+      'relays %s without the agent_llm_relay rollout flag',
+      async (provider) => {
+        expect(await resolve(provider, executor([provider]))).toEqual({
+          preferredClientId: 'tab-a',
+          runtimeProvider: provider,
+          site: 'client',
+        });
+      },
+    );
+
+    it('keeps a non-local fetchOnClient provider on the server without the flag', async () => {
+      providerRow.current = {
+        fetchOnClient: true,
+        keyVaults: { apiKey: 'sk-private', baseURL: 'http://private.example/v1' },
+      };
+
+      expect(await resolve('my-private-llm', executor(['my-private-llm']))).toEqual({
+        site: 'server',
+      });
+    });
+
+    it('keeps a local provider on the server when the deployment cannot relay', async () => {
+      relayEnv.token = undefined;
+
+      expect(await resolve('ollama', executor(['ollama']))).toEqual({ site: 'server' });
+    });
   });
 
   it('never relays the platform provider or a shared-agent visitor run', async () => {

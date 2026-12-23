@@ -17,6 +17,7 @@ export const DEDICATED_ERROR_CARD_TYPES = [
   AgentRuntimeErrorType.QuotaLimitReached,
   AgentRuntimeErrorType.RateLimitExceeded,
   AgentRuntimeErrorType.OllamaServiceUnavailable,
+  AgentRuntimeErrorType.OllamaCorsError,
   AgentRuntimeErrorType.OllamaBizError,
   AgentRuntimeErrorType.ExceededContextWindow,
   AgentRuntimeErrorType.RequestBodyTooLarge,

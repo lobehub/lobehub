@@ -10,6 +10,16 @@ import { imageUrlToBase64 } from '../../utils/imageToBase64';
 import { LobeOllamaAI, params } from './index';
 
 vi.mock('ollama/browser');
+const envMock = vi.hoisted(() => ({ isOnServerSide: true }));
+vi.mock('@lobechat/utils/env', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    get isOnServerSide() {
+      return envMock.isOnServerSide;
+    },
+  };
+});
 vi.mock('../../utils/imageToBase64', async () => {
   const actual = await vi.importActual('../../utils/imageToBase64');
   return {
@@ -29,6 +39,8 @@ describe('LobeOllamaAI', () => {
   });
 
   afterEach(() => {
+    envMock.isOnServerSide = true;
+    vi.unstubAllGlobals();
     vi.resetAllMocks();
   });
 
@@ -225,6 +237,49 @@ describe('LobeOllamaAI', () => {
         }),
       );
       expect(Ollama.prototype.list).toHaveBeenCalledOnce();
+    });
+
+    it('should throw OllamaCorsError when the browser request is blocked but Ollama is reachable', async () => {
+      envMock.isOnServerSide = false;
+      const fetchMock = vi.fn().mockResolvedValue({ type: 'opaque' });
+      vi.stubGlobal('fetch', fetchMock);
+      vi.mocked(Ollama.prototype.chat).mockRejectedValue({ message: 'Failed to fetch' });
+
+      const payload = {
+        messages: [{ content: 'Hello', role: 'user' }],
+        model: 'model-id',
+      };
+
+      await expect(ollamaAI.chat(payload as any)).rejects.toMatchObject({
+        errorType: AgentRuntimeErrorType.OllamaCorsError,
+        provider: ModelProvider.Ollama,
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://example.com/api/tags',
+        expect.objectContaining({ mode: 'no-cors' }),
+      );
+      expect(Ollama.prototype.list).not.toHaveBeenCalled();
+    });
+
+    it('should still throw OllamaServiceUnavailable when the browser probe cannot reach Ollama', async () => {
+      envMock.isOnServerSide = false;
+      const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      vi.stubGlobal('fetch', fetchMock);
+      vi.mocked(Ollama.prototype.chat).mockRejectedValue({ message: 'Failed to fetch' });
+
+      const payload = {
+        messages: [{ content: 'Hello', role: 'user' }],
+        model: 'model-id',
+      };
+
+      await expect(ollamaAI.chat(payload as any)).rejects.toEqual(
+        AgentRuntimeError.chat({
+          error: { message: 'please check whether your ollama service is available' },
+          errorType: AgentRuntimeErrorType.OllamaServiceUnavailable,
+          provider: ModelProvider.Ollama,
+        }),
+      );
+      expect(Ollama.prototype.list).not.toHaveBeenCalled();
     });
 
     it('should handle error with string error field', async () => {

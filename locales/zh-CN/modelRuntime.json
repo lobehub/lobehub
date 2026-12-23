@@ -40,6 +40,7 @@
   "ModelRefusal": "模型明确拒绝回答此请求。请尝试改写请求，或切换其他模型。",
   "NoAvailableChannel": "抱歉，代理或路由器没有可用的通道来请求此模型。请切换通道/密钥配置或稍后重试。",
   "OllamaBizError": "请求Ollama服务时发生错误，请根据以下信息进行排查或重试。",
+  "OllamaCorsError": "Ollama 正在运行，但浏览器无法读取其响应。请配置 OLLAMA_ORIGINS 允许跨域请求，然后重启 Ollama。",
   "OllamaServiceUnavailable": "Ollama服务不可用。请检查Ollama是否正常运行或Ollama的跨域配置是否正确设置。",
   "OperationInactivityTimeout": "这次运行长时间没有进展，已被系统中止。已完成的部分会保留，可以继续或重试。",
   "PermissionDenied": "抱歉，您没有权限访问此服务。请检查您的密钥是否具有必要的访问权限。",

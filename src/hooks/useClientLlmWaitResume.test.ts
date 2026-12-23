@@ -13,6 +13,11 @@ import {
 const listClientLlmWaits = vi.fn();
 const continueClientLlmWait = vi.fn();
 
+const storeState = vi.hoisted(() => ({
+  aiProviders: [{ id: 'lmstudio' }] as { id: string }[],
+  enableLlmRelay: true,
+}));
+
 vi.mock('@/services/aiAgent', () => ({
   aiAgentService: { listClientLlmWaits: (providers?: string[]) => listClientLlmWaits(providers) },
 }));
@@ -30,12 +35,12 @@ vi.mock('@/store/user', () => ({
 vi.mock('@/store/serverConfig', () => ({
   useServerConfigStore: (selector: any) =>
     selector({
-      featureFlags: { enableLlmRelay: true },
-      serverConfig: { agentGatewayUrl: 'wss://gateway' },
+      featureFlags: { enableLlmRelay: storeState.enableLlmRelay },
+      serverConfig: { agentGatewayUrl: 'wss://gateway', llmRelayAvailable: true },
     }),
 }));
 vi.mock('@/store/aiInfra', () => ({
-  useAiInfraStore: (selector: any) => selector({ enabledAiProviders: [{ id: 'lmstudio' }] }),
+  useAiInfraStore: (selector: any) => selector({ enabledAiProviders: storeState.aiProviders }),
 }));
 
 const wrapper = ({ children }: { children: ReactNode }) =>
@@ -50,6 +55,8 @@ describe('useClientLlmWaitResume', () => {
     vi.useFakeTimers();
     listClientLlmWaits.mockReset();
     continueClientLlmWait.mockReset().mockResolvedValue(undefined);
+    storeState.aiProviders = [{ id: 'lmstudio' }];
+    storeState.enableLlmRelay = true;
   });
 
   afterEach(() => {
@@ -102,6 +109,17 @@ describe('useClientLlmWaitResume', () => {
     await flush();
 
     expect(continueClientLlmWait).not.toHaveBeenCalled();
+  });
+
+  it('polls for local providers without the rollout flag when the deployment can relay', async () => {
+    storeState.enableLlmRelay = false;
+    listClientLlmWaits.mockResolvedValue([]);
+
+    renderHook(() => useClientLlmWaitResume(), { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+
+    expect(listClientLlmWaits).toHaveBeenCalledTimes(1);
   });
 });
 

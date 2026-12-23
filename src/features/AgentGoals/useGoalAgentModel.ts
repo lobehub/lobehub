@@ -1,4 +1,5 @@
 import { toast } from '@lobehub/ui';
+import { isLocalProvider } from 'model-bank/modelProviders';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAgentModelSelection } from '@/features/ChatInput/hooks/useAgentModelSelection';
@@ -107,14 +108,20 @@ export const useGoalAgentModel = ({ goalId, routeAgentId }: UseGoalAgentModelPar
   // Planning advances in the background with no device attached, so a provider
   // relayed to this device could not serve it; the server refuses it as well.
   const relayEnabled = useServerConfigStore((s) => !!s.featureFlags.enableLlmRelay);
+  const agentGatewayUrl = useServerConfigStore((s) => s.serverConfig?.agentGatewayUrl);
+  const llmRelayAvailable = useServerConfigStore((s) => !!s.serverConfig?.llmRelayAvailable);
   const plannerProviderIds = useAiInfraStore(
-    useShallow((s) =>
-      relayEnabled
-        ? (s.enabledChatModelList ?? [])
-            .filter((provider) => !aiProviderSelectors.isProviderFetchOnClient(provider.id)(s))
-            .map((provider) => provider.id)
-        : undefined,
-    ),
+    useShallow((s) => {
+      if (!relayEnabled && !(agentGatewayUrl && llmRelayAvailable)) return undefined;
+
+      return (s.enabledChatModelList ?? [])
+        .filter((provider) => {
+          const deviceOnly = aiProviderSelectors.isProviderFetchOnClient(provider.id)(s);
+          if (!deviceOnly) return true;
+          return !(relayEnabled || isLocalProvider(provider.id));
+        })
+        .map((provider) => provider.id);
+    }),
   );
 
   const run = async (write: () => Promise<void>) => {

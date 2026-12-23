@@ -369,6 +369,11 @@ export const AgentRuntimeErrorType = {
    */
   ClientLlmTimeout: 'ClientLlmTimeout',
   OllamaBizError: 'OllamaBizError',
+  /**
+   * Ollama is running, but the browser could not read its response — usually
+   * because `OLLAMA_ORIGINS` does not allow the current origin (CORS).
+   */
+  OllamaCorsError: 'OllamaCorsError',
   OllamaServiceUnavailable: 'OllamaServiceUnavailable',
 
   InvalidBedrockCredentials: 'InvalidBedrockCredentials',

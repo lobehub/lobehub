@@ -47,6 +47,18 @@ describe('OneShotRelay', () => {
     expect(deps.subscribe).not.toHaveBeenCalled();
   });
 
+  it('does not wait for the provider state when the provider is not relayed', async () => {
+    const whenProvidersKnown = vi.fn(() => new Promise<void>(() => {}));
+    const { deps, relay } = createRelay({
+      isAvailable: (provider) => provider === 'ollama',
+      whenProvidersKnown,
+    });
+
+    expect(await relay.run('openai', async () => 'ok')).toBe('ok');
+    expect(whenProvidersKnown).not.toHaveBeenCalled();
+    expect(deps.subscribe).not.toHaveBeenCalled();
+  });
+
   // Callers drop the browser fetcher when `needsRelay` says so; with no user id
   // yet (session still loading) `run` cannot build a channel, so `needsRelay`
   // must say no and leave the legacy path in place.
@@ -100,6 +112,15 @@ describe('OneShotRelay', () => {
     expect(await relay.run('ollama', request)).toBe('ok');
     expect(request).toHaveBeenCalledWith();
     expect(deps.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('asks whether the deployment relays this provider', () => {
+    const isAvailable = vi.fn(() => true);
+    const { relay } = createRelay({ isAvailable });
+
+    relay.needsRelay('ollama');
+
+    expect(isAvailable).toHaveBeenCalledWith('ollama');
   });
 
   it('subscribes its own channel first, sends it in the headers, executes what it delivers, then releases it', async () => {

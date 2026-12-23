@@ -2,7 +2,7 @@ import type { AgentState } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import debug from 'debug';
 import { ModelProvider } from 'model-bank';
-import { isProviderFetchOnClient } from 'model-bank/modelProviders';
+import { isLocalProvider, isProviderFetchOnClient } from 'model-bank/modelProviders';
 
 import { AiProviderModel } from '@/database/models/aiProvider';
 import type { LobeChatDatabase } from '@/database/type';
@@ -11,6 +11,7 @@ import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetc
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveRuntimeProvider } from '@/server/modules/ModelRuntime';
 
+import { isLlmRelayDeploymentReady } from './deployment';
 import type { ClientLlmUnavailableReason } from './errors';
 import { LLM_RELAY_CAPABILITY } from './protocol';
 
@@ -37,6 +38,10 @@ export interface ResolveLlmExecutionSiteParams {
 
 const SERVER: LlmExecutionSite = { site: 'server' };
 
+/** Whether a local provider should be relayed even outside the rollout flag. */
+const relaysLocalProvider = (provider: string) =>
+  isLocalProvider(provider) && isLlmRelayDeploymentReady();
+
 export interface ResolveProviderRelayParams {
   db: LobeChatDatabase;
   provider: string;
@@ -46,7 +51,8 @@ export interface ResolveProviderRelayParams {
 
 /**
  * Whether calls to `provider` must run on the user's device, i.e. be relayed:
- * the relay is on for the user, the provider is not platform-owned, and the
+ * the relay is on for the user (or the provider is local to the user's machine
+ * and the deployment can relay), the provider is not platform-owned, and the
  * shared `fetchOnClient` rule — the one the client store applies, on the
  * user's config with this deployment's override (desktop, `OLLAMA_PROXY_URL`,
  * `MAGPIE_PROXY_URL`) as the default — sends it to the device. `undefined` keeps
@@ -61,7 +67,10 @@ export const resolveProviderRelay = async ({
   if (provider === BRANDING_PROVIDER || provider === ModelProvider.LobeHub) return;
 
   const featureFlags = await getServerFeatureFlagsStateFromRuntimeConfig(userId);
-  if (!featureFlags.enableLlmRelay) return;
+  // Local providers (Ollama, LM Studio, …) only exist on the user's device: a
+  // hosted server can never reach them, so relay them whenever the deployment
+  // can relay, without waiting for the rollout flag.
+  if (!featureFlags.enableLlmRelay && !relaysLocalProvider(provider)) return;
 
   const config = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
     provider,

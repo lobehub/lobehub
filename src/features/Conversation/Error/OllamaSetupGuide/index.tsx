@@ -6,7 +6,7 @@ import { isDesktop } from '@/const/version';
 
 import OllamaDesktopSetupGuide from './Desktop';
 
-const SetupGuide = memo<{ id?: string }>(({ id }) => {
+const SetupGuide = memo<{ corsOnly?: boolean; id?: string }>(({ corsOnly, id }) => {
   return (
     <Block
       align={'center'}
@@ -19,7 +19,11 @@ const SetupGuide = memo<{ id?: string }>(({ id }) => {
         width: '100%',
       }}
     >
-      {isDesktop ? <OllamaDesktopSetupGuide id={id} /> : <OllamaSetupGuide />}
+      {isDesktop && !corsOnly ? (
+        <OllamaDesktopSetupGuide id={id} />
+      ) : (
+        <OllamaSetupGuide corsOnly={corsOnly} />
+      )}
     </Block>
   );
 });
