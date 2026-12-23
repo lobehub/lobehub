@@ -178,21 +178,23 @@ async function lockedTurn<T>(
 /** Not `for update`: a new message only has to know that its topic exists, and
  * the holder of an operation lock may insert one. */
 export async function lockBranch(db: LobeChatDatabase, turnId: string) {
-  const [scope] = await db
-    .select({ topicId: agentOperations.topicId, threadId: agentOperations.threadId })
-    .from(agentOperations)
-    .where(eq(agentOperations.id, turnId));
-  if (!scope?.topicId) return;
-  await db
-    .select({ id: topics.id })
+  // An operation never moves to another topic or thread.
+  const [topic] = await db
+    .select({
+      threadId: sql<
+        string | null
+      >`(select ${agentOperations.threadId} from ${agentOperations} where ${agentOperations.id}=${turnId})`,
+    })
     .from(topics)
-    .where(eq(topics.id, scope.topicId))
+    .where(
+      sql`${topics.id}=(select ${agentOperations.topicId} from ${agentOperations} where ${agentOperations.id}=${turnId})`,
+    )
     .for('no key update');
-  if (scope.threadId)
+  if (topic?.threadId)
     await db
       .select({ id: threads.id })
       .from(threads)
-      .where(eq(threads.id, scope.threadId))
+      .where(eq(threads.id, topic.threadId))
       .for('no key update');
 }
 
@@ -271,8 +273,12 @@ export async function saveOwnership(turn: LockedTurn, state: LoopState) {
   if (!saved) fenced();
 }
 
+/** The stored plan, whether or not its sources changed since. */
 export async function readPlan(turn: LockedTurn) {
-  return (await readPlanBundle(turn)).plan;
+  if (!turn.row.agentId) revoked();
+  const { plan, history } = await readLaunch(turn.db, turn.row.id);
+  turn.history = history;
+  return plan;
 }
 
 export async function readPlanBundle(turn: LockedTurn) {
@@ -367,19 +373,13 @@ export async function readCommands({ db, row, state }: LockedTurn, lastApplied: 
 
 /** Edits made while a turn runs do not reach it, but there is nothing left to
  * answer once the message it answers has been deleted. */
-export async function assertSourceMessage({ db, row }: LockedTurn) {
-  const id = row.appContext?.sourceMessageId;
-  if (!id || !row.topicId) return;
-  const [source] = await db
-    .select({ id: messages.id })
-    .from(messages)
-    .where(
-      and(eq(messages.id, id), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted)),
-    );
-  if (!source) revoked();
-}
+export const assertCanAnswer = (turn: LockedTurn) =>
+  assertStillAuthorized(turn, turn.row.appContext?.sourceMessageId);
 
-export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
+export async function assertStillAuthorized(
+  { db, row, state }: LockedTurn,
+  sourceMessageId?: string,
+) {
   if (!matchesSource(row) || !row.agentId || !row.topicId) revoked();
   if (state.child && !row.threadId) revoked();
   const thread = row.threadId
@@ -405,6 +405,20 @@ export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
       and(
         eq(topics.id, row.topicId),
         thread,
+        sourceMessageId
+          ? exists(
+              db
+                .select({ id: messages.id })
+                .from(messages)
+                .where(
+                  and(
+                    eq(messages.id, sourceMessageId),
+                    eq(messages.topicId, row.topicId),
+                    notTrashed(messages.isDeleted),
+                  ),
+                ),
+            )
+          : undefined,
         eq(agents.id, row.agentId),
         senderScope(db, row, state.agentShare?.visitorUserId, row.appContext?.channelBinding),
         notTrashed(agents.isDeleted),

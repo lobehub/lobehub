@@ -40,32 +40,42 @@ const answerWhere = (turn: LockedTurn, id: string) =>
     notTrashed(messages.isDeleted),
   );
 
-export async function ensureAssistant(turn: LockedTurn, n: number) {
+/** `known` tells that the caller already holds the row of this answer. */
+export async function ensureAssistant(turn: LockedTurn, n: number, known = false) {
   const { db, row, state } = turn;
   if (!row.topicId || !n || n > (state.completedIteration ?? 0) + 1) fenced();
   const id = answerId(turn, n);
-  if (n > 1) {
-    const [prior] = await db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(answerWhere(turn, id), sql`${messages.metadata}->>'operationId'=${row.id}`));
-    if (!prior) {
-      if (!state.tailMessageId || state.tailMessageId === id) fenced();
-      await db.insert(messages).values({
-        id,
-        role: 'assistant',
-        parentId: state.tailMessageId,
-        userId: row.userId,
-        workspaceId: row.workspaceId,
-        agentId: row.agentId,
-        groupId: row.chatGroupId,
-        topicId: row.topicId,
-        threadId: row.threadId,
-        model: row.model,
-        provider: row.provider,
-        content: LOADING_FLAT,
-        metadata: { operationId: row.id },
-      });
+  if (n > 1 && !known) {
+    const found = async () =>
+      (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(answerWhere(turn, id), sql`${messages.metadata}->>'operationId'=${row.id}`))
+      ).length > 0;
+    if (!state.tailMessageId || state.tailMessageId === id) {
+      if (!(await found())) fenced();
+    } else {
+      const inserted = await db
+        .insert(messages)
+        .values({
+          id,
+          role: 'assistant',
+          parentId: state.tailMessageId,
+          userId: row.userId,
+          workspaceId: row.workspaceId,
+          agentId: row.agentId,
+          groupId: row.chatGroupId,
+          topicId: row.topicId,
+          threadId: row.threadId,
+          model: row.model,
+          provider: row.provider,
+          content: LOADING_FLAT,
+          metadata: { operationId: row.id },
+        })
+        .onConflictDoNothing({ target: messages.id })
+        .returning({ id: messages.id });
+      if (!inserted.length && !(await found())) fenced();
     }
   }
   if (n > (state.placeholderIteration ?? 1))
@@ -156,17 +166,23 @@ export async function saveAssistant(
       (run.provider && attempt.provider !== run.provider))
   )
     fenced();
-  const id = await ensureAssistant(turn, n);
-  const [existing] = await db
-    .select({
-      attempt: sql<string | null>`${messages.metadata}->'loopLink'->'ids'->>0`,
-      turnId: sql<string | null>`${messages.metadata}->'loopLink'->>'turnId'`,
-      final: sql<string | null>`${messages.metadata}->>'loopHistoryRev'`,
-      parent: messages.parentId,
-    })
-    .from(messages)
-    .where(answerWhere(turn, id))
-    .for('update');
+  const id = answerId(turn, n);
+  const lockAnswer = () =>
+    db
+      .select({
+        operationId: sql<string | null>`${messages.metadata}->>'operationId'`,
+        attempt: sql<string | null>`${messages.metadata}->'loopLink'->'ids'->>0`,
+        turnId: sql<string | null>`${messages.metadata}->'loopLink'->>'turnId'`,
+        final: sql<string | null>`${messages.metadata}->>'loopHistoryRev'`,
+        parent: messages.parentId,
+      })
+      .from(messages)
+      .where(answerWhere(turn, id))
+      .for('update');
+  let [existing] = await lockAnswer();
+  const known = !!existing && (n === 1 || existing.operationId === row.id);
+  await ensureAssistant(turn, n, known);
+  if (!known) [existing] = await lockAnswer();
   if (!existing) fenced();
   const logicalId = response.id || run.attemptId || 'assistant:' + n;
   if (existing.turnId) {

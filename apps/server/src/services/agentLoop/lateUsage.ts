@@ -96,7 +96,7 @@ export async function reconcileUsage(db: LobeChatDatabase, turnId: string, attem
       }
     }
     if (updated.length)
-      await recomputeTopicUsage(tx, row.userId, row.topicId, row.workspaceId ?? undefined);
+      await recomputeTopicUsage(tx, row.userId, row.topicId, row.workspaceId ?? undefined, {});
     return completed;
   });
   if (changed) await reconcileParents(db, turnId);

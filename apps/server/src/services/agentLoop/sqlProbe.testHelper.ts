@@ -89,6 +89,8 @@ export async function probe(connectionString: string) {
           return;
         }
         total.sql++;
+        if (process.env.LOOP_PROFILE_SQL === '1')
+          console.info('SQL', text.replaceAll(/\s+/g, ' ').slice(0, 4000));
         if (/with recursive chain/i.test(text)) total.spine++;
         const mutation =
           /\b(?:insert\s+into|update|delete\s+from)\s+"?([a-z_]+)"?(?:\s+set|\s*\(|\s+where|\s+values)/i.exec(
@@ -104,6 +106,7 @@ export async function probe(connectionString: string) {
   }) as unknown as LobeChatDatabase;
   async function measure<T>(bucket: ReturnType<typeof empty>, fn: () => Promise<T>) {
     total = bucket;
+    if (process.env.LOOP_PROFILE_SQL === '1') console.info('PHASE', fn.toString().slice(0, 90));
     plans?.phase(bucket);
     const { bytesRead, bytesWritten } = socket;
     const started = performance.now();

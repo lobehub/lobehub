@@ -33,8 +33,7 @@ import { policyNotice } from './terminalHistory';
 import { closeToolCard } from './toolCard';
 import { terminalSnapshot } from './traceDestination';
 import {
-  assertSourceMessage,
-  assertStillAuthorized,
+  assertCanAnswer,
   businessMetadata,
   readPlan,
   requireBranch,
@@ -99,8 +98,7 @@ function publicError(error: ChatMessageError | null, visitor: boolean) {
 // a transfer receipt or leave a live lease waiting for another owner.
 export async function closeIfRevoked(turn: LockedTurn) {
   try {
-    await assertStillAuthorized(turn);
-    await assertSourceMessage(turn);
+    await assertCanAnswer(turn);
     return false;
   } catch (error) {
     if (
@@ -313,7 +311,7 @@ export async function writeOutcome(
         row.userId,
         row.topicId,
         row.workspaceId ?? undefined,
-        settlement,
+        settlement ?? {},
       );
     } else if (!state.accessRevoked) conflict(state, 'HISTORY_CHANGED');
     if (state.child)

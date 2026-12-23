@@ -245,7 +245,9 @@ async function record(
     const cost = { plain: 4, tool: 9, approval: 16 }[workload];
     expect(writes).toBe(8 + cost * (steps - 1));
     expect(actions.inbox.sql).toBe(0);
-    expect(phases.acquire.spine).toBe(1);
+    // Admission reads the history once and stores it for every later step.
+    expect(phases.admit.spine).toBe(1);
+    expect(phases.acquire.spine).toBe(0);
     expect(phases.dispatch.spine + phases.finalize.spine + phases.commit.spine).toBe(0);
     expect(phases.dispatch.received).toBeGreaterThan(0);
     // A follow-up in the same topic costs no more than the send that opened it.

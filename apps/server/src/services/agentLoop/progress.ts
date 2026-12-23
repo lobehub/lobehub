@@ -72,6 +72,7 @@ async function progress(turn: LockedTurn, input: SaveProgressRequest) {
     row.userId,
     row.topicId,
     row.workspaceId ?? undefined,
+    {},
   );
   await writeState(turn, {
     ...turn.state,
