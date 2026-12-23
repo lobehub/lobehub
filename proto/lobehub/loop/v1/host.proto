@@ -82,6 +82,7 @@ message TurnEvent {
     Resumed resumed = 8;
     ToolCancelled tool_cancelled = 9;
     Finished finished = 10;
+    StepCompleted step_completed = 11;
   }
 }
 
@@ -124,4 +125,15 @@ message Finished {
   // The entry that asked the turn to finish early, if it did.
   string finish_early_entry_id = 8;
   repeated string pending_tool_message_ids = 9;
+}
+
+// Only sent when the start asked for it.
+message StepCompleted {
+  uint32 step_index = 1;
+  // Whether the run goes on, and the status the previous engine's state had.
+  bool should_continue = 2;
+  string status = 3;
+  // What the afterStep hooks of the previous engine got about the step: its
+  // presentation and the totals of the run.
+  string presentation_json = 4;
 }

@@ -62,121 +62,6 @@ CREATE TABLE "agent_documents" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE "agent_intervention_resolutions" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"resolution_request_id" uuid NOT NULL,
-	"operation_id" text NOT NULL,
-	"batch_id" text NOT NULL,
-	"source" text NOT NULL,
-	"user_id" text NOT NULL,
-	"workspace_id" text,
-	"actor_id" text NOT NULL,
-	"scope" text NOT NULL,
-	"selected_intervention_ids" jsonb NOT NULL,
-	"expected_versions" jsonb NOT NULL,
-	"expected_request_revision_hashes" jsonb NOT NULL,
-	"expected_item_count" integer NOT NULL,
-	"action" jsonb NOT NULL,
-	"custom_execution_input_hash" varchar(64),
-	"custom_execution_state" text,
-	"custom_execution_attempt" integer,
-	"custom_execution_lease_token" uuid,
-	"custom_execution_lease_expires_at" timestamp with time zone,
-	"custom_execution_result" jsonb,
-	"remember_tool_key" text,
-	"remember_effect_status" text,
-	"original_arguments" text,
-	"edited_arguments" text,
-	"original_request_revision_hash" text,
-	"edited_request_revision_hash" text,
-	"argument_effect_status" text,
-	"status" text DEFAULT 'resolving' NOT NULL,
-	"resolving_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"published_at" timestamp with time zone,
-	"continuation_started_at" timestamp with time zone,
-	"producer_ack_at" timestamp with time zone,
-	"terminal_at" timestamp with time zone,
-	"rolled_back_at" timestamp with time zone,
-	"version" integer DEFAULT 1 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "agent_intervention_resolutions_expected_item_count_check" CHECK ("agent_intervention_resolutions"."expected_item_count" > 0),
-	CONSTRAINT "agent_intervention_resolutions_custom_execution_input_hash_check" CHECK ("agent_intervention_resolutions"."custom_execution_input_hash" IS NULL OR "agent_intervention_resolutions"."custom_execution_input_hash" ~ '^[a-f0-9]{64}$'),
-	CONSTRAINT "agent_intervention_resolutions_custom_execution_state_check" CHECK ((
-        ("agent_intervention_resolutions"."custom_execution_state" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_input_hash" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_attempt" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_lease_token" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_lease_expires_at" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_result" IS NULL)
-        OR
-        ("agent_intervention_resolutions"."custom_execution_state" = 'pending'
-          AND "agent_intervention_resolutions"."custom_execution_attempt" = 0
-          AND "agent_intervention_resolutions"."custom_execution_lease_token" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_lease_expires_at" IS NULL
-          AND "agent_intervention_resolutions"."custom_execution_result" IS NULL)
-        OR
-        ("agent_intervention_resolutions"."custom_execution_state" = 'executing'
-          AND "agent_intervention_resolutions"."custom_execution_input_hash" IS NOT NULL
-          AND "agent_intervention_resolutions"."custom_execution_attempt" > 0
-          AND "agent_intervention_resolutions"."custom_execution_lease_token" IS NOT NULL
-          AND "agent_intervention_resolutions"."custom_execution_lease_expires_at" IS NOT NULL
-          AND "agent_intervention_resolutions"."custom_execution_result" IS NULL)
-        OR
-        ("agent_intervention_resolutions"."custom_execution_state" = 'completed'
-          AND "agent_intervention_resolutions"."custom_execution_input_hash" IS NOT NULL
-          AND "agent_intervention_resolutions"."custom_execution_attempt" > 0
-          AND "agent_intervention_resolutions"."custom_execution_lease_token" IS NOT NULL
-          AND "agent_intervention_resolutions"."custom_execution_lease_expires_at" IS NOT NULL
-          AND "agent_intervention_resolutions"."custom_execution_result" IS NOT NULL)
-      )),
-	CONSTRAINT "agent_intervention_resolutions_custom_execution_parent_status_check" CHECK ("agent_intervention_resolutions"."custom_execution_state" NOT IN ('executing', 'completed') OR "agent_intervention_resolutions"."status" IN ('resolving', 'published', 'acknowledged', 'completed')),
-	CONSTRAINT "agent_intervention_resolutions_version_check" CHECK ("agent_intervention_resolutions"."version" > 0)
-);
-
-CREATE TABLE "agent_interventions" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"operation_id" text NOT NULL,
-	"tool_call_id" text NOT NULL,
-	"tool_message_id" text,
-	"user_id" text NOT NULL,
-	"workspace_id" text,
-	"source" text NOT NULL,
-	"provider" text,
-	"interaction_kind" text NOT NULL,
-	"surface" text NOT NULL,
-	"system_action_eligibility" text NOT NULL,
-	"approval_mode" text,
-	"batch_id" text NOT NULL,
-	"activity_key" text NOT NULL,
-	"step_index" integer NOT NULL,
-	"item_index" integer NOT NULL,
-	"item_count" integer NOT NULL,
-	"sealed" boolean DEFAULT false NOT NULL,
-	"canonical_tool_key" text,
-	"request_revision_hash" text NOT NULL,
-	"allowed_actions" jsonb NOT NULL,
-	"risk" jsonb,
-	"review_token_hash" text NOT NULL,
-	"review_context" jsonb NOT NULL,
-	"sanitized_request" jsonb NOT NULL,
-	"deadline" timestamp with time zone NOT NULL,
-	"status" text DEFAULT 'pending' NOT NULL,
-	"resolution_id" uuid,
-	"resolving_at" timestamp with time zone,
-	"published_at" timestamp with time zone,
-	"resolved_at" timestamp with time zone,
-	"producer_ack_at" timestamp with time zone,
-	"version" integer DEFAULT 1 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "agent_interventions_review_token_hash_check" CHECK ("agent_interventions"."review_token_hash" ~ '^[a-f0-9]{64}$'),
-	CONSTRAINT "agent_interventions_request_revision_hash_check" CHECK ("agent_interventions"."request_revision_hash" ~ '^[a-f0-9]{64}$'),
-	CONSTRAINT "agent_interventions_step_index_check" CHECK ("agent_interventions"."step_index" >= 0),
-	CONSTRAINT "agent_interventions_item_bounds_check" CHECK ("agent_interventions"."item_count" > 0 AND "agent_interventions"."item_index" >= 0 AND "agent_interventions"."item_index" < "agent_interventions"."item_count"),
-	CONSTRAINT "agent_interventions_version_check" CHECK ("agent_interventions"."version" > 0)
-);
-
 CREATE TABLE "agent_operations" (
 	"id" text PRIMARY KEY NOT NULL,
 	"user_id" text NOT NULL,
@@ -302,6 +187,20 @@ CREATE TABLE "chat_groups" (
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "chat_groups_agents" (
+	"chat_group_id" text NOT NULL,
+	"agent_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"workspace_id" text,
+	"enabled" boolean DEFAULT true,
+	"order" integer DEFAULT 0,
+	"role" text DEFAULT 'participant',
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "chat_groups_agents_chat_group_id_agent_id_pk" PRIMARY KEY("chat_group_id","agent_id")
 );
 
 CREATE TABLE "user_connector_tools" (
@@ -581,6 +480,62 @@ CREATE TABLE "projects" (
 	CONSTRAINT "projects_completed_requires_human_review" CHECK ("projects"."status" <> 'completed' OR ("projects"."completed_review_id" IS NOT NULL AND "projects"."completed_at" IS NOT NULL))
 );
 
+CREATE TABLE "rbac_permissions" (
+	"id" text PRIMARY KEY NOT NULL,
+	"code" text NOT NULL,
+	"name" text NOT NULL,
+	"description" text,
+	"category" text NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "rbac_permissions_code_unique" UNIQUE("code")
+);
+
+CREATE TABLE "rbac_role_permissions" (
+	"role_id" text NOT NULL,
+	"permission_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "rbac_role_permissions_role_id_permission_id_pk" PRIMARY KEY("role_id","permission_id")
+);
+
+CREATE TABLE "rbac_roles" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"display_name" text NOT NULL,
+	"description" text,
+	"is_system" boolean DEFAULT false NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"metadata" jsonb DEFAULT '{}'::jsonb,
+	"workspace_id" text,
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "rbac_user_roles" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" text NOT NULL,
+	"role_id" text NOT NULL,
+	"workspace_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"expires_at" timestamp with time zone
+);
+
+CREATE TABLE "resource_permissions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"resource_type" text NOT NULL,
+	"resource_id" text NOT NULL,
+	"workspace_id" text NOT NULL,
+	"user_id" text,
+	"access_level" text NOT NULL,
+	"created_by" text,
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "tasks" (
 	"id" text PRIMARY KEY NOT NULL,
 	"identifier" text NOT NULL,
@@ -780,20 +735,6 @@ ALTER TABLE "agent_documents" ADD CONSTRAINT "agent_documents_deleted_by_user_id
 
 ALTER TABLE "agent_documents" ADD CONSTRAINT "agent_documents_deleted_by_agent_id_agents_id_fk" FOREIGN KEY ("deleted_by_agent_id") REFERENCES "public"."agents"("id") ON DELETE set null ON UPDATE no action;
 
-ALTER TABLE "agent_intervention_resolutions" ADD CONSTRAINT "agent_intervention_resolutions_operation_id_agent_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "agent_intervention_resolutions" ADD CONSTRAINT "agent_intervention_resolutions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "agent_intervention_resolutions" ADD CONSTRAINT "agent_intervention_resolutions_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "agent_interventions" ADD CONSTRAINT "agent_interventions_operation_id_agent_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "agent_interventions" ADD CONSTRAINT "agent_interventions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "agent_interventions" ADD CONSTRAINT "agent_interventions_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "agent_interventions" ADD CONSTRAINT "agent_interventions_resolution_id_agent_intervention_resolutions_id_fk" FOREIGN KEY ("resolution_id") REFERENCES "public"."agent_intervention_resolutions"("id") ON DELETE set null ON UPDATE no action;
-
 ALTER TABLE "agent_operations" ADD CONSTRAINT "agent_operations_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "agent_operations" ADD CONSTRAINT "agent_operations_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE set null ON UPDATE no action;
@@ -819,6 +760,14 @@ ALTER TABLE "ai_providers" ADD CONSTRAINT "ai_providers_workspace_id_workspaces_
 ALTER TABLE "chat_groups" ADD CONSTRAINT "chat_groups_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "chat_groups" ADD CONSTRAINT "chat_groups_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "chat_groups_agents" ADD CONSTRAINT "chat_groups_agents_chat_group_id_chat_groups_id_fk" FOREIGN KEY ("chat_group_id") REFERENCES "public"."chat_groups"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "chat_groups_agents" ADD CONSTRAINT "chat_groups_agents_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "chat_groups_agents" ADD CONSTRAINT "chat_groups_agents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "chat_groups_agents" ADD CONSTRAINT "chat_groups_agents_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "user_connector_tools" ADD CONSTRAINT "user_connector_tools_user_connector_id_user_connectors_id_fk" FOREIGN KEY ("user_connector_id") REFERENCES "public"."user_connectors"("id") ON DELETE cascade ON UPDATE no action;
 
@@ -915,6 +864,24 @@ ALTER TABLE "projects" ADD CONSTRAINT "projects_coordinator_agent_id_agents_id_f
 ALTER TABLE "projects" ADD CONSTRAINT "projects_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "projects" ADD CONSTRAINT "projects_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "rbac_role_permissions" ADD CONSTRAINT "rbac_role_permissions_role_id_rbac_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."rbac_roles"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "rbac_role_permissions" ADD CONSTRAINT "rbac_role_permissions_permission_id_rbac_permissions_id_fk" FOREIGN KEY ("permission_id") REFERENCES "public"."rbac_permissions"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "rbac_roles" ADD CONSTRAINT "rbac_roles_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "rbac_user_roles" ADD CONSTRAINT "rbac_user_roles_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "rbac_user_roles" ADD CONSTRAINT "rbac_user_roles_role_id_rbac_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."rbac_roles"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "rbac_user_roles" ADD CONSTRAINT "rbac_user_roles_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "resource_permissions" ADD CONSTRAINT "resource_permissions_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "resource_permissions" ADD CONSTRAINT "resource_permissions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "resource_permissions" ADD CONSTRAINT "resource_permissions_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "tasks" ADD CONSTRAINT "tasks_created_by_user_id_users_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
@@ -1018,30 +985,6 @@ CREATE INDEX "agent_documents_document_id_idx" ON "agent_documents" USING btree 
 
 CREATE UNIQUE INDEX "agent_documents_agent_document_user_unique" ON "agent_documents" USING btree ("agent_id","document_id","user_id");
 
-CREATE UNIQUE INDEX "agent_intervention_resolutions_request_unique" ON "agent_intervention_resolutions" USING btree ("resolution_request_id");
-
-CREATE INDEX "agent_intervention_resolutions_owner_batch_idx" ON "agent_intervention_resolutions" USING btree ("user_id","workspace_id","batch_id");
-
-CREATE INDEX "agent_intervention_resolutions_status_created_idx" ON "agent_intervention_resolutions" USING btree ("status","created_at");
-
-CREATE UNIQUE INDEX "agent_interventions_operation_batch_tool_call_unique" ON "agent_interventions" USING btree ("operation_id","batch_id","tool_call_id");
-
-CREATE UNIQUE INDEX "agent_interventions_review_token_hash_unique" ON "agent_interventions" USING btree ("review_token_hash");
-
-CREATE UNIQUE INDEX "agent_interventions_operation_batch_item_unique" ON "agent_interventions" USING btree ("operation_id","batch_id","item_index");
-
-CREATE UNIQUE INDEX "agent_interventions_owner_activity_item_unique" ON "agent_interventions" USING btree ("user_id","activity_key","item_index");
-
-CREATE INDEX "agent_interventions_owner_status_deadline_idx" ON "agent_interventions" USING btree ("user_id","workspace_id","status","deadline");
-
-CREATE INDEX "agent_interventions_owner_batch_idx" ON "agent_interventions" USING btree ("user_id","workspace_id","batch_id","item_index");
-
-CREATE INDEX "agent_interventions_activity_key_idx" ON "agent_interventions" USING btree ("user_id","activity_key");
-
-CREATE INDEX "agent_interventions_status_deadline_idx" ON "agent_interventions" USING btree ("status","deadline");
-
-CREATE INDEX "agent_interventions_resolution_id_idx" ON "agent_interventions" USING btree ("resolution_id");
-
 CREATE INDEX "agent_operations_user_id_idx" ON "agent_operations" USING btree ("user_id");
 
 CREATE INDEX "agent_operations_workspace_id_idx" ON "agent_operations" USING btree ("workspace_id");
@@ -1099,6 +1042,12 @@ CREATE INDEX "chat_groups_group_id_idx" ON "chat_groups" USING btree ("group_id"
 CREATE INDEX "chat_groups_workspace_id_idx" ON "chat_groups" USING btree ("workspace_id");
 
 CREATE INDEX "chat_groups_workspace_visibility_idx" ON "chat_groups" USING btree ("workspace_id","visibility","user_id");
+
+CREATE INDEX "chat_groups_agents_user_id_idx" ON "chat_groups_agents" USING btree ("user_id");
+
+CREATE INDEX "chat_groups_agents_agent_id_idx" ON "chat_groups_agents" USING btree ("agent_id");
+
+CREATE INDEX "chat_groups_agents_workspace_id_idx" ON "chat_groups_agents" USING btree ("workspace_id");
 
 CREATE UNIQUE INDEX "user_connector_tools_connector_tool_unique" ON "user_connector_tools" USING btree ("user_connector_id","tool_name");
 
@@ -1269,6 +1218,36 @@ CREATE INDEX "projects_workspace_visibility_idx" ON "projects" USING btree ("wor
 CREATE INDEX "projects_status_updated_at_idx" ON "projects" USING btree ("status","updated_at");
 
 CREATE INDEX "projects_coordinator_agent_id_idx" ON "projects" USING btree ("coordinator_agent_id");
+
+CREATE INDEX "rbac_role_permissions_role_id_idx" ON "rbac_role_permissions" USING btree ("role_id");
+
+CREATE INDEX "rbac_role_permissions_permission_id_idx" ON "rbac_role_permissions" USING btree ("permission_id");
+
+CREATE INDEX "rbac_roles_workspace_id_idx" ON "rbac_roles" USING btree ("workspace_id");
+
+CREATE UNIQUE INDEX "rbac_roles_name_workspace_unique" ON "rbac_roles" USING btree ("name",COALESCE("workspace_id", ''));
+
+CREATE UNIQUE INDEX "rbac_user_roles_user_role_scope_unique" ON "rbac_user_roles" USING btree ("user_id","role_id",COALESCE("workspace_id", ''));
+
+CREATE INDEX "rbac_user_roles_user_id_idx" ON "rbac_user_roles" USING btree ("user_id");
+
+CREATE INDEX "rbac_user_roles_role_id_idx" ON "rbac_user_roles" USING btree ("role_id");
+
+CREATE INDEX "rbac_user_roles_workspace_id_idx" ON "rbac_user_roles" USING btree ("workspace_id");
+
+CREATE UNIQUE INDEX "resource_permissions_workspace_resource_unique" ON "resource_permissions" USING btree ("workspace_id","resource_type","resource_id") WHERE "resource_permissions"."user_id" is null;
+
+CREATE UNIQUE INDEX "resource_permissions_workspace_resource_user_id_unique" ON "resource_permissions" USING btree ("workspace_id","resource_type","resource_id","user_id") WHERE "resource_permissions"."user_id" is not null;
+
+CREATE INDEX "resource_permissions_resource_idx" ON "resource_permissions" USING btree ("resource_type","resource_id");
+
+CREATE INDEX "resource_permissions_workspace_idx" ON "resource_permissions" USING btree ("workspace_id");
+
+CREATE INDEX "resource_permissions_user_id_idx" ON "resource_permissions" USING btree ("user_id");
+
+CREATE INDEX "resource_permissions_created_by_idx" ON "resource_permissions" USING btree ("created_by");
+
+CREATE INDEX "resource_permissions_workspace_user_idx" ON "resource_permissions" USING btree ("workspace_id","user_id");
 
 CREATE UNIQUE INDEX "tasks_identifier_idx" ON "tasks" USING btree ("identifier","created_by_user_id") WHERE "tasks"."workspace_id" is null;
 

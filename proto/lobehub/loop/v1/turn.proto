@@ -44,6 +44,8 @@ message StartRequest {
   // Suspended behaviour this deployment turned on. Empty keeps the behaviour
   // of the previous engine. An unknown name is refused.
   repeated string features = 15;
+  // Some hook of the run wants to hear about every step.
+  bool step_events = 16;
 }
 
 message StartResponse {
