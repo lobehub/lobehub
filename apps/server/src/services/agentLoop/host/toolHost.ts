@@ -16,6 +16,7 @@ import type { McpInteraction, McpQuestion } from '@/server/services/toolExecutio
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import type { ChildLauncher } from './children';
+import { groupStarted } from './childResult';
 import {
   type Continuation,
   openContinuation,
@@ -31,7 +32,12 @@ import {
   ToolExecution,
   wait,
 } from './execution';
-import { INTERNAL_IDENTIFIER, runInternalCall } from './internalCalls';
+import {
+  CHECK_SOURCES,
+  checkContextSources,
+  INTERNAL_IDENTIFIER,
+  runInternalCall,
+} from './internalCalls';
 import { returnResult } from './lateResult';
 import { type HostOperation, isEnded, loadOperation } from './operation';
 import { answerFailed, answerMcpCall, describeQuestion, readAnswers, unanswered } from './question';
@@ -103,6 +109,10 @@ export class ToolHost {
   ): AsyncGenerator<ExecuteToolEvent> {
     const { store } = this.services;
     const call = await this.prepare(request);
+    if (request.identifier === INTERNAL_IDENTIFIER && request.apiName === CHECK_SOURCES) {
+      yield* this.checkSources(call);
+      return;
+    }
     const { id, index } = call;
     await this.listen();
 
@@ -152,6 +162,19 @@ export class ToolHost {
         throw new ConnectError('No result before the deadline', Code.DeadlineExceeded);
     } finally {
       if (!signal.aborted) detach();
+    }
+  }
+
+  private async *checkSources(call: PreparedCall): AsyncGenerator<ExecuteToolEvent> {
+    const { db } = this.services;
+    const startedAt = Date.now();
+    yield acceptedEvent();
+    try {
+      const result = await checkContextSources({ db, ...call });
+      yield resultEvent(call.request.dispatchId, startedAt, { attempts: 1, result });
+    } catch (error) {
+      // Nothing may be sent to a model before this has an answer.
+      throw new ConnectError(`Cannot check the sources: ${error}`, Code.Unavailable);
     }
   }
 
@@ -386,6 +409,17 @@ export class ToolHost {
         reason: 'remote',
         row: reply.row,
       });
+    const members = reply.row.anchors.filter((anchor) => !anchor.settled);
+    // Before the reply, so that a lost process cannot leave a group without an end.
+    if (members.length)
+      await untilDone(() =>
+        groupStarted(this.services, dispatchId, request.scope!, {
+          anchorIds: members.map(({ id }) => id),
+          expectedMembers: reply.row.anchors.length,
+          parentOperationId: operation.id,
+          toolMessageId: request.toolMessageId,
+        }),
+      );
     return deferredEvent({
       childTurnId: reply.row.childTurnId,
       reason: 'child',
@@ -488,6 +522,18 @@ function timeout(ms: number): AbortSignal {
   const controller = new AbortController();
   void wait(ms).then(() => controller.abort());
   return controller.signal;
+}
+
+/** For work nobody else repeats. */
+async function untilDone(work: () => Promise<void>) {
+  for (let delayMs = 500; ; delayMs = Math.min(delayMs * 2, 30_000)) {
+    try {
+      return await work();
+    } catch (error) {
+      console.error('[AgentLoop] Cannot end a group action yet', error);
+      await wait(delayMs);
+    }
+  }
 }
 
 const isShellWait = (state?: Record<string, unknown>): state is ShellWait =>

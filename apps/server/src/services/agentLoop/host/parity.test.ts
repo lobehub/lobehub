@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
-import { messages } from '@/database/schemas';
+import { agentOperations, chatGroups, messagePlugins, messages } from '@/database/schemas';
 import { buildHost } from '@/server/modules/AgentRuntime/buildHost';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import * as executorHelpers from '@/server/modules/AgentRuntime/executorHelpers';
@@ -20,9 +20,11 @@ import { getTestDB } from '../../../../../../packages/database/src/core/getTestD
 import {
   call,
   clean,
+  execute,
   executeResult,
   fullState,
   ids,
+  noChildren,
   parse,
   request,
   seed,
@@ -30,12 +32,14 @@ import {
   storedByGo,
   toolRow,
 } from './host.testHelper';
+import { childAnchorId, childTurnId } from './operation';
 import { toolRunFacts, type ToolStepFacts } from './runtime';
 import { ToolHost } from './toolHost';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
 const db = await getTestDB();
+type StartMember = NonNullable<RuntimeExecutorContext['execGroupMember']>;
 type Execute = (context: ToolExecutionContext) => ToolRunResult | Promise<ToolRunResult>;
 
 let events: { event: any; type: string }[] = [];
@@ -77,14 +81,22 @@ function observe(run: Execute, mock?: ToolRunResult) {
 }
 
 /** Runs the call through the previous engine's own executor and message rows. */
-async function previous(state: AgentState, run: Execute, mock?: ToolRunResult, tool = call) {
+async function previous(
+  state: AgentState,
+  run: Execute,
+  mock?: ToolRunResult,
+  tool = call,
+  execGroupMember: StartMember = vi.fn(),
+) {
   await seed(db, { operation: { trigger: state.origin!.trigger }, tool, toolRow: false });
+  if (state.origin!.groupId)
+    await db.insert(chatGroups).values({ id: state.origin!.groupId, userId: ids.user });
   observe(run, mock);
   const host = buildHost({
     abortSignal: new AbortController().signal,
     agentShareVisitor: state.principal?.actor?.shareVisitor,
     cancelVirtualSubAgent: vi.fn(),
-    execGroupMember: vi.fn(),
+    execGroupMember,
     execVirtualSubAgent: vi.fn(),
     billingAgentId: ids.agent,
     hookDispatcher,
@@ -388,5 +400,100 @@ describe('ExecuteTool against the previous engine', () => {
     const host = new ToolHost(services(db));
     await executeResult(host, await request(undefined, { step: { attempt: 2 } }));
     expect(events.map(({ type }) => type)).toEqual(['beforeToolCall', 'afterToolCall']);
+  });
+
+  it('starts the members of a group and leaves the same rows', async () => {
+    const state = fullState({ origin: { ...fullState().origin, groupId: 'host-group' } });
+    const run: Execute = async ({ agentMember }) => {
+      const { startedCount } = await agentMember!.run({
+        members: ['a', 'b', 'c'].map((agentId) => ({ agentId, instruction: `ask ${agentId}` })),
+        mode: 'in_group',
+        onComplete: 'finish',
+      });
+      expect(startedCount).toBe(2);
+      return { content: '', deferred: true, state: { type: 'broadcast' }, success: true };
+    };
+    const starter = () =>
+      vi.fn(async ({ agentId }: { agentId: string }) =>
+        agentId === 'b'
+          ? { error: 'no such agent', started: false }
+          : { started: true, threadId: `thread-${agentId}` },
+      );
+    // The IDs are the only thing that may differ.
+    const known = (rows: { id: string }[], value: unknown) =>
+      rows.reduce(
+        (text, { id }, index) => text.replaceAll(id, `row-${index}`),
+        JSON.stringify(value),
+      );
+
+    const legacyStart = starter();
+    await previous(state, run, undefined, call, legacyStart as never);
+    const [action] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(eq(messages.parentId, ids.assistant));
+    const legacyAnchors = await db
+      .select({
+        content: messages.content,
+        error: messagePlugins.error,
+        id: messages.id,
+        metadata: messages.metadata,
+        state: messagePlugins.state,
+        toolCallId: messagePlugins.toolCallId,
+      })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(eq(messages.parentId, action.id))
+      .orderBy(messagePlugins.toolCallId);
+    const legacyRow = await toolRow(db, action.id);
+
+    await seed(db);
+    await db.insert(chatGroups).values({ id: 'host-group', userId: ids.user });
+    await db.update(agentOperations).set({ chatGroupId: 'host-group' });
+    observe(run);
+    const startMember = starter();
+    const children = { ...noChildren, startMember } as never;
+    const reply = await execute(
+      new ToolHost(services(db, { children })),
+      await request(toolRunFacts(state)),
+    );
+    if (reply.case !== 'deferred') throw new Error(`Got ${reply.case}`);
+    expect(reply.value).toMatchObject({ childTurnId: '', reason: 'child' });
+    const { anchors, metadata, state: rowState } = parse(reply.value.requestJson);
+
+    expect(legacyAnchors).toHaveLength(3);
+    expect(
+      anchors.map(({ content = '', error = null, id, metadata, state, toolCallId }: any) => ({
+        content,
+        error,
+        id,
+        metadata,
+        state,
+        toolCallId,
+      })),
+    ).toEqual(
+      legacyAnchors.map(({ metadata, ...anchor }, index) => ({
+        ...anchor,
+        id: childAnchorId('dispatch', `${ids.toolCall}::m${index}`),
+        metadata: { groupMemberAnchor: (metadata as any).groupMemberAnchor },
+      })),
+    );
+    expect(anchors.map((anchor: any) => [anchor.childTurnId, anchor.settled])).toEqual([
+      [childTurnId('dispatch', 0), undefined],
+      [undefined, true],
+      [childTurnId('dispatch', 2), undefined],
+    ]);
+    expect(rowState).toEqual(legacyRow.state);
+    expect(metadata).toEqual({ agentCouncil: true });
+    expect((legacyRow.metadata as any).agentCouncil).toBe(true);
+
+    const asked = (spy: ReturnType<typeof starter>, rows: { id: string }[]) =>
+      spy.mock.calls.map(([params]) => {
+        const { turnId: _own, ...rest } = params as { agentId: string; turnId?: string };
+        return parse(known(rows, rest));
+      });
+    expect(asked(startMember, [{ id: ids.tool }, ...anchors])).toEqual(
+      asked(legacyStart, [action, ...legacyAnchors]),
+    );
   });
 });

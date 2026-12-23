@@ -7,16 +7,18 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
-import { agentOperations, messages } from '@/database/schemas';
+import { agentOperations, chatGroups, messages } from '@/database/schemas';
 import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
 import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
 } from '@/server/modules/AgentLoop/proto/signal_pb';
+import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
+import * as replay from '@/server/services/contextReplay';
 import { mcpService } from '@/server/services/mcp';
 import * as resume from '@/server/services/mcp/elicitation/resume';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import { type HostStore, memoryStore } from '@/server/services/redis/loopHost';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 import { afterTaskStats, drainAfterTasks } from '@/server/utils/requestScope';
@@ -39,9 +41,9 @@ import {
   toolRow,
 } from './host.testHelper';
 import { INTERNAL_IDENTIFIER } from './internalCalls';
-import { childTurnId } from './operation';
+import { childAnchorId, childTurnId } from './operation';
 import { toolRunFacts } from './runtime';
-import { ToolHost } from './toolHost';
+import { type HostServices, ToolHost } from './toolHost';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
@@ -397,6 +399,107 @@ describe('waiting for children', () => {
   });
 });
 
+describe('a group action', () => {
+  // The three members are the turns below; the second one cannot start.
+  const start = async (store: HostStore, signal: HostServices['signal'], ends: () => void) => {
+    mockTool(async ({ agentMember }) => {
+      await agentMember!.run({
+        members: ['a', 'b', 'c'].map((agentId) => ({ agentId, instruction: 'go' })),
+        mode: 'in_group',
+        onComplete: 'resume',
+      });
+      return { content: '', deferred: true, state: { type: 'broadcast' }, success: true };
+    });
+    const startMember = vi.fn(async ({ agentId }: { agentId: string }) => {
+      if (agentId === 'c') await ends();
+      return { started: agentId !== 'b' };
+    });
+    const children = { ...noChildren, startMember } as never;
+    await db.update(agentOperations).set({ chatGroupId: 'host-group' });
+    const facts = toolRunFacts({ origin: { groupId: 'host-group' } } as never);
+    return execute(new ToolHost(services(db, { children, signal, store })), await request(facts));
+  };
+  const report = async (store: HostStore, signal: HostServices['signal'], index: number) => {
+    const { reportChild } = await import('./childResult');
+    const child = {
+      createdAt: new Date(1000),
+      id: childTurnId('dispatch', index),
+      metadata: {
+        groupMemberBridge: {
+          anchorMessageId: childAnchorId('dispatch', `${ids.toolCall}::m${index}`),
+          expectedMembers: 3,
+          groupToolMessageId: ids.tool,
+          mode: 'in_group',
+          onComplete: 'resume',
+          parentOperationId: ids.turn,
+        },
+      },
+      parentOperationId: ids.turn,
+    };
+    const state = { messages: [], origin: { agentId: 'member' } };
+    const childScope = { ...scope, parentDispatchId: 'dispatch' };
+    await reportChild(
+      { db, signal, store },
+      child as never,
+      childScope as never,
+      state as never,
+      'done',
+    );
+  };
+  const sent = (signal: { mock: { calls: any[][] } }) =>
+    signal.mock.calls.map(([{ kind }]) => kind.value.dispatchId);
+
+  beforeEach(async () => {
+    await db.insert(chatGroups).values({ id: 'host-group', userId: ids.user });
+  });
+
+  it('ends after its last member, whichever comes last', async () => {
+    const accepted = async () => create(SignalResponseSchema, { status: SignalStatus.ACCEPTED });
+    const [first, last] = [0, 2].map((i) => childAnchorId('dispatch', `${ids.toolCall}::m${i}`));
+
+    // One member ends before the action has started them all.
+    const store = memoryStore();
+    const signal = vi.fn(accepted);
+    const reply = await start(store, signal, () => report(store, signal, 0));
+    expect(reply.case).toBe('deferred');
+    expect(sent(signal)).toEqual([first]);
+    await report(store, signal, 2);
+    expect(sent(signal)).toEqual([first, last, 'dispatch']);
+
+    // All of them do.
+    const other = memoryStore();
+    const early = vi.fn(accepted);
+    await start(other, early, async () => {
+      await report(other, early, 0);
+      await report(other, early, 2);
+    });
+    expect(sent(early)).toEqual([first, last, 'dispatch']);
+  });
+
+  it('fails at once when no member can start', async () => {
+    mockTool(async ({ agentMember }) => {
+      const { errors, started } = await agentMember!.run({
+        members: ['a', 'b'].map((agentId) => ({ agentId, instruction: 'go' })),
+        mode: 'in_group',
+        onComplete: 'resume',
+      });
+      expect(started).toBe(false);
+      return { content: errors!.join(), success: false };
+    });
+    const startMember = vi.fn(async () => ({ error: 'full', started: false }));
+    const signal = vi.fn();
+    const children = { ...noChildren, startMember } as never;
+    await db.update(agentOperations).set({ chatGroupId: 'host-group' });
+    const result = await executeResult(
+      new ToolHost(services(db, { children, signal })),
+      await request(toolRunFacts({ origin: { groupId: 'host-group' } } as never)),
+    );
+    expect(result).toMatchObject({ content: 'full,full', success: false });
+    expect(parse(result.metadataJson).anchors).toBeUndefined();
+    expect(signal).not.toHaveBeenCalled();
+  });
+});
+
 describe('questions of an MCP server', () => {
   const requests = {
     name: {
@@ -576,6 +679,51 @@ describe('calls Go makes for itself', () => {
     );
     expect(cut.content.length).toBeLessThan(content.length);
     expect(cut.content).not.toContain('Agent Document ID');
+  });
+
+  it('stores an image once, for the user of the turn', async () => {
+    const upload = vi
+      .spyOn(ServerBlobStore.prototype, 'persistBase64')
+      .mockResolvedValue({ fileId: 'file', url: 'https://files.example/a.png' } as never);
+    const host = new ToolHost(services(db));
+    const message = await internal('save_generated_image', { data: 'QUJD', mimeType: 'image/png' });
+    const [first] = [await executeResult(host, message), await executeResult(host, message)];
+    expect(parse(first.stateJson)).toEqual({ fileId: 'file', url: 'https://files.example/a.png' });
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][0]).toBe('QUJD');
+  });
+
+  it('checks the sources of the context again every time', async () => {
+    const check = vi.spyOn(replay, 'revokedContextSources');
+    check.mockResolvedValueOnce([]).mockResolvedValueOnce(['doc']);
+    const shareVisitor = { agentId: ids.agent, shareId: 'share', visitorUserId: 'visitor' };
+    const host = new ToolHost(services(db));
+    const message = await request(
+      toolRunFacts({ principal: { actor: { shareVisitor } } } as never),
+      {
+        apiName: 'check_context_sources',
+        argumentsJson: JSON.stringify({ ids: ['doc', 'file'] }),
+        identifier: INTERNAL_IDENTIFIER,
+        scope: { ...scope, visitor: { shareId: 'share', userId: 'visitor' } },
+      },
+    );
+    const states = [await executeResult(host, message), await executeResult(host, message)].map(
+      ({ stateJson }) => parse(stateJson),
+    );
+    expect(states).toEqual([{ revoked: [] }, { revoked: ['doc'] }]);
+    expect(check).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agentId: ids.agent,
+        shareVisitor,
+        topicId: ids.topic,
+        userId: ids.user,
+      }),
+      ['doc', 'file'],
+    );
+
+    // Without an answer nothing may be sent to a model.
+    check.mockRejectedValueOnce(new Error('database'));
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
   });
 
   it('fails an unknown one', async () => {

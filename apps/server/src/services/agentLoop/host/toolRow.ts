@@ -5,7 +5,10 @@ import { childAnchorId } from './operation';
 type CreateMessage = Parameters<MessageModel['create']>[0];
 type ToolMessageUpdate = Parameters<MessageModel['updateToolMessage']>[1];
 
-/** A tool row a group action adds for one of its members. Go writes it. */
+/**
+ * A tool row a group action adds below its own row for one of its members, with
+ * the same call but its own `toolCallId`. Go writes it.
+ */
 export interface MemberAnchor {
   agentId?: string;
   /** The turn whose end fills this row. */

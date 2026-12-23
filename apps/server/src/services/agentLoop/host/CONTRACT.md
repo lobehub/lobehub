@@ -96,7 +96,7 @@ Go may therefore see one result twice, over a stream and as a signal.
 
 | `reason` | Meaning                                                                    | How it goes on                                                                                              |
 | -------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `child`  | Waits for one sub-agent (`child_turn_id`) or for group members (`anchors`) | Go answers when the children end. Do not call again. No continuation                                        |
+| `child`  | Waits for one sub-agent (`child_turn_id`) or for group members (`anchors`) | This server signals the result when the children end, see below. Do not call again. No continuation         |
 | `input`  | An MCP server asks the user. `request` is an `McpInputRequest`             | Call again with `continuation` and `answer_json`. At `next_check_ms` call again with an empty `answer_json` |
 | `remote` | A device command reports by itself. `state` is its card                    | The report arrives from outside. At `next_check_ms` call again with `continuation`                          |
 
@@ -106,18 +106,36 @@ request that goes on carries the same `dispatch_id` and `attempt`, and a new
 
 `request_json`, only the keys that exist:
 
-| Key        | Content                                                                               |
-| ---------- | ------------------------------------------------------------------------------------- |
-| `state`    | Merge into the plugin state of the row                                                |
-| `metadata` | Merge into the metadata of the row                                                    |
-| `anchors`  | Tool rows to insert below the same assistant message, by ID, ignoring ones that exist |
-| `request`  | The question for the user                                                             |
+| Key        | Content                                                                         |
+| ---------- | ------------------------------------------------------------------------------- |
+| `state`    | Merge into the plugin state of the row                                          |
+| `metadata` | Merge into the metadata of the row                                              |
+| `anchors`  | Tool rows to insert below the row of this call, by ID, ignoring ones that exist |
+| `request`  | The question for the user                                                       |
 
 `MemberAnchor`: `id`, `toolCallId`, `agentId?`, `state?`, `metadata?`, and
 either `childTurnId` (its end fills the row) or `settled: true` with `content?`
-and `error?` (the member did not start).
+and `error?` (the member did not start). An anchor row is a copy of the call's
+row with `parent_id = tool_message_id`, its own `id`, and its own `toolCallId`
+(`<tool_call_id>::m<index>`) in `message_plugins`.
 
-A child may end before its `Deferred` reaches Go.
+### Results of children
+
+The `finished` event of a child makes this server assemble the result and send
+`TurnService.Signal(tool_result)` to the parent.
+
+| Child                       | `dispatch_id`                                                               | `signal_id`                       |
+| --------------------------- | --------------------------------------------------------------------------- | --------------------------------- |
+| Sub-agent, single member    | The call: `scope.parent_dispatch_id` of the child                           | `tool_result:child:<child turn>`  |
+| One of several members      | `MemberAnchor.id`. Fills that row and does not go on yet                    | `tool_result:child:<child turn>`  |
+| All members of the call     | The call, after every started member was accepted                           | `tool_result:group:<dispatch_id>` |
+| Sub-agent in the background | No signal. The answer is stored by this server and starts a turn of its own |                                   |
+
+- A result may arrive before the `Deferred`. Keep it.
+- `metadata_json.mergeState: true`: merge `state_json` into the state the row
+  has after `Deferred.request_json.state` was applied. Without it, replace.
+- What happens after the call is answered stands in the row's own state:
+  `onComplete: "finish"` ends the turn without another model request.
 
 `answer_json` is `Record<requestKey, {action: "accept"|"decline"|"cancel",
 content?}>`. `readAnswers` checks it. A bad answer ends the call with a failure,
@@ -128,10 +146,15 @@ so the user's route has to check it first.
 `identifier: "lobehub-internal"`. Not offered to the model. Same envelope, no
 hooks.
 
-| `api_name`             | `arguments_json`                                                                | Result                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `archive_tool_result`  | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call | `content` is the text for the model. When the archive fails it is only cut |
-| `save_generated_image` | `{data, mimeType?}`, base64                                                     | `state_json` is `{fileId, url}`                                            |
+| `api_name`              | `arguments_json`                                                                | Result                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call | `content` is the text for the model. When the archive fails it is only cut |
+| `save_generated_image`  | `{data, mimeType?}`, base64                                                     | `state_json` is `{fileId, url}`                                            |
+| `check_context_sources` | `{ids: string[]}`                                                               | `state_json` is `{revoked: string[]}`                                      |
+
+`check_context_sources` is evaluated on every request, also on a repeated one.
+It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
+model.
 
 ## Late results
 
@@ -141,3 +164,69 @@ the ended turn itself. It finds the row by `tool_message_id` and
 only replaced while it is still what the turn left there: `Tool execution was
 aborted by user.` or `current_json.content` of the response, which Go sets when
 it left anything else.
+
+## Decisions
+
+`TurnService.Signal`, sent by this server when a user decides:
+
+| Kind       | `signal_id`                                  | Content                                                                     |
+| ---------- | -------------------------------------------- | --------------------------------------------------------------------------- |
+| `decision` | `decision:<resolution_id>:<tool_message_id>` | `kind`: `approve`, `reject_continue`, `answer`, `skip`. One signal per call |
+| `stop`     | `decision:<resolution_id>:stop`              | `reason: "user_stopped"`                                                    |
+
+- `tool_message_id` names the call. `action_id` is not set.
+- `batch_size` calls share a `resolution_id`. Apply them together. When one of
+  them is refused, drop those that arrived: the user gets the whole batch back.
+- `arguments_json` of an approval is what the call runs with. It is always sent
+  and may equal what the model wrote.
+- `answer.state_json` is merged into the state of the row, unless its `type` is
+  `"blocked"`, which replaces it: a hook withheld the answer.
+- `reason` is the user's own text. Empty when there was none.
+- `CONFLICT` (another decision came first) and `TURN_ENDED` are final. After any
+  other failure the same signal comes again.
+
+## OnTurnEvent
+
+Every event is stored with its transition and repeated until it is confirmed.
+It is recognized by `event_id` for 7 days, and each of its steps is done once.
+
+| Kind                 | Send it after                                                                                                     | What happens here                                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `approval_requested` | The operation is `waiting_for_human` and the tool rows carry `intervention` (`pending`, `batchId`, `operationId`) | The `beforeHumanIntervention` hook, then the review records and the notification. Nothing when a call was decided meanwhile                               |
+| `parked`             | The operation has the status in the event                                                                         | `waiting_for_human`: signals, `onComplete` hooks, task board, fee, run slot. `waiting_for_async_tool`: signals. All: run meter                            |
+| `resumed`            | The operation is `running` again                                                                                  | Takes the run slot without a limit, run meter                                                                                                             |
+| `tool_cancelled`     | The stop was decided                                                                                              | Cancels the calls on the replica that runs them, also calls that arrive later                                                                             |
+| `finished`           | The end is committed: operation, messages, topic, thread, usage                                                   | Result for the parent, signals, verify plan, hooks, run slot, fee, open reviews, steers back into the queue, next message, `AttachTrace` with the signals |
+
+- `parked`, `resumed` and `finished` of one turn come in order, each after the
+  previous one was confirmed. `approval_requested` and `tool_cancelled` must not
+  hold the others back.
+- `Unavailable`, `DeadlineExceeded`, `Unknown` and `Internal`: send again.
+  `NotFound`, `PermissionDenied` and `InvalidArgument` will not change.
+- Give a call at least 60 seconds. It goes on here when Go stops waiting, and
+  the next try joins it.
+- `Finished.reason` is the `completion_reason` of the operation, except
+  `"timeout"` when Go stopped a child at its own time limit.
+- `Finished.final_message_id` is the last assistant message of the turn.
+- `Finished.steers`: only those no model request has used. Those with
+  `join_only` are dropped here, their sender keeps them.
+- `ApprovalRequested.unknown_api`: one of the calls names an API no definition
+  of the turn has.
+
+### What the events read
+
+The turn ID starts with `op_go_`. These have to be stored by the first commit or
+kept up to date by Go:
+
+| Place                          | Key                                                                                                                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_operations`             | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger` |
+| `agent_operations.metadata`    | `_hooks`, `agentSignal`, `lineage`, `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge`    |
+| `agent_operations.app_context` | `sourceMessageId`, `scope`, `groupId`                                                                                                                                              |
+| Assistant rows                 | `metadata.operationId`                                                                                                                                                             |
+| Tool rows                      | `metadata.loopAction.dispatchId`                                                                                                                                                   |
+| `scope` of a child             | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                             |
+
+`groupMemberBridge`: `{anchorMessageId, expectedMembers, groupToolMessageId,
+mode, onComplete, parentOperationId, threadId}`. `anchorMessageId` is
+`MemberAnchor.id`, or the row of the call when there is a single member.

@@ -18,6 +18,8 @@ export interface ToolReplyMetadata {
   cost?: number;
   deviceExecutionTime?: number;
   executionTime?: number;
+  /** The result of a child. Its state is merged into what the row holds. */
+  mergeState?: boolean;
   metadata?: Record<string, unknown>;
   resultBlocked?: boolean;
   workRegistration?: unknown;
