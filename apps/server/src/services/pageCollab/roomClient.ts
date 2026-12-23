@@ -2,6 +2,8 @@ import { TRPCError } from '@trpc/server';
 
 import { appEnv } from '@/envs/app';
 
+import type { PageCollabCrdt } from './crdt';
+
 export interface PageRoomState {
   bootstrapped: boolean;
   epoch: string;
@@ -43,10 +45,11 @@ export class PageRoomClient {
     private readonly serviceToken: string,
   ) {}
 
-  async getState(documentId: string): Promise<PageRoomState> {
+  async getState(documentId: string, crdt: PageCollabCrdt = 'yjs'): Promise<PageRoomState> {
     const url = new URL('/api/documents/state', this.baseUrl);
     url.searchParams.set('documentId', documentId);
-    const res = await fetch(url, { headers: this.headers() });
+    if (crdt === 'loro') url.searchParams.set('crdt', 'loro');
+    const res = await fetch(url, { headers: this.headers(crdt) });
     if (!res.ok) throw new Error(`Page room state failed: ${res.status}`);
     const body = (await res.json()) as {
       bootstrapped: boolean;
@@ -65,31 +68,58 @@ export class PageRoomClient {
   async pushUpdate(
     documentId: string,
     update: Uint8Array,
-    options: { actor?: string; baseServerWriteSeq?: number; bootstrap?: boolean } = {},
+    {
+      crdt = 'yjs',
+      ...options
+    }: {
+      actor?: string;
+      baseServerWriteSeq?: number;
+      bootstrap?: boolean;
+      crdt?: PageCollabCrdt;
+    } = {},
   ): Promise<void> {
     const res = await fetch(new URL('/api/documents/update', this.baseUrl), {
-      body: JSON.stringify({ documentId, update: toBase64(update), ...options }),
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        documentId,
+        update: toBase64(update),
+        ...options,
+        ...(crdt === 'loro' ? { crdt } : {}),
+      }),
+      headers: { ...this.headers(crdt), 'Content-Type': 'application/json' },
       method: 'POST',
     });
     if (res.ok) return;
 
     const code = await errorCodeOf(res);
     if (code === 'STALE_BASE') throw new PageRoomStaleBaseError();
+    // A Loro room trims its history when idle; an update that depends on history
+    // older than the trim cannot be imported. A fresh read starts after the trim.
+    if (crdt === 'loro' && res.status === 400) throw new PageRoomStaleBaseError();
     if (code === 'DOC_TOO_LARGE') throw new PageRoomTooLargeError();
     if (res.status === 409) throw new PageRoomConflictError();
     throw new Error(`Page room update failed: ${res.status}`);
   }
 
-  async dropRoom(documentId: string): Promise<void> {
+  /**
+   * Drops the page's room once it projected what it holds. Resolves `pending`
+   * when the room still has edits its projection has not stored: the room stays
+   * and its patrol drops it after the projection lands.
+   */
+  async dropRoom(documentId: string, crdt: PageCollabCrdt = 'yjs'): Promise<{ pending: boolean }> {
     const url = new URL('/api/documents/room', this.baseUrl);
     url.searchParams.set('documentId', documentId);
-    const res = await fetch(url, { headers: this.headers(), method: 'DELETE' });
+    if (crdt === 'loro') url.searchParams.set('crdt', 'loro');
+    const res = await fetch(url, { headers: this.headers(crdt), method: 'DELETE' });
     if (!res.ok) throw new Error(`Page room drop failed: ${res.status}`);
+    const body = (await res.json().catch(() => null)) as { pending?: unknown } | null;
+    return { pending: body?.pending === true };
   }
 
-  private headers() {
-    return { Authorization: `Bearer ${this.serviceToken}` };
+  private headers(crdt: PageCollabCrdt = 'yjs') {
+    return {
+      Authorization: `Bearer ${this.serviceToken}`,
+      ...(crdt === 'loro' ? { 'X-Room-Crdt': 'loro' } : {}),
+    };
   }
 }
 

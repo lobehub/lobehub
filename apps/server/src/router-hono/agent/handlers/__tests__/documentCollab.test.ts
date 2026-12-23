@@ -118,6 +118,23 @@ describe('documentProjection', () => {
     });
   });
 
+  it('persists the state of a Loro room as Loro', async () => {
+    const res = await documentProjection(
+      buildContext({
+        bytes: new Uint8Array([4, 5]),
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Room-Crdt': 'loro' },
+        query: { documentId: 'doc_1', epoch: 'e1' },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(persistPageState).toHaveBeenCalledWith({}, 'doc_1', new Uint8Array([4, 5]), {
+      crdt: 'loro',
+      history: { editorIds: undefined },
+      saveSource: 'autosave',
+    });
+  });
+
   it('persists without attribution when the room sends no actors', async () => {
     await project({ documentId: 'doc_1', update: '' });
 
@@ -376,6 +393,28 @@ describe('documentSeed', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+
+  it('seeds a Loro room when the room asks with crdt=loro', async () => {
+    buildPageSeed.mockResolvedValue({
+      status: 'ok',
+      update: new Uint8Array([1]),
+      workspaceId: 'ws_1',
+    });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(200);
+    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro');
+  });
+
+  it('answers 503 ROOM_BUSY while the page cannot leave its Yjs room yet', async () => {
+    buildPageSeed.mockResolvedValue({ status: 'busy' });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'ROOM_BUSY' });
   });
 
   it('answers 403 ROOM_NOT_ALLOWED for a page outside any workspace', async () => {

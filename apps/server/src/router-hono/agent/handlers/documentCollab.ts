@@ -7,6 +7,7 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import { FileS3, FileTooLargeError } from '@/server/modules/S3';
 import { getDocumentCharLimitErrorData } from '@/server/services/document/writeLimit';
 import { persistPageState, resolveRoomAccess } from '@/server/services/pageCollab';
+import type { PageCollabCrdt } from '@/server/services/pageCollab/crdt';
 import { PageProjectionRejectedError } from '@/server/services/pageCollab/persist';
 import { fromBase64 } from '@/server/services/pageCollab/roomClient';
 import { buildPageSeed, getPageRoomStatus } from '@/server/services/pageCollab/seed';
@@ -26,16 +27,28 @@ export async function documentSeed(c: Context): Promise<Response> {
   const documentId = c.req.query('documentId');
   if (!documentId) return c.json({ code: 'INVALID', error: 'documentId is required' }, 400);
 
-  const seed = await buildPageSeed(await getServerDB(), documentId);
+  const seed = await buildPageSeed(await getServerDB(), documentId, roomCrdtOfRequest(c));
+  if (seed.status === 'not_found') {
+    return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
+  }
+  if (seed.status === 'busy') {
+    // The room reads anything but not-found and not-allowed as "try again later".
+    return c.json({ code: 'ROOM_BUSY', error: 'The page is still leaving its Yjs room' }, 503);
+  }
   if (seed.status !== 'ok') {
-    return seed.status === 'not_found'
-      ? c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404)
-      : c.json({ code: 'ROOM_NOT_ALLOWED', error: 'Only workspace pages have rooms' }, 403);
+    return c.json(
+      { code: 'ROOM_NOT_ALLOWED', error: 'Only workspace pages have rooms in this format' },
+      403,
+    );
   }
   return new Response(Buffer.from(seed.update), {
     headers: { 'Content-Type': 'application/octet-stream', 'X-Workspace-Id': seed.workspaceId },
   });
 }
+
+/** A Loro room (document-room Worker) tags its calls; a Yjs room sends nothing. */
+const roomCrdtOfRequest = (c: Context): PageCollabCrdt =>
+  c.req.query('crdt') === 'loro' || c.req.header('X-Room-Crdt') === 'loro' ? 'loro' : 'yjs';
 
 export async function documentRoomStatus(c: Context): Promise<Response> {
   const documentId = c.req.query('documentId');
@@ -226,7 +239,9 @@ export async function documentProjection(c: Context): Promise<Response> {
   }
 
   try {
+    const crdt = roomCrdtOfRequest(c);
     const projected = await persistPageState(await getServerDB(), documentId, update, {
+      ...(crdt === 'loro' ? { crdt } : {}),
       history: { editorIds: roomEditorIds(actors) },
       saveSource: 'autosave',
     });

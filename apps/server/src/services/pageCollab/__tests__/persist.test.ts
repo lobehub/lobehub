@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { openPageFork, PAGE_META_KEY } from '../fork';
+import { openLoroPageFork } from '../loroFork';
 import { PageProjectionRejectedError, persistPageState } from '../persist';
 import { emptyEditorData } from '../seed';
 
@@ -213,5 +214,67 @@ describe('persistPageState', () => {
 
       expect(store.updates).toHaveLength(1);
     });
+  });
+});
+
+describe('persistPageState across rooms', () => {
+  const loroRoomOf = async (markdown: string) => {
+    const editor = createHeadlessEditor();
+    editor.hydrateMarkdown(markdown, { keepId: true });
+    const fork = await openLoroPageFork(undefined, editor.export().editorData);
+    editor.destroy();
+    const state = fork.encodeState();
+    fork.destroy();
+    return state;
+  };
+
+  beforeEach(() => {
+    redisStore.clear();
+    roomStates.clear();
+    store.calls = [];
+    store.updates = [];
+  });
+
+  it('stores the Loro room of a page that moved to Loro', async () => {
+    store.row = {
+      content: 'old\n',
+      editorData: null,
+      metadata: { collabCrdt: 'loro' },
+      title: 'Page',
+    };
+
+    await persistPageState({} as any, 'doc_1', await loroRoomOf('from loro\n'), {
+      crdt: 'loro',
+      saveSource: 'autosave',
+    });
+
+    expect(store.updates[0].content).toBe('from loro\n');
+    expect(roomStates.get('doc_1')?.byteLength).toBeGreaterThan(0);
+  });
+
+  it('refuses the Yjs room an older client reopened on a page that moved to Loro', async () => {
+    store.row = {
+      content: 'old\n',
+      editorData: null,
+      metadata: { collabCrdt: 'loro' },
+      title: 'Page',
+    };
+
+    await expect(
+      persistPageState({} as any, 'doc_1', await roomOf('stale yjs\n'), { saveSource: 'autosave' }),
+    ).rejects.toBeInstanceOf(PageProjectionRejectedError);
+    expect(store.calls).toEqual([]);
+  });
+
+  it('refuses a Loro room for a page that has not moved to Loro', async () => {
+    store.row = { content: 'old\n', editorData: null, title: 'Page' };
+
+    await expect(
+      persistPageState({} as any, 'doc_1', await loroRoomOf('early\n'), {
+        crdt: 'loro',
+        saveSource: 'autosave',
+      }),
+    ).rejects.toBeInstanceOf(PageProjectionRejectedError);
+    expect(store.calls).toEqual([]);
   });
 });
