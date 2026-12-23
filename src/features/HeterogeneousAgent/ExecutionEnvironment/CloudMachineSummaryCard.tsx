@@ -7,7 +7,6 @@ import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import {
   CloudIcon,
-  FolderIcon,
   LockIcon,
   PlayIcon,
   SettingsIcon,
@@ -50,14 +49,6 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderWidth: 1,
     overflow: 'hidden',
-  },
-  code: {
-    color: cssVar.colorText,
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: 12,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
   },
   footer: {
     backgroundColor: cssVar.colorFillQuaternary,
@@ -409,42 +400,25 @@ const CloudMachineSummaryCard = ({
         </Flexbox>
       </Flexbox>
 
-      {(online || device.defaultCwd) && (
+      {online && (
         <Flexbox gap={12} {...stylex.props(styles.metaSection)}>
-          {device.defaultCwd && (
-            <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} gap={6} style={{ flex: 'none', fontSize: 12 }}>
-                <Icon icon={FolderIcon} style={{ color: 'var(--lobe-color-text-tertiary)' }} />
-                <Text fontSize={12} type={'secondary'}>
-                  {t('devices.card.workingDir')}
-                </Text>
-              </Flexbox>
-              <span title={device.defaultCwd} {...stylex.props(styles.code)}>
-                {device.defaultCwd}
-              </span>
-            </Flexbox>
+          {usage.loading ? (
+            <UsageMeterGroup loading>
+              <UsageMeterSkeleton />
+              <UsageMeterSkeleton />
+            </UsageMeterGroup>
+          ) : (
+            <UsageMeterGroup>
+              <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
+              <UsageMeter
+                label={t('devices.card.memoryUsage')}
+                value={usage.latest?.memoryPercent}
+              />
+              {usage.reportsDisk && (
+                <UsageMeter label={t('devices.card.diskUsage')} value={usage.latest?.diskPercent} />
+              )}
+            </UsageMeterGroup>
           )}
-          {online &&
-            (usage.loading ? (
-              <UsageMeterGroup loading>
-                <UsageMeterSkeleton />
-                <UsageMeterSkeleton />
-              </UsageMeterGroup>
-            ) : (
-              <UsageMeterGroup>
-                <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
-                <UsageMeter
-                  label={t('devices.card.memoryUsage')}
-                  value={usage.latest?.memoryPercent}
-                />
-                {usage.reportsDisk && (
-                  <UsageMeter
-                    label={t('devices.card.diskUsage')}
-                    value={usage.latest?.diskPercent}
-                  />
-                )}
-              </UsageMeterGroup>
-            ))}
         </Flexbox>
       )}
 
