@@ -23,8 +23,7 @@ import {
   getWorkspaceScopedPermissionMatches,
   hasWorkspaceScopedPermission,
 } from '@/server/services/workspacePermission';
-import { createResourceContentPreview } from '@/server/utils/resourceContentPreview';
-import type { AgentKnowledgeSpaceItem, KnowledgeBaseItem } from '@/types/knowledgeBase';
+import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
 import { TransferErrorCode } from '@/types/transferError';
 
 import {
@@ -435,44 +434,26 @@ export const knowledgeBaseRouter = router({
       return ctx.knowledgeBaseModel.removeFilesFromKnowledgeBase(input.knowledgeBaseId, input.ids);
     }),
 
-  getAgentSpaces: knowledgeBaseProcedure.query(
-    async ({ ctx }): Promise<AgentKnowledgeSpaceItem[]> => {
-      const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
-        ctx.userId,
-      );
-      if (!enableAgentKnowledgeSpace) return [];
+  getAgentSpaces: knowledgeBaseProcedure.query(async ({ ctx }) => {
+    const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
+      ctx.userId,
+    );
+    if (!enableAgentKnowledgeSpace) return [];
 
-      const repository = new AgentSpaceRepository(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      );
-      const spaces = await repository.list();
+    const spaces = await new AgentSpaceRepository(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId ?? undefined,
+    ).list();
 
-      // Same rule as the library list: a card must open for whoever can see it.
-      const built = spaces.flatMap(({ id }) => (id ? [{ id }] : []));
-      const browsable = new Set(
-        (await filterRestrictedKnowledgeBases(ctx, built)).map(({ id }) => id),
-      );
+    // Same rule as the library list: a card must open for whoever can see it.
+    const built = spaces.flatMap(({ id }) => (id ? [{ id }] : []));
+    const browsable = new Set(
+      (await filterRestrictedKnowledgeBases(ctx, built)).map(({ id }) => id),
+    );
 
-      const visible = spaces.filter(({ id }) => !id || browsable.has(id));
-
-      const sources = await repository.readExcerptSources(
-        visible.flatMap(({ recentItems }) => recentItems.slice(0, 1).map(({ id }) => id)),
-      );
-      const excerpts = new Map(
-        sources.map(({ content, fileType, id, title }) => [
-          id,
-          createResourceContentPreview({ content, fileType, title: title ?? '' }),
-        ]),
-      );
-
-      return visible.map((space) => ({
-        ...space,
-        excerpt: excerpts.get(space.recentItems[0]?.id) ?? null,
-      }));
-    },
-  ),
+    return spaces.filter(({ id }) => !id || browsable.has(id));
+  }),
 
   /** Prepares an agent's library for browsing and returns its id. */
   openAgentSpace: knowledgeBaseProcedure

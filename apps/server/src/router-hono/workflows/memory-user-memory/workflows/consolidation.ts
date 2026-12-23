@@ -25,6 +25,8 @@ const ROUTE_BATCH = 10;
 const payloadSchema = z.object({
   /** `revert` undoes the run `revertRunId` instead of consolidating. */
   action: z.enum(['run', 'revert']).optional(),
+  /** Set by the nightly dispatch: the deployment pays, not the user. */
+  automatic: z.boolean().optional(),
   model: z.string().optional(),
   provider: z.string().optional(),
   revertRunId: z.string().optional(),
@@ -70,6 +72,7 @@ export const consolidationHandler = async (context: WorkflowContext) => {
 
   const service = () =>
     new MemoryConsolidationService(db, payload.userId, runId, {
+      automatic: payload.automatic,
       model: payload.model,
       provider: payload.provider,
     });

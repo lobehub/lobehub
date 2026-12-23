@@ -12,15 +12,15 @@ import {
   type DropdownItem,
   Text,
 } from '@lobehub/ui';
-import { type CSSProperties, memo, type ReactNode, useCallback, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { densityVars } from '@/styles/densityVars';
 
+import AgentCover from './AgentCover';
 import AgentPendant from './AgentPendant';
 import type { AgentRowAuthor } from './AgentRow';
-import { coverPattern } from './coverColor';
 import ItemActions from './ItemActions';
 import { resolveAgentBadge } from './resolveAgentBadge';
 import SidebarItemAvatar from './SidebarItemAvatar';
@@ -58,102 +58,10 @@ export const cardStyles = createStaticStyles(({ css, cssVar }) => ({
       box-shadow: ${cssVar.boxShadowTertiary};
     }
   `,
-  // Identity texture, not artwork: a straight-edged band tinted from the
-  // agent's avatar (see useAgentCoverColor), mixed toward the container color
-  // so it stays calm in both themes, with a faint texture on top picked from
-  // the agent id (see coverPattern). Every texture is drawn in the container
-  // color at low alpha: dots in --cover-ink, strokes in the lighter
-  // --cover-line, and dense strokes in --cover-faint, so none outshouts another.
   cover: css`
-    --cover-ink: color-mix(in srgb, ${cssVar.colorBgContainer} 30%, transparent);
-    --cover-line: color-mix(in srgb, ${cssVar.colorBgContainer} 22%, transparent);
-    --cover-faint: color-mix(in srgb, ${cssVar.colorBgContainer} 15%, transparent);
-
     position: absolute;
     inset-block-start: 0;
     inset-inline: 0;
-
-    height: ${COVER_HEIGHT}px;
-
-    /* Neutral until an avatar image has been sampled. */
-    background-color: color-mix(
-      in srgb,
-      var(--agent-cover, ${cssVar.colorFill}) 72%,
-      ${cssVar.colorBgContainer}
-    );
-    background-image: radial-gradient(var(--cover-ink) 1px, transparent 1.5px);
-    background-size: 10px 10px;
-
-    /* The sampled color fades in over the neutral band. */
-    transition: background-color 0.3s;
-
-    /* An uploaded profile cover replaces both the tint and the texture. */
-    &[data-cover-image] {
-      background-position: center;
-      background-size: cover;
-    }
-
-    &[data-pattern='grid'] {
-      background-image:
-        linear-gradient(var(--cover-faint) 1px, transparent 1px),
-        linear-gradient(90deg, var(--cover-faint) 1px, transparent 1px);
-      background-size: 16px 16px;
-    }
-
-    &[data-pattern='stripes'] {
-      background-image: repeating-linear-gradient(
-        45deg,
-        var(--cover-line) 0 1px,
-        transparent 1px 8px
-      );
-      background-size: auto;
-    }
-
-    &[data-pattern='crosshatch'] {
-      background-image:
-        repeating-linear-gradient(45deg, var(--cover-line) 0 1px, transparent 1px 10px),
-        repeating-linear-gradient(-45deg, var(--cover-line) 0 1px, transparent 1px 10px);
-      background-size: auto;
-    }
-
-    /* Concentric arcs from the top-right corner, away from the avatar. */
-    &[data-pattern='rings'] {
-      background-image: repeating-radial-gradient(
-        circle at 100% 0,
-        var(--cover-line) 0 1px,
-        transparent 1px 10px
-      );
-      background-size: auto;
-    }
-
-    &[data-pattern='stagger'] {
-      background-image:
-        radial-gradient(var(--cover-ink) 1.5px, transparent 2px),
-        radial-gradient(var(--cover-ink) 1.5px, transparent 2px);
-      background-position:
-        0 0,
-        8px 8px;
-      background-size: 16px 16px;
-    }
-
-    &[data-pattern='lines'] {
-      background-image: repeating-linear-gradient(
-        0deg,
-        var(--cover-faint) 0 1px,
-        transparent 1px 8px
-      );
-      background-size: auto;
-    }
-
-    &[data-pattern='scales'] {
-      background-image: radial-gradient(
-        circle at 50% 0,
-        transparent 6px,
-        var(--cover-line) 6px 7px,
-        transparent 7px
-      );
-      background-size: 14px 8px;
-    }
   `,
   avatarRing: css`
     position: relative;
@@ -349,19 +257,14 @@ const AgentCard = memo<AgentCardProps>(({ item, onToggleSidebar, owner, sidebarH
           onPointerEnter={activateMenu}
         >
           <Block clickable className={cardStyles.card} height={'100%'} variant={'outlined'}>
-            <div
-              className={cardStyles.cover}
-              data-cover-image={badge.coverImage ? '' : undefined}
-              data-pattern={badge.coverImage ? undefined : coverPattern(item)}
-              style={
-                {
-                  '--agent-cover': coverColor,
-                  'backgroundImage': badge.coverImage
-                    ? `url(${JSON.stringify(badge.coverImage)})`
-                    : undefined,
-                } as CSSProperties
-              }
-            />
+            <div className={cardStyles.cover}>
+              <AgentCover
+                agentId={id}
+                color={coverColor}
+                height={COVER_HEIGHT}
+                image={badge.coverImage}
+              />
+            </div>
             <AgentPendant bottom={badge.bottom} top={badge.top}>
               <span
                 className={cx(
