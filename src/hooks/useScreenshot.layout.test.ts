@@ -19,9 +19,11 @@ describe('image export text wrapping', () => {
       '<div id="preview"><article class="lobe-markdown">' + html + '</article></div>';
     const preview = document.querySelector('#preview')!;
     // happy-dom has no layout engine.
-    for (const element of preview.querySelectorAll<HTMLElement>('p, strong')) {
+    for (const element of preview.querySelectorAll<HTMLElement>(
+      'p, strong, bdi, bdo, br, span, em, a, code',
+    )) {
       element.style.writingMode = 'horizontal-tb';
-      element.style.display = element.matches('p') ? 'block' : 'inline';
+      if (!element.style.display) element.style.display = element.matches('p') ? 'block' : 'inline';
     }
     const initial = preview.outerHTML;
     const clone = preview.cloneNode(true) as HTMLElement;
@@ -110,6 +112,174 @@ describe('image export text wrapping', () => {
     expect(copy.querySelector('br')).toBeNull();
   });
 
+  it('fits styled bidi text once, without counting the intervening bold run twice', async () => {
+    const p = await exportParagraph(
+      '<p>Hi שלום <strong style="font-weight:700">עולם</strong></p>',
+      (range) =>
+        range.commonAncestorContainer.textContent === 'עולם'
+          ? [new DOMRect(24, 0, 38, 16)]
+          : [new DOMRect(2, 0, 22, 16), new DOMRect(62, 0, 44.5, 16)],
+    );
+    const lines = p.querySelectorAll('text');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].textContent).toBe('Hi שלום עולם');
+    expect(lines[0].getAttribute('textLength')).toBe('104.5');
+    const span = lines[0].querySelector('tspan')!;
+    expect(span.textContent).toBe('עולם');
+    expect(span.style.fontWeight).toBe('700');
+    // WebKit can return a blank first raster when a webfont is embedded.
+    expect(toBlob.mock.calls[0][1].embedFonts).not.toBe(true);
+  });
+
+  it.each(['code', 'a', 'span'])(
+    'preserves a boxed %s in mixed text, including the space on each side',
+    async (tag) => {
+      const css =
+        'background-color:rgb(240,240,240);border:1px solid gray;padding:1.4px 5.6px;margin:0 3.5px';
+      const p = await exportParagraph(
+        '<p>Use <' + tag + ' style="' + css + '">foo</' + tag + '> today. שלום</p>',
+        (range) => {
+          const node = range.commonAncestorContainer;
+          if (node instanceof Text && node.data === 'foo') return [new DOMRect(47, 0, 26, 16)];
+          return [new DOMRect(0, 0, 34, 16)];
+        },
+      );
+      const inline = p.querySelector<HTMLElement>(tag + '[style*="padding"]')!;
+      expect(inline.style.backgroundColor).toBe('rgb(240, 240, 240)');
+      expect(inline.style.borderLeftWidth).toBe('1px');
+      expect(inline.style.paddingRight).toBe('5.6px');
+      expect(inline.style.marginLeft).toBe('3.5px');
+      expect(inline.querySelector('text')?.getAttribute('textLength')).toBe('26');
+      expect(p.textContent).toBe('Use foo today. שלום');
+    },
+  );
+
+  it('keeps the inline link icon and fitted text on the same line', async () => {
+    const p = await exportParagraph(
+      '<p>שלום <a><span style="display:inline-flex"><svg width="14"></svg></span>docs</a>!</p>',
+      () => [new DOMRect(0, 0, 30, 16)],
+    );
+    expect(p.querySelector('a svg[width="14"]')).not.toBeNull();
+    expect(p.querySelector('a text')?.textContent).toBe('docs');
+    expect(p.querySelector('br')).toBeNull();
+  });
+
+  it('does not repeat the side padding when code crosses a soft wrap', async () => {
+    const p = await exportParagraph(
+      '<p>שלום <code style="padding-inline: 6px">abcdef</code></p>',
+      (range) => {
+        const node = range.commonAncestorContainer;
+        if (!(node instanceof Text) || node.data !== 'abcdef') return [new DOMRect(0, 0, 34, 16)];
+        const first = new DOMRect(40, 0, 21, 16);
+        const last = new DOMRect(0, 24, 23, 16);
+        if (range.endOffset <= 3) return [first];
+        return range.startOffset >= 3 ? [last] : [first, last];
+      },
+    );
+    const parts = p.querySelectorAll('code');
+    expect([...parts].map((el) => el.textContent)).toEqual(['abc', 'def']);
+    expect(parts[0].style.getPropertyValue('padding-inline-end')).toMatch(/^0(px)?$/);
+    expect(parts[1].style.getPropertyValue('padding-inline-start')).toMatch(/^0(px)?$/);
+    expect(p.querySelectorAll('br')).toHaveLength(1);
+  });
+
+  it('keeps a leading RTL isolate inside an LTR line, including nested emphasis', async () => {
+    const p = await exportParagraph(
+      '<p><bdi dir="auto" style="direction:rtl;unicode-bidi:isolate">שלום <strong>עולם</strong></bdi> 123!</p>',
+      () => [new DOMRect(14, 0, 118, 16)],
+    );
+    const text = p.querySelector('text')!;
+    expect(text.getAttribute('x')).toBe('50%');
+    expect(text.style.textAnchor).toBe('middle');
+    expect(text.textContent).toBe('שלום עולם 123!');
+    expect(text.querySelector('tspan')?.style.direction).toBe('rtl');
+    expect(text.querySelector('tspan tspan')?.textContent).toBe('עולם');
+  });
+
+  it('retains soft wraps, hard breaks and inline styling on both lines', async () => {
+    const first = new DOMRect(0, 0, 62, 16);
+    const second = new DOMRect(0, 22, 42, 16);
+    const last = new DOMRect(0, 44, 28, 16);
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+      return this.startOffset < 6 ? first : second;
+    });
+    const p = await exportParagraph('<p>Hi <strong>مرحبا بالعالم</strong><br>42!</p>', (range) => {
+      const node = range.commonAncestorContainer;
+      if (!(node instanceof Text)) return [first, second, last];
+      if (node.data === 'Hi ') return [new DOMRect(0, 0, 18, 16)];
+      return node.data === '42!' ? [last] : [new DOMRect(18, 0, 44, 16), second];
+    });
+    expect(
+      [...p.querySelectorAll('text')].map((t) => [t.textContent, t.getAttribute('textLength')]),
+    ).toEqual([
+      ['Hi مرحبا ', '62'],
+      ['بالعالم', '42'],
+      ['42!', '28'],
+    ]);
+    expect(p.querySelectorAll('tspan')).toHaveLength(2);
+    expect(p.querySelectorAll('br')).toHaveLength(2);
+  });
+
+  it.each(['ltr', 'auto'])(
+    'keeps the last word fitted for a tight dir=%s paragraph',
+    async (dir) => {
+      const p = await exportParagraph(
+        '<p dir="' + dir + '">Please share the final version with the whole team!</p>',
+        () => [new DOMRect(0, 0, 312.5, 16)],
+      );
+      expect(p.querySelector('text')?.getAttribute('textLength')).toBe('312.5');
+      expect(p.textContent).toMatch(/team!$/);
+      expect(toBlob.mock.calls[0][1].embedFonts).not.toBe(true);
+    },
+  );
+
+  it('does not drop a non-text attachment from a mixed paragraph', async () => {
+    const p = await exportParagraph('<p>Hi שלום <img alt="icon"><strong>עולם</strong></p>', () => [
+      new DOMRect(0, 0, 128, 16),
+    ]);
+    expect(p.querySelector('img')?.alt).toBe('icon');
+    expect(p.querySelector('strong')?.textContent).toBe('עולם');
+    expect(p.querySelector('text')).toBeNull();
+  });
+
+  it('keeps a direction control with zero advance on each side of styled text', async () => {
+    const value = '\u2067ABC 123\u2069';
+    const p = await exportParagraph('<p>\u2067<strong>ABC 123</strong>\u2069</p>', (range) => {
+      const el = range.commonAncestorContainer;
+      if (el instanceof Text && el.data.length === 1) return [new DOMRect(0, 0, 0, 18)];
+      return [new DOMRect(0, 0, 54, 18)];
+    });
+    expect(p.querySelector('text')?.textContent).toBe(value);
+    expect(p.querySelector('text')?.getAttribute('textLength')).toBe('54');
+  });
+
+  it('preserves list markers and fits the two levels independently', async () => {
+    document.body.innerHTML =
+      '<div id="preview"><ul><li>Hi שלום <strong>עולם</strong><ol><li>Hi مرحبا <strong>بالعالم</strong></li></ol></li></ul></div>';
+    const preview = document.querySelector<HTMLElement>('#preview')!;
+    const original = [...preview.querySelectorAll<HTMLElement>('*')];
+    for (const node of original) {
+      node.style.display = node.matches('strong') ? 'inline' : 'block';
+      node.style.writingMode = 'horizontal-tb';
+    }
+    const clone = preview.cloneNode(true) as HTMLElement;
+    const nodeMap = new Map([...clone.querySelectorAll('*')].map((el, i) => [el, original[i]]));
+    clone
+      .querySelector('li')!
+      .insertAdjacentHTML('afterbegin', '<span data-snapdom-pseudo="::before">-</span>');
+    vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
+      new DOMRect(0, 0, 90, 17),
+    ] as unknown as DOMRectList);
+    toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+    await getImageUrl({ imageType: ImageType.PNG });
+    toBlob.mock.calls[0][1].plugins[0].beforeRender({ nodeMap });
+    expect(clone.querySelector('li')!.firstElementChild?.textContent).toBe('-');
+    expect([...clone.querySelectorAll('text')].map((t) => t.textContent)).toEqual([
+      'Hi שלום עולם',
+      'Hi مرحبا بالعالم',
+    ]);
+    expect(preview.querySelector('svg')).toBeNull();
+  });
   it('ignores a collapsed space after inline code on the preceding line', async () => {
     const copy = await exportParagraph('<p><code>api()</code> End of the sentence.</p>', (range) =>
       range.commonAncestorContainer instanceof Text
