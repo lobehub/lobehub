@@ -498,6 +498,10 @@ describe('dispatchHeteroAgent — external agents', () => {
         }),
       }),
     );
+    // Its reply lands on this placeholder, found later by the run's id (a group broadcast reads it).
+    expect(deps.messageModel.updateMetadata).toHaveBeenCalledWith('asst-1', {
+      operationId: result.operationId,
+    });
     expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       autoStarted: true,
