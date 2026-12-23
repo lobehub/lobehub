@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { ModelProvider } from 'model-bank';
 
 import {
-  buildDefaultAnthropicPayload,
+  buildAnthropicPayload,
   createAnthropicCompatibleParams,
   createAnthropicCompatibleRuntime,
 } from '../../core/anthropicCompatible';
@@ -92,11 +92,14 @@ const buildKimiCodingPlanAnthropicPayload = async (
   const isNativeThinking = isKimiNativeThinkingModel(payload.model);
   const isThinkingEnabled = isNativeThinking || (isK25 && payload.thinking?.type !== 'disabled');
 
-  const basePayload = await buildDefaultAnthropicPayload({
-    ...payload,
-    max_tokens: resolvedMaxTokens,
-    messages: normalizeMessagesForAnthropic(payload.messages, isThinkingEnabled),
-  });
+  const basePayload = await buildAnthropicPayload(
+    {
+      ...payload,
+      max_tokens: resolvedMaxTokens,
+      messages: normalizeMessagesForAnthropic(payload.messages, isThinkingEnabled),
+    },
+    { keepToolCallIds: true },
+  );
 
   if (!isK25 && !isNativeThinking) return basePayload;
 

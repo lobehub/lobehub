@@ -5,7 +5,7 @@ import { ModelProvider } from 'model-bank';
 import type OpenAI from 'openai';
 
 import {
-  buildDefaultAnthropicPayload,
+  buildAnthropicPayload,
   createAnthropicCompatibleParams,
   createAnthropicCompatibleRuntime,
 } from '../../core/anthropicCompatible';
@@ -232,15 +232,18 @@ const buildMoonshotAnthropicPayload = async (
   const isThinkingEnabled =
     isNativeThinking || (isThinkingToggle && payload.thinking?.type !== 'disabled');
 
-  const basePayload = await buildDefaultAnthropicPayload({
-    ...payload,
-    enabledSearch: false,
-    max_tokens: resolvedMaxTokens,
-    messages: normalizeMessagesForAnthropic(
-      await inlineRemoteVideos(payload.messages),
-      isThinkingEnabled,
-    ),
-  });
+  const basePayload = await buildAnthropicPayload(
+    {
+      ...payload,
+      enabledSearch: false,
+      max_tokens: resolvedMaxTokens,
+      messages: normalizeMessagesForAnthropic(
+        await inlineRemoteVideos(payload.messages),
+        isThinkingEnabled,
+      ),
+    },
+    { keepToolCallIds: true },
+  );
 
   const tools = appendSearchTool(basePayload.tools, payload.enabledSearch);
   const basePayloadWithSearch = { ...basePayload, tools };

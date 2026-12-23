@@ -63,6 +63,7 @@ const resolveDefaultAnthropicTimeout = () => {
 };
 
 export {
+  buildAnthropicPayload,
   buildDefaultAnthropicPayload,
   resolveAnthropicPricingOptions,
   resolveDefaultAnthropicPricingOptions,
