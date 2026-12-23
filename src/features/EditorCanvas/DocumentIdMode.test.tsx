@@ -269,6 +269,38 @@ describe('DocumentIdMode', () => {
     );
   });
 
+  describe('a refresh failure on a page that already loaded', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const loaded = { id: 'doc-1', updatedAt: new Date('2026-01-01T00:00:00.000Z') };
+    const failWith = (error: unknown) =>
+      useFetchDocument.mockReturnValue({ ...createFetchDocumentResult(), data: loaded, error });
+
+    afterEach(() => {
+      useFetchDocument.mockImplementation(() => createFetchDocumentResult());
+    });
+
+    it('keeps the page quiet when the network is down', () => {
+      // The background revalidation (focus, resource event) while offline.
+      failWith(new TypeError('Failed to fetch'));
+
+      render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+      expect(screen.getByTestId('internal-editor')).toBeInTheDocument();
+      expect(screen.queryByTestId('async-error')).not.toBeInTheDocument();
+    });
+
+    it('still says so when the member lost access to the page', () => {
+      failWith(
+        Object.assign(new Error('forbidden'), { data: { code: 'FORBIDDEN', httpStatus: 403 } }),
+      );
+
+      render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+      expect(screen.getByTestId('async-error')).toBeInTheDocument();
+      expect(screen.getByTestId('internal-editor')).toBeInTheDocument();
+    });
+  });
+
   it('should render not found when the document fetch resolves to null', () => {
     const editor = {
       getLexicalEditor: vi.fn(() => ({})),
