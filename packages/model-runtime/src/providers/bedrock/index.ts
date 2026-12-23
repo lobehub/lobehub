@@ -330,6 +330,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       await buildAnthropicMessages(user_messages, {
         enabledContextCaching,
         imageBudget: BEDROCK_INLINE_IMAGE_BUDGET,
+        model,
       }),
     );
 

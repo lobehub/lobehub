@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
+import { params as anthropic } from '../../../providers/anthropic';
 import { params as kimiCodingPlan } from '../../../providers/kimiCodingPlan';
 import { anthropicParams as moonshot } from '../../../providers/moonshot';
-import type { ChatStreamPayload, OpenAIChatMessage } from '../../../types';
+import type { ChatStreamPayload, GenerateObjectPayload, OpenAIChatMessage } from '../../../types';
+import { buildAnthropicGenerateObjectRequest } from './generateObject';
 import { buildDefaultAnthropicPayload } from './payload';
 
 /** The format the Messages API documents for `tool_use.id` and `tool_use_id`. */
@@ -86,8 +88,9 @@ describe('tool call IDs of another provider', () => {
 
   it.each([
     ['Moonshot', moonshot, 'kimi-k2.6'],
-    ['Kimi Coding Plan', kimiCodingPlan, 'kimi-k2.5'],
-  ])('sends %s the IDs its own models gave', async (_, params, model) => {
+    ['Kimi Coding Plan', kimiCodingPlan, 'k2p5'],
+    ['an Anthropic provider that points at a Kimi endpoint', anthropic, 'moonshotai/kimi-k3'],
+  ])('sends a Kimi model its own IDs through %s', async (_, params, model) => {
     const request = await params.chatCompletion!.handlePayload!(
       payload(step('functions.search:0'), model),
       {} as never,
@@ -95,5 +98,19 @@ describe('tool call IDs of another provider', () => {
 
     expect(callIds(request)).toEqual(['functions.search:0']);
     expect(answers(request)).toEqual({ 'functions.search:0': 'result of functions.search:0' });
+  });
+
+  it('follows the model that structured output is requested from', async () => {
+    const ids = async (model: string) => {
+      const { requestParams } = await buildAnthropicGenerateObjectRequest({
+        messages: step('functions.search:0'),
+        model,
+        schema: { name: 'answer', schema: { properties: {}, type: 'object' } },
+      } as unknown as GenerateObjectPayload);
+      return callIds(requestParams);
+    };
+
+    expect(await ids('kimi-k2.6')).toEqual(['functions.search:0']);
+    expect(await ids('claude-sonnet-5-5')).toEqual(['functions_x2e_search_x3a_0']);
   });
 });

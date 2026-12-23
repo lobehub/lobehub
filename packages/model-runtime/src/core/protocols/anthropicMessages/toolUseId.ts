@@ -6,12 +6,18 @@ import type { OpenAIChatMessage } from '../../../types';
  * the whole request otherwise, so a topic that ran on Kimi
  * (`functions.search:0`) could not continue on Claude.
  *
- * Every refused character is spelled out by its code point. The result depends
- * on the ID alone: IDs that differ stay different, and a call keeps its ID in
- * every later request, which the prompt cache needs.
+ * Every refused character is spelled out by its code point, so IDs that differ
+ * only in those characters stay apart. The result depends on the ID alone: a
+ * call keeps its ID in every later request, which the prompt cache needs.
  */
 export const toAnthropicToolUseId = (id: string) =>
   id.replaceAll(/[^\w-]/gu, (char) => `_x${char.codePointAt(0)!.toString(16)}_`);
+
+/**
+ * Kimi writes `functions.<tool>:<n>` itself, so on a Messages-compatible
+ * endpoint it gets its IDs back unchanged. `k2p5` is Kimi Coding Plan's alias.
+ */
+export const isKimiModel = (model: string) => /kimi|moonshot|^k\d+p\d+$/i.test(model);
 
 /** Apply {@link toAnthropicToolUseId} to the calls and the results that answer them. */
 export const withAnthropicToolUseIds = (messages: OpenAIChatMessage[]): OpenAIChatMessage[] =>

@@ -58,7 +58,7 @@ export const buildAnthropicGenerateObjectRequest = async (
   // would otherwise skip the strip and 400 on a trailing assistant turn.
   const anthropicMessages = stripUnsupportedClaudeAssistantPrefill(
     config?.requestModel ?? model,
-    await buildAnthropicMessages(user_messages),
+    await buildAnthropicMessages(user_messages, { model: config?.requestModel ?? model }),
   );
 
   log('converted %d messages to Anthropic format', anthropicMessages.length);

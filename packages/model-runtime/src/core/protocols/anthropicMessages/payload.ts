@@ -25,13 +25,8 @@ const toAnthropicToolChoice = (choice: ChatToolChoice): Anthropic.ToolChoice => 
 /**
  * Build the default Anthropic Messages payload with LobeChat normalization.
  */
-export const buildDefaultAnthropicPayload = (payload: ChatStreamPayload) =>
-  buildAnthropicPayload(payload);
-
-/** The default payload, for an endpoint that differs from Claude's in the given way. */
-export const buildAnthropicPayload = async (
+export const buildDefaultAnthropicPayload = async (
   payload: ChatStreamPayload,
-  { keepToolCallIds }: { keepToolCallIds?: boolean } = {},
 ): Promise<Anthropic.MessageCreateParams> => {
   const {
     messages,
@@ -94,7 +89,7 @@ export const buildAnthropicPayload = async (
 
   const postMessages = stripUnsupportedClaudeAssistantPrefill(
     model,
-    await buildAnthropicMessages(userMessages, { enabledContextCaching, keepToolCallIds }),
+    await buildAnthropicMessages(userMessages, { enabledContextCaching, model }),
   );
 
   let postTools = buildAnthropicTools(tools, { enabledContextCaching }) as
