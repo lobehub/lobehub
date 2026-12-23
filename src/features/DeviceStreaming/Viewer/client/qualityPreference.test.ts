@@ -8,6 +8,11 @@ import { qualityPreference } from './qualityPreference';
 describe('qualityPreference', () => {
   beforeEach(() => localStorage.clear());
 
+  it('keeps the pixel density', () => {
+    qualityPreference('mac').write({ scale: 1 });
+    expect(qualityPreference('mac').read()).toEqual({ scale: 1 });
+  });
+
   it('keeps the choice per device', () => {
     qualityPreference('mac').write({ maxBitrate: 5_000_000, maxShortSide: 1080 });
     expect(qualityPreference('mac').read()).toEqual({ maxBitrate: 5_000_000, maxShortSide: 1080 });
@@ -29,6 +34,7 @@ describe('qualityPreference', () => {
       ['null', {}],
       ['{"maxShortSide":719,"maxBitrate":5000000}', { maxBitrate: 5_000_000 }],
       ['{"maxShortSide":"1080"}', {}],
+      ['{"scale":3}', {}],
     ] as const) {
       localStorage.setItem(key, stored);
       expect(qualityPreference('mac').read()).toEqual(kept);

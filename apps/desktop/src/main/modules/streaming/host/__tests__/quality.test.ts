@@ -11,6 +11,12 @@ describe('qualityChange', () => {
     expect(qualityChange('display', { maxShortSide: 720 }, { maxShortSide: 720 })).toBe('none');
   });
 
+  it('reopens the desktop or a window for a new pixel density', () => {
+    expect(qualityChange('display', none, { scale: 1 })).toBe('reopen');
+    expect(qualityChange('window', { scale: 2 }, none)).toBe('reopen');
+    expect(qualityChange('simulator', none, { scale: 1 })).toBe('none');
+  });
+
   it('retunes a running Mac encoder for a new bitrate', () => {
     expect(qualityChange('display', none, { maxBitrate: 5_000_000 })).toBe('retune');
     expect(qualityChange('simulator', { maxBitrate: 5_000_000 }, none)).toBe('retune');
