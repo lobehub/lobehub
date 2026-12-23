@@ -26,7 +26,9 @@ interface AuditScope {
  * continuation, the owner chatting on — whatever trigger it carries. Fails closed: a lookup that
  * errors holds the send.
  */
-const holdsMailFromOutside = async (origin: AuditScope): Promise<boolean> => {
+export const holdsMailFromOutside = async (
+  origin: Pick<AuditScope, 'db' | 'topicId' | 'trigger'>,
+): Promise<boolean> => {
   if (origin.trigger === RequestTrigger.Inbox) return true;
   if (!origin.topicId) return false;
 

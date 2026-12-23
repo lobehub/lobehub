@@ -379,7 +379,7 @@ export async function createAgentRuntime(
  * Uses findInMessages visitor to scan tool messages for device activation.
  */
 export async function computeDeviceContext(
-  deps: RuntimeFactoryDeps,
+  deps: Pick<RuntimeFactoryDeps, 'messageModel'>,
   state: any,
   entryMessages?: UIChatMessage[],
 ) {

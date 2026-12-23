@@ -42,6 +42,7 @@ import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext'
 import {
   loadContextReplays,
   logContextLoss,
+  type ReadContextSnapshots,
   revokedContextSources,
 } from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
@@ -63,6 +64,8 @@ interface BuildServerCallLlmContextInput {
   llmPayload: CallLLMPayload;
   model: string;
   provider: string;
+  /** Where the snapshots of earlier requests are, when not in this server's own store. */
+  readSnapshots?: ReadContextSnapshots;
   state: AgentState;
   /** Receives the durations of the phases whose cost grows with the conversation. */
   timer?: PhaseTimer;
@@ -141,6 +144,7 @@ export const buildServerCallLlmContext = async ({
   llmPayload,
   model,
   provider,
+  readSnapshots,
   state,
   timer,
   tooling,
@@ -282,6 +286,7 @@ export const buildServerCallLlmContext = async ({
             topicId,
           },
           [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+          readSnapshots,
         ),
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
