@@ -23,12 +23,6 @@ export const generationTarget = async (context: ConversationContext) => {
     boundTopic,
   );
   const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
-  if (go && heterogeneousProvider) {
-    // Delegated CLIs currently accept only independent prompts. Reject before a
-    // retry changes the branch, dispatches a local command, or removes a row.
-    toast.error(t('runHarness.unsupported', { ns: 'chat' }));
-    return;
-  }
   const runtimeType =
     go || context.agentShareId
       ? 'gateway'

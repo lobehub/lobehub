@@ -461,11 +461,9 @@ export class ConversationLifecycleActionImpl {
     const { inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
     if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
 
-    const { external, heterogeneousProvider, runtimeType } = resolveComposerRuntime({
+    const { heterogeneousProvider, runtimeType } = resolveComposerRuntime({
       agencyConfig,
-      desktopId: getElectronStoreState().gatewayDeviceInfo?.deviceId,
       forceRuntime,
-      go,
       isGatewayMode,
       isWorkspaceAgent: !!agent?.workspaceId,
       model: agentConfig?.model,
@@ -474,18 +472,6 @@ export class ConversationLifecycleActionImpl {
 
     if (
       unavailable ||
-      (external &&
-        (external.unsupported ||
-          (files?.length && !hasBlockingRun) ||
-          localFileReferences.length ||
-          context.threadId ||
-          isCreatingNewThread ||
-          selectedTools.length ||
-          selectedSkillIds.length ||
-          contextSelections?.length ||
-          pageSelections?.length ||
-          firstSendWorktree ||
-          (forceRuntime && forceRuntime !== 'gateway'))) ||
       (go && (directMentionRoute || runtimeType !== 'gateway' || onlyAddUserMessage))
     ) {
       const key = unavailable ? 'runHarness.unavailable' : 'runHarness.unsupported';
@@ -1534,7 +1520,6 @@ export class ConversationLifecycleActionImpl {
         const result = await this.#get().executeGatewayAgent({
           browserSubmittedAt,
           historyPrecondition: branchPrecondition(originRows, context, parentId),
-          ...(external?.deviceId && { externalDeviceId: external.deviceId }),
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.
           clientIds: {

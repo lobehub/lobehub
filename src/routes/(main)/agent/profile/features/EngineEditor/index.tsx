@@ -86,7 +86,7 @@ const EngineEditor = memo(() => {
   // What is configured below depends on the driver above, so the section is named after it.
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
-  const harnessRows = showHarness && (
+  const harnessRows = showHarness && !isHeterogeneous && (
     <>
       <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
         <Flexbox gap={4}>
@@ -101,21 +101,19 @@ const EngineEditor = memo(() => {
           onChange={(checked) => saveHarness({ newTopicHarness: checked ? 'go-v1' : 'legacy' })}
         />
       </Flexbox>
-      {!isHeterogeneous && (
-        <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-          <Flexbox gap={4}>
-            <Text weight={500}>{t('settingAgent.codeMode.title')}</Text>
-            <Text type={'secondary'}>{t('settingAgent.codeMode.desc')}</Text>
-          </Flexbox>
-          <Switch
-            aria-label={t('settingAgent.codeMode.title')}
-            checked={config?.chatConfig?.enableCodeMode === true}
-            disabled={!canEdit || !!savingHarness}
-            loading={savingHarness === 'enableCodeMode'}
-            onChange={(checked) => saveHarness({ enableCodeMode: checked })}
-          />
+      <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+        <Flexbox gap={4}>
+          <Text weight={500}>{t('settingAgent.codeMode.title')}</Text>
+          <Text type={'secondary'}>{t('settingAgent.codeMode.desc')}</Text>
         </Flexbox>
-      )}
+        <Switch
+          aria-label={t('settingAgent.codeMode.title')}
+          checked={config?.chatConfig?.enableCodeMode === true}
+          disabled={!canEdit || !!savingHarness}
+          loading={savingHarness === 'enableCodeMode'}
+          onChange={(checked) => saveHarness({ enableCodeMode: checked })}
+        />
+      </Flexbox>
     </>
   );
 
