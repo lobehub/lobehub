@@ -29,6 +29,7 @@ const createContext = (
   const { filters = false, lexical = [], limit = 20, runSemantic = true, semantic = [] } = options;
 
   const context = {
+    getSearchLimit: vi.fn(() => Math.floor(limit / 3)),
     getSearchOverfetchLimit: vi.fn(() => limit),
     hasSearchFilters: vi.fn(() => filters),
     loadBaseSignals: vi.fn(async () => new Map()),
