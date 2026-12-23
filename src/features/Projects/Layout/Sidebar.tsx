@@ -105,6 +105,7 @@ const ProjectSidebarContent = memo(() => {
             <SidebarSections
               coordinatorAgent={coordinatorAgent}
               coordinatorAgentId={project.coordinatorAgentId}
+              detail={detail}
               projectId={project.id}
               showTopics={startsTopics}
             />

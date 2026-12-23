@@ -5,15 +5,19 @@ import { ChannelSection } from '@/business/client/channel/ChannelList';
 import { type TopicListScopeAgent } from '@/features/AgentSidebar/Topic/TopicListScope';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import type { ProjectDetail } from '@/store/project';
 
 import { ProjectDirectoryTopics } from '../WorkingDirectories/SidebarTopics';
+import SidebarAgents from './SidebarAgents';
 
 export enum ProjectSidebarKey {
+  Agents = 'agents',
   Channels = 'channels',
   Topics = 'topics',
 }
 
 const DEFAULT_EXPANDED: Record<string, boolean> = {
+  [ProjectSidebarKey.Agents]: true,
   [ProjectSidebarKey.Channels]: true,
   [ProjectSidebarKey.Topics]: true,
 };
@@ -21,14 +25,16 @@ const DEFAULT_EXPANDED: Record<string, boolean> = {
 interface SidebarSectionsProps {
   coordinatorAgent?: TopicListScopeAgent;
   coordinatorAgentId: string;
+  /** Absent until the project loads. */
+  detail?: ProjectDetail;
   projectId: string;
   /** Off for a project that talks in its default channel: it starts no topics. */
   showTopics: boolean;
 }
 
-/** The project's Channels above its topics, each collapsible and remembered per project. */
+/** The project's agents, then its Channels, then its topics, each collapsible and remembered per project. */
 const SidebarSections = memo<SidebarSectionsProps>(
-  ({ coordinatorAgent, coordinatorAgentId, projectId, showTopics }) => {
+  ({ coordinatorAgent, coordinatorAgentId, detail, projectId, showTopics }) => {
     const sections = useGlobalStore(systemStatusSelectors.projectSidebarSections(projectId));
     const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
@@ -53,6 +59,7 @@ const SidebarSections = memo<SidebarSectionsProps>(
           });
         }}
       >
+        <SidebarAgents detail={detail} itemKey={ProjectSidebarKey.Agents} />
         <ChannelSection itemKey={ProjectSidebarKey.Channels} projectId={projectId} />
         {showTopics && (
           <ProjectDirectoryTopics
