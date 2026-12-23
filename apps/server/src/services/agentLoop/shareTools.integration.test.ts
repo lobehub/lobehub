@@ -23,6 +23,7 @@ import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { ComposioService } from '../composio';
 import { claim } from './actions';
 import { saveProgress } from './progress';
 import { sha256 } from './state';
@@ -83,7 +84,7 @@ const fixtures = (toolMode: 'agent' | 'custom') =>
       'tpc_loop_share_tools',
       'msg_share_user',
       'msg_share_assistant',
-      { chatConfig: { toolMode }, plugins: [target] },
+      { chatConfig: { toolMode }, plugins: [target, 'gmail'] },
     ),
     store,
     userId,
@@ -110,7 +111,7 @@ beforeEach(async () => {
     model: 'model',
     provider: 'provider',
     chatConfig: { newTopicHarness: 'go-v1' },
-    plugins: [target],
+    plugins: [target, 'gmail'],
   });
   [{ id: connectorId }] = await db
     .insert(userConnectors)
@@ -134,6 +135,7 @@ beforeEach(async () => {
   ]);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await server?.close();
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
@@ -166,8 +168,8 @@ async function open(
   await turn.dispatch();
   return { ...turn, plan: turn.acquired.plan!, shareId: share.shareId };
 }
-const offered = (plan: Plan) =>
-  plan.tools.filter((tool) => tool.namespace === target).map((tool) => tool.apiName);
+const offered = (plan: Plan, identifier = target) =>
+  plan.tools.filter((tool) => tool.namespace === identifier).map((tool) => tool.apiName);
 
 async function register(turn: Awaited<ReturnType<typeof open>>, apiName: string, args: object) {
   const { acquired, plan, turnId } = turn;
@@ -327,6 +329,51 @@ describe('connector tools of a share visitor', () => {
       .where(eq(agentShares.id, turn.shareId));
     expect(await invoke()).toMatchObject({ status: 'failed', content: notices.changed });
     expect(calls()).toHaveLength(0);
+  });
+
+  it.each([true, false])('runs a granted app of the creator (still granted=%s)', async (kept) => {
+    const [{ id }] = await db
+      .insert(userConnectors)
+      .values({
+        agentId,
+        userId,
+        identifier: 'gmail',
+        name: 'Gmail',
+        sourceType: 'marketplace',
+        mcpConnectionType: 'http',
+        metadata: { composio: { status: 'ACTIVE' } } as never,
+        status: 'connected',
+      })
+      .returning({ id: userConnectors.id });
+    const tool = { userId, userConnectorId: id, inputSchema: { type: 'object' } };
+    await db.insert(userConnectorTools).values([
+      { ...tool, toolName: 'GMAIL_FETCH', crudType: 'read', permission: 'auto' },
+      { ...tool, toolName: 'GMAIL_SEND', crudType: 'write', permission: 'auto' },
+    ]);
+    const run = vi
+      .spyOn(ComposioService.prototype, 'executeComposioTool')
+      .mockResolvedValue({ content: 'two mails', success: true });
+    const appGrant = [{ identifier: 'gmail', apis: ['GMAIL_FETCH'] }];
+    const turn = await open(appGrant);
+    expect(offered(turn.plan, 'gmail')).toEqual(['GMAIL_FETCH']);
+    const invoke = await prepare(turn, 'GMAIL_FETCH');
+    if (!kept)
+      await db
+        .update(agentShares)
+        .set({ shareConfig: { toolGrants: [] } })
+        .where(eq(agentShares.id, turn.shareId));
+    expect(await invoke()).toMatchObject(
+      kept
+        ? { status: 'completed', content: 'two mails' }
+        : { status: 'failed', content: notices.changed },
+    );
+    expect(run).toHaveBeenCalledTimes(kept ? 1 : 0);
+    if (kept)
+      expect(run.mock.calls[0][0]).toMatchObject({
+        agentId,
+        identifier: 'gmail',
+        toolSlug: 'GMAIL_FETCH',
+      });
   });
 
   it('does not wait for an answer that only the creator could give', async () => {
