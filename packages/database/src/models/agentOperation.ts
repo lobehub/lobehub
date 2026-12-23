@@ -957,8 +957,10 @@ export class AgentOperationModel {
       .select({
         agentId: agentOperations.agentId,
         appContext: agentOperations.appContext,
+        completedAt: agentOperations.completedAt,
         createdAt: agentOperations.createdAt,
         id: agentOperations.id,
+        metadata: agentOperations.metadata,
         model: agentOperations.model,
         parentOperationId: agentOperations.parentOperationId,
         provider: agentOperations.provider,
@@ -969,6 +971,7 @@ export class AgentOperationModel {
         totalTokens: agentOperations.totalTokens,
         traceS3Key: agentOperations.traceS3Key,
         trigger: agentOperations.trigger,
+        updatedAt: agentOperations.updatedAt,
       })
       .from(agentOperations)
       .where(and(eq(agentOperations.topicId, topicId), this.ownership(), readableOperationSource()))

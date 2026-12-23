@@ -1,142 +1,229 @@
+import { loopAttemptTimingSchema, type LoopOperationTiming } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
 
-import type { LobeChatDatabase } from '@/database/type';
-import { FileS3 } from '@/server/modules/S3';
+import { openLatest, readLatest } from './latest';
+import type { TraceManifest } from './manifest';
+import { isRecorded, snapshotKey, type TracedOperation, traceRoot } from './operation';
+import { frozenSteps, plainStep, stepRequests } from './resolve';
+import {
+  type FinishedTrace,
+  readSnapshot,
+  snapshotIndex,
+  snapshotRequests,
+  snapshotStep,
+} from './snapshot';
+import { loopTraceStores, TraceObjectLost, type TraceStores } from './storage';
 
-import { type TraceObjects } from './codec';
-import { unavailableSteps } from './health';
-import { TraceManifest } from './manifest';
-import { retainedHeads } from './registry';
-import { frozenSteps } from './resolve';
+export const notRecorded = () =>
+  new TRPCError({ code: 'NOT_FOUND', message: 'No trace was recorded for this operation.' });
+export const notStored = () =>
+  new TRPCError({ code: 'NOT_FOUND', message: 'The trace of this operation is no longer stored.' });
+export const processing = () =>
+  new TRPCError({
+    code: 'PRECONDITION_FAILED',
+    message: 'The trace is still being processed. Try again in a moment.',
+  });
+const unavailable = () =>
+  new TRPCError({ code: 'NOT_FOUND', message: 'Trace version or step unavailable' });
 
-export type TraceQuery = { operationId: string; version?: number };
-function missing(): never {
-  throw new TRPCError({ code: 'NOT_FOUND', message: 'Trace version or step unavailable' });
+interface Reader<T> {
+  /**
+   * @param whole is false when nothing else has the trace, so what is left of a
+   * damaged recording is better than nothing.
+   */
+  segments: (index: TraceManifest, whole: boolean) => Promise<T>;
+  snapshot: (trace: FinishedTrace) => T;
 }
 
-/** A frozen version controls content only. The current tenant, permission,
- * capture policy and original expiry are checked on every read. */
-export async function activeHead(db: LobeChatDatabase, id: string) {
-  const head = (await retainedHeads(db, [id])).get(id);
-  if (!head || head.state === 'expired' || head.expiresAt <= Date.now()) missing();
-  return { head, deployment: process.env.LOOP_DEPLOYMENT_ID, root: head.root };
-}
-
-export async function publicationRecord(
-  db: LobeChatDatabase,
-  input: TraceQuery,
-  expectedRoot?: string,
-  objects?: TraceObjects,
-) {
-  const { operationId: id } = input;
-  const { head, deployment, root } = await activeHead(db, id);
-  if (expectedRoot && expectedRoot !== root) missing();
-  if (input.version !== undefined && (input.version <= 0 || input.version > head.revision))
-    missing();
-  const current = await TraceManifest.open(
-    objects ?? new FileS3(),
-    root,
-    head.ref,
-    id,
-    head.revision,
-  );
-  if (
-    current.archive.deploymentId !== deployment ||
-    !(current.archive.expiresAt > new Date()) ||
-    current.archive.expiresAt.getTime() !== head.expiresAt ||
-    current.archive.state !== head.state ||
-    current.archive.coveredSeq !== head.covered ||
-    current.archive.receivedSeq !== head.received
-  )
-    missing();
-  const index = input.version === undefined ? current : await current.at(input.version);
-  const archive = index.archive;
-  if (archive.deploymentId !== deployment || !(archive.expiresAt > new Date())) missing();
-  const gaps = unavailableSteps(current.archive.missingReason).filter(
-    (n) => n < archive.coveredSeq,
-  );
-  return {
-    index,
-    root,
-    expiresAt: new Date(Math.min(head.expiresAt, archive.expiresAt.getTime())),
-    version: {
-      covered: archive.coveredSeq,
-      version: archive.revision,
-      state: archive.state,
-      ...(gaps.length ? { state: 'incomplete', unavailableSteps: gaps } : {}),
-    },
+/**
+ * Reads a trace from where it is: from the recording while the turn goes on and
+ * for some time after its end, otherwise from the finished trace. The caller
+ * has checked who may read it.
+ */
+async function read<T>(operation: TracedOperation, stores: TraceStores, reader: Reader<T>) {
+  if (!isRecorded(operation)) throw notRecorded();
+  const { id } = operation;
+  const root = traceRoot(operation);
+  const recordings = stores.recordings;
+  const latest = recordings && (await readLatest(recordings, root));
+  // Go names the finished trace in the database before it is there.
+  const named = operation.completedAt ? operation.traceS3Key : null;
+  const key = snapshotKey({ id, traceS3Key: latest?.snapshot?.key ?? named });
+  const segments = async (whole: boolean) =>
+    reader.segments(await openLatest(recordings!, root, id, latest!), whole);
+  const unlessLost = async (attempt: () => Promise<T>) => {
+    try {
+      return { value: await attempt() };
+    } catch (error) {
+      if (!(error instanceof TraceObjectLost)) throw error;
+    }
   };
+  const finished = () =>
+    unlessLost(async () => {
+      if (!key) throw new TraceObjectLost();
+      return reader.snapshot(await readSnapshot(stores.snapshots, key, id));
+    });
+
+  // A revision only covers the steps before the first gap. The finished trace
+  // has those after it as well.
+  const partial = latest?.state === 'incomplete' && !!latest.snapshot;
+  const found =
+    (latest && !partial && (await unlessLost(() => segments(true)))) ||
+    (await finished()) ||
+    (latest && (await unlessLost(() => segments(false))));
+  if (found) return found.value;
+  if (latest || !operation.completedAt) throw processing();
+  throw notStored();
 }
 
-export async function assertRetained(db: LobeChatDatabase, id: string, expectedRoot: string) {
-  if ((await activeHead(db, id)).root !== expectedRoot) missing();
-}
-export async function publication(db: LobeChatDatabase, input: TraceQuery, objects?: TraceObjects) {
-  const { version, root } = await publicationRecord(db, input, undefined, objects);
-  await assertRetained(db, input.operationId, root);
-  return version;
-}
+const revisionOf = async (index: TraceManifest, version?: number) => {
+  if (version === undefined) return index;
+  if (version > index.archive.revision) throw unavailable();
+  return index.at(version);
+};
+const sameRevision = ({ loop }: FinishedTrace, version?: number) => {
+  // A finished trace has no older revisions. Never mix two of them.
+  if (version !== undefined && version !== loop.version) throw unavailable();
+};
+const headOf = ({ coveredSeq, revision, state }: TraceManifest['archive']) => ({
+  covered: coveredSeq,
+  state,
+  version: revision,
+});
+const finishedHead = ({ loop }: FinishedTrace) => ({
+  covered: loop.covered,
+  state: loop.state,
+  version: loop.version,
+});
+
 export async function traceIndex(
-  db: LobeChatDatabase,
-  input: TraceQuery & { offset: number; limit: number },
-  objects?: TraceObjects,
+  operation: TracedOperation,
+  { limit, offset, version }: { limit: number; offset: number; version?: number },
+  stores = loopTraceStores(),
 ) {
-  const { version, index, root } = await publicationRecord(db, input, undefined, objects);
-  const end = Math.min(version.covered, input.offset + input.limit);
-  const items = [];
-  for (let start = input.offset + 1; start <= end; start += 128) {
-    const rows = await index.range(start, Math.min(end, start + 127));
-    if (rows.length !== Math.min(128, end - start + 1)) missing();
-    for (const {
-      actionId,
-      attemptId,
-      completedAt,
-      digest,
-      epoch,
-      iterationNo,
-      seq,
-      sizeBytes,
-      startedAt,
-      stepType,
-    } of rows)
-      items.push({
-        actionId,
-        attemptId,
-        completedAt,
-        digest,
-        epoch,
-        iterationNo,
-        stepIndex: seq - 1,
-        sizeBytes,
-        startedAt,
-        stepType,
-      });
-  }
-  await assertRetained(db, input.operationId, root);
-  return {
-    ...version,
+  const page = <T extends { covered: number }>(
+    head: T,
+    items: ReturnType<typeof snapshotIndex>['items'],
+    missing: number[],
+    end: number,
+    total: number,
+  ) => ({
+    ...head,
+    ...(missing.length && { unavailableSteps: missing }),
     items,
-    nextOffset: end < version.covered ? end : undefined,
-    operationId: input.operationId,
-  };
+    nextOffset: end < total ? end : undefined,
+    operationId: operation.id,
+  });
+  return read(operation, stores, {
+    segments: async (newest) => {
+      const index = await revisionOf(newest, version);
+      const head = headOf(index.archive);
+      const end = Math.min(head.covered, offset + limit);
+      const rows = await index.range(offset + 1, end);
+      const there = new Set(rows.map(({ seq }) => seq));
+      const missing = Array.from(
+        { length: Math.max(0, end - offset) },
+        (_, i) => offset + i,
+      ).filter((stepIndex) => !there.has(stepIndex + 1));
+      const items = rows.map(
+        ({ completedAt, epoch, iterationNo, llmCallId, seq, startedAt, stepType }) => ({
+          completedAt,
+          epoch,
+          iterationNo,
+          llmCallId,
+          startedAt,
+          stepIndex: seq - 1,
+          stepType,
+        }),
+      );
+      return page(head, items, missing, end, head.covered);
+    },
+    snapshot: (trace) => {
+      sameRevision(trace, version);
+      const { end, items, unavailable: missing } = snapshotIndex(trace, offset, limit);
+      return page(finishedHead(trace), items, missing, end, trace.loop.received ?? 0);
+    },
+  });
 }
+
 export async function traceStep(
-  db: LobeChatDatabase,
-  input: TraceQuery & { stepIndex: number; compareTo?: number },
-  objects?: TraceObjects,
+  operation: TracedOperation,
+  input: {
+    compareTo?: number;
+    /** Adds the bodies that were sent to the model in this step. */
+    requests?: boolean;
+    stepIndex: number;
+    version?: number;
+  },
+  stores = loopTraceStores(),
 ) {
-  const { version, root, index } = await publicationRecord(db, input, undefined, objects);
-  const indices = [input.stepIndex];
-  if (input.compareTo !== undefined) indices.push(input.compareTo);
-  if (indices.some((n) => !Number.isInteger(n) || n < 0 || n >= version.covered)) missing();
-  const [step, comparison] = await frozenSteps(
-    db,
-    index.objects,
-    input.operationId,
-    root,
-    index,
-    indices.map((n) => n + 1),
-  );
-  await assertRetained(db, input.operationId, root);
-  return { ...version, comparison, operationId: input.operationId, step };
+  const indices = [input.stepIndex, ...(input.compareTo === undefined ? [] : [input.compareTo])];
+  return read(operation, stores, {
+    segments: async (newest, whole) => {
+      const index = await revisionOf(newest, input.version);
+      const head = headOf(index.archive);
+      if (indices.some((n) => n >= head.covered)) throw unavailable();
+      const seqs = indices.map((n) => n + 1);
+      const [step, comparison] = await frozenSteps(index, seqs).catch(async (error) => {
+        if (whole || !(error instanceof TraceObjectLost)) throw error;
+        // What the steps refer to is gone. Say so, like the finished trace does.
+        const plain = await Promise.all(seqs.map((seq) => plainStep(index, seq)));
+        return plain.map((one) => ({ ...one, loop: { ...one.loop, inputSource: 'missing' } }));
+      });
+      const requests = input.requests ? await stepRequests(index, seqs[0]) : undefined;
+      return { ...head, comparison, operationId: operation.id, requests, step };
+    },
+    snapshot: (trace) => {
+      sameRevision(trace, input.version);
+      const [step, comparison] = indices.map((n) => {
+        const found = snapshotStep(trace, n);
+        if (!found) throw unavailable();
+        return found;
+      });
+      const requests = input.requests ? snapshotRequests(trace, step) : undefined;
+      return { ...finishedHead(trace), comparison, operationId: operation.id, requests, step };
+    },
+  });
+}
+
+const positive = z.number().int().positive();
+// Timings must never carry the request, a provider ID or an error text.
+const llmCall = z.object({
+  completedAtMs: positive.optional(),
+  epoch: positive,
+  iterationNo: positive,
+  llmCallId: z.string().min(1).max(512),
+  model: z.string().min(1),
+  provider: z.string().min(1),
+  reservedAtMs: positive,
+  status: z.enum(['dispatched', 'completed', 'failed', 'unknown']),
+  timing: loopAttemptTimingSchema.optional(),
+});
+
+/** When each request of a turn was made, including retries and summaries. */
+export async function traceCalls(
+  operation: TracedOperation,
+  { limit, offset }: { limit: number; offset: number },
+  stores = loopTraceStores(),
+): Promise<Pick<LoopOperationTiming, 'llmCalls' | 'nextOffset'>> {
+  const known = (rows: unknown[]) =>
+    rows.flatMap((row) => {
+      const { data } = llmCall.safeParse(row);
+      return data ? [data] : [];
+    });
+  return read(operation, stores, {
+    segments: async (index) => {
+      const { nextOffset, rows } = await index.llmCallPage(offset, limit);
+      return { llmCalls: known(rows), nextOffset };
+    },
+    snapshot: ({ steps }) => {
+      const rows = steps.flatMap(({ loop }) => (loop.llmCalls ?? []) as unknown[]);
+      const end = offset + limit;
+      return {
+        llmCalls: known(rows.slice(offset, end)),
+        nextOffset: end < rows.length ? end : undefined,
+      };
+    },
+  });
 }

@@ -198,10 +198,16 @@ export class S3 {
   /**
    * Up to `limit` keys under `prefix`, in the bucket's lexical order — one
    * page, never the whole listing, so a caller sweeping a prefix stays bounded.
+   * The next page starts after the last key of this one.
    */
-  public async listFileKeys(prefix: string, limit = 1000): Promise<string[]> {
+  public async listFileKeys(prefix: string, limit = 1000, startAfter?: string): Promise<string[]> {
     const response = await this.client.send(
-      new ListObjectsV2Command({ Bucket: this.bucket, MaxKeys: limit, Prefix: prefix }),
+      new ListObjectsV2Command({
+        Bucket: this.bucket,
+        MaxKeys: limit,
+        Prefix: prefix,
+        ...(startAfter && { StartAfter: startAfter }),
+      }),
     );
 
     return (response.Contents ?? []).flatMap((object) => (object.Key ? [object.Key] : []));

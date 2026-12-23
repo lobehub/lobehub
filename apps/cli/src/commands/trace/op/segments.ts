@@ -16,6 +16,7 @@ type Options = {
   json?: boolean;
   limit: number;
   offset: number;
+  requests?: boolean;
   topic?: string;
   version?: number;
 };
@@ -98,6 +99,7 @@ export function registerTraceQueries(op: Command) {
     .description('Read one recorded step or compare two steps in the same version')
     .option('--version <n>', 'Read a pinned version', (s) => integer(s, 1))
     .option('--compare-to <n>', 'Read a second step alongside the first', (s) => integer(s))
+    .option('--requests', 'Print the exact bodies sent to the model')
     .option('--json', 'Print the full recorded step fields')
     .action(async (operationId: string, index: string, options: Options) => {
       const stepIndex = integer(index);
@@ -105,6 +107,7 @@ export function registerTraceQueries(op: Command) {
       const { data } = await client.agentTrace.getTraceStep.query({
         compareTo: options.compareTo,
         operationId,
+        ...(options.requests && { requests: true }),
         stepIndex,
         version: options.version,
       });
@@ -119,5 +122,10 @@ export function registerTraceQueries(op: Command) {
         );
         if (step.content) console.log(step.content);
       }
+      for (const request of data.requests ?? []) {
+        console.log(`\nRequest ${request.llmCallId}`);
+        console.log(request.body ?? `Not available: ${request.unavailable}`);
+      }
+      if (options.requests && !data.requests?.length) console.log('No request in this step.');
     });
 }

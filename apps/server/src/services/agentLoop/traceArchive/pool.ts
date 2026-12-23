@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 
 import type { StepSnapshot } from '@lobechat/agent-tracing';
 import { MODEL_GENERATION_KEYS } from '@lobechat/agent-tracing/modelPayload';
-import type { AgentTraceSegmentEntry } from '@lobechat/types';
 import { z } from 'zod';
+
+import { TraceObjectLost } from './storage';
 
 type Context = NonNullable<StepSnapshot['contextEngine']>;
 export const digest = (bytes: Uint8Array | string) =>
@@ -33,7 +34,6 @@ function mapOwn<T, R>(source: Record<string, T>, project: (value: T) => R): Reco
 }
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const list = z.object({ base: ref.optional(), refs: z.array(ref).max(65536) });
 export const contextSchema = z.looseObject({
   inputRefs: z.custom<Record<string, string>>((value) => validDictionary(value, true)).optional(),
   outputRef: ref.optional(),
@@ -44,10 +44,12 @@ const manifest = z.object({
   inputs: z.array(hash),
   list: z.object({ base: hash.optional(), refs: z.array(hash) }).optional(),
   output: hash.optional(),
+  /** Values that only the bodies of requests refer to. */
+  requests: z.array(z.tuple([hash, hash])).optional(),
   version: z.literal(1),
 });
 
-export class PoolIntegrityError extends Error {
+export class PoolIntegrityError extends TraceObjectLost {
   constructor() {
     super('Incomplete or conflicting trace context references');
   }
@@ -62,7 +64,14 @@ const broken = (): never => {
 // owners are direct pointers, not their own unrelated list histories.
 export type PoolLink = [start: number, parent: number, values: number[], inputs: number[]];
 
-export type ValueLocation = AgentTraceSegmentEntry & { objectKey: string; seq: number };
+/** Where a step lies in its uncompressed segment. */
+export interface SegmentSlice {
+  digest: string;
+  objectOffset: number;
+  sizeBytes: number;
+}
+
+export type ValueLocation = SegmentSlice & { objectKey: string; seq: number };
 type Owner = { digest: string; location: ValueLocation };
 export type FrozenPlan = { inputs?: Record<string, string>; messages?: string[] };
 

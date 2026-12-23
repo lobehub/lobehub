@@ -26,18 +26,3 @@ export function terminalSnapshot(scope: Scope, id: string, state: LoopState) {
     ? prefix + 'snapshot.json.zst'
     : null;
 }
-
-export function snapshotRevision(
-  root: string,
-  key: string | undefined,
-  revision: number,
-  state: string,
-) {
-  if (!root || !key || !Number.isSafeInteger(revision) || revision < 1) return;
-  if (state === 'ready' && key === root + 'snapshot.json.zst') return 0;
-  if (
-    (state === 'ready' || state === 'recording') &&
-    key === root + 'snapshot-' + revision + '.json.zst'
-  )
-    return revision;
-}

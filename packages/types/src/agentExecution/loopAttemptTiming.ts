@@ -25,22 +25,23 @@ export type LoopAttemptTiming = z.infer<typeof loopAttemptTimingSchema>;
 
 export interface LoopOperationTiming {
   acceptedAtMs?: number;
-  attempts: {
-    attemptId: string;
-    completedAtMs?: number;
-    epoch: number;
-    model: string;
-    provider: string;
-    reservedAtMs: number;
-    iterationNo: number;
-    status: string;
-    timing?: LoopAttemptTiming;
-  }[];
   browser?: LoopBrowserTiming;
   claimedAtMs?: number;
   completedAtMs?: number;
   engine: 'go-v1' | 'legacy';
   legacyStartedAtMs?: number;
+  /** Every request to a model, including retries and summaries. */
+  llmCalls: {
+    completedAtMs?: number;
+    epoch: number;
+    iterationNo: number;
+    llmCallId: string;
+    model: string;
+    provider: string;
+    reservedAtMs: number;
+    status: string;
+    timing?: LoopAttemptTiming;
+  }[];
   nextOffset?: number;
   operationId: string;
   status: string;

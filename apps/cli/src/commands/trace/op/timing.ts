@@ -16,7 +16,7 @@ const singleLine = (value: string) => value.replaceAll(/[\p{Cc}\p{Cf}]/gu, '');
 // Fetch only timing metadata. Reject a repeated cursor or changed operation
 // instead of silently duplicating rows in a long-running report.
 async function readTiming(client: Client, operationId: string) {
-  const attempts: LoopOperationTiming['attempts'] = [];
+  const llmCalls: LoopOperationTiming['llmCalls'] = [];
   const ids = new Set<string>();
   let offset = 0;
   while (true) {
@@ -28,13 +28,13 @@ async function readTiming(client: Client, operationId: string) {
       });
     if (data.operationId !== operationId)
       throw new Error('Unexpected operation in timing response.');
-    for (const row of data.attempts) {
-      if (ids.has(row.attemptId)) throw new Error('Repeated model attempt in timing response.');
-      ids.add(row.attemptId);
-      attempts.push(row);
+    for (const row of data.llmCalls) {
+      if (ids.has(row.llmCallId)) throw new Error('Repeated model request in timing response.');
+      ids.add(row.llmCallId);
+      llmCalls.push(row);
     }
-    if (data.nextOffset === undefined) return { ...data, attempts };
-    if (!data.attempts.length || data.nextOffset !== attempts.length) {
+    if (data.nextOffset === undefined) return { ...data, llmCalls };
+    if (!data.llmCalls.length || data.nextOffset !== llmCalls.length) {
       throw new Error('Unexpected timing page offset.');
     }
     offset = data.nextOffset;
@@ -103,10 +103,10 @@ function renderTiming(data: LoopOperationTiming) {
       ['SERVER', 'UTC'],
     );
   if (data.waitMs !== undefined) console.log(`Recorded wait: ${data.waitMs} ms`);
-  if (!data.attempts.length) console.log('No recorded model attempts.');
-  for (const row of data.attempts) {
+  if (!data.llmCalls.length) console.log('No recorded model requests.');
+  for (const row of data.llmCalls) {
     console.log(
-      `\nIteration ${row.iterationNo}, epoch ${row.epoch}  ${row.attemptId}  ${singleLine(row.provider)}/${singleLine(row.model)}  ${row.status}`,
+      `\nIteration ${row.iterationNo}, epoch ${row.epoch}  ${row.llmCallId}  ${singleLine(row.provider)}/${singleLine(row.model)}  ${row.status}`,
     );
     console.log(`Reserved: ${new Date(row.reservedAtMs).toISOString()}`);
     if (row.completedAtMs !== undefined)
@@ -130,7 +130,7 @@ function renderTiming(data: LoopOperationTiming) {
 
 export function registerOpTimingCommand(op: Command) {
   op.command('timing <operation-or-message-id>')
-    .description('Show browser, server and model attempt timing without downloading a trace')
+    .description('Show browser, server and model request timing without downloading a trace')
     .option('--operation <id>', 'Choose one operation when a message maps to multiple turns')
     .option('--json', 'Print observed timings as JSON')
     .action(async (target: string, options: Options) => {

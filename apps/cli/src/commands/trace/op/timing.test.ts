@@ -29,10 +29,10 @@ const page = {
   status: 'done',
   acceptedAtMs: 1000,
   waitMs: 0,
-  attempts: [],
+  llmCalls: [],
 };
-const attempt = {
-  attemptId: 'attempt',
+const llmCall = {
+  llmCallId: 'call',
   iterationNo: 2,
   epoch: 1,
   model: 'm',
@@ -55,16 +55,16 @@ describe('trace op timing', () => {
     mocks.timing.mockImplementation(async ({ offset, limit }) => ({
       data: {
         ...page,
-        attempts: Array.from({ length: limit }, (_, i) => ({
-          ...attempt,
-          attemptId: 'a' + (offset + i),
+        llmCalls: Array.from({ length: limit }, (_, i) => ({
+          ...llmCall,
+          llmCallId: 'a' + (offset + i),
         })),
         nextOffset: offset === 400 ? undefined : offset + limit,
       },
     }));
     const result = JSON.parse(await invoke('msg_one', '--json'));
-    expect(result.attempts).toHaveLength(500);
-    expect(result.attempts.at(-1).attemptId).toBe('a499');
+    expect(result.llmCalls).toHaveLength(500);
+    expect(result.llmCalls.at(-1).llmCallId).toBe('a499');
     expect(result.clockNote).toMatch(/across clocks/);
     expect(mocks.find).toHaveBeenCalledWith({ messageId: 'msg_one' });
     expect(mocks.timing).toHaveBeenCalledTimes(5);
@@ -96,9 +96,9 @@ describe('trace op timing', () => {
   });
 
   it('refuses repeated rows and a non-advancing page', async () => {
-    mocks.timing.mockResolvedValueOnce({ data: { ...page, attempts: [attempt], nextOffset: 0 } });
+    mocks.timing.mockResolvedValueOnce({ data: { ...page, llmCalls: [llmCall], nextOffset: 0 } });
     await expect(invoke('op_a')).rejects.toThrow(/page offset/);
-    mocks.timing.mockResolvedValue({ data: { ...page, attempts: [attempt], nextOffset: 1 } });
+    mocks.timing.mockResolvedValue({ data: { ...page, llmCalls: [llmCall], nextOffset: 1 } });
     await expect(invoke('op_a')).rejects.toThrow(/Repeated model/);
   });
 
@@ -116,7 +116,7 @@ describe('trace op timing', () => {
         },
         workerStartedAtMs: 1007,
         claimedAtMs: 1011,
-        attempts: [{ ...attempt, model: 'm\n\u001B[0m' }],
+        llmCalls: [{ ...llmCall, model: 'm\n\u001B[0m' }],
       },
     });
     const result = await invoke('op_a');
@@ -147,7 +147,7 @@ describe('trace op timing', () => {
     });
     const result = await invoke('op_a');
     expect(result).toContain('Legacy started');
-    expect(result).toContain('No recorded model attempts');
+    expect(result).toContain('No recorded model requests');
     expect(result).not.toContain('BROWSER');
     expect(result).not.toContain('ADAPTER');
   });
