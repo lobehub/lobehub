@@ -76,6 +76,9 @@ const options = { appContext: { topicId }, parentMessageId: 'msg_old_answer' };
 type Query = (statement: string, ...rest: unknown[]) => unknown;
 type Run = (tx: { query: Query }) => unknown;
 
+// The counter wraps the PGlite client.
+const itOnPGlite = it.skipIf(process.env.TEST_SERVER_DB === '1');
+
 /** Count every statement that selects message bodies, in or out of a transaction. */
 function countReads() {
   let reads = 0;
@@ -146,7 +149,7 @@ const sync = (turnId: string, acquired: Awaited<ReturnType<typeof store.acquire>
     }),
   );
 
-it('reads the conversation once, whatever claims, checks or edits follow', async () => {
+itOnPGlite('reads the conversation once, whatever claims, checks or edits follow', async () => {
   const { operationId: turnId } = await send(options);
   const reads = countReads();
   const first = await store.acquire(acquireRequest(turnId));
@@ -233,21 +236,24 @@ it('withholds what an earlier turn read once its document is gone', async () => 
   await store.dispatch({ ...request, plan: next.plan });
 });
 
-it('reads the history of a turn without one at its first claim, and only then', async () => {
-  const { operationId: turnId } = await send(options);
-  // A turn the engine starts by itself, for example after a late approval.
-  await withLockedTurn(db, deployment, turnId, async (turn) => {
-    const { records } = await import('./execution');
-    const store = records(turn.db, turnId);
-    const { data, version } = (await store.get<Record<string, unknown>>('launch', 'plan'))!;
-    const { history: _history, ...launch } = data;
-    await store.write('launch', 'plan', launch, version);
-  });
-  const reads = countReads();
-  const first = await store.acquire(acquireRequest(turnId));
-  const once = reads();
-  expect(once).toBeGreaterThan(0);
-  expect((await readLaunch(db, turnId)).history).toBeTruthy();
-  expect((await store.acquire(acquireRequest(turnId, 1n, 2n))).messages).toEqual(first.messages);
-  expect(reads()).toBe(once);
-});
+itOnPGlite(
+  'reads the history of a turn without one at its first claim, and only then',
+  async () => {
+    const { operationId: turnId } = await send(options);
+    // A turn the engine starts by itself, for example after a late approval.
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const { records } = await import('./execution');
+      const store = records(turn.db, turnId);
+      const { data, version } = (await store.get<Record<string, unknown>>('launch', 'plan'))!;
+      const { history: _history, ...launch } = data;
+      await store.write('launch', 'plan', launch, version);
+    });
+    const reads = countReads();
+    const first = await store.acquire(acquireRequest(turnId));
+    const once = reads();
+    expect(once).toBeGreaterThan(0);
+    expect((await readLaunch(db, turnId)).history).toBeTruthy();
+    expect((await store.acquire(acquireRequest(turnId, 1n, 2n))).messages).toEqual(first.messages);
+    expect(reads()).toBe(once);
+  },
+);
