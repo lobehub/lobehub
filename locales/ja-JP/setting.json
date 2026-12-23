@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "推定{{rate}}/時",
   "devices.managed.create.custom.memoryLabel": "メモリ",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHubがこのデバイスをクラウドで実行します。アイドル時はスリープし、エージェントが必要とすると起動します。",
   "devices.managed.create.failed": "クラウドデバイスを作成できませんでした。もう一度お試しください。",
   "devices.managed.create.forbidden": "デバイスを追加できるワークスペースメンバーのみがクラウドデバイスを作成できます。",
   "devices.managed.create.fundsExhausted": "クラウドデバイスのランタイムが残っていません。残高と支出設定を確認してください。",

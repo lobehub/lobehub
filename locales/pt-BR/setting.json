@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "Estimado {{rate}}/h",
   "devices.managed.create.custom.memoryLabel": "Memória",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "O LobeHub executa este dispositivo na nuvem para você. Ele dorme quando ocioso e desperta quando um agente precisa dele.",
   "devices.managed.create.failed": "Não foi possível criar o dispositivo na nuvem. Tente novamente.",
   "devices.managed.create.forbidden": "Apenas membros do espaço de trabalho que podem adicionar dispositivos podem criar um dispositivo na nuvem.",
   "devices.managed.create.fundsExhausted": "Não há mais tempo de execução de dispositivo na nuvem. Verifique seu saldo e as configurações de gastos.",

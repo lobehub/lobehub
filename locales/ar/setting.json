@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "تقديري {{rate}}/ساعة",
   "devices.managed.create.custom.memoryLabel": "الذاكرة",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "يشغّل LobeHub هذا الجهاز في السحابة نيابة عنك. يدخل في وضع السكون عند الخمول ويستيقظ عندما يحتاج إليه وكيل.",
   "devices.managed.create.failed": "تعذّر إنشاء الجهاز السحابي. حاول مرة أخرى.",
   "devices.managed.create.forbidden": "يمكن لأعضاء مساحة العمل الذين يمكنهم إضافة أجهزة فقط إنشاء جهاز سحابي.",
   "devices.managed.create.fundsExhausted": "لم يتبقَّ وقت تشغيل للأجهزة السحابية. تحقق من رصيدك وإعدادات الإنفاق.",
