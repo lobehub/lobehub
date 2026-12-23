@@ -40,3 +40,18 @@ const HETEROGENEOUS_AGENT_MODEL_ID_SET = new Set<string>(HETEROGENEOUS_AGENT_MOD
 export const isHeterogeneousAgentModelId = (
   model?: string | null,
 ): model is HeterogeneousAgentModelId => !!model && HETEROGENEOUS_AGENT_MODEL_ID_SET.has(model);
+
+/**
+ * Whether an agent runs an external CLI or platform instead of a LobeHub model
+ * loop. Such a run never enters the Go engine, whatever its topic is bound to.
+ */
+export const runsExternalAgent = (
+  agent:
+    | {
+        agencyConfig?: { heterogeneousProvider?: { type?: string } | null } | null;
+        model?: string | null;
+      }
+    | null
+    | undefined,
+): boolean =>
+  !!agent?.agencyConfig?.heterogeneousProvider?.type || isHeterogeneousAgentModelId(agent?.model);
