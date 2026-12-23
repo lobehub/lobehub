@@ -343,6 +343,14 @@ describe('admission through the original turn setup', () => {
     });
     expect(holdAgentRunFee).not.toHaveBeenCalled();
   });
+
+  it('answers a send to a conversation that was deleted meanwhile as the previous engine does', async () => {
+    await expect(send({ appContext: { topicId: 'tpc_deleted' } })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Topic not found.',
+    });
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+  });
 });
 
 it('keeps the business fields of the request on the operation', async () => {

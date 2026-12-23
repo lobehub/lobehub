@@ -1,11 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import {
-  AgentRuntimeErrorType,
-  type ChatMessageError,
-  type LoopContext,
-  loopContextSchema,
-} from '@lobechat/types';
+import { type ChatMessageError, type LoopContext, loopContextSchema } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 
 import { sanitizeVisitorError } from '@/database/models/message';
@@ -15,10 +10,10 @@ import type { Transaction } from '@/database/type';
 import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 import { type ModelResult, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { isCappedCompletionReason } from '../agentRuntime/completionReason';
 import { freezeSettlement } from './admission';
 import { readOutput } from './attemptOutput';
 import { parseUsage, summarizeAttempts } from './attempts';
-import { budgetFeedback, canCompactAfterFailure } from './budgetFeedback';
 import { channelDeviceDigest } from './channelDevices';
 import { finishChildThread } from './childThread';
 import { cancelDeadline } from './deadlines';
@@ -29,7 +24,6 @@ import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { ownUsage, rollup } from './operationUsage';
 import { closedByHost, conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
-import { policyNotice } from './terminalHistory';
 import { closeToolCard } from './toolCard';
 import { terminalSnapshot } from './traceDestination';
 import {
@@ -39,44 +33,7 @@ import {
   requireBranch,
   writeState,
 } from './transaction';
-
-function failureMessage(state: LoopState, reason: string, context?: LoopContext) {
-  if (state.external) return 'External agent execution failed.';
-  const explanation = policyNotice(reason);
-  if (explanation) return explanation;
-  switch (reason) {
-    case 'interrupted': {
-      return 'Model execution was interrupted.';
-    }
-    case 'budget': {
-      return 'The agent reached its execution budget.';
-    }
-    case 'plan_changed': {
-      return 'The execution settings changed during a model request.';
-    }
-    case 'action_rejected': {
-      return 'The requested tool action is no longer authorized.';
-    }
-    case 'dependency_failed': {
-      return 'A required tool action did not complete successfully.';
-    }
-    case 'invalid_tool': {
-      return 'The model returned a tool request that could not be validated.';
-    }
-    case 'invalid_context': {
-      return 'The agent could not prepare the model input.';
-    }
-    case 'context_budget': {
-      return budgetFeedback(state.agentShare ? undefined : context?.blocked);
-    }
-    case 'required_material': {
-      return 'A required attachment or instruction is unavailable. Check access or choose a compatible model.';
-    }
-    default: {
-      return 'Model request failed.';
-    }
-  }
-}
+import { turnFailure } from './turnFailure';
 
 const publicErrorBytes = 16 * 1024;
 
@@ -142,23 +99,15 @@ export async function writeOutcome(
     }
   }
   const attempt = evidence?.attempts.get(result.attemptId);
-  // What the provider answered, in the shape the previous engine stored it. The
-  // reasons this engine ends a turn for have their own explanation.
-  const providerError =
-    failed && !stopped && result.finishReason === 'error' && attempt?.hasOutput
-      ? (await readOutput(db, row.id, attempt.attemptId))?.error
-      : undefined;
-  const error: ChatMessageError | null =
+  const refused = ['error', 'context_budget'].includes(result.finishReason) && attempt?.hasOutput;
+  const error =
     failed && !stopped
-      ? (providerError ?? {
-          message: failureMessage(state, result.finishReason, context),
-          ...(canCompactAfterFailure(state, result.finishReason, context?.blocked)
-            ? {
-                type: AgentRuntimeErrorType.ExceededContextWindow,
-                body: { code: 'context_budget' },
-              }
-            : { type: 'ServerAgentRuntimeError' }),
-        })
+      ? turnFailure(
+          state,
+          result.finishReason,
+          context,
+          refused ? (await readOutput(db, row.id, attempt.attemptId))?.error : undefined,
+        )
       : null;
   const now = new Date();
   const finished: LoopState = {
@@ -198,10 +147,7 @@ export async function writeOutcome(
   const own = ownUsage(turn, result, evidence, tools, usage, external);
   const totals = await rollup(db, row, own.usage, own.cost);
   const completionReason =
-    status === 'done' &&
-    (result.finishReason === 'cost_limit' ||
-      result.finishReason === 'max_steps' ||
-      result.finishReason === 'tool_call_repeat_limit')
+    status === 'done' && isCappedCompletionReason(result.finishReason)
       ? result.finishReason
       : status;
   const completedAt = now.getTime(),
@@ -210,10 +156,8 @@ export async function writeOutcome(
     provider = plan?.route?.provider ?? row.provider;
   if (row.topicId) {
     finished.billingReason =
-      status === 'done' &&
-      ['max_steps', 'cost_limit', 'tool_call_repeat_limit', 'waiting_for_human'].includes(
-        result.finishReason,
-      )
+      completionReason !== status ||
+      (status === 'done' && result.finishReason === 'waiting_for_human')
         ? result.finishReason
         : status === 'done' && finished.pendingCount > 0 && !result.outputText
           ? 'waiting_for_human'

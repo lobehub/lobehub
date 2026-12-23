@@ -115,10 +115,25 @@ describe('context budget feedback', () => {
       expect(rows).toHaveLength(2);
       expect(rows.find((r) => r.id !== reply)?.content).toBe('user input');
       const error = rows.find((r) => r.id === reply)?.error;
-      expect(error).toMatchObject({
-        type: 'ExceededContextWindow',
+      const stored = {
+        attribution: 'user',
         body: { code: 'context_budget' },
-      });
+        category: 'request',
+        countAsFailure: false,
+        httpStatus: 400,
+        isFallback: false,
+        message: expect.any(String),
+        numericId: 4002,
+        retryable: false,
+        severity: 'info',
+        type: 'ExceededContextWindow',
+      };
+      expect(error).toEqual(stored);
+      const [operation] = await db
+        .select({ error: agentOperations.error })
+        .from(agentOperations)
+        .where(eq(agentOperations.id, turnId));
+      expect(operation.error).toEqual(stored);
       expect(JSON.stringify(error)).not.toContain('private-');
       const feedback = String(error?.message);
       expect(feedback).toContain(expected);

@@ -17,6 +17,7 @@ import {
 } from '@/server/services/agentSignal/featureGate';
 import { toAgentSignalTraceEvents } from '@/server/services/agentSignal/observability/traceEvents';
 
+import { isCappedCompletionReason } from '../agentRuntime/completionReason';
 import { connection, records } from './execution';
 import type { LockedTurn } from './state';
 import type { TerminalSignalEvent } from './traceArchive/manifest';
@@ -102,9 +103,7 @@ async function emitCompletion(turn: LockedTurn, event: Delivery) {
   const reason =
     row.status === 'done' &&
     state.finishReason &&
-    ['max_steps', 'cost_limit', 'tool_call_repeat_limit', 'waiting_for_human'].includes(
-      state.finishReason,
-    )
+    (isCappedCompletionReason(state.finishReason) || state.finishReason === 'waiting_for_human')
       ? state.finishReason
       : row.status;
   const turnCount = source.calls ?? 0;

@@ -2,7 +2,7 @@ import { LOADING_FLAT } from '@lobechat/const';
 import { and, eq, lt, sql } from 'drizzle-orm';
 
 import { closeTurnReviews } from '@/database/models/agentTurn/approvals';
-import { agentOperations as op, messages } from '@/database/schemas';
+import { type AgentOperationError, agentOperations as op, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -15,6 +15,7 @@ import { UnrecoverableLaunchError } from './planProjection';
 import { type LoopState, loopState, operationLink } from './state';
 import { decisionPage, deliverDecision, pendingDecisions } from './successor';
 import { lockBranch } from './transaction';
+import { abandonedError } from './turnFailure';
 
 const size = 24;
 type Cursor = { at: string; id: string };
@@ -70,10 +71,7 @@ async function markMissing(
       if (!current.found || current.phase !== 'rejected') return;
     } else if (current.found || Boolean(state.epoch) !== (reason === 'missing')) return;
     const now = new Date();
-    const error = {
-      type: 'ServerAgentRuntimeError',
-      message: 'Execution state is unavailable. The request was not replayed.',
-    };
+    const error = abandonedError('execution_state_' + reason);
     const closed: LoopState = {
       ...state,
       commitId: 'execution-missing',
@@ -96,7 +94,7 @@ async function markMissing(
         processingTimeMs,
         status: 'error',
         completionReason: 'error',
-        error,
+        error: error as AgentOperationError,
         completedAt: now,
         updatedAt: now,
         metadata: {

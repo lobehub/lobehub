@@ -91,6 +91,10 @@ function unsupported(): never {
   });
 }
 
+function topicNotFound(): never {
+  throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found.' });
+}
+
 function conflict(): never {
   throw new TRPCError({
     code: 'CONFLICT',
@@ -402,6 +406,8 @@ export async function acceptLoopTurn(
         const initial = await startingModel(
           new TopicModel(deps.db, userId, workspaceId, undefined, options),
         );
+        // It was deleted after the request chose this engine.
+        if (appContext?.topicId && !initial.topic) topicNotFound();
         if (appContext?.topicId && initial.topic?.metadata?.harness !== 'go-v1') unsupported();
         await grant.reserve(initial.model, initial.provider, agentShare);
         // Reuse the same memoized read as agent.user.message and discovery
@@ -536,7 +542,8 @@ export async function acceptLoopTurn(
               ),
             )
             .for('no key update');
-          if (bound?.metadata?.harness !== 'go-v1') unsupported();
+          if (!bound) topicNotFound();
+          if (bound.metadata?.harness !== 'go-v1') unsupported();
           if (!child && !newThread && !appContext.threadId && bound.metadata.runningOperation) {
             if (webhook) throw new TopicStartReservationError('Webhook topic is already running.');
             conflict();

@@ -203,7 +203,13 @@ describe('durable tool inputs', () => {
     expect(message.error).toBeNull();
   });
 
-  it.each(['tool_call_repeat_limit', 'max_steps', 'deadline', 'interrupted'])(
+  it.each([
+    'tool_call_repeat_limit',
+    'tool_name_unresolved',
+    'max_steps',
+    'deadline',
+    'interrupted',
+  ])(
     'closes an outstanding tool exchange and preserves unconsumed steers at %s',
     async (reason) => {
       await complete(reason);
@@ -224,7 +230,12 @@ describe('durable tool inputs', () => {
       expect(history[3].content).toBe('still here');
       if (answered)
         expect(history[4].content).toMatch(
-          { deadline: /time limit/, max_steps: /step limit/ }[reason] ?? /no progress/,
+          {
+            deadline: /time limit/,
+            max_steps: /step limit/,
+            tool_name_unresolved:
+              /^Stopped after 3 consecutive replies called tools that do not exist\.$/,
+          }[reason] ?? /no progress/,
         );
       const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
       expect(rows.filter((m) => m.role === 'assistant' && m.usage)).toHaveLength(0);

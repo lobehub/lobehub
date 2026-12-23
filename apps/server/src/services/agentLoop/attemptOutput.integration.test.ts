@@ -123,14 +123,18 @@ const runRecord = (request: StreamModelRequest, frames: StreamModelResponse[]) =
   };
 };
 
-async function finish({ acquired, request, turnId }: Fixture, frames: StreamModelResponse[]) {
+async function finish(
+  { acquired, request, turnId }: Fixture,
+  frames: StreamModelResponse[],
+  reason?: string,
+) {
   const run = runRecord(request, frames);
   const failed = run.finishReason === 'error';
   const result = create(ModelResultSchema, {
     attemptId: run.attemptId,
     causeId: acquired.plan?.causeId,
     errorMessage: failed ? 'Turn ended: error' : '',
-    finishReason: run.finishReason,
+    finishReason: reason ?? run.finishReason,
     outputText: run.response.content,
     reasoning: run.response.reasoning,
     runs: [run],
@@ -300,6 +304,33 @@ describe('what a failed request leaves behind', () => {
         type: 'InsufficientQuota',
       });
     }
+  });
+
+  // Nothing is shortened and sent again, so the reader gets the provider's answer.
+  it('keeps what the provider said about an input that is too long', async () => {
+    const turn = await fixture();
+    const error = {
+      code: 'context_length_exceeded',
+      message: "This model's maximum context length is 8000 tokens.",
+    };
+    const frames = await stream(turn.request, async () => {
+      throw { error, errorType: 'ExceededContextWindow', provider: 'provider' };
+    });
+    const { answer, operation } = await finish(turn, frames, 'context_budget');
+    for (const stored of [answer.error, operation.error])
+      expect(stored).toEqual({
+        attribution: 'user',
+        body: { ...error, provider: 'provider' },
+        category: 'request',
+        countAsFailure: false,
+        httpStatus: 400,
+        isFallback: false,
+        message: error.message,
+        numericId: 4002,
+        retryable: false,
+        severity: 'info',
+        type: 'ExceededContextWindow',
+      });
   });
 
   it('names an empty completion the way the previous engine does', async () => {

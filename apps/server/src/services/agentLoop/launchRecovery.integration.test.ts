@@ -314,7 +314,23 @@ describe('committed operation awaiting first launch', () => {
     });
     expect(operation.completedAt).toBeInstanceOf(Date);
     const [answer] = await db.select().from(messages).where(eq(messages.id, reply));
-    expect(answer).toMatchObject({ content: '', error: { type: 'ServerAgentRuntimeError' } });
+    const message = 'Operation abandoned: execution_state_unrecoverable';
+    const error = {
+      attribution: 'harness',
+      body: { message, reason: 'execution_state_unrecoverable' },
+      category: 'stream',
+      countAsFailure: true,
+      httpStatus: 500,
+      isFallback: false,
+      message,
+      numericId: 7002,
+      retryable: false,
+      severity: 'error',
+      type: 'OperationInactivityTimeout',
+    };
+    expect(answer.content).toBe('');
+    expect(answer.error).toEqual(error);
+    expect(operation.error).toEqual(error);
     expect((await branchHead(db, { userId }, topicId))?.activeTurnId).toBeNull();
     expect(deliveries(id).filter((item) => item.kind === 'settle')).toHaveLength(1);
     expect(log).toHaveBeenCalledTimes(1);
