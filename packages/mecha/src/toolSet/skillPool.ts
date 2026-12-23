@@ -1,7 +1,11 @@
 import { type OperationSkillSet, SkillEngine, type SkillMeta } from '@lobechat/context-engine';
 import debug from 'debug';
 
-import { type BuiltinSkillEnvironment, isBuiltinSkillEnabled } from './builtinSkillGate';
+import {
+  alwaysAvailableBuiltinSkillIds,
+  type BuiltinSkillEnvironment,
+  isBuiltinSkillEnabled,
+} from './builtinSkillGate';
 
 const log = debug('mecha:skillPool');
 
@@ -92,7 +96,9 @@ export const assembleSkillPool = (
     ...selectable(sources.agentSkills),
     ...(sources.builtin ?? []).filter(
       (skill) =>
-        on.has(skill.identifier) || options.implicitBuiltinSkillIds?.includes(skill.identifier),
+        on.has(skill.identifier) ||
+        options.implicitBuiltinSkillIds?.includes(skill.identifier) ||
+        alwaysAvailableBuiltinSkillIds.includes(skill.identifier),
     ),
   ];
   const disabled = new Set(options.disabledIds ?? []);

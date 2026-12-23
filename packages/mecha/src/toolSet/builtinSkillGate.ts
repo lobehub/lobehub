@@ -2,6 +2,7 @@ import {
   AgentBrowserIdentifier,
   ArtifactsIdentifier,
   LobeHubIdentifier,
+  VentGuideIdentifier,
 } from '@lobechat/builtin-skills/manifests';
 import { type LobeAgentChatConfig, resolveToolMode } from '@lobechat/types';
 
@@ -22,6 +23,14 @@ export const getLegacyDisabledBuiltinSkillIds = (
   uninstalled.filter((id) => legacyBuiltinSkillIds.includes(id) && !overrides.includes(id));
 
 const noImplicitSkills: readonly string[] = [];
+
+/**
+ * Builtin skills every run may load without the agent opting in. They are part
+ * of the runtime contract, not an optional capability: the lobe-agent vent
+ * prompt tells the model to load the vent guidance before venting, so it has to
+ * resolve even when the agent never enabled it.
+ */
+export const alwaysAvailableBuiltinSkillIds: readonly string[] = [VentGuideIdentifier];
 
 export type SkillDiscoveryChatConfig = Pick<
   LobeAgentChatConfig,

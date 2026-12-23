@@ -3,6 +3,7 @@ import {
   type UninstalledBuiltinToolsScope,
 } from '@lobechat/builtin-tools';
 import {
+  alwaysAvailableBuiltinSkillIds,
   getLegacyDisabledBuiltinSkillIds,
   legacyBuiltinSkillIds,
 } from '@lobechat/mecha/builtinSkillGate';
@@ -39,7 +40,9 @@ export const createLibrarySkillGate = (
 ): ((identifier: string) => boolean) => {
   const inRunPool = new Set(runSkillIds ?? []);
   return (identifier) =>
-    getLibrarySkillMode(plugins, identifier) !== 'disabled' || inRunPool.has(identifier);
+    alwaysAvailableBuiltinSkillIds.includes(identifier) ||
+    getLibrarySkillMode(plugins, identifier) !== 'disabled' ||
+    inRunPool.has(identifier);
 };
 
 /** The part of a resolved `agent_skills` row the skill gates read. */

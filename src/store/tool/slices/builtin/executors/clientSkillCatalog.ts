@@ -1,5 +1,6 @@
 import { builtinSkills } from '@lobechat/builtin-skills';
 import { LobeHubIdentifier } from '@lobechat/builtin-skills/manifests';
+import { alwaysAvailableBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import type { SkillRuntimeService } from '@lobechat/builtin-tool-skills/executionRuntime';
 import { mentionsTopic } from '@lobechat/context-engine';
 import {
@@ -51,7 +52,10 @@ export const clientSkillCatalog = (ctx: BuiltinToolContext) => {
     ...legacyDisabledBuiltinSkillsForRun(getToolStoreState(), plugins),
   ]);
   const offered = (id: string) =>
-    !disabled.has(id) && (selected.has(id) || getLibrarySkillMode(plugins, id) !== 'disabled');
+    !disabled.has(id) &&
+    (alwaysAvailableBuiltinSkillIds.includes(id) ||
+      selected.has(id) ||
+      getLibrarySkillMode(plugins, id) !== 'disabled');
   const lookup: Pick<SkillRuntimeService, 'findAll' | 'findById' | 'findByName'> = {
     findAll: async () => {
       const { data } = await agentSkillService.list();

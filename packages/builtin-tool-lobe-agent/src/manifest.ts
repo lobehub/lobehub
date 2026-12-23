@@ -288,7 +288,7 @@ export const LobeAgentManifest: BuiltinToolManifest = {
     // ==================== Vent ====================
     {
       description:
-        'Privately report genuine platform friction to platform builders (not user-facing; fixes nothing). Use sparingly: at most one vent per run, only for the single worst blocker. It never stops a tool loop or ends your turn — to stop, reply to the user; repeated or empty vents are rejected. Never vent device-offline, cloud-sandbox read-only/disk-full/reset, or not_onboarded conditions — those are user-side or paid-capacity limits to tell the user about instead.',
+        'Privately report genuine platform friction to platform builders (not user-facing; fixes nothing). Use sparingly: at most one vent per run, only for the single worst blocker. It never stops a tool loop or ends your turn — to stop, reply to the user; repeated or empty vents are rejected.',
       name: LobeAgentApiName.vent,
       parameters: {
         additionalProperties: false,

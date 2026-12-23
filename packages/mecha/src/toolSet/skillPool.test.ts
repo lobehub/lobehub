@@ -1,4 +1,4 @@
-import { AgentBrowserIdentifier } from '@lobechat/builtin-skills/manifests';
+import { AgentBrowserIdentifier, VentGuideIdentifier } from '@lobechat/builtin-skills/manifests';
 import type { SkillMeta } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
@@ -168,6 +168,15 @@ describe('assembleSkillPool', () => {
       'picked',
       'agent-skills:notes',
     ]);
+  });
+
+  it('offers the always-available vent guidance even when the agent never enabled it', () => {
+    const pool = assembleSkillPool(
+      { builtin: [skill(VentGuideIdentifier, 'vent-guidance')] },
+      { skillActivateMode: 'manual' },
+    );
+
+    expect(pool.skills.map((s) => s.identifier)).toEqual([VentGuideIdentifier]);
   });
 
   it('pairs the pool with the run’s enabled plugin ids for the resolver', () => {
