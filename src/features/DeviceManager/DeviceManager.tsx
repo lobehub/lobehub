@@ -49,7 +49,6 @@ import { densityVars } from '@/styles/densityVars';
 import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
-import OwnDeviceQuotaBar from './OwnDeviceQuotaBar';
 import { DeviceGridSkeleton } from './Skeleton';
 import { useDeviceListFilter } from './useDeviceListFilter';
 
@@ -703,10 +702,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <Flexbox gap={16}>
       {toolbarSlot}
       {inSettingsFrame && tabs}
-      <OwnDeviceQuotaBar
-        listedCount={devices.length}
-        scope={isWorkspace ? 'workspace' : 'personal'}
-      />
       {list}
     </Flexbox>
   );

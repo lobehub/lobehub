@@ -11,6 +11,7 @@ import {
   type ReplicaLens,
   type ReplicaSyncResult,
 } from '@/libs/replica';
+import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { userService } from '@/services/user';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
@@ -82,6 +83,10 @@ export class BuiltinToolActionImpl {
       stateKey: 'uninstalledBuiltinToolsReplica',
       view: uninstalledBuiltinToolsLens,
     });
+
+    // Drop the previous workspace's view immediately on an identity switch,
+    // even on routes where `useFetchUninstalledBuiltinTools` is not mounted.
+    subscribeCacheScope((scope) => this.#uninstalledBuiltinTools.ensureScope(scope));
   }
 
   invokeBuiltinTool = async (

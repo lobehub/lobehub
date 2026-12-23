@@ -10,7 +10,6 @@
   "agent.publishToWorkspaceErrorFixedPrivateDevice": "发布此助理前，请先将绑定的设备发布到工作区，或改为由成员选择设备。",
   "agent.publishToWorkspaceSuccess": "已发布到工作区",
   "agent.visibility": "可见性",
-  "agent.visibility.change": "更改可见性",
   "agent.visibility.private": "私密",
   "agent.visibility.privateDesc": "仅自己可见",
   "agent.visibility.workspace": "工作区",

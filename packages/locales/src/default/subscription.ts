@@ -661,6 +661,7 @@ export default {
   'plans.cloud.sync': 'Global cloud sync',
   'plans.cloud.title': 'Cloud service',
   'plans.cloudMachine.title': 'Cloud Machines',
+  'plans.ownDevice.title': 'Own Devices',
   'plans.compare.agentMemory': 'Agent memory',
   'plans.compare.agentRunCredit.runs': '{{runs}} runs (no model usage)',
   'plans.compare.agentRunFee': 'Agent run fee (per task)',
@@ -684,6 +685,7 @@ export default {
   'plans.compare.noLimit': 'No limit',
   'plans.compare.none': 'None',
   'plans.compare.notIncluded': 'Not included',
+  'plans.compare.ownDevices': 'Connected computers',
   'plans.compare.monthlySpend': 'Monthly limit',
   'plans.compare.monthlySpend.desc': 'Resets at the start of each billing month',
   'plans.compare.monthlySpend.runs': 'About {{runs}} agent tasks',
@@ -1280,9 +1282,9 @@ export default {
   'byokHint.desc.upgrade':
     "Your current plan doesn't include {{model}} on LobeHub. {{plan}} does, no API key needed.",
   'byokHint.desc.upgradeGeneric': '{{plan}} includes models hosted by LobeHub, no API key needed.',
-  'byokHint.title.config': "{{provider}} is misconfigured, so retrying won't help",
+  'byokHint.title.config': "This provider is misconfigured, so retrying won't help",
   'byokHint.title.unstable':
-    'In the last hour, <rate>{{rate}}%</rate> of your {{total}} requests through {{provider}} failed, wasting about {{minutes}} min',
+    'In the last hour, <rate>{{rate}}%</rate> of your {{total}} requests through this provider failed, wasting about {{minutes}} min',
   'cancelPlan.failed': "Couldn't cancel the subscription. Check your connection and try again.",
   'compare.monthlyQuota': 'Monthly usage',
   'plans.quota.freeLimit': 'One-time trial credits',

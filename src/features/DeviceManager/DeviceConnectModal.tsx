@@ -214,9 +214,7 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
         onCancel={onClose}
       >
         <Flexbox gap={20}>
-          {open && (
-            <OwnDeviceQuotaBar onlyWhenFull scope={isWorkspace ? 'workspace' : 'personal'} />
-          )}
+          {open && <OwnDeviceQuotaBar scope={isWorkspace ? 'workspace' : 'personal'} />}
           {!isWorkspace && (
             <Text color={cssVar.colorTextTertiary}>{t('devices.connectWizard.subtitle')}</Text>
           )}

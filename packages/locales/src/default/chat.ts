@@ -1957,7 +1957,6 @@ export default {
     'Publish the fixed device to the workspace, or let members choose a device, before publishing this agent.',
   'agent.publishToWorkspaceSuccess': 'Published to workspace',
   'agent.visibility': 'Visibility',
-  'agent.visibility.change': 'Change visibility',
   'agent.visibility.private': 'Private',
   'agent.visibility.privateDesc': 'Only you can see it',
   'agent.visibility.workspace': 'Workspace',

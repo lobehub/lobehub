@@ -32,6 +32,8 @@ const MIN_WAIT_TIMEOUT_MS = 1000;
 const WAIT_TIMEOUT_BUFFER_MS = 5000;
 const WAIT_POLL_INTERVAL_MS = 3000;
 const MAX_GENERATION_TOPIC_TITLE_LENGTH = 100;
+/** Bounds the user request a model may echo back; the manifest asks for at most 200 characters. */
+const MAX_USER_REQUEST_LENGTH = 500;
 
 export interface GenerateImageRuntimeContext {
   executionTimeoutMs?: number;
@@ -535,6 +537,7 @@ export class ImageGenerationExecutionRuntime {
     context: GenerateImageRuntimeContext = {},
   ): Promise<BuiltinServerRuntimeOutput> {
     const prompt = args.prompt?.trim();
+    const userRequest = args.userRequest?.trim().slice(0, MAX_USER_REQUEST_LENGTH) || undefined;
     if (!prompt) {
       return errorOutput('InvalidToolArguments', '`prompt` is required.');
     }
@@ -580,7 +583,7 @@ export class ImageGenerationExecutionRuntime {
     try {
       const generationTopicId = await this.service.createGenerationTopic(
         'image',
-        formatGenerationTopicTitle(prompt),
+        formatGenerationTopicTitle(userRequest || prompt),
       );
       const result = await this.service.createImage({
         generationTopicId,
@@ -588,6 +591,7 @@ export class ImageGenerationExecutionRuntime {
         model: requestedModel,
         params,
         provider: requestedProvider,
+        ...(userRequest && { userRequest }),
       });
 
       const resolvedModel = result.data?.batch?.model ?? requestedModel ?? fallbackModel;
