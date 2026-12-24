@@ -52,6 +52,7 @@ import {
 } from './bodyStorage';
 import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
+import { isLargeDocumentEnabled } from './largeDocumentGate';
 import { assertValidDocumentParent } from './parentGuard';
 import type {
   CompareDocumentHistoryItemsParams,
@@ -159,6 +160,12 @@ export class DocumentService {
 
     return this.fileServiceInstance;
   }
+
+  /**
+   * The writer's `large_document` flag, for S3 body tiering. Read only when a
+   * body is large enough to tier.
+   */
+  private largeDocumentGate = () => isLargeDocumentEnabled(this.userId);
 
   private get documentHistoryService() {
     this.documentHistoryServiceInstance ??= new DocumentHistoryService(
@@ -324,7 +331,9 @@ export class DocumentService {
     // A body too large for the row goes to S3 under the document's id, so the
     // id is minted here instead of by the insert.
     const id = idGenerator('documents', 16);
-    const body = await toStoredDocumentBody(id, editorData ?? null);
+    const body = await toStoredDocumentBody(id, editorData ?? null, {
+      largeDocument: this.largeDocumentGate,
+    });
     const document = await this.documentModel.create({
       ...body,
       ...(body.bodyKey ? { id } : {}),
@@ -985,9 +994,17 @@ export class DocumentService {
       }
 
       if (editorDataParam !== undefined) {
-        Object.assign(updates, await toStoredDocumentBody(id, editorDataParam));
+        Object.assign(
+          updates,
+          await toStoredDocumentBody(id, editorDataParam, {
+            largeDocument: this.largeDocumentGate,
+          }),
+        );
       } else if (isHtmlDocument && currentDocument.editorData != null) {
-        Object.assign(updates, await toStoredDocumentBody(id, null));
+        Object.assign(
+          updates,
+          await toStoredDocumentBody(id, null, { largeDocument: this.largeDocumentGate }),
+        );
       }
       if (
         'bodyKey' in updates &&
