@@ -186,7 +186,7 @@ export class TurnFollowUps {
     if (length === 'full') return 'full';
     if (length === 'notStored') return 'unavailable';
     if (length !== 'taken')
-      await this.advance(operation, scope).catch((error) =>
+      await this.advance(operation, scope, entry.id).catch((error) =>
         // The message waits for the end of the turn.
         console.error('[AgentLoop] The queue of a turn could not be advanced', error),
       );
@@ -208,9 +208,10 @@ export class TurnFollowUps {
 
   /**
    * Looks at what is first in the queue now. The turn takes it in, or ends
-   * early when it needs a turn of its own.
+   * early when it needs a turn of its own. After a decision a turn leaves alone
+   * what waited before, until `newest` came behind it.
    */
-  private async advance(operation: HostOperation, scope: SteerQueueScope) {
+  private async advance(operation: HostOperation, scope: SteerQueueScope, newest?: string) {
     const waiting = await this.waiting(scope, operation.id);
     for (const [index, entry] of waiting.entries()) {
       if (await this.joins(operation, entry)) {
@@ -224,7 +225,9 @@ export class TurnFollowUps {
         await this.services.signal({
           actorId: entry.userId,
           kind: { case: 'finishEarly', value: { entryId: entry.id } },
-          signalId: `early:${entry.id}`,
+          signalId: ['early', entry.id, ...(newest && newest !== entry.id ? [newest] : [])].join(
+            ':',
+          ),
           turnId: operation.id,
         });
       return;

@@ -259,16 +259,16 @@ stop. Only a command that was left to a device reports on its card later.
 
 ## Other signals of users
 
-| Kind                | `signal_id`                          | Sent when                                                                                    |
-| ------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `stop`              | `stop:<turn>`, `expired:<turn>`      | A user or a service stops the turn, or its approval waited for 24 hours (`approval_expired`) |
-| `steer`             | The ID of the entry, also `steer.id` | A message for the turn. `metadata_json.loopLink.queuedEntryIds` names the entry              |
-| `withdraw_steer`    | `withdraw:<entry>`                   | The sender takes the message back                                                            |
-| `finish_early`      | `early:<entry>`                      | A message that cannot join is first in the queue                                             |
-| `switch_model`      | `switch:<command>`                   | With the route, the whole list of definitions, and `model` and `payload` of the materials    |
-| `claim_client_tool` | `claim:<dispatch>:<client>`          | A browser wants to run the call. Its result carries the `grant` of the answer                |
-| `tool_result`       | `device_result:<dispatch>`           | The result came from a browser, or from a device through the previous gateway                |
-| `tool_input`        | `input:<resolution request>`         | The user answered an MCP server                                                              |
+| Kind                | `signal_id`                                  | Sent when                                                                                    |
+| ------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `stop`              | `stop:<turn>`, `expired:<turn>`              | A user or a service stops the turn, or its approval waited for 24 hours (`approval_expired`) |
+| `steer`             | The ID of the entry, also `steer.id`         | A message for the turn. `metadata_json.loopLink.queuedEntryIds` names the entry              |
+| `withdraw_steer`    | `withdraw:<entry>`                           | The sender takes the message back                                                            |
+| `finish_early`      | `early:<entry>`, `early:<entry>:<new entry>` | A message that cannot join is first in the queue, and again when another one comes behind it |
+| `switch_model`      | `switch:<command>`                           | With the route, the whole list of definitions, and `model` and `payload` of the materials    |
+| `claim_client_tool` | `claim:<dispatch>:<client>`                  | A browser wants to run the call. Its result carries the `grant` of the answer                |
+| `tool_result`       | `device_result:<dispatch>`                   | The result came from a browser, or from a device through the previous gateway                |
+| `tool_input`        | `input:<resolution request>`                 | The user answered an MCP server                                                              |
 
 - Nobody sends `plan_update` or an external event. The previous engine looks its
   facts up again for a request, and `materials_patch_json` of a result does that.
@@ -314,6 +314,8 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 - `Finished.reason` is the `completion_reason` of the operation, except
   `"timeout"` when Go stopped a child at its own time limit.
 - `Finished.final_message_id` is the last assistant message of the turn.
+- A decision was another run in the previous engine. Messages and `finish_early`
+  from before it stay out of the requests after it, until a new one arrives.
 - `Finished.steers`: only those no model request has used. Those with
   `join_only` are dropped here, their sender keeps them.
 - `ApprovalRequested.unknown_api`: one of the calls names an API no definition
