@@ -1,0 +1,98 @@
+package device
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// One current grant is bound to the actor, workspace, and enrollment.
+// Read and write sockets must have the same actor, even if several people
+// can run commands on this machine.
+type terminalGrant struct {
+	actor, revision string
+	mu              sync.Mutex
+	deadline        time.Time
+	invalid         bool
+}
+
+func (h *Hub) terminalClaims(ctx context.Context, token string) (claims, bool) {
+	c, ok := h.verify(token, terminalAudience)
+	if !ok || c.DeviceGrantRevision == "" {
+		return c, ok
+	}
+	if _, err := hex.DecodeString(c.DeviceGrantRevision); err != nil {
+		return claims{}, false
+	}
+	owner := h.lookupDeviceOwner(ctx, c.Subject, c.DeviceGrantRevision, c.target())
+	if owner == "" {
+		return claims{}, false
+	}
+	c.deviceOwner = owner
+	return c, true
+}
+
+func (h *Hub) lookupDeviceOwner(ctx context.Context, actor, revision string, device Target) string {
+	if h.cfg.GrantToken == "" || device.WorkspaceID == "" {
+		return ""
+	}
+	data, err := json.Marshal(map[string]string{"userId": actor, "deviceId": device.DeviceID, "workspaceId": device.WorkspaceID, "deviceGrantRevision": revision})
+	if err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(h.cfg.HostURL, "/")+"/api/loop/v1/internal/device-grant", bytes.NewReader(data))
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+h.cfg.GrantToken)
+	res, err := h.http.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ""
+	}
+	var out struct {
+		DeviceOwnerID string `json:"deviceOwnerId"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 2049))
+	if err != nil || len(raw) > 2048 || json.Unmarshal(raw, &out) != nil || !validID(out.DeviceOwnerID) || out.DeviceOwnerID == actor {
+		return ""
+	}
+	return out.DeviceOwnerID
+}
+
+// Recheck on attachment, then on the first active frame after a short
+// lease. No polling loop or per-packet service request. The session lock
+// serializes renewals independently of all other terminals and devices.
+func (h *Hub) allowTerminal(t *terminal, attach bool) bool {
+	g := &t.grant
+	if g.revision == "" {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.invalid || t.ctx.Err() != nil {
+		return false
+	}
+	now := time.Now()
+	if !attach && now.Before(g.deadline) {
+		return true
+	}
+	if h.lookupDeviceOwner(t.ctx, g.actor, g.revision, t.device.Target) != t.device.UserID {
+		g.invalid = true
+		return false
+	}
+	g.deadline = now.Add(15 * time.Second)
+	return true
+}

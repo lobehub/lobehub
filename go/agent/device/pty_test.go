@@ -1,0 +1,218 @@
+package device
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+func (f *fixture) ptyTicket(t *testing.T, target Target, subject, revision, body string) string {
+	t.Helper()
+	now := time.Now().Truncate(time.Second)
+	c := claims{RegisteredClaims: jwt.RegisteredClaims{Issuer: issuer, Subject: subject, Audience: jwt.ClaimStrings{ptyAudience}, ID: rand.Text(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(30 * time.Second))}, DeviceID: target.DeviceID, WorkspaceID: target.WorkspaceID, BodyDigest: digest([]byte(body))}
+	if revision != "" {
+		c.DeviceOwnerID = target.UserID
+		c.DeviceGrantRevision = revision
+	}
+	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(f.cfg.JWTSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestInteractivePTY(t *testing.T) {
+	const startBody = `{"method":"createTerminalSession","params":{"cols":80,"rows":24,"cwd":"/demo"}}`
+	for _, mode := range []string{"personal", "shared", "replicas"} {
+		t.Run(mode, func(t *testing.T) {
+			var caller, edge *fixture
+			target := owner
+			subject, revision := owner.UserID, ""
+			if mode == "replicas" {
+				caller, edge = pair(t, nil)
+			} else {
+				cfg := setup(t, nil)
+				if mode == "shared" {
+					target.WorkspaceID = "ws"
+					subject, revision = "actor", strings.Repeat("f", 64)
+					cfg.GrantToken = secret()
+				}
+				edge = start(t, cfg)
+				caller = edge
+			}
+			ticket := func(body string) string { return caller.ptyTicket(t, target, subject, revision, body) }
+			addr := "/ws?deviceId=laptop&userId=alice"
+			if mode == "shared" {
+				addr = "/ws?deviceId=laptop&workspaceId=ws"
+			}
+			ws := edge.dial(t, addr+"&channel=cli", "")
+			if err := send(edge.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: edge.ticket(t, target, ""), Capabilities: json.RawMessage(`{"terminalRpc":true,"loopDirectoryV1":true}`)}); err != nil {
+				t.Fatal(err)
+			}
+			edge.read(t, ws, "auth_success")
+			info, err := caller.Lookup(caller.ctx, target)
+			if err != nil || info.Channel != "cli" || string(PublicCapabilities(info.Capabilities, info.Channel)) != `{"loopDirectoryV1":true,"loopPtyV1":"cli"}` {
+				t.Fatal("missing PTY capability", err)
+			}
+			caller.request(t, ptyPath, caller.ticket(t, target, "write"), 0, startBody, 401)
+			begin := ticket(startBody)
+			caller.request(t, ptyPath, begin, 0, startBody+" ", 403)
+			bad := `{"method":"listFiles","params":{}}`
+			caller.request(t, ptyPath, ticket(bad), 0, bad, 400)
+			call := func(token, method, body, reply string) []byte {
+				t.Helper()
+				done := make(chan []byte, 1)
+				go func() { done <- caller.request(t, ptyPath, token, 0, body, 200) }()
+				cmd := edge.read(t, ws, "rpc_request")
+				if cmd["method"] != method || cmd["timeout"] != float64(15000) {
+					t.Fatal("invalid device RPC")
+				}
+				params := cmd["params"].(map[string]any)
+				if method == ptyCreate {
+					if params["cwd"] != "/demo" {
+						t.Fatal("lost cwd")
+					}
+				} else if params["id"] != "device-id" {
+					t.Fatal("device ID leaked or not mapped")
+				}
+				if method == ptyWrite {
+					if params["data"] != "aGk=" {
+						t.Fatal("bad input")
+					}
+					caller.request(t, ptyPath, ticket(body), 0, body, 409)
+				}
+				if err := send(edge.ctx, ws, envelope{Type: "rpc_response", RequestID: cmd["requestId"].(string), Result: json.RawMessage(reply)}); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case out := <-done:
+					return out
+				case <-caller.ctx.Done():
+					t.Fatal("RPC lost")
+					return nil
+				}
+			}
+			opened := call(begin, ptyCreate, startBody, `{"success":true,"data":{"id":"device-id","pid":12,"cwd":"/demo","client":"cli","shell":"shell"}}`)
+			var result struct{ Data struct{ ID, Client string } }
+			if json.Unmarshal(opened, &result) != nil || !strings.HasPrefix(result.Data.ID, "pty_") || result.Data.Client != "cli" || strings.Contains(string(opened), "device-id") {
+				t.Fatal("raw session exposed")
+			}
+			edge.request(t, ptyPath, begin, 0, startBody, 409)
+			id := result.Data.ID
+			write := fmt.Sprintf(`{"method":"writeTerminal","params":{"id":%q,"data":"aGk="},"client":"cli"}`, id)
+			wrongClient := strings.Replace(write, `:"cli"`, `:"desktop"`, 1)
+			caller.request(t, ptyPath, ticket(wrongClient), 0, wrongClient, 403)
+			if mode == "shared" {
+				caller.request(t, ptyPath, caller.ptyTicket(t, target, subject, strings.ToUpper(revision), write), 0, write, 401)
+				caller.request(t, ptyPath, caller.ptyTicket(t, target, "other", revision, write), 0, write, 403)
+				caller.request(t, ptyPath, caller.ptyTicket(t, target, subject, strings.Repeat("e", 64), write), 0, write, 403)
+				caller.request(t, ptyPath, caller.ptyTicket(t, target, target.UserID, "", write), 0, write, 403)
+			}
+			typing := ticket(write)
+			call(typing, ptyWrite, write, `{"success":true}`)
+			edge.request(t, ptyPath, typing, 0, write, 409)
+			resize := fmt.Sprintf(`{"method":"resizeTerminal","params":{"id":%q,"cols":99,"rows":42}}`, id)
+			call(ticket(resize), ptyResize, resize, `{"success":true}`)
+			read := fmt.Sprintf(`{"method":"readTerminal","params":{"id":%q,"cursor":0}}`, id)
+			if got := call(ticket(read), ptyRead, read, `{"success":true,"data":{"chunk":"aGk=","nextCursor":2,"exited":false}}`); !strings.Contains(string(got), "aGk=") {
+				t.Fatal("lost output")
+			}
+			closeBody := fmt.Sprintf(`{"method":"closeTerminal","params":{"id":%q}}`, id)
+			call(ticket(closeBody), ptyClose, closeBody, `{"success":true,"data":{"closed":true}}`)
+			caller.request(t, ptyPath, ticket(write), 0, write, 403)
+		})
+	}
+}
+
+func TestPTYReplayAfterRestart(t *testing.T) {
+	cfg := setup(t, nil)
+	const body = `{"method":"createTerminalSession","params":{"rows":24,"cols":80}}`
+	f := start(t, cfg)
+	token := f.ptyTicket(t, owner, owner.UserID, "", body)
+	f.device(t)
+	f.request(t, ptyPath, token, 0, body, 412)
+	const path = "/ws?deviceId=laptop&userId=alice&channel=desktop"
+	ws := f.dial(t, path, "")
+	if err := send(f.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: f.ticket(t, owner, ""), Capabilities: json.RawMessage(`{"terminalRpc":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	f.read(t, ws, "auth_success")
+	done := make(chan struct{})
+	go func() { f.request(t, ptyPath, token, 0, body, 412); close(done) }()
+	f.read(t, ws, "rpc_request")
+	ws.CloseNow()
+	select {
+	case <-done:
+	case <-f.ctx.Done():
+		t.Fatal("no close")
+	}
+	f.close()
+	again := start(t, cfg)
+	ready := again.dial(t, path, "")
+	if err := send(again.ctx, ready, envelope{Type: "auth", TokenType: "jwt", Token: again.ticket(t, owner, ""), Capabilities: json.RawMessage(`{"terminalRpc":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	again.read(t, ready, "auth_success")
+	again.request(t, ptyPath, token, 0, body, 409)
+}
+
+func TestPTYRejectsReplyAfterRouteLoss(t *testing.T) {
+	home, edge := pair(t, nil)
+	const body = `{"method":"createTerminalSession","params":{"rows":24,"cols":80}}`
+	token := home.ptyTicket(t, owner, owner.UserID, "", body)
+	ws := edge.dial(t, "/ws?deviceId=laptop&userId=alice&channel=cli-dev", "")
+	if err := send(edge.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: edge.ticket(t, owner, ""), Capabilities: json.RawMessage(`{"terminalRpc":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	edge.read(t, ws, "auth_success")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		home.request(t, ptyPath, token, 0, body, 412)
+	}()
+	request := edge.read(t, ws, "rpc_request")
+	// Simulate a lost or expired route before a delayed successful response.
+	// The socket remains open, so local connection state alone is insufficient.
+	if err := edge.replicas.cfg.DB.Del(edge.ctx, edge.replicas.routeKey(owner)).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(edge.ctx, ws, envelope{Type: "rpc_response", RequestID: request["requestId"].(string), Result: json.RawMessage(`{"success":true,"data":{"id":"private","client":"cli"}}`)}); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	home.request(t, ptyPath, home.ptyTicket(t, owner, owner.UserID, "", body), 0, body, 412)
+}
+
+func TestPTYParams(t *testing.T) {
+	sessions := ptySessions{open: map[string]*ptyBinding{}}
+	q := ptyCall{method: ptyCreate}
+	claimed := json.RawMessage(`{"success":true,"data":{"id":"test","client":"desktop"}}`)
+	if _, ok := sessions.finish(q, claims{}, "cli", claimed); ok || len(sessions.open) != 0 {
+		t.Fatal("accepted a different PTY client")
+	}
+	if _, ok := sessions.finish(q, claims{}, "desktop-dev", claimed); !ok {
+		t.Fatal("rejected matching PTY client")
+	}
+	if string(PublicCapabilities(json.RawMessage(`{"loopPtyV1":"cli"}`), "foreign")) != "{}" {
+		t.Fatal("untrusted PTY capability")
+	}
+	for _, body := range []string{
+		`{"method":"writeTerminal","params":{"id":"pty_x","data":"!"}}`,
+		`{"method":"writeTerminal","params":{"id":"pty_x","data":"aGk=","extra":"x"}}`,
+		`{"method":"createTerminalSession","params":{"cols":1,"rows":1001}}`,
+		`{"method":"createTerminalSession","params":{"cols":2,"rows":2,"env":{}}}`,
+		`{"method":"readTerminal","params":{"id":"pty_x","cursor":-1}}`,
+		`{"method":"readTerminal","params":{"id":"pty_x","cursor":2},"userId":"other"}`,
+		`{"method":"closeTerminal","params":{"id":"device-id"}}`,
+		`{"method":"runCommand","params":{}}`,
+	} {
+		if _, ok := parsePTY([]byte(body)); ok {
+			t.Fatal("accepted invalid RPC")
+		}
+	}
+}

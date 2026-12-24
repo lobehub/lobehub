@@ -1,0 +1,152 @@
+package device
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func TestNativeOfferProbeAndReceipt(t *testing.T) {
+	f := start(t, setup(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	const base = "/loop/v1/devices/laptop/"
+	create := func() (string, uint64) {
+		raw := f.request(t, base+"sessions", f.ticket(t, owner, ""), 0, `{"version":1,"capabilities":{"tools":"abc"}}`, 201)
+		var session struct {
+			SessionID    string
+			SessionEpoch uint64
+		}
+		if json.Unmarshal(raw, &session) != nil || session.SessionID == "" || session.SessionEpoch < 1 {
+			t.Fatal("invalid session")
+		}
+		return session.SessionID, session.SessionEpoch
+	}
+	token, epoch := create()
+	r := Request{Target: owner, OperationID: "op", ToolCallID: "tc", ActionID: "ac", DispatchID: "disp", SessionEpoch: epoch, ToolName: "run", Arguments: json.RawMessage(`{"body":"never expose this"}`), DeadlineMS: time.Now().Add(time.Minute).UnixMilli()}
+	if result, err := f.Dispatch(f.ctx, r); err != nil || result.Status != "pending" {
+		t.Fatal(result, err)
+	}
+	raw := string(f.request(t, base+"tasks?poll=1", token, epoch, "", 200))
+	if strings.Contains(raw, "never expose") || !strings.Contains(raw, `"type":"offer"`) {
+		t.Fatal(raw)
+	}
+	f.request(t, base+"progress", token, epoch, `{"actionId":"ac","dispatchId":"disp","progressSeq":2,"progress":"new"}`, 204)
+	f.request(t, base+"progress", token, epoch, `{"actionId":"ac","dispatchId":"disp","progressSeq":1,"progress":"old"}`, 204)
+	if result, err := f.Probe(f.ctx, r); err != nil || result.Progress != "new" {
+		t.Fatal(result, err)
+	}
+	if result, err := f.Cancel(f.ctx, r); err != nil || result.Status != "pending" {
+		t.Fatal(result, err)
+	}
+	raw = string(f.request(t, base+"tasks?poll=1&after=1", token, epoch, "", 200))
+	if !strings.Contains(raw, `"type":"cancel"`) {
+		t.Fatal(raw)
+	}
+	newToken, newEpoch := create()
+	f.request(t, base+"heartbeat", token, epoch, `{}`, 401)
+	f.request(t, base+"heartbeat", newToken, newEpoch, `{}`, 204)
+	raw = string(f.request(t, base+"tasks?poll=1", newToken, newEpoch, "", 200))
+	if !strings.Contains(raw, `"type":"probe"`) || strings.Contains(raw, "offer") {
+		t.Fatal(raw)
+	}
+	f.request(t, base+"receipt", newToken, newEpoch, `{"dispatchId":"disp","operationId":"op","toolCallId":"tc","result":{"content":"done","success":true}}`, 200)
+	if result, err := f.Probe(f.ctx, r); err != nil || result.Status != "completed" {
+		t.Fatal(result, err)
+	}
+}
+
+func TestTerminalBinaryIsolationAndReplay(t *testing.T) {
+	f := start(t, setup(t, nil))
+	ws, _ := f.device(t)
+	f.request(t, "/api/exec/open", f.ticket(t, owner, "read"), 0, `{"deviceId":"laptop"}`, 401)
+	raw := f.request(t, "/api/exec/open", f.ticket(t, owner, "write"), 0, `{"deviceId":"laptop"}`, 200)
+	var client struct{ ClientToken, RelayPath, SessionToken string }
+	if json.Unmarshal(raw, &client) != nil {
+		t.Fatal("invalid open")
+	}
+	message := f.read(t, ws, "exec_session_open")
+	if message["relayPath"] != client.RelayPath || message["sessionToken"] != client.SessionToken {
+		t.Fatal("session mismatch")
+	}
+	d := f.dial(t, client.RelayPath+"?role=device", message["deviceToken"].(string))
+	user := f.dial(t, client.RelayPath+"?role=client", client.ClientToken)
+	if duplicate, _, err := websocket.Dial(f.ctx, f.BaseURL+client.RelayPath+"?role=client", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + client.ClientToken}}}); err == nil {
+		duplicate.CloseNow()
+		t.Fatal("second writer admitted")
+	}
+	for _, pair := range [][2]*websocket.Conn{{user, d}, {d, user}} {
+		if err := pair[0].Write(f.ctx, websocket.MessageBinary, []byte("frame")); err != nil {
+			t.Fatal(err)
+		}
+		kind, data, err := pair[1].Read(f.ctx)
+		if err != nil || kind != websocket.MessageBinary || string(data) != "frame" {
+			t.Fatal(err)
+		}
+	}
+	reader := f.dial(t, client.RelayPath+"?role=reader", f.ticket(t, owner, "read"))
+	if output := f.read(t, reader, "output"); output["seq"] != float64(1) {
+		t.Fatal("replayed input")
+	}
+	if f.Stats().Terminals != 1 {
+		t.Fatal("terminal not active")
+	}
+	user.CloseNow()
+	if _, _, err := d.Read(f.ctx); err == nil {
+		t.Fatal("device stream did not close")
+	}
+	if _, _, err := reader.Read(f.ctx); err == nil {
+		t.Fatal("reader remained active")
+	}
+}
+
+// A device is remembered for longer than any record of its calls, counted from
+// its last connection or call.
+func TestADeviceIsForgottenAfterAWhile(t *testing.T) {
+	if known <= 48*time.Hour {
+		t.Fatal("the epoch can start again while a record of an older session exists")
+	}
+	f := start(t, setup(t, func(w http.ResponseWriter, _ *http.Request) {}))
+	_, r := f.device(t)
+	k := f.keys(r.Target)
+	f.mu.Lock()
+	s := f.online.best(r.Target)
+	f.mu.Unlock()
+	renewed := func(what string, act func()) {
+		t.Helper()
+		// Those that connected before have no lifetime yet.
+		for _, before := range []time.Duration{0, time.Minute} {
+			if err := f.db.Persist(f.ctx, k.base).Err(); err != nil {
+				t.Fatal(err)
+			}
+			if before > 0 {
+				f.db.PExpire(f.ctx, k.base, before)
+			}
+			act()
+			if ttl := f.db.PTTL(f.ctx, k.base).Val(); ttl < known-time.Minute || ttl > known {
+				t.Fatalf("%s leaves %v", what, ttl)
+			}
+		}
+	}
+	renewed("a connection that stays", func() {
+		if !f.current(s, true) {
+			t.Fatal("not current")
+		}
+	})
+	n := 0
+	renewed("a call", func() {
+		n++
+		r.DispatchID, r.ToolCallID = fmt.Sprint("d", n), fmt.Sprint("c", n)
+		if _, fresh, err := f.reserve(s, r); err != nil || !fresh {
+			t.Fatal(fresh, err)
+		}
+	})
+	renewed("a new connection", func() {
+		if _, err := f.sessionEpoch(r.Target, s.link); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
