@@ -1,9 +1,9 @@
 import type { McpElicitationResponse } from '@lobechat/mcp-elicitation/types';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import type { PendingMcpElicitation } from '@lobechat/types';
 import { and, eq, inArray, isNull, like, notInArray } from 'drizzle-orm';
 
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import { keptQuestion, readAnswers } from '../host/question';
 import { openOwnTurn, type TurnCaller, visitorOf } from './access';

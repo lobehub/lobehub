@@ -1,8 +1,7 @@
 import { fromJson } from '@bufbuild/protobuf';
+import { ModelRouteSchema } from '@lobechat/proto/loop/input';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { ModelRouteSchema } from '@/server/modules/AgentLoop/proto/input_pb';
 
 import { loopModelGateway } from './agentLoop';
 

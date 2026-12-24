@@ -1,8 +1,8 @@
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf';
+import { type Approval, ApprovalSchema } from '@lobechat/proto/loop/input';
 import type { UserInterventionConfig, UserToolConfig } from '@lobechat/types';
 
 import { UserModel } from '@/database/models/user';
-import { type Approval, ApprovalSchema } from '@/server/modules/AgentLoop/proto/input_pb';
 import { mergeContinuationUserInterventionConfig } from '@/server/routers/lambda/aiAgent/continuationInterventionConfig';
 import type { HostStore } from '@/server/services/redis/loopHost';
 

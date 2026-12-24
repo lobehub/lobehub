@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import { findTurn, turnNotFound, visitorOf } from './access';
 import { type TurnServices, turnServices } from './services';

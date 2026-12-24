@@ -1,4 +1,5 @@
 import type { AgentRunLineage, AgentState } from '@lobechat/agent-runtime';
+import type { TurnScope } from '@lobechat/proto/loop/input';
 import { isAgentOperationInFlight } from '@lobechat/types';
 import { deserializeParts } from '@lobechat/utils';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -7,7 +8,6 @@ import { MessageModel } from '@/database/models/message';
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
 import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/completionReason';
 
 import { acceptedTurn } from '../start/launch';

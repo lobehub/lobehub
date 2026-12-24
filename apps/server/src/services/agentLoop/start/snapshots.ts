@@ -1,7 +1,7 @@
 import type { Client } from '@connectrpc/connect';
+import type { TurnService } from '@lobechat/proto/loop/turn';
 import type { ContextReplaySnapshot } from '@lobechat/types';
 
-import type { TurnService } from '@/server/modules/AgentLoop/proto/turn_pb';
 import type { ReadContextSnapshots } from '@/server/services/contextReplay';
 import { redisService } from '@/server/services/redis';
 

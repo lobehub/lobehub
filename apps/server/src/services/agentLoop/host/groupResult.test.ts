@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
+import { TurnEventSchema } from '@lobechat/proto/loop/host';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, agents, messages, threads } from '@/database/schemas';
-import { TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
 import { AgentRuntimeService } from '@/server/services/agentRuntime/AgentRuntimeService';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 

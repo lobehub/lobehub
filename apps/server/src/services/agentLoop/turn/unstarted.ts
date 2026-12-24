@@ -1,9 +1,9 @@
 import { create } from '@bufbuild/protobuf';
+import { type TurnEvent, TurnEventSchema } from '@lobechat/proto/loop/host';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { type TurnEvent, TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
 
 import { type HostOperation, isEnded } from '../host/operation';
 

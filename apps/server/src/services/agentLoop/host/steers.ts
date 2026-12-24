@@ -1,7 +1,7 @@
+import type { Steer } from '@lobechat/proto/loop/signal';
 import type { AgentSenderMetadata } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { Steer } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { redisService } from '@/server/services/redis';
 import type { HostStore } from '@/server/services/redis/loopHost';
 

@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package lobehub.loop.v1;
 
-option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
-
 // What a turn runs on. Filled in by LobeHub Server, kept by Go.
 
 message TurnScope {

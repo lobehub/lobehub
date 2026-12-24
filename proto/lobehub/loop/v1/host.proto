@@ -5,15 +5,17 @@ package lobehub.loop.v1;
 import "lobehub/loop/v1/input.proto";
 import "lobehub/loop/v1/signal.proto";
 
-option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
-
 // Go -> LobeHub Server.
 service HostService {
   // Runs one tool that is not a device tool and changes no turn state. A lost
   // connection never cancels it: the result then arrives as a tool_result
   // signal.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc ExecuteTool(ExecuteToolRequest) returns (stream ExecuteToolEvent);
   // Acknowledged only after the host finished or durably queued its work.
+  // Go also stores the events under this name.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc OnTurnEvent(TurnEvent) returns (TurnEventAck);
 }
 

@@ -1,11 +1,11 @@
 import type { ServiceImpl } from '@connectrpc/connect';
+import type { HostService } from '@lobechat/proto/loop/host';
 
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import type { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
 import { hostStream } from '@/server/utils/loopHostObservation';
 

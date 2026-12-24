@@ -8,12 +8,12 @@ import {
   type McpElicitationRequest,
   type McpElicitationResponse,
 } from '@lobechat/mcp-elicitation/types';
+import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 import { isRecord } from '@lobechat/utils/object';
 
 import { ConnectorModel } from '@/database/models/connector';
 import { PluginModel } from '@/database/models/plugin';
 import type { LobeChatDatabase } from '@/database/type';
-import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
 import { mcpConnectionBinding } from '@/server/services/mcp/elicitation/binding';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 import { resolveMcpInvocationManifest } from '@/server/services/mcp/elicitation/resume';

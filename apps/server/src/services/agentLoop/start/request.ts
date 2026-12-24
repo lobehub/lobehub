@@ -1,21 +1,17 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { type AgentState, resolveRunRootAgentId } from '@lobechat/agent-runtime';
-
-import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type {
-  ApprovalSchema,
-  CompressionSchema,
-  DeviceSchema,
-} from '@/server/modules/AgentLoop/proto/input_pb';
-import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/signal_pb';
+import type { ApprovalSchema, CompressionSchema, DeviceSchema } from '@lobechat/proto/loop/input';
+import { type Plan, PlanSchema } from '@lobechat/proto/loop/signal';
 import {
   type CauseSchema,
   type EstimateContextRequest,
   EstimateContextRequestSchema,
   type StartRequest,
   StartRequestSchema,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
+} from '@lobechat/proto/loop/turn';
+
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapters/ServerCompressionTransport';
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';

@@ -1,10 +1,10 @@
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import { TRPCError } from '@trpc/server';
 
 import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { isEnded } from '../host/operation';

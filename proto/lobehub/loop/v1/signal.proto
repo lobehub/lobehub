@@ -4,8 +4,6 @@ package lobehub.loop.v1;
 
 import "lobehub/loop/v1/input.proto";
 
-option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
-
 message SignalRequest {
   string turn_id = 1;
   // Deduplicates. The same ID always gets the first result.

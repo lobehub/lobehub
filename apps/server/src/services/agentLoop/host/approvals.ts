@@ -1,12 +1,12 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import type { ApprovalRequested } from '@lobechat/proto/loop/host';
+import type { TurnScope } from '@lobechat/proto/loop/input';
 import type { ChatToolPayload } from '@lobechat/types';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import { MessageModel } from '@/database/models/message';
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { ApprovalRequested } from '@/server/modules/AgentLoop/proto/host_pb';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
 import { closeOperationReviews } from '@/server/services/agentRuntime/abortOperationCards';
 import { notifyPendingAgentIntervention } from '@/server/services/agentRuntime/CompletionLifecycle/intervention';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';

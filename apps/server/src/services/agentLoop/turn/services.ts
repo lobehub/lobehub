@@ -1,21 +1,18 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import type { TurnEvent } from '@lobechat/proto/loop/host';
+import { SignalRequestSchema, type SignalResponse } from '@lobechat/proto/loop/signal';
+import {
+  type EstimateContextRequest,
+  type EstimateContextResponse,
+  GetViewRequestSchema,
+  type GetViewResponse,
+} from '@lobechat/proto/loop/turn';
 
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import type { TurnEvent } from '@/server/modules/AgentLoop/proto/host_pb';
-import {
-  SignalRequestSchema,
-  type SignalResponse,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
-import {
-  type EstimateContextRequest,
-  type EstimateContextResponse,
-  GetViewRequestSchema,
-  type GetViewResponse,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
 
 import type { HostOperation } from '../host/operation';

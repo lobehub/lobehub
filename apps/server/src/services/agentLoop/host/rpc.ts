@@ -1,11 +1,11 @@
 import { Code, ConnectError, createConnectRouter, type Interceptor } from '@connectrpc/connect';
 import { createFetchHandler } from '@connectrpc/connect/protocol';
 import { compressionGzip } from '@connectrpc/connect-node';
+import { HostService } from '@lobechat/proto/loop/host';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 
 import { hostMessageBytes, hostService } from './service';
 

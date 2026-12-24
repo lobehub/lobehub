@@ -5,8 +5,6 @@ package lobehub.loop.v1;
 import "lobehub/loop/v1/input.proto";
 import "lobehub/loop/v1/signal.proto";
 
-option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
-
 // LobeHub Server -> Go. Go owns a turn from Start until it is finished: it
 // decides each step, calls the model, writes the business rows and settles.
 // Private service traffic only. The caller has authorized the user.

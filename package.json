@@ -334,6 +334,7 @@
     "@lobechat/observability-otel": "workspace:*",
     "@lobechat/openapi": "workspace:*",
     "@lobechat/prompts": "workspace:*",
+    "@lobechat/proto": "workspace:*",
     "@lobechat/python-interpreter": "workspace:*",
     "@lobechat/shared-tool-ui": "workspace:*",
     "@lobechat/ssrf-safe-fetch": "workspace:*",
@@ -517,7 +518,6 @@
   },
   "devDependencies": {
     "@alint-js/cli": "0.8.0",
-    "@bufbuild/protoc-gen-es": "2.17.0",
     "@commitlint/cli": "^19.8.1",
     "@edge-runtime/vm": "^5.0.0",
     "@huggingface/tasks": "^0.19.90",

@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { Code, ConnectError } from '@connectrpc/connect';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, agents, topics, users } from '@/database/schemas';
 import type { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { issueVisitorTicket } from '../visitor';

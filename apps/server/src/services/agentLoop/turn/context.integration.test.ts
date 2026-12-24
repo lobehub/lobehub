@@ -1,20 +1,20 @@
 // @vitest-environment node
 /** What an estimate and a model switch hand over, against what a turn starts with. */
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { ModelRouteSchema } from '@lobechat/proto/loop/input';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
+import {
+  type EstimateContextRequest,
+  EstimateContextResponseSchema,
+  GetViewResponseSchema,
+  type StartRequest,
+} from '@lobechat/proto/loop/turn';
 import { loopContextSchema } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
-import { ModelRouteSchema } from '@/server/modules/AgentLoop/proto/input_pb';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
-import {
-  type EstimateContextRequest,
-  EstimateContextResponseSchema,
-  GetViewResponseSchema,
-  type StartRequest,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';

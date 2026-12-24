@@ -1,10 +1,6 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-
-import {
-  type DeferredSchema,
-  ExecuteToolEventSchema,
-} from '@/server/modules/AgentLoop/proto/host_pb';
-import type { ToolResultSchema } from '@/server/modules/AgentLoop/proto/signal_pb';
+import { type DeferredSchema, ExecuteToolEventSchema } from '@lobechat/proto/loop/host';
+import type { ToolResultSchema } from '@lobechat/proto/loop/signal';
 
 import type { McpInputRequest } from './question';
 import type { MemberAnchor, ToolRowChanges } from './toolRow';

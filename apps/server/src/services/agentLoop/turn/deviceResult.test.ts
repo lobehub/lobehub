@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { ABORTED_TOOL_CONTENT } from '@lobechat/agent-runtime';
+import type { ToolResult } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, agents, messagePlugins, messages } from '@/database/schemas';
-import type { ToolResult } from '@/server/modules/AgentLoop/proto/signal_pb';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { deviceToolCompletion } from '@/server/router-hono/agent/handlers/deviceToolCompletion';
 import { toolResult } from '@/server/router-hono/agent/handlers/toolResult';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';

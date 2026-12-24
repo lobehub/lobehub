@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getCompressionThresholdFor } from '@lobechat/agent-runtime';
 import { DEFAULT_DRIFT_MULTIPLIER } from '@lobechat/context-engine';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
+import type { ContextEstimate, EstimateContextRequest } from '@lobechat/proto/loop/turn';
 import type { LoopContext, LoopContextLlmCall, LoopContextSummary } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -17,10 +18,6 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import type {
-  ContextEstimate,
-  EstimateContextRequest,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { resolveRunAgent } from '@/server/services/aiAgent/pipeline/runInit';

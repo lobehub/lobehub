@@ -1,18 +1,18 @@
 import { create, fromBinary, type MessageInitShape, toBinary } from '@bufbuild/protobuf';
-import { vi } from 'vitest';
-
-import type { LobeChatDatabase } from '@/database/type';
 import {
   PlanSchema,
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
+} from '@lobechat/proto/loop/signal';
 import {
   EstimateContextResponseSchema,
   type GetViewResponse,
   GetViewResponseSchema,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
+} from '@lobechat/proto/loop/turn';
+import { vi } from 'vitest';
+
+import type { LobeChatDatabase } from '@/database/type';
 import { memoryStore } from '@/server/services/redis/loopHost';
 
 import type { SignalInit, TurnServices } from './services';

@@ -1,5 +1,6 @@
 import { toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { type StartRequest, StartRequestSchema } from '@lobechat/proto/loop/turn';
 import type { SerializedAgentHook } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
@@ -10,7 +11,6 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import { type StartRequest, StartRequestSchema } from '@/server/modules/AgentLoop/proto/turn_pb';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
 

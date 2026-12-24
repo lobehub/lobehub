@@ -1,8 +1,8 @@
+import type { Plan } from '@lobechat/proto/loop/signal';
 import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { Plan } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { resolveRunAttachments } from '@/server/services/aiAgent/pipeline/runAttachments';
 import { resolveRunAgent, type RunTurn } from '@/server/services/aiAgent/pipeline/runInit';
 import { resolveTurnTarget } from '@/server/services/aiAgent/pipeline/turnSetup';

@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import {
+  PlanSchema,
+  SignalRequestSchema,
+  SignalResponseSchema,
+  SignalStatus,
+} from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,12 +16,6 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
-import {
-  PlanSchema,
-  SignalRequestSchema,
-  SignalResponseSchema,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import * as cards from '@/server/services/agentRuntime/abortOperationCards';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 

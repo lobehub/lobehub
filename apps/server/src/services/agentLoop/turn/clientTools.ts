@@ -1,11 +1,11 @@
 import type { ToolExecuteData } from '@lobechat/agent-gateway-client';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import type { LoopClientResult, LoopClientTool } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import type { HostOperation } from '../host/operation';
 import { openOwnTurn, type TurnCaller } from './access';

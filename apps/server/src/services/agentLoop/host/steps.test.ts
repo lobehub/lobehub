@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import type { AgentState } from '@lobechat/agent-runtime';
+import { TurnEventSchema } from '@lobechat/proto/loop/host';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations } from '@/database/schemas';
-import { TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
 import { sanitizeGatewayEventData } from '@/server/modules/AgentRuntime/gatewayVisitorRedaction';
 import {
   dispatchAfterStepHooks,

@@ -1,13 +1,10 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { MCP_CONTINUATION_CONTROL } from '@lobechat/mcp-elicitation/types';
+import type { ExecuteToolEvent, ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { SignalRequest, SignalResponse } from '@lobechat/proto/loop/signal';
 import { isRecord } from '@lobechat/utils/object';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type {
-  ExecuteToolEvent,
-  ExecuteToolRequest,
-} from '@/server/modules/AgentLoop/proto/host_pb';
-import type { SignalRequest, SignalResponse } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import type { McpInteraction, McpQuestion } from '@/server/services/toolExecution/types';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';

@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
+import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { agentOperations } from '@/database/schemas';
 import { messages } from '@/database/schemas';
-import { GetViewResponseSchema } from '@/server/modules/AgentLoop/proto/turn_pb';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from './host/host.testHelper';

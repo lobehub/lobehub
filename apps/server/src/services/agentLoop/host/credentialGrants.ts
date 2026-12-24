@@ -1,11 +1,11 @@
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
+import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 
 import type { HostOperation } from './operation';

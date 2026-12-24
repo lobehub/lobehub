@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { connectNodeAdapter } from '@connectrpc/connect-node';
+import { HostService } from '@lobechat/proto/loop/host';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 
 import { hostMessageBytes, hostService } from '../host/service';
 import { bodyOf } from './vendor.testHelper';

@@ -34,7 +34,7 @@ export const loopModelGateway = authenticated(async (c, deployment) => {
 
   const [{ create, toJson }, { ModelRouteSchema }] = await Promise.all([
     import('@bufbuild/protobuf'),
-    import('@/server/modules/AgentLoop/proto/input_pb'),
+    import('@lobechat/proto/loop/input'),
   ]);
   return Response.json(
     { route: toJson(ModelRouteSchema, create(ModelRouteSchema, answer.route)) },

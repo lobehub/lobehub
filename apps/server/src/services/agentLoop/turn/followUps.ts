@@ -1,3 +1,4 @@
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import { channelRunMetadata, type FollowUpBehavior, RequestTrigger } from '@lobechat/types';
 import { and, desc, eq, isNull, like } from 'drizzle-orm';
 
@@ -6,7 +7,6 @@ import { UserModel } from '@/database/models/user';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { redisService } from '@/server/services/redis';
 import {
   STEER_QUEUE_MAX_ENTRIES,

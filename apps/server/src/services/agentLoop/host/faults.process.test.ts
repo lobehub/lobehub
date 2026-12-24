@@ -11,6 +11,24 @@ import { fileURLToPath } from 'node:url';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { connectNodeAdapter, createConnectTransport } from '@connectrpc/connect-node';
+import {
+  type ExecuteToolEvent,
+  type ExecuteToolRequest,
+  HostService,
+  type TurnEvent,
+  TurnEventSchema,
+} from '@lobechat/proto/loop/host';
+import {
+  type SignalRequest,
+  SignalResponseSchema,
+  SignalStatus,
+} from '@lobechat/proto/loop/signal';
+import {
+  GetViewResponseSchema,
+  type StartRequest,
+  StartResponseSchema,
+  TurnService,
+} from '@lobechat/proto/loop/turn';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import Redis from 'ioredis';
@@ -19,24 +37,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import * as schema from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import {
-  type ExecuteToolEvent,
-  type ExecuteToolRequest,
-  HostService,
-  type TurnEvent,
-  TurnEventSchema,
-} from '@/server/modules/AgentLoop/proto/host_pb';
-import {
-  type SignalRequest,
-  SignalResponseSchema,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
-import {
-  GetViewResponseSchema,
-  type StartRequest,
-  StartResponseSchema,
-  TurnService,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
 import { redisService } from '@/server/services/redis';

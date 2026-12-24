@@ -1,31 +1,20 @@
-import { Code, ConnectError, createClient } from '@connectrpc/connect';
-import { createConnectTransport } from '@connectrpc/connect-node';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { createGoClient } from '@lobechat/proto/client';
+import type { SignalResponse } from '@lobechat/proto/loop/signal';
+import { TurnService } from '@lobechat/proto/loop/turn';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { SignalResponse } from '@/server/modules/AgentLoop/proto/signal_pb';
-import { TurnService } from '@/server/modules/AgentLoop/proto/turn_pb';
 
 /**
  * LobeHub Server -> Go. Go holds a call up to five seconds while the turn it is
  * about commits its end, so the deadline has to be longer.
  */
 export const turnClient = (deployment: LoopDeployment) =>
-  createClient(
-    TurnService,
-    createConnectTransport({
-      baseUrl: deployment.LOOP_WORKER_URL,
-      defaultTimeoutMs: 15_000,
-      httpVersion: '1.1',
-      interceptors: [
-        (next) => (request) => {
-          request.header.set('Authorization', `Bearer ${deployment.LOOP_SERVICE_TOKEN}`);
-          return next(request);
-        },
-      ],
-      readMaxBytes: 64 * 1024 * 1024,
-      useBinaryFormat: true,
-    }),
-  );
+  createGoClient(TurnService, {
+    baseUrl: deployment.LOOP_WORKER_URL,
+    timeoutMs: 15_000,
+    token: deployment.LOOP_SERVICE_TOKEN,
+  });
 
 const passing = new Set([
   Code.Aborted,

@@ -1,5 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import type { AgentState } from '@lobechat/agent-runtime';
+import {
+  type ExecuteToolEvent,
+  type ExecuteToolRequest,
+  ExecuteToolRequestSchema,
+} from '@lobechat/proto/loop/host';
+import { SignalResponseSchema, SignalStatus, type ToolResult } from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { vi } from 'vitest';
 
@@ -14,16 +20,6 @@ import {
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import {
-  type ExecuteToolEvent,
-  type ExecuteToolRequest,
-  ExecuteToolRequestSchema,
-} from '@/server/modules/AgentLoop/proto/host_pb';
-import {
-  SignalResponseSchema,
-  SignalStatus,
-  type ToolResult,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { memoryStore } from '@/server/services/redis/loopHost';
 
 import type { ChildLauncher } from './children';

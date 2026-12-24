@@ -1,9 +1,6 @@
 import { fromBinary, toBinary } from '@bufbuild/protobuf';
+import { type ExecuteToolEvent, ExecuteToolEventSchema } from '@lobechat/proto/loop/host';
 
-import {
-  type ExecuteToolEvent,
-  ExecuteToolEventSchema,
-} from '@/server/modules/AgentLoop/proto/host_pb';
 import type { HostStore } from '@/server/services/redis/loopHost';
 
 export const pollMs = 500;

@@ -2,6 +2,11 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { SUB_AGENT_TIMEOUT_GRACE_MS } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  type SignalRequest,
+  SignalResponseSchema,
+  SignalStatus,
+} from '@lobechat/proto/loop/signal';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,11 +22,6 @@ import {
   topics,
   users,
 } from '@/database/schemas';
-import {
-  type SignalRequest,
-  SignalResponseSchema,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { DEFAULT_SUB_AGENT_MAX_STEPS } from '@/server/services/aiAgent/subAgentStepBudget';
 

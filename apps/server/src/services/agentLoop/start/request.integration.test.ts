@@ -4,6 +4,12 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { DashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
+import {
+  GetViewResponseSchema,
+  type StartRequest,
+  StartRequestSchema,
+  StartResponseSchema,
+} from '@lobechat/proto/loop/turn';
 import { RequestTrigger } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,12 +31,6 @@ import {
   widgets,
   widgetVersions,
 } from '@/database/schemas';
-import {
-  GetViewResponseSchema,
-  type StartRequest,
-  StartRequestSchema,
-  StartResponseSchema,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';

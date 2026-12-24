@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import type { AgentState } from '@lobechat/agent-runtime';
+import { SignalStatus, type Steer, SteerSchema } from '@lobechat/proto/loop/signal';
+import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, users } from '@/database/schemas';
-import { SignalStatus, type Steer, SteerSchema } from '@/server/modules/AgentLoop/proto/signal_pb';
-import { GetViewResponseSchema } from '@/server/modules/AgentLoop/proto/turn_pb';
 import { redisService } from '@/server/services/redis';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';

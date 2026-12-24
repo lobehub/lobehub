@@ -3,17 +3,17 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ABORTED_TOOL_CONTENT, type ToolRunResult } from '@lobechat/agent-runtime';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation/types';
+import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import {
+  type SignalRequest,
+  SignalResponseSchema,
+  SignalStatus,
+} from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, chatGroups, messagePlugins, messages } from '@/database/schemas';
-import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
-import {
-  type SignalRequest,
-  SignalResponseSchema,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { completeDeferredShell } from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';

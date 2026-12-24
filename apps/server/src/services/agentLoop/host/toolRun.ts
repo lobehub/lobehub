@@ -10,6 +10,7 @@ import {
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { builtinTools } from '@lobechat/builtin-tools';
 import type { LobeToolManifest } from '@lobechat/context-engine';
+import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 import {
   type ChatToolPayload,
   RequestTrigger,
@@ -20,7 +21,6 @@ import { isRecord } from '@lobechat/utils/object';
 
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
-import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
 import { ServerToolTransport } from '@/server/modules/AgentRuntime/adapters/ServerToolTransport';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import {

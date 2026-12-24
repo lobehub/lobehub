@@ -2,6 +2,10 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
+import type { Finished, Parked, TurnEvent } from '@lobechat/proto/loop/host';
+import type { TurnScope } from '@lobechat/proto/loop/input';
+import type { SignalRequest, SignalResponse } from '@lobechat/proto/loop/signal';
+import { type AttachTraceRequest, AttachTraceRequestSchema } from '@lobechat/proto/loop/turn';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
@@ -9,13 +13,6 @@ import type { RunningOperation } from '@/database/models/topic/types';
 import { topicWriteTime } from '@/database/models/topic/writeTime';
 import { topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { Finished, Parked, TurnEvent } from '@/server/modules/AgentLoop/proto/host_pb';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
-import type { SignalRequest, SignalResponse } from '@/server/modules/AgentLoop/proto/signal_pb';
-import {
-  type AttachTraceRequest,
-  AttachTraceRequestSchema,
-} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/completionReason';
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';

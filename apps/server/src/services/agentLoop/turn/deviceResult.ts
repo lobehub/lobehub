@@ -1,17 +1,13 @@
 import { create } from '@bufbuild/protobuf';
 import { ABORTED_TOOL_CONTENT, type ToolRunResult } from '@lobechat/agent-runtime';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
+import { SignalStatus, type ToolResult, ToolResultSchema } from '@lobechat/proto/loop/signal';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { MessageModel } from '@/database/models/message';
 import { agents, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import {
-  SignalStatus,
-  type ToolResult,
-  ToolResultSchema,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
 import {

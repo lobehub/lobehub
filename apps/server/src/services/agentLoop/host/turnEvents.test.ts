@@ -2,6 +2,8 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
+import { TurnEventSchema } from '@lobechat/proto/loop/host';
+import { SignalResponseSchema, SignalStatus, type ToolResult } from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,12 +29,6 @@ import {
   topics,
   workspaces,
 } from '@/database/schemas';
-import { TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
-import {
-  SignalResponseSchema,
-  SignalStatus,
-  type ToolResult,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';

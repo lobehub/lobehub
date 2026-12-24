@@ -4,6 +4,7 @@ import { create } from '@bufbuild/protobuf';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { providerRuntimeMap } from '@lobechat/model-runtime/runtimeMap';
+import { type ModelRoute, ModelRouteSchema } from '@lobechat/proto/loop/input';
 import { and, eq } from 'drizzle-orm';
 import { ModelProvider, type Pricing } from 'model-bank';
 
@@ -15,7 +16,6 @@ import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel
 import { aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
-import { type ModelRoute, ModelRouteSchema } from '@/server/modules/AgentLoop/proto/input_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import {
   buildPayloadFromKeyVaults,

@@ -1,14 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
-import type { GroupMemberAnchorMetadata, UIChatMessage } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
-
-import { AgentOperationModel } from '@/database/models/agentOperation';
-import { MessageModel } from '@/database/models/message';
-import { agentOperations, messagePlugins, messages } from '@/database/schemas';
-import type { LobeChatDatabase } from '@/database/type';
-import { type TurnScope, TurnScopeSchema } from '@/server/modules/AgentLoop/proto/input_pb';
+import { type TurnScope, TurnScopeSchema } from '@lobechat/proto/loop/input';
 import {
   type SignalRequest,
   SignalRequestSchema,
@@ -16,7 +9,14 @@ import {
   SignalStatus,
   type ToolResult,
   ToolResultSchema,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
+} from '@lobechat/proto/loop/signal';
+import type { GroupMemberAnchorMetadata, UIChatMessage } from '@lobechat/types';
+import { and, eq, sql } from 'drizzle-orm';
+
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import { MessageModel } from '@/database/models/message';
+import { agentOperations, messagePlugins, messages } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import {
   completeGroupActionMember,
   fillGroupTool,

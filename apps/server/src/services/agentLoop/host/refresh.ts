@@ -1,7 +1,7 @@
 import type { ToolRunResult } from '@lobechat/agent-runtime';
+import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { HostStore } from '@/server/services/redis/loopHost';
 
 import type { HostOperation } from './operation';

@@ -9,10 +9,9 @@ import {
   users,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import { SignalResponseSchema, SignalStatus } from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { SignalResponseSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import { GroupMemberAnchorNotFoundError } from '../AgentRuntimeService/groupMember';
 import {

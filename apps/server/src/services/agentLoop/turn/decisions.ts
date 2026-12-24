@@ -1,4 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { Approval } from '@lobechat/proto/loop/input';
+import { type DecisionSchema, SignalStatus } from '@lobechat/proto/loop/signal';
 import { and, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
@@ -10,8 +12,6 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
-import type { Approval } from '@/server/modules/AgentLoop/proto/input_pb';
-import { type DecisionSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import { StopPendingApprovalRejectedError } from '../../aiAgent/intervention/errors';
 import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';

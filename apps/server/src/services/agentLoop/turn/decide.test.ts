@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
+import { type Approval, ApprovalSchema } from '@lobechat/proto/loop/input';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics, userSettings } from '@/database/schemas';
-import { type Approval, ApprovalSchema } from '@/server/modules/AgentLoop/proto/input_pb';
 import { dispatchClaimedAgentIntervention } from '@/server/routers/lambda/aiAgent/interventionDispatch';
 import { claimApprovalResume } from '@/server/services/aiAgent/pipeline/approvalResume';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';

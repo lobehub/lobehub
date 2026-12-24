@@ -1,9 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { TurnScope } from '@lobechat/proto/loop/input';
 import { eq, sql } from 'drizzle-orm';
 
 import { type AgentOperationItem, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
 
 import { sha256 } from './seal';
 

@@ -1,9 +1,9 @@
 // @vitest-environment node
+import { SignalStatus } from '@lobechat/proto/loop/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
-import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from '../host/host.testHelper';

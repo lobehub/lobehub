@@ -1,9 +1,9 @@
 import type { AgentRunLineage, AgentState } from '@lobechat/agent-runtime';
+import type { StepCompleted } from '@lobechat/proto/loop/host';
+import type { TurnScope } from '@lobechat/proto/loop/input';
 import type { SerializedAgentHook } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { StepCompleted } from '@/server/modules/AgentLoop/proto/host_pb';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { sanitizeGatewayEventData } from '@/server/modules/AgentRuntime/gatewayVisitorRedaction';
 import { publishSubAgentProgress } from '@/server/services/agentRuntime/AgentRuntimeService/subAgentBridge';

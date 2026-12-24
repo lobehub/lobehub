@@ -6,17 +6,17 @@ import type { AddressInfo } from 'node:net';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { connectNodeAdapter, createConnectTransport } from '@connectrpc/connect-node';
-import { Hono } from 'hono';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { HostService, TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
+import { HostService, TurnEventSchema } from '@lobechat/proto/loop/host';
 import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
-import { TurnService } from '@/server/modules/AgentLoop/proto/turn_pb';
+} from '@lobechat/proto/loop/signal';
+import { TurnService } from '@lobechat/proto/loop/turn';
+import { Hono } from 'hono';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { drainAfterTasks, requestScope } from '@/server/utils/requestScope';
