@@ -2,6 +2,7 @@ import {
   isAdaptiveThinkingDefaultOnModel,
   isAlwaysThinkingClaudeModel,
   isThinkingDisplayOmittedByDefaultModel,
+  rejectsManualThinkingBudget,
 } from '../../../providers/anthropic/modelId';
 import type { ChatStreamPayload } from '../../../types';
 
@@ -53,6 +54,12 @@ export const resolveClaudeThinkingConfig = ({
 
   switch (thinking?.type) {
     case 'enabled': {
+      // Callers still turn thinking on with a manual budget, whatever the model. How much these
+      // models think is set by `effort`, so the budget has nothing to carry over to.
+      if ([model, requestModel].some((id) => !!id && rejectsManualThinkingBudget(id))) {
+        return { type: 'adaptive', ...displayConfig };
+      }
+
       return {
         budget_tokens: Math.min(thinking.budget_tokens || 1024, maxTokens - 1),
         type: 'enabled',
