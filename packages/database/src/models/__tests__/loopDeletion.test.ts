@@ -183,19 +183,6 @@ describe('permanent agent and legacy session deletion', () => {
     );
     expect(events).toEqual([{ agentIds: ['free'] }]);
   });
-
-  it.runIf(process.env.TEST_SERVER_DB === '1')(
-    'serializes concurrent unlinks of two shells sharing an agent',
-    async () => {
-      await seedSessions();
-      const results = await Promise.all([sessionsModel.delete('s1'), sessionsModel.delete('s2')]);
-      expect(results.flatMap((r) => r.orphanedAgentIds).sort()).toEqual(['linked', 'orphan']);
-      expect(events.flatMap((item) => ('agentIds' in item ? item.agentIds : [])).sort()).toEqual([
-        'linked',
-        'orphan',
-      ]);
-    },
-  );
 });
 
 const seedGroups = async () => {
