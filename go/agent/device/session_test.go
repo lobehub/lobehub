@@ -59,6 +59,38 @@ func TestNativeOfferProbeAndReceipt(t *testing.T) {
 	}
 }
 
+// The programs of a device share the index of open calls.
+func TestAReconnectFindsItsOwnCallAmongMany(t *testing.T) {
+	f := start(t, setup(t, nil))
+	call := func(s *session, id string, deadline time.Time) Request {
+		t.Helper()
+		r := Request{Target: owner, OperationID: "op", ToolCallID: id, ActionID: id, DispatchID: id, SessionEpoch: s.SessionEpoch, ToolName: "run", Arguments: json.RawMessage(`{}`), DeadlineMS: deadline.UnixMilli()}
+		if _, fresh, err := f.reserve(s, r); err != nil || !fresh {
+			t.Fatal(id, fresh, err)
+		}
+		return r
+	}
+	open := func(from link) *session {
+		t.Helper()
+		s, err := f.register(owner, nil, "", nil, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	cli, native := open(link{"install", "cli"}), open(link{})
+	for i := range 2*maxQueue + 1 {
+		call(cli, fmt.Sprint("cli-", i), time.Now().Add(time.Minute))
+	}
+	call(native, "native", time.Now().Add(time.Hour))
+	if pending, err := f.unresolved(open(link{})); err != nil || len(pending) != 1 || pending[0].DispatchID != "native" {
+		t.Fatal(pending, err)
+	}
+	if pending, err := f.unresolved(open(link{"install", "cli"})); err != nil || len(pending) != maxQueue {
+		t.Fatal(len(pending), err)
+	}
+}
+
 func TestTerminalBinaryIsolationAndReplay(t *testing.T) {
 	f := start(t, setup(t, nil))
 	ws, _ := f.device(t)

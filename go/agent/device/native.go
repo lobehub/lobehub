@@ -19,10 +19,13 @@ type task struct {
 	Deadline    int64  `json:"deadlineMs"`
 }
 
+// maxQueue is how many tasks wait for a native device to confirm them.
+const maxQueue = 128
+
 func (h *Hub) offer(s *session, r Request, kind string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s.ctx.Err() != nil || !h.online.has(s) || len(s.queue) >= 128 {
+	if s.ctx.Err() != nil || !h.online.has(s) || len(s.queue) >= maxQueue {
 		return false
 	}
 	s.serial++

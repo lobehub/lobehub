@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -310,6 +311,8 @@ func (h *Hub) update(t Target, id string, change func(*record) error) error {
 	return errConflict
 }
 
+// unresolved lists the calls of earlier sessions of a connection that may still
+// run, those that expire first at the front.
 func (h *Hub) unresolved(s *session) ([]Request, error) {
 	k := h.keys(s.Target)
 	now, err := h.db.Time(h.ctx).Result()
@@ -320,27 +323,33 @@ func (h *Hub) unresolved(s *session) ([]Request, error) {
 	if err := h.db.ZRemRangeByScore(h.ctx, key, "-inf", strconv.FormatInt(now.UnixMilli(), 10)).Err(); err != nil {
 		return nil, err
 	}
-	ids, err := h.db.ZRange(h.ctx, key, 0, 127).Result()
-	if err != nil || len(ids) == 0 {
-		return nil, err
-	}
-	rows, err := h.db.MGet(h.ctx, ids...).Result()
+	// The index has the calls of every connection of the device.
+	ids, err := h.db.ZRange(h.ctx, key, 0, -1).Result()
 	if err != nil {
 		return nil, err
 	}
 	var out []Request
-	for i, row := range rows {
-		if row == nil {
-			continue
+	for page := range slices.Chunk(ids, 128) {
+		rows, err := h.db.MGet(h.ctx, page...).Result()
+		if err != nil {
+			return nil, err
 		}
-		var rec record
-		value, ok := row.(string)
-		if !ok || json.Unmarshal([]byte(value), &rec) != nil || rec.Target != s.Target || k.dispatch(rec.DispatchID) != ids[i] {
-			return nil, errConflict
-		}
-		if rec.Connection == s.link.ID && rec.SessionEpoch < s.SessionEpoch && rec.Outcome.Status != "completed" {
-			// No arguments, URLs, credentials or executable offers on reconnect.
-			out = append(out, Request{Target: rec.Target, DispatchID: rec.DispatchID, OperationID: rec.OperationID, ActionID: rec.ActionID, ToolCallID: rec.ToolCallID, DeadlineMS: rec.DeadlineMS})
+		for i, row := range rows {
+			if row == nil {
+				continue
+			}
+			var rec record
+			value, ok := row.(string)
+			if !ok || json.Unmarshal([]byte(value), &rec) != nil || rec.Target != s.Target || k.dispatch(rec.DispatchID) != page[i] {
+				return nil, errConflict
+			}
+			if rec.Connection == s.link.ID && rec.SessionEpoch < s.SessionEpoch && rec.Outcome.Status != "completed" {
+				// No arguments, URLs, credentials or executable offers on reconnect.
+				out = append(out, Request{Target: rec.Target, DispatchID: rec.DispatchID, OperationID: rec.OperationID, ActionID: rec.ActionID, ToolCallID: rec.ToolCallID, DeadlineMS: rec.DeadlineMS})
+				if len(out) == maxQueue {
+					return out, nil
+				}
+			}
 		}
 	}
 	return out, nil
