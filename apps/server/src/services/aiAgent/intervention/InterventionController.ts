@@ -516,10 +516,11 @@ export class InterventionController {
    * this call is safe, including after Cloud supersession won the race.
    */
   async retirePendingApprovalOperation(operationId: string): Promise<void> {
-    const operation = await this.deps.agentOperationModel.findById(operationId);
-    if (operationId.startsWith('op_go_') || operation?.metadata?.loop)
+    if (isTurn(operationId))
       throw new Error('Cannot retire a Go operation through a legacy approval');
     await this.deps.agentRuntimeService.interruptOperation(operationId);
+
+    const operation = await this.deps.agentOperationModel.findById(operationId);
     if (!operation) {
       throw new Error(`retirePendingApprovalOperation: operation not found: ${operationId}`);
     }

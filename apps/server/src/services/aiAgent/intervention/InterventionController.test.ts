@@ -258,3 +258,15 @@ describe('InterventionController.interruptTask', () => {
     });
   });
 });
+
+describe('InterventionController.retirePendingApprovalOperation', () => {
+  it('stops the runtime before it reads the operation', async () => {
+    const { controller, deps } = createController();
+    deps.agentOperationModel.findById.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(controller.retirePendingApprovalOperation(OPERATION_ID)).rejects.toThrow(
+      'database unavailable',
+    );
+    expect(deps.agentRuntimeService.interruptOperation).toHaveBeenCalledWith(OPERATION_ID);
+  });
+});
