@@ -88,7 +88,7 @@ export interface ChatMessageError {
    */
   isFallback?: boolean;
   message?: string;
-  /** Digits of the stable `E1001` / `C2902` (Cloud-only) reference for docs / support tickets. */
+  /** Digits of the stable `E1001` / `C2002` (Cloud-only) reference; `type` tells which series. */
   numericId?: number;
   /** Transport-level retryability hint. */
   retryable?: boolean;
