@@ -60,6 +60,26 @@ const scenarios: Record<string, Scenario> = {
     await poll(cli, second);
     await confirm(b, userCodeOf(second));
   },
+  'a pairing code from the web app': async ({ browser, call }) => {
+    const cli = browser();
+    const pair = () =>
+      call('createCliPairingCode', async ({ OIDCService }) =>
+        (await OIDCService.initialize()).createCliPairingCode('user_a'),
+      );
+    const redeem = (code: string) =>
+      cli.send('/oidc/token', {
+        form: { client_id: 'lobehub-cli', device_code: code, grant_type: GRANT_TYPE },
+      });
+
+    const { code } = await pair();
+    const tokens = tokensOf(await redeem(code));
+    await cli.send('/oidc/me', { headers: { authorization: `Bearer ${tokens.access_token}` } });
+    await redeem(code);
+    await refresh(cli, tokens.refresh_token, { client_id: 'lobehub-cli' });
+
+    // A second one, for another machine.
+    await redeem((await pair()).code);
+  },
   'a link brings the code': async ({ browser }) => {
     const cli = browser();
     const b = browser('user_a');
