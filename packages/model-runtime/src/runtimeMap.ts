@@ -59,6 +59,7 @@ import { LobeOpenCodeZenAI } from './providers/opencodeZen';
 import { LobeOpenRouterAI } from './providers/openrouter';
 import { LobePerplexityAI } from './providers/perplexity';
 import { LobePPIOAI } from './providers/ppio';
+import { LobeProtofaceAI } from './providers/protoface';
 import { LobeQiniuAI } from './providers/qiniu';
 import { LobeQwenAI } from './providers/qwen';
 import { LobeReplicateAI } from './providers/replicate';
@@ -143,6 +144,7 @@ export const providerRuntimeMap = {
   nebius: LobeNebiusAI,
   newapi: LobeNewAPIAI,
   novita: LobeNovitaAI,
+  protoface: LobeProtofaceAI,
   nvidia: LobeNvidiaAI,
   ollama: LobeOllamaAI,
   ollamacloud: LobeOllamaCloudAI,

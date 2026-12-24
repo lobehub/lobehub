@@ -62,6 +62,7 @@ import OpenCodeZenProvider from './opencodeZen';
 import OpenRouterProvider from './openrouter';
 import PerplexityProvider from './perplexity';
 import PPIOProvider from './ppio';
+import ProtofaceProvider from './protoface';
 import QiniuProvider from './qiniu';
 import QwenProvider from './qwen';
 import ReplicateProvider from './replicate';
@@ -190,6 +191,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   NewAPIProvider,
   BflProvider,
   NovitaProvider,
+  ProtofaceProvider,
   PPIOProvider,
   Ai302Provider,
   NvidiaProvider,
@@ -388,6 +390,7 @@ export { default as OpenCodeZenProviderCard } from './opencodeZen';
 export { default as OpenRouterProviderCard } from './openrouter';
 export { default as PerplexityProviderCard } from './perplexity';
 export { default as PPIOProviderCard } from './ppio';
+export { default as ProtofaceProviderCard } from './protoface';
 export { default as QiniuProviderCard } from './qiniu';
 export { default as QwenProviderCard } from './qwen';
 export { default as ReplicateProviderCard } from './replicate';
