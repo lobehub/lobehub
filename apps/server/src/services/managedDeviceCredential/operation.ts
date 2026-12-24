@@ -2,20 +2,23 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { readChannelRun } from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { agentOperations as operations, topics } from '@/database/schemas';
 import { liveOperationSource, withoutLoopShare } from '@/database/utils/operationSource';
 import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 
-/** Credential issuance and redemption need the requester's private Channel
- * run, which is deliberately hidden from creator-facing operation lookups.
- * Check the runtime provenance and the live topic together on each exchange.
- * Device membership, the exact grant and approval policy are separate checks. */
+/** The run that asks for credentials of its requester, never one of a share visitor.
+ * A turn of the Go engine must also still have its live topic, and in a private
+ * Channel its requester's own words. Device membership, the exact grant and the
+ * approval policy are separate checks. */
 export async function findCredentialRun(
   db: LobeChatDatabase,
   userId: string,
   workspaceId: string | undefined,
   operationId: string,
 ) {
+  if (!operationId.startsWith('op_go_'))
+    return new AgentOperationModel(db, userId, workspaceId).findOwnOperationById(operationId);
   const [row] = await db
     .select({
       operation: {

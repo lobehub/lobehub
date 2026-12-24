@@ -79,6 +79,7 @@ describe('AgentOperationModel', () => {
         trigger: 'chat',
         userId,
       });
+      expect(row?.appContext).toEqual({ scope: 'chat', sourceMessageId: 'msg-1' });
       expect(row?.startedAt).toBeInstanceOf(Date);
       expect(row?.completedAt).toBeNull();
     });

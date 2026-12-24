@@ -276,7 +276,9 @@ export const submitWorktreeTurn = async (
     await tx.insert(agentOperations).values({
       agentId,
       id: operationId,
-      appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
+      ...(bound && {
+        appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
+      }),
       metadata: { firstSendWorktree: job },
       status: 'idle',
       topicId,

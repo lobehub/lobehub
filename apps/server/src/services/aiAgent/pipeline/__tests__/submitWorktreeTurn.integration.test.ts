@@ -78,6 +78,7 @@ describe('submitWorktreeTurn', () => {
     expect(
       await operationModel.findById(run!.kind === 'worktree_start' ? run!.operationId : ''),
     ).toMatchObject({
+      appContext: null,
       metadata: { firstSendWorktree: { worktree: input.worktree } },
       status: 'idle',
       topicId: input.topicId,
@@ -104,6 +105,7 @@ describe('submitWorktreeTurn', () => {
       status: 'scheduled',
     });
     expect(await operationModel.findById(run.operationId)).toMatchObject({
+      appContext: { sourceBinding: [1, userId, null, agentId, input.topicId, null] },
       status: 'idle',
       topicId: input.topicId,
     });

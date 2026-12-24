@@ -1,5 +1,4 @@
 import type { NewAgentOperation } from '../schemas/agentOperations';
-import { sourceBinding } from '../utils/operationSource';
 import type { RecordOperationStartParams } from './agentOperation';
 
 export const isReservedKey = (key: string) =>
@@ -14,14 +13,7 @@ export function operationStart(
     throw new Error('Operation metadata is server-owned');
   return {
     agentId: params.agentId ?? null,
-    appContext: {
-      ...params.appContext,
-      sourceBinding: sourceBinding({
-        ...params,
-        userId,
-        workspaceId,
-      }),
-    },
+    appContext: params.appContext,
     chatGroupId: params.chatGroupId ?? null,
     id: params.operationId,
     maxSteps: params.maxSteps,
