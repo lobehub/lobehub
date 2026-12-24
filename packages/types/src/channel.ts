@@ -4,6 +4,7 @@ import {
   LocalExecutionHeterogeneousAgentTypeSchema,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
+import type { AgentShareVisitorContext } from './agentRuntime';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
 import type { ChannelDecision } from './channelDecision';
@@ -184,6 +185,8 @@ export interface ChannelReplyErrorRef {
 
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
+  /** Bound by the server to the share and scope shown at send, never a choice of payer. */
+  acknowledgedShare?: { shareId: string; workspaceId: string | null };
   /** Present while an Agent's reply slot shows why its reply failed. */
   replyError?: ChannelReplyErrorRef;
 };
@@ -265,6 +268,7 @@ export interface ChannelMessagePostedFor {
 export interface ChannelSharedAgentAccess {
   ownerId: string;
   shareId: string;
+  visitorScope?: AgentShareVisitorContext['visitorScope'];
   /** The Agent's scope, which the run and its topic use; not the Channel's. */
   workspaceId: string | null;
 }

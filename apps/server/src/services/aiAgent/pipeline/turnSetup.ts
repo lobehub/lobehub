@@ -26,6 +26,7 @@ import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
@@ -834,10 +835,15 @@ export const setupTurn = async (
   // `attachedFileIds` → signed URLs + classification.
   // Raw bot/IM uploads are parsed here, on the send path — a PDF can hold
   // this stage for seconds, which is why it gets its own span.
+  const attachmentOwner = visitorFileOwner(shareGate);
   const runAttachments = await traceTurnStage('attachments', async (span) => {
     const resolved = await resolveRunAttachments(deps, {
       attachedFileIds,
-      fileAccessScope: shareGate ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
+      attachmentOwner,
+      fileAccessScope:
+        shareGate && !attachmentOwner
+          ? agentShareFileAccessScope(shareGate)
+          : ordinaryFileAccessScope,
       files,
       throwIfAborted: throwIfExecutionAborted,
     });
@@ -858,6 +864,7 @@ export const setupTurn = async (
       // `createUserTurnAnchor` for why it is never left undefined).
       const anchor = createUserTurnAnchor(deps.messageModel, {
         allowShareVisitor: !!shareGate || !!deps.topicModel.includesShareVisitors,
+        attachmentOwner,
         clientParentId: clientIds?.userMessageParentId,
         groupId: appContext?.groupId ?? undefined,
         sessionId: appContext?.sessionId,
@@ -912,6 +919,7 @@ export const setupTurn = async (
                 db: deps.db,
                 expectedShareId: shareGate.shareId,
                 ownerId: deps.userId,
+                visitorFunded: !!shareGate.visitorScope,
                 visitorUserId: shareGate.visitorUserId,
                 workspaceId: deps.workspaceId,
               },

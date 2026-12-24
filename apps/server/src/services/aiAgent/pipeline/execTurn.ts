@@ -10,7 +10,11 @@ import type {
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
-import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  ordinaryFileAccessScope,
+  shareSpendOrigin,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -31,6 +35,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
+import { visitorRunOwnerOf } from '@/server/services/agentRuntime/runOwner';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
@@ -443,11 +448,14 @@ export const execAgentTurn = async (
     : undefined;
 
   // Before the turn writes any row: a refused send leaves nothing behind.
-  const slotOwner = { userId: deps.userId, workspaceId: deps.workspaceId };
+  const runOwner = visitorRunOwnerOf(shareGate) ?? {
+    userId: deps.userId,
+    workspaceId: deps.workspaceId,
+  };
   await claimRunSlot(runSlot, {
     heldBy: params.runSlotHolderId,
-    owner: slotOwner,
-    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: deps.workspaceId }),
+    owner: runOwner,
+    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
   });
   // The fee is judged on the model this turn runs on, which a reused topic may pin
   // over the agent's default; turn setup reuses the topic read here.
@@ -460,17 +468,11 @@ export const execAgentTurn = async (
     topicId: appContext?.topicId,
   });
   await claimRunFee(runFee, {
-    agentShare: requestedShareGate
-      ? {
-          agentId: requestedShareGate.agentId,
-          shareId: requestedShareGate.shareId,
-          visitorUserId: requestedShareGate.visitorUserId,
-        }
-      : undefined,
-    hold: shouldHoldRunFee(params, { workspaceId: deps.workspaceId }),
+    ...(shareGate && shareSpendOrigin(shareGate)),
+    hold: shouldHoldRunFee(params, runOwner),
     model: startingModel.model,
-    provider: startingModel.provider,
-    userId: deps.userId,
+    provider: shareGate?.visitorScope?.provider ?? startingModel.provider,
+    userId: runOwner.userId,
   });
 
   let resumeParentMessage: Awaited<ReturnType<MessageModel['findById']>>;
@@ -852,8 +854,8 @@ export const execAgentTurn = async (
           // this id, so both move to it as soon as the durable operation row exists.
           markTopicRunning: params.markTopicRunning,
           onOperationCreated: async (operationId) => {
-            await bindRunSlot(runSlot, slotOwner, operationId);
-            await bindRunFee(runFee, deps.userId, operationId);
+            await bindRunSlot(runSlot, operationId);
+            await bindRunFee(runFee, operationId);
             await onOperationCreated(operationId);
           },
           reservedOperationId: params.reservedOperationId,
@@ -916,6 +918,7 @@ export const execAgentTurn = async (
       // point whose models were opted in to visitor topics.
       isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,
       messageModel: deps.messageModel,
+      shareGate,
       userId: deps.userId,
       workspaceId: deps.workspaceId,
     },
@@ -938,8 +941,8 @@ export const execAgentTurn = async (
     params.reservedOperationId ??
     continuationOperationId ??
     `op_${Date.now()}_${resolvedAgentId}_${topicId}_${nanoid(8)}`;
-  await bindRunSlot(runSlot, slotOwner, operationId);
-  await bindRunFee(runFee, deps.userId, operationId);
+  await bindRunSlot(runSlot, operationId);
+  await bindRunFee(runFee, operationId);
 
   // Stages 5–18 — the run's init: the tool surface, the message/context
   // assembly, and the human decision a resumed approval turns into the first

@@ -118,6 +118,8 @@ export interface AuthContext {
   clientGeo?: RequestClientGeo | null;
   clientIp?: string | null;
   clientMetadata?: ClientMetadata;
+  /** Server-side tool callers only: restrict generated media to this conversation and kind. */
+  generationShareScope?: { topicId: string; type: 'image' | 'video' };
   /**
    * Set with `heteroOperationScope`: what the operation token was minted for,
    * so a route open to several capabilities can tell which of its writes this

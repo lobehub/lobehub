@@ -1,7 +1,21 @@
+import { RequestTrigger } from '@lobechat/types';
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AiAgentService } from '../index';
+
+const fees = vi.hoisted(() => ({
+  holdAgentRunFee: vi.fn(),
+  rebindAgentRunFee: vi.fn(),
+  releaseAgentRunFee: vi.fn(),
+}));
+const slots = vi.hoisted(() => ({
+  acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
+  rebindAgentRunSlot: vi.fn(),
+  releaseAgentRunSlot: vi.fn(),
+}));
+vi.mock('@/business/server/agent-run/runFee', () => fees);
+vi.mock('@/server/services/agentRuntime/runSlots', () => slots);
 
 const { mockCreateOperation, mockGetAgentConfig, mockGetUserSettings, mockMessageCreate } =
   vi.hoisted(() => ({
@@ -160,11 +174,26 @@ vi.mock('model-bank', async (importOriginal) => {
   };
 });
 
-describe('AiAgentService.execAgent - share-visitor timezone resolution', () => {
+describe('AiAgentService.execAgent - share-visitor identity', () => {
   let service: AiAgentService;
   const mockDb = {} as any;
   const creatorId = 'creator-1';
   const visitorId = 'visitor-1';
+  const shareGate = {
+    agentId: 'agent-1',
+    canUseDevice: false,
+    shareConfig: { toolGrants: [] },
+    shareId: 'share-1',
+    visitorUserId: visitorId,
+  };
+  const startVisitorRun = (workspaceId: string | null) =>
+    service.execAgent({
+      agentId: 'agent-1',
+      prompt: 'Hello',
+      runSlotHolderId: 'channel:job-1',
+      shareGate: { ...shareGate, visitorScope: { provider: 'visitor-provider', workspaceId } },
+      trigger: RequestTrigger.AgentShare,
+    });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -208,17 +237,84 @@ describe('AiAgentService.execAgent - share-visitor timezone resolution', () => {
     await service.execAgent({
       agentId: 'agent-1',
       prompt: 'Hello',
-      shareGate: {
-        agentId: 'agent-1',
-        canUseDevice: false,
-        shareConfig: { toolGrants: [] },
-        shareId: 'share-1',
-        visitorUserId: visitorId,
-      },
+      shareGate,
     });
 
     expect(mockCreateOperation).toHaveBeenCalledTimes(1);
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.userTimezone).toBe('Asia/Tokyo');
+    expect(slots.acquireAgentRunSlot).not.toHaveBeenCalled();
+    expect(fees.holdAgentRunFee).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentShare: { agentId: 'agent-1', shareId: 'share-1', visitorUserId: visitorId },
+        userId: creatorId,
+      }),
+    );
+  });
+
+  it('returns the original Channel lease when the visitor cannot afford the fee', async () => {
+    fees.holdAgentRunFee.mockRejectedValueOnce(new Error('insufficient'));
+    await expect(startVisitorRun(null)).rejects.toThrow('insufficient');
+    expect(mockCreateOperation).not.toHaveBeenCalled();
+    expect(slots.releaseAgentRunSlot).toHaveBeenCalledExactlyOnceWith(
+      { userId: visitorId, workspaceId: null },
+      'channel:job-1',
+    );
+    expect(fees.releaseAgentRunFee).not.toHaveBeenCalled();
+  });
+
+  it('holds and rolls back a personal visitor fee and slot without changing the executor', async () => {
+    mockCreateOperation.mockRejectedValueOnce(new Error('dispatch failed'));
+    await expect(startVisitorRun(null)).resolves.toMatchObject({
+      error: 'dispatch failed',
+      success: false,
+    });
+
+    const owner = { userId: visitorId, workspaceId: null };
+    expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith({
+      enforce: true,
+      holderId: 'channel:job-1',
+      owner,
+    });
+    const [{ operationId, userId }] = mockCreateOperation.mock.calls[0];
+    expect(userId).toBe(creatorId);
+    expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(owner, 'channel:job-1', operationId);
+    expect(slots.releaseAgentRunSlot).toHaveBeenCalledWith(owner, operationId);
+    const [{ holderId }] = fees.holdAgentRunFee.mock.calls[0];
+    expect(fees.holdAgentRunFee).toHaveBeenCalledWith({
+      holderId,
+      model: 'gpt-4',
+      provider: 'visitor-provider',
+      userId: visitorId,
+      visitorShare: {
+        agentId: 'agent-1',
+        shareId: 'share-1',
+        visitorUserId: visitorId,
+        workspaceId: null,
+      },
+    });
+    expect(fees.rebindAgentRunFee).toHaveBeenCalledWith(visitorId, holderId, operationId);
+    expect(fees.releaseAgentRunFee).toHaveBeenCalledWith(visitorId, operationId);
+  });
+
+  it('uses the conversation Workspace slot and no personal fee for a member', async () => {
+    await startVisitorRun('visitor-workspace');
+    const owner = { userId: visitorId, workspaceId: 'visitor-workspace' };
+    expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith({
+      enforce: true,
+      holderId: 'channel:job-1',
+      owner,
+    });
+    expect(mockCreateOperation.mock.calls[0][0].agentShareVisitor).toMatchObject({
+      visitorScope: { provider: 'visitor-provider', workspaceId: 'visitor-workspace' },
+      visitorUserId: visitorId,
+    });
+    expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(
+      owner,
+      'channel:job-1',
+      expect.any(String),
+    );
+    expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
+    expect(fees.holdAgentRunFee).not.toHaveBeenCalled();
   });
 });

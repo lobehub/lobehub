@@ -92,6 +92,23 @@ describe('memoryRuntime', () => {
     vi.clearAllMocks();
   });
 
+  it('rejects visitor-funded runs before accessing any account memory or embedding settings', async () => {
+    const context = createContext();
+    await expect(
+      memoryRuntime.factory({
+        ...context,
+        agentShareVisitor: {
+          agentId: 'agent',
+          shareId: 'share',
+          visitorUserId: 'visitor',
+          visitorScope: { provider: 'lobehub', workspaceId: null },
+        },
+      }),
+    ).rejects.toThrow(/unavailable/);
+    expect(context.serverDB!.query.userSettings.findFirst).not.toHaveBeenCalled();
+    expect(mocks.createFtsSearchRepo).not.toHaveBeenCalled();
+  });
+
   it('uses server-owned embedding runtime for memory search', async () => {
     mocks.embeddings.mockResolvedValueOnce([[0.1, 0.2, 0.3]]);
     mocks.initModelRuntimeWithUserPayload.mockReturnValueOnce({
