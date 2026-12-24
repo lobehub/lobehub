@@ -312,6 +312,49 @@ describe('the conversation the engine goes on with', () => {
   });
 });
 
+describe('a repair after a verification', () => {
+  it('answers the feedback on the card, as another turn of the same delivery', async () => {
+    const at = (index: number, role: 'user' | 'assistant' | 'verify', content: string) => ({
+      agentId,
+      content,
+      createdAt: new Date(Date.now() - 60_000 + index * 1000),
+      id: `msg_repair_${index}`,
+      parentId: index ? `msg_repair_${index - 1}` : undefined,
+      role,
+      topicId,
+      userId,
+    });
+    await db
+      .insert(messages)
+      .values([
+        at(0, 'user', 'Write the report.'),
+        at(1, 'assistant', 'Done.'),
+        at(2, 'verify', 'The report has no totals.'),
+      ]);
+    await db.insert(agentOperations).values({ id: 'op_delivery', status: 'done', topicId, userId });
+    const { materials, operation, request } = await begin({
+      clientCapabilities: undefined,
+      interactiveStart: undefined,
+      loopSource: { kind: 'verify', sourceId: 'repair:op_delivery' },
+      parentMessageId: 'msg_repair_2',
+      parentOperationId: 'op_delivery',
+      prompt: 'The report has no totals.',
+      suppressUserMessage: true,
+      trigger: RequestTrigger.Verify,
+      userInterventionConfig: { approvalMode: 'headless' },
+    });
+    expect(operation).toMatchObject({ parentOperationId: 'op_delivery', trigger: 'verify' });
+    expect(materials.input.messages).toMatchObject([
+      { content: 'Write the report.', role: 'user' },
+      { content: 'Done.', role: 'assistant' },
+      { content: 'The report has no totals.', role: 'verify' },
+    ]);
+    // Only a sub-agent has a call of its parent to answer.
+    expect(request.scope).toMatchObject({ parentTurnId: 'op_delivery' });
+    expect(request.scope?.parentDispatchId).toBeUndefined();
+  });
+});
+
 describe('a turn started again', () => {
   /** What was asked, with the sealed parts opened: every sealing differs. */
   const asked = async (request: StartRequest) => {
