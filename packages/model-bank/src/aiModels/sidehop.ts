@@ -1,7 +1,7 @@
 import type { AIChatModelCard } from '../types/aiModel';
 
 // Sidehop serves open-weight and uncensored models on one OpenAI-compatible endpoint.
-// IDs, context windows and USD prices from GET https://api.sidehop.com/v1/models (2026-12-22).
+// IDs, context windows and USD prices from GET https://api.sidehop.com/v1/models (2026-12-24).
 // The decisions model (jev-1.14) is served on /v1/decisions, not chat, so it is not listed.
 // https://sidehop.com/models/
 
@@ -16,8 +16,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'deepseek-v4.1-flash-1214',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.11, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.46, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.6, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -33,8 +33,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'kimi-k3.1-pro',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.6, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.81, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 4.01, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -50,8 +50,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'deepseek-v4.1-flash',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.11, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.46, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.51, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -66,8 +66,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'deepseek-v4-pro',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.75, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.07, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 2.14, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -82,8 +82,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'deepseek-v3.2',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.14, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.21, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.21, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -98,8 +98,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'deepseek-v4.1-flash-1017',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.07, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.28, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.38, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -114,8 +114,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'kimi-k3',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.9, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 4.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 6.01, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -130,8 +130,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'glm-5.4',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 1.6, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.69, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 2.14, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -147,8 +147,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'glm-5.3',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.35, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 1.4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.47, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 1.57, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -163,7 +163,7 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'glm-5.3-flash',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.11, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
         { name: 'textOutput', rate: 0.55, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
@@ -180,8 +180,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'minimax-m3.1-flash',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.11, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.43, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.59, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -196,8 +196,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'muse-ember-1.1',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.06, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.28, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.07, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.35, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -212,8 +212,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'mistral-5-flash',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.14, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.07, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.19, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -228,8 +228,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'muse-glimmer-1.5',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.6, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.21, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.81, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -262,7 +262,7 @@ const sidehopChatModels: AIChatModelCard[] = [
     pricing: {
       units: [
         { name: 'textInput', rate: 0.03, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -277,8 +277,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'qwen3.5-9b',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.09, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.14, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -293,8 +293,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'qwen3-235b-a22b-2507',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.07, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.35, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.08, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.48, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -310,7 +310,7 @@ const sidehopChatModels: AIChatModelCard[] = [
     pricing: {
       units: [
         { name: 'textInput', rate: 0.04, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.28, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -325,8 +325,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'gemma-4-31b',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.07, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.21, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -341,8 +341,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'gemma-4-26b-a4b',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.06, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.22, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.08, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -358,8 +358,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'deepseek-v4.1-flash-uncensored',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.11, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.46, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.51, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -440,6 +440,22 @@ const sidehopChatModels: AIChatModelCard[] = [
       units: [
         { name: 'textInput', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
         { name: 'textOutput', rate: 0.82, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      structuredOutput: true,
+    },
+    contextWindowTokens: 1_000_000,
+    displayName: 'DeepSeek V4.1 Flash 1214 Uncensored',
+    id: 'deepseek-v4.1-flash-1214-uncensored',
+    pricing: {
+      units: [
+        { name: 'textInput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.51, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -530,8 +546,8 @@ const sidehopChatModels: AIChatModelCard[] = [
     id: 'kimi-k3.1-pro-abliterated',
     pricing: {
       units: [
-        { name: 'textInput', rate: 1.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 5.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.49, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.44, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
