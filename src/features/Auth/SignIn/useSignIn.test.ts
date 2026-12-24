@@ -61,8 +61,11 @@ vi.mock('@/libs/better-auth/auth-client', () => ({
   signIn: {
     email: mockSignInEmail,
     magicLink: mockSignInMagicLink,
+    passkey: vi.fn(),
     social: mockSignInSocial,
   },
+  passkey: { addPasskey: vi.fn() },
+  signInWithLegacyPasskey: vi.fn(),
 }));
 
 vi.mock('@/libs/better-auth/utils/client', () => ({

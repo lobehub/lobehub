@@ -2545,6 +2545,7 @@ When I am ___, I need ___
   'storageOverage.payOnce.subscribeTitle': 'Switch to a monthly or yearly plan',
   'storageOverage.quota.action': 'Get more storage',
   'storageOverage.quota.askOwner': 'Ask a workspace owner to get more storage.',
+  'storageOverage.quota.fileBilled': '{{size}} over the included storage, billed as pay-as-you-go.',
   'storageOverage.quota.fileFull':
     'File storage is full. New uploads will fail until you free up space or get more storage.',
   'storageOverage.quota.fileNearlyFull':
@@ -3373,6 +3374,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.confirm.addSeats_other':
     'Add {{count}} extra seats now. You pay a prorated amount for the rest of this billing period.',
   'workspace.billingPage.unifiedPlans.confirm.cancel': 'Cancel',
+  'workspace.billingPage.unifiedPlans.confirm.cancelsPending':
+    'Confirming cancels the change already scheduled.',
   'workspace.billingPage.unifiedPlans.confirm.downgrade':
     'Switch to {{plan}} at the end of this billing period. Until then the current plan stays active.',
   'workspace.billingPage.unifiedPlans.confirm.dueNow': 'Due now',
@@ -3406,6 +3409,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.legacy.renewsNoTarget':
     'It keeps its current price until it renews on {{date}}.',
   'workspace.billingPage.unifiedPlans.legacy.title': 'Current plan: Workspace {{plan}} (legacy)',
+  'workspace.billingPage.unifiedPlans.pending.upgradeNote':
+    'You can still upgrade at any time and pay only the difference for the rest of this period. That cancels the scheduled change.',
   'workspace.billingPage.unifiedPlans.seats.addHint_one':
     'Adds {{count}} seat now, with a prorated charge for this billing period.',
   'workspace.billingPage.unifiedPlans.seats.addHint_other':

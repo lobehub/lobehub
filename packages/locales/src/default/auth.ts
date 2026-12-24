@@ -214,6 +214,19 @@ export default {
   'betterAuth.signin.nextStep': 'Next',
   'betterAuth.signin.noAccount': "Don't have an account?",
   'betterAuth.signin.orContinueWith': 'OR',
+  'betterAuth.signin.passkey.button': 'Sign in with a passkey',
+  'betterAuth.signin.passkey.failed':
+    "Verification wasn't completed. Try again or sign in another way.",
+  'betterAuth.signin.passkey.upgrade.create': 'Upgrade now',
+  'betterAuth.signin.passkey.upgrade.description':
+    "You're using an older version of our passkeys. Upgrade to sign in directly and securely next time. The old one will be deleted, so update the mobile app on your phones too.",
+  'betterAuth.signin.passkey.upgrade.descriptionKeepOld':
+    "You're using an older version of our passkeys. Upgrade to sign in here directly and securely next time. The old one keeps working.",
+  'betterAuth.signin.passkey.upgrade.failed':
+    "The new passkey wasn't created. Try again, or skip for now.",
+  'betterAuth.signin.passkey.upgrade.skip': 'Skip for now',
+  'betterAuth.signin.passkey.upgrade.title': 'Upgrade your passkey',
+  'betterAuth.signin.passkey.useLegacy': 'Use a passkey created earlier in the mobile app',
   'betterAuth.signin.passwordPlaceholder': 'Enter your password',
   'betterAuth.signin.passwordStep.subtitle': 'Enter your password to continue',
   'betterAuth.signin.passwordStep.title': 'Enter your password',
@@ -462,6 +475,41 @@ export default {
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',
+  'profile.passkey.add.alreadyRegistered': 'This device already has a passkey for your account',
+  'profile.passkey.add.button': 'Add passkey',
+  'profile.passkey.add.failed': "Couldn't add the passkey",
+  'profile.passkey.add.incomplete': "Verification wasn't completed, so no passkey was added",
+  'profile.passkey.add.success': 'Passkey added',
+  'profile.passkey.createdAt': 'Created {{date}}',
+  'profile.passkey.delete.description':
+    'You will no longer be able to sign in with "{{name}}". It may still appear in your device\'s password manager, where you can remove it.',
+  'profile.passkey.delete.failed': "Couldn't delete the passkey",
+  'profile.passkey.delete.success': 'Passkey deleted',
+  'profile.passkey.delete.title': 'Delete passkey',
+  'profile.passkey.empty':
+    'Sign in with your fingerprint, face or device PIN instead of a password.',
+  'profile.passkey.lastUsedAt': 'Last used {{date}}',
+  'profile.passkey.legacy.hint':
+    'Passkeys marked "Update recommended" were created earlier in the mobile app. We suggest adding a new one, then deleting the old ones.',
+  'profile.passkey.legacy.hintDelete':
+    'We suggest deleting passkeys marked "Update recommended", which were created earlier in the mobile app. Update the app on your phones first.',
+  'profile.passkey.legacy.suggest.description':
+    'Your new passkey is ready. Once the mobile app is updated on your phones, you no longer need passkeys marked "Update recommended".',
+  'profile.passkey.legacy.suggest.keep': 'Keep for now',
+  'profile.passkey.legacy.suggest.ok': 'Delete old one',
+  'profile.passkey.legacy.suggest.title': 'We suggest deleting old passkeys',
+  'profile.passkey.legacy.tag': 'Update recommended',
+  'profile.passkey.loadFailed': "Couldn't load your passkeys",
+  'profile.passkey.rename.failed': "Couldn't rename the passkey",
+  'profile.passkey.rename.title': 'Rename passkey',
+  'profile.passkey.title': 'Passkeys',
+  'profile.passkey.unnamed': 'Unnamed passkey',
+  'profile.passkey.unsupported':
+    "This browser doesn't support passkeys. Open this page in an up-to-date browser to add one.",
+  'profile.passkey.verify.description':
+    'Adding a passkey requires a recent sign-in. Sign in again and you will come back here to add it.',
+  'profile.passkey.verify.ok': 'Sign in again',
+  'profile.passkey.verify.title': "Confirm it's you",
   'profile.password': 'Password',
   'profile.resetPasswordError': 'Failed to send password reset link',
   'profile.resetPasswordSent': 'Reset link sent to {{email}}',

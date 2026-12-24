@@ -38,6 +38,29 @@ const toRelativePath = (url: string): string => {
 };
 
 /**
+ * Sanitize a user-supplied redirect target before it reaches
+ * `window.location.href`: same-origin absolute URLs are normalized to relative
+ * paths, anything unsafe (`javascript:`, `https://evil.com`, `//…`) falls back.
+ */
+export const sanitizeRedirectPath = (url: string | null | undefined, fallback = '/'): string => {
+  if (!url) return fallback;
+  const target = toRelativePath(url);
+  return isSafeRedirectPath(target) ? target : fallback;
+};
+
+/**
+ * Where to go after signing in. A deployment can serve its sign-in pages on another origin than the
+ * app, so a callback to the app's own origin, as told by the server, is followed as well.
+ */
+export const resolveSignInRedirect = (callbackUrl: string | null, appOrigin?: string): string => {
+  if (callbackUrl && appOrigin && URL.canParse(callbackUrl)) {
+    const target = new URL(callbackUrl);
+    if (target.origin === appOrigin) return target.href;
+  }
+  return sanitizeRedirectPath(callbackUrl);
+};
+
+/**
  * Build the first-hop URL for a freshly signed-up user. New users land on
  * onboarding first; the original target (if any) is threaded through the
  * `callbackUrl` query param and restored when onboarding finishes. Sign-ups

@@ -14,6 +14,7 @@ import { buildOnboardingRedirectUrl, toAbsoluteAuthCallbackUrl } from '@/utils/o
 
 import { translateAuthError } from '../utils/translateAuthError';
 import { EMAIL_REGEX, USERNAME_REGEX } from './SignInEmailStep';
+import { PASSKEY_PROVIDER, usePasskeySignIn } from './usePasskeySignIn';
 import { useSocialSignIn } from './useSocialSignIn';
 
 // Better Auth returns FORBIDDEN for several sign-in rejections (banned user,
@@ -23,7 +24,7 @@ import { useSocialSignIn } from './useSocialSignIn';
 const isEmailNotVerifiedError = (error?: unknown) =>
   (error as { code?: string } | null | undefined)?.code === 'EMAIL_NOT_VERIFIED';
 
-type Step = 'email' | 'password' | 'emailSent';
+type Step = 'email' | 'password' | 'emailSent' | 'passkeyUpgrade';
 
 type SentEmailType = 'magicLink' | 'resetPassword';
 
@@ -88,10 +89,15 @@ export const useSignIn = () => {
     handleSocialSignIn,
     lastAuthProvider,
     oAuthSSOProviders,
+    rememberAuthProvider,
     serverConfigInit,
     socialErrorProvider,
     socialLoading,
   } = useSocialSignIn();
+  const passkeySignIn = usePasskeySignIn({
+    onLegacySignIn: () => setStep('passkeyUpgrade'),
+    onSignedIn: () => rememberAuthProvider(PASSKEY_PROVIDER),
+  });
 
   useEffect(() => {
     const emailParam = searchParams.get('email');
@@ -369,6 +375,7 @@ export const useSignIn = () => {
     lastAuthProvider,
     loading,
     oAuthSSOProviders,
+    passkeySignIn,
     sendError,
     sending,
     sessionExpired,
