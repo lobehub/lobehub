@@ -775,29 +775,57 @@ func TestAnEventCanLetOthersGoFirst(t *testing.T) {
 	f.start(l, "t")
 	c := f.claimed(l)
 	f.ok(c.Save(f.ctx, Change{Events: [][]byte{[]byte("notice"), []byte("resumed"), []byte("finished")}}))
-	take := func() *Event {
-		t.Helper()
+	take := f.events(l)
+	f.ok(take("notice", 1).Later(f.ctx, time.Hour))
+	f.ok(take("resumed", 1).Confirm(f.ctx))
+	f.ok(take("finished", 1).Confirm(f.ctx))
+	f.ok(take("notice", 2).Later(f.ctx, time.Hour))
+	if e, err := l.NextEvent(f.ctx, time.Minute); err != nil || e != nil {
+		t.Fatal("a lone event does not wait", err)
+	}
+	f.ok(take("notice", 3).Confirm(f.ctx))
+}
+
+// events takes the oldest event of the turn, even if it was to wait.
+func (f *fixture) events(l *Ledger) func(want string, tries int) *Event {
+	return func(want string, tries int) *Event {
+		f.t.Helper()
 		f.ok(f.db.ZAdd(f.ctx, l.index(durable.Partition("t"), "outbox"), redis.Z{Score: 1, Member: "t"}).Err())
 		e, err := l.NextEvent(f.ctx, time.Minute)
 		f.ok(err)
+		if e == nil || string(e.Body) != want || e.Tries != tries {
+			f.t.Fatalf("got %+v, want %s after %d", e, want, tries)
+		}
 		return e
 	}
-	f.ok(take().Later(f.ctx, time.Hour))
-	for _, want := range []string{"resumed", "finished", "notice"} {
-		e := take()
-		if string(e.Body) != want || e.Tries != 1 {
-			t.Fatalf("got %s after %d, want %s", e.Body, e.Tries, want)
+}
+
+// Events that take turns still reach the number of tries after which they are
+// given up, and somebody hears of them.
+func TestEventsThatTakeTurnsKeepTheirTries(t *testing.T) {
+	f := setup(t)
+	l := f.worker("w1", "")
+	f.start(l, "t")
+	c := f.claimed(l)
+	f.ok(c.Save(f.ctx, Change{Events: [][]byte{[]byte("one"), []byte("two")}}))
+	take := f.events(l)
+	for tries := 1; tries <= 3; tries++ {
+		f.ok(take("one", tries).Later(f.ctx, time.Hour))
+		f.ok(take("two", tries).Later(f.ctx, time.Hour))
+	}
+	if refused, err := l.Refused(f.ctx, 3, 10); err != nil || !slices.Equal(refused, []string{"t"}) {
+		t.Fatal(refused, err)
+	}
+	f.ok(c.Save(f.ctx, Change{Events: [][]byte{[]byte("three")}}))
+	one := take("one", 4)
+	f.ok(one.Confirm(f.ctx))
+	f.ok(one.Confirm(f.ctx)) // a late second answer changes nothing
+	f.ok(take("two", 4).Confirm(f.ctx))
+	f.ok(take("three", 1).Confirm(f.ctx))
+	for field := range f.db.HGetAll(f.ctx, l.key("t", "head")).Val() {
+		if strings.HasPrefix(field, "deliveries") {
+			t.Fatal("left behind", field)
 		}
-		if want == "notice" {
-			f.ok(e.Later(f.ctx, time.Hour))
-			if e, _ = l.NextEvent(f.ctx, time.Minute); e != nil {
-				t.Fatal("a lone event does not wait")
-			}
-			if e = take(); e.Tries != 2 {
-				t.Fatal("tries of a lone event", e.Tries)
-			}
-		}
-		f.ok(e.Confirm(f.ctx))
 	}
 }
 
