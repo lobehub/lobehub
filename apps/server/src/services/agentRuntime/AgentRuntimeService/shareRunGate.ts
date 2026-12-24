@@ -2,7 +2,7 @@ import type { AgentState } from '@lobechat/agent-runtime';
 import { toAgentShareVisitorIds } from '@lobechat/types';
 import debug from 'debug';
 
-import { assertVisitorBilling } from '@/business/server/agent-share/spendGate';
+import { assertVisitorBilling } from '@/business/server/agent-share/visitorBilling';
 
 import { type AgentExecutionResult } from '../types';
 import type { AgentRuntimeDelegate, AgentRuntimeServiceContext } from './types';

@@ -94,7 +94,7 @@ export class GenerationModel {
     const [result] = await trx
       .select({
         visibility: generationTopics.visibility,
-        visitorFile: sql<boolean>`${asyncTasks.metadata} -> 'spendOrigin' -> 'visitorShare' IS NOT NULL`,
+        visitorFile: sql<boolean>`COALESCE(jsonb_exists(${asyncTasks.metadata} -> 'spendOrigin', 'visitorShare'), false)`,
       })
       .from(generations)
       .innerJoin(generationBatches, eq(generationBatches.id, generations.generationBatchId))
