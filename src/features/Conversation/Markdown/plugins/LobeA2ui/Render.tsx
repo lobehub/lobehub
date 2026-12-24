@@ -1,18 +1,19 @@
-import type { A2uiSurfaceRecord } from '@lobehub/a2ui';
 import { type A2uiHost, A2uiHostProvider, HostedSurface, useA2uiHost } from '@lobehub/a2ui/react';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the A2UI floor and card are the library's own DOM without slots
   createStaticStyles,
   cx,
+  Highlighter,
   Skeleton,
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 
 import { sx } from '@/styles/sx';
 
 import { type MarkdownElementProps } from '../type';
-import { type InlineVariant, parseInlineSurface, readStreamingSurface } from './inlineSurface';
+import { type InlineVariant } from './inlineSurface';
+import { useDrawnSurface } from './useDrawnSurface';
 import { useInlineRecord } from './useInlineRecord';
 import { useInlineSurface } from './useInlineSurface';
 
@@ -164,16 +165,11 @@ const fallback = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-type Drawn = { errors: string[]; ok: false } | { ok: true; record: A2uiSurfaceRecord };
-
 const textOf = (children: ReactNode): string => {
   if (typeof children === 'string') return children;
   if (Array.isArray(children)) return children.map(textOf).join('');
   return '';
 };
-
-const loadValidator = () =>
-  import('@lobehub/a2ui/validate').then((module) => module.validateSurface);
 
 const InlineSkeleton = memo<{ variant: InlineVariant }>(({ variant }) =>
   variant === 'flat' ? (
@@ -200,30 +196,18 @@ const Render = memo<MarkdownElementProps<InlineProps>>(({ children, id, node }) 
     () => (isGenerating && host ? { ...host, canAct: false } : undefined),
     [host, isGenerating],
   );
-  const [drawn, setDrawn] = useState<Drawn>();
+  const drawn = useDrawnSurface(source, surfaceId, isGenerating);
+  const record = useInlineRecord(drawn.record, actionMessage);
 
-  useEffect(() => {
-    let cancelled = false;
-    loadValidator().then((validateSurface) => {
-      if (cancelled) return;
-      if (isGenerating) {
-        for (const operations of readStreamingSurface(source, surfaceId)) {
-          const result = validateSurface(operations);
-          if (result.ok) return setDrawn(result);
-        }
-        return;
-      }
-      const operations = parseInlineSurface(source, { lenient: true, surfaceId });
-      setDrawn(operations ? validateSurface(operations) : { errors: [], ok: false });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [source, isGenerating, surfaceId]);
+  if (!source) return null;
 
-  const record = useInlineRecord(drawn?.ok ? drawn.record : undefined, actionMessage);
-
-  if (!source || (drawn && !drawn.ok)) return null;
+  // The fence was replaced by this node, so a card that can't be drawn has to show its own source.
+  if (drawn.fallbackSource)
+    return (
+      <Highlighter wrap language="json">
+        {drawn.fallbackSource}
+      </Highlighter>
+    );
 
   const surface = record && <HostedSurface record={record} />;
 
