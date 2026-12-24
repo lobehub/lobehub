@@ -12,14 +12,10 @@ export interface SnapshotObjects extends SignedObjects {
   exists: (key: string) => Promise<boolean>;
 }
 
-export interface RecordingObjects extends SignedObjects {
-  listFileKeys: (prefix: string, limit?: number, startAfter?: string) => Promise<string[]>;
-}
-
 /** Where Go puts traces. */
 export interface TraceStores {
   /** Segments of turns that go on or ended recently. Absent when no such bucket is configured. */
-  recordings?: RecordingObjects;
+  recordings?: SignedObjects;
   /** Finished traces, in the bucket and under the names of the previous engine. */
   snapshots: SnapshotObjects;
 }

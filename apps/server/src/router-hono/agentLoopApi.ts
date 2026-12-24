@@ -169,8 +169,8 @@ app.use('*', async (c, next) => {
 });
 app.onError((error, c) => failure(error, c));
 
-// A DC read is separately provisioned. A legacy-only host needs neither a
-// running Go gateway nor a turn-control credential to check its own traces.
+// Steps of running turns for DC, which has its own key: reading needs neither a
+// running Go gateway nor a turn-control credential.
 app.post('/internal/trace-access', bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
   const config = traceReadService();
   if (!config || !authenticated(c, config.token)) return c.json({ error: 'Forbidden' }, 403);

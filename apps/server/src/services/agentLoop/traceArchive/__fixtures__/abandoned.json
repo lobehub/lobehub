@@ -30,14 +30,6 @@
           "writtenAt": "2026-12-23T21:53:56.686Z"
         }
       },
-      "index": {
-        "agent-traces/v1/index/2026122321/op.json": {
-          "operationId": "op",
-          "completedAt": "2026-12-23T21:53:55.908Z",
-          "snapshotKey": "agent-traces/agt/tpc/op.json.zst",
-          "revision": 2
-        }
-      },
       "snapshot": "KLUv/WTPCiUbAKLxhSQQkSoASI+Nb2pTGLeh8BE/5e/tdAIHj13XoBkEE4EVAAAAFAhzPpTXMezO43o85jlOEBmPcXLmqysDnsUWd0Px8j0i7MB1GHwL4R4zcFjUogPKF+fBOz2Un8NiBO5oXAFlfX5x5HvNaU7HY+JlfPNOhJ50mrMCZbhj4tdNnD7QxckSQn5ZlEhzzmmLY3HlZRU609zDkksPwaAyLGMWbN0Xc6QiZagNK2/BnD5OFVMoyzVp71HWW4W6O0V72Z7D4ZAMOCKQSAFBwYNd4iWUccfapSa4YzzKyqfQdN86VeaCkJOhleMXwzxWbl8PPiuv50hZV5fuHydPGDgOBCQSFZGoB4QSgQRAHgEEEAfE+ug4OcPJym8vMt32BRlRXgc9hUzcQzR18btx2fCHUdxjCznf+Bt8nuMkgRxIIgYQAofBQcFDeRHWN+pKJ7f3tmlNHYpDeePLTVJlvj+MklmGYeuom0ypj05ejwxuvLnUNwC17t5yWqEA7rHVePjgSDmzXoUj5fhi/Lpj7jS9EHSsiZeQlS/1Ap1mBfOexy+LGmmmOWekLM82Hr4InbzOLyqelQ8z60hZxu8ftWPbGFTRNE2z9LFpmka+MQsr/1Hn5KWPhiw68suRsntsHQdZtPfWyRmPCp0q0+xi5XWP06G4yjIyBsmc/FArr8ktKuUb1ulKJqU6Ul76WkahI+Xd+LrnOKJQlvArHQV6IBCmCEJWPv5CUMfS5fxKanONPCkx3Lc4tsnZ5IAueGuhRuaPaQdm4p8xptXw2zGtM4BrArDGIDUbVrlNITYGCDwhuVpgp1Q40YETRJgw3+otS+GXNE4VzsGlCh0jLGFUC+sd2UcAFABFDsdCXZW3vbmMiUMD8gesepgVIKFlfQBAp7A1lJ0xYfdPxyWmTJNxsw5ShgOREPOvDb7ahUi7AyT47G6QnoCuGihr4e051NVgQ2taJeZAlRyL7gCaevxKylh0h07dFzWbS0kC70ajC1jbfoqDU8EypAodI2AbjA1pPXEG6bcV9k+UfcSVD4vu9Wp+K91Xhlxb+VbaA4YID2cId3BmAOIM8Myox7L4lFkmL67cOEYGvUcUDrzBwDQkO4yWgdnGaU0MpNgTwMKJVpxhP0tgYSowc3XBsIYPUTMSqjwreCfsC8z+5prh"
     }
   }
