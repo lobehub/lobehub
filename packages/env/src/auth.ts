@@ -138,8 +138,6 @@ declare global {
        * APP_URL. The provider keeps answering on APP_URL as well.
        */
       OIDC_ISSUER_ORIGIN?: string;
-      /** The credential the service presents when it calls this server (its `OIDC_HOST_TOKEN`). */
-      OIDC_SERVICE_HOST_TOKEN?: string;
       /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
       OIDC_SERVICE_TOKEN?: string;
       /**
@@ -253,7 +251,6 @@ export const getAuthConfig = () => {
       OIDC_ISSUER_ORIGIN: z.string().url().optional(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
-      OIDC_SERVICE_HOST_TOKEN: serviceCredential.optional(),
       OIDC_SERVICE_TOKEN_TYPES: z
         .string()
         .transform((value) =>
@@ -378,7 +375,6 @@ export const getAuthConfig = () => {
       OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
-      OIDC_SERVICE_HOST_TOKEN: process.env.OIDC_SERVICE_HOST_TOKEN || undefined,
       OIDC_SERVICE_TOKEN_TYPES: process.env.OIDC_SERVICE_TOKEN_TYPES,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
