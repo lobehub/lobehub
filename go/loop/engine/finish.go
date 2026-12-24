@@ -160,8 +160,9 @@ func (t *turn) closeRow(id string, call object, fresh bool) {
 func (t *turn) finish(ctx context.Context) error {
 	if t.claim.Phase != ledger.Sealed {
 		if t.isChild() && t.End.Status == "done" && t.End.FinishReason == "completed" {
-			// Nobody can send this conversation another message afterwards.
-			if joined, err := t.join(ctx); err != nil {
+			// Nobody can send this conversation another message afterwards. A
+			// stop leaves it at the end that was decided.
+			if joined, err := t.join(ctx); err != nil && !errors.Is(err, ErrStopped) {
 				return err
 			} else if joined {
 				t.End, t.Round, t.Next, t.Begun = nil, nil, asking, false

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,6 +157,33 @@ func TestMessagesWaitForResults(t *testing.T) {
 			}
 			w.equal(w.sent(1), next)
 			w.equal(w.sent(2), next+last)
+		})
+	}
+}
+
+// A turn that has said everything is done, also when it is stopped before the
+// end is stored.
+func TestAStopWhileTheEndIsStored(t *testing.T) {
+	for _, parent := range []string{"", "parent"} {
+		t.Run(parent, func(t *testing.T) {
+			w := newWorld(t)
+			w.replies = []reply{says("done")}
+			var once sync.Once
+			w.look = func(u Update) {
+				if u.Kind == "step_complete" {
+					once.Do(func() {
+						w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+					})
+				}
+			}
+			r := w.request()
+			if parent != "" {
+				r.Scope.ParentTurnId = &parent
+			}
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.is(`"done"`, `SELECT content FROM messages WHERE id = 'a1'`)
 		})
 	}
 }
