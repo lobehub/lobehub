@@ -48,7 +48,7 @@ export const noteRoomReset = (documentId: string) => {
   return false;
 };
 
-const getRoomFallback = (documentId: string | undefined) =>
+export const getRoomFallback = (documentId: string | undefined) =>
   documentId ? fallbacks.get(documentId) : undefined;
 
 export const isRoomUnreadable = (documentId: string | undefined) =>

@@ -117,6 +117,7 @@ describe('applyRoomRefusal', () => {
         keepOfflineEdits: vi.fn(() => calls.push('keep')),
         largeDocument,
         leaveRoom: vi.fn(() => calls.push('leave')),
+        reopenOnStoredBody: vi.fn(() => calls.push('reopen')),
       },
     };
   };
@@ -131,13 +132,14 @@ describe('applyRoomRefusal', () => {
     expect(calls).toEqual(['keep', 'leave']);
   });
 
-  // What the blocked room holds unsaved is what the size limit refused.
-  it('leaves a dropped blocked room without keeping the refused edits', () => {
+  // What the blocked room holds unsaved is what the size limit refused: the page
+  // reopens on the body the server stored, without keeping or reading them.
+  it('reopens a dropped blocked room on its stored body, discarding the refused edits', () => {
     const { calls, target: t } = page({ sizeBlocked: true, status: 'synced' });
 
     applyRoomRefusal('too_large', t);
 
-    expect(calls).toEqual(['leave']);
+    expect(calls).toEqual(['reopen']);
   });
 
   it('shows a refusal it cannot leave as read-only', () => {
