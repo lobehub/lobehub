@@ -52,3 +52,20 @@ func TestTheFirstKeyThatFitsSigns(t *testing.T) {
 		t.Error("a set that cannot sign was accepted")
 	}
 }
+
+func TestOneIDCannotNameTwoKeys(t *testing.T) {
+	public := func(id string) jose.JSONWebKeySet {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: id}}}
+	}
+	one, two := public("one"), public("two")
+	if merged, err := keys.Merge(one, two, one); err != nil || len(merged.Keys) != 2 {
+		t.Errorf("got %d keys, %v", len(merged.Keys), err)
+	}
+	if _, err := keys.Merge(one, public("one")); err == nil {
+		t.Error("accepted another key with the same id")
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/verify"
 )
 
@@ -45,10 +46,9 @@ func New(deployment business.Deployment, change func(business.Deployment, map[st
 			return nil, fmt.Errorf("token type %s: %w", name, err)
 		}
 		for _, variant := range variants(it) {
-			for _, key := range variant.Keys.Public().Keys {
-				if len(r.keys.Key(key.KeyID)) == 0 {
-					r.keys.Keys = append(r.keys.Keys, key)
-				}
+			var err error
+			if r.keys, err = keys.Merge(r.keys, variant.Keys.Public()); err != nil {
+				return nil, fmt.Errorf("token type %s: %w", name, err)
 			}
 		}
 	}

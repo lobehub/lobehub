@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/oidc/host"
+	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/rpc"
 	"github.com/lobehub/lobehub/go/oidc/store"
@@ -176,6 +178,14 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 
 	registry, err := tokens.New(config.Provider.Deployment, slots.TokenTypes)
 	if err != nil {
+		return nil, err
+	}
+
+	sets := []jose.JSONWebKeySet{config.Provider.Deployment.Keys.Public(), registry.Keys()}
+	for _, it := range oidc.Issuers() {
+		sets = append(sets, it.Keys.Public())
+	}
+	if _, err := keys.Merge(sets...); err != nil {
 		return nil, err
 	}
 

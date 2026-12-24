@@ -290,7 +290,7 @@ func (s *Store) GrantsOfUser(ctx context.Context, account string) ([]*Grant, err
 	return grants(rows, err)
 }
 
-// GrantsOfClient returns the latest grants of an account for one client.
+// GrantsOfClient returns the grants of an account for one client, the newest first.
 func (s *Store) GrantsOfClient(ctx context.Context, account, client string) ([]*Grant, error) {
 	rows, err := s.q.ListGrantsOfClient(ctx, db.ListGrantsOfClientParams{UserID: account, ClientID: client})
 	return grants(rows, err)

@@ -23,7 +23,9 @@ type browserSession struct {
 	// is something to remember.
 	fresh   bool
 	touched bool
-	ended   bool
+	// saved is set when this request has stored the session.
+	saved bool
+	ended bool
 	// stored is the id that the session has in the database.
 	stored string
 	// temporary is set on the service's own domain. Who is signed in is known in
@@ -110,7 +112,7 @@ func (r *request) openSession() error {
 
 func (r *request) closeSession() error {
 	s := r.session
-	if s.temporary || s.ended || s.fresh && !s.touched {
+	if s.temporary || s.ended || (s.fresh || s.saved) && !s.touched {
 		return nil
 	}
 	return r.saveSession(true)
@@ -133,7 +135,7 @@ func (r *request) saveSession(cookie bool) error {
 		// Another tab has signed out, or in. The browser has the cookie from there.
 		return nil
 	}
-	s.stored, s.fresh, s.touched = s.ID, false, false
+	s.stored, s.saved, s.fresh, s.touched = s.ID, true, false, false
 	if !cookie {
 		return nil
 	}

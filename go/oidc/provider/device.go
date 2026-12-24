@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -217,7 +218,11 @@ func (r *request) verifyCode() error {
 
 	code.InFlight = pointer(true)
 	if err := r.saveAnswer(code, typed); err != nil {
-		return err
+		if answer := (*Error)(nil); errors.As(err, &answer) {
+			return err
+		}
+		// It may have been saved, although the answer of the database is lost.
+		return errors.Join(err, r.releaseCode(code))
 	}
 	r.session.State, r.session.touched = nil, true
 	r.noStore()
@@ -297,13 +302,16 @@ func (r *request) endCode(err error) error {
 }
 
 // releaseCode lets the user submit a code again that this browser has claimed.
-// It leaves a code with an answer as it is.
+// It leaves a code with an answer as it is. The request may be over: a browser
+// that goes away is one reason to need this.
 func (r *request) releaseCode(code *store.Token) error {
 	if code == nil || code.InFlight == nil || !*code.InFlight {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.r.Context()), 5*time.Second)
+	defer cancel()
 	code.InFlight = pointer(false)
-	_, err := r.store.AnswerDeviceCode(r.r.Context(), code, true)
+	_, err := r.store.AnswerDeviceCode(ctx, code, true)
 	return err
 }
 
@@ -322,6 +330,10 @@ func (r *request) approveCode() error {
 	if code.ExpiresWithSession = r.expiresWithSession(scopes); !code.ExpiresWithSession {
 		r.session.Client(r.client.ID).PersistsLogout = true
 		r.session.touched = true
+	}
+	// Before the device can fetch tokens that depend on the session.
+	if err := r.saveSession(true); err != nil {
+		return err
 	}
 	if err := r.saveAnswer(&code, ""); err != nil {
 		return err

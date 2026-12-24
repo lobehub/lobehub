@@ -60,7 +60,7 @@ func (q *Queries) GetGrant(ctx context.Context, id string) (OidcGrant, error) {
 
 const listGrantsOfClient = `-- name: ListGrantsOfClient :many
 SELECT id, data, expires_at, consumed_at, user_id, client_id, accessed_at, created_at, updated_at FROM oidc_grants WHERE user_id = $1 AND client_id = $2 AND expires_at > now()
-ORDER BY created_at DESC LIMIT 20
+ORDER BY created_at DESC
 `
 
 type ListGrantsOfClientParams struct {

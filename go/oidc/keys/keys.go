@@ -89,6 +89,23 @@ func (s *Set) Public() jose.JSONWebKeySet {
 	return out
 }
 
+// Merge returns the keys of all sets. Who verifies a token finds its key by the
+// id, and may conclude from the key what the token is good for, so it is an
+// error when one id names two keys.
+func Merge(sets ...jose.JSONWebKeySet) (out jose.JSONWebKeySet, err error) {
+	for _, set := range sets {
+		for _, key := range set.Keys {
+			known := out.Key(key.KeyID)
+			if len(known) == 0 {
+				out.Keys = append(out.Keys, key)
+			} else if public, ok := key.Key.(*rsa.PublicKey); !ok || !public.Equal(known[0].Key) {
+				return jose.JSONWebKeySet{}, fmt.Errorf("two keys have the id %q", key.KeyID)
+			}
+		}
+	}
+	return out, nil
+}
+
 // Verify checks the signature and returns the claims as they are. The caller
 // checks what they say.
 func (s *Set) Verify(token string) (typ string, claims json.RawMessage, err error) {

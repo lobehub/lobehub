@@ -2,6 +2,9 @@ package server_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -9,10 +12,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/go-jose/go-jose/v4"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
+	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/server"
 	"github.com/lobehub/lobehub/go/verify"
 )
@@ -83,5 +88,46 @@ func TestTokenService(t *testing.T) {
 		{Kind: "token-check", Verifier: "trpc", Purpose: "cli-sandbox", Problem: "issuer-missing", Count: 2},
 	}; !slices.Equal(usages, want) {
 		t.Errorf("got %+v", usages)
+	}
+}
+
+type rulesWithKeys struct {
+	business.RulePolicy
+	keys *keys.Set
+}
+
+func (r rulesWithKeys) Issuers() []business.Rules {
+	return append(r.RulePolicy.Issuers(), business.Rules{Issuer: "https://id.test", Keys: r.keys})
+}
+
+// The main service finds the key of a token by its id only.
+func TestAnotherIssuerNeedsKeysWithIDsOfTheirOwn(t *testing.T) {
+	config, err := configure(environment("postgres://unused"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := config.Provider.Deployment.Keys.Public().Keys[0].KeyID
+	for kid, ok := range map[string]bool{"another": true, id: false} {
+		private, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: kid}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, err := keys.Parse(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		slots := business.Default()
+		rules := slots.Rules
+		slots.Rules = func(d business.Deployment) (business.RulePolicy, error) {
+			policy, err := rules(d)
+			return rulesWithKeys{policy, set}, err
+		}
+		if _, err := server.New(slots, config, nil); (err == nil) != ok {
+			t.Errorf("%s: %v", kid, err)
+		}
 	}
 }

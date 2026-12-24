@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -37,11 +38,12 @@ const exists = async (admin: Client, name: string) => {
 };
 
 /**
- * Opens a new database on a disposable PostgreSQL. Test files run side by side, so each one names
- * its own. The migrations run once and one file at a time: together they need more locks than a
+ * Opens a new database on a disposable PostgreSQL. Test files run side by side, also those of
+ * another run, so each one gets its own. The migrations run once and one file at a time: together they need more locks than a
  * server has by default. The others are copies.
  */
-export const openDatabase = async (serverUrl: string, name: string) => {
+export const openDatabase = async (serverUrl: string, suite: string) => {
+  const name = `${suite}_${randomBytes(4).toString('hex')}`;
   const at = (database: string) => {
     const url = new URL(serverUrl);
     url.pathname = `/${database}`;
@@ -57,7 +59,6 @@ export const openDatabase = async (serverUrl: string, name: string) => {
     await migrate(drizzle(template), { migrationsFolder: MIGRATIONS }).finally(() =>
       template.end(),
     );
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     await admin.query(`CREATE DATABASE ${name} TEMPLATE ${TEMPLATE}`);
   } finally {
     await admin.end(); // which releases the lock
@@ -76,7 +77,12 @@ export const openDatabase = async (serverUrl: string, name: string) => {
   service.searchParams.set('role', ROLE);
 
   return {
-    close: () => pool.end(),
+    close: async () => {
+      await pool.end();
+      const server = new Client({ connectionString: serverUrl });
+      await server.connect();
+      await server.query(`DROP DATABASE ${name} WITH (FORCE)`).finally(() => server.end());
+    },
     db: db as unknown as LobeChatDatabase,
     /** Every OIDC row, without the columns that only say when it was touched. */
     dump: async () => {

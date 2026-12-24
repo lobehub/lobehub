@@ -184,6 +184,25 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     tokensOf(await redeemDevice(browser, device_code));
   });
 
+  // Without `offline_access` the tokens of the device depend on the session.
+  it('and a device is only approved together with the session', async () => {
+    const { body } = await browser.send('/oidc/device/auth', {
+      form: { client_id: 'lobehub-cli', scope: 'openid profile' },
+    });
+    const { device_code, user_code } = body as { device_code: string; user_code: string };
+    const uid = interactionOf(await confirmDevice(browser, user_code))!;
+    const answered = await browser.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    await refusing('INSERT ON oidc_sessions FOR EACH ROW', async () => {
+      await goOn(browser, answered);
+      expect(await redeemDevice(browser, device_code)).toMatchObject({
+        body: { error: 'authorization_pending' },
+      });
+    });
+    const end = await answerPages(browser, await confirmDevice(browser, user_code));
+    expect(end.headers.location).toMatch('/device/success');
+    expect((await redeemDevice(browser, device_code)).status).toBe(200);
+  });
+
   it('and an authorization that cannot be read has not expired', async () => {
     const { pool } = running.database;
     const uid = interactionOf(

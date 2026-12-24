@@ -131,6 +131,11 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     const { rows } = await running.database.pool.query('SELECT id FROM oidc_grants');
     expect(rows).toHaveLength(2);
 
+    // Many logins that asked for less do not hide the one that allowed it.
+    await running.database.pool.query(`
+      INSERT INTO oidc_grants (id, data, expires_at, user_id, client_id)
+      SELECT 'less-' || n, jsonb_set(data, '{openid,scope}', '"openid"'), expires_at, user_id, client_id
+      FROM (SELECT * FROM oidc_grants LIMIT 1) AS one, generate_series(1, 30) AS n`);
     expect((await openBrowser('user_a').authorize(less)).headers.location).toMatch(REDIRECT);
     for (const [who, changes] of [
       ['user_a', { ...less, prompt: 'consent' }],
