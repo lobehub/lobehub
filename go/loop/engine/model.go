@@ -367,7 +367,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider
 	defer check.Stop()
 	clock := t.clock
 	go func() {
-		var calls []*js.Object
+		var calls provider.ToolCalls
 		completion, err := t.Models.Call(ctx, request, func(event provider.Event) error {
 			clock.first.CompareAndSwap(0, t.millis())
 			if t.Viewer == nil || request.Summary {
@@ -377,8 +377,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider
 			next.Data = event
 			if event.Type == "tool_calls" {
 				// The calls so far, under the names people know.
-				calls = provider.MergeToolCalls(calls, event.Data)
-				next.Data = provider.Event{Type: "tool_calls", ID: event.ID, Data: named(t.Names, calls, p, executors)}
+				next.Data = provider.Event{Type: "tool_calls", ID: event.ID, Data: named(t.Names, calls.Add(event.Data), p, executors)}
 			}
 			t.Viewer.Show(t.id, next)
 			return nil

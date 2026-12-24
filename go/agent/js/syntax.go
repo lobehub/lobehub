@@ -71,13 +71,41 @@ func (p *parser) unexpected() error {
 
 // Concat is a + b. Two halves of a pair that arrive apart become one character.
 func Concat(a, b string) string {
+	if joint := jointOf(a, b); joint != "" {
+		return a[:len(a)-3] + joint + b[3:]
+	}
+	return a + b
+}
+
+// Text is a string that grows. What it has is not copied with every addition,
+// which Concat does.
+type Text struct{ b strings.Builder }
+
+// Add is Concat with what was added before. It returns the whole text.
+func (t *Text) Add(more string) string {
+	whole := t.b.String()
+	if joint := jointOf(whole, more); joint != "" {
+		// Strings that were returned share these bytes and must not change.
+		t.b = strings.Builder{}
+		t.b.Grow(2 * len(whole))
+		t.b.WriteString(whole[:len(whole)-3])
+		t.b.WriteString(joint)
+		more = more[3:]
+	}
+	t.b.WriteString(more)
+	return t.b.String()
+}
+
+// jointOf is the character that the end of a and the start of b make together,
+// "" when they do not.
+func jointOf(a, b string) string {
 	if len(a) >= 3 && len(b) >= 3 {
 		high, ok := surrogateAt(a, len(a)-3)
 		low, paired := surrogateAt(b, 0)
 		if ok && paired && high < 0xDC00 && low >= 0xDC00 {
 			r := (high-0xD800)<<10 + (low - 0xDC00) + 0x10000
-			return a[:len(a)-3] + string(utf8.AppendRune(nil, r)) + b[3:]
+			return string(utf8.AppendRune(nil, r))
 		}
 	}
-	return a + b
+	return ""
 }

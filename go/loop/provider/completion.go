@@ -2,6 +2,7 @@ package provider
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -43,10 +44,13 @@ type Completion struct {
 	UsageMissing *js.Object
 
 	text, thinking string
-	signature      any
-	responseItems  []any
-	streamError    any
-	finished       bool
+	// These are the texts above while they grow.
+	grown         struct{ text, thinking, content, reasoning, part, thought js.Text }
+	calls         ToolCalls
+	signature     any
+	responseItems []any
+	streamError   any
+	finished      bool
 	// called is set by any tool_calls event, an empty one too.
 	called bool
 }
@@ -60,10 +64,10 @@ func (c *Completion) add(event Event) {
 	switch event.Type {
 	case "text":
 		text := js.ToString(data)
-		c.text, c.Content = js.Concat(c.text, text), js.Concat(c.Content, text)
+		c.text, c.Content = c.grown.text.Add(text), c.grown.content.Add(text)
 	case "reasoning":
 		text := js.ToString(data)
-		c.thinking, c.Thinking = js.Concat(c.thinking, text), js.Concat(c.Thinking, text)
+		c.thinking, c.Thinking = c.grown.thinking.Add(text), c.grown.reasoning.Add(text)
 	case "reasoning_signature":
 		if text, ok := data.(string); ok {
 			c.signature = text
@@ -77,9 +81,15 @@ func (c *Completion) add(event Event) {
 		}
 		c.ContentParts = append(c.ContentParts, Part{Image: image})
 	case "content_part":
-		c.Content, c.ContentParts = addPart(c.Content, c.ContentParts, data)
+		text := ""
+		if c.ContentParts, text = addPart(c.ContentParts, &c.grown.part, data); text != "" {
+			c.Content = c.grown.content.Add(text)
+		}
 	case "reasoning_part":
-		c.Thinking, c.ReasoningParts = addPart(c.Thinking, c.ReasoningParts, data)
+		text := ""
+		if c.ReasoningParts, text = addPart(c.ReasoningParts, &c.grown.thought, data); text != "" {
+			c.Thinking = c.grown.reasoning.Add(text)
+		}
 	case "usage":
 		c.Usage = js.AsObject(data)
 	case "speed":
@@ -88,7 +98,7 @@ func (c *Completion) add(event Event) {
 		c.Grounding = js.AsObject(data)
 	case "tool_calls":
 		c.called = true
-		c.ToolCalls = mergeToolCalls(c.ToolCalls, items(data, "value", "forEach"))
+		c.ToolCalls = c.calls.Add(data)
 	case "stop":
 		if text, ok := data.(string); ok && c.FinishReason == "" {
 			c.FinishReason = text
@@ -98,18 +108,21 @@ func (c *Completion) add(event Event) {
 	}
 }
 
-func addPart(text string, parts []Part, data any) (string, []Part) {
+// addPart also returns the text that is new. last grows with the last part.
+func addPart(parts []Part, last *js.Text, data any) ([]Part, string) {
 	content := js.ToString(get(data, "content"))
 	if get(data, "partType") == "image" {
 		mime := js.ToString(js.Or(get(data, "mimeType"), "image/png"))
-		return text, append(parts, Part{Image: "data:" + mime + ";base64," + content})
+		return append(parts, Part{Image: "data:" + mime + ";base64," + content}), ""
 	}
-	if last := len(parts) - 1; last >= 0 && parts[last].Image == "" {
-		parts[last].Text = js.Concat(parts[last].Text, content)
-	} else {
-		parts = append(parts, Part{Text: content})
+	if len(parts) == 0 || parts[len(parts)-1].Image != "" {
+		parts = append(parts, Part{})
 	}
-	return js.Concat(text, content), parts
+	if parts[len(parts)-1].Text == "" {
+		*last = js.Text{}
+	}
+	parts[len(parts)-1].Text = last.Add(content)
+	return parts, content
 }
 
 func newToolCall(item any) *js.Object {
@@ -178,24 +191,37 @@ func jsonType(value any) string {
 	return "undefined"
 }
 
-// MergeToolCalls adds the data of a tool_calls event to the calls so far.
-func MergeToolCalls(calls []*js.Object, data any) []*js.Object {
-	return mergeToolCalls(calls, items(data, "value", "forEach"))
+// ToolCalls are the calls of an answer while they arrive.
+type ToolCalls struct {
+	list []*js.Object
+	// arguments has a place for each call, nil until more of them arrive.
+	arguments []*js.Text
 }
 
-// mergeToolCalls is parseToolCalls.
-func mergeToolCalls(calls []*js.Object, chunk []any) []*js.Object {
-	if len(calls) == 0 {
+// Add is parseToolCalls with the data of a tool_calls event. It returns all
+// calls so far, which later events do not change.
+func (c *ToolCalls) Add(data any) []*js.Object {
+	c.list, c.arguments = c.merged(items(data, "value", "forEach"))
+	return c.list
+}
+
+func (c *ToolCalls) merged(chunk []any) ([]*js.Object, []*js.Text) {
+	if len(c.list) == 0 {
+		var calls []*js.Object
 		for _, item := range chunk {
 			calls = append(calls, newToolCall(item))
 		}
-		return calls
+		return calls, make([]*js.Text, len(calls))
 	}
-	calls = append([]*js.Object(nil), calls...)
+	calls, arguments := slices.Clone(c.list), c.arguments
 	merge := func(at int, item *js.Object) {
 		function, delta := js.AsObject(calls[at].Get("function")), js.AsObject(item.Get("function"))
 		if text := delta.Get("arguments"); js.Truthy(text) {
-			function = function.With("arguments", js.Add(function.Get("arguments"), text))
+			if arguments[at] == nil {
+				arguments[at] = &js.Text{}
+				arguments[at].Add(js.ToString(function.Get("arguments")))
+			}
+			function = function.With("arguments", arguments[at].Add(js.ToString(text)))
 		}
 		if name := delta.Get("name"); js.Truthy(name) && !js.Truthy(function.Get("name")) {
 			function = function.With("name", name)
@@ -229,14 +255,14 @@ func mergeToolCalls(calls []*js.Object, chunk []any) []*js.Object {
 				at = int(index)
 			}
 			next := newToolCall(item)
-			calls = append(calls[:at:at], append([]*js.Object{next}, calls[at:]...)...)
+			calls, arguments = slices.Insert(calls, at, next), slices.Insert(arguments, at, nil)
 		case js.Truthy(id) && calls[int(index)].Get("id") != id:
-			calls = append(calls, newToolCall(item))
+			calls, arguments = append(calls, newToolCall(item)), append(arguments, nil)
 		default:
 			merge(int(index), item)
 		}
 	}
-	return calls
+	return calls, arguments
 }
 
 // close is the dispatcher's finish: it settles what is stored for replay.
