@@ -4,6 +4,7 @@ import debug from 'debug';
 import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { isInteractionSessionGone } from '@/libs/oidc-provider/interactionSession';
 import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
 import {
   clearCurrentOIDCSession,
@@ -81,7 +82,7 @@ export async function POST(request: RouteRequest) {
         'Error: Interaction details not found - %s',
         error instanceof Error ? error.message : 'unknown error',
       );
-      if (error instanceof Error && error.message.includes('interaction session not found')) {
+      if (isInteractionSessionGone(error)) {
         return Response.json(
           {
             error: 'invalid_request',
