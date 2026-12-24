@@ -163,17 +163,32 @@ func (s *Store) SaveToken(ctx context.Context, t *Token, signedIn string) error 
 	return err
 }
 
-// ConsumeToken marks a token as used.
-func (s *Store) ConsumeToken(ctx context.Context, kind, id string) error {
-	switch kind {
-	case AuthorizationCode:
-		return s.q.ConsumeAuthorizationCode(ctx, id)
-	case RefreshToken:
-		return s.q.ConsumeRefreshToken(ctx, id)
-	case DeviceCode:
-		return s.q.ConsumeDeviceCode(ctx, id)
-	}
-	return fmt.Errorf("a token of this kind is not used up: %s", kind)
+// ConsumeRefreshToken starts the grace period of a refresh token, once.
+func (s *Store) ConsumeRefreshToken(ctx context.Context, id string) error {
+	return s.q.ConsumeRefreshToken(ctx, id)
+}
+
+// Redeem uses up an authorization or device code and saves the refresh token
+// issued for it, if any. The code stays good when that fails. It returns false,
+// and saves nothing, when another request has already used the code.
+func (s *Store) Redeem(ctx context.Context, code, refresh *Token) (first bool, err error) {
+	err = s.Transaction(ctx, func(q *db.Queries) error {
+		var used int64
+		var err error
+		switch code.Kind {
+		case AuthorizationCode:
+			used, err = q.ConsumeAuthorizationCode(ctx, code.ID)
+		case DeviceCode:
+			used, err = q.ConsumeDeviceCode(ctx, code.ID)
+		default:
+			err = fmt.Errorf("not a code: %s", code.Kind)
+		}
+		if first = used == 1; err != nil || !first || refresh == nil {
+			return err
+		}
+		return (&Store{q: q}).SaveToken(ctx, refresh, "")
+	})
+	return first && err == nil, err
 }
 
 // DeleteToken forgets a token.

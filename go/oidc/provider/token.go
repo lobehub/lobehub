@@ -226,9 +226,6 @@ func (r *request) exchangeCode() error {
 	if r.params.has("redirect_uri") && r.params.get("redirect_uri") != code.RedirectURI {
 		return invalidGrant("authorization code redirect_uri mismatch")
 	}
-	if err := r.store.ConsumeToken(r.r.Context(), store.AuthorizationCode, code.ID); err != nil {
-		return err
-	}
 	return r.issue(code, "authorization_code", "authorization code", key)
 }
 
@@ -247,10 +244,10 @@ func (r *request) exchangeDeviceCode() error {
 	if code.AccountID == "" && code.Error == "" {
 		return protocolError("authorization_pending", "authorization request is still pending as the end-user hasn't yet completed the user interaction steps")
 	}
-	if err := r.store.ConsumeToken(r.r.Context(), store.DeviceCode, code.ID); err != nil {
-		return err
-	}
 	if code.Error != "" {
+		if _, err := r.store.Redeem(r.r.Context(), code, nil); err != nil {
+			return err
+		}
 		return protocolError(code.Error, code.ErrorDescription)
 	}
 	if err := r.useGrant(code.GrantID); err != nil {
@@ -295,9 +292,10 @@ func (r *request) issue(code *store.Token, grantType, label, key string) error {
 	if err != nil {
 		return err
 	}
+	var refresh *store.Token
 	if r.client.AllowsGrant(clients.GrantRefreshToken) &&
 		(slices.Contains(code.Scopes(), "offline_access") || r.client.ID == ExtensionClientID) {
-		refresh := &store.Token{
+		refresh = &store.Token{
 			Meta:               meta(store.RefreshToken, newID(), refreshTokenTTL),
 			AccountID:          code.AccountID,
 			ACR:                code.ACR,
@@ -321,13 +319,17 @@ func (r *request) issue(code *store.Token, grantType, label, key string) error {
 			// are protected by that.
 			refresh.KeyThumbprint = key
 		}
-		if err := r.store.SaveToken(ctx, refresh, ""); err != nil {
-			return err
-		}
 		answer.RefreshToken = refresh.ID
 	}
 	if answer.IDToken, err = r.idToken(code, code.Scopes()); err != nil {
 		return err
+	}
+	// Last, so that the client can bring the code again when something before
+	// this could not answer.
+	if first, err := r.store.Redeem(ctx, code, refresh); err != nil {
+		return err
+	} else if !first {
+		return invalidGrant(label + " already used")
 	}
 	r.count(ctx, "login")
 	return r.json(200, answer)
@@ -382,7 +384,7 @@ func (r *request) refresh() error {
 	if err != nil {
 		return err
 	}
-	if err := r.store.ConsumeToken(ctx, store.RefreshToken, old.ID); err != nil {
+	if err := r.store.ConsumeRefreshToken(ctx, old.ID); err != nil {
 		return err
 	}
 	next := *old

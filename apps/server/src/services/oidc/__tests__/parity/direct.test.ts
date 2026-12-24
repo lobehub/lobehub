@@ -180,6 +180,48 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(interactionOf(await person.goOn(first))).toBeDefined();
   });
 
+  it('creates one grant for a consent that is sent twice', async () => {
+    const person = openBrowser('user_a');
+    const uid = interactionOf(await person.authorize())!;
+    const accept = () => person.web.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    await Promise.all([accept(), accept()]);
+    const end = await person.goOn(await accept());
+    tokensOf(await person.redeem(codeOf(end)));
+
+    // Revoking the one that the user sees has to revoke all.
+    const { rows } = await running.database.pool.query('SELECT id FROM oidc_grants');
+    expect(rows).toHaveLength(1);
+  });
+
+  // Node uses up the code. Here only an answer with tokens does.
+  it('exchanges a code after a request with a mistake', async () => {
+    const person = openBrowser('user_a');
+    const code = codeOf(await person.answer(await person.authorize()));
+    const mistaken = await person.redeem(code, { resource: 'https://other.test/' });
+    expect(mistaken).toMatchObject({ body: { error: 'invalid_target' }, status: 400 });
+    tokensOf(await person.redeem(code));
+  });
+
+  it('exchanges a code once, however many requests bring it', async () => {
+    const person = openBrowser('user_a');
+    const code = codeOf(await person.answer(await person.authorize()));
+    const answers = await Promise.all(Array.from({ length: 6 }, () => person.redeem(code)));
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400, 400, 400]);
+  });
+
+  it.each(['accept', 'deny'])(
+    'does not send the answer (%s) to an address that the app has given up',
+    async (consent) => {
+      const person = openBrowser('user_a');
+      const page = await person.authorize();
+      await running.database.pool.query(
+        "UPDATE oidc_clients SET redirect_uris = '{https://app.test/new}'",
+      );
+      const end = await person.answer(page, consent);
+      expect(end.headers.location).toMatch('/oauth/error');
+    },
+  );
+
   it('gives another account another answer', async () => {
     const person = openBrowser('user_a');
     const started = await person.direct.send(authorizeUrl(app).replace('/oidc', ''));

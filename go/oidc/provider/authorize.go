@@ -535,6 +535,10 @@ func (r *request) resume() error {
 	if err := r.useClient(); err != nil {
 		return err
 	}
+	// The owner of the client can have changed it meanwhile.
+	if err := r.checkRedirect(); err != nil {
+		return err
+	}
 	if err := r.useResources(); err != nil {
 		return err
 	}
@@ -591,7 +595,6 @@ func (r *request) takeAnswer(path string) (bool, error) {
 		return false, err
 	}
 	r.params = pickAgain(it.Params, r.allowedParams())
-	r.redirectChecked = true
 	r.clearCookie(resumeCookie, r.cookiePath()+path+it.ID)
 	if result.Error != "" {
 		return false, protocolError(result.Error, result.ErrorDescription)

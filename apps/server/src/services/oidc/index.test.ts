@@ -96,7 +96,7 @@ describe('OIDCService', () => {
 
   it('getInteractionDetails should delegate to provider with context request/response', async () => {
     const provider = createMockProvider();
-    provider.interactionDetails.mockResolvedValue({ prompt: 'login' });
+    provider.interactionDetails.mockResolvedValue({ prompt: 'login', uid: 'uid-1' });
     vi.mocked(createContextForInteractionDetails).mockResolvedValue({
       req: { id: 'req' },
       res: { id: 'res' },
@@ -107,7 +107,10 @@ describe('OIDCService', () => {
 
     expect(createContextForInteractionDetails).toHaveBeenCalledWith('uid-1');
     expect(provider.interactionDetails).toHaveBeenCalledWith({ id: 'req' }, { id: 'res' });
-    expect(result).toEqual({ prompt: 'login' });
+    expect(result).toEqual({ prompt: 'login', uid: 'uid-1' });
+    await expect(service.getInteractionDetails('uid-of-another-tab')).rejects.toBeInstanceOf(
+      InteractionNotFoundError,
+    );
   });
 
   it('getInteractionDetails tells an interaction that is over from a failure', async () => {

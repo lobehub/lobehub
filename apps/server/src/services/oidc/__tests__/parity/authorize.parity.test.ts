@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { expect } from 'vitest';
+
 import {
   answerPages,
   authorizeUrl,
   codeOf,
+  insertApp,
   interactionOf,
   redeem,
   refresh,
@@ -106,6 +109,22 @@ const scenarios: Record<string, Scenario> = {
     await b.send('/oidc/token', { method: 'DELETE' });
     await b.send('/oidc/auth/a/b');
     await b.send('/oidc');
+  },
+  'two authorizations in one browser': async ({ browser, pool }) => {
+    await insertApp(pool);
+    const b = browser('user_a');
+    const first = interactionOf(await b.send(authorizeUrl()))!;
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const second = interactionOf(await b.send(authorizeUrl(app)))!;
+
+    // The page of the first one must not answer the second one, which the user has not seen there.
+    expect(await b.send(`/oidc/interaction/${first}`)).toMatchObject({ status: 400 });
+    const answered = await b.send('/oidc/consent', { form: { consent: 'accept', uid: first } });
+    expect(answered).toMatchObject({ status: 400 });
+    expect(await b.send(`/oidc/interaction/${second}`)).toMatchObject({
+      body: { clientId: 'lca_app' },
+      status: 200,
+    });
   },
   'a page that was already answered': async ({ browser }) => {
     const b = browser('user_a');

@@ -32,7 +32,7 @@ func appError(err error) error {
 	case errors.Is(err, apps.ErrNotFound):
 		return notFound("app")
 	case errors.Is(err, apps.ErrNoSecret):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
+		return refuse(connect.CodeFailedPrecondition, err)
 	}
 	return err
 }
@@ -166,7 +166,7 @@ func (s *clients) CreateRegistrationToken(ctx context.Context, r *oidcv1.CreateR
 		return nil, err
 	}
 	if !s.registrations {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("apps cannot register themselves on this server"))
+		return nil, refuse(connect.CodeFailedPrecondition, errors.New("apps cannot register themselves on this server"))
 	}
 	token, expires, err := s.apps.CreateRegistrationToken(ctx, owner)
 	if err != nil {

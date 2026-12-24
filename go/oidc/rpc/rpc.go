@@ -23,7 +23,7 @@ func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, conf
 	options = append(options, connect.WithInterceptors(unexpected()))
 	mux.Handle(oidcv1connect.NewTokenServiceHandler(&tokenService{oidc: oidc, registry: registry, usage: usage}, options...))
 	// They act for any user the caller names, so only the main service may.
-	trusted := append(options, connect.WithInterceptors(caller.Only(caller.MainService)))
+	trusted := append([]connect.HandlerOption{connect.WithInterceptors(caller.Only(caller.MainService))}, options...)
 	mux.Handle(oidcv1connect.NewClientServiceHandler(&clients{
 		apps: apps.New(state, config.Vault), registrations: config.Flags.Registration,
 	}, trusted...))
@@ -37,10 +37,11 @@ func unexpected() connect.Interceptor {
 	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
 			answer, err := next(ctx, r)
-			var known *connect.Error
-			// An error of the main service must not pass as one of this service.
-			if err == nil || errors.As(err, &known) && !connect.IsWireError(err) {
-				return answer, err
+			if err == nil {
+				return answer, nil
+			}
+			if known := (refusal{}); errors.As(err, &known) {
+				return nil, known.answer
 			}
 			slog.ErrorContext(ctx, "call failed", "procedure", r.Spec().Procedure, "caller", caller.Name(ctx), "cause", err)
 			return nil, connect.NewError(connect.CodeUnavailable, errors.New("the service cannot answer right now"))
@@ -48,10 +49,20 @@ func unexpected() connect.Interceptor {
 	})
 }
 
+// refusal is an error that was written for the caller. Every other one can name
+// tables and addresses, also when it is an error of Connect.
+type refusal struct{ answer *connect.Error }
+
+func (r refusal) Error() string { return r.answer.Error() }
+
+func refuse(code connect.Code, err error) error {
+	return refusal{connect.NewError(code, err)}
+}
+
 func notFound(what string) error {
-	return connect.NewError(connect.CodeNotFound, errors.New(what+" not found"))
+	return refuse(connect.CodeNotFound, errors.New(what+" not found"))
 }
 
 func invalid(what string) error {
-	return connect.NewError(connect.CodeInvalidArgument, errors.New(what))
+	return refuse(connect.CodeInvalidArgument, errors.New(what))
 }

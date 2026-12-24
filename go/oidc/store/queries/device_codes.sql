@@ -19,8 +19,8 @@ ON CONFLICT (id) DO UPDATE SET
   user_code = coalesce(excluded.user_code, oidc_device_codes.user_code),
   updated_at = now();
 
--- name: ConsumeDeviceCode :exec
--- Only the first use counts: a later one must not restart the grace period.
+-- name: ConsumeDeviceCode :execrows
+-- No rows when another request was faster.
 UPDATE oidc_device_codes SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL;
 
 -- name: DeleteDeviceCodesOfUser :exec

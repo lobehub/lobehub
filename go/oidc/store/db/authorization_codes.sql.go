@@ -10,14 +10,17 @@ import (
 	"time"
 )
 
-const consumeAuthorizationCode = `-- name: ConsumeAuthorizationCode :exec
+const consumeAuthorizationCode = `-- name: ConsumeAuthorizationCode :execrows
 UPDATE oidc_authorization_codes SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL
 `
 
-// Only the first use counts: a later one must not restart the grace period.
-func (q *Queries) ConsumeAuthorizationCode(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, consumeAuthorizationCode, id)
-	return err
+// No rows when another request was faster.
+func (q *Queries) ConsumeAuthorizationCode(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, consumeAuthorizationCode, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteAuthorizationCode = `-- name: DeleteAuthorizationCode :exec

@@ -102,10 +102,9 @@ func (r *request) authorizeDevice() error {
 		UserCode:   pointer(normalizeUserCode(userCode)),
 	}
 	// The user answers in LobeHub, wherever the device asked.
-	page := r.base + "/device"
+	page := r.forwardedBase() + "/device"
 	if !r.entry.Forwarded {
 		code.Host = r.entry.Host
-		page = r.site() + "/oidc/device"
 	}
 	if err := r.saveCode(code); err != nil {
 		return err

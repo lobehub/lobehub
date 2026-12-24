@@ -28,6 +28,7 @@ import {
   oauthTokenApiScopes,
 } from './openPlatform';
 import { getVerificationKeys, verifyJwt } from './tokenKeys';
+import { TokenKeysUnavailableError } from './tokenKeysError';
 import { countAcceptedToken, type TokenVerifier } from './tokenUsage';
 
 const log = debug('oidc-jwt');
@@ -224,7 +225,7 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       userId,
     };
   } catch (error) {
-    if (error instanceof TRPCError) {
+    if (error instanceof TRPCError || error instanceof TokenKeysUnavailableError) {
       throw error;
     }
 

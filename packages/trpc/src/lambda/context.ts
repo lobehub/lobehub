@@ -3,6 +3,7 @@ import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
 import { parseClientMetadata } from '@lobechat/utils/server';
+import { TRPCError } from '@trpc/server';
 import { parse } from 'cookie';
 import debug from 'debug';
 
@@ -21,6 +22,7 @@ import {
   revocableIssuedAt,
 } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import {
   type LlmRelayRequest,
   readLlmRelayRequest,
@@ -439,6 +441,10 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
           userId: null,
         });
       }
+
+      // Nobody knows whether the token is valid, so this is not a signed-out user.
+      if (error instanceof TokenKeysUnavailableError)
+        throw new TRPCError({ cause: error, code: 'SERVICE_UNAVAILABLE', message: error.message });
 
       // If OIDC authentication fails, log error and continue with other authentication methods
       if (oidcAuthToken) {

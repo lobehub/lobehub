@@ -10,14 +10,17 @@ import (
 	"time"
 )
 
-const consumeDeviceCode = `-- name: ConsumeDeviceCode :exec
+const consumeDeviceCode = `-- name: ConsumeDeviceCode :execrows
 UPDATE oidc_device_codes SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL
 `
 
-// Only the first use counts: a later one must not restart the grace period.
-func (q *Queries) ConsumeDeviceCode(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, consumeDeviceCode, id)
-	return err
+// No rows when another request was faster.
+func (q *Queries) ConsumeDeviceCode(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, consumeDeviceCode, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteDeviceCode = `-- name: DeleteDeviceCode :exec

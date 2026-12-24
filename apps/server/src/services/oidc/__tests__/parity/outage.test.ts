@@ -37,6 +37,35 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     tokens = tokensOf(await refresh(browser, tokens.refresh_token));
   });
 
+  it('and a code can be exchanged afterwards', async () => {
+    const { pool } = running.database;
+    const code = codeOf(await signIn(browser, { prompt: 'consent' }));
+    const paired = await (
+      await running.main.OIDCService.initialize()
+    ).createCliPairingCode('user_a');
+    const pair = () =>
+      browser.send('/oidc/token', {
+        form: {
+          client_id: 'lobehub-cli',
+          device_code: paired.code,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        },
+      });
+    await pool.query('ALTER TABLE users RENAME TO users_away');
+    try {
+      expect(await redeem(browser, code)).toMatchObject(unavailable);
+      expect(await pair()).toMatchObject(unavailable);
+    } finally {
+      await pool.query('ALTER TABLE users_away RENAME TO users');
+    }
+    tokens = tokensOf(await redeem(browser, code));
+    tokensOf(await pair());
+
+    const again = { body: { error: 'invalid_grant' }, status: 400 };
+    expect(await redeem(browser, code)).toMatchObject(again);
+    expect(await pair()).toMatchObject(again);
+  });
+
   it('when the service is gone', async () => {
     await running.go.stop();
 

@@ -100,6 +100,18 @@ func TestIssue(t *testing.T) {
 	}
 }
 
+// INTERNAL_JWT_EXPIRATION sets it, and self-hosted servers may use hours.
+func TestInternalCallsMayLastADay(t *testing.T) {
+	r, err := registry(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := 24 * time.Hour
+	if _, _, err := r.Issue(tokens.Request{Caller: "lobehub", Type: "lobe-internal-call", TTL: &day}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestReviewTokensAreForOneAcceptance(t *testing.T) {
 	r, err := registry(t, nil)
 	if err != nil {

@@ -44,13 +44,15 @@ export class OIDCService implements OidcBackend {
 
   async getInteractionDetails(uid: string) {
     const { req, res } = await createContextForInteractionDetails(uid);
-    try {
-      return await this.provider.interactionDetails(req, res);
-    } catch (error) {
+    const details = await this.provider.interactionDetails(req, res).catch((error) => {
       if (error instanceof errors.SessionNotFound)
         throw new InteractionNotFoundError({ cause: error });
       throw error;
-    }
+    });
+    // The provider only looks at the cookie, which another tab may have replaced. The page of one
+    // authorization must not answer the other one.
+    if (details.uid !== uid) throw new InteractionNotFoundError();
+    return details;
   }
 
   async getInteractionResult(uid: string, result: any) {

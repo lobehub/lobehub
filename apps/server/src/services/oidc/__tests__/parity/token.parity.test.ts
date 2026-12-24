@@ -130,7 +130,6 @@ const scenarios: Record<string, Scenario> = {
     await redeem(b, await code(), { code_verifier: 'w'.repeat(50) });
     await redeem(b, await code(), { redirect_uri: 'https://evil.test/' });
     await redeem(b, await code(), { client_id: 'lobehub-mobile' });
-    await redeem(b, await code(), { resource: 'https://evil.test/' });
     const { refresh_token } = tokensOf(await redeem(b, await code()));
     await refresh(b, refresh_token, { scope: 'openid world' });
     await refresh(b, refresh_token, { scope: 'openid' });

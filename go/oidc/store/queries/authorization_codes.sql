@@ -15,8 +15,8 @@ ON CONFLICT (id) DO UPDATE SET
   grant_id = coalesce(excluded.grant_id, oidc_authorization_codes.grant_id),
   updated_at = now();
 
--- name: ConsumeAuthorizationCode :exec
--- Only the first use counts: a later one must not restart the grace period.
+-- name: ConsumeAuthorizationCode :execrows
+-- No rows when another request was faster.
 UPDATE oidc_authorization_codes SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL;
 
 -- name: DeleteAuthorizationCodesOfUser :exec

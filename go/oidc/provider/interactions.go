@@ -104,6 +104,9 @@ func (p *Provider) Approve(ctx context.Context, it *store.Interaction, account s
 		if grant, err = p.createGrant(ctx, entry, id, account); err != nil {
 			return "", err
 		}
+		// A browser can send its answer twice. A second grant would stay behind
+		// when the user revokes the first one.
+		grant.ID = hash("grant/" + it.ID + "/" + account)
 	} else if grant.Issuer == "" {
 		rules, err := p.rules.ForRefresh(ctx, grant)
 		if err != nil {

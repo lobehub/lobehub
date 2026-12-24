@@ -40,9 +40,9 @@ func (s *tokenService) IssueToken(ctx context.Context, q *oidcv1.IssueTokenReque
 	case errors.Is(err, tokens.ErrUnknownType):
 		return nil, notFound("token type")
 	case errors.Is(err, tokens.ErrCaller):
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, refuse(connect.CodePermissionDenied, err)
 	case err != nil:
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, refuse(connect.CodeInvalidArgument, err)
 	}
 	s.usage(ctx, business.Usage{Kind: "internal-token", TokenType: q.GetType(), Count: 1})
 	return &oidcv1.IssueTokenResponse{Token: token, ExpiresAt: timestamppb.New(expires)}, nil

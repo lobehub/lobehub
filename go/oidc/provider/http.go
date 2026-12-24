@@ -108,15 +108,21 @@ func (p *Provider) endpoints() map[string][]endpoint {
 	return out
 }
 
+// forwardedBase is the address of the endpoints behind the main service.
+func (p *Provider) forwardedBase() string {
+	origin := p.config.Deployment.IssuerOrigin
+	if origin == nil {
+		origin = p.config.Deployment.AppURL
+	}
+	return clients.Origin(origin) + "/oidc"
+}
+
 // Forwarded answers what the main service passes on. The paths are the ones the
 // client used, below /oidc. The handler has to be reachable for the main
 // service only: it believes who is signed in.
 func (p *Provider) Forwarded() http.Handler {
 	endpoints := p.endpoints()
-	origin := p.config.Deployment.IssuerOrigin
-	if origin == nil {
-		origin = p.config.Deployment.AppURL
-	}
+	base := p.forwardedBase()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		signedIn, err := url.PathUnescape(r.Header.Get(UserHeader))
 		if err != nil {
@@ -126,7 +132,7 @@ func (p *Provider) Forwarded() http.Handler {
 		request := &request{
 			Provider: p, w: w, r: r,
 			entry:    business.Entry{Forwarded: true, Host: r.Header.Get(EntryHeader)},
-			base:     clients.Origin(origin) + "/oidc",
+			base:     base,
 			signedIn: signedIn,
 		}
 		path := r.URL.Path

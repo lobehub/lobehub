@@ -3,6 +3,8 @@ import { API_KEY_PREFIX } from '@lobechat/utils/apiKey';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiKeyModel } from '@/database/models/apiKey';
+import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { createContextInner, createLambdaContext } from './context';
@@ -305,6 +307,17 @@ describe('createLambdaContext', () => {
 
     expect(mockGetRequestClientGeo).toHaveBeenCalledWith(request.headers);
     expect(context.clientGeo).toEqual(geo);
+  });
+
+  it('does not take a user for signed out whose token nobody could check', async () => {
+    mockValidateOIDCJWT.mockRejectedValueOnce(new TokenKeysUnavailableError());
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
+      headers: { [LOBE_CHAT_OIDC_AUTH_HEADER]: 'oidc-token' },
+    });
+
+    await expect(createLambdaContext(request)).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+    });
   });
 
   it('should authenticate with API key and skip session fallback', async () => {

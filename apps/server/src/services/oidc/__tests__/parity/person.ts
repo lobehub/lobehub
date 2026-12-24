@@ -28,9 +28,15 @@ export const openPerson = (
     if (!uid) throw new Error(`not a page: ${page.headers.location}`);
     return goOn(await web.send('/oidc/consent', { form: { consent, uid } }));
   };
-  const redeem = (code: string) =>
+  const redeem = (code: string, changes: Record<string, string> = {}) =>
     direct.send('/token', {
-      form: { ...client, code, code_verifier: VERIFIER, grant_type: 'authorization_code' },
+      form: {
+        ...client,
+        code,
+        code_verifier: VERIFIER,
+        grant_type: 'authorization_code',
+        ...changes,
+      },
     });
 
   return {

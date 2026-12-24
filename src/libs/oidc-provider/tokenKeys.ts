@@ -11,6 +11,7 @@ import {
 import { authEnv } from '@/envs/auth';
 
 import { oidcServiceClient } from './service';
+import { TokenKeysUnavailableError } from './tokenKeysError';
 
 const isRsaSigningKey = (key: JWK): key is JWK_RSA_Public =>
   key.alg === 'RS256' &&
@@ -75,6 +76,8 @@ let served: IssuedKeys[] = [];
 let loadedAt = -Infinity;
 let triedAt = -Infinity;
 let loading: Promise<void> | undefined;
+/** Why the last attempt failed, until one succeeds. */
+let failure: unknown;
 
 const loadServedKeys = async () => {
   const client = oidcServiceClient(TokenService);
@@ -111,19 +114,24 @@ const findServedKeys = async (kid: string) => {
   const due = known.length === 0 || now - loadedAt >= REFRESH_MS;
   if (due && !loading && now - triedAt >= RETRY_MS) {
     triedAt = now;
-    loading = loadServedKeys().finally(() => {
-      loading = undefined;
-    });
+    loading = loadServedKeys()
+      .then(
+        () => {
+          failure = undefined;
+        },
+        (error) => {
+          failure = error;
+          console.error('[oidc] could not fetch the keys of the OIDC service:', error);
+        },
+      )
+      .finally(() => {
+        loading = undefined;
+      });
   }
-  if (loading) {
-    try {
-      await loading;
-    } catch (error) {
-      if (known.length === 0) throw error;
-      console.error('[oidc] could not refresh the keys of the OIDC service:', error);
-    }
-  }
-  return servedKeysFor(kid);
+  await loading;
+  const found = servedKeysFor(kid);
+  if (failure && found.length === 0) throw new TokenKeysUnavailableError({ cause: failure });
+  return found;
 };
 
 const isSignatureVerificationError = (error: unknown) =>

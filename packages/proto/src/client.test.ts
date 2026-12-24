@@ -42,7 +42,7 @@ describe('createGoClient', () => {
 
   it('refuses a credential that no header can carry without repeating it', () => {
     const create = () =>
-      createGoClient(HelloService, { baseUrl: 'http://127.0.0.1', token: 'first\nsecond' });
+      createGoClient(HostService, { baseUrl: 'http://127.0.0.1', token: 'first\nsecond' });
 
     expect(create).toThrow('visible ASCII');
     expect(create).not.toThrow(/first|second/);

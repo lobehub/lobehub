@@ -213,6 +213,33 @@ describe('accepting a token of the service', () => {
     expect(service.getLoginKeys).toHaveBeenCalledTimes(2);
   });
 
+  it('does not call a token invalid when the keys cannot be fetched', async () => {
+    const { validateInternalJWT, validateOIDCJWT } = await load();
+    const login = await sign(loginKey, { iss: LOGIN_ISSUER });
+    const internal = await sign(internalKey, {
+      iss: INTERNAL_ISSUER,
+      purpose: 'lobe-internal-call',
+    });
+    service.getLoginKeys.mockRejectedValue(new Error('unavailable'));
+
+    // The second time without asking, because it has just failed.
+    for (let round = 0; round < 2; round++) {
+      await expect(validateOIDCJWT(login)).rejects.toMatchObject({
+        name: 'TokenKeysUnavailableError',
+      });
+      await expect(validateInternalJWT(internal)).rejects.toMatchObject({
+        name: 'TokenKeysUnavailableError',
+      });
+    }
+    expect(service.getLoginKeys).toHaveBeenCalledTimes(1);
+
+    service.getLoginKeys.mockResolvedValue({
+      issuers: [{ issuer: LOGIN_ISSUER, jwks: loginKey.jwks }],
+    });
+    vi.advanceTimersByTime(16_000);
+    await expect(validateOIDCJWT(login)).resolves.toMatchObject({ userId: 'user-1' });
+  });
+
   it('keeps known keys while the service does not answer, and drops them once withdrawn', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { validateOIDCJWT } = await load();

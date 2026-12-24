@@ -22,19 +22,18 @@ type Reference = NonNullable<Parameters<InteractionClient['getInteraction']>[0][
 const isNotFound = (error: unknown) => ConnectError.from(error).code === Code.NotFound;
 
 /**
- * The interactions a page may mean, the likelier one first. The cookie proves that this browser
- * started one here. An authorization on the OIDC service's own domain leaves no cookie here, so
- * only the address names it, and the service accepts that for no other interaction.
+ * The cookie proves that this browser started the interaction here. An authorization on the OIDC
+ * service's own domain leaves no cookie here, so only the address names it, and the service accepts
+ * that for no other interaction. A cookie of another one is from another tab, and must not be
+ * answered by this page.
  */
-const referencesTo = (uid: string): Reference[] => {
+const referenceTo = (uid: string): Reference => {
   const cookies = requestCookies();
   const value = cookies.get(INTERACTION_COOKIE);
-  const byUid: Reference = { by: { case: 'uid', value: uid } };
-  if (!value) return [byUid];
+  if (value !== uid) return { by: { case: 'uid', value: uid } };
 
   const signature = cookies.get(`${INTERACTION_COOKIE}.sig`) ?? '';
-  const byCookie: Reference = { by: { case: 'cookie', value: { signature, value } } };
-  return value === uid ? [byCookie] : [byUid, byCookie];
+  return { by: { case: 'cookie', value: { signature, value } } };
 };
 
 /** Asks the OIDC service written in Go. */
@@ -42,14 +41,13 @@ export class RemoteOidcBackend implements OidcBackend {
   constructor(private readonly client: InteractionClient) {}
 
   private async find(uid: string) {
-    for (const interaction of referencesTo(uid)) {
-      try {
-        return { interaction, response: await this.client.getInteraction({ interaction }) };
-      } catch (error) {
-        if (!isNotFound(error)) throw error;
-      }
+    const interaction = referenceTo(uid);
+    try {
+      return { interaction, response: await this.client.getInteraction({ interaction }) };
+    } catch (error) {
+      if (isNotFound(error)) throw new InteractionNotFoundError({ cause: error });
+      throw error;
     }
-    throw new InteractionNotFoundError();
   }
 
   async approveConsent(uid: string, accountId: string) {

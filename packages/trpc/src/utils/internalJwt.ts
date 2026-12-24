@@ -5,6 +5,7 @@ import { decodeJwt, decodeProtectedHeader } from 'jose';
 import { authEnv } from '@/envs/auth';
 import { isIssuedByOidcService, issueToken, TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
 import { getVerificationKeys, verifyJwt as verifyWithKeys } from '@/libs/oidc-provider/tokenKeys';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { countAcceptedToken } from '@/libs/oidc-provider/tokenUsage';
 
 const log = debug('lobe-internal-jwt');
@@ -225,6 +226,7 @@ export const validateHeteroOperationJWT = async (
     if (claims) countAcceptedToken(payload, 'agent-callback');
     return claims;
   } catch (error) {
+    if (error instanceof TokenKeysUnavailableError) throw error;
     log('Heterogeneous operation JWT validation failed: %O', error);
     return null;
   }
@@ -334,7 +336,8 @@ export const validateManagedDeviceJWT = async (
 
     countAcceptedToken(payload, 'managed-device');
     return { deviceId, expiresAt: exp * 1000, sub, workspaceId };
-  } catch {
+  } catch (error) {
+    if (error instanceof TokenKeysUnavailableError) throw error;
     // JOSE/configuration errors may contain the received token or key material.
     return null;
   }
@@ -400,6 +403,7 @@ export const validateInternalJWT = async (token: string): Promise<boolean> => {
     log('Internal JWT validation successful');
     return true;
   } catch (error) {
+    if (error instanceof TokenKeysUnavailableError) throw error;
     // Logged in production (not only under DEBUG): a rejected lambda → async
     // call leaves its job unclaimed, and without the reason an expired token,
     // a key missing after rotation and a bad signature all look the same.
@@ -484,7 +488,8 @@ export async function validateMcpDeviceGrant(
       return null;
     countAcceptedToken(payload, 'device-callback');
     return grant as unknown as McpDeviceGrant & { deadline: number };
-  } catch {
+  } catch (error) {
+    if (error instanceof TokenKeysUnavailableError) throw error;
     return null;
   }
 }

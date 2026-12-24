@@ -65,7 +65,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		PublicAddr:  getenv("OIDC_PUBLIC_ADDR"),
 		DatabaseURL: first(getenv("OIDC_DATABASE_URL"), getenv("DATABASE_URL")),
 		HostURL:     need("OIDC_HOST_URL"),
-		HostToken:   need("OIDC_HOST_TOKEN"),
+		HostToken:   strings.TrimSpace(need("OIDC_HOST_TOKEN")),
 	}
 	address("OIDC_HOST_URL", c.HostURL)
 	if c.DatabaseURL == "" {

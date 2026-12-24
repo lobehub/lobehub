@@ -11,6 +11,13 @@ import { z } from 'zod';
 const INTERNAL_JWT_EXPIRATION_PATTERN =
   /^\d+(?:\.\d+)? ?(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)$/i;
 
+/** Sent in a header, which holds nothing but visible ASCII. */
+const serviceCredential = z
+  .string()
+  .trim()
+  .min(32)
+  .regex(/^[!-~]+$/, 'needs visible ASCII characters only');
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace NodeJS {
@@ -245,8 +252,8 @@ export const getAuthConfig = () => {
       ENABLE_OIDC: z.boolean(),
       OIDC_ISSUER_ORIGIN: z.string().url().optional(),
       OIDC_SERVICE_URL: z.string().url().optional(),
-      OIDC_SERVICE_TOKEN: z.string().min(32).optional(),
-      OIDC_SERVICE_HOST_TOKEN: z.string().min(32).optional(),
+      OIDC_SERVICE_TOKEN: serviceCredential.optional(),
+      OIDC_SERVICE_HOST_TOKEN: serviceCredential.optional(),
       OIDC_SERVICE_TOKEN_TYPES: z
         .string()
         .transform((value) =>

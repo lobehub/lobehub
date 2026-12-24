@@ -25,7 +25,7 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		// A call from one part of the main service to another.
 		"lobe-internal-call": signed(business.TokenType{
 			Purpose: "lobe-internal-call",
-			TTL:     30 * time.Second, MaxTTL: time.Hour,
+			TTL:     30 * time.Second, MaxTTL: 24 * time.Hour,
 		}),
 		// A sandbox, or a connection to the agent gateway, that acts as the user.
 		"cli-sandbox": signed(business.TokenType{
