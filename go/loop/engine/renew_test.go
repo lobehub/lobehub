@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -110,4 +111,59 @@ func TestAModelChosenBeforeTheFirstRequest(t *testing.T) {
 	w.finished("done", "done")
 	w.equal(w.requests[0].Route.GetModel(), "m2")
 	w.equal(w.sent(0), "system: Be brief.\nuser: hi")
+}
+
+// A model that is offered no tools still has none after its worker is gone.
+func TestAModelWithoutTools(t *testing.T) {
+	none := func() *loopv1.SignalRequest {
+		next := choose("m2")
+		next.GetSwitchModel().DefinitionsJson = "[]"
+		return next
+	}
+	t.Run("in use", func(t *testing.T) {
+		w := newWorld(t)
+		started := make(chan struct{})
+		w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+			close(started)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, says("done")}
+		w.start(w.request())
+		w.signal("s", none())
+		_, kill := w.engine()
+		<-started
+		kill()
+		w.engine()
+		w.finished("done", "done")
+		w.equal(w.requests[1].Route.GetModel(), "m2")
+		w.equal(toolNames(w.requests[0]), []string{})
+		w.equal(toolNames(w.requests[1]), []string{})
+	})
+	t.Run("chosen for the next request", func(t *testing.T) {
+		w := newWorld(t)
+		started := make(chan struct{})
+		var once sync.Once
+		w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.signal("s", none())
+			return says("", `read {}`)(ctx, r)
+		}, says("done")}
+		w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			first := false
+			once.Do(func() { first = true })
+			if first {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return gives("x")(ctx, r, receive)
+		}
+		w.start(w.request())
+		_, kill := w.engine()
+		<-started
+		kill()
+		w.engine()
+		w.finished("done", "done")
+		w.equal(w.requests[1].Route.GetModel(), "m2")
+		w.equal(toolNames(w.requests[1]), []string{})
+	})
 }

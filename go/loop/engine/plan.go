@@ -41,8 +41,8 @@ type plan struct {
 type amendment struct {
 	Materials object             `json:"materials,omitempty"`
 	Route     *loopv1.ModelRoute `json:"route,omitempty"`
-	// Definitions replace the ones offered at the start.
-	Definitions js.Array `json:"definitions,omitempty"`
+	// Definitions replace the ones offered at the start, also when there are none.
+	Definitions js.Array `json:"definitions,omitzero"`
 	// Approval is what a person set for later calls when they allowed one.
 	Approval *loopv1.Approval `json:"approval,omitempty"`
 	// Model waits for the next request.
@@ -52,7 +52,7 @@ type amendment struct {
 // otherModel is a model that somebody chose for the rest of the turn.
 type otherModel struct {
 	Route       *loopv1.ModelRoute `json:"route"`
-	Definitions js.Array           `json:"definitions,omitempty"`
+	Definitions js.Array           `json:"definitions,omitzero"`
 	Materials   object             `json:"materials,omitempty"`
 }
 
