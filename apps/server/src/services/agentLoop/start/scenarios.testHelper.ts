@@ -72,7 +72,13 @@ const past = async (
     content: string;
     role: 'assistant' | 'tool' | 'user';
     state?: Record<string, unknown>;
-    tool?: { apiName: string; arguments: string; id: string; identifier: string };
+    tool?: {
+      apiName: string;
+      arguments: string;
+      id: string;
+      identifier: string;
+      thoughtSignature?: string;
+    };
   }[],
 ) => {
   const payload = (tool: object) => ({ ...tool, type: 'builtin' as const });
@@ -93,15 +99,21 @@ const past = async (
       };
     }),
   );
-  await db
-    .insert(messagePlugins)
-    .values(
-      rows.flatMap(({ role, state, tool }, index) =>
-        role === 'tool' && tool
-          ? [{ ...payload(tool), id: id(`msg_${index + 1}`), state, toolCallId: tool.id, userId }]
-          : [],
-      ),
-    );
+  await db.insert(messagePlugins).values(
+    rows.flatMap(({ role, state, tool }, index) =>
+      role === 'tool' && tool
+        ? [
+            {
+              ...payload({ ...tool, thoughtSignature: undefined }),
+              id: id(`msg_${index + 1}`),
+              state,
+              toolCallId: tool.id,
+              userId,
+            },
+          ]
+        : [],
+    ),
+  );
 };
 
 /** Two finished rounds, one of them with a tool. */
@@ -111,6 +123,7 @@ const earlier = (place: Place) => {
     arguments: '{"expression":"1 + 1"}',
     id: 'call_old',
     identifier: 'lobe-calculator',
+    thoughtSignature: 'c2lnbmF0dXJl',
   };
   return past(place, [
     { content: 'Hello', role: 'user' },
