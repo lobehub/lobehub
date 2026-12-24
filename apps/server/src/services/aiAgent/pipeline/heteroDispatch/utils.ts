@@ -40,6 +40,7 @@ export const failHeteroDispatch = async (
   finalize: {
     detail: string;
     deviceRoute?: DeviceDispatchRoute;
+    dispatchCode?: string;
     errorData?: DeviceUnavailableErrorData;
     errorType?: ErrorType;
     message: string;
