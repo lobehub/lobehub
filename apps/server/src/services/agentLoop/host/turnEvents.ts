@@ -111,7 +111,7 @@ const showRunning = async (db: LobeChatDatabase, operation: HostOperation) => {
         eq(topics.id, topicId),
         // The turn still holds the conversation, so it has not ended meanwhile.
         sql`${topics.metadata} #>> '{loopBranch,activeTurnId}' = ${id}`,
-        sql`${topics.metadata} ->> 'runningOperation' is null`,
+        sql`coalesce(${topics.metadata} ->> 'runningOperation', '') = ''`,
       ),
     );
 };
