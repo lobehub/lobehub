@@ -1,0 +1,471 @@
+// @vitest-environment node
+/**
+ * Plays the same conversations on the previous engine and on the Go engine, with
+ * what a user does in the middle, and compares what the model vendor receives
+ * and what the database holds in the end.
+ *
+ * Runs like parity.integration.test.ts.
+ */
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import {
+  agentOperations,
+  agents,
+  aiProviders,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { AiAgentService } from '@/server/services/aiAgent';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+
+import { openVendor, type Reply } from './vendor.testHelper';
+import { openWorker } from './worker.testHelper';
+
+const { database } = vi.hoisted(() => {
+  process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
+  // The stand-in for the vendors listens on this machine.
+  process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
+  for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
+    process.env[`S3_${name}`] = 'parity';
+  process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
+  return { database: { current: undefined as unknown } };
+});
+vi.mock('@/database/core/db-adaptor', () => ({
+  getServerDB: async () => database.current,
+  serverDB: undefined,
+}));
+
+const { LOOP_INTEROP_GO_DIR: directory, LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const userId = 'user_flow';
+const agentId = 'agt_flow';
+const topicId = 'tpc_flow';
+const now = new Date('2026-03-04T05:06:07Z');
+type Engine = 'go-v1' | 'legacy';
+
+/** What a scenario does with a run that is under way. */
+interface Stage {
+  db: LobeChatDatabase;
+  engine: Engine;
+  /** Keeps what is stored at this moment for the comparison. */
+  note: () => Promise<void>;
+  operationId: string;
+  /** Sends another request of the user, such as a decision. */
+  send: (params: Partial<InternalExecAgentParams>) => Promise<string>;
+  service: AiAgentService;
+  /** Waits for a status of the newest run. */
+  until: (...statuses: string[]) => Promise<void>;
+  vendorAsked: (times: number) => Promise<void>;
+  waitingCalls: () => Promise<{ batchId: string; messageId: string; toolCallId: string }[]>;
+}
+interface Scenario {
+  act?: (stage: Stage) => Promise<unknown>;
+  agent?: Partial<typeof agents.$inferInsert>;
+  end?: string;
+  replies: Reply[];
+  send?: Partial<InternalExecAgentParams>;
+}
+
+describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
+  let db: LobeChatDatabase;
+  let played = 0;
+  let vendor: Awaited<ReturnType<typeof openVendor>>;
+  let worker: Awaited<ReturnType<typeof openWorker>>;
+
+  beforeAll(async () => {
+    db = await getTestDB();
+    database.current = db;
+    vendor = await openVendor();
+    worker = await openWorker({
+      databaseUrl: await getTestDatabaseUrl(),
+      db,
+      directory: directory!,
+      redisUrl: redisUrl!,
+    });
+    for (const [name, value] of Object.entries(worker.deployment))
+      process.env[name] = String(value);
+  }, 300_000);
+
+  afterAll(() => {
+    worker?.close();
+    vendor?.close();
+  });
+
+  const operations = () =>
+    db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.userId, userId))
+      .orderBy(asc(agentOperations.createdAt));
+
+  /** The rows of the conversation, without what differs between any two runs. */
+  const stored = async () => {
+    const rows = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.topicId, topicId))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+    const plugins = await db.select().from(messagePlugins).where(eq(messagePlugins.userId, userId));
+    const runs = await operations();
+    const names = new Map<string, string>();
+    // One run of the Go engine goes on where the previous engine started another.
+    for (const { id } of runs) names.set(id, 'op');
+    // Rows of one instant have no order, so they are told apart by what they are.
+    for (const role of ['user', 'assistant', 'tool'])
+      for (const [index, { id }] of rows.filter((row) => row.role === role).entries())
+        names.set(id, `${role}#${index}`);
+    const text = JSON.stringify({
+      messages: rows.map((row) => {
+        const { content, error, model, parentId, provider, reasoning, role, tools, usage } = row;
+        const plugin = plugins.find(({ id }) => id === row.id);
+        return {
+          content,
+          error,
+          id: row.id,
+          model,
+          parentId,
+          plugin: plugin && {
+            apiName: plugin.apiName,
+            arguments: plugin.arguments,
+            error: plugin.error,
+            identifier: plugin.identifier,
+            intervention: plugin.intervention,
+            state: plugin.state,
+            toolCallId: plugin.toolCallId,
+          },
+          provider,
+          reasoning,
+          role,
+          tools,
+          usage: usage && { ...usage, duration: 0, latency: 0, tps: 0, ttft: 0 },
+        };
+      }),
+      run: {
+        completionReason: runs.at(-1)!.completionReason,
+        error: runs.at(-1)!.error,
+        llmCalls: runs.reduce((sum, run) => sum + (run.llmCalls ?? 0), 0),
+        status: runs.at(-1)!.status,
+        stepCount: runs.reduce((sum, run) => sum + (run.stepCount ?? 0), 0),
+        toolCalls: runs.reduce((sum, run) => sum + (run.toolCalls ?? 0), 0),
+      },
+    });
+    let out = text;
+    for (const [id, name] of names) out = out.replaceAll(id, name);
+    return JSON.parse(out.replaceAll(/legacy_\w+/g, 'resolution')) as unknown;
+  };
+
+  const play = async (scenario: Scenario, engine: Engine) => {
+    await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+    await db.delete(users).where(eq(users.id, userId));
+    await db.insert(users).values({ id: userId });
+    const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+    await db.insert(aiProviders).values({
+      enabled: true,
+      id: 'openai',
+      keyVaults: await vault.encrypt(
+        JSON.stringify({ apiKey: 'sk-test-flow', baseURL: `${vendor.url}/v1` }),
+      ),
+      settings: {},
+      source: 'builtin',
+      userId,
+    });
+    await db.insert(agents).values({
+      chatConfig: { enableAgentMode: true },
+      id: agentId,
+      model: 'gpt-4o',
+      plugins: [],
+      provider: 'openai',
+      systemRole: 'You answer in one sentence.',
+      title: 'Flow',
+      ...scenario.agent,
+      userId,
+    });
+    await db.insert(topics).values({
+      agentId,
+      createdAt: now,
+      id: topicId,
+      metadata: engine === 'go-v1' ? { harness: 'go-v1' } : {},
+      title: 'A conversation',
+      updatedAt: now,
+      userId,
+    });
+    vendor.plan(scenario.replies);
+
+    const service = new AiAgentService(db, userId);
+    const send = async (params: Partial<InternalExecAgentParams>) => {
+      const result = await service.execAgent({
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1'],
+        interactiveStart: true,
+        prompt: '',
+        sentAt: now,
+        trigger: 'chat',
+        ...params,
+      } as InternalExecAgentParams);
+      return result.operationId;
+    };
+    const until = (...statuses: string[]) =>
+      vi.waitFor(
+        async () => {
+          const run = (await operations()).at(-1)!;
+          if (!statuses.includes(run.status) && ['error', 'interrupted'].includes(run.status))
+            throw new Error(`${run.status}: ${JSON.stringify(run.error)}`);
+          expect(statuses, JSON.stringify(await stored())).toContain(run.status);
+        },
+        { interval: 100, timeout: 45_000 },
+      );
+    const operationId = await send({
+      clientIds: {
+        assistantMessageId: `msg_answer_${++played}`,
+        userMessageId: `msg_question_${played}`,
+      },
+      prompt: 'What can you do?',
+      userInterventionConfig: { approvalMode: 'headless' },
+      ...scenario.send,
+    });
+    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
+    const noted: unknown[] = [];
+    await scenario.act?.({
+      db,
+      engine,
+      note: async () => {
+        noted.push(await stored());
+      },
+      operationId,
+      send,
+      service,
+      until,
+      vendorAsked: (times) =>
+        vi.waitFor(() => expect(vendor.requests.length).toBeGreaterThanOrEqual(times), {
+          interval: 20,
+          timeout: 45_000,
+        }),
+      waitingCalls: async () => {
+        const rows = await db
+          .select({
+            intervention: messagePlugins.intervention,
+            messageId: messagePlugins.id,
+            toolCallId: messagePlugins.toolCallId,
+          })
+          .from(messagePlugins)
+          .where(eq(messagePlugins.userId, userId));
+        return rows
+          .filter(({ intervention }) => intervention?.status === 'pending')
+          .map(({ intervention, messageId, toolCallId }) => ({
+            batchId: intervention!.batchId!,
+            messageId,
+            toolCallId: toolCallId!,
+          }));
+      },
+    });
+    await until(scenario.end ?? 'done');
+    // Some rows follow the end of the run.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const ids = (await operations()).map(({ id }) => id);
+    return {
+      requests: vendor.requests.map(({ body, path }) => ({
+        body: ids.reduce((text, id) => text.replaceAll(id, 'op'), body),
+        path,
+      })),
+      stored: [...noted, await stored()],
+    };
+  };
+
+  const compare = async (scenario: () => Scenario) => {
+    const expected = await play(scenario(), 'legacy');
+    worker.log.length = 0;
+    const actual = await play(scenario(), 'go-v1').catch((error) => {
+      throw new Error(`${error}\n${worker.log.join('')}`);
+    });
+    if (process.env.LOOP_INTEROP_DUMP)
+      writeFileSync(
+        join(
+          process.env.LOOP_INTEROP_DUMP,
+          `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
+        ),
+        JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),
+      );
+    expect(actual.requests).toEqual(expected.requests);
+    expect(actual.stored).toEqual(expected.stored);
+  };
+
+  const look = (id: string) => ({ args: {}, id, name: 'builtin-skills____listSkills' });
+  const asking = {
+    userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
+  };
+  const waiting = ['waiting_for_human'];
+
+  describe('decisions', { timeout: 120_000 }, () => {
+    for (const decision of ['approved', 'rejected_continue', 'rejected'] as const)
+      it(decision, async () => {
+        await compare(() => ({
+          act: async ({ note, send, until, waitingCalls }) => {
+            await until(...waiting);
+            await note();
+            const [{ messageId, toolCallId }] = await waitingCalls();
+            await send({
+              parentMessageId: messageId,
+              resumeApproval: {
+                decision,
+                parentMessageId: messageId,
+                rejectionReason: decision === 'approved' ? undefined : 'Not this one',
+                toolCallId,
+              },
+              ...asking,
+            });
+          },
+          replies: [{ calls: [look('call_1')], text: 'Let me look.' }, { text: 'I can write.' }],
+          send: asking,
+        }));
+      });
+
+    it('answers a batch at once', async () => {
+      await compare(() => ({
+        act: async ({ note, send, until, waitingCalls }) => {
+          await until(...waiting);
+          await note();
+          const calls = await waitingCalls();
+          expect(calls).toHaveLength(2);
+          await send({
+            parentMessageId: calls[0].messageId,
+            resumeApprovals: calls.map(({ messageId, toolCallId }) => ({
+              decision: toolCallId === 'call_1' ? 'approved' : 'rejected_continue',
+              parentMessageId: messageId,
+              toolCallId,
+            })),
+            ...asking,
+          });
+        },
+        replies: [{ calls: [look('call_1'), look('call_2')] }, { text: 'I can write.' }],
+        send: asking,
+      }));
+    });
+  });
+
+  describe('questions', { timeout: 120_000 }, () => {
+    const ask = {
+      args: {
+        questions: [
+          {
+            header: 'Color',
+            multiSelect: false,
+            options: ['red', 'blue'].map((label) => ({ description: label, label })),
+            question: 'Which color?',
+          },
+        ],
+      },
+      id: 'call_1',
+      name: 'lobe-agent____askUserQuestion',
+    };
+    for (const outcome of ['submitted', 'skipped'] as const)
+      it(outcome, async () => {
+        await compare(() => ({
+          act: async ({ note, send, until, waitingCalls }) => {
+            await until(...waiting);
+            await note();
+            const [{ messageId, toolCallId }] = await waitingCalls();
+            await send({
+              parentMessageId: messageId,
+              resumeToolResult: {
+                content: outcome === 'submitted' ? 'User submitted: blue' : 'User skipped.',
+                outcome,
+                parentMessageId: messageId,
+                pluginState: outcome === 'submitted' ? { askUserAnswers: { color: 'blue' } } : {},
+                rejectionReason: outcome === 'skipped' ? 'no idea' : undefined,
+                toolCallId,
+              },
+            });
+          },
+          replies: [
+            {
+              calls: [
+                {
+                  args: { identifiers: ['lobe-agent'] },
+                  id: 'call_0',
+                  name: 'lobe-activator____activateTools',
+                },
+              ],
+            },
+            { calls: [ask] },
+            { text: 'I can write.' },
+          ],
+          // Nothing but this tool asks in this mode.
+          send: { userInterventionConfig: { approvalMode: 'auto-run' } },
+        }));
+      });
+  });
+
+  describe('control', { timeout: 120_000 }, () => {
+    it('stops an answer that is being written', async () => {
+      await compare(() => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        return {
+          act: async ({ operationId, service, until, vendorAsked }) => {
+            await vendorAsked(1);
+            await new Promise((done) => setTimeout(done, 1000));
+            await service.interruptTask({ operationId, topicId });
+            await until('interrupted');
+            resolve();
+          },
+          end: 'interrupted',
+          replies: [{ hold: promise, text: 'I can write.' }],
+        };
+      });
+    });
+
+    it('stops a run that waits for a decision', async () => {
+      await compare(() => ({
+        act: async ({ note, operationId, service, until, waitingCalls }) => {
+          await until(...waiting);
+          await note();
+          const calls = await waitingCalls();
+          await service.stopPendingApproval({
+            batchId: calls[0].batchId,
+            operationId,
+            toolMessageIds: calls.map(({ messageId }) => messageId),
+            topicId,
+          });
+        },
+        end: 'interrupted',
+        replies: [{ calls: [look('call_1')] }],
+        send: asking,
+      }));
+    });
+
+    it('goes on after a worker was killed', async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const flow = await play(
+        {
+          act: async ({ vendorAsked }) => {
+            await vendorAsked(2);
+            await worker.replaceEngine();
+            await vendorAsked(3);
+            resolve();
+          },
+          replies: [{ calls: [look('call_1')] }, { hold: promise }, { text: 'I can write.' }],
+        },
+        'go-v1',
+      );
+      expect(flow.requests).toHaveLength(3);
+      expect(flow.requests[2]).toEqual(flow.requests[1]);
+      const [{ messages: rows }] = flow.stored as {
+        messages: { content: string; role: string }[];
+      }[];
+      expect(rows.map(({ content, role }) => [role, content])).toEqual([
+        ['user', 'What can you do?'],
+        ['assistant', ''],
+        ['tool', expect.not.stringContaining('rejected')],
+        ['assistant', 'I can write.'],
+      ]);
+    });
+  });
+});

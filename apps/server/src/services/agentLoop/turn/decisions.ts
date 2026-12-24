@@ -37,6 +37,8 @@ export type DecidedAction =
         parentMessageId: string;
         rejectionReason?: string;
       }[];
+      /** The card the request came from. */
+      parentMessageId?: string;
       type: 'resume_approval';
     }
   | {
@@ -110,8 +112,12 @@ async function decisionsOf(
 ): Promise<DecisionInit[]> {
   if (action.type === 'stop') return [];
   if (action.type === 'resume_tool_result') return [await answerOf(model, operation, action)];
+  // The answer to refusals hangs on the card the request came from, which Go
+  // takes from the first decision.
+  const isAnchor = (target: { parentMessageId: string }) =>
+    target.parentMessageId === action.parentMessageId;
   return pMap(
-    action.decisions,
+    action.decisions.toSorted((a, b) => Number(isAnchor(b)) - Number(isAnchor(a))),
     async ({ decision, parentMessageId, rejectionReason }) => {
       const approved = decision === 'approved';
       return {

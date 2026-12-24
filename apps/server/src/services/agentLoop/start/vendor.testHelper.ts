@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 /** One answer of a model. */
 export interface Reply {
   calls?: { args: unknown; id: string; name: string }[];
+  /** Holds the rest of the answer back, after its first event. */
+  hold?: Promise<unknown>;
   text?: string;
 }
 
@@ -223,10 +225,12 @@ export async function openVendor() {
     requests.push({ body, path });
     const reply = script.shift() ?? { text: 'Nothing was planned.' };
     response.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const [event, data] of format(reply))
+    for (const [index, [event, data]] of format(reply).entries()) {
+      if (index === 1) await reply.hold;
       response.write(
         `${event ? `event: ${event}\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`,
       );
+    }
     response.end();
   });
   return {
