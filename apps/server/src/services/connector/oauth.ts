@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { BRANDING_NAME } from '@lobechat/business-const';
 import type {
   AuthorizationServerMetadata,
@@ -371,17 +373,60 @@ export const registeredAuthMethod = (
     : selectRegistrationAuthMethod(metadata);
 };
 
+/** Add `prompt` to the ones the SDK already put on the authorization URL. */
+const withPrompt = (authorizationUrl: URL, prompt: string): URL => {
+  const url = new URL(authorizationUrl);
+  const prompts = url.searchParams.getAll('prompt').join(' ').split(/\s+/).filter(Boolean);
+  url.searchParams.set('prompt', [...new Set([...prompts, prompt])].join(' '));
+  return url;
+};
+
+const PROMPT_PROBE_TIMEOUT_MS = 3000;
+
+/**
+ * Whether the authorization server refuses this authorization request outright.
+ *
+ * `prompt_values_supported` cannot be trusted: better-auth's OAuth provider
+ * always advertises `select_account` but answers it with its own error page
+ * unless the operator configured an account picker. The user is then stranded
+ * there, and the callback never learns about it. Asking once without a session
+ * shows the refusal before the user is sent over. An inconclusive probe (time
+ * out, bot protection) is not a refusal.
+ */
+const isAuthorizationRefused = async (authorizationUrl: URL): Promise<boolean> => {
+  const url = new URL(authorizationUrl);
+  // The real `state` is single-use and must only travel with the user's browser.
+  url.searchParams.set('state', randomUUID());
+  try {
+    const res = await connectorFetch(url, {
+      headers: { accept: 'text/html' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(PROMPT_PROBE_TIMEOUT_MS),
+    });
+    await res.body?.cancel().catch(() => {});
+    if (res.status === 400) return true;
+    const location = res.headers.get('location');
+    return !!location && new URL(location, url).searchParams.has('error');
+  } catch (error) {
+    log('authorization prompt probe failed: %O', error);
+    return false;
+  }
+};
+
 /**
  * Build the authorization-code redirect URL (with PKCE). Returns the URL to
  * open in the popup plus the `codeVerifier` that must be stashed (server-side,
  * single-use) until the callback exchanges the code.
+ *
+ * `promptCandidates` are optional extra prompts in order of preference: the
+ * first one the authorization server does not refuse is used, or none.
  */
 export const buildAuthorizationUrl = async (params: {
   authorizationServerUrl: string;
   clientInformation: OAuthClientInformationMixed;
   metadata: AuthorizationServerMetadata;
+  promptCandidates?: string[];
   redirectUri: string;
-  prompt?: string;
   resource?: string;
   scopes?: string[];
   state: string;
@@ -397,16 +442,11 @@ export const buildAuthorizationUrl = async (params: {
       state: params.state,
     },
   );
-  if (params.prompt) {
-    const prompts = authorizationUrl.searchParams
-      .getAll('prompt')
-      .join(' ')
-      .split(/\s+/)
-      .filter(Boolean);
-    authorizationUrl.searchParams.set(
-      'prompt',
-      [...new Set([...prompts, ...params.prompt.split(/\s+/)])].join(' '),
-    );
+  for (const prompt of params.promptCandidates ?? []) {
+    const candidate = withPrompt(authorizationUrl, prompt);
+    if (!(await isAuthorizationRefused(candidate)))
+      return { authorizationUrl: candidate.toString(), codeVerifier };
+    log('authorization server refused prompt=%s', prompt);
   }
   return { authorizationUrl: authorizationUrl.toString(), codeVerifier };
 };
