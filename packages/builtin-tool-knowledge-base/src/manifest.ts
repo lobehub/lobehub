@@ -178,7 +178,8 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Delete a knowledge base by ID. This will remove the knowledge base and its file associations. Use with caution.',
+        'Permanently delete a knowledge base by ID, together with the files that belong only to it. Files that are also in other knowledge bases are kept. This cannot be undone. The user is always asked to confirm first, even in auto-run mode, so tell the user what you are deleting and why.',
+      humanIntervention: 'always',
       name: KnowledgeBaseApiName.deleteKnowledgeBase,
       parameters: {
         properties: {

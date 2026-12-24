@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "موقعیت",
   "builtins.lobe-agent-documents.ref.root": "ریشه",
   "builtins.lobe-agent-documents.ref.unknown": "سند ناشناخته {{id}}",
-  "builtins.lobe-agent-documents.title": "اسناد عامل",
   "builtins.lobe-agent-management.apiName.callAgent": "نماینده تماس",
   "builtins.lobe-agent-management.apiName.createAgent": "ایجاد نماینده",
   "builtins.lobe-agent-management.apiName.deleteAgent": "حذف نماینده",

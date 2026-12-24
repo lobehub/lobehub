@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "Vị trí",
   "builtins.lobe-agent-documents.ref.root": "Gốc",
   "builtins.lobe-agent-documents.ref.unknown": "Tài liệu không xác định {{id}}",
-  "builtins.lobe-agent-documents.title": "Tài liệu của Agent",
   "builtins.lobe-agent-management.apiName.callAgent": "Gọi đại lý",
   "builtins.lobe-agent-management.apiName.createAgent": "Tạo đại lý",
   "builtins.lobe-agent-management.apiName.deleteAgent": "Xóa đại lý",

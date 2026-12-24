@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getEmptyChunkState } from '@/components/FileParsingStatus/chunkResult';
+import FileSourceValue from '@/features/ResourceAttachments/FileSourceValue';
 import { type FileListItem } from '@/types/files';
 import { downloadFile } from '@/utils/client/downloadFile';
 import { formatSize } from '@/utils/format';
@@ -18,7 +19,11 @@ interface FileDetailProps extends FileListItem {
 
 const FileDetail = memo<FileDetailProps>((props) => {
   const {
+    fileId,
+    id,
     name,
+    refType,
+    userId,
     embeddingStatus,
     size,
     createdAt,
@@ -42,6 +47,11 @@ const FileDetail = memo<FileDetailProps>((props) => {
       key: 'type',
       label: t('detail.basic.type'),
     },
+    {
+      children: <FileSourceValue fileId={fileId ?? id} refType={refType} userId={userId} />,
+      key: 'source',
+      label: t('detail.basic.source'),
+    },
 
     {
       children: dayjs(createdAt).format('YYYY-MM-DD HH:mm'),
@@ -55,10 +65,13 @@ const FileDetail = memo<FileDetailProps>((props) => {
     },
   ];
 
+  // Pull a tag left by its inline padding (8 at the default size) so its text lines up with the plain values.
+  const alignTag = { marginInlineStart: -8 };
+
   const dataItems = [
     {
       children: chunkCount ? (
-        <Tag icon={<Icon icon={BoltIcon} />} variant={'filled'}>
+        <Tag icon={<Icon icon={BoltIcon} />} style={alignTag} variant={'filled'}>
           {' '}
           {chunkCount}
         </Tag>
@@ -71,7 +84,7 @@ const FileDetail = memo<FileDetailProps>((props) => {
     },
     {
       children: (
-        <Tag color={embeddingStatus || 'default'} variant={'filled'}>
+        <Tag color={embeddingStatus || 'default'} style={alignTag} variant={'filled'}>
           {t(`detail.data.embedding.${embeddingStatus || 'default'}`)}
         </Tag>
       ),

@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "Araç ve Beceri Etkinleştirici",
   "tools.builtins.lobe-agent-browser.description": "Web sitesi veya Electron ile etkileşim gerektiren görevler için gezinme, form doldurma, tıklama, ekran görüntüsü alma, veri kazıma, giriş akışları ve uçtan uca uygulama testi gibi işlemler yapan tarayıcı otomasyon CLI aracı.",
   "tools.builtins.lobe-agent-browser.title": "Ajan Tarayıcı",
-  "tools.builtins.lobe-agent-documents.description": "Ajan kapsamındaki belgeleri yönetin (listeleme, oluşturma, okuma, düzenleme, kaldırma, yeniden adlandırma) ve yükleme kurallarını düzenleyin",
-  "tools.builtins.lobe-agent-documents.title": "Belgeler",
   "tools.builtins.lobe-agent-management.description": "Yapay zeka ajanlarınızı oluşturun, yönetin ve düzenleyin",
   "tools.builtins.lobe-agent-management.title": "Ajan Yönetimi",
   "tools.builtins.lobe-agent.description": "Yerleşik Lobe Ajanı yetenekleri: plan ve yapılacak yönetimi, alt ajan yönlendirme ve görsel medya analizi",

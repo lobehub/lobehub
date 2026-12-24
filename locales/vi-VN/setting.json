@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "Trình Kích Hoạt Công Cụ & Kỹ Năng",
   "tools.builtins.lobe-agent-browser.description": "CLI tự động hoá trình duyệt cho các tác nhân AI. Sử dụng cho các nhiệm vụ liên quan đến trang web hoặc Electron như điều hướng, điền biểu mẫu, nhấp chuột, chụp màn hình, trích xuất dữ liệu, quy trình đăng nhập và kiểm thử ứng dụng end-to-end.",
   "tools.builtins.lobe-agent-browser.title": "Trình Duyệt Tác Nhân",
-  "tools.builtins.lobe-agent-documents.description": "Quản lý tài liệu theo phạm vi tác nhân (liệt kê, tạo, đọc, chỉnh sửa, xóa, đổi tên) và quy tắc tải",
-  "tools.builtins.lobe-agent-documents.title": "Tài Liệu",
   "tools.builtins.lobe-agent-management.description": "Tạo, quản lý và điều phối các tác nhân AI",
   "tools.builtins.lobe-agent-management.title": "Quản Lý Tác Nhân",
   "tools.builtins.lobe-agent.description": "Khả năng tích hợp sẵn của Lobe Agent: quản lý kế hoạch và công việc, phân phối tác vụ phụ, và phân tích phương tiện trực quan",

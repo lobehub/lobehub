@@ -4,6 +4,7 @@ import { memo, useLayoutEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
+import ResourceAttachments from '@/features/ResourceAttachments';
 import ResourceManager from '@/features/ResourceManager';
 import UnlinkedFiles from '@/features/ResourceManager/components/UnlinkedFiles';
 import { useInitFileCheck } from '@/features/ResourceManager/hooks/useInitFileCheck';
@@ -31,7 +32,7 @@ const ResourceHomePage = memo(() => {
   const categoryParam =
     view.kind === 'drive'
       ? view.category
-      : view.kind === 'driveUnlinked'
+      : view.kind === 'driveUnlinked' || view.kind === 'attachments'
         ? FilesTabs.All
         : FilesTabs.Home;
 
@@ -72,6 +73,10 @@ const ResourceHomePage = memo(() => {
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
   if (view.kind === 'driveUnlinked') return <ResourceManager content={<UnlinkedFiles />} />;
+  // A row opens its file's detail over the list through `?file=`, as the drive does.
+  if (view.kind === 'attachments') {
+    return <ResourceManager content={<ResourceAttachments tab={view.tab} />} />;
+  }
 
   return (
     <ResourceManager

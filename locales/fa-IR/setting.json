@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "فعال‌ساز ابزارها و مهارت‌ها",
   "tools.builtins.lobe-agent-browser.description": "رابط خط فرمان برای خودکارسازی مرورگر در عامل‌های هوش مصنوعی. مناسب برای وظایف مربوط به تعامل با وب‌سایت یا Electron مانند ناوبری، پر کردن فرم، کلیک، ثبت اسکرین‌شات، استخراج داده، جریان‌های ورود، و تست کامل برنامه.",
   "tools.builtins.lobe-agent-browser.title": "مرورگر عامل",
-  "tools.builtins.lobe-agent-documents.description": "مدیریت اسناد وابسته به عامل (فهرست، ایجاد، خواندن، ویرایش، حذف، تغییر نام) و قوانین بارگذاری",
-  "tools.builtins.lobe-agent-documents.title": "اسناد",
   "tools.builtins.lobe-agent-management.description": "ایجاد، مدیریت و هماهنگ‌سازی عامل‌های هوش مصنوعی",
   "tools.builtins.lobe-agent-management.title": "مدیریت عامل",
   "tools.builtins.lobe-agent.description": "قابلیت‌های داخلی عامل Lobe: مدیریت برنامه و کارها، اعزام زیرعامل و تحلیل رسانه‌های تصویری",

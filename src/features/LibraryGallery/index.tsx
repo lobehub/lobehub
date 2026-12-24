@@ -123,7 +123,7 @@ const LibraryGallery = memo(() => {
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.content)}>
           {showingAgents ? (
-            <AgentSpaceGallery onOpen={openLibrary} />
+            <AgentSpaceGallery />
           ) : (
             <AsyncBoundary
               data={data}

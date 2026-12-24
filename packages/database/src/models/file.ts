@@ -1,8 +1,9 @@
-import type { FileAccessScope, QueryFileListParams } from '@lobechat/types';
+import type { FileAccessScope, FileRef, QueryFileListParams } from '@lobechat/types';
 import {
   FileSource,
   FilesTabs,
   getAgentShareFileProvenance,
+  LIBRARY_HIDDEN_FILE_SOURCES,
   ordinaryFileAccessScope,
   SortType,
 } from '@lobechat/types';
@@ -19,6 +20,7 @@ import {
   like,
   ne,
   notExists,
+  notInArray,
   or,
   sql,
   sum,
@@ -51,6 +53,7 @@ import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
+  libraryOwnedFile,
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
@@ -112,9 +115,17 @@ export class FileModel {
   }
 
   create = async (
-    params: Omit<NewFile, 'id' | 'userId'> & {
+    {
+      ref,
+      ...params
+    }: Omit<NewFile, 'id' | 'refId' | 'refType' | 'userId'> & {
       id?: string;
       knowledgeBaseId?: string;
+      /**
+       * What the file belongs to. Upload paths require it (`FileService`, the
+       * `file.createFile` procedure); a row written without one is treated as library.
+       */
+      ref?: FileRef;
       parentId?: string;
     },
     insertToGlobalFiles?: boolean,
@@ -156,7 +167,17 @@ export class FileModel {
         .values(
           buildWorkspacePayload(
             { userId: this.userId, workspaceId: this.workspaceId },
-            { ...params },
+            {
+              ...params,
+              metadata: ref?.kind
+                ? {
+                    ...(params.metadata as Record<string, unknown> | undefined),
+                    refKind: ref.kind,
+                  }
+                : params.metadata,
+              refId: ref?.id ?? null,
+              refType: ref?.type ?? null,
+            },
           ),
         )
         .returning()) as FileItem[];
@@ -182,6 +203,42 @@ export class FileModel {
       ? executeInTransaction(trx)
       : this.db.transaction(executeInTransaction));
     return { id: result.id };
+  };
+
+  /**
+   * 存到云盘: makes attachments the caller uploaded library material, so they
+   * list in the Drive. Only the uploader can move a file; another member's
+   * attachment stays theirs.
+   *
+   * A source that hides a file from the library also ties it to its former
+   * ref's cleanup (an agent document's upload, a tool result), so it is
+   * cleared; a generated file keeps its source and is protected by its ref
+   * type instead. Files of a system object (`other`: artboards, canvases,
+   * recordings, skills…) stay with it: that object finds them by source.
+   *
+   * @returns the ids that moved
+   */
+  moveToLibrary = async (fileIds: string[]): Promise<string[]> => {
+    if (fileIds.length === 0) return [];
+
+    const rows = await this.db
+      .update(files)
+      .set({
+        refId: null,
+        refType: 'library',
+        source: sql`CASE WHEN ${inArray(files.source, LIBRARY_HIDDEN_FILE_SOURCES)} THEN NULL ELSE ${files.source} END`,
+      })
+      .where(
+        and(
+          this.ownership(),
+          inArray(files.id, fileIds),
+          eq(files.userId, this.userId),
+          notInArray(files.refType, ['library', 'other']),
+        ),
+      )
+      .returning({ id: files.id });
+
+    return rows.map((row) => row.id);
   };
 
   createGlobalFile = async (file: Omit<NewGlobalFile, 'id' | 'userId'>) => {
@@ -421,6 +478,7 @@ export class FileModel {
       q ? ilike(files.name, `%${q}%`) : undefined,
       this.ownership(callerAgentVisibility),
       visibility ? eq(files.visibility, visibility) : undefined,
+      knowledgeBaseId ? undefined : libraryOwnedFile(files.refType),
       or(
         libraryVisibleFile(files.source, files.metadata),
         and(
@@ -464,6 +522,7 @@ export class FileModel {
         fileType: files.fileType,
         id: files.id,
         name: files.name,
+        refType: files.refType,
         size: files.size,
         updatedAt: files.updatedAt,
         uploader: {

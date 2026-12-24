@@ -1,48 +1,28 @@
 'use client';
 
-import { Empty, toast } from '@lobehub/ui';
+import { Empty } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { BotIcon } from 'lucide-react';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { ResourceSectionSkeleton } from '@/components/Skeleton/ResourceHome';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
-import type { AgentKnowledgeSpaceItem } from '@/types/knowledgeBase';
 
 import AgentSpaceCard from './AgentSpaceCard';
 import { libraryCardStyles } from './LibraryCard';
+import { useOpenAgentLibrary } from './useAgentLibrary';
 
 /** Measured height of `AgentSpaceCard`, so the placeholder does not jump. */
 const CARD_HEIGHT = 170;
 
-interface AgentSpaceGalleryProps {
-  onOpen: (id: string) => void;
-}
-
 /** Every agent's dedicated library, identified by the agent rather than a cover. */
-const AgentSpaceGallery = ({ onOpen }: AgentSpaceGalleryProps) => {
+const AgentSpaceGallery = () => {
   const { t } = useTranslation('file');
   const useFetchAgentSpaceList = useKnowledgeBaseStore((s) => s.useFetchAgentSpaceList);
   const { error, isHydrated, revalidate } = useFetchAgentSpaceList(true);
   const data = useKnowledgeBaseStore(knowledgeBaseSelectors.agentSpaceList);
-  const openAgentSpace = useKnowledgeBaseStore((s) => s.openAgentSpace);
-  const [openingAgentId, setOpeningAgentId] = useState<string>();
-
-  const handleOpen = async (space: AgentKnowledgeSpaceItem) => {
-    if (openingAgentId) return;
-
-    setOpeningAgentId(space.agentId);
-    try {
-      onOpen(await openAgentSpace(space));
-    } catch (error) {
-      console.error('Failed to open agent library:', error);
-      toast.error(t('docs.library.agentSpaces.openFailed'));
-    } finally {
-      setOpeningAgentId(undefined);
-    }
-  };
+  const { open, openingAgentId } = useOpenAgentLibrary();
 
   return (
     <AsyncBoundary
@@ -66,7 +46,7 @@ const AgentSpaceGallery = ({ onOpen }: AgentSpaceGalleryProps) => {
             key={space.agentId}
             opening={openingAgentId === space.agentId}
             space={space}
-            onOpen={handleOpen}
+            onOpen={open}
           />
         ))}
       </div>

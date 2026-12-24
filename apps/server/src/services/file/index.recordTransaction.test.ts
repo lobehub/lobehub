@@ -42,6 +42,7 @@ const upload = {
   fileType: 'image/png',
   metadata: { path: 'images/new.png' },
   name: 'new.png',
+  ref: { type: 'library' as const },
   size: 5,
   url: 'images/new.png',
 };
@@ -120,7 +121,9 @@ describe('FileService record transaction', () => {
   const write = (entry: string, beforeRecord?: (trx: Transaction) => Promise<void>) =>
     entry === 'createFileRecord'
       ? service.createFileRecord(upload)
-      : service.uploadFromBuffer(Buffer.from('image'), upload.fileType, upload.url, beforeRecord);
+      : service.uploadFromBuffer(Buffer.from('image'), upload.fileType, upload.url, beforeRecord, {
+          ref: { type: 'library' },
+        });
 
   describe.each(['createFileRecord', 'uploadFromBuffer'])('%s', (entry) => {
     it('probes before opening the transaction and writes on one transaction', async () => {

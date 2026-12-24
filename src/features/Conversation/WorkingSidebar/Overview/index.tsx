@@ -16,6 +16,7 @@ import {
   GitBranchIcon,
   GitForkIcon,
   LaptopIcon,
+  LibraryBigIcon,
 } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,6 +42,7 @@ import {
   useFetchGitWorktrees,
   useReviewPatches,
 } from '@/store/device';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 import { useDensity } from '@/styles/density';
@@ -132,6 +134,9 @@ const Overview = memo<OverviewProps>(
     const { t: tDevice } = useTranslation('device');
     const { tokens } = useDensity();
     const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
+    const agentLibraryEnabled = useServerConfigStore(
+      serverConfigSelectors.enableAgentKnowledgeSpace,
+    );
     const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
     const localDeviceIds = useLocalMachineDeviceIds();
     const isThisDevice = isDesktop && (!deviceId || localDeviceIds.includes(deviceId));
@@ -587,9 +592,13 @@ const Overview = memo<OverviewProps>(
           />
           {!isHetero && (
             <OverviewRow
-              icon={FileTextIcon}
+              icon={agentLibraryEnabled ? LibraryBigIcon : FileTextIcon}
               trailing={<ChevronRight />}
-              value={t('workingPanel.resources.filter.documents')}
+              value={t(
+                agentLibraryEnabled
+                  ? 'workingPanel.resources.filter.library'
+                  : 'workingPanel.resources.filter.documents',
+              )}
               onClick={() => onOpenTab('documents')}
             />
           )}

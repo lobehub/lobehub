@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "Attivatore di Strumenti e Skill",
   "tools.builtins.lobe-agent-browser.description": "CLI di automazione del browser per agenti AI. Da utilizzare per attività che coinvolgono interazioni con siti web o Electron come navigazione, compilazione di moduli, clic, cattura di screenshot, scraping di dati, flussi di login e test end‑to‑end.",
   "tools.builtins.lobe-agent-browser.title": "Browser Agente",
-  "tools.builtins.lobe-agent-documents.description": "Gestisci documenti associati all’agente (elenca, crea, leggi, modifica, rimuovi, rinomina) e le regole di caricamento",
-  "tools.builtins.lobe-agent-documents.title": "Documenti",
   "tools.builtins.lobe-agent-management.description": "Crea, gestisci e organizza agenti AI",
   "tools.builtins.lobe-agent-management.title": "Gestione Agente",
   "tools.builtins.lobe-agent.description": "Funzionalità integrate dell'agente Lobe: gestione di piani e attività, assegnazione di sotto-agenti e analisi di media visivi",

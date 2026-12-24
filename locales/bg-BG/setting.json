@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "Активатор на инструменти и умения",
   "tools.builtins.lobe-agent-browser.description": "CLI за автоматизация на браузър за AI агенти. Използва се при задачи, включващи уебсайтове или Electron – навигация, попълване на формуляри, кликване, заснемане на екрана, извличане на данни, логин процеси и end-to-end тестване.",
   "tools.builtins.lobe-agent-browser.title": "Браузър за агенти",
-  "tools.builtins.lobe-agent-documents.description": "Управление на документи в обхвата на агента (списък, създаване, четене, редактиране, премахване, преименуване) и правила за зареждане",
-  "tools.builtins.lobe-agent-documents.title": "Документи",
   "tools.builtins.lobe-agent-management.description": "Създаване, управление и оркестриране на AI агенти",
   "tools.builtins.lobe-agent-management.title": "Управление на агенти",
   "tools.builtins.lobe-agent.description": "Вградени възможности на Lobe Agent: управление на планове и задачи, разпределение на под-агенти и анализ на визуални медии",

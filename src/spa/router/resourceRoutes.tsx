@@ -11,6 +11,7 @@ import {
   ImageIcon,
   LibraryBigIcon,
   Mic2,
+  PaperclipIcon,
   SquarePlay,
 } from 'lucide-react';
 import type { RouteObject } from 'react-router';
@@ -104,6 +105,18 @@ export const resourceRoute: RouteObject = {
           },
           loader: worksLoader,
           path: 'works',
+        },
+        // 附件与生成: files that belong to a chat, a Channel, a page or a generation.
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > Attachments',
+            { preloadId: 'resource' },
+          ),
+          handle: {
+            meta: routeMeta({ icon: PaperclipIcon, titleKey: 'navigation.resourceAttachments' }),
+          },
+          path: 'attachments',
         },
         // Artboards: every board the user can reach, each on its own page.
         {

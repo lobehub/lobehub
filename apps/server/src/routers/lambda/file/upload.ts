@@ -16,7 +16,12 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
 import {
+  FILE_REF_KINDS,
+  FILE_REF_TYPES,
+  type FileRef,
   FileSource,
+  LIBRARY_FILE_REF,
+  refTypeOfSource,
   stripAgentShareFileProvenance,
   toFileSource,
   UploadFileSchema,
@@ -141,6 +146,18 @@ export const uploadRouter = router({
          * `global_files` row by this hash, so an upload without one is malformed.
          */
         hash: z.string().min(1),
+        /**
+         * What the upload belongs to. The owning object's id is never taken from
+         * the client: the server binds it when it saves that object, which already
+         * checks the caller may write it. Clients that predate refs send none,
+         * and their uploads count as library material.
+         */
+        ref: z
+          .strictObject({
+            kind: z.enum(FILE_REF_KINDS).optional(),
+            type: z.enum(FILE_REF_TYPES),
+          })
+          .optional(),
         parentId: z.string().optional(),
         url: z.string(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -231,6 +248,15 @@ export const uploadRouter = router({
             : 'private'))
         : undefined;
 
+      // Filing into a knowledge base or a folder makes the upload library material.
+      // An upload that names no ref (an older client, an operation token) is
+      // owned by what its source says it was made for, else it is library material.
+      const sourceRefType = refTypeOfSource(fileSource);
+      const ref: FileRef =
+        input.knowledgeBaseId || resolvedParentId
+          ? LIBRARY_FILE_REF
+          : (input.ref ?? (sourceRefType ? { type: sourceRefType } : LIBRARY_FILE_REF));
+
       if (latestUpload?.status === 'settled') {
         const settledFile = latestUpload.fileId
           ? await ctx.fileModel.findById(latestUpload.fileId)
@@ -248,7 +274,12 @@ export const uploadRouter = router({
           (settledFile.source ?? undefined) === fileSource &&
           settledFile.url === input.url &&
           (!ctx.workspaceId || settledFile.visibility === resolvedVisibility) &&
-          isEqual(settledFile.metadata, metadata ?? null);
+          // The same bytes uploaded for another ref are a new file, not a retry.
+          (settledFile.refType ?? LIBRARY_FILE_REF.type) === ref.type &&
+          isEqual(
+            settledFile.metadata,
+            ref.kind ? { ...metadata, refKind: ref.kind } : (metadata ?? null),
+          );
 
         if (isRetry) {
           return {
@@ -356,6 +387,7 @@ export const uploadRouter = router({
               knowledgeBaseId: input.knowledgeBaseId,
               metadata,
               name: input.name,
+              ref,
               parentId: resolvedParentId,
               size: actualSize,
               // Attribution the caller supplied (e.g. a page-editor paste). The
@@ -430,7 +462,7 @@ export const uploadRouter = router({
             userId: ctx.userId,
             workspaceId: ctx.workspaceId,
           }),
-        { source: FileSource.PageEditor, visibility: 'private' },
+        { ref: { type: 'document' }, source: FileSource.PageEditor, visibility: 'private' },
       );
       return { fileId: result.fileId, url: result.url };
     }),
