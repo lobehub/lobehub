@@ -231,7 +231,9 @@ is an object and one of these holds:
   `arguments_json` has `relist`.
 
 It does not ask for the first request when this server assembled it, nor for an
-estimate. `arguments_json` is:
+estimate. `step` names what the turn changed since its start, as for a tool:
+`activatedToolIds`, and `device` with `deviceScope` once the model picked one.
+`arguments_json` is:
 
 | Field               | Content                                                                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |

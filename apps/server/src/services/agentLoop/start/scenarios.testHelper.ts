@@ -56,6 +56,8 @@ export interface Scenario {
   replies: Reply[];
   send?: Partial<InternalExecAgentParams>;
   service?: ConstructorParameters<typeof AiAgentService>[2];
+  /** How many summaries of the history the turns make. */
+  summaries?: number;
 }
 
 const call = (id: string, name: string, args: unknown): Reply => ({ calls: [{ args, id, name }] });
@@ -260,6 +262,25 @@ const interrupt = async ({ agentId, db, id, topicId, userId }: Place, prompt: st
   if (!outcome.queued) throw new Error(`The run did not take the message: ${outcome.reason}`);
 };
 
+/** The same rounds, with a summary in their place. */
+const summarized = async (place: Place) => {
+  await earlier(place);
+  const { db, id, topicId, userId } = place;
+  await new CompressionRepository(db, userId).createCompressionGroup({
+    content: 'They greeted each other and added 1 and 1.',
+    messageIds: [1, 2, 3, 4, 5, 6].map((index) => id(`msg_${index}`)),
+    metadata: {},
+    topicId,
+  });
+};
+
+/** A document that the prompt only names. */
+const write = ({ agentId, db, userId }: Place, name: string) =>
+  new AgentDocumentModel(db, userId).create(agentId, name, 'Notes', {
+    ...dates,
+    policyLoad: PolicyLoad.PROGRESSIVE,
+  });
+
 /** More than a request may have before older messages are summarized. */
 const tooLong = { text: 'far away '.repeat(50_000), tokens: 100_000 };
 
@@ -404,17 +425,28 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     },
   }),
   'a compressed history': (place) => ({
-    prepare: async () => {
-      await earlier(place);
-      const { db, id, topicId, userId } = place;
-      await new CompressionRepository(db, userId).createCompressionGroup({
-        content: 'They greeted each other and added 1 and 1.',
-        messageIds: [1, 2, 3, 4, 5, 6].map((index) => id(`msg_${index}`)),
-        metadata: {},
-        topicId,
-      });
-    },
+    prepare: () => summarized(place),
     replies: [answer],
+  }),
+  // The summary is older than the turn, so what was listed for it stays.
+  'a compressed history, and new files and documents meanwhile': (place) => ({
+    agent: sandboxed,
+    prepare: async () => {
+      await summarized(place);
+      await upload(place, 'first.png');
+      await write(place, 'first.md');
+    },
+    replies: [
+      {
+        ...calculate('call_0'),
+        meanwhile: async () => {
+          await upload(place, 'second.png');
+          await write(place, 'second.md');
+        },
+      },
+      calculate('call_1'),
+      answer,
+    ],
   }),
   'a device nobody chose': (place) => ({
     agent: agentMode,
@@ -555,6 +587,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       { ...calculate('call_1'), meanwhile: () => upload(place, 'third.png') },
       answer,
     ],
+    summaries: 1,
   }),
   'a selected skill and more context': (place) => ({
     agent: { ...agentMode, plugins: ['multiply'] },
@@ -691,33 +724,26 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     },
     replies: calculation,
   }),
-  'documents and skills from before the history became too long': (place) => {
-    const { agentId, db, userId } = place;
-    const write = (name: string) =>
-      new AgentDocumentModel(db, userId).create(agentId, name, 'Notes', {
-        ...dates,
-        policyLoad: PolicyLoad.PROGRESSIVE,
-      });
-    return {
-      agent: { ...agentMode, plugins: ['multiply', 'builtin-calculator'] },
-      next: { prompt: 'And 7 times 6?' },
-      prepare: () => write('first.md').then(() => {}),
-      replies: [
-        // The second message is told of these.
-        {
-          ...answer,
-          meanwhile: async () => {
-            await write('second.md');
-            await addSkill(place);
-          },
+  'documents and skills from before the history became too long': (place) => ({
+    agent: { ...agentMode, plugins: ['multiply', 'builtin-calculator'] },
+    next: { prompt: 'And 7 times 6?' },
+    prepare: () => write(place, 'first.md').then(() => {}),
+    replies: [
+      // The second message is told of these.
+      {
+        ...answer,
+        meanwhile: async () => {
+          await write(place, 'second.md');
+          await addSkill(place);
         },
-        { ...calculate('call_0'), ...tooLong, meanwhile: () => write('third.md') },
-        { text: 'They calculated.' },
-        calculate('call_1'),
-        answer,
-      ],
-    };
-  },
+      },
+      { ...calculate('call_0'), ...tooLong, meanwhile: () => write(place, 'third.md') },
+      { text: 'They calculated.' },
+      calculate('call_1'),
+      answer,
+    ],
+    summaries: 1,
+  }),
   'images and files': (place) => ({
     prepare: async () => {
       await earlier(place);

@@ -117,8 +117,8 @@ vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
   },
 }));
 
-/** How often an engine looked at the sandbox, and how often Go had the host do so. */
-const looked = vi.hoisted(() => ({ asked: 0, sandbox: 0 }));
+/** How often an engine looked at the sandbox, and how often Go had the host look, or list all anew. */
+const looked = vi.hoisted(() => ({ asked: 0, relisted: 0, sandbox: 0 }));
 vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', async (original) => {
   const module = await original<typeof SandboxContext>();
   return {
@@ -153,8 +153,7 @@ vi.mock('./look', async (original) => {
     contextLooker: (db: LobeChatDatabase): ReturnType<typeof contextLooker> => {
       const look = contextLooker(db);
       return async (turn, deployment) => {
-        // After a summary the lists are made again, whether there is a sandbox or not.
-        if (!turn.look.relist) looked.asked += 1;
+        looked[turn.look.relist ? 'relisted' : 'asked'] += 1;
         return look(turn, deployment);
       };
     },
@@ -283,7 +282,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const prepared = await scenario.prepare?.();
 
     vendor.plan(scenario.replies);
-    Object.assign(looked, { asked: 0, sandbox: 0 });
+    Object.assign(looked, { asked: 0, relisted: 0, sandbox: 0 });
     const ids = { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') };
     const sends = [
       { clientIds: ids, ...scenario.send, ...prepared },
@@ -331,6 +330,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     return {
       answers,
       looked: { ...looked },
+      summaries: scenario.summaries ?? 0,
       requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
     };
   };
@@ -358,6 +358,8 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     // What the previous engine does not look at costs no question either.
     expect(actual.looked.sandbox).toBe(expected.looked.sandbox);
     if (expected.looked.sandbox === 0) expect(actual.looked.asked).toBe(0);
+    // Only a summary that a turn itself makes replaces what was listed.
+    expect(actual.looked.relisted).toBe(expected.summaries);
     if (onDevice.byGo) expect(vendor.engineCalls).toContain('dispatch');
     expect(worker.log.join('')).not.toMatch(/context differs|not delivered/);
     return actual.requests;
