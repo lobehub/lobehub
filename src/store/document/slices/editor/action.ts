@@ -94,6 +94,8 @@ export class EditorActionImpl {
   readonly #syncTimers = new Map<string, { first: number; timer: ReturnType<typeof setTimeout> }>();
   /** Duration of the last read of each document's editor (exports + dirty check). */
   readonly #syncCostMs = new Map<string, number>();
+  /** How long exporting the loaded body as JSON took, for estimates before the first save. */
+  readonly #loadExportMs = new Map<string, number>();
   /** Size and duration of the last body save of each document. */
   readonly #saveStats = new Map<string, { bytes: number; durationMs: number }>();
   /**
@@ -177,7 +179,10 @@ export class EditorActionImpl {
     if (stats) return getAutoSaveTiming(stats);
 
     const markdownLength = this.#get().documents[documentId]?.content?.length ?? 0;
-    return getAutoSaveTiming({ bytes: estimateBodyBytes(markdownLength), durationMs: 0 });
+    return getAutoSaveTiming({
+      bytes: estimateBodyBytes(markdownLength, this.#loadExportMs.get(documentId)),
+      durationMs: 0,
+    });
   };
 
   #clearSyncTimer = (id: string): void => {
@@ -700,7 +705,9 @@ export class EditorActionImpl {
    */
   #adoptLoadedBody = (editor: IEditor, documentId: string): void => {
     try {
+      const startedAt = performance.now();
       const editorData = editor.getDocument('json');
+      this.#loadExportMs.set(documentId, performance.now() - startedAt);
       if (!isValidEditorData(editorData)) return;
       this.#editorBodies.set(editor, editorData);
 

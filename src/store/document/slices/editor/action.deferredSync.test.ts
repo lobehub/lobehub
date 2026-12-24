@@ -286,6 +286,25 @@ describe('deferred editor sync', () => {
     expect(documentService.updateDocument).toHaveBeenCalledTimes(1);
   });
 
+  it('waits longer before the first autosave of a long page that has no Markdown yet', async () => {
+    const { editor, spy, type } = createTypingEditor('A');
+    seed('nomd', '', editor);
+    // Exporting the loaded body takes as long as a 12 MB page's does.
+    let clock = 0;
+    vi.stubGlobal('performance', { now: () => clock });
+    spy.getDocument.mockImplementation((format: string): unknown => {
+      clock += 200;
+      return format === 'json' ? body('A') : 'A';
+    });
+    await useDocumentStore.getState().onEditorInit(editor, 'nomd');
+    vi.unstubAllGlobals();
+
+    expect(useDocumentStore.getState().getAutoSaveTiming('nomd').wait).toBe(6000);
+    type('B');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(documentService.updateDocument).not.toHaveBeenCalled();
+  });
+
   it('compares a dispatch by reference, without walking any body', () => {
     const { editor } = createTypingEditor('A');
     seed('doc', 'A', editor);

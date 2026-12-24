@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getAutoSaveTiming, getDeferredSyncTiming } from './syncTiming';
+import { estimateBodyBytes, getAutoSaveTiming, getDeferredSyncTiming } from './syncTiming';
 
 describe('getAutoSaveTiming', () => {
   it('keeps the 1 s / 5 s autosave for an ordinary page', () => {
@@ -26,6 +26,16 @@ describe('getAutoSaveTiming', () => {
       maxWait: 60_000,
       wait: 10_000,
     });
+  });
+});
+
+describe('estimateBodyBytes', () => {
+  it('estimates from the stored Markdown', () => {
+    expect(estimateBodyBytes(1_000_000)).toBe(4_000_000);
+  });
+
+  it('estimates a page with no Markdown yet from its load-time JSON export', () => {
+    expect(estimateBodyBytes(0, 200)).toBe(12_000_000);
   });
 });
 
