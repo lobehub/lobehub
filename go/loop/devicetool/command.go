@@ -3,6 +3,7 @@ package devicetool
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 )
@@ -141,10 +142,9 @@ func shellWords(text string) ([]string, bool) {
 			i = skipHeredocs(text, i+1, docs)
 			docs = nil
 		default:
-			if space := len(text[i:]) - len(strings.TrimLeftFunc(text[i:], js.IsSpace)); space > 0 {
-				// A line break among them ends the command, so take one at a time.
+			if r, size := utf8.DecodeRuneInString(text[i:]); js.IsSpace(r) {
 				flush()
-				i += len(string([]rune(text[i : i+space])[:1]))
+				i += size
 				continue
 			}
 			if c == '<' {
