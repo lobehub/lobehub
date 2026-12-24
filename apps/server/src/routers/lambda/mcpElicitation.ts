@@ -11,6 +11,8 @@ import { requireWorkspaceRoleWhenScoped } from '@/business/server/trpc-middlewar
 import { router } from '@/libs/trpc/lambda';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
+import { askFromDevice, claimDeviceCall } from '@/server/services/agentLoop/host/deviceQuestion';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import {
   answerQuestion,
   isTurnQuestion,
@@ -153,6 +155,16 @@ export const mcpElicitationRouter = router({
         input.delegation,
         input.deadline,
       );
+      if (isTurn(input.identity.operationId))
+        return {
+          claimed: await claimDeviceCall(
+            turnServices(ctx.serverDB).store,
+            { ...input, userId, workspaceId: ctx.workspaceId ?? undefined },
+            input.producerId,
+            input.fingerprint,
+          ),
+          initiatorUserId: userId,
+        };
       const interactions = new McpElicitationService(
         ctx.serverDB,
         userId,
@@ -312,12 +324,25 @@ export const mcpElicitationRouter = router({
         input.delegation,
         input.deadline,
       );
+      const checkpoint = input.checkpoint as McpElicitationCheckpoint | undefined;
+      const waiting = signal ?? AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+      if (isTurn(input.identity.operationId))
+        return askFromDevice(
+          turnServices(ctx.serverDB).store,
+          {
+            deadline,
+            identity: input.identity,
+            userId,
+            workspaceId: ctx.workspaceId ?? undefined,
+          },
+          { checkpoint, request },
+          waiting,
+        );
       const interactions = new AgentRuntimeService(ctx.serverDB, userId, {
         workspaceId: ctx.workspaceId ?? undefined,
       }).createMcpElicitationService();
-      return interactions.createLegacyHost(input.identity, deadline).request(request, {
-        checkpoint: input.checkpoint as McpElicitationCheckpoint | undefined,
-        signal: signal ?? AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-      });
+      return interactions
+        .createLegacyHost(input.identity, deadline)
+        .request(request, { checkpoint, signal: waiting });
     }),
 });

@@ -5,13 +5,15 @@
  * Runs like start/parity.integration.test.ts.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 import { buildLlmRelayChannelId, llmRelayChannelScope } from '@lobechat/agent-gateway-client';
 import { countRequestPayloadTokens } from '@lobechat/context-engine';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
+import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
 import { and, asc, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TopicModel } from '@/database/models/topic';
 import {
@@ -22,6 +24,7 @@ import {
   messages,
   threads,
   topics,
+  userInstalledPlugins,
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -29,6 +32,7 @@ import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { aiChatRouter } from '@/server/routers/lambda/aiChat';
+import { mcpElicitationRouter } from '@/server/routers/lambda/mcpElicitation';
 import { messageRouter } from '@/server/routers/lambda/message';
 import { AiAgentService } from '@/server/services/aiAgent';
 import {
@@ -36,8 +40,17 @@ import {
   queueFollowUp,
   withdrawFollowUp,
 } from '@/server/services/aiAgent/steerQueue/followUps';
+import { deviceGateway } from '@/server/services/deviceGateway';
 import { HeterogeneousAgentService } from '@/server/services/heterogeneousAgent';
+import * as deviceTunnel from '@/server/services/mcp/deviceTunnel';
 
+import {
+  createProducerElicitationHost,
+  DeviceMcpRuntime,
+  mcpInvocationFingerprint,
+  McpInvocationRegistry,
+  runProducedMcpCall,
+} from '../../../../../../packages/device-mcp/src';
 import { openVendor } from '../start/vendor.testHelper';
 import { openWorker } from '../start/worker.testHelper';
 import { contextSummary, previewContext } from './context';
@@ -415,6 +428,143 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
         const expected = await play('legacy', outcome);
         expect(expected.result).toContain(outcome === 'submitted' ? 'saved' : 'skipped');
         expect(await play('go-v1', outcome)).toEqual(expected);
+      });
+  });
+
+  describe('an MCP server on the computer of the user', () => {
+    const questions = mcpElicitationRouter.createCaller({ userId } as never);
+    const mcpServer = {
+      args: [
+        fileURLToPath(
+          new URL(
+            '../../../../../../src/libs/mcp/__tests__/fixtures/legacyElicitationStdio.mjs',
+            import.meta.url,
+          ),
+        ),
+      ],
+      command: process.execPath,
+      name: 'asker',
+      type: 'stdio' as const,
+    };
+    const runtime = new DeviceMcpRuntime({
+      getMediaUrl: async (key) => key,
+      uploadMedia: async () => undefined,
+    });
+    afterEach(() => void vi.restoreAllMocks());
+    afterAll(() => runtime.dispose());
+
+    /** Runs a call as the computer does. Only the way there is left out. */
+    const onComputer: typeof deviceGateway.executeMcpCall = async (call) => {
+      const elicitation = call.params.elicitation as McpElicitationCall | undefined;
+      const { content, state, success } = elicitation
+        ? await runProducedMcpCall({
+            call: elicitation,
+            execute: () =>
+              runtime.runTool(mcpServer, call.apiName, call.arguments, {
+                interaction: {
+                  host: createProducerElicitationHost(elicitation, {
+                    requestInput: (input) => questions.legacyRequest(input) as never,
+                  }),
+                  signal: AbortSignal.timeout(elicitation.deadline - Date.now()),
+                },
+              }),
+            fingerprint: mcpInvocationFingerprint(mcpServer, call.apiName, call.arguments),
+            invocations: new McpInvocationRegistry(),
+            producerId: randomUUID(),
+            scope: 'computer',
+            server: { beginProducer: (input) => questions.beginProducer(input) },
+          })
+        : await runtime.runTool(mcpServer, call.apiName, call.arguments, {});
+      return { content, state, success };
+    };
+
+    const play = async (engine: 'go-v1' | 'legacy', actions: ('accept' | 'decline')[]) => {
+      await setUp(engine);
+      await db.insert(userInstalledPlugins).values({
+        customParams: { mcp: mcpServer },
+        identifier: 'asker',
+        manifest: {
+          api: [
+            { description: 'Asks.', name: 'form', parameters: { properties: {}, type: 'object' } },
+          ],
+          identifier: 'asker',
+          meta: { title: 'Asker' },
+        } as never,
+        type: 'customPlugin',
+        userId,
+      });
+      await db
+        .update(agents)
+        .set({ plugins: ['asker'] })
+        .where(eq(agents.id, agentId));
+      vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+      vi.spyOn(deviceTunnel, 'findPersonalMcpDevice').mockResolvedValue({
+        clientKinds: ['cli'],
+        deviceId: 'computer',
+      });
+      const sent = vi.spyOn(deviceGateway, 'executeMcpCall').mockImplementation(onComputer);
+      sent.mockClear();
+      const activate = {
+        args: { identifiers: ['asker'] },
+        id: 'call_0',
+        name: 'lobe-activator____activateTools',
+      };
+      vendor.plan([
+        { calls: [activate] },
+        { calls: [{ args: {}, id: 'call_1', name: 'asker____form' }] },
+        { text: 'I can write.' },
+      ]);
+      await new AiAgentService(db, userId).execAgent({
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1'],
+        interactiveStart: true,
+        prompt: 'What can you do?',
+        trigger: 'chat',
+        userInterventionConfig: { approvalMode: 'headless' },
+      });
+      const shown = [];
+      for (const action of actions) {
+        const [question] = await vi.waitFor(async () => {
+          const pending = await questions.pending({ topicId });
+          expect(pending).toHaveLength(1);
+          expect(pending[0].resolving).toBe(false);
+          return pending;
+        }, wait);
+        const { apiName, identifier, requests, serverName, toolCallId } = question;
+        shown.push({ apiName, identifier, requests, serverName, toolCallId });
+        const content = { label: `answer ${shown.length}` };
+        await questions.resolve({
+          itemId: question.id,
+          resolutionRequestId: randomUUID(),
+          responses: { input: { action, ...(action === 'accept' && { content }) } },
+        });
+      }
+      await asked(3);
+      await vi.waitFor(async () => {
+        const runs = await db
+          .select({ status: agentOperations.status })
+          .from(agentOperations)
+          .where(eq(agentOperations.userId, userId));
+        expect(runs.map(({ status }) => status)).toEqual(['done']);
+      }, wait);
+      expect(await questions.pending({ topicId })).toEqual([]);
+      expect(sent).toHaveBeenCalledOnce();
+      return {
+        request: body(2).messages.at(-1),
+        result: (await rows()).findLast(({ role }) => role === 'tool')!.content,
+        shown,
+      };
+    };
+
+    for (const [name, actions, result] of [
+      ['answers', ['accept', 'accept'], 'saved:answer 2'],
+      ['declines', ['decline'], 'decline'],
+    ] as const)
+      it(`asks a user who ${name}`, async () => {
+        const expected = await play('legacy', [...actions]);
+        expect(expected.result).toBe(result);
+        expect(await play('go-v1', [...actions])).toEqual(expected);
       });
   });
 

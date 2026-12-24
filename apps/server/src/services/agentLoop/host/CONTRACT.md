@@ -149,6 +149,11 @@ with an `id` of its own. A user lists it with `GetView` (`tool_input_required` c
 of a turn that waits have no `request`) and answers it with `Signal(tool_input)`,
 `signal_id` `input:<resolution request>`.
 
+A server on the user's device asks the same way. The device calls
+`mcpElicitation.beginProducer` and `legacyRequest` on any replica, and
+`deviceQuestion.ts` hands the question to the one that runs the call. Go only
+sees the `held` reply.
+
 `MemberAnchor`: `id`, `toolCallId`, `agentId?`, `state?`, `metadata?`, and
 either `childTurnId` (its end fills the row) or `settled: true` with `content?`
 and `error?` (the member did not start). An anchor row is a copy of the call's

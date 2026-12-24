@@ -5,7 +5,7 @@ import type {
   McpElicitationContinuation,
   McpElicitationHost,
 } from '@lobechat/mcp-elicitation';
-import type { McpElicitationRequest } from '@lobechat/mcp-elicitation/types';
+import type { McpElicitationCall, McpElicitationRequest } from '@lobechat/mcp-elicitation/types';
 import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentResult,
@@ -198,6 +198,11 @@ export interface McpQuestion {
 export interface McpInteraction {
   /** Answers a server that asks while its own call is still open. */
   host: (deadline: number) => McpElicitationHost;
+  /** Runs `work`, a call on a device, and shows what its server asks meanwhile. */
+  onDevice: <T>(
+    call: Pick<McpElicitationCall, 'deadline' | 'identity' | 'workspaceId'>,
+    work: () => Promise<T>,
+  ) => Promise<T>;
   /** The call ended with a question. It is made again with the answer. */
   suspend: (question: McpQuestion) => void;
 }
