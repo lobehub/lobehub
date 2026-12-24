@@ -136,9 +136,16 @@ describe('sendDecisions', () => {
     services.renew.mockResolvedValue({ keep, plan });
     const signal = vi.fn(async (_init: SignalInit) => {
       expect(keep).not.toHaveBeenCalled();
+      // The turn may go on at once, and its next request is charged by this.
+      const [row] = await db.select().from(agentOperations).where(eq(agentOperations.id, ids.turn));
+      expect(row).toMatchObject({ metadata: { loop: { trigger: 'chat' } }, trigger: 'cli' });
       return create(SignalResponseSchema, { status: SignalStatus.DUPLICATE });
     });
     const renewal = { parentMessageId: ids.tool, trigger: 'chat' };
+    await db
+      .update(agentOperations)
+      .set({ trigger: 'cli' })
+      .where(eq(agentOperations.id, ids.turn));
     const operation = await loadOperation(db, ids.turn, scope as never);
     await sendDecisions(
       { ...services, signal },

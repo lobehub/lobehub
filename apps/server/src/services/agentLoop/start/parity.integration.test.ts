@@ -40,6 +40,7 @@ const { database, vendorPort } = await vi.hoisted(async () => {
   // file server of the desktop app. No deployment stores files there.
   const url = `http://localhost:${vendorPort}`;
   Object.assign(process.env, {
+    ANTHROPIC_ENABLE_INLINE_TOOLS: '1',
     REDIS_PREFIX: `parity-${process.pid}-${Date.now()}`,
     REDIS_URL: process.env.LOOP_INTEROP_REDIS_URL ?? '',
     APP_URL: url,
@@ -65,7 +66,13 @@ const served: Record<string, string> = {
   'claude-opus-4-7': 'claude-opus-4-6',
 };
 const servedOf = (model: string) => served[model] ?? model;
-const serving = { apiType: 'anthropic', baseURL: `http://localhost:${vendorPort}` };
+const serving = {
+  apiType: 'anthropic',
+  options: { baseURL: `http://localhost:${vendorPort}` } as {
+    baseURL: string;
+    defaultHeaders?: Record<string, string>;
+  },
+};
 vi.mock('@/business/server/resolveExecutionModel', () => ({
   resolveExecutionModelId: async ({ model }: { model: string }) => servedOf(model),
 }));
@@ -82,8 +89,8 @@ vi.mock('@lobechat/business-model-runtime', async (original) => ({
   lobehubRouterRuntimeOptions: {
     id: 'lobehub',
     routers: async () => {
-      const { apiType, baseURL } = serving;
-      return [{ apiType, options: { apiKey: 'sk-test-parity', baseURL } }];
+      const { apiType, options } = serving;
+      return [{ apiType, options: { apiKey: 'sk-test-parity', ...options } }];
     },
   },
 }));
@@ -91,13 +98,13 @@ vi.mock('@lobechat/business-model-runtime', async (original) => ({
 vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
   resolveBilledRoute: async ({ model, provider }: { model: string; provider: string }) => {
     if (provider !== 'lobehub') return;
-    const { apiType, baseURL } = serving;
+    const { apiType, options } = serving;
     return {
       apiType,
       billed: true,
       channelId: 'channel',
       model,
-      optionsJson: JSON.stringify({ baseURL }),
+      optionsJson: JSON.stringify(options),
       provider,
       revision: 'revision',
       rewritesJson: '{}',
@@ -271,6 +278,7 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
       );
     expect(actual).toEqual(expected);
     expect(worker.log.join('')).not.toMatch(/context differs|not delivered/);
+    return actual.requests;
   };
 
   describe.each(vendors.map((route) => [route.join(' '), route] as const))(
@@ -296,4 +304,25 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
       });
     },
   );
+
+  // Only with a header and a switch, which production has, does a request declare
+  // tools where the model activated them.
+  describe('tools declared inside of the conversation', { timeout: 120_000 }, () => {
+    beforeAll(() => {
+      serving.options.defaultHeaders = { 'anthropic-beta': 'inline-tools-2026-09-15' };
+      served['claude-opus-4-7'] = 'claude-opus-4-8';
+    });
+    afterAll(() => {
+      delete serving.options.defaultHeaders;
+      served['claude-opus-4-7'] = 'claude-opus-4-6';
+    });
+
+    it.each(Object.entries(basics).filter(([name]) => name.includes('tool')))(
+      '%s',
+      async (_name, scenario) => {
+        const requests = await compare(['lobehub', 'claude-opus-4-7'], scenario);
+        expect(requests.some(({ body }) => body.includes('"tool_addition"'))).toBe(true);
+      },
+    );
+  });
 });

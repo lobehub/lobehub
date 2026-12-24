@@ -486,6 +486,16 @@ describe('parked and resumed', () => {
     expect(signalAgentRunMeter).toHaveBeenCalledWith(expect.objectContaining({ state: 'working' }));
   });
 
+  it('goes by what the turn goes on as, not by what started it', async () => {
+    await db.update(agentOperations).set({
+      metadata: { loop: { trigger: 'chat' } } as never,
+      status: 'running',
+      trigger: 'cli',
+    });
+    await new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));
+    expect(acquireAgentRunSlot).toHaveBeenCalledOnce();
+  });
+
   describe('the running mark of the topic', () => {
     const resume = () =>
       new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));

@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { type AgentOperationItem, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -16,8 +16,23 @@ export const isEnded = ({ status }: Pick<HostOperation, 'status'>) =>
   (endedStatuses as readonly string[]).includes(status);
 
 /**
+ * Notes what a turn goes on as after an answer. The previous engine started
+ * another run for it, with a trigger of its own.
+ */
+export async function noteTrigger(db: LobeChatDatabase, turnId: string, trigger: string) {
+  await db
+    .update(agentOperations)
+    .set({
+      metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop}',
+        coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || jsonb_build_object('trigger', ${trigger}::text))`,
+    })
+    .where(eq(agentOperations.id, turnId));
+}
+
+/**
  * Ownership always comes from the operation row. The scope in a request only
- * has to agree with it, so a mixed up turn stops here.
+ * has to agree with it, so a mixed up turn stops here. The trigger is what the
+ * turn goes on as, while the row keeps what started it.
  */
 export async function loadOperation(
   db: LobeChatDatabase,
@@ -39,7 +54,8 @@ export async function loadOperation(
     differs(row.threadId, scope.threadId)
   )
     throw new ConnectError('Turn belongs to another conversation', Code.PermissionDenied);
-  return row;
+  const accepted = row.metadata?.loop as { trigger?: string } | undefined;
+  return { ...row, trigger: accepted?.trigger ?? row.trigger };
 }
 
 /** The same call always starts the same child, however often it is sent. */

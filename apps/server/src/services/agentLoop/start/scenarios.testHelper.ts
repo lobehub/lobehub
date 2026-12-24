@@ -135,7 +135,7 @@ const earlier = (place: Place) => {
   ]);
 };
 
-/** A round in which the model activated a tool. */
+/** A round in which the model activated a tool by its former name. */
 const activatedBefore = (place: Place) => {
   const tool = {
     apiName: 'activateTools',
@@ -149,6 +149,31 @@ const activatedBefore = (place: Place) => {
     { content: '', role: 'assistant', tool },
     { content: 'Successfully activated tools.', role: 'tool', state, tool },
     { content: 'Ready.', role: 'assistant' },
+  ]);
+};
+
+/** Two rounds that activated tools, one of which no longer exists. */
+const activatedOften = (place: Place) => {
+  const activation = (id: string, ...identifiers: string[]) => ({
+    state: { activatedTools: identifiers.map((identifier) => ({ identifier, name: identifier })) },
+    tool: {
+      apiName: 'activateTools',
+      arguments: JSON.stringify({ identifiers }),
+      id,
+      identifier: 'lobe-activator',
+    },
+  });
+  const first = activation('call_old_1', 'builtin-calculator', 'gone');
+  const second = activation('call_old_2', 'lobe-agent-management', 'builtin-calculator');
+  return past(place, [
+    { content: 'Get ready to calculate.', role: 'user' },
+    { content: '', role: 'assistant', tool: first.tool },
+    { content: 'Successfully activated tools.', role: 'tool', ...first },
+    { content: 'Ready.', role: 'assistant' },
+    { content: 'And to manage agents.', role: 'user' },
+    { content: '', role: 'assistant', tool: second.tool },
+    { content: 'Successfully activated tools.', role: 'tool', ...second },
+    { content: 'Ready again.', role: 'assistant' },
   ]);
 };
 
@@ -232,6 +257,16 @@ const addDevice = async ({ db, id, userId, vendor }: Place, name = 'device') => 
 
 /** What every vendor's format has to carry. */
 export const basics: Record<string, (place: Place) => Scenario> = {
+  'tools activated in several earlier turns, and one more now': (place) => ({
+    agent: agentMode,
+    prepare: () => activatedOften(place),
+    replies: [
+      calculate('call_1'),
+      activate('call_2', 'builtin-calculator', 'lobe-creds'),
+      calculate('call_3'),
+      answer,
+    ],
+  }),
   'a tool call after earlier messages': (place) => ({
     prepare: () => earlier(place),
     replies: calculation,
@@ -448,7 +483,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       trigger: RequestTrigger.Task,
     },
   }),
-  'a tool activated in an earlier turn': (place) => ({
+  'a tool activated in an earlier turn, which had another name then': (place) => ({
     agent: agentMode,
     prepare: () => activatedBefore(place),
     // The model does not have to activate it again.

@@ -16,7 +16,7 @@ import { type DecisionSchema, SignalStatus } from '@/server/modules/AgentLoop/pr
 import { StopPendingApprovalRejectedError } from '../../aiAgent/intervention/errors';
 import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';
 import { closeReviews } from '../host/approvals';
-import { type HostOperation, isEnded } from '../host/operation';
+import { type HostOperation, isEnded, noteTrigger } from '../host/operation';
 import { controlResult } from '../host/resultControl';
 import type { RenewalParams } from '../start/renew';
 import type { SignalInit, TurnServices } from './services';
@@ -177,7 +177,10 @@ export async function sendDecisions(services: DecisionServices, request: Decisio
     });
   }
   const decisions = await decisionsOf(model, request);
-  const { keep, plan } = await services.renew(operation, request.renewal ?? {});
+  const { renewal = {} } = request;
+  const { keep, plan } = await services.renew(operation, renewal);
+  // Before the turn goes on: its next request is charged by this.
+  if (renewal.trigger) await noteTrigger(db, operation.id, renewal.trigger);
   for (const [index, decision] of decisions.entries())
     await send(decision.toolMessageId!, {
       case: 'decision',
