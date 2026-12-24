@@ -1,8 +1,11 @@
 'use client';
 
+import { Button } from '@lobehub/ui';
 import { memo, useLayoutEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router';
 
+import NotFound from '@/components/404';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ResourceAttachments from '@/features/ResourceAttachments';
 import ResourceManager from '@/features/ResourceManager';
@@ -14,9 +17,10 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { FilesTabs } from '@/types/files';
 
 import HomeDashboard from './Home';
-import { resolveResourceRoute } from './paths';
+import { resolveResourceRoute, RESOURCE_HOME_PATH } from './paths';
 
 const ResourceHomePage = memo(() => {
+  const { t } = useTranslation('file');
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useWorkspaceAwareNavigate();
@@ -66,12 +70,26 @@ const ResourceHomePage = memo(() => {
 
   // Sync the open item from the URL: `/resource/{file,page}/:id` paths, or
   // the drive explorer's own `?file=` preview.
-  const { isOpeningItem } = useInitFileCheck(
+  const { isItemMissing, isOpeningItem } = useInitFileCheck(
     view.kind === 'file' || view.kind === 'page' ? view.id : null,
     view.kind === 'page',
   );
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
+  // A file page has no sidebar, so the home dashboard would be a dead end there.
+  if (view.kind === 'file' && isItemMissing)
+    return (
+      <NotFound
+        extra={
+          <Button
+            variant={'primary'}
+            onClick={() => navigate(RESOURCE_HOME_PATH, { replace: true })}
+          >
+            {t('library.backToResources')}
+          </Button>
+        }
+      />
+    );
   if (view.kind === 'driveUnlinked') return <ResourceManager content={<UnlinkedFiles />} />;
   // A row opens its file's detail over the list through `?file=`, as the drive does.
   if (view.kind === 'attachments') {
