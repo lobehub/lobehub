@@ -35,6 +35,8 @@ const secret = z.string().refine((s) => Buffer.byteLength(s) >= 32 && s.trim() =
 const deploymentSchema = z
   .object({
     LOOP_ADMIN_TOKEN: secret.optional(),
+    /** Where this server reaches the device gateway, when that is not where devices do. */
+    LOOP_DEVICE_GATEWAY_INTERNAL_URL: endpoint.optional(),
     LOOP_DEVICE_GATEWAY_URL: endpoint.optional(),
     LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
     LOOP_DEVICE_GRANT_TOKEN: secret.optional(),

@@ -71,7 +71,7 @@ export interface CollectedRun {
 export async function buildRunState(source: RunSource): Promise<AgentState> {
   const { agent, deps, operationId, operationTaskId, params, runFacts, turn } = source;
   const { shareGate } = agent;
-  const runContext = buildRunContext(params, agent, turn, runFacts);
+  const runContext = { ...buildRunContext(params, agent, turn, runFacts), runByGo: true };
   // A repeated answer leaves out the one it replaces, which its anchor decides.
   const resumeParentMessage = params.resume
     ? await loadResumeParentMessage({ messageModel: deps.messageModel }, params)

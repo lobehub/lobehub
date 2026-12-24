@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  builtinToolIdentifierCandidates,
   getActivePluginIds,
   getAutoPluginIds,
   getConnectorMode,
@@ -10,6 +11,8 @@ import {
   getPinnedPluginIds,
   getPluginMode,
   normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
+  normalizeBuiltinToolKey,
   parsePluginEntry,
   shouldEnableConnectorOnConnect,
   upsertConnectorEnabled,
@@ -291,5 +294,26 @@ describe('renamed builtin tool identifiers', () => {
     expect(
       upsertPluginMode([{ identifier: 'lobe-skills', mode: 'disabled' }], 'builtin-skills', 'auto'),
     ).toEqual([]);
+  });
+
+  it('normalizes only the tool half of an allow-list key', () => {
+    expect(normalizeBuiltinToolKey('lobe-calculator/calculate')).toBe(
+      'builtin-calculator/calculate',
+    );
+    expect(normalizeBuiltinToolKey('lobe-task/lobe-calculator')).toBe('lobe-task/lobe-calculator');
+    expect(normalizeBuiltinToolKey('no-separator')).toBe('no-separator');
+  });
+
+  it('merges ids that name one tool before and after its rename', () => {
+    expect(
+      normalizeBuiltinToolIdentifiers(['lobe-calculator', 'lobe-task', 'builtin-calculator']),
+    ).toEqual(['builtin-calculator', 'lobe-task']);
+  });
+
+  it('lists every id a stored row may carry, current first', () => {
+    const ids = ['builtin-calculator', 'lobe-calculator'];
+    expect(builtinToolIdentifierCandidates('builtin-calculator')).toEqual(ids);
+    expect(builtinToolIdentifierCandidates('lobe-calculator')).toEqual(ids);
+    expect(builtinToolIdentifierCandidates('gmail')).toEqual(['gmail']);
   });
 });

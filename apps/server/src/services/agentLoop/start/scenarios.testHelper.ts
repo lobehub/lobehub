@@ -56,12 +56,12 @@ const call = (id: string, name: string, args: unknown): Reply => ({ calls: [{ ar
 const activate = (id: string, ...identifiers: string[]) =>
   call(id, 'lobe-activator____activateTools', { identifiers });
 const calculate = (id: string): Reply => ({
-  ...call(id, 'lobe-calculator____calculate', { expression: '6 * 7' }),
+  ...call(id, 'builtin-calculator____calculate', { expression: '6 * 7' }),
   text: 'Let me calculate.',
 });
 const answer = { text: 'It is 42.' };
 /** A tool is offered once the model activated it. */
-const calculation = [activate('call_0', 'lobe-calculator'), calculate('call_1'), answer];
+const calculation = [activate('call_0', 'builtin-calculator'), calculate('call_1'), answer];
 const agentMode = { chatConfig: { enableAgentMode: true } };
 const dates = { createdAt: now, updatedAt: now };
 
@@ -459,9 +459,9 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     replies: [calculate('call_1'), answer],
   }),
   'a visitor of a share': ({ agentId, db, id, topicId }) => ({
-    agent: { ...agentMode, plugins: ['lobe-calculator'] },
+    agent: { ...agentMode, plugins: ['builtin-calculator'] },
     prepare: async () => {
-      const shareConfig = { toolGrants: [{ identifier: 'lobe-calculator' }] };
+      const shareConfig = { toolGrants: [{ identifier: 'builtin-calculator' }] };
       const senderId = id('user_visitor');
       await db.insert(users).values({ id: senderId });
       await db
@@ -484,7 +484,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     replies: calculation,
     send: {
       evalContext: { envPrompt: 'You are in a test.', sessionDate: '2025-01-02' },
-      evalRuntime: { allowedTools: ['lobe-activator', 'lobe-calculator'] },
+      evalRuntime: { allowedTools: ['lobe-activator', 'builtin-calculator'] },
       interactiveStart: false,
       trigger: RequestTrigger.Eval,
     },
@@ -556,7 +556,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
   'to-dos made on the way': () => ({
     agent: agentMode,
     replies: [
-      activate('call_0', 'lobe-agent', 'lobe-calculator'),
+      activate('call_0', 'lobe-agent', 'builtin-calculator'),
       call('call_1', 'lobe-agent____createTodos', { adds: ['Think', 'Answer'] }),
       calculate('call_2'),
       answer,

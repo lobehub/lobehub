@@ -85,7 +85,7 @@ describe('videoGenerationRuntime', () => {
       agentShareVisitor: {
         agentId: 'agent-1',
         allowReadMemory: true,
-        toolGrants: [{ identifier: 'lobe-video-generation' }],
+        toolGrants: [{ identifier: 'builtin-video-generation' }],
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
       },

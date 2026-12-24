@@ -11,6 +11,7 @@ import {
   CLASSIFY_BATCH,
   MemoryConsolidationService,
   mergeDomainRounds,
+  NEW_CONTEXT_PREFIX,
   resolveDomain,
   SYNTH_CHUNK,
   toContextPlans,
@@ -88,7 +89,7 @@ export const consolidationHandler = async (context: WorkflowContext) => {
     // A stopped run left evidence queued: continue its queue in the mode it was built in.
     // Incremental queues are keyed by target context (or `new:<title>`), backfill by domain.
     const resumedMode = resumable
-      ? resumable.keys.some((k) => k?.startsWith('new:') || contextIds.has(k))
+      ? resumable.keys.some((k) => k?.startsWith(NEW_CONTEXT_PREFIX) || contextIds.has(k))
         ? ('incremental' as const)
         : ('backfill' as const)
       : undefined;
@@ -201,9 +202,10 @@ export const consolidationHandler = async (context: WorkflowContext) => {
     const batch = toClassify.slice(i, i + ROUTE_BATCH);
     await runStep(context, `${STEP}:route:${i / ROUTE_BATCH}`, async () => {
       const s = service();
-      const [items, consolidated] = await Promise.all([
+      const [items, consolidated, queued] = await Promise.all([
         s.model.getLegacyContextsByIds(batch),
         s.model.listConsolidated(),
+        s.model.listQueued(runId),
       ]);
       const titles = await s.model.listDossierEvidenceTitles(
         consolidated.dossiers.map((d) => d.id),
@@ -227,15 +229,9 @@ export const consolidationHandler = async (context: WorkflowContext) => {
         text: `${c.title ?? ''} | 档案：${(dossierTitles.get(c.id) ?? []).slice(0, 8).join('；')}`,
         title: c.title,
       }));
-      const entries: { id: string; key: string; route: ConsolidationRoute }[] = [];
+      const entries = await s.routeBatch(items, candidates, queued);
       const routed: Record<string, ConsolidationRoute> = {};
-      for (const item of items) {
-        const r = await s.route(item, candidates);
-        const key =
-          r.context === 'new' ? `new:${r.new_context_title || item.title || item.id}` : r.context;
-        entries.push({ id: item.id, key, route: r.route });
-        if (r.route !== 'evidence') routed[item.id] = r.route;
-      }
+      for (const { id, route } of entries) if (route !== 'evidence') routed[id] = route;
       await s.model.enqueue(runId, entries, origin);
       await s.markRouted(routed);
       return entries.length;
@@ -256,7 +252,7 @@ export const consolidationHandler = async (context: WorkflowContext) => {
       if (e.contextId) (builtByKey[e.key] ??= []).push(e.contextId);
 
   for (const [g, [key, ids]] of Object.entries(groups).entries()) {
-    const isNew = key.startsWith('new:');
+    const isNew = key.startsWith(NEW_CONTEXT_PREFIX);
     // Later chunks of one group must see the contexts earlier chunks created, as in backfill.
     let groupContexts: string[] = isNew ? [...new Set(builtByKey[key] ?? [])] : [key];
     const touched = new Set<string>();
@@ -264,7 +260,12 @@ export const consolidationHandler = async (context: WorkflowContext) => {
       const chunk = ids.slice(c * SYNTH_CHUNK, (c + 1) * SYNTH_CHUNK);
       const known = groupContexts;
       const res = await runStep(context, `${STEP}:synthesize:${g}:${c}`, () =>
-        synthesizeAndApply(service(), isNew ? key.slice(4) : key, chunk, known),
+        synthesizeAndApply(
+          service(),
+          isNew ? key.slice(NEW_CONTEXT_PREFIX.length) : key,
+          chunk,
+          known,
+        ),
       );
       for (const id of res.contextIds) touched.add(id);
       groupContexts = [...new Set([...groupContexts, ...res.contextIds])];

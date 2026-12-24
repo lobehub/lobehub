@@ -1,5 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { ToolDiscoveryConfig } from '@lobechat/context-engine';
+import { renamedBuiltinTools } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
 import { isLocalSandboxEnabled } from '@/helpers/executionTarget';
@@ -78,6 +79,8 @@ export function contextInput(
     },
     messages,
     ...(planTodo && { planTodo: plan }),
+    // Messages and remembered permissions keep the names they were stored with.
+    renamedTools: renamedBuiltinTools(),
     toolDiscoveryNotes: discoveryNotes(toolDiscoveryConfig, plainDiscovery),
   };
 }

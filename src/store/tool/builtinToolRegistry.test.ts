@@ -58,6 +58,20 @@ describe('builtin tool registry', () => {
     registerBuiltinToolSurfaces();
   });
 
+  it('draws calls persisted before a tool was renamed with the current surfaces', () => {
+    const inspector = getBuiltinInspector('builtin-video-generation', 'generateVideo');
+    expect(inspector).toBeDefined();
+    expect(getBuiltinInspector('lobe-video-generation', 'generateVideo')).toBe(inspector);
+
+    const videoRender = getBuiltinRender('builtin-video-generation', 'generateVideo');
+    expect(videoRender).toBeDefined();
+    expect(getBuiltinRender('lobe-video-generation', 'generateVideo')).toBe(videoRender);
+
+    const intervention = getBuiltinIntervention('builtin-webhook', 'createWebhook');
+    expect(intervention).toBeDefined();
+    expect(getBuiltinIntervention('lobe-webhook', 'createWebhook')).toBe(intervention);
+  });
+
   it('includes skill store in builtin identifiers', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
   });

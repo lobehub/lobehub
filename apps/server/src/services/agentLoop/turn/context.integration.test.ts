@@ -117,7 +117,7 @@ beforeEach(async () => {
     chatConfig: { enableAgentMode: true, historyCount: 4, newTopicHarness: 'go-v1' },
     id: agentId,
     ...first,
-    plugins: ['lobe-calculator'],
+    plugins: ['builtin-calculator'],
     systemRole: 'You answer in one sentence.',
     userId,
   });

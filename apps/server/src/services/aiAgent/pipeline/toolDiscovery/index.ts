@@ -40,6 +40,7 @@ import {
   getOptedInPluginIds,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -47,6 +48,7 @@ import debug from 'debug';
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
+import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
 import type { ServerAgentToolsContext } from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import {
@@ -130,7 +132,7 @@ export const discoverTools = async (
     disabledPluginIds: requestedDisabledPluginIds,
     discordContext,
     evalConnectorSnapshots,
-    exclusivePluginIds,
+    exclusivePluginIds: requestedExclusivePluginIds,
     externalFileTypes: rawExternalFileTypes,
     functionTools,
     globalMemoryEnabled,
@@ -142,6 +144,10 @@ export const discoverTools = async (
     throwIfExecutionAborted,
     topicBoundDeviceId,
   } = input;
+  // API callers may still name a renamed builtin by its old id. Resolved once
+  // here, so every exact-toolset check below compares current ids.
+  const exclusivePluginIds =
+    requestedExclusivePluginIds && normalizeBuiltinToolIdentifiers(requestedExclusivePluginIds);
   // Gated builtin tools (e.g. builtin-dashboard) leave the pool while they are
   // off for this user.
   const disabledPluginIds = [
@@ -228,7 +234,7 @@ export const discoverTools = async (
   // Skills ids saved before the rename (`lobe-skills`) resolve to the current
   // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
+    ? [...exclusivePluginIds]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
@@ -320,12 +326,17 @@ export const discoverTools = async (
   // this round trip overlaps them instead of gating them.
   const modelMetadataTask = startModelMetadataRead(deps, model, provider);
 
+  // Only a turn that the Go engine runs reaches a device that is connected to the Go gateway.
+  const deviceGatewayConfigured =
+    deviceGateway.isConfigured || (!!ctx.runByGo && !!goServesDevices());
+
   // Every other read this send needs, started together; see `startToolReads`.
   const toolReads = disableTools
     ? undefined
     : startToolReads(deps, {
         agentConfig,
         attachedFileIds,
+        deviceGatewayConfigured,
         // The builtins a share run always gets are never connectors; leaving
         // them out keeps an ungranted share from reading connector rows.
         candidateIds: injectedConnectorCandidateIds.filter(
@@ -519,7 +530,7 @@ export const discoverTools = async (
     log('execAgent: isBotConversation=%s', isBotConversation);
 
     // Device context for the ToolsEngine enableChecker, read in the wave above.
-    const gatewayConfigured = deviceGateway.isConfigured;
+    const gatewayConfigured = deviceGatewayConfigured;
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
     let soleOwnDeviceId: string | undefined;

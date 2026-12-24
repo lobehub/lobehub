@@ -1,5 +1,8 @@
 import type { AgentShareToolGrant } from '@lobechat/types';
-import { LocalExecutionHeterogeneousAgentTypeSchema } from '@lobechat/types';
+import {
+  LocalExecutionHeterogeneousAgentTypeSchema,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 
 /**
  * Default `AgentShareConfig.maxMessagesPerVisitor` applied when a share is
@@ -164,8 +167,10 @@ export const resolveShareToolGrants = (
 ): Map<string, ShareToolGrant> => {
   const grants = new Map<string, ShareToolGrant>();
 
-  for (const { identifier, apis } of toolGrants ?? []) {
-    if (!identifier) continue;
+  for (const { identifier: storedIdentifier, apis } of toolGrants ?? []) {
+    if (!storedIdentifier) continue;
+    // A grant saved before its tool was renamed still names the legacy id.
+    const identifier = normalizeBuiltinToolIdentifier(storedIdentifier);
     if (grants.get(identifier) === 'all') continue;
 
     if (!apis) {

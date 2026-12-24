@@ -192,7 +192,7 @@ export const GenerateVideoRender = memo<
       <Alert
         showIcon
         description={pluginError.message}
-        title={t('builtins.lobe-video-generation.render.generationFailed')}
+        title={t('builtins.builtin-video-generation.render.generationFailed')}
         type={'error'}
       />
     );
@@ -223,7 +223,7 @@ export const GenerateVideoRender = memo<
           <div {...stylex.props(styles.model)}>{[provider, model].filter(Boolean).join('/')}</div>
         </div>
         <span {...stylex.props(styles.statusChip)}>
-          {t(`builtins.lobe-video-generation.render.status.${status}`)}
+          {t(`builtins.builtin-video-generation.render.status.${status}`)}
         </span>
       </div>
       {url ? (
@@ -245,7 +245,7 @@ export const GenerateVideoRender = memo<
                   color={cssVar.colorError}
                   fontSize={12}
                 >
-                  {t('builtins.lobe-video-generation.render.statusCheckFailed')}
+                  {t('builtins.builtin-video-generation.render.statusCheckFailed')}
                 </Text>
               )}
             </>
@@ -257,13 +257,13 @@ export const GenerateVideoRender = memo<
               fontSize={12}
             >
               {status === 'error'
-                ? errorDetail || t('builtins.lobe-video-generation.render.status.error')
-                : t(`builtins.lobe-video-generation.render.status.${status}`)}
+                ? errorDetail || t('builtins.builtin-video-generation.render.status.error')
+                : t(`builtins.builtin-video-generation.render.status.${status}`)}
             </Text>
           )}
           {canRetry && (
             <Button loading={isValidating} size={'small'} onClick={retry}>
-              {t('builtins.lobe-video-generation.render.retry')}
+              {t('builtins.builtin-video-generation.render.retry')}
             </Button>
           )}
         </div>

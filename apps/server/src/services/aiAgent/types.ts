@@ -74,6 +74,8 @@ export interface ExecRunContext {
   provider: string;
   /** The actual executing agent row id resolved from id/slug. */
   resolvedAgentId: string;
+  /** The Go engine runs this turn, so it also reaches devices connected to its own gateway. */
+  runByGo?: boolean;
   /**
    * Turn-invariant facts (device system info, the user's row), read once and
    * shared by every stage of the send window.

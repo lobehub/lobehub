@@ -1,4 +1,5 @@
 import type { BuiltinPlaceholder } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 /**
  * Builtin tools placeholders registry
@@ -45,7 +46,10 @@ export const getBuiltinPlaceholder = (
 ): BuiltinPlaceholder | undefined => {
   if (!identifier || !apiName) return undefined;
 
-  const toolset = builtinToolPlaceholders[identifier];
+  // Calls persisted before a tool was renamed still carry its legacy id.
+  const toolset =
+    builtinToolPlaceholders[identifier] ??
+    builtinToolPlaceholders[normalizeBuiltinToolIdentifier(identifier)];
   if (!toolset) return undefined;
 
   return toolset[apiName];

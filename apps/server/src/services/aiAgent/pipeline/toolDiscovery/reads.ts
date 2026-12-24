@@ -29,7 +29,6 @@ import {
   refreshExpiredConnectorTokens,
   refreshExpiredLinkTokens,
 } from '@/server/services/connector/tokens';
-import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getRunSelectableDevices,
   getScopedOnlineDevices,
@@ -69,6 +68,8 @@ export interface ToolReadsContext {
    * resolution or the stale-tools refresh.
    */
   candidateIds: string[];
+  /** Whether this run can reach any device at all. */
+  deviceGatewayConfigured: boolean;
   disabledPluginIds?: string[];
   exclusivePluginIds?: string[];
   isGoalTurn: boolean;
@@ -452,7 +453,7 @@ const readDevicePool = async (
   ctx: ToolReadsContext,
 ): Promise<DevicePool> => {
   const { agentConfig, requestedDeviceId } = ctx;
-  if (!deviceGateway.isConfigured) return { online: [], sleepingCloud: [] };
+  if (!ctx.deviceGatewayConfigured) return { online: [], sleepingCloud: [] };
   try {
     // Personal pool ∪ the current workspace pool, DB rows ⊕ gateway online,
     // tagged with `scope` and the user-set `friendlyName` alias (see
