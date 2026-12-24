@@ -104,7 +104,7 @@ export const AgentBuilderManifest: BuiltinToolManifest = {
               },
               openingQuestions: {
                 description:
-                  'Array of suggested opening questions. Set to empty array to remove all.',
+                  'Array of suggested opening questions. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]". Set to empty array to remove all.',
                 items: { type: 'string' },
                 type: 'array',
               },

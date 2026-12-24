@@ -47,6 +47,12 @@ export interface InputAction {
   fillInputMessage: (message: string) => void;
 
   /**
+   * Fill the composer with a prompt template such as an opening question: its `[[hint]]`
+   * parts become slots to type over, the first one selected.
+   */
+  fillInputTemplate: (template: string) => void;
+
+  /**
    * Report the floating overlay height (TodoProgress + QueueTray) so the
    * ChatList scroll container can reserve matching bottom padding.
    */
@@ -145,6 +151,14 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     editor?.setDocument('text', '');
     set({ inputMessage: message });
     editor?.setDocument('text', message);
+    editor?.focus();
+  },
+
+  fillInputTemplate: (template) => {
+    const { editor } = get();
+
+    set({ inputMessage: template });
+    editor?.setTemplate(template);
     editor?.focus();
   },
 

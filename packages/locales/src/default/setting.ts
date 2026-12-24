@@ -2204,7 +2204,7 @@ export default {
     'Hello, I am your custom agent. You can start chatting with me right away, or go to Agent settings to complete my information.',
   'settingOpening.openingMessage.title': 'Opening message',
   'settingOpening.openingQuestions.desc':
-    'Guiding questions displayed at the beginning of the conversation',
+    'Guiding questions displayed at the beginning of the conversation. Put [[ ]] around a part users should fill in, for example: Review the code in [[repository URL]]',
   'settingOpening.openingQuestions.empty':
     'Add opening questions to help users start the conversation quickly',
   'settingOpening.openingQuestions.placeholder': 'Please enter a question',

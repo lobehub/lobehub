@@ -2450,7 +2450,7 @@
   "settingOpening.openingMessage.desc": "打开会话时的开场消息，用来介绍助理的功能",
   "settingOpening.openingMessage.placeholder": "你好，我是自定义助理。你可以立即与我开始对话，也可以前往助理设置完善我的信息。",
   "settingOpening.openingMessage.title": "开场消息",
-  "settingOpening.openingQuestions.desc": "会话开始时展示的引导性问题",
+  "settingOpening.openingQuestions.desc": "会话开始时展示的引导性问题。需要用户补充的部分用 [[ ]] 括起来，例如：帮我审一下 [[仓库地址]] 的源码",
   "settingOpening.openingQuestions.empty": "添加开场问题，帮助用户快速开始对话",
   "settingOpening.openingQuestions.placeholder": "请输入问题",
   "settingOpening.openingQuestions.repeat": "问题已存在",
