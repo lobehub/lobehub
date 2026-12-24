@@ -72,12 +72,23 @@ const addToolCall = async (
 const remaining = async () =>
   (await serverDB.select({ id: files.id }).from(files)).map(({ id }) => id).sort();
 
-/** The plan of `query` once the plain owner indexes and sequential scans are out of the way. */
-const planOf = (query: SQL) =>
+const OWNER_INDEXES = [
+  'message_plugins_user_id_idx',
+  'message_plugins_workspace_id_idx',
+  'message_plugins_user_id_with_files_idx',
+  'message_plugins_workspace_id_with_files_idx',
+];
+
+/**
+ * The plan of `query` when `index` is the only owner index left. On a table this
+ * small the candidates cost the same, so which one Postgres picks is arbitrary;
+ * what the test can prove is that the query is able to use this one.
+ */
+const planWithOnly = (index: string, query: SQL) =>
   serverDB
     .transaction(async (trx) => {
-      await trx.execute(sql`DROP INDEX message_plugins_user_id_idx`);
-      await trx.execute(sql`DROP INDEX message_plugins_workspace_id_idx`);
+      for (const other of OWNER_INDEXES.filter((name) => name !== index))
+        await trx.execute(sql`DROP INDEX ${sql.identifier(other)}`);
       await trx.execute(sql`SET LOCAL enable_seqscan = off`);
       const { rows } = (await trx.execute(sql`EXPLAIN ${query}`)) as unknown as {
         rows: Record<string, string>[];
@@ -126,8 +137,10 @@ describe('files shown by tool calls', () => {
     await findFileIdsShownByToolCallOrWork(recorder as never, { userId, workspaceId }, ['a']);
 
     expect(queries).toHaveLength(4);
-    expect(await planOf(queries[0])).toContain('message_plugins_user_id_with_files_idx');
-    expect(await planOf(queries[2])).toContain('message_plugins_workspace_id_with_files_idx');
+    const byUser = 'message_plugins_user_id_with_files_idx';
+    const byWorkspace = 'message_plugins_workspace_id_with_files_idx';
+    expect(await planWithOnly(byUser, queries[0])).toContain(byUser);
+    expect(await planWithOnly(byWorkspace, queries[2])).toContain(byWorkspace);
   });
 });
 
