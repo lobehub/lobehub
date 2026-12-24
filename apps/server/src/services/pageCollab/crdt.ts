@@ -2,6 +2,8 @@ import { type PageCollabCrdt, pageCollabCrdtOf } from '@lobechat/const';
 import type { HeadlessEditor } from '@lobehub/editor/headless';
 import * as Y from 'yjs';
 
+import { withHeadlessEditorLock } from '@/server/services/agentDocuments/headlessEditor';
+
 import type { SerializedEditor } from './editorData';
 import { openPageFork, PAGE_META_KEY, projectPageState, readPageTitle } from './fork';
 import type { PageDraft } from './session';
@@ -49,12 +51,18 @@ export interface PageRoomCrdt {
    * line for this CRDT (Yjs 2.5 MiB; Loro 7 MiB on the key projection path).
    */
   readonly bodyWriteMaxBytes: number;
+  /**
+   * A room's first state, from the stored body and title. Loro builds it on a
+   * disposable worker thread, so the memory it takes leaves with the thread.
+   */
+  buildSeed: (editorData: SerializedEditor, title?: string | null) => Promise<Uint8Array>;
   readonly kind: PageCollabCrdt;
   openFork: (
     state: Uint8Array | undefined,
     bootstrapFrom?: SerializedEditor | null,
     options?: { commitMessage?: string },
   ) => Promise<RoomFork>;
+  /** Reads a room state back as a page; Loro reads it on a disposable worker thread. */
   project: (state: Uint8Array) => Promise<RoomProjection>;
   /** Whether a recorded room version is the version this room was read at. */
   sameVersion: (recorded: Uint8Array, read: Uint8Array) => Promise<boolean>;
@@ -62,6 +70,16 @@ export interface PageRoomCrdt {
 
 const yjsRoomCrdt: PageRoomCrdt = {
   bodyWriteMaxBytes: 2.5 * 1024 * 1024,
+  buildSeed: (editorData, title) =>
+    withHeadlessEditorLock(async () => {
+      const seed = await openPageFork(undefined, editorData);
+      try {
+        if (title) seed.doc.getMap(PAGE_META_KEY).set('title', title);
+        return Y.encodeStateAsUpdate(seed.doc);
+      } finally {
+        seed.destroy();
+      }
+    }),
   kind: 'yjs',
   openFork: async (state, bootstrapFrom) => {
     const fork = await openPageFork(state, bootstrapFrom);
@@ -83,7 +101,7 @@ const yjsRoomCrdt: PageRoomCrdt = {
     };
   },
   project: async (state) => {
-    const projected = await projectPageState(state);
+    const projected = await withHeadlessEditorLock(() => projectPageState(state));
     return {
       ...projected,
       erasedBody: () => projected.erasedBody,
@@ -104,13 +122,29 @@ const yjsRoomCrdt: PageRoomCrdt = {
 
 // Loaded on first use: loro-crdt instantiates its WebAssembly when imported.
 const loadLoro = () => import('./loroFork');
+const loadLoroRunner = () => import('./loroRoomWorker');
 
 const loroRoomCrdt: PageRoomCrdt = {
   bodyWriteMaxBytes: 7 * 1024 * 1024,
+  buildSeed: async (editorData, title) => {
+    const { runLoroRoomJob } = await loadLoroRunner();
+    return (await runLoroRoomJob({ editorData, kind: 'loroSeed', title })).update;
+  },
   kind: 'loro',
   openFork: async (state, bootstrapFrom, options) =>
     (await loadLoro()).openLoroPageFork(state, bootstrapFrom, options),
-  project: async (state) => (await loadLoro()).projectLoroPageState(state),
+  project: async (state) => {
+    const { runLoroRoomJob } = await loadLoroRunner();
+    const {
+      erasedBody,
+      threadId: _threadId,
+      ...projected
+    } = await runLoroRoomJob({
+      kind: 'loroProject',
+      state,
+    });
+    return { ...projected, erasedBody: () => erasedBody };
+  },
   sameVersion: async (recorded, read) => (await loadLoro()).sameLoroVersion(recorded, read),
 };
 
