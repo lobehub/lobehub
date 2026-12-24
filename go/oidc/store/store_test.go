@@ -94,6 +94,33 @@ func TestOnlyOneAnswerClaimsADeviceCode(t *testing.T) {
 	}
 }
 
+// A request that ends early gives the code back. It must not take it from the
+// browser that has got it meanwhile.
+func TestOnlyItsHolderReleasesADeviceCode(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	s := store.New(db.Service(t))
+	now := time.Now().Unix()
+	code := store.Token{Meta: store.Meta{ID: "code", Kind: store.DeviceCode, IssuedAt: now, Expires: now + 60}, ClientID: "c"}
+	if err := s.SaveToken(t.Context(), &code, ""); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(claim string, inFlight, resumed bool) bool {
+		it := code
+		it.Claim, it.InFlight = claim, &inFlight
+		saved, err := s.AnswerDeviceCode(t.Context(), &it, resumed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	if !answer("first", true, false) || answer("second", false, true) || answer("second", true, false) {
+		t.Error("the second browser has got the code")
+	}
+	if !answer("first", false, true) || !answer("second", true, false) || answer("first", false, true) {
+		t.Error("the code did not go to the second browser")
+	}
+}
+
 // Node fills the user column with whoever started the authorization of the
 // device in a browser. Only the data says who has approved it.
 func TestADeviceCodeFromNodeCanBeClaimed(t *testing.T) {

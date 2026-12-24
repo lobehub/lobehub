@@ -35,6 +35,12 @@ func (r *request) allowedParams() []string {
 	return slices.Clone(commonParams)
 }
 
+// storedParams returns the parameters of a request that goes on. The one of a
+// device has a prompt only when checkMaxAge has set it.
+func (r *request) storedParams(params Params) Params {
+	return pickAgain(params, append(r.allowedParams(), "prompt"))
+}
+
 // single reports the parameters that were repeated. Only "resource" may be.
 func (r *request) single() error {
 	names := slices.DeleteFunc(r.allowedParams(), func(name string) bool { return name == "resource" })
@@ -59,7 +65,7 @@ func (r *request) authorize() error {
 		r.checkResponseMode, r.useOnlyRedirect,
 		func() error { return r.params.require("response_type", "client_id") },
 		r.refuseRegistration, r.checkResponseType, r.requireRedirect,
-		r.checkPrompt, r.checkScope, r.checkOpenID, r.checkRedirect, r.checkChallenge,
+		r.useDefaults, r.checkPrompt, r.checkScope, r.checkOpenID, r.checkRedirect, r.checkChallenge,
 		r.useResources, r.checkMaxAge, r.checkHint,
 	} {
 		if err := check(); err != nil {
@@ -248,12 +254,26 @@ func (r *request) checkScope() error {
 	return r.checkClientScopes(scopes)
 }
 
+// useDefaults fills in what the client has registered for its requests.
+func (r *request) useDefaults() error {
+	if age := r.client.DefaultMaxAge; age != nil && !r.params.has("max_age") {
+		r.params["max_age"] = strconv.FormatInt(*age, 10)
+	}
+	return nil
+}
+
 func (r *request) checkOpenID() error {
 	if slices.Contains(r.params.scopes(), "openid") {
 		return nil
 	}
 	if strings.Contains(r.params.get("response_type"), "id_token") {
 		return invalidRequest("openid scope must be requested for this response_type")
+	}
+	if age := r.client.DefaultMaxAge; age != nil && *age != 0 {
+		return invalidRequest("openid scope must be requested for clients with default_max_age")
+	}
+	if r.client.RequireAuthTime {
+		return invalidRequest("openid scope must be requested for clients with require_auth_time")
 	}
 	for _, name := range openIDParams {
 		if r.params.has(name) {
@@ -611,7 +631,7 @@ func (r *request) takeAnswer(path string) (bool, error) {
 	} else if !first {
 		return false, r.gone()
 	}
-	r.params = pickAgain(it.Params, r.allowedParams())
+	r.params = r.storedParams(it.Params)
 	r.clearCookie(resumeCookie, r.cookiePath()+path+it.ID)
 	if result.Error != "" {
 		return false, protocolError(result.Error, result.ErrorDescription)

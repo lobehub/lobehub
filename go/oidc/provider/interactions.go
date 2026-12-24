@@ -75,6 +75,12 @@ func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result sto
 	if approved != nil {
 		result.Consent = &store.ConsentResult{GrantID: approved.ID}
 	}
+	if result.Login != nil && result.Login.Time == 0 {
+		// A later answer repeats this one, and the user signs in only once.
+		login := *result.Login
+		login.Time = now()
+		result.Login = &login
+	}
 	if last := it.LastSubmission; last != nil && result.Error == "" {
 		if result.Login == nil {
 			result.Login = last.Login

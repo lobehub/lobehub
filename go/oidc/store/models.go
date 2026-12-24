@@ -56,9 +56,12 @@ type Token struct {
 	InitialIssuedAt int64 `json:"iiat,omitempty"`
 
 	// Device codes.
-	Params           map[string]any  `json:"params,omitempty"`
-	UserCode         *string         `json:"userCode,omitempty"`
-	InFlight         *bool           `json:"inFlight,omitempty"`
+	Params   map[string]any `json:"params,omitempty"`
+	UserCode *string        `json:"userCode,omitempty"`
+	InFlight *bool          `json:"inFlight,omitempty"`
+	// Claim is the request that has the code while it is in flight. Node never
+	// writes it.
+	Claim            string          `json:"lobeClaim,omitempty"`
 	DeviceInfo       json.RawMessage `json:"deviceInfo,omitempty"`
 	Error            string          `json:"error,omitempty"`
 	ErrorDescription string          `json:"errorDescription,omitempty"`

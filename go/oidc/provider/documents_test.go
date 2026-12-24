@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -64,6 +65,46 @@ func TestDocumentClient(t *testing.T) {
 	}
 	if requests != 1 {
 		t.Errorf("the document was loaded %d times", requests)
+	}
+}
+
+// A document can say how old a sign-in may be.
+func TestDocumentAboutTheSignIn(t *testing.T) {
+	ask := func(document string, params Params) (*request, error) {
+		d := testDocuments(func(*http.Request) (*http.Response, error) { return answer(200, document), nil })
+		client, err := d.client(t.Context(), documentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &request{Provider: &Provider{}, client: client, params: params}
+		return r, cmp.Or(r.useDefaults(), r.checkOpenID(), r.checkMaxAge())
+	}
+	for _, it := range []struct {
+		document, given, age, prompt string
+		time                         bool
+	}{
+		{document: ""},
+		{document: `,"default_max_age":60`, age: "60", time: true},
+		{document: `,"default_max_age":60`, given: "5", age: "5", time: true},
+		{document: `,"default_max_age":0`, prompt: "login", time: true},
+		{document: `,"require_auth_time":true`, time: true},
+	} {
+		params := Params{"scope": "openid"}
+		if it.given != "" {
+			params["max_age"] = it.given
+		}
+		r, err := ask(document(it.document), params)
+		if err != nil || r.params.get("max_age") != it.age || r.params.get("prompt") != it.prompt {
+			t.Errorf("%+v: got %v, %v", it, r.params, err)
+		}
+		if got := strings.Contains(string(r.claimsRequest()), "auth_time"); got != it.time {
+			t.Errorf("%+v: auth_time %v", it, got)
+		}
+	}
+	for _, name := range []string{`"default_max_age":60`, `"require_auth_time":true`} {
+		if _, err := ask(document(","+name), Params{"scope": "profile"}); err == nil {
+			t.Errorf("%s: went on without openid", name)
+		}
 	}
 }
 

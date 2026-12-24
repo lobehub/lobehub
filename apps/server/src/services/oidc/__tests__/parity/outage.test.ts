@@ -36,7 +36,7 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
 
   afterAll(async () => {
     await running?.stop();
-  });
+  }, 180_000);
 
   const unavailable = { body: { error: 'temporarily_unavailable' }, status: 503 };
 

@@ -216,6 +216,43 @@ func TestATypeMovesToStricterRulesAndBack(t *testing.T) {
 	}
 }
 
+// A deployment can write the claims in any Go type. They come back as JSON.
+func TestFixedClaimsOfEveryKind(t *testing.T) {
+	shared := newKeys(t, "shared")
+	with := func(value any) (*tokens.Registry, error) {
+		return registry(t, func(all types) {
+			it := all["device-exec"]
+			it.Keys, it.Fixed = shared, map[string]any{"extra": value}
+			all["device-exec"] = it
+		})
+	}
+	other, err := with([]any{"another one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []any{1, 1.5, true, "a", []string{"a", "b"}, map[string]any{"b": 1, "a": []any{nil}}} {
+		r, err := with(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := r.Issue(tokens.Request{
+			Caller: "lobehub", Type: "device-exec", Subject: "user_a", Claims: map[string]any{"device_id": "device-1"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Check("device-exec", token); err != nil {
+			t.Errorf("%v: %v", value, err)
+		}
+		if _, err := other.Check("device-exec", token); !errors.Is(err, verify.ErrInvalid) {
+			t.Errorf("%v is not another claim: %v", value, err)
+		}
+	}
+	if _, err := with(func() {}); err == nil {
+		t.Error("a claim that is not JSON was registered")
+	}
+}
+
 func TestAWrongRegistrationStopsTheStart(t *testing.T) {
 	for want, change := range map[string]func(*business.TokenType){
 		"no keys":         func(it *business.TokenType) { it.Keys = nil },

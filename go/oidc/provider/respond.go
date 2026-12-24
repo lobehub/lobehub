@@ -14,7 +14,7 @@ import (
 // claimsRequest is what the client wants in the ID token, as Node stores it.
 func (r *request) claimsRequest() json.RawMessage {
 	claims := map[string]any{}
-	if r.params.has("max_age") || slices.Contains(r.prompts(), "login") {
+	if r.params.has("max_age") || r.client.RequireAuthTime || slices.Contains(r.prompts(), "login") {
 		claims["auth_time"] = map[string]bool{"essential": true}
 	}
 	if r.params.has("acr_values") {

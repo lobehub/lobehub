@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Exchange, RequestOptions } from './browser';
 import {
+  answerPages,
   authorizeUrl,
   codeOf,
   confirmDevice,
@@ -31,7 +32,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
 
   afterAll(async () => {
     await running?.stop();
-  });
+  }, 180_000);
 
   beforeEach(async () => {
     await running.database.reset();
@@ -162,6 +163,26 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(body).toMatchObject({ prompt: 'login' });
   });
 
+  it('asks the user when the client expects another one', async () => {
+    const { id_token } = (await openBrowser('user_a').signIn()).tokens;
+    const other = openBrowser('user_b');
+    await other.signIn(); // so nothing would be asked any more
+    const page = await other.authorize({ id_token_hint: id_token });
+    expect(interactionOf(page)).toBeDefined();
+    const { body } = await other.web.send(`/oidc/interaction/${interactionOf(page)}`);
+    expect(body).toMatchObject({ prompt: 'login' });
+  });
+
+  it('says when the user signed in, not when they allowed the client', async () => {
+    const person = openBrowser('user_a');
+    const consent = await person.answer(await person.authorize({ max_age: '60' }));
+    const signedIn = Math.floor(Date.now() / 1000);
+    expect(interactionOf(consent)).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    const { id_token } = tokensOf(await person.redeem(codeOf(await person.answer(consent))));
+    expect(decodeJwt(id_token).auth_time).toBeLessThanOrEqual(signedIn);
+  });
+
   it('makes the user confirm a program that anyone could pretend to be', async () => {
     const person = openBrowser('user_a');
     for (let round = 0; round < 2; round++) {
@@ -240,6 +261,20 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     const answered = await web.send('/oidc/consent', { form: { consent: 'accept', uid } });
     await Promise.all(Array.from({ length: 6 }, () => web.follow(answered)));
     tokensOf(await redeemDevice(web, device_code));
+  });
+
+  // Node forgets this wish.
+  it('asks the user again when a device wants a new sign-in', async () => {
+    const { web } = openBrowser('user_a');
+    await answerPages(web, await confirmDevice(web, (await startDevice(web)).user_code));
+
+    const { device_code, user_code } = await startDevice(web, { max_age: '0' });
+    const page = await confirmDevice(web, user_code);
+    const { body } = await web.send(`/oidc/interaction/${interactionOf(page)}`);
+    expect(body).toMatchObject({ prompt: 'login' });
+    await answerPages(web, page);
+    const { id_token } = tokensOf(await redeemDevice(web, device_code));
+    expect(decodeJwt(id_token).auth_time).toBeTypeOf('number');
   });
 
   // Node uses up the code. Here only an answer with tokens does.

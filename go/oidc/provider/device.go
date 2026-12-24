@@ -83,7 +83,7 @@ func (r *request) authorizeDevice() error {
 		return invalidRequest("%s is not allowed for this client", clients.GrantDeviceCode)
 	}
 	for _, check := range []func() error{
-		r.refuseRegistration, r.checkScope, r.checkOpenID, r.useResources, r.checkMaxAge, r.checkHint,
+		r.refuseRegistration, r.useDefaults, r.checkScope, r.checkOpenID, r.useResources, r.checkMaxAge, r.checkHint,
 	} {
 		if err := check(); err != nil {
 			return err
@@ -216,7 +216,7 @@ func (r *request) verifyCode() error {
 		}))
 	}
 
-	code.InFlight = pointer(true)
+	code.InFlight, code.Claim = pointer(true), newID()
 	if err := r.saveAnswer(code, typed); err != nil {
 		if answer := (*Error)(nil); errors.As(err, &answer) {
 			return err
@@ -227,7 +227,7 @@ func (r *request) verifyCode() error {
 	r.session.State, r.session.touched = nil, true
 	r.noStore()
 	r.deviceCode = code
-	r.params = pickAgain(code.Params, r.allowedParams())
+	r.params = r.storedParams(code.Params)
 	return r.decideCode()
 }
 
@@ -303,7 +303,7 @@ func (r *request) endCode(err error) error {
 }
 
 // releaseCode lets the user submit a code again that this browser has claimed.
-// It leaves a code with an answer as it is. The request may be over: a browser
+// It leaves a code with an answer, or of another browser, as it is. The request may be over: a browser
 // that goes away is one reason to need this.
 func (r *request) releaseCode(code *store.Token) error {
 	if code == nil || code.InFlight == nil || !*code.InFlight {

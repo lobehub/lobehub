@@ -20,7 +20,8 @@ WHERE id = $4
   AND consumed_at IS NULL
   AND coalesce(data ->> 'accountId', '') = ''
   AND coalesce(data ->> 'error', '') = ''
-  AND ($5::boolean OR coalesce(data ->> 'inFlight', 'false') = 'false')
+  AND CASE WHEN $5::boolean THEN coalesce(data ->> 'lobeClaim', '') = $6::text
+    ELSE coalesce(data ->> 'inFlight', 'false') = 'false' END
 `
 
 type AnswerDeviceCodeParams struct {
@@ -29,10 +30,11 @@ type AnswerDeviceCodeParams struct {
 	GrantID *string
 	ID      string
 	Resumed bool
+	Claim   string
 }
 
-// No rows when there is already an answer, or, unless resumed, when someone is
-// giving one. The user column does not tell: Node fills it before the approval.
+// No rows when there is already an answer, or when someone else is giving one:
+// whoever resumes has to hold the code. The user column does not tell: Node fills it before the approval.
 func (q *Queries) AnswerDeviceCode(ctx context.Context, arg AnswerDeviceCodeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, answerDeviceCode,
 		arg.Data,
@@ -40,6 +42,7 @@ func (q *Queries) AnswerDeviceCode(ctx context.Context, arg AnswerDeviceCodePara
 		arg.GrantID,
 		arg.ID,
 		arg.Resumed,
+		arg.Claim,
 	)
 	if err != nil {
 		return 0, err

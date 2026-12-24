@@ -20,8 +20,8 @@ ON CONFLICT (id) DO UPDATE SET
   updated_at = now();
 
 -- name: AnswerDeviceCode :execrows
--- No rows when there is already an answer, or, unless resumed, when someone is
--- giving one. The user column does not tell: Node fills it before the approval.
+-- No rows when there is already an answer, or when someone else is giving one:
+-- whoever resumes has to hold the code. The user column does not tell: Node fills it before the approval.
 UPDATE oidc_device_codes SET
   data = @data,
   user_id = coalesce(sqlc.narg(user_id), user_id),
@@ -31,7 +31,8 @@ WHERE id = @id
   AND consumed_at IS NULL
   AND coalesce(data ->> 'accountId', '') = ''
   AND coalesce(data ->> 'error', '') = ''
-  AND (@resumed::boolean OR coalesce(data ->> 'inFlight', 'false') = 'false');
+  AND CASE WHEN @resumed::boolean THEN coalesce(data ->> 'lobeClaim', '') = @claim::text
+    ELSE coalesce(data ->> 'inFlight', 'false') = 'false' END;
 
 -- name: ConsumeDeviceCode :execrows
 -- No rows when another request was faster.

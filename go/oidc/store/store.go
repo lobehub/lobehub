@@ -185,7 +185,8 @@ func (s *Store) AnswerDeviceCode(ctx context.Context, code *Token, resumed bool)
 		return false, err
 	}
 	saved, err := s.q.AnswerDeviceCode(ctx, db.AnswerDeviceCodeParams{
-		ID: code.ID, Data: data, UserID: optional(code.AccountID), GrantID: optional(code.GrantID), Resumed: resumed,
+		ID: code.ID, Data: data, UserID: optional(code.AccountID), GrantID: optional(code.GrantID),
+		Resumed: resumed, Claim: code.Claim,
 	})
 	return saved == 1, err
 }

@@ -126,9 +126,9 @@ export const insertAccessToken = async (
 };
 
 /** Starts what `lh login` does on a device without a browser. */
-export const startDevice = async (browser: Browser) => {
+export const startDevice = async (browser: Browser, changes: Record<string, string> = {}) => {
   const { body } = await browser.send('/oidc/device/auth', {
-    form: { client_id: 'lobehub-cli', scope: 'openid profile offline_access' },
+    form: { client_id: 'lobehub-cli', scope: 'openid profile offline_access', ...changes },
   });
   return body as { device_code: string; user_code: string };
 };

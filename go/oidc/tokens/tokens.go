@@ -4,6 +4,7 @@
 package tokens
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -86,6 +87,9 @@ func check(it business.TokenType) error {
 		if slices.Contains(reserved, name) && !(named && name == "aud") {
 			return fmt.Errorf("the claim %s is set by the service", name)
 		}
+	}
+	if _, err := json.Marshal(it.Fixed); err != nil {
+		return fmt.Errorf("the fixed claims: %w", err)
 	}
 	if it.Next == nil {
 		return nil
@@ -220,11 +224,18 @@ func (r *Registry) checkAs(it business.TokenType, token string) (verify.Claims, 
 		return nil, err
 	}
 	for fixed, value := range it.Fixed {
-		if claims[fixed] != value {
+		if !sameJSON(claims[fixed], value) {
 			return nil, fmt.Errorf("%w: %s is another one", verify.ErrInvalid, fixed)
 		}
 	}
 	return claims, nil
+}
+
+// sameJSON compares a claim of a token with one that is written in Go.
+func sameJSON(a, b any) bool {
+	left, err := json.Marshal(a)
+	right, failed := json.Marshal(b)
+	return err == nil && failed == nil && bytes.Equal(left, right)
 }
 
 // Accepted describes tokens that a service has accepted.

@@ -42,6 +42,11 @@ type Client struct {
 	// ProvesPossession is set when every token must be bound to a DPoP key.
 	ProvesPossession bool `json:"dpop_bound_access_tokens,omitempty"`
 
+	// DefaultMaxAge is the max_age of a request without one.
+	DefaultMaxAge *int64 `json:"default_max_age,omitempty"`
+	// RequireAuthTime is set when every ID token must say when the user signed in.
+	RequireAuthTime bool `json:"require_auth_time,omitempty"`
+
 	// OwnSignIn is set for an app with sign-in pages of its own in LobeHub.
 	OwnSignIn bool `json:"-"`
 	// BuiltIn is set for the clients of the deployment itself.

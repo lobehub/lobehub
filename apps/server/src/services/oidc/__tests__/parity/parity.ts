@@ -69,7 +69,8 @@ export const describeParity = (
     afterAll(async () => {
       await node?.close();
       await running?.stop();
-    });
+      // Dropping a database makes the server write everything to disk first.
+    }, 180_000);
 
     const run = async (scenario: Scenario, serviceOf: (index: number) => number) => {
       const { database, main } = running;

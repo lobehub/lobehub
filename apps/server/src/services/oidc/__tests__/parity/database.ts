@@ -90,8 +90,14 @@ export const openDatabase = async (serverUrl: string, suite: string) => {
       for (const table of TABLES) {
         const { rows } = await pool.query(`SELECT * FROM ${table}`);
         if (rows.length === 0) continue;
-        // Only the Go service has more than one domain to remember.
-        for (const { data } of rows) delete data?.lobeHost;
+        // Only the Go service has more than one domain to remember, and knows who holds a code.
+        for (const { data } of rows) {
+          delete data?.lobeClaim;
+          delete data?.lobeHost;
+          // It also notes the time of a sign-in at once. Node does it once every question is
+          // answered, which is too late.
+          for (const answer of [data?.result, data?.lastSubmission]) delete answer?.login?.ts;
+        }
         state[table] = rows.map((row) =>
           Object.fromEntries(
             Object.entries(row).filter(([column]) => !IGNORED_COLUMNS.has(column)),
