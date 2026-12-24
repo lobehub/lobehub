@@ -1,15 +1,15 @@
 import { DEFAULT_AGENT_CONFIG, INBOX_SESSION_ID } from '@lobechat/const';
 import type { LobeAgentConfig } from '@lobechat/types';
-import { and, asc, desc, eq, exists, inArray, not, notExists, or } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, not, notExists, or } from 'drizzle-orm';
 import type { PartialDeep } from 'type-fest';
 
 import { merge } from '@/utils/merge';
 
 import type { AgentItem, NewAgent, NewSession, SessionItem } from '../schemas';
 import { agents, agentsToSessions, messages, sessionGroups, sessions, topics } from '../schemas';
-import type { LobeChatDatabase, Transaction } from '../type';
+import type { LobeChatDatabase } from '../type';
 import { idGenerator } from '../utils/idGenerator';
-import { prepareLoopDeletion } from '../utils/loopDeletion';
+import { loopDeleteFilter } from '../utils/loopDeletion';
 import { isTrashed, notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -321,87 +321,147 @@ export class SessionModel {
 
   // **************** Delete *************** //
 
-  /** Delete the shell and only agents that no other session still uses. */
-  delete = async (id: string) => this.batchDelete([id]);
-
-  batchDelete = async (ids: string[]) => {
-    if (ids.length === 0) return { orphanedAgentIds: [] as string[], result: { count: 0 } };
-    return this.deleteSessions(ids);
-  };
-
-  deleteAll = async () => (await this.deleteSessions()).result;
-
-  private deleteSessions = async (requested?: string[]) =>
-    this.db.transaction(async (tx) => {
-      // Agent deletion and transfers take agents first, then session shells.
-      // A competing unlink must finish before we decide an agent is orphaned.
-      const visible = and(requested && inArray(sessions.id, requested), this.writeOwnership());
-      const targets = await tx
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            this.agentsOwnership(),
-            requested
-              ? inArray(
-                  agents.id,
-                  tx
-                    .select({ id: agentsToSessions.agentId })
-                    .from(agentsToSessions)
-                    .innerJoin(sessions, eq(sessions.id, agentsToSessions.sessionId))
-                    .where(and(visible, this.agentsToSessionsOwnership())),
-                )
-              : exists(tx.select({ id: sessions.id }).from(sessions).where(visible)),
-          ),
-        )
-        .orderBy(asc(agents.id))
-        .for('update');
-      // Resolve visibility while the links still exist. A trashed member keeps
-      // its shell and everything needed to restore it.
-      const rows = await tx
+  /**
+   * Delete a session and its associated agent data if no longer referenced.
+   */
+  delete = async (id: string) => {
+    return this.db.transaction(async (trx) => {
+      // Resolve visibility BEFORE touching the links: the recycle-bin gate is
+      // evaluated through those links, so dropping them first would un-hide a
+      // shell whose agent is in the bin and let the cascade take its topics.
+      const [target] = await trx
         .select({ id: sessions.id })
         .from(sessions)
-        .where(visible)
-        .orderBy(asc(sessions.id))
-        .for('update');
-      const sessionIds = rows.map((row) => row.id);
-      if (!sessionIds.length) return { orphanedAgentIds: [] as string[], result: { count: 0 } };
-      await prepareLoopDeletion(tx, { sessionIds });
-      // Both the link and the legacy topics cascade from this precise set.
-      const result = await tx
+        .where(and(eq(sessions.id, id), this.writeOwnership()))
+        .limit(1);
+      if (!target) return { orphanedAgentIds: [] as string[], result: { count: 0 } };
+
+      // First get the agent IDs associated with this session
+      const links = await trx
+        .select({ agentId: agentsToSessions.agentId })
+        .from(agentsToSessions)
+        .where(and(eq(agentsToSessions.sessionId, id), this.agentsToSessionsOwnership()));
+
+      const agentIds = links.map((link) => link.agentId);
+
+      // Delete links in agentsToSessions
+      await trx
+        .delete(agentsToSessions)
+        .where(and(eq(agentsToSessions.sessionId, id), this.agentsToSessionsOwnership()));
+
+      // Delete the session (this will cascade delete messages, topics, etc.)
+      const result = await trx
         .delete(sessions)
-        .where(and(inArray(sessions.id, sessionIds), this.scope()));
-      const ids = targets.map((row) => row.id);
-      const orphanedAgentIds = await this.deleteLockedOrphans(ids, tx);
+        .where(
+          await loopDeleteFilter(trx, sessions, and(eq(sessions.id, id), this.writeOwnership())),
+        );
+
+      // Delete orphaned agents
+      const orphanedAgentIds = await this.clearOrphanAgent(agentIds, trx);
+
       return { orphanedAgentIds, result };
     });
-
-  clearOrphanAgent = async (agentIds: string[], tx: Transaction): Promise<string[]> => {
-    if (!agentIds.length) return [];
-    const targets = await tx
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(inArray(agents.id, agentIds), this.agentsOwnership()))
-      .orderBy(asc(agents.id))
-      .for('update');
-    return this.deleteLockedOrphans(
-      targets.map((row) => row.id),
-      tx,
-    );
   };
 
-  private deleteLockedOrphans = async (agentIds: string[], tx: Transaction): Promise<string[]> => {
-    if (!agentIds.length) return [];
-    const links = await tx
+  /**
+   * Batch delete sessions and their associated agent data if no longer referenced.
+   */
+  batchDelete = async (ids: string[]) => {
+    if (ids.length === 0) return { orphanedAgentIds: [] as string[], result: { count: 0 } };
+
+    return this.db.transaction(async (trx) => {
+      // Same ordering rule as `delete`: settle which shells are visible before
+      // the links (that the visibility gate reads through) are removed.
+      const visible = await trx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(inArray(sessions.id, ids), this.writeOwnership()));
+      ids = visible.map((row) => row.id);
+      if (ids.length === 0) return { orphanedAgentIds: [] as string[], result: { count: 0 } };
+
+      // Get agent IDs associated with these sessions
+      const links = await trx
+        .select({ agentId: agentsToSessions.agentId })
+        .from(agentsToSessions)
+        .where(and(inArray(agentsToSessions.sessionId, ids), this.agentsToSessionsOwnership()));
+
+      const agentIds = [...new Set(links.map((link) => link.agentId))];
+
+      // Delete links in agentsToSessions
+      await trx
+        .delete(agentsToSessions)
+        .where(and(inArray(agentsToSessions.sessionId, ids), this.agentsToSessionsOwnership()));
+
+      // Delete the sessions
+      const result = await trx
+        .delete(sessions)
+        .where(
+          await loopDeleteFilter(
+            trx,
+            sessions,
+            and(inArray(sessions.id, ids), this.writeOwnership()),
+          ),
+        );
+
+      // Delete orphaned agents
+      const orphanedAgentIds = await this.clearOrphanAgent(agentIds, trx);
+
+      return { orphanedAgentIds, result };
+    });
+  };
+
+  /**
+   * Delete all sessions and their associated agent data for this user.
+   */
+  deleteAll = async () => {
+    return this.db.transaction(async (trx) => {
+      // Shells of trashed agents stay (their agent is still restorable); only
+      // visible shells and their links go.
+      const visible = await trx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(this.writeOwnership());
+      const ids = visible.map((row) => row.id);
+      if (ids.length === 0) return { count: 0 };
+      await trx
+        .delete(agentsToSessions)
+        .where(and(inArray(agentsToSessions.sessionId, ids), this.agentsToSessionsOwnership()));
+      await trx.delete(agents).where(await loopDeleteFilter(trx, agents, this.agentsOwnership()));
+      return trx
+        .delete(sessions)
+        .where(await loopDeleteFilter(trx, sessions, and(inArray(sessions.id, ids), this.scope())));
+    });
+  };
+
+  clearOrphanAgent = async (agentIds: string[], trx: any): Promise<string[]> => {
+    if (agentIds.length === 0) return [];
+
+    // Batch query to find which agents still have sessions
+    const remainingLinks = (await trx
       .select({ agentId: agentsToSessions.agentId })
       .from(agentsToSessions)
-      .where(inArray(agentsToSessions.agentId, agentIds));
-    const linked = new Set(links.map((row) => row.agentId));
-    const ids = agentIds.filter((id) => !linked.has(id));
-    if (!ids.length) return [];
-    await prepareLoopDeletion(tx, { agentIds: ids });
-    await tx.delete(agents).where(and(inArray(agents.id, ids), this.agentsOwnership()));
-    return ids;
+      .where(inArray(agentsToSessions.agentId, agentIds))) as { agentId: string }[];
+
+    const linkedAgentIds = new Set(remainingLinks.map((link) => link.agentId));
+
+    // Find orphaned agents (those not in the linked set)
+    const orphanedAgentIds = agentIds.filter((id) => !linkedAgentIds.has(id));
+
+    // Batch delete orphaned agents (this will cascade to agentsFiles, agentsKnowledgeBases, etc.)
+    // and SET NULL on messages.agentId
+    if (orphanedAgentIds.length > 0) {
+      await trx
+        .delete(agents)
+        .where(
+          await loopDeleteFilter(
+            trx,
+            agents,
+            and(inArray(agents.id, orphanedAgentIds), this.agentsOwnership()),
+          ),
+        );
+    }
+
+    return orphanedAgentIds;
   };
 
   /**

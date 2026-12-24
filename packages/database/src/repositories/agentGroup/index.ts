@@ -1,7 +1,7 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import type { AgentGroupDetail, AgentGroupMember, AgentPluginEntry } from '@lobechat/types';
 import { cleanObject } from '@lobechat/utils';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../../models/agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/agentTransferJob';
@@ -16,7 +16,7 @@ import { agents, chatGroups, chatGroupsAgents, sessionGroups } from '../../schem
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
-import { prepareLoopDeletion } from '../../utils/loopDeletion';
+import { loopDeleteFilter } from '../../utils/loopDeletion';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import {
   type AgentStorageReleaseOptions,
@@ -34,6 +34,9 @@ import { groupTransferHasForeignRows, transferGroupToWorkspace } from './transfe
 import { transferGroupOwnership } from './transferOwnership';
 
 export { AGENT_GROUP_COPY_SOURCE_MOVED, GROUP_HAS_INACCESSIBLE_MEMBER } from './constants';
+
+/** Slugs owned by builtin provisioning; a roster removal must never reach one. */
+const RESERVED_BUILTIN_AGENT_SLUGS: string[] = Object.values(BUILTIN_AGENT_SLUGS);
 
 export interface SupervisorAgentConfig {
   avatar?: string;
@@ -435,18 +438,16 @@ export class AgentGroupRepository {
       return { deletedVirtualAgentIds: [], releasedFiles: [], removedFromGroup: 0 };
     }
 
+    // 1. Check which agents are virtual
+    const { virtualAgents } = await this.checkAgentsBeforeRemoval(groupId, agentIds);
+    const virtualAgentIds = virtualAgents.map((a) => a.id);
+
     return this.db.transaction(async (trx) => {
-      const [group] = await trx
-        .select({ id: chatGroups.id })
-        .from(chatGroups)
-        .where(and(eq(chatGroups.id, groupId), this.scope.groupOwnership()))
-        .for('update');
-      if (!group) return { deletedVirtualAgentIds: [], releasedFiles: [], removedFromGroup: 0 };
       // Lock-then-guard, same order as `transferToWorkspace`: take the member
       // rows before consulting the job tables so a concurrent enqueue cannot
       // slip its job row in after the guard reads and before the delete lands.
-      const locked = await trx
-        .select({ id: agents.id, virtual: agents.virtual, slug: agents.slug })
+      await trx
+        .select({ id: agents.id })
         .from(agents)
         .where(and(inArray(agents.id, agentIds), this.scope.agentOwnership()))
         .orderBy(asc(agents.id))
@@ -487,39 +488,44 @@ export class AgentGroupRepository {
             this.scope.groupAgentOwnership(),
           ),
         )
-        .returning({ agentId: chatGroupsAgents.agentId, role: chatGroupsAgents.role });
+        .returning({ agentId: chatGroupsAgents.agentId });
 
-      // Resolve ownership from the locked rows and the memberships we actually
-      // removed. A preview could be stale by the time the transaction starts.
-      const membership = new Map(removed.map((row) => [row.agentId, row.role]));
-      const targets = deleteVirtualAgents
-        ? locked
-            .filter(
-              (agent) =>
-                membership.has(agent.id) &&
-                resolveGroupMembershipType({ ...agent, role: membership.get(agent.id) }) ===
-                  'owned',
-            )
-            .map((agent) => agent.id)
-        : [];
+      // 3. Delete virtual agents if requested
+      // Note: Virtual agents are standalone (no associated sessions), so we can delete them directly
+      // The messages sent by these agents in the group chat will remain (orphaned agentId reference)
+      const deletable = and(
+        this.scope.agentOwnership(),
+        inArray(agents.id, virtualAgentIds),
+        // Same backstop as `deleteGroup`: builtins (Inbox, the
+        // agent builders) are `virtual` too, so a malformed roster row
+        // would otherwise classify one as this group's own and take it
+        // down on removal. `addAgentsToGroup` refuses them at the door;
+        // this is the belt to that brace, on a delete whose blast radius
+        // is somebody's Inbox.
+        //
+        // A NULL slug predates slug generation and is not a builtin;
+        // `NOT IN` alone would evaluate to NULL and skip those rows.
+        or(isNull(agents.slug), notInArray(agents.slug, RESERVED_BUILTIN_AGENT_SLUGS)),
+      );
+      const targets =
+        deleteVirtualAgents && virtualAgentIds.length > 0
+          ? await trx.select({ id: agents.id }).from(agents).where(deletable)
+          : [];
       const { releasedFiles } = await new AgentStorageReleaseRepository(
         trx as unknown as LobeChatDatabase,
         this.scope.userId,
         this.scope.workspaceId,
       ).deleteAgents(
-        targets,
+        targets.map((row) => row.id),
         async () => {
-          if (!targets.length) return;
-          await prepareLoopDeletion(trx, { agentIds: targets });
-          await trx
-            .delete(agents)
-            .where(and(this.scope.agentOwnership(), inArray(agents.id, targets)));
+          if (targets.length > 0)
+            await trx.delete(agents).where(await loopDeleteFilter(trx, agents, deletable));
         },
         options,
       );
 
       return {
-        deletedVirtualAgentIds: targets,
+        deletedVirtualAgentIds: deleteVirtualAgents ? virtualAgentIds : [],
         releasedFiles,
         removedFromGroup: removed.length,
       };

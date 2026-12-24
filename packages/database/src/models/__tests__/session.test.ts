@@ -460,6 +460,26 @@ describe('SessionModel', () => {
       expect(await sessionModel.findByIdOrSlug('group-shell')).toBeUndefined();
     });
 
+    it('deleteAll removes a live agent that a protected group shell still links to', async () => {
+      await serverDB.insert(sessions).values([
+        { id: 'group-shell', type: 'group', userId },
+        { id: 'visible-shell', userId },
+      ]);
+      await serverDB.insert(agents).values([
+        { deletedAt: new Date(), id: 'trashed-member', isDeleted: true, userId },
+        { id: 'live-member', userId },
+      ]);
+      await serverDB.insert(agentsToSessions).values([
+        { agentId: 'trashed-member', sessionId: 'group-shell', userId },
+        { agentId: 'live-member', sessionId: 'group-shell', userId },
+      ]);
+
+      await sessionModel.deleteAll();
+
+      const remaining = await serverDB.select({ id: agents.id }).from(agents);
+      expect(remaining).toEqual([{ id: 'trashed-member' }]);
+    });
+
     it('deleteAll leaves the hidden shell in place', async () => {
       await seedTrashedShell();
       await sessionModel.deleteAll();
