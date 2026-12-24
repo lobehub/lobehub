@@ -907,7 +907,7 @@ describe('AntigravityAcpSession', () => {
       normalizeHeterogeneousMessageError({
         body: errorEvent?.data as Record<string, unknown>,
         message: String(error.message),
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       }),
     ).toMatchObject({
       body: { code: 'resume_thread_not_found' },

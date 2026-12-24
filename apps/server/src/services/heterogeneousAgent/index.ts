@@ -5,7 +5,10 @@ import {
   type LocalHeterogeneousAgentType,
   type LocalRuntimeHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
+import {
+  readHeterogeneousErrorContext,
+  toHeterogeneousRunError,
+} from '@lobechat/heterogeneous-agents/errors';
 import {
   classifyHeteroProcessFailure,
   isHeteroStatusGuideErrorData,
@@ -14,7 +17,12 @@ import {
   HETERO_TEXT_SPLICE_CAPABILITY,
   type HeteroResyncChannel,
 } from '@lobechat/heterogeneous-agents/textSnapshot';
-import { type ChatMessageError, ThreadStatus, ThreadType } from '@lobechat/types';
+import {
+  AgentRuntimeErrorType,
+  type ChatMessageError,
+  ThreadStatus,
+  ThreadType,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -173,17 +181,17 @@ export const normalizeHeterogeneousFinishError = (
   error: HeterogeneousFinishError | undefined,
 ): HeterogeneousFinishError | undefined => {
   if (!error) return error;
-  const normalized = normalizeHeterogeneousMessageError(
-    { ...error, type: 'AgentRuntimeError' },
+  const type = AgentRuntimeErrorType.HeteroAgentRuntimeError;
+  const normalized = toHeterogeneousRunError({ ...error, type }, agentType);
+  if (readHeterogeneousErrorContext(normalized))
+    return { ...normalized, message: normalized.message ?? error.message, type };
+
+  // Nothing claimed it. CLIs released before the dedicated type send the generic one.
+  const unclassified = toHeterogeneousRunError(
+    error as ChatMessageError,
     agentType,
-  );
-  if (normalized.errorRef)
-    return {
-      ...normalized,
-      message: normalized.message ?? error.message,
-      type: 'AgentRuntimeError',
-    };
-  if (isHeteroStatusGuideErrorData(error.body)) return error;
+  ) as HeterogeneousFinishError;
+  if (isHeteroStatusGuideErrorData(error.body)) return unclassified;
 
   const body = error.body;
   const bodyDetails = body
@@ -194,12 +202,12 @@ export const normalizeHeterogeneousFinishError = (
   const detail = [error.message, bodyDetails].filter(Boolean).join('\n');
   const classified = classifyHeteroProcessFailure({ agentType, detail });
 
-  if (!classified) return error;
+  if (!classified) return unclassified;
 
-  return normalizeHeterogeneousMessageError({
+  return toHeterogeneousRunError({
     body: { ...classified },
     message: classified.message,
-    type: 'AgentRuntimeError',
+    type,
   }) as HeterogeneousFinishError;
 };
 
@@ -220,7 +228,7 @@ const buildIngestRejectionError = (
     rejection.reason === 'stale-operation'
       ? 'This run was replaced while it was still working, so its output was not saved. Send the message again.'
       : 'This run had already been closed when its output arrived, so nothing was saved. Send the message again.',
-  type: 'AgentRuntimeError',
+  type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
 });
 
 export interface HeterogeneousAgentServiceOptions {

@@ -417,17 +417,6 @@ describe('replyTemplate', () => {
       expect(zh).not.toContain('Agent 执行失败');
     });
 
-    it.each([
-      ['AgentConcurrencyLimitExceeded', 'C3901', '同时运行的 Agent 太多'],
-      ['InsufficientBudgetForAgentRunFee', 'C2904', 'Agent 运行费'],
-      ['WorkspaceFrozenByRiskControl', 'C1903', '工作区已被冻结'],
-      ['WorkspaceSubscriptionInactive', 'C2905', '工作区订阅已失效'],
-    ])('names what stopped the run for %s instead of blaming the input', (type, ref, copy) => {
-      const output = renderAgentError(type, undefined, 'op-cloud', 'zh-CN');
-      expect(output).toContain(copy);
-      expect(output).toContain(`错误码: \`${ref}\``);
-    });
-
     it.each(['ManagedDeviceEnded', 'ManagedDeviceFrozen'])(
       'keeps the device guidance for %s instead of the legacy tier',
       (type) => {

@@ -299,7 +299,7 @@ describe('HeterogeneousPersistenceHandler', () => {
             stderr: 'Error: spawn claude ENOENT',
           },
           message: 'Claude Code CLI was not found on the machine running this agent.',
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         },
         operationId: 'op-1',
         result: 'error',
@@ -344,7 +344,7 @@ describe('HeterogeneousPersistenceHandler', () => {
             details: { kind: 'usage_limit' },
           },
           message: "You've hit your session limit",
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         },
         operationId: 'op-1',
         result: 'error',
@@ -358,7 +358,7 @@ describe('HeterogeneousPersistenceHandler', () => {
           code: 'rate_limit',
         },
         message: "You've hit your session limit",
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       });
       expect(asst.content).toBe('');
     });
@@ -389,7 +389,7 @@ describe('HeterogeneousPersistenceHandler', () => {
             details: { kind: 'usage_limit' },
           },
           message: "You've reached your weekly (7-day) usage limit.",
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         },
         operationId: 'op-1',
         result: 'error',

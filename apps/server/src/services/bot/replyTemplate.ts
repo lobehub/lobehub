@@ -1,3 +1,4 @@
+import { formatHeteroErrorId } from '@lobechat/heterogeneous-agents/errors';
 import {
   formatErrorRef,
   getErrorCodeSpec,
@@ -796,7 +797,11 @@ export function renderAgentError(
     attribution = spec.attribution;
   }
   const withReference = (value: string) => {
-    const reference = formatErrorRef(errorType);
+    // A classified CLI failure was answered above, so what is left is the taxonomy's catch-all.
+    const reference =
+      errorType === 'HeteroAgentRuntimeError'
+        ? formatHeteroErrorId('agent_failed')
+        : formatErrorRef(errorType);
     const footer = reference
       ? `\n${lng === 'zh-CN' ? '错误码' : 'Error code'}: \`${reference}\``
       : '';

@@ -397,7 +397,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       operationHeartbeat?.stop();
       await serverIngester?.drain();
       const finishError = terminalError
-        ? { message: terminalError, type: 'AgentRuntimeError' }
+        ? { message: terminalError, type: 'HeteroAgentRuntimeError' }
         : undefined;
       // Before the sink, so a failing server call still leaves a snapshot.
       await traceRecorder.finalize({
@@ -420,14 +420,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
       log.error('DeepSeek Harness execution failed:', message);
       operationHeartbeat?.stop();
       await traceRecorder.finalize({
-        error: { message, type: 'AgentRuntimeError' },
+        error: { message, type: 'HeteroAgentRuntimeError' },
         result: 'error',
       });
       if (sink) {
         await serverIngester?.drain().catch(() => {});
         await sink
           .finish({
-            error: { message, type: 'AgentRuntimeError' },
+            error: { message, type: 'HeteroAgentRuntimeError' },
             result: 'error',
             sessionId: session?.sessionId ?? options.resume,
           })
@@ -469,7 +469,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
    * card. Unclassifiable failures keep the flat `{ message, type }` everything
    * downstream already handles.
    *
-   * A classified error is always typed `AgentRuntimeError` — matching how the
+   * A classified error is always typed `HeteroAgentRuntimeError` — matching how the
    * adapters' in-stream classified errors (overloaded / rate_limit) persist —
    * instead of leaking the transport-internal `type` the failure happened to
    * surface through (`stream_error` for a spawn ENOENT reads wrong on a
@@ -487,7 +487,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
       errnoCode,
     });
     if (!classified) return { message, type };
-    return { body: { ...classified }, message: classified.message, type: 'AgentRuntimeError' };
+    return {
+      body: { ...classified },
+      message: classified.message,
+      type: 'HeteroAgentRuntimeError',
+    };
   };
 
   /**
@@ -679,14 +683,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
           : undefined;
       log.error('Failed to start agent:', message);
       await traceRecorder.finalize({
-        error: buildFinishError(message, 'AgentRuntimeError', errnoCode),
+        error: buildFinishError(message, 'HeteroAgentRuntimeError', errnoCode),
         result: 'error',
       });
       if (serverIngester && sink) {
         try {
           await serverIngester.drain();
           await sink.finish({
-            error: buildFinishError(message, 'AgentRuntimeError', errnoCode),
+            error: buildFinishError(message, 'HeteroAgentRuntimeError', errnoCode),
             result: 'error',
           });
         } catch {
@@ -919,7 +923,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   });
   const admissionError = await credentialRun.admitted.then(
     () => undefined,
-    (error: Error) => buildFinishError(error.message, 'AgentRuntimeError'),
+    (error: Error) => buildFinishError(error.message, 'HeteroAgentRuntimeError'),
   );
   if (admissionError) {
     // Never start an agent the installed credential's replacement cannot see.
@@ -1006,10 +1010,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
         ? {
             body: { ...result.terminalErrorData },
             message: String(result.terminalErrorData.message ?? errorDetail ?? ''),
-            type: 'AgentRuntimeError',
+            type: 'HeteroAgentRuntimeError',
           }
         : errorDetail
-          ? buildFinishError(errorTail(sink, errorDetail), 'AgentRuntimeError')
+          ? buildFinishError(errorTail(sink, errorDetail), 'HeteroAgentRuntimeError')
           : undefined;
 
   // Close the local trace for EVERY run — the outcome is derived above from the

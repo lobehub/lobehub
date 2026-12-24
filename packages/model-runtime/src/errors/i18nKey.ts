@@ -1,4 +1,4 @@
-import { ChatErrorType } from '@lobechat/types';
+import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 
 import { getErrorCodeSpec, isCloudNumericId } from './specs';
 
@@ -23,11 +23,16 @@ const CLOUD_CODES_IN_MODEL_RUNTIME = new Set<string>([
  * map. Deprecated aliases (`PipelineError`, `QuotaLimitReached`) resolve to their
  * canonical code so the lookup hits the key that actually exists.
  *
+ * `HeteroAgentRuntimeError` is in `modelRuntime` too, although its spec is per CLI failure kind.
+ *
  * Shared by the React-side `getRuntimeErrorMessage` and the non-React
  * `getMessageError` in `@lobechat/fetch-sse`, so the routing rule has a single
  * source of truth.
  */
 export const getRuntimeErrorI18nKey = (code: string | number): RuntimeErrorI18nKey => {
+  if (code === AgentRuntimeErrorType.HeteroAgentRuntimeError)
+    return { key: code, ns: 'modelRuntime' };
+
   const spec = typeof code === 'string' ? getErrorCodeSpec(code) : undefined;
 
   const inModelRuntime =

@@ -12,6 +12,13 @@ describe('getRuntimeErrorI18nKey', () => {
     });
   });
 
+  it('routes the CLI Agent failure type to modelRuntime although it has no spec', () => {
+    expect(getRuntimeErrorI18nKey('HeteroAgentRuntimeError')).toEqual({
+      key: 'HeteroAgentRuntimeError',
+      ns: 'modelRuntime',
+    });
+  });
+
   it('canonicalises deprecated aliases so the lookup hits an existing key', () => {
     expect(getRuntimeErrorI18nKey('PipelineError')).toEqual({
       key: AgentRuntimeErrorType.ContextEnginePipelineError,
