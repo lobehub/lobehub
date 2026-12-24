@@ -1,0 +1,35 @@
+package provider
+
+import (
+	"net/url"
+	"testing"
+
+	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/oidc/store"
+)
+
+// The main service sends somebody who is signed out to the sign-in page of the
+// client. On the service's own domain only the address of the step tells it
+// which client that is.
+func TestPageForAClientWithItsOwnSignIn(t *testing.T) {
+	app, _ := url.Parse("https://lobehub.test")
+	page := func(forwarded bool) string {
+		r := &request{
+			Provider: &Provider{config: Config{Deployment: business.Deployment{AppURL: app}}},
+			client:   &clients.Client{ID: "app-desktop", OwnSignIn: true},
+			entry:    business.Entry{Forwarded: forwarded},
+			params:   Params{"client_id": "app-desktop", "state": "a b", "ui_locales": "zh-CN"},
+			session:  &browserSession{Session: newSession(), temporary: !forwarded},
+		}
+		return r.pageFor(&store.Interaction{Meta: store.Meta{ID: "uid"}, Prompt: store.Prompt{Name: "login"}})
+	}
+	for forwarded, want := range map[bool]string{
+		true:  "/oidc/app-sign-in/uid?hl=zh-CN",
+		false: "https://lobehub.test/oidc/app-sign-in/uid?client_id=app-desktop&state=a+b&hl=zh-CN",
+	} {
+		if got := page(forwarded); got != want {
+			t.Errorf("forwarded %v: %s", forwarded, got)
+		}
+	}
+}

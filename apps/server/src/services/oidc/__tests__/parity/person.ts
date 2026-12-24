@@ -40,7 +40,8 @@ export const openPerson = (
     goOn,
     redeem,
     signIn: async (changes?: Record<string, string>) => {
-      const end = await answer(await authorize(changes));
+      let end = await authorize(changes);
+      while (interactionOf(end)) end = await answer(end);
       return { end, tokens: tokensOf(await redeem(codeOf(end))) };
     },
     web,

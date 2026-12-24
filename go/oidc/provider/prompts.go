@@ -193,11 +193,21 @@ func (r *request) cookiePath() string {
 // pageFor returns the page that asks the user.
 func (r *request) pageFor(it *store.Interaction) string {
 	page := "/oauth/consent/"
+	var query []pair
 	switch {
 	case r.client.ID == ExtensionClientID && it.Prompt.Name == "login":
 		page = "/oidc/extension-sign-in/"
 	case r.client.OwnSignIn:
 		page = "/oidc/app-sign-in/"
+		if r.session.temporary {
+			// Somebody who is signed out goes to the client's own sign-in page first,
+			// and LobeHub has not seen the authorization that names the client.
+			for _, name := range []string{"client_id", "state"} {
+				if value := r.params.get(name); value != "" {
+					query = append(query, pair{name, value})
+				}
+			}
+		}
 	case r.session.temporary && it.Prompt.Name == "login" && !r.pending("login") && !r.desktop() && !r.client.Native():
 		// LobeHub knows who is signed in, so there is nothing to ask. A program on
 		// the user's computer or phone cannot be told apart from another one that
@@ -206,7 +216,10 @@ func (r *request) pageFor(it *store.Interaction) string {
 	}
 	page = r.site() + page + it.ID
 	if locale := pageLocale(r.params.get("ui_locales")); locale != "" {
-		page += "?hl=" + locale
+		query = append(query, pair{"hl", locale})
+	}
+	if len(query) > 0 {
+		page += "?" + encode(query)
 	}
 	return page
 }
