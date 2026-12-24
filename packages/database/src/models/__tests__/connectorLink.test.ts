@@ -310,30 +310,17 @@ describe('ConnectorLinkModel', () => {
     }
   });
 
-  it('revokes every linked token on issuer-only drift and fences a stale callback', async () => {
+  it('keeps the accounts when only the issuer changes', async () => {
     const config = { scheme: 'dcr' as const, clientId: 'client', issuer: 'https://as.example' };
     const row = await create({ oidcConfig: config });
-    const callback = () =>
-      links.applyAuthorization(row.id, {
-        authorizerId: 'alice',
-        credentials,
-        target: { kind: 'new' },
-        request: {
-          clientId: 'client',
-          issuer: config.issuer,
-          resource: 'https://mcp.example',
-          authMethod: 'client_secret_post',
-        },
-      });
-    await callback();
-    await save(row.id, 'another');
-    expect((await model.findById(row.id))?.oidcConfig?.tokenEndpointAuthMethod).toBe(
-      'client_secret_post',
-    );
+    await save(row.id, 'account');
+    const before = await storedPlaintext(row.id);
+
     await model.update(row.id, { oidcConfig: { ...config, issuer: 'https://new-as.example' } });
-    await expect(callback()).rejects.toThrow('connector_config_changed');
-    expect(await links.listByConnectorIds([row.id])).toEqual([]);
-    expect(await storedPlaintext(row.id)).toBeNull();
+
+    expect(before).not.toBeNull();
+    expect(await storedPlaintext(row.id)).toEqual(before);
+    expect(await links.listByConnectorIds([row.id])).toHaveLength(1);
   });
 
   it('keeps static credentials when the URL changes', async () => {

@@ -17,8 +17,6 @@ const stateKey = (state: string): string => `${KEY_PREFIX}${state}`;
 export interface ConnectorOAuthStatePayload {
   /** Authorization server resolved at start; reused at exchange to avoid drift. */
   authorizationServerUrl: string;
-  /** Present on new states. Legacy states can only survive for their 10-minute TTL. */
-  binding?: { clientId: string; resource: string };
   /** PKCE verifier — must round-trip to the token exchange. */
   codeVerifier: string;
   /** The connector being connected. */
