@@ -1,0 +1,224 @@
+package provider
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/lobehub/lobehub/go/oidc/store"
+)
+
+// openPrompt is what the user has to be asked before the authorization can go
+// on.
+type openPrompt struct {
+	store.Prompt
+	// refusal is the answer for a client that does not want the user to be asked.
+	refusal *Error
+}
+
+func (p *openPrompt) add(reason, code, description string) {
+	p.Reasons = append(p.Reasons, reason)
+	if p.refusal == nil {
+		p.refusal = protocolError(code, description)
+	}
+}
+
+// pending tells whether a prompt that the client asked for is still open.
+func (r *request) pending(prompt string) bool {
+	if !slices.Contains(r.prompts(), prompt) {
+		return false
+	}
+	return r.result == nil || prompt == "login" && r.result.Login == nil || prompt == "consent" && r.result.Consent == nil
+}
+
+// openPrompt returns the first question that is open, or nil. All reasons for
+// it are kept, because the pages show them.
+func (r *request) openPrompt() (*openPrompt, error) {
+	login, err := r.loginPrompt()
+	if err != nil || len(login.Reasons) > 0 {
+		return login, err
+	}
+	if consent := r.consentPrompt(); len(consent.Reasons) > 0 {
+		return consent, nil
+	}
+	return nil, nil
+}
+
+func (r *request) loginPrompt() (*openPrompt, error) {
+	answered := r.result != nil && r.result.Login != nil
+	it := &openPrompt{Prompt: store.Prompt{Name: "login", Details: map[string]any{}}}
+	add := func(reason, description string) { it.add(reason, "login_required", description) }
+
+	if r.pending("login") {
+		add("login_prompt", "login prompt was not resolved")
+	}
+	// The user of the session can be gone. After an answer for such a user,
+	// asking again would never end; checkGranted refuses it.
+	if r.session.AccountID == "" || r.account == nil && !answered {
+		add("no_session", "End-User authentication is required")
+	}
+	if r.params.has("max_age") {
+		age, _ := strconv.ParseFloat(r.params.get("max_age"), 64)
+		old := r.session.LoginTime == 0 || float64(now()-r.session.LoginTime) > age
+		if r.session.AccountID == "" || old && !answered {
+			add("max_age", "End-User authentication could not be obtained")
+		}
+	}
+	if r.params.has("id_token_hint") && r.route == "authorization" {
+		subject, err := r.hint(r.params.get("id_token_hint"))
+		if err != nil {
+			return nil, err
+		}
+		if subject != r.session.AccountID {
+			add("id_token_hint", "id_token_hint and authenticated subject do not match")
+		}
+	}
+	if (r.client.ID == extensionClientID || r.client.OwnSignIn || r.session.temporary) && !answered {
+		add("web_session_login", "the web session decides who signs in")
+	}
+	for _, name := range []string{"max_age", "login_hint", "id_token_hint"} {
+		if r.params.has(name) {
+			it.Details[name] = r.params[name]
+		}
+	}
+	return it, nil
+}
+
+func (r *request) consentPrompt() *openPrompt {
+	answered := r.result != nil && r.result.Consent != nil
+	it := &openPrompt{Prompt: store.Prompt{Name: "consent", Details: map[string]any{}}}
+	if r.grant == nil {
+		return it
+	}
+
+	if r.pending("consent") {
+		it.add("consent_prompt", "consent_required", "consent prompt was not resolved")
+	}
+	if r.client.Native() && r.params.get("response_type") != "none" && !answered {
+		it.add("native_client_prompt", "interaction_required", "native clients require End-User interaction")
+	}
+	without := func(asked, allowed []string) []string {
+		return slices.DeleteFunc(asked, func(scope string) bool { return slices.Contains(allowed, scope) })
+	}
+	if missing := without(r.knownScopes(), r.grant.Scopes()); len(missing) > 0 {
+		it.add("op_scopes_missing", "consent_required", "requested scopes not granted")
+		it.Details["missingOIDCScope"] = missing
+	}
+	missing := map[string][]string{}
+	for _, target := range r.requested {
+		asked := strings.Fields(within(r.params.scopes(), strings.Fields(target.scope)))
+		if scopes := without(asked, strings.Fields(r.grant.Resources[target.id])); len(scopes) > 0 {
+			missing[target.id] = scopes
+		}
+	}
+	if len(missing) > 0 {
+		it.add("rs_scopes_missing", "consent_required", "requested scopes not granted")
+		it.Details["missingResourceScopes"] = missing
+	}
+	// Nothing tells which program receives the code of a desktop app, so the
+	// user has to confirm each one.
+	desktop := r.client.ID == desktopClientID || r.client.ID == lobotClientID
+	if desktop && !answered && (r.result == nil || r.result.Login == nil) {
+		it.add("desktop_client_prompt", "interaction_required", "desktop clients require End-User interaction")
+	}
+	return it
+}
+
+// ask sends the user to the page for a question.
+func (r *request) ask(open *openPrompt) error {
+	if r.pending("none") {
+		return open.refusal
+	}
+	path := "/auth/"
+	if r.deviceCode != nil {
+		path = "/device/"
+	}
+	it := &store.Interaction{
+		Meta:           meta("Interaction", newID(), interactionTTL),
+		Prompt:         open.Prompt,
+		Params:         r.params,
+		LastSubmission: r.result,
+		CID:            newID(),
+	}
+	it.ReturnTo = r.base + path + it.ID
+	if r.interaction != nil {
+		it.CID = r.interaction.CID
+		// Node writes the empty list, too.
+		it.Trusted = json.RawMessage("[]")
+	}
+	if r.grant != nil {
+		it.GrantID = r.grant.ID
+	}
+	if r.deviceCode != nil {
+		it.DeviceCode = r.deviceCode.ID
+	}
+	if r.session.temporary {
+		it.Host = r.entry.Host
+	} else if r.session.AccountID != "" {
+		it.Session = &store.InteractionSession{
+			AccountID: r.session.AccountID, UID: r.session.UID, Cookie: r.session.ID, ACR: r.session.ACR, AMR: r.session.AMR,
+		}
+	}
+	if err := r.store.SaveInteraction(r.r.Context(), it, r.signedIn); err != nil {
+		return err
+	}
+	r.setCookie(interactionCookie, it.ID, "/")
+	r.setCookie(resumeCookie, it.ID, r.cookiePath()+path+it.ID)
+	return r.redirect(http.StatusSeeOther, r.pageFor(it))
+}
+
+// cookiePath is the path of the endpoints.
+func (r *request) cookiePath() string {
+	parsed, err := url.Parse(r.base)
+	if err != nil {
+		return ""
+	}
+	return parsed.Path
+}
+
+// pageFor returns the page that asks the user.
+func (r *request) pageFor(it *store.Interaction) string {
+	page := "/oauth/consent/"
+	switch {
+	case r.client.ID == extensionClientID && it.Prompt.Name == "login":
+		page = "/oidc/extension-sign-in/"
+	case r.client.OwnSignIn:
+		page = "/oidc/app-sign-in/"
+	}
+	page = r.site() + page + it.ID
+	if locale := pageLocale(r.params.get("ui_locales")); locale != "" {
+		page += "?hl=" + locale
+	}
+	return page
+}
+
+// expiresWithSession tells whether tokens end when the user signs out of the
+// browser: a client that did not ask for more only acts while the user is there.
+func (r *request) expiresWithSession(scopes []string) bool {
+	return !r.session.temporary && !slices.Contains(scopes, "offline_access") && r.client.ID != extensionClientID
+}
+
+// grantedScopes returns everything the grant allows of what was asked for.
+func (r *request) grantedScopes() []string {
+	asked := r.params.scopes()
+	out := strings.Fields(within(r.grant.Scopes(), asked))
+	for _, target := range r.requested {
+		for _, scope := range strings.Fields(granted(r.grant, target, asked)) {
+			if !slices.Contains(out, scope) {
+				out = append(out, scope)
+			}
+		}
+	}
+	return out
+}
+
+func (r *request) targetIDs() store.Resource {
+	var out store.Resource
+	for _, target := range r.requested {
+		out = append(out, target.id)
+	}
+	return out
+}

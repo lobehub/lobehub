@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,9 +17,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/caller"
-	"github.com/lobehub/lobehub/go/gen/lobehub/hello/v1/hellov1connect"
-	"github.com/lobehub/lobehub/go/hello"
+	"github.com/lobehub/lobehub/go/oidc/host"
+	"github.com/lobehub/lobehub/go/oidc/provider"
+	"github.com/lobehub/lobehub/go/oidc/rpc"
+	"github.com/lobehub/lobehub/go/oidc/store"
 )
 
 const maxMessageBytes = 4 << 20
@@ -54,18 +56,43 @@ func run(ctx context.Context, slots business.Slots) error {
 	}
 	pool, err := pgxpool.New(ctx, config.DatabaseURL)
 	if err != nil {
-		return err
+		return errors.New("the address of the database is not valid")
 	}
 	defer pool.Close()
-	handler, err := Handler(slots, config.Credentials, pool)
+	handlers, err := New(slots, config, pool)
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", config.Addr)
-	if err != nil {
-		return err
+	ports := map[string]http.Handler{config.Addr: handlers.Internal}
+	if config.PublicAddr != "" {
+		ports[config.PublicAddr] = handlers.Public
 	}
-	return serve(ctx, listener, handler, defaultTimeouts)
+	return serveAll(ctx, ports)
+}
+
+// serveAll serves until ctx ends or one port fails, and then stops all.
+func serveAll(ctx context.Context, ports map[string]http.Handler) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopped := make(chan error, len(ports))
+	started := 0
+	var err error
+	for addr, handler := range ports {
+		var listener net.Listener
+		if listener, err = net.Listen("tcp", addr); err != nil {
+			break
+		}
+		started++
+		go func() { stopped <- serve(ctx, listener, handler, defaultTimeouts) }()
+	}
+	if err != nil {
+		cancel()
+	}
+	for range started {
+		err = errors.Join(err, <-stopped)
+		cancel()
+	}
+	return err
 }
 
 // serve lets requests finish when ctx ends, and cancels those that take longer
@@ -90,20 +117,44 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 	return <-stopped
 }
 
-// Handler serves every internal API. Only the health checks are open to
-// requests without a credential.
-func Handler(slots business.Slots, credentials caller.Credentials, pool *pgxpool.Pool) (http.Handler, error) {
+// Handlers answer the two ports.
+type Handlers struct {
+	// Internal is for LobeHub's own services. Only the health checks are open to
+	// requests without a credential.
+	Internal http.Handler
+	// Public is the service's own domain.
+	Public http.Handler
+}
+
+func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, error) {
 	if err := slots.Validate(); err != nil {
 		return nil, err
 	}
-	rpc := http.NewServeMux()
-	rpc.Handle(hellov1connect.NewHelloServiceHandler(
-		&hello.Service{DB: pool, Slots: slots},
-		connect.WithReadMaxBytes(maxMessageBytes),
-	))
+	state := store.New(pool)
+	oidc, err := provider.New(config.Provider, state, host.New(config.HostURL, config.HostToken), slots)
+	if err != nil {
+		return nil, err
+	}
 
+	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()
+	rpc.Mount(internal, state, oidc, connect.WithReadMaxBytes(maxMessageBytes))
+	mounts := business.Mounts{Public: public, Forwarded: forwarded, Internal: internal}
+	if err := slots.Routes(config.Provider.Deployment, mounts); err != nil {
+		return nil, err
+	}
+	forwarded.Handle("/", oidc.Forwarded())
+	public.Handle("/", http.NotFoundHandler())
+
+	calls, requests := config.Credentials.Require(internal), config.Credentials.RequireForwarder(forwarded)
 	mux := http.NewServeMux()
-	mux.Handle("/", credentials.Require(rpc))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// Both ways in check the credential. The path only decides which one.
+		if strings.HasPrefix(r.URL.Path, "/lobehub.") {
+			calls.ServeHTTP(w, r)
+		} else {
+			requests.ServeHTTP(w, r)
+		}
+	})
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -113,5 +164,5 @@ func Handler(slots business.Slots, credentials caller.Credentials, pool *pgxpool
 			http.Error(w, "the database did not answer", http.StatusServiceUnavailable)
 		}
 	})
-	return mux, nil
+	return &Handlers{Internal: mux, Public: public}, nil
 }

@@ -331,6 +331,7 @@
     "@lobechat/observability-otel": "workspace:*",
     "@lobechat/openapi": "workspace:*",
     "@lobechat/prompts": "workspace:*",
+    "@lobechat/proto": "workspace:*",
     "@lobechat/python-interpreter": "workspace:*",
     "@lobechat/shared-tool-ui": "workspace:*",
     "@lobechat/ssrf-safe-fetch": "workspace:*",

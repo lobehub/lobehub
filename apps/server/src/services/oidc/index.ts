@@ -1,13 +1,18 @@
 import { getServerDB } from '@lobechat/database';
 import { oidcClients, users } from '@lobechat/database/schemas';
+import { InteractionService } from '@lobechat/proto/oidc';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
+import { errors } from 'oidc-provider';
 
 import { defaultClients } from '@/libs/oidc-provider/config';
 import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-adapter';
 import { API_AUDIENCE, type OIDCProvider } from '@/libs/oidc-provider/provider';
+import { oidcServiceClient } from '@/libs/oidc-provider/service';
 
 import { getOIDCProvider } from './oidcProvider';
+import { RemoteOidcBackend } from './remoteBackend';
+import { type ConsentClientMetadata, InteractionNotFoundError, type OidcBackend } from './types';
 
 const log = debug('lobe-oidc:service');
 
@@ -16,21 +21,17 @@ const CLI_SCOPES = 'openid profile email offline_access';
 
 const firstPartyClientIds = new Set(defaultClients.map((client) => client.client_id));
 
-export interface ConsentClientMetadata {
-  clientName?: string;
-  developerName?: string;
-  isFirstParty: boolean;
-  logo?: string;
-  policyUri?: string;
-}
-
-export class OIDCService {
+/** The provider built into this server, and the choice between it and the Go service. */
+export class OIDCService implements OidcBackend {
   private provider: OIDCProvider;
 
   constructor(provider: OIDCProvider) {
     this.provider = provider;
   }
-  static async initialize() {
+  static async initialize(): Promise<OidcBackend> {
+    const remote = oidcServiceClient(InteractionService);
+    if (remote) return new RemoteOidcBackend(remote);
+
     const provider = await getOIDCProvider();
 
     return new OIDCService(provider);
@@ -43,7 +44,13 @@ export class OIDCService {
 
   async getInteractionDetails(uid: string) {
     const { req, res } = await createContextForInteractionDetails(uid);
-    return this.provider.interactionDetails(req, res);
+    try {
+      return await this.provider.interactionDetails(req, res);
+    } catch (error) {
+      if (error instanceof errors.SessionNotFound)
+        throw new InteractionNotFoundError({ cause: error });
+      throw error;
+    }
   }
 
   async getInteractionResult(uid: string, result: any) {
@@ -127,6 +134,11 @@ export class OIDCService {
     const grantId = await grant.save();
     log('Saved grant with ID: %s', grantId);
     return grantId;
+  }
+
+  async approveConsent(uid: string, accountId: string) {
+    const grantId = await this.grantConsentPrompt(accountId, await this.getInteractionDetails(uid));
+    return this.getInteractionResult(uid, { consent: { grantId } });
   }
 
   /**
@@ -220,3 +232,4 @@ export class OIDCService {
 }
 
 export { getOIDCProvider } from './oidcProvider';
+export type { ConsentClientMetadata } from './types';

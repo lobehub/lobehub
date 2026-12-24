@@ -1,0 +1,368 @@
+package provider
+
+import (
+	"encoding/json"
+	"html"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/oidc/store"
+)
+
+// request is one request to an endpoint.
+type request struct {
+	*Provider
+	w     http.ResponseWriter
+	r     *http.Request
+	route string
+	entry business.Entry
+	// base is the address of the endpoints, without a slash at the end.
+	base string
+	// signedIn is the user of the web app, which the main service tells for
+	// requests that it passes on.
+	signedIn string
+
+	params  Params
+	client  *clients.Client
+	grant   *store.Grant
+	account *Account
+	session *browserSession
+	// result is the answer of the user, when the browser comes back with one.
+	result *store.Result
+	// interaction is what the user has answered.
+	interaction *store.Interaction
+	deviceCode  *store.Token
+	// requested are the targets of the access tokens that the client asks for.
+	requested []*resource
+	// redirectChecked is set when the redirect URI is known to be the client's.
+	redirectChecked bool
+	unknownClient   bool
+
+	// The answer is written at the end, because the session adds its cookies
+	// last.
+	status int
+	page   []byte
+}
+
+type endpoint struct {
+	name    string
+	methods string
+	handle  func(*request) error
+	cors    cors
+	// event is how an error is named in the log.
+	event string
+	// answerError replaces the usual answer for an error.
+	answerError func(*request, *Error)
+}
+
+// cors says which pages may call an endpoint.
+type cors struct {
+	methods string
+	// byClient allows only the origins of the client.
+	byClient bool
+	expose   string
+}
+
+var (
+	corsOpen   = cors{methods: "GET"}
+	corsClient = cors{methods: "POST", byClient: true, expose: "WWW-Authenticate"}
+)
+
+func (p *Provider) endpoints() map[string][]endpoint {
+	return map[string][]endpoint{
+		"/auth":                             {{name: "authorization", methods: "GET", handle: withSession((*request).authorize), answerError: (*request).authorizationError}},
+		"/auth/:uid":                        {{name: "resume", methods: "GET", handle: withSession((*request).resume), answerError: (*request).authorizationError}},
+		"/token":                            {{name: "token", methods: "POST", handle: (*request).token, cors: corsClient, event: "grant rejected"}},
+		"/jwks":                             {{name: "jwks", methods: "GET", handle: (*request).jwks, cors: corsOpen}},
+		"/.well-known/openid-configuration": {{name: "discovery", methods: "GET", handle: (*request).discovery, cors: corsOpen}},
+	}
+}
+
+// Forwarded answers what the main service passes on. The paths are the ones the
+// client used, below /oidc. The handler has to be reachable for the main
+// service only: it believes who is signed in.
+func (p *Provider) Forwarded() http.Handler {
+	endpoints := p.endpoints()
+	origin := p.config.Deployment.IssuerOrigin
+	if origin == nil {
+		origin = p.config.Deployment.AppURL
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		signedIn, err := url.PathUnescape(r.Header.Get(UserHeader))
+		if err != nil {
+			http.Error(w, UserHeader+" is not valid", http.StatusBadRequest)
+			return
+		}
+		request := &request{
+			Provider: p, w: w, r: r,
+			entry:    business.Entry{Forwarded: true, Host: r.Header.Get(EntryHeader)},
+			base:     clients.Origin(origin) + "/oidc",
+			signedIn: signedIn,
+		}
+		path := r.URL.Path
+		if path == "/.well-known/oauth-authorization-server/oidc" {
+			path = "/oidc/.well-known/openid-configuration"
+		}
+		path, below := cutPrefixFold(path, "/oidc")
+		if !below {
+			request.unknown()
+			request.send()
+			return
+		}
+		request.serve(endpoints, path)
+	})
+}
+
+// Headers that the main service adds to a request that it passes on.
+const (
+	// EntryHeader is the domain that the client used.
+	EntryHeader = "X-Lobe-Oidc-Entry"
+	// UserHeader is the user who is signed in to the web app, percent-encoded.
+	UserHeader = "X-Lobe-Oidc-User"
+)
+
+func cutPrefixFold(path, prefix string) (string, bool) {
+	if len(path) < len(prefix) || !strings.EqualFold(path[:len(prefix)], prefix) {
+		return "", false
+	}
+	return path[len(prefix):], true
+}
+
+func (r *request) serve(endpoints map[string][]endpoint, path string) {
+	path = strings.TrimSuffix(path, "/")
+	found, variable := endpoints[strings.ToLower(path)], ""
+	if found == nil {
+		// The last part can be the id of an interaction.
+		if cut := strings.LastIndexByte(path, '/'); cut > 0 {
+			found, variable = endpoints[strings.ToLower(path[:cut])+"/:uid"], path[cut+1:]
+		}
+	}
+	method := r.r.Method
+	for _, it := range found {
+		if method == http.MethodOptions && it.cors.methods != "" {
+			r.route = it.name
+			r.preflight(it)
+			return
+		}
+		if method == it.methods || method == http.MethodHead && it.methods == http.MethodGet {
+			r.route = it.name
+			r.r.SetPathValue("uid", variable)
+			r.allowOrigin(it.cors)
+			if err := it.handle(r); err != nil {
+				r.fail(it, err)
+			}
+			r.send()
+			return
+		}
+	}
+	r.unknown()
+	r.send()
+}
+
+// send writes the answer.
+func (r *request) send() {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	r.w.Header().Set("Content-Length", strconv.Itoa(len(r.page)))
+	r.w.WriteHeader(r.status)
+	if r.r.Method != http.MethodHead {
+		_, _ = r.w.Write(r.page)
+	}
+}
+
+func (r *request) unknown() {
+	r.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	r.status, r.page = http.StatusNotFound, []byte("Not Found")
+}
+
+func (r *request) allowOrigin(rule cors) {
+	if rule.methods == "" {
+		return
+	}
+	header := r.w.Header()
+	header.Set("Vary", "Origin")
+	origin := r.r.Header.Get("Origin")
+	if origin == "" {
+		origin = "*"
+	}
+	header.Set("Access-Control-Allow-Origin", origin)
+	if rule.expose != "" {
+		header.Set("Access-Control-Expose-Headers", rule.expose)
+	}
+}
+
+func (r *request) preflight(it endpoint) {
+	header := r.w.Header()
+	header.Set("Vary", "Origin")
+	if r.r.Header.Get("Access-Control-Request-Method") != "" {
+		r.allowOrigin(cors{methods: it.cors.methods})
+		header.Set("Access-Control-Max-Age", "3600")
+		methods := it.cors.methods
+		if it.name == "userinfo" {
+			methods = "GET,POST"
+		}
+		header.Set("Access-Control-Allow-Methods", methods)
+		if asked := r.r.Header.Get("Access-Control-Request-Headers"); asked != "" {
+			header.Set("Access-Control-Allow-Headers", asked)
+		}
+	}
+	r.w.WriteHeader(http.StatusNoContent)
+}
+
+// identified is called when the client of the request is known.
+func (r *request) identified(client *clients.Client) error {
+	r.client = client
+	origin := r.r.Header.Get("Origin")
+	if origin == "" || r.w.Header().Get("Access-Control-Allow-Origin") == "" || r.route == "jwks" || r.route == "discovery" {
+		return nil
+	}
+	allowed := client.AllowsOrigin(origin)
+	switch client.ID {
+	case reviewClientID:
+		// The page under review can be anywhere.
+		allowed = true
+	case extensionClientID:
+		allowed = origin == "chrome-extension://"+extensionID
+	}
+	if !allowed {
+		r.w.Header().Del("Access-Control-Allow-Origin")
+		return invalidRequest("origin %s not allowed for client: %s", origin, client.ID)
+	}
+	return nil
+}
+
+func (r *request) json(status int, body any) error {
+	return r.jsonAs("application/json; charset=utf-8", status, body)
+}
+
+func (r *request) jsonAs(kind string, status int, body any) error {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	r.w.Header().Set("Content-Type", kind)
+	r.status, r.page = status, data
+	return nil
+}
+
+func (r *request) html(status int, page string) error {
+	r.w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	r.status, r.page = status, []byte(page)
+	return nil
+}
+
+func (r *request) redirect(status int, to string) error {
+	r.w.Header().Set("Location", to)
+	return r.html(status, "Redirecting to "+html.EscapeString(to)+".")
+}
+
+func (r *request) noStore() { r.w.Header().Set("Cache-Control", "no-store") }
+
+// fail answers with an error: a page for a browser, JSON for everyone else.
+func (r *request) fail(it endpoint, err error) {
+	answer := answerOf(err)
+	r.log(it, answer, err)
+	switch {
+	case it.answerError != nil:
+		it.answerError(r, answer)
+	case prefersPage(r.r.Header.Get("Accept")):
+		r.showError(answer)
+	default:
+		_ = r.json(answer.Status, answer.body())
+	}
+}
+
+func (r *request) log(it endpoint, answer *Error, err error) {
+	attributes := []any{
+		"route", it.name, "error", answer.Code, "description", answer.Description,
+		"grantType", r.params.get("grant_type"), "status", answer.Status,
+	}
+	if r.client != nil {
+		attributes = append(attributes, "clientId", r.client.ID)
+	}
+	if answer.Detail != "" {
+		attributes = append(attributes, "detail", answer.Detail)
+	}
+	switch {
+	case answer.Status >= http.StatusInternalServerError:
+		slog.ErrorContext(r.r.Context(), "request failed", append(attributes, "cause", err)...)
+	case it.event != "":
+		slog.WarnContext(r.r.Context(), it.event, attributes...)
+	}
+}
+
+// showError sends the browser to LobeHub's page for errors.
+func (r *request) showError(answer *Error) {
+	pairs := []pair{{"error", answer.Code}}
+	if answer.Description != "" {
+		pairs = append(pairs, pair{"error_description", answer.Description})
+	}
+	_ = r.redirect(http.StatusFound, r.site()+"/oauth/error?"+encode(pairs))
+}
+
+// site is where LobeHub's pages are. They are on the same domain as an endpoint
+// that the main service passed on, whatever that domain is.
+func (r *request) site() string {
+	if r.entry.Forwarded {
+		return ""
+	}
+	return clients.Origin(r.config.Deployment.AppURL)
+}
+
+// prefersPage tells whether the client would rather have HTML than JSON.
+func prefersPage(accept string) bool {
+	type match struct {
+		quality     float64
+		specificity int
+		position    int
+	}
+	best := func(kind, subtype string) match {
+		out := match{position: 1 << 30}
+		for i, part := range strings.Split(accept, ",") {
+			fields := strings.Split(part, ";")
+			name := strings.ToLower(strings.TrimSpace(fields[0]))
+			specificity := slices.Index([]string{"*/*", kind + "/*", kind + "/" + subtype}, name) + 1
+			if specificity == 0 {
+				continue
+			}
+			quality := 1.0
+			for _, field := range fields[1:] {
+				if value, ok := strings.CutPrefix(strings.TrimSpace(field), "q="); ok {
+					quality, _ = strconv.ParseFloat(value, 64)
+				}
+			}
+			if specificity > out.specificity {
+				out = match{quality, specificity, i}
+			}
+		}
+		return out
+	}
+	asJSON, asHTML := best("application", "json"), best("text", "html")
+	if asHTML.quality != asJSON.quality {
+		return asHTML.quality > asJSON.quality
+	}
+	if asHTML.specificity != asJSON.specificity {
+		return asHTML.specificity > asJSON.specificity
+	}
+	return asHTML.position < asJSON.position
+}
+
+// challenge adds a WWW-Authenticate header.
+func (r *request) challenge(scheme, realm string, err *Error) {
+	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	value := scheme + ` realm="` + quote.Replace(realm) + `"`
+	if err != nil {
+		value += `, error="` + quote.Replace(err.Code) + `", error_description="` + quote.Replace(err.Description) + `"`
+		if err.Scope != "" {
+			value += `, scope="` + quote.Replace(err.Scope) + `"`
+		}
+	}
+	r.w.Header().Add("WWW-Authenticate", value)
+}

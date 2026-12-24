@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { POST } from './route';
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   getInteractionDetails: vi.fn(),
   getInteractionResult: vi.fn(),
   getUserAuth: vi.fn(),
-  grantConsentPrompt: vi.fn(),
+  approveConsent: vi.fn(),
   resolveReviewAccess: vi.fn(),
 }));
 
@@ -42,7 +43,7 @@ vi.mock('@lobechat/utils/server', () => ({ getUserAuth: mocks.getUserAuth }));
 vi.mock('@/server/services/oidc', () => ({
   OIDCService: {
     initialize: vi.fn(async () => ({
-      grantConsentPrompt: mocks.grantConsentPrompt,
+      approveConsent: mocks.approveConsent,
       getInteractionDetails: mocks.getInteractionDetails,
       getInteractionResult: mocks.getInteractionResult,
     })),
@@ -84,7 +85,7 @@ describe('POST /oidc/consent', () => {
   });
 
   it('returns 400 when the interaction session is gone', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
 
     const response = await POST(createRequest({ consent: 'accept', uid: 'uid-1' }));
 
@@ -119,20 +120,18 @@ describe('POST /oidc/consent', () => {
       );
       expect(response.headers.get('set-cookie')).toContain('_session=;');
       expect(mocks.clearCurrentOIDCSession).toHaveBeenCalledTimes(1);
-      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+      expect(mocks.approveConsent).not.toHaveBeenCalled();
       expect(mocks.getInteractionResult).not.toHaveBeenCalled();
     });
 
     it('grants as usual when the session belongs to the signed-in account', async () => {
       mocks.getUserAuth.mockResolvedValue({ userId: 'user-old' });
-      mocks.grantConsentPrompt.mockResolvedValue('grant-1');
+      mocks.approveConsent.mockResolvedValue('http://internal-host/oidc/auth/uid-1');
 
       await POST(createRequest({ consent: 'accept', uid: 'uid-1' }));
 
       expect(mocks.clearCurrentOIDCSession).not.toHaveBeenCalled();
-      expect(mocks.getInteractionResult).toHaveBeenCalledWith('uid-1', {
-        consent: { grantId: 'grant-1' },
-      });
+      expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user-old');
     });
   });
 
@@ -142,7 +141,7 @@ describe('POST /oidc/consent', () => {
         params: { client_id: 'gated-client' },
         prompt: { details: {}, name: 'consent' },
       });
-      mocks.grantConsentPrompt.mockResolvedValue('grant-1');
+      mocks.approveConsent.mockResolvedValue('http://internal-host/oidc/auth/uid-1');
     });
 
     it('sends a user without access back to the consent page with the reason', async () => {
@@ -159,7 +158,7 @@ describe('POST /oidc/consent', () => {
       });
       expect(response.status).toBe(303);
       expect(response.headers.get('location')).toBe('/oauth/consent/uid-1?accessError=codeInvalid');
-      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+      expect(mocks.approveConsent).not.toHaveBeenCalled();
       expect(mocks.getInteractionResult).not.toHaveBeenCalled();
     });
 
@@ -171,9 +170,7 @@ describe('POST /oidc/consent', () => {
         clientId: 'gated-client',
         userId: 'user-1',
       });
-      expect(mocks.getInteractionResult).toHaveBeenCalledWith('uid-1', {
-        consent: { grantId: 'grant-1' },
-      });
+      expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user-1');
     });
 
     it('does not check access when the user denies', async () => {
@@ -194,7 +191,7 @@ describe('POST /oidc/consent', () => {
           name: 'consent',
         },
       });
-      mocks.grantConsentPrompt.mockResolvedValue('grant-1');
+      mocks.approveConsent.mockResolvedValue('http://internal-host/oidc/auth/uid-1');
     });
 
     it('denies the grant when the reviewer cannot read the acceptance', async () => {
@@ -206,7 +203,7 @@ describe('POST /oidc/consent', () => {
         error: 'access_denied',
         error_description: 'No access to this acceptance',
       });
-      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+      expect(mocks.approveConsent).not.toHaveBeenCalled();
     });
 
     it('tells the toolbar it was opened away from the preview origin', async () => {
@@ -228,7 +225,7 @@ describe('POST /oidc/consent', () => {
           error_description: 'Open this acceptance from its preview address',
         });
       }
-      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+      expect(mocks.approveConsent).not.toHaveBeenCalled();
     });
 
     it('grants a reviewer who can read the acceptance', async () => {
@@ -241,9 +238,7 @@ describe('POST /oidc/consent', () => {
         'user-1',
         '7f0c9a7e-0000-4000-8000-000000000001',
       );
-      expect(mocks.getInteractionResult).toHaveBeenCalledWith('uid-1', {
-        consent: { grantId: 'grant-1' },
-      });
+      expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user-1');
     });
   });
 });

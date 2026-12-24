@@ -8,7 +8,10 @@ import {
   oidcSessions,
   users,
 } from '@lobechat/database/schemas';
+import { GrantService } from '@lobechat/proto/oidc';
 import { eq } from 'drizzle-orm';
+
+import { oidcServiceClient } from './service';
 
 export const OIDC_USER_INACTIVE_ERROR_MESSAGE = 'OIDC user is no longer active';
 
@@ -53,6 +56,12 @@ type OIDCUserArtifactTable = (typeof OIDC_USER_ARTIFACT_TABLES)[number];
  * from minting replacement tokens after the account is disabled.
  */
 export const revokeOIDCArtifactsByUserId = async (db: LobeChatDatabase, userId: string) => {
+  const service = oidcServiceClient(GrantService);
+  if (service) {
+    await service.revokeUser({ accountId: userId });
+    return;
+  }
+
   await db.transaction(async (tx) => {
     const deleteByUserId = async (table: OIDCUserArtifactTable) =>
       tx.delete(table).where(eq(table.userId, userId));

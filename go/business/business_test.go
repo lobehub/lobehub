@@ -12,8 +12,8 @@ func TestValidateNamesTheMissingSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	slots := business.Default()
-	slots.Greeting = nil
-	if err := slots.Validate(); err == nil || !strings.Contains(err.Error(), "Greeting") {
+	slots.Rules = nil
+	if err := slots.Validate(); err == nil || !strings.Contains(err.Error(), "Rules") {
 		t.Fatalf("got %v", err)
 	}
 }

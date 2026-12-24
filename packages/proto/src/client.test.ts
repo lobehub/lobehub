@@ -6,20 +6,18 @@ import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createGoClient } from './client';
-import { HelloService } from './gen/lobehub/hello/v1/hello_pb';
+import { HostService } from './oidc';
 
 describe('createGoClient', () => {
   let server: Server | undefined;
 
-  const listen = async (
-    sayHello: (name: string, authorization: string | null) => Promise<string>,
-  ) => {
+  const listen = async (nameOf: (authorization: string | null) => Promise<string>) => {
     server = createServer(
       connectNodeAdapter({
         routes: (router) =>
-          router.service(HelloService, {
-            sayHello: async ({ name }, { requestHeader }) => ({
-              message: await sayHello(name, requestHeader.get('authorization')),
+          router.service(HostService, {
+            resolveAccount: async (_, { requestHeader }) => ({
+              name: await nameOf(requestHeader.get('authorization')),
             }),
           }),
       }),
@@ -34,19 +32,19 @@ describe('createGoClient', () => {
   });
 
   it('presents its credential with every call', async () => {
-    const baseUrl = await listen(async (name, authorization) => `${name} ${authorization}`);
-    const client = createGoClient(HelloService, { baseUrl, token: 'secret' });
+    const baseUrl = await listen(async (authorization) => String(authorization));
+    const client = createGoClient(HostService, { baseUrl, token: 'secret' });
 
-    await expect(client.sayHello({ name: 'a' })).resolves.toMatchObject({
-      message: 'a Bearer secret',
+    await expect(client.resolveAccount({ accountId: 'a' })).resolves.toMatchObject({
+      name: 'Bearer secret',
     });
   });
 
   it('gives up on a service that does not answer', async () => {
     const baseUrl = await listen(() => new Promise(() => {}));
-    const client = createGoClient(HelloService, { baseUrl, timeoutMs: 50, token: 'secret' });
+    const client = createGoClient(HostService, { baseUrl, timeoutMs: 50, token: 'secret' });
 
-    const error = await client.sayHello({ name: 'a' }).catch(ConnectError.from);
+    const error = await client.resolveAccount({ accountId: 'a' }).catch(ConnectError.from);
     expect(error).toMatchObject({ code: Code.DeadlineExceeded });
   });
 });

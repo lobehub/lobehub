@@ -131,6 +131,16 @@ declare global {
        * APP_URL. The provider keeps answering on APP_URL as well.
        */
       OIDC_ISSUER_ORIGIN?: string;
+      /** The credential the service presents when it calls this server (its `OIDC_HOST_TOKEN`). */
+      OIDC_SERVICE_HOST_TOKEN?: string;
+      /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
+      OIDC_SERVICE_TOKEN?: string;
+      /**
+       * Internal address of the OIDC service written in Go (see `go/README.md`). When set, it
+       * answers every `/oidc` protocol request and keeps the state; without it, the provider built
+       * into this server does. Both use the same tables, so a deployment can switch either way.
+       */
+      OIDC_SERVICE_URL?: string;
     }
   }
 }
@@ -228,6 +238,9 @@ export const getAuthConfig = () => {
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
       OIDC_ISSUER_ORIGIN: z.string().url().optional(),
+      OIDC_SERVICE_URL: z.string().url().optional(),
+      OIDC_SERVICE_TOKEN: z.string().min(32).optional(),
+      OIDC_SERVICE_HOST_TOKEN: z.string().min(32).optional(),
 
       // OAuth open platform — every switch is off unless set to `1`
       // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
@@ -341,6 +354,9 @@ export const getAuthConfig = () => {
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
       OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
+      OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
+      OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
+      OIDC_SERVICE_HOST_TOKEN: process.env.OIDC_SERVICE_HOST_TOKEN || undefined,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
       OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',

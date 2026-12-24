@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,21 +18,25 @@ import (
 const deployment = `package main
 
 import (
-	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/server"
 )
 
 func main() {
 	slots := business.Default()
-	slots.Greeting = func(_ context.Context, name string) (string, error) {
-		if name == "nobody" {
+	slots.Clients = func() []clients.Client {
+		return []clients.Client{{ID: "cloud", Name: "Cloud"}}
+	}
+	slots.Routes = func(_ business.Deployment, mounts business.Mounts) error {
+		mounts.Internal.HandleFunc("/lobehub.cloud/wait", func(http.ResponseWriter, *http.Request) {
 			fmt.Println("waiting")
 			select {}
-		}
-		return "Cloud greets " + name, nil
+		})
+		return nil
 	}
 	server.Run(slots)
 }
@@ -49,12 +54,12 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 		if code := status(t, p.address+"/readyz"); code != 200 {
 			t.Fatalf("/readyz: %d", code)
 		}
-		got, err := say(t.Context(), p.address, token, "Go")
+		got, err := describe(t.Context(), p.address, token, "cloud")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.GetMessage() != "Cloud greets Go" {
-			t.Errorf("got %q", got.GetMessage())
+		if got.GetClient().GetName() != "Cloud" {
+			t.Errorf("got %v", got)
 		}
 		p.signal(t)
 		if err := p.wait(t, shutdownLimit); err != nil {
@@ -64,7 +69,13 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 
 	t.Run("a second signal stops at once", func(t *testing.T) {
 		p := launch(t, binary, db.URL)
-		go func() { _, _ = say(t.Context(), p.address, token, "nobody") }()
+		go func() {
+			r, _ := http.NewRequest(http.MethodPost, p.address+"/lobehub.cloud/wait", nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			if answer, err := http.DefaultClient.Do(r); err == nil {
+				_ = answer.Body.Close()
+			}
+		}()
 		if line, err := p.stdout.ReadString('\n'); err != nil || line != "waiting\n" {
 			t.Fatalf("got %q, %v", line, err)
 		}
@@ -98,8 +109,10 @@ type process struct {
 func launch(t *testing.T, binary, databaseURL string) process {
 	t.Helper()
 	cmd := exec.Command(binary)
-	cmd.Env = append(os.Environ(),
-		"OIDC_INTERNAL_ADDR=127.0.0.1:0", "OIDC_DATABASE_URL="+databaseURL, "OIDC_SERVICE_TOKENS=lobehub-server="+token)
+	cmd.Env = append(os.Environ(), "OIDC_INTERNAL_ADDR=127.0.0.1:0")
+	for name, value := range environment(databaseURL) {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

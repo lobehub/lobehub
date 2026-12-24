@@ -1,9 +1,11 @@
+import { errors } from 'oidc-provider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-adapter';
 
 import { OIDCService } from '.';
 import { getOIDCProvider } from './oidcProvider';
+import { InteractionNotFoundError } from './types';
 
 const dbMocks = vi.hoisted(() => ({
   findFirstClient: vi.fn(),
@@ -86,7 +88,7 @@ describe('OIDCService', () => {
     vi.mocked(getOIDCProvider).mockResolvedValue(provider as any);
 
     const service = await OIDCService.initialize();
-    await service.getClientMetadata('client-1');
+    await service.getConsentClientMetadata('client-1');
 
     expect(getOIDCProvider).toHaveBeenCalledTimes(1);
     expect(provider.Client.find).toHaveBeenCalledWith('client-1');
@@ -106,6 +108,21 @@ describe('OIDCService', () => {
     expect(createContextForInteractionDetails).toHaveBeenCalledWith('uid-1');
     expect(provider.interactionDetails).toHaveBeenCalledWith({ id: 'req' }, { id: 'res' });
     expect(result).toEqual({ prompt: 'login' });
+  });
+
+  it('getInteractionDetails tells an interaction that is over from a failure', async () => {
+    const provider = createMockProvider();
+    vi.mocked(createContextForInteractionDetails).mockResolvedValue({ req: {}, res: {} } as any);
+    const service = new OIDCService(provider as any);
+
+    provider.interactionDetails.mockRejectedValue(new errors.SessionNotFound('session not found'));
+    await expect(service.getInteractionDetails('uid-1')).rejects.toBeInstanceOf(
+      InteractionNotFoundError,
+    );
+
+    const failure = new Error('database exploded');
+    provider.interactionDetails.mockRejectedValue(failure);
+    await expect(service.getInteractionDetails('uid-1')).rejects.toBe(failure);
   });
 
   it('getInteractionResult should return provider interaction result', async () => {

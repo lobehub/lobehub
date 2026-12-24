@@ -58,8 +58,8 @@ const DISCOVERY_PROVIDER_PATH = '/.well-known/openid-configuration';
  * The host a request was addressed to. The forwarded host wins: a proxy in front of the app
  * (the lobehub.com gateway) records the host the client asked for there.
  */
-const requestedHost = (headers: Record<string, string>) =>
-  (headers['x-forwarded-host'] || headers['host'])?.split(',')[0]?.trim().toLowerCase();
+export const requestedHost = (headers: Record<string, string>) =>
+  (headers['x-forwarded-host'] || headers['host'] || '').split(',')[0].trim().toLowerCase();
 
 /**
  * Once the issuer has moved off APP_URL, discovery asked for on APP_URL's own host still

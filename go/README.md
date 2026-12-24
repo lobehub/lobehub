@@ -9,7 +9,9 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `caller`                             | Which internal service sent a request, by its own token                      |
 | `business`                           | Business Slots: what a deployment may replace                                |
 | `oidc/store`                         | Queries, the generated code for them, and `grants.sql`                       |
-| `hello`                              | An example service that uses every layer                                     |
+| `oidc/provider`                      | The OAuth and OpenID Connect endpoints                                       |
+| `oidc/rpc`, `oidc/host`              | The internal API, and the calls back to the main service                     |
+| `oidc/clients`, `oidc/keys`          | Client metadata; signing keys, cookie signatures and stored secrets          |
 | `testdb`                             | A database for each test, built from the real migrations                     |
 | `gen`, `schema.sql`, `oidc/store/db` | Generated. Do not edit                                                       |
 
@@ -31,7 +33,7 @@ Another module replaces a slot by calling `server.Run` with its own values:
 ```go
 func main() {
 	slots := business.Default()
-	slots.Greeting = greet
+	slots.Rules = rules
 	server.Run(slots)
 }
 ```
@@ -40,11 +42,16 @@ Code that a deployment needs must not be in an `internal` package.
 
 ## Configuration
 
-| Variable                                 | Meaning                                                                                                                                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `OIDC_SERVICE_TOKENS`                    | Required. `name=token` pairs separated by commas, one token per caller, at least 32 characters. A name has lowercase letters, digits and hyphens. To rotate a token, list the caller twice |
-| `OIDC_DATABASE_URL`, else `DATABASE_URL` | LobeHub's database. Use an account with the rights in [`grants.sql`](oidc/store/grants.sql)                                                                                                |
-| `OIDC_INTERNAL_ADDR`                     | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                             |
+| Variable                                   | Meaning                                                                                                                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OIDC_SERVICE_TOKENS`                      | Required. `name=token` pairs separated by commas, one token per caller, at least 32 characters. A name has lowercase letters, digits and hyphens. To rotate a token, list the caller twice                                            |
+| `OIDC_DATABASE_URL`, else `DATABASE_URL`   | LobeHub's database. Use an account with the rights in [`grants.sql`](oidc/store/grants.sql)                                                                                                                                           |
+| `OIDC_HOST_URL`, `OIDC_HOST_TOKEN`         | Required. The main server's `/api/oidc-host`, and the credential for it, which is `OIDC_SERVICE_HOST_TOKEN` there                                                                                                                     |
+| `APP_URL`, `JWKS_KEY`, `KEY_VAULTS_SECRET` | Required. The same values as in the main server, as with every other variable it reads for OIDC: `KEY_VAULTS_FALLBACK_SECRET`, `MARKET_BASE_URL`, `OIDC_ISSUER_ORIGIN`, `OIDC_ENABLE_*`, `OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL` |
+| `OIDC_PUBLIC_ADDR`, `OIDC_PUBLIC_URL`      | The port and the address of the service's own domain. Leave both out when it has none                                                                                                                                                 |
+| `OIDC_INTERNAL_ADDR`                       | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                                                                        |
+
+The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 
@@ -58,4 +65,11 @@ cd go && go vet ./... && go test -race -count=1 ./...
 
 `-count=1` matters: Go caches results without noticing a changed migration. The databases are left behind when a run is killed, so use a container that can be thrown away.
 
-Tests that need the database are skipped without the variable, except in CI. Set `GO_TEST_TYPESCRIPT=1` to also run the TypeScript client against the server.
+Tests that need the database are skipped without the variable, except in CI.
+
+The comparison sends the same requests to the provider in Node and to this service, and expects the same answers, cookies and rows:
+
+```bash
+export OIDC_PARITY_DATABASE_URL=$GO_TEST_DATABASE_URL
+bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
+```

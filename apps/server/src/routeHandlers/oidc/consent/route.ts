@@ -11,6 +11,7 @@ import {
 } from '@/libs/oidc-provider/session-cleanup';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
+import { InteractionNotFoundError, type OidcInteractionResult } from '@/server/services/oidc/types';
 import { appendSetCookie, type RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-oidc:consent');
@@ -81,7 +82,7 @@ export async function POST(request: RouteRequest) {
         'Error: Interaction details not found - %s',
         error instanceof Error ? error.message : 'unknown error',
       );
-      if (error instanceof Error && error.message.includes('interaction session not found')) {
+      if (error instanceof InteractionNotFoundError) {
         return Response.json(
           {
             error: 'invalid_request',
@@ -99,7 +100,8 @@ export async function POST(request: RouteRequest) {
       prompt.name === 'consent' && isAcceptanceReviewClient(details.params.client_id as string)
         ? await reviewTargetOf(details.params.resource)
         : undefined;
-    let result;
+    let result: OidcInteractionResult | undefined;
+    let approvedBy: string | undefined;
     if (
       reviewTarget?.allowed === false &&
       reviewTarget.kind === 'acceptance' &&
@@ -152,10 +154,7 @@ export async function POST(request: RouteRequest) {
           });
         }
 
-        const grantId = await oidcService.grantConsentPrompt(userId!, details);
-        result = { consent: { grantId } };
-
-        log('Consent result prepared with grantId');
+        approvedBy = userId!;
       }
       log('User %s the authorization', consent);
     } else {
@@ -169,7 +168,9 @@ export async function POST(request: RouteRequest) {
 
     log('Interaction Result: %O', result);
 
-    const internalRedirectUrlString = await oidcService.getInteractionResult(uid, result);
+    const internalRedirectUrlString = approvedBy
+      ? await oidcService.approveConsent(uid, approvedBy)
+      : await oidcService.getInteractionResult(uid, result!);
     log('OIDC Provider internal redirect URL string: %s', internalRedirectUrlString);
 
     // The gateway rewrites Host on the way to the origin, so the server cannot tell which

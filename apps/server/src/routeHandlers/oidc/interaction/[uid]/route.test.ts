@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { GET } from './route';
@@ -218,7 +219,7 @@ describe('GET /oidc/interaction/[uid]', () => {
   });
 
   it('returns 400 when the interaction session is not found', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
 
     const response = await GET(createRequest('uid-5'), createProps('uid-5'));
 

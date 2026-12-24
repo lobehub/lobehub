@@ -42,9 +42,9 @@ const finishFreshSignIn = async (request: RouteRequest, uid: string) => {
   // tab between the login and consent prompts; otherwise let the consent page sort it out.
   if (details.session?.accountId && details.session.accountId !== accountId) return;
 
-  let result;
+  let resume: string;
   if (details.prompt.name === 'login') {
-    result = { login: { accountId, remember: true } };
+    resume = await oidcService.getInteractionResult(uid, { login: { accountId, remember: true } });
   } else if (details.prompt.name === 'consent') {
     // A gated client may still need an access code, which only the consent page can collect.
     const access = await authorizeOIDCClientAccess({
@@ -52,12 +52,11 @@ const finishFreshSignIn = async (request: RouteRequest, uid: string) => {
       userId: accountId,
     });
     if (!access.allowed) return;
-    result = { consent: { grantId: await oidcService.grantConsentPrompt(accountId, details) } };
+    resume = await oidcService.approveConsent(uid, accountId);
   } else {
     return;
   }
 
-  const resume = await oidcService.getInteractionResult(uid, result);
   // The gateway rewrites Host on the way to the origin, so only a relative Location keeps the
   // browser on the origin that holds the interaction cookies.
   const { hash, pathname, search } = new URL(resume);

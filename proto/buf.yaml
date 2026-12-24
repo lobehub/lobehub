@@ -11,5 +11,5 @@ breaking:
   use:
     - FILE
   ignore:
-    # The example service is nobody's contract.
+    # The example service of the first version, which nobody ever called.
     - lobehub/hello
