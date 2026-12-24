@@ -294,6 +294,36 @@ describe('DocumentIdMode', () => {
     expect(flushSave).toHaveBeenCalledWith('doc-1');
   });
 
+  it('should save right away on pagehide', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    expect(flushSave).toHaveBeenCalledWith('doc-1');
+  });
+
+  it('should only save the current document once the canvas moved on', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const { rerender, unmount } = render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+    rerender(<DocumentIdMode documentId="doc-2" editor={editor} />);
+    flushSave.mockClear();
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(flushSave.mock.calls).toEqual([['doc-2']]);
+
+    unmount();
+    flushSave.mockClear();
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(flushSave).not.toHaveBeenCalled();
+  });
+
   it('should read unread edits into the store when the canvas leaves the document', () => {
     const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
     const { rerender, unmount } = render(<DocumentIdMode documentId="doc-1" editor={editor} />);

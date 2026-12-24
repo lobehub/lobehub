@@ -96,6 +96,8 @@ export class EditorActionImpl {
   readonly #syncCostMs = new Map<string, number>();
   /** How long exporting the loaded body as JSON took, for estimates before the first save. */
   readonly #loadExportMs = new Map<string, number>();
+  /** Documents whose edits are read soon after each keystroke (`setEagerEditorSync`). */
+  readonly #eagerSync = new Set<string>();
   /** Size and duration of the last body save of each document. */
   readonly #saveStats = new Map<string, { bytes: number; durationMs: number }>();
   /**
@@ -203,6 +205,23 @@ export class EditorActionImpl {
    */
   discardEditorSync = (documentId: string): void => {
     this.#dropAhead(documentId);
+    for (const map of [this.#syncCostMs, this.#loadExportMs, this.#saveStats])
+      map.delete(documentId);
+    this.#eagerSync.delete(documentId);
+  };
+
+  /**
+   * Read a document's edits shortly after each keystroke instead of only when
+   * it saves: while the edit lock is degraded, the local recovery draft is
+   * written from the store and must follow the typing.
+   */
+  setEagerEditorSync = (documentId: string, eager: boolean): void => {
+    if (!eager) {
+      this.#eagerSync.delete(documentId);
+      return;
+    }
+    this.#eagerSync.add(documentId);
+    this.flushEditorSync(documentId);
   };
 
   #scheduleSync = (id: string): void => {
@@ -369,7 +388,7 @@ export class EditorActionImpl {
 
     if (!doc.collab && doc.autoSave !== false) {
       this.#get().triggerDebouncedSave(id);
-      return;
+      if (!this.#eagerSync.has(id)) return;
     }
     this.#scheduleSync(id);
   };
@@ -423,7 +442,7 @@ export class EditorActionImpl {
 
     // A removed document takes its unread edits with it (a scope reset drops the
     // previous identity's documents without saving them).
-    if (payload.type === 'deleteDocument') this.#dropAhead(payload.id);
+    if (payload.type === 'deleteDocument') this.discardEditorSync(payload.id);
     // Compares references only: a deep compare walks the whole body of every
     // document, a multi-megabyte tree on a long page.
     if (isSameDocumentMap(documents, nextDocuments)) return;
