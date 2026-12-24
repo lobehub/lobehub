@@ -436,7 +436,7 @@ func (s *modelStream) googleChunk(chunk *js.Object) []Event {
 
 	parts, _ := js.AsArray(maybe(maybe(candidate, "content"), "parts"))
 	signature := func(part any) any {
-		return scopedState(get(part, "thoughtSignature"), s.thoughtScope, "thought_signature")
+		return scopedState(get(part, "thoughtSignature"), s.thoughtScope)
 	}
 	var calls []any
 	text := ""
@@ -542,7 +542,7 @@ func (s *modelStream) googleParts(chunk *js.Object, candidate any, parts []any, 
 		default:
 			continue
 		}
-		data.Set("thoughtSignature", scopedState(get(part, "thoughtSignature"), s.thoughtScope, "thought_signature"))
+		data.Set("thoughtSignature", scopedState(get(part, "thoughtSignature"), s.thoughtScope))
 		events = append(events, event(kind, data))
 	}
 	return events

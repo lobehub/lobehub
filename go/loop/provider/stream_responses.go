@@ -247,7 +247,7 @@ func (s *modelStream) responseItemDone(item any) []Event {
 		}
 		return []Event{event("text", nil)}
 	}
-	encrypted := scopedState(get(item, "encrypted_content"), s.reasoningScope, "reasoning")
+	encrypted := scopedState(get(item, "encrypted_content"), s.reasoningScope)
 	summarized := false
 	if summary := get(item, "summary"); !js.Nullish(summary) {
 		for _, part := range items(summary, "chunk.item.summary?", "some") {

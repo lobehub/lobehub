@@ -13,6 +13,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
 func gated(t *testing.T, answers http.HandlerFunc) (*Upstream, *world) {
@@ -185,5 +186,50 @@ func TestBilledRequestWaitsForTheGateway(t *testing.T) {
 	_, err := u.Call(t.Context(), ask(paid("anthropic", "claude-sonnet-4-5", "v")), none)
 	if failure := failureOf(t, err); !strings.Contains(fmt.Sprint(failure), "busy") {
 		t.Fatal(failure)
+	}
+}
+
+// State a vendor returns can only be sent back to the channel that answered,
+// which is not the one asked for when the gateway fell back on its own.
+func TestStateBelongsToTheChannelThatAnswered(t *testing.T) {
+	const answer = `data: {"responseId":"r","candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"look","args":{}},"thoughtSignature":"c2ln"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}` + "\n\n"
+	signed := func(asked string, served http.Header) string {
+		u, _ := gated(t, func(out http.ResponseWriter, _ *http.Request) {
+			for name, values := range served {
+				out.Header()[name] = values
+			}
+			out.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(out, answer)
+		})
+		route := paid("google", "gemini-2.5-flash", "v")
+		route.ChannelId = asked
+		signature := ""
+		_, err := u.Call(t.Context(), ask(route), func(event provider.Event) error {
+			if calls, ok := js.AsArray(event.Data); ok && event.Type == "tool_calls" {
+				signature = js.AsString(js.AsObject(calls[0]).Get("thoughtSignature"))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signature
+	}
+	first, second := signed("first", nil), signed("second", nil)
+	if first == "" || first == second {
+		t.Fatalf("%q and %q", first, second)
+	}
+	from := func(router, channel string) http.Header {
+		return http.Header{"Loop-Router-Id": {router}, "Loop-Channel-Id": {channel}}
+	}
+	if got := signed("first", from("r", "second")); got != second {
+		t.Errorf("kept as %q, not %q", got, second)
+	}
+	if got := signed("first", from("other", "first")); got == "" || got == first {
+		t.Errorf("another router's channel kept as %q", got)
+	}
+	// Nothing tells a channel without an id from its neighbours.
+	if got := signed("first", from("r", "")); got != "" {
+		t.Errorf("an unnamed channel kept %q", got)
 	}
 }

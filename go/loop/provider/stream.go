@@ -31,7 +31,7 @@ type reading struct {
 	includeUsage bool
 	// streaming is false when the request asked for one JSON document.
 	streaming                    bool
-	reasoningScope, thoughtScope string
+	reasoningScope, thoughtScope stateScope
 	// endpoint is the channel's address as shown in an error.
 	endpoint string
 	// address is the same address in full, deployment the name an Azure model goes by.
@@ -290,11 +290,11 @@ func (s *modelStream) recordCost(chunk any) {
 	}
 }
 
-func scopedState(signature any, scope, kind string) any {
-	if !js.Truthy(signature) || scope == "" {
+func scopedState(signature any, scope stateScope) any {
+	if !js.Truthy(signature) || scope.channel == "" {
 		return js.Undefined
 	}
-	return scopedSignature + kind + ":" + scope + ":" + js.ToString(signature)
+	return scopedSignature + scope.kind + ":" + scope.fingerprint() + ":" + js.ToString(signature)
 }
 
 func isNaN(value any) bool { n, ok := value.(float64); return ok && math.IsNaN(n) }

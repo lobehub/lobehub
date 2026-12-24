@@ -34,6 +34,23 @@ export const confirmJoined = async (db: LobeChatDatabase, scope: SteerQueueScope
   );
 };
 
+/** Which of these follow-ups a Go turn wrote into the conversation, from the database alone. */
+export const readWrittenFollowUps = async (
+  db: LobeChatDatabase,
+  scope: SteerQueueScope,
+  entryIdList: string[],
+): Promise<Set<string>> => {
+  const ids = sql.join(
+    entryIdList.map((id) => sql`${id}`),
+    sql`,`,
+  );
+  const receipts = await db
+    .select({ ids: entryIds })
+    .from(messages)
+    .where(and(userMessagesOf(scope), sql`jsonb_exists_any(${entryIds}, array[${ids}]::text[])`));
+  return new Set(receipts.flatMap(({ ids }) => ids));
+};
+
 /** A new drain may include entries from a committed batch alongside new
  * sends. Check the individual receipts before deciding which ones to merge. */
 export const unwrittenFollowUps = async (
@@ -42,15 +59,11 @@ export const unwrittenFollowUps = async (
   entries: QueuedFollowUp[],
 ) => {
   if (!entries.length) return [];
-  const ids = sql.join(
-    entries.map(({ id }) => sql`${id}`),
-    sql`,`,
+  const written = await readWrittenFollowUps(
+    db,
+    scope,
+    entries.map(({ id }) => id),
   );
-  const receipts = await db
-    .select({ ids: entryIds })
-    .from(messages)
-    .where(and(userMessagesOf(scope), sql`jsonb_exists_any(${entryIds}, array[${ids}]::text[])`));
-  const written = new Set(receipts.flatMap(({ ids }) => ids));
   const confirmed = entries.filter(({ id }) => written.has(id)).map(({ id }) => id);
   if (confirmed.length) await redisService.steerQueue.confirmWritten(scope, confirmed);
   return entries.filter(({ id }) => !written.has(id));

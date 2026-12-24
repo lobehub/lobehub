@@ -18,8 +18,11 @@ import (
 )
 
 const (
-	// said marks an answer of the gateway itself.
+	// gatewayHeader marks an answer of the gateway itself.
 	gatewayHeader = "Loop-Gateway"
+	// These name the channel of a request, and in an answer the one that gave it.
+	routerHeader  = "Loop-Router-Id"
+	channelHeader = "Loop-Channel-Id"
 	// moves is how many other routes one call accepts. More means the two sides
 	// do not agree on what a revision is.
 	moves = 5
@@ -56,7 +59,12 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		kind := answer.Header.Get(gatewayHeader)
 		if kind == "" {
 			defer func() { _ = answer.Body.Close() }()
-			return converted.Read(ctx, answer, u.reading(request, ch), emit)
+			options := u.reading(request, ch)
+			// The gateway goes on with the next channel by itself when the body suits it.
+			if _, named := answer.Header[channelHeader]; named {
+				options.Served = &provider.Channel{RouterID: answer.Header.Get(routerHeader), ID: answer.Header.Get(channelHeader)}
+			}
+			return converted.Read(ctx, answer, options, emit)
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
 		_ = answer.Body.Close()
@@ -126,7 +134,7 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 	for name, value := range map[string]string{
 		"Authorization": "Bearer " + u.ServiceToken, "Loop-Turn-Id": request.Turn, "Loop-Llm-Call-Id": request.LLMCall,
 		"Loop-Step": strconv.Itoa(request.Step), "Loop-Trigger": trigger, "Loop-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
-		"Loop-Route-Revision": route.GetRevision(), "Loop-Router-Id": route.GetRouterId(), "Loop-Channel-Id": route.GetChannelId(),
+		"Loop-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
 		"Loop-Model": route.GetModel(), "Loop-Upstream-Url": r.URL,
 	} {
 		if value != "" {

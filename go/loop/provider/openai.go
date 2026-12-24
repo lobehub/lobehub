@@ -328,7 +328,7 @@ func (c *conversion) openAIRequest(runtime openAIRuntime, base, path, accept str
 func (c *conversion) completionMessages(runtime openAIRuntime, model, upstream string, messages []any) ([]any, error) {
 	name := strings.ToLower(model)
 	replaysReasoning := matchesAny(name, []string{"deepseek", "glm", "kimi"})
-	scope := c.signatureScope("thought_signature", upstream, "chat_completions")
+	scope := c.signatureScope("thought_signature", upstream, "chat_completions").fingerprint()
 	converted := make([]any, len(messages))
 	for i, item := range messages {
 		message := js.AsObject(item)

@@ -122,7 +122,7 @@ func (c *conversion) openAIResponses(runtime openAIRuntime, payload, plan *js.Ob
 
 // responsesInput is convertOpenAIResponseInputs with strict tool pairing.
 func (c *conversion) responsesInput(runtime openAIRuntime, model string, messages []any, mode string, anchored map[int][]any) ([]any, error) {
-	scope := c.signatureScope("reasoning", model, "responses")
+	scope := c.signatureScope("reasoning", model, "responses").fingerprint()
 	paired, custom := pairedOutputs(messages), map[string]bool{}
 	for _, item := range messages {
 		if message := js.AsObject(item); message.Get("role") == "assistant" {

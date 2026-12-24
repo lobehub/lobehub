@@ -396,7 +396,7 @@ func (s *modelStream) toolDeltas(calls []any, qwen bool) []any {
 			"id", id, "index", index, "type", js.Or(get(call, "type"), "function"),
 		)
 		if signature, ok := get(call, "thoughtSignature").(string); ok && !qwen {
-			delta.Set("thoughtSignature", scopedState(signature, s.thoughtScope, "thought_signature"))
+			delta.Set("thoughtSignature", scopedState(signature, s.thoughtScope))
 		}
 		out[i] = delta
 	}

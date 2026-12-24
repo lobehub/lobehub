@@ -25,7 +25,7 @@ var externalFileTypes = []string{
 }
 
 func (c *conversion) googleContents(sent googleModel, model string, messages []any) ([]any, error) {
-	scope := c.signatureScope("thought_signature", model, "google_generate_content")
+	scope := c.signatureScope("thought_signature", model, "google_generate_content").fingerprint()
 	names := map[string]any{}
 	for _, item := range messages {
 		message := js.AsObject(item)

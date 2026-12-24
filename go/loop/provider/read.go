@@ -19,12 +19,17 @@ type ReadOptions struct {
 	StartedAt time.Time
 	// Provider is the channel's own name, for the diagnostics of an empty answer.
 	Provider string
+	// Served is the channel that answered, when a gateway chose it.
+	Served *Channel
 	// Attempt and MaxAttempts are reported with an empty answer.
 	Attempt, MaxAttempts int
 	// NewID makes the ids of tool calls the vendor did not name. Now is the clock.
 	NewID func() string
 	Now   func() time.Time
 }
+
+// Channel names a channel of a router.
+type Channel struct{ RouterID, ID string }
 
 func (o ReadOptions) now() time.Time {
 	if o.Now != nil {
@@ -98,9 +103,18 @@ func (r *Request) Read(ctx context.Context, answer *http.Response, options ReadO
 		stop := context.AfterFunc(ctx, func() { _ = answer.Body.Close() })
 		defer stop()
 	}
+	about := *r.reading
+	if served := options.Served; served != nil {
+		for _, scope := range []*stateScope{&about.reasoningScope, &about.thoughtScope} {
+			// A zero scope stays without a channel: that request stores no state.
+			if *scope != (stateScope{}) {
+				scope.router, scope.channel = served.RouterID, served.ID
+			}
+		}
+	}
 	completion := &Completion{ReportedCost: js.Undefined}
 	stream := &modelStream{
-		reading: r.reading, body: body, options: options, completed: completion, index: -1, measured: !r.reading.untimed, enableStreaming: true,
+		reading: &about, body: body, options: options, completed: completion, index: -1, measured: !r.reading.untimed, enableStreaming: true,
 		emit: func(event Event) error {
 			if err := ctx.Err(); err != nil {
 				return err
