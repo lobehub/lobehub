@@ -3,6 +3,7 @@ import {
   formatTextWindowNotice,
   type TextWindowRange,
 } from '../../textWindow';
+import { escapeXmlAttr } from '../search/xmlEscape';
 
 /**
  * Line window a file's `content` was cut to. Present only when the caller
@@ -21,6 +22,8 @@ export interface FileContent {
    * model learns the text it pages through is not the whole file.
    */
   originalChars?: number;
+  /** Location in its library; tells files with the same name apart. Absent at the root. */
+  path?: string;
   range?: FileContentRange;
 }
 
@@ -32,8 +35,10 @@ export const readKnowledgeContinuation = (fileId: string) => (line: number) =>
  * Formats a single file content with XML tags
  */
 const formatFileContent = (file: FileContent): string => {
+  const pathAttribute = file.path ? ` path="${escapeXmlAttr(file.path)}"` : '';
+
   if (file.error) {
-    return `<file id="${file.fileId}" name="${file.filename}" error="${file.error}" />`;
+    return `<file id="${file.fileId}" name="${file.filename}"${pathAttribute} error="${file.error}" />`;
   }
 
   const options = {
@@ -44,7 +49,7 @@ const formatFileContent = (file: FileContent): string => {
   const notice = file.range ? formatTextWindowNotice(file.range, options) : '';
   const rangeNotice = notice ? `\n${notice}` : '';
 
-  return `<file id="${file.fileId}" name="${file.filename}"${rangeAttributes}>
+  return `<file id="${file.fileId}" name="${file.filename}"${pathAttribute}${rangeAttributes}>
 ${file.content}${rangeNotice}
 </file>`;
 };
