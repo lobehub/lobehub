@@ -75,7 +75,7 @@ describe('compacting a conversation of the Go engine', () => {
     });
     expect(first).toMatchObject({ applied: true, messageCount: 2, messageGroupId });
     expect(first.tokensAfter).toBeGreaterThan(0);
-    expect(first.tokensBefore).toBeGreaterThan(first.tokensAfter * 50);
+    expect(first.tokensBefore).toBeGreaterThan(first.tokensAfter! * 50);
     expect(first.tokensBefore).toBeLessThan(10_000);
 
     const sources = { sourceGroupIds: [messageGroupId] };
@@ -87,8 +87,8 @@ describe('compacting a conversation of the Go engine', () => {
     });
     // The new summary covers what the old one did, but only the old summary was still sent.
     expect(second.messageCount).toBe(3);
-    expect(second.tokensBefore).toBeGreaterThan(first.tokensAfter);
-    expect(second.tokensBefore).toBeLessThan(first.tokensBefore);
+    expect(second.tokensBefore).toBeGreaterThan(first.tokensAfter!);
+    expect(second.tokensBefore).toBeLessThan(first.tokensBefore!);
   });
 
   it('leaves the history of a running turn alone, and only that', async () => {
