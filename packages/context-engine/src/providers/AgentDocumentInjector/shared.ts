@@ -194,6 +194,14 @@ function formatUpdatedDate(at: Date | string | undefined): string {
 
 const TITLE_MAX_WIDTH = 60;
 
+/**
+ * How many rows the index lists, newest first. The index is re-sent on every step, at
+ * about 40 tokens a row: 608 documents were 23k tokens and 4,613 were 172k. Older
+ * documents stay reachable through search and `listDocuments`.
+ */
+export const AGENT_DOCUMENT_INDEX_MAX_ROWS = 100;
+export const AGENT_DOCUMENT_INDEX_MAX_FOLDERS = 50;
+
 function pickRowTitle(doc: AgentContextDocument): string {
   return doc.title || doc.filename || '(untitled)';
 }
@@ -415,7 +423,13 @@ export function combineDocuments(
 
     // Loose docs render as flat rows; docs sharing a folder (≥2) collapse into
     // one summary row so archive-heavy agents don't spend tokens on every entry.
-    const { flat, folders } = partitionFolders(userDocs);
+    const partitioned = partitionFolders(userDocs);
+    const flat = sortByRecency(partitioned.flat).slice(0, AGENT_DOCUMENT_INDEX_MAX_ROWS);
+    const folders = [...partitioned.folders]
+      .sort((a, b) => newestTime(b.docs) - newestTime(a.docs))
+      .slice(0, AGENT_DOCUMENT_INDEX_MAX_FOLDERS);
+    const omittedDocs = partitioned.flat.length - flat.length;
+    const omittedFolders = partitioned.folders.length - folders.length;
 
     const headerLines: string[] = [
       'User-created docs, when present, are listed below — use readDocument(id) for full content.',
@@ -443,8 +457,18 @@ export function combineDocuments(
       );
     }
 
+    if (omittedDocs > 0 || omittedFolders > 0) {
+      const omitted = [
+        ...(omittedDocs > 0 ? [`${omittedDocs} older docs`] : []),
+        ...(omittedFolders > 0 ? [`${omittedFolders} older groups`] : []),
+      ].join(' and ');
+      headerLines.push(
+        `Only the most recently updated are listed; ${omitted} are not. Find them with listDocuments(titleContains=…) before saying a doc does not exist.`,
+      );
+    }
+
     const bodyBlocks: string[] = [];
-    if (flat.length > 0) bodyBlocks.push(buildIndexTable(sortByRecency(flat), context));
+    if (flat.length > 0) bodyBlocks.push(buildIndexTable(flat, context));
     if (folders.length > 0) bodyBlocks.push(buildFolderTable(folders, context));
     const tableBlock = bodyBlocks.length > 0 ? `\n\n${bodyBlocks.join('\n\n')}` : '';
 
