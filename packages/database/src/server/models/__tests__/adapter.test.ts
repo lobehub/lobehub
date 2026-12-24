@@ -181,32 +181,6 @@ describe('DrizzleAdapter', () => {
       ).toBeUndefined();
     });
 
-    it('should store a Session nobody has signed in to yet', async () => {
-      // The device-code page keeps its xsrf secret in a session before anyone signs in.
-      const adapter = new DrizzleAdapter('Session', serverDB);
-      const sessionId = 'anonymous-session-id';
-      const payload = { kind: 'Session', state: { secret: 'xsrf-secret-value' }, uid: 'uid-1' };
-
-      try {
-        await adapter.upsert(sessionId, payload, 3600);
-
-        const result = await serverDB.query.oidcSessions.findFirst({
-          where: eq(oidcSessions.id, sessionId),
-        });
-        expect(result?.userId).toBeNull();
-        expect(result?.data).toEqual(payload);
-
-        // Signing in later stamps the user on the same row.
-        await adapter.upsert(sessionId, { ...payload, accountId: testUserId }, 3600);
-        const signedIn = await serverDB.query.oidcSessions.findFirst({
-          where: eq(oidcSessions.id, sessionId),
-        });
-        expect(signedIn?.userId).toBe(testUserId);
-      } finally {
-        await serverDB.delete(oidcSessions).where(eq(oidcSessions.id, sessionId));
-      }
-    });
-
     it('should fail a database write without logging or rethrowing its payload', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const adapter = new DrizzleAdapter('AccessToken', serverDB);

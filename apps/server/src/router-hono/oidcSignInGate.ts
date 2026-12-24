@@ -9,7 +9,6 @@ import { buildSignInRedirect } from '@/server/router-hono/signInRedirect';
 const PUBLIC_OIDC_PATHS = new Set([
   '/oidc/.well-known/openid-configuration',
   '/oidc/acceptance/callback',
-  '/oidc/device/auth',
   '/oidc/handoff',
   '/oidc/jwks',
   '/oidc/me',
@@ -19,14 +18,23 @@ const PUBLIC_OIDC_PATHS = new Set([
   '/oidc/token/revocation',
 ]);
 
-export const isPublicOidcPath = (pathname: string) =>
+/**
+ * A device (the CLI) starts its flow by posting here without a browser session. Opened in a
+ * browser the same path renders the device-code form, which stores a session that needs a user,
+ * so any other method signs in first like the form's own page does.
+ */
+const DEVICE_AUTHORIZATION_PATH = '/oidc/device/auth';
+const DEVICE_AUTHORIZATION_PUBLIC_METHODS = new Set(['OPTIONS', 'POST']);
+
+export const isPublicOidcPath = (pathname: string, method: string) =>
   PUBLIC_OIDC_PATHS.has(pathname) ||
+  (pathname === DEVICE_AUTHORIZATION_PATH && DEVICE_AUTHORIZATION_PUBLIC_METHODS.has(method)) ||
   pathname.startsWith('/oidc/interaction/') ||
   (honoExtensions.publicPaths ?? []).some((pattern) => pattern.test(pathname));
 
 export const oidcSignInGate = (): MiddlewareHandler => async (c, next) => {
   const url = new URL(c.req.url);
-  if (isPublicOidcPath(url.pathname)) return next();
+  if (isPublicOidcPath(url.pathname, c.req.method)) return next();
 
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (session?.user) return next();
