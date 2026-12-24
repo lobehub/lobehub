@@ -21,7 +21,8 @@ var (
 // count. A time without a zone is UTC, the zone of the servers. Other forms JavaScript engines guess at are NaN.
 func ParseDate(text string) float64 {
 	m := isoDate.FindStringSubmatch(text)
-	if m == nil {
+	iso := m != nil
+	if !iso {
 		for dateRemark.MatchString(text) {
 			text = dateRemark.ReplaceAllString(text, " ")
 		}
@@ -51,11 +52,15 @@ func ParseDate(text string) float64 {
 	offset := 0
 	if zone := strings.ReplaceAll(m[8], ":", ""); len(zone) >= 3 && zone[0] < 'A' {
 		h, _ := strconv.Atoi(zone[1:3])
-		n := h * 60
+		extra := 0
 		if len(zone) == 5 {
-			extra, _ := strconv.Atoi(zone[3:])
-			n += extra
+			extra, _ = strconv.Atoi(zone[3:])
 		}
+		// The fallback parser takes any hour, and any minute without a colon.
+		if iso && h > 23 || extra > 59 && (iso || zone != m[8]) {
+			return math.NaN()
+		}
+		n := h*60 + extra
 		if zone[0] == '-' {
 			n = -n
 		}
