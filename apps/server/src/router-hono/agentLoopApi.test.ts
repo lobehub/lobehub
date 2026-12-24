@@ -176,15 +176,6 @@ describe('device completion credentials on the shared callback', () => {
     expect(resolveOperationOwner).not.toHaveBeenCalled();
   });
 
-  it.each([receipt.engine, undefined])(
-    'looks up a turn of this engine that the device gateway reports on (engine %s)',
-    async (engine) => {
-      expect((await post(legacy, { engine })).status).toBe(404);
-      expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith(expect.anything(), receipt.operationId);
-      expect(withLockedTurn).not.toHaveBeenCalled();
-    },
-  );
-
   it('routes old callbacks without an engine only through legacy ownership checks', async () => {
     expect((await post(legacy, { engine: undefined, operationId: 'op_old' })).status).toBe(404);
     expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'op_old');

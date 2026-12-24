@@ -39,6 +39,26 @@ describe.each(stores)('loop host store in %s', (_name, open) => {
     await store.delete('claim');
   });
 
+  it.skipIf(!open)('gives work to one taker at a time until it is done', async () => {
+    const store = open!();
+    expect(await store.claim('work', 10, 100)).toEqual([]);
+    await store.enqueue('work', []);
+    await store.enqueue('work', ['a', 'b', 'c']);
+    await store.enqueue('work', ['c']);
+    const taken = await Promise.all([store.claim('work', 2, 100), store.claim('work', 2, 100)]);
+    expect(taken.map(({ length }) => length).sort()).toEqual([1, 2]);
+    expect(taken.flat().sort()).toEqual(['a', 'b', 'c']);
+    expect(await store.claim('work', 10, 100)).toEqual([]);
+    await store.done('work', 'b');
+    const again: string[] = [];
+    await vi.waitFor(async () => {
+      again.push(...(await store.claim('work', 10, 60_000)));
+      expect(again.sort()).toEqual(['a', 'c']);
+    });
+    await store.done('work', 'a');
+    await store.done('work', 'c');
+  });
+
   it.skipIf(!open)('sends a message to every subscriber', async () => {
     const store = open!();
     const other = open === memoryStore ? store : open!();

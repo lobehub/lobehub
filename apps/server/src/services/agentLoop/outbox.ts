@@ -2,7 +2,6 @@ import { Code, ConnectError } from '@connectrpc/connect';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import type { LobeChatDatabase } from '@/database/type';
-import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { AiAgentService } from '../aiAgent';
@@ -11,7 +10,6 @@ import { drainAdmissions } from './admission';
 import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
 import { startQueuePoll } from './cleanupSchedule';
 import { deliverDeadline } from './deadlines';
-import { drainDeletedTurns, prepareDeletion } from './deletion';
 import { bindRuntime } from './execution';
 import { drainFollowUps } from './followUps';
 import { deliverCompletion } from './hostHooks';
@@ -93,7 +91,6 @@ function recoveryQueues(db: LobeChatDatabase, deployment: LoopDeployment) {
     approvals: () => repairDecisions(db, deployment),
     signals: () => drainSignals(db, deployment),
     tools: () => drainToolSessions(db, deployment),
-    deletion: () => drainDeletedTurns(db, deployment),
     reservations: () => drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID),
   };
 }
@@ -110,7 +107,6 @@ let started = false;
 export async function startLoopOutbox(env: Record<string, string | undefined>) {
   const deployment = readLoopDeployment(env);
   if (!deployment || started) return;
-  registerLoopDeletion((tx, scope) => prepareDeletion(tx, scope, deployment));
   const db = await getServerDB();
   if (started) return;
   started = true;

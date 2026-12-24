@@ -207,15 +207,54 @@ it left anything else.
 | `stop`     | `decision:<resolution_id>:stop`              | `reason: "user_stopped"`                                                    |
 
 - `tool_message_id` names the call. `action_id` is not set.
+
 - `batch_size` calls share a `resolution_id`. Apply them together. When one of
   them is refused, drop those that arrived: the user gets the whole batch back.
+
 - `arguments_json` of an approval is what the call runs with. It is always sent
   and may equal what the model wrote.
+
 - `answer.state_json` is merged into the state of the row, unless its `type` is
   `"blocked"`, which replaces it: a hook withheld the answer.
+
 - `reason` is the user's own text. Empty when there was none.
+
 - `CONFLICT` (another decision came first) and `TURN_ENDED` are final. After any
   other failure the same signal comes again.
+
+- Before a stop or an expiry, this server marks the waiting cards as aborted and
+  closes their review records, as the previous engine does.
+
+## Other signals of users
+
+| Kind                | `signal_id`                          | Sent when                                                                                    |
+| ------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `stop`              | `stop:<turn>`, `expired:<turn>`      | A user or a service stops the turn, or its approval waited for 24 hours (`approval_expired`) |
+| `steer`             | The ID of the entry, also `steer.id` | A message for the turn. `metadata_json.loopLink.queuedEntryIds` names the entry              |
+| `withdraw_steer`    | `withdraw:<entry>`                   | The sender takes the message back                                                            |
+| `finish_early`      | `early:<entry>`                      | A message that cannot join is first in the queue                                             |
+| `switch_model`      | `switch:<command>`                   | With the route, the whole list of definitions, and `model` and `payload` of the materials    |
+| `claim_client_tool` | `claim:<dispatch>:<client>`          | A browser wants to run the call. Its result carries the `grant` of the answer                |
+| `tool_result`       | `device_result:<dispatch>`           | The result came from a browser, or from a device through the previous gateway                |
+| `tool_input`        | `input:<resolution request>`         | The user answered an MCP server                                                              |
+
+- Nobody sends `plan_update` or an external event. The previous engine looks its
+  facts up again for a request, and `materials_patch_json` of a result does that.
+  Agents with a program of their own never run as a Go turn.
+- A message with `FULL` or `TURN_ENDED` goes to the queue instead.
+- `not_found` for a turn without `metadata.loop.epoch` ends it here, and the
+  `finished` steps below run as if Go had sent them (`<turn>/finished`).
+
+## Turns without Go
+
+Once a minute one replica starts turns again that are `running`, have no
+`metadata.loop.epoch` and are two minutes old. It also renews the run slot and
+the run meter of every running turn, a child for its parent.
+
+A deletion of a conversation, an agent, an account or a workspace notes the
+turns below it in the same transaction. After it, each of them gets one `Purge`,
+which is repeated until it succeeds. A deletion that is rolled back purges
+nothing.
 
 ## OnTurnEvent
 
@@ -226,7 +265,7 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 | -------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `approval_requested` | The operation is `waiting_for_human` and the tool rows carry `intervention` (`pending`, `batchId`, `operationId`) | The `beforeHumanIntervention` hook, then the review records and the notification. Nothing when a call was decided meanwhile                               |
 | `parked`             | The operation has the status in the event                                                                         | `waiting_for_human`: signals, `onComplete` hooks, task board, fee, run slot. `waiting_for_async_tool`: signals. All: run meter                            |
-| `resumed`            | The operation is `running` again                                                                                  | Takes the run slot without a limit, run meter                                                                                                             |
+| `resumed`            | The operation is `running` again                                                                                  | Takes the run slot without a limit, run meter, shows the turn as running on its topic again                                                               |
 | `tool_cancelled`     | The stop was decided                                                                                              | Cancels the calls on the replica that runs them, also calls that arrive later                                                                             |
 | `step_completed`     | Any step, only when `StartRequest.step_events` was set                                                            | Progress of a sub-agent on the channel of its parent, then the `afterStep` hooks. Failures are only logged. Nothing happens once `finished` was handled   |
 | `finished`           | The end is committed: operation, messages, topic, thread, usage                                                   | Result for the parent, signals, verify plan, hooks, run slot, fee, open reviews, steers back into the queue, next message, `AttachTrace` with the signals |
@@ -257,14 +296,15 @@ turn ID, and stores those with a webhook in `metadata._hooks`.
 The turn ID starts with `op_go_`. These have to be stored by the first commit or
 kept up to date by Go:
 
-| Place                          | Key                                                                                                                                                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent_operations`             | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger`                                      |
-| `agent_operations.metadata`    | `_hooks`, `agentSignal`, `lineage` (with `progressAnchor` for a sub-agent), `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge` |
-| `agent_operations.app_context` | `sourceMessageId`, `scope`, `groupId`                                                                                                                                                                                   |
-| Assistant rows                 | `metadata.operationId`                                                                                                                                                                                                  |
-| Tool rows                      | `metadata.loopAction.dispatchId`                                                                                                                                                                                        |
-| `scope` of a child             | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                                                                  |
+| Place                            | Key                                                                                                                                                                                                                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_operations`               | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger`                                      |
+| `agent_operations.metadata`      | `_hooks`, `agentSignal`, `lineage` (with `progressAnchor` for a sub-agent), `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge` |
+| `agent_operations.metadata.loop` | `assistantMessageId`, the first answer of the turn. What a group member said is looked up below it                                                                                                                      |
+| `agent_operations.app_context`   | `sourceMessageId`, `scope`, `groupId`                                                                                                                                                                                   |
+| Assistant rows                   | `metadata.operationId`                                                                                                                                                                                                  |
+| Tool rows                        | `metadata.loopAction.dispatchId`                                                                                                                                                                                        |
+| `scope` of a child               | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                                                                  |
 
 `groupMemberBridge`: `{anchorMessageId, expectedMembers, groupToolMessageId,
 mode, onComplete, parentOperationId, threadId}`. `anchorMessageId` is

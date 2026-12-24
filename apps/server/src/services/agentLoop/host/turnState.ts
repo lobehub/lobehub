@@ -10,6 +10,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
 import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/completionReason';
 
+import { acceptedTurn } from '../start/launch';
 import type { HostOperation } from './operation';
 
 export const includesVisitor = (operation: HostOperation, scope: TurnScope) =>
@@ -127,6 +128,7 @@ export function operationState(operation: HostOperation, scope?: TurnScope): Age
     operationId: operation.id,
     origin: {
       agentId: operation.agentId ?? undefined,
+      assistantMessageId: acceptedTurn(operation)?.assistantMessageId,
       documentId: appContext?.documentId,
       groupId: operation.chatGroupId ?? undefined,
       lineage: {
