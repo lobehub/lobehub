@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/caller"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/server"
 	"github.com/lobehub/lobehub/go/verify"
@@ -50,6 +51,14 @@ func TestMetrics(t *testing.T) {
 	if _, err := client.IssueToken(t.Context(), &oidcv1.IssueTokenRequest{Type: "device-exec", Subject: "user_a", Claims: claims}); err != nil {
 		t.Fatal(err)
 	}
+	document, err := http.NewRequest(http.MethodGet, internal.URL+"/oauth/connector/client-metadata.json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document.Header.Set(caller.CredentialHeader, token)
+	if answer, err := http.DefaultClient.Do(document); err != nil || answer.StatusCode != http.StatusOK {
+		t.Fatalf("got %v, %v", answer, err)
+	}
 	status(t, internal.URL+"/healthz")
 	status(t, internal.URL+"/readyz")
 	status(t, public.URL+"/healthz")
@@ -70,6 +79,7 @@ func TestMetrics(t *testing.T) {
 	for _, want := range []string{
 		`http_request_duration_seconds_count{code="404",port="internal",route="/lobehub.oidc.v1.InteractionService/DescribeClient"} 1`,
 		`http_request_duration_seconds_count{code="401",port="internal",route="other"} 1`,
+		`http_request_duration_seconds_count{code="200",port="internal",route="GET /oauth/connector/client-metadata.json"} 1`,
 		`http_request_duration_seconds_count{code="404",port="public",route="other"} 2`,
 		`http_request_duration_seconds_count{code="200",port="public",route="discovery"} 1`,
 		`http_request_duration_seconds_count{code="401",port="public",route="token"} 1`,

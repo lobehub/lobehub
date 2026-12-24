@@ -211,7 +211,7 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	own := http.NewServeMux()
 	own.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
 	own.Handle("/", oidc.Forwarded())
-	forwarded.Handle("/", own)
+	forwarded.Handle("/", metrics.Named(own))
 	if config.Provider.Deployment.PublicURL != nil {
 		public.Handle("/", oidc.Direct())
 	}

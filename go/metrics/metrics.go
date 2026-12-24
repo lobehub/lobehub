@@ -100,12 +100,18 @@ func (m *Metrics) Watch(port string, next http.Handler) http.Handler {
 	inFlight := m.inFlight.WithLabelValues(port)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started, route, answer := time.Now(), "other", &recorder{ResponseWriter: w, code: http.StatusOK}
+		returned := false
 		inFlight.Inc()
 		defer func() {
 			inFlight.Dec()
+			if !returned {
+				// A panic: the server closes the connection, whatever was written.
+				answer.code = http.StatusInternalServerError
+			}
 			m.requests.WithLabelValues(port, route, strconv.Itoa(answer.code)).Observe(time.Since(started).Seconds())
 		}()
 		next.ServeHTTP(answer, r.WithContext(context.WithValue(r.Context(), routeKey{}, &route)))
+		returned = true
 	})
 }
 
