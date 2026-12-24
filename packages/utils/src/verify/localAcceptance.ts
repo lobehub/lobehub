@@ -123,6 +123,7 @@ export interface LocalEvidenceSource {
   content: string | null;
   createdAt: IsoDate;
   description: string | null;
+  fileHash?: string | null;
   fileHeight: number | null;
   fileName: string | null;
   /** Path relative to the acceptance directory (where `report.html` lives). */
@@ -306,6 +307,7 @@ export interface LocalEvidenceRow {
   createdAt: Date;
   description: string | null;
   documentId: string | null;
+  fileHash: string | null;
   fileHeight: number | null;
   fileId: string | null;
   fileName: string | null;
@@ -536,6 +538,7 @@ export const assembleLocalAcceptance = (source: LocalAcceptanceSource): LocalAcc
         createdAt: evidenceCreatedAt,
         description: evidence.description,
         documentId: null,
+        fileHash: evidence.fileHash ?? null,
         fileHeight: evidence.fileHeight,
         fileId: evidence.fileUrl,
         fileName: evidence.fileName,
