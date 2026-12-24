@@ -188,6 +188,20 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(await inQueue()).toEqual([]);
   });
 
+  it('S05: asks again for each message behind the one that needs its own turn', async () => {
+    await send('file-1', { fileIds: ['file'] });
+    await send('file-2');
+    await send('file-2');
+    await send('file-3', { fileIds: ['file'] });
+    expect(signals(services).map(({ entryId, signalId }) => [entryId, signalId])).toEqual([
+      ['file-1', 'early:file-1'],
+      ['file-1', 'early:file-1:file-2'],
+      ['file-1', 'early:file-1:file-3'],
+    ]);
+    await withdrawFollowUp(ctx, scope, 'file-3');
+    expect(signals(services).at(-1)).toMatchObject({ signalId: 'early:file-1' });
+  });
+
   it('S05: takes a message back until the turn took it in', async () => {
     await send('back-1');
     await send('back-2');

@@ -33,6 +33,8 @@ import {
 } from '@/server/modules/AgentLoop/proto/turn_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
+import type { QueuedFollowUp } from '@/server/services/aiAgent/steerQueue';
+import { canJoinTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
@@ -42,7 +44,8 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import type { HostOperation } from '../host/operation';
 import type { FinishedCall } from '../host/refresh';
 import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
-import { type AcceptedTurn, restart } from './launch';
+import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
+import { type AcceptedTurn, acceptedTurn, restart } from './launch';
 import type { Materials } from './materials';
 import { materialsMerger, materialsRefresher } from './refresh';
 
@@ -776,6 +779,29 @@ describe('what a call changes', () => {
       device,
       input: { additionalVariables: { workingDirectory: '/work' } },
     });
+  });
+
+  it('is told to messages by the settings of the last decision', async () => {
+    const { operation } = await begin({ clientProtocol: 2 }, { enableAgentMode: true });
+    await noteFollowUpSettings(db, operation.id, { deviceId: 'dev-1' });
+    const userInterventionConfig = { allowList: ['a/b'], approvalMode: 'allow-list' as const };
+    await noteFollowUpSettings(
+      db,
+      operation.id,
+      followUpSettingsOf(
+        { userInterventionConfig: { ...userInterventionConfig, unattended: undefined } },
+        false,
+      ),
+    );
+    const turn = acceptedTurn(await operationOf(operation.id))!.followUpSettings!;
+    expect(turn).toMatchObject({ clientProtocol: null, deviceId: 'dev-1' });
+    const request = { agentId, deviceId: 'dev-1', prompt: 'And kind.', userInterventionConfig };
+    const joins = (more = {}) =>
+      canJoinTurn(
+        { createdAt: 0, id: 'x', request: { ...request, ...more }, userId } as QueuedFollowUp,
+        { ...turn, agentId },
+      );
+    expect([joins(), joins({ clientProtocol: 2 })]).toEqual([true, false]);
   });
 
   it('is not a device when the run is bound to one', async () => {
