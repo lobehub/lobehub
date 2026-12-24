@@ -31,6 +31,7 @@ import { resolvePageAccess } from '@/server/services/pageCollab';
 import { snapshotPageThroughRoom } from '@/server/services/pageCollab/bodyWriter';
 import { dropPageRooms } from '@/server/services/pageCollab/notify';
 import { leaveBlockedPageRoom } from '@/server/services/pageCollab/singleWriter';
+import { withStoredPageSize } from '@/server/services/pageCollab/size';
 import {
   assertCanPerformResourceAction,
   buildResourcePermissionState,
@@ -286,7 +287,9 @@ export const documentRouter = router({
       // KB-scoped documents inherit the KB's public visibility, so direct
       // reads must honor the restricted-KB (member No-access) policy too.
       await assertContentsNotInRestrictedKnowledgeBase(ctx, [input.id]);
-      const doc = await getDocumentForViewer(ctx, input.id);
+      const found = await getDocumentForViewer(ctx, input.id);
+      // Its size against the plan, for the reader's size notice.
+      const doc = found ? await withStoredPageSize(found) : found;
       // `source` is a storage key for file-backed documents; sign it so PDF viewers
       // and downloads receive a usable URL. Absolute URLs (web sources) pass through.
       if (

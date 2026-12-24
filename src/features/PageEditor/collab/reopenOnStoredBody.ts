@@ -1,5 +1,3 @@
-import type { DocumentSizeInfo } from '@lobechat/types';
-
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { documentService } from '@/services/document';
 import { useDocumentStore } from '@/store/document';
@@ -56,7 +54,7 @@ export const reopenOnStoredBody = (documentId: string): Promise<void> => {
             isDirty: false,
             saveBlockedByLock: false,
             // The room's size went with it.
-            size: (read as { size?: DocumentSizeInfo } | undefined)?.size,
+            size: read?.size,
             sizeLimitError: undefined,
             ...(stored && sameScope
               ? {

@@ -272,6 +272,74 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
       });
       vi.useRealTimers();
     });
+
+    // Another member saved the page: its size notice follows what the server
+    // measured for that body, not what this client last saved or was told.
+    describe('size', () => {
+      const stale = { bodyBytes: 76_150, limit: 65_536, state: 'blocked' as const };
+      const fresh = { bodyBytes: 41_157, limit: 65_536, plan: 'free', state: 'ok' as const };
+      const initWithSize = (result: { current: ReturnType<typeof useDocumentStore.getState> }) =>
+        act(() => {
+          result.current.initDocumentWithEditor({
+            content: '# Old',
+            documentId: 'doc-1',
+            editor: createValidMockEditor() as any,
+            editorData: baseEditorData,
+            sourceType: 'page',
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          });
+          result.current.setDocumentSize('doc-1', stale);
+        });
+
+      it('takes the size the server reports with a remote body it adopts', () => {
+        const { result } = renderHook(() => useDocumentStore());
+        initWithSize(result);
+
+        act(() => {
+          result.current.reconcileRemote('doc-1', {
+            content: '# Shrunk',
+            editorData: { root: { children: [], type: 'root' } },
+            size: fresh,
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          });
+        });
+
+        expect(result.current.documents['doc-1']?.size).toEqual(fresh);
+      });
+
+      it('takes the size of a newer row whose body it already holds', () => {
+        const { result } = renderHook(() => useDocumentStore());
+        initWithSize(result);
+
+        act(() => {
+          result.current.reconcileRemote('doc-1', {
+            content: '# Old',
+            editorData: structuredClone(baseEditorData),
+            size: fresh,
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          });
+        });
+
+        expect(result.current.documents['doc-1']?.size).toEqual(fresh);
+      });
+
+      // The room reports its own page's size; its projected row can lag behind it.
+      it('keeps the size a room reported for a room page', () => {
+        const { result } = renderHook(() => useDocumentStore());
+        initWithSize(result);
+        act(() => result.current.setDocumentCollab('doc-1', true));
+
+        act(() => {
+          result.current.reconcileRemote('doc-1', {
+            content: '# Old',
+            size: fresh,
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          });
+        });
+
+        expect(result.current.documents['doc-1']?.size).toEqual(stale);
+      });
+    });
   });
 
   describe('performSave versioning', () => {
