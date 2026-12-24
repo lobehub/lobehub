@@ -204,11 +204,11 @@ describe('Agent first-turn tool payload', () => {
         skipDefaultTools: true,
         toolIds: [
           ...capabilities,
-          'lobe-attachments',
+          'builtin-attachments',
           'builtin-agent-mail',
           'lobe-browser',
           'lobe-knowledge-base',
-          'lobe-mcp-events',
+          'builtin-mcp-events',
         ],
       });
       expect(activated.enabledToolIds.toSorted()).toEqual(explicitlyActivatable);

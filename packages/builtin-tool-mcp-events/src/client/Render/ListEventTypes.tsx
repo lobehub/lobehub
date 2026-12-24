@@ -57,7 +57,7 @@ const ListEventTypesRender = memo<BuiltinRenderProps<ListEventTypesArgs, ListEve
       <Flexbox gap={6} paddingBlock={4}>
         {groups.length === 0 && failures.length === 0 && (
           <Text style={{ fontSize: 13 }} type={'secondary'}>
-            {t('builtins.lobe-mcp-events.render.eventTypesEmpty')}
+            {t('builtins.builtin-mcp-events.render.eventTypesEmpty')}
           </Text>
         )}
         {groups.length > 0 && (
@@ -78,7 +78,7 @@ const ListEventTypesRender = memo<BuiltinRenderProps<ListEventTypesArgs, ListEve
                       </span>
                       {!item.subscribable && (
                         <Tag size={'small'}>
-                          {t('builtins.lobe-mcp-events.render.notSubscribable')}
+                          {t('builtins.builtin-mcp-events.render.notSubscribable')}
                         </Tag>
                       )}
                     </Flexbox>
@@ -99,7 +99,7 @@ const ListEventTypesRender = memo<BuiltinRenderProps<ListEventTypesArgs, ListEve
             details={failure.message}
             key={failure.connector}
             variant={'inline'}
-            title={t('builtins.lobe-mcp-events.render.connectorError', {
+            title={t('builtins.builtin-mcp-events.render.connectorError', {
               connector: failure.connector,
             })}
           />

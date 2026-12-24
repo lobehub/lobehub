@@ -2,7 +2,11 @@ import { builtinSkillManifests } from '@lobechat/builtin-skills/manifests';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
 import { getConnectorCatalog } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import { type AgentPluginEntry, parsePluginEntry } from '@lobechat/types';
+import {
+  type AgentPluginEntry,
+  normalizeBuiltinToolIdentifier,
+  parsePluginEntry,
+} from '@lobechat/types';
 import { MarketAPIError } from '@lobehub/market-sdk';
 import debug from 'debug';
 import pMap from 'p-map';
@@ -106,7 +110,9 @@ export const ensureMarketSkills = async (
   pMap(
     identifiers,
     async (identifier): Promise<EnsureMarketSkillResult> => {
-      if (builtinIdentifiers.has(identifier)) return { identifier, status: 'skipped' };
+      // Clients send the ids an agent saved, which may predate a tool's rename.
+      if (builtinIdentifiers.has(normalizeBuiltinToolIdentifier(identifier)))
+        return { identifier, status: 'skipped' };
 
       try {
         const existing = await skillModel.findByIdentifier(identifier);

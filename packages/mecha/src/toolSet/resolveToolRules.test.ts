@@ -31,16 +31,16 @@ describe('resolveToolRules', () => {
   });
 
   it('enables only the attachments tool when an oversized file is previewed', () => {
-    expect(resolveToolRules(request()).rules['lobe-attachments']).toBe(false);
+    expect(resolveToolRules(request()).rules['builtin-attachments']).toBe(false);
 
     const { rules } = resolveToolRules(request({ hasOversizedFiles: true }));
-    expect(rules['lobe-attachments']).toBe(true);
+    expect(rules['builtin-attachments']).toBe(true);
     expect(rules['lobe-knowledge-base']).toBe(false);
 
     const chatMode = resolveToolRules(
       request({ agent: { chatConfig: { enableAgentMode: false } }, hasOversizedFiles: true }),
     );
-    expect(chatMode.rules['lobe-attachments']).toBe(true);
+    expect(chatMode.rules['builtin-attachments']).toBe(true);
   });
 
   it('normalizes legacy enableAgentMode=false to agent mode with activator and pinned tools', () => {
@@ -201,7 +201,7 @@ describe('resolveToolRules', () => {
     expect([...denied.excludedIdentifiers]).toEqual(
       expect.arrayContaining([
         'my-plugin',
-        'lobe-mcp-events',
+        'builtin-mcp-events',
         'lobe-local-system',
         'lobe-remote-device',
         'lobe-browser',

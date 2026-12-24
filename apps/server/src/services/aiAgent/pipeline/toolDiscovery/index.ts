@@ -40,6 +40,7 @@ import {
   getOptedInPluginIds,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -130,7 +131,7 @@ export const discoverTools = async (
     disabledPluginIds: requestedDisabledPluginIds,
     discordContext,
     evalConnectorSnapshots,
-    exclusivePluginIds,
+    exclusivePluginIds: requestedExclusivePluginIds,
     externalFileTypes: rawExternalFileTypes,
     functionTools,
     globalMemoryEnabled,
@@ -142,6 +143,10 @@ export const discoverTools = async (
     throwIfExecutionAborted,
     topicBoundDeviceId,
   } = input;
+  // API callers may still name a renamed builtin by its old id. Resolved once
+  // here, so every exact-toolset check below compares current ids.
+  const exclusivePluginIds =
+    requestedExclusivePluginIds && normalizeBuiltinToolIdentifiers(requestedExclusivePluginIds);
   // Gated builtin tools (e.g. builtin-dashboard) leave the pool while they are
   // off for this user.
   const disabledPluginIds = [
@@ -228,7 +233,7 @@ export const discoverTools = async (
   // Skills ids saved before the rename (`lobe-skills`) resolve to the current
   // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
+    ? [...exclusivePluginIds]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
