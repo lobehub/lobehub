@@ -49,7 +49,7 @@ const shareArtboard = async () => {
     changeType: 'created',
     projectId,
     title: artboard.title,
-    toolIdentifier: 'lobe-artboard',
+    toolIdentifier: 'builtin-artboard',
     toolName: 'createArtboard',
   });
   await workModel.recordArtboardPublish(artboard.id, {

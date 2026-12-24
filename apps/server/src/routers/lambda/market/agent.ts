@@ -13,6 +13,7 @@ import { normalizeLocale } from '@/locales/resources';
 import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
 import type { AgentForkBatchResult, AgentForkResponse } from '@/types/discover';
 
+import { mapMarketError } from './marketError';
 import { marketPathParam } from './pathParam';
 
 /** Public origin, kept for the Market OIDC userinfo request, which belongs to sign-in. */
@@ -497,11 +498,7 @@ export const agentRouter = router({
         return response;
       } catch (error) {
         log('Error getting agent detail: %O', error);
-        throw new TRPCError({
-          cause: error,
-          code: 'INTERNAL_SERVER_ERROR',
-          message: error instanceof Error ? error.message : 'Failed to get agent detail',
-        });
+        throw mapMarketError(error, 'Failed to get agent detail');
       }
     }),
 
