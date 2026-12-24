@@ -154,15 +154,18 @@ func (h *Hub) peer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) handle(ctx context.Context, p packet) response {
-	if p.Request.Authority != "" && p.Request.Authority != "go" || p.Type != "probe" && p.Type != "lookup" && max(1, p.Request.RouteVersion) != h.cfg.RouteVersion {
+	epoch := p.Request.SessionEpoch
+	// Without a session a cancellation is for the call wherever it went, and
+	// names no route either.
+	open := p.Type == "cancel" && epoch == 0
+	if p.Request.Authority != "" && p.Request.Authority != "go" || !open && p.Type != "probe" && p.Type != "lookup" && max(1, p.Request.RouteVersion) != h.cfg.RouteVersion {
 		return response{Error: "stale_route"}
 	}
 	if h.replicas == nil || p.Type == "probe" || !p.Request.Target.valid() {
 		return h.local(ctx, p)
 	}
 	c := h.replicas
-	epoch := p.Request.SessionEpoch
-	if p.Type == "cancel" && epoch == 0 {
+	if open {
 		// Only the journal knows which connection got the call.
 		rec, err := h.find(p.Request.Target, p.Request.DispatchID, p.Request.OperationID, p.Request.ToolCallID)
 		if err != nil && !errors.Is(err, errMissing) {
@@ -174,7 +177,11 @@ func (h *Hub) handle(ctx context.Context, p packet) response {
 	if err != nil {
 		return response{Error: "route_unavailable"}
 	}
-	if route.Hub != "" && route.Version != h.cfg.RouteVersion {
+	if open && route.Epoch != epoch {
+		// The connection is gone. The journal still has to know.
+		return h.local(ctx, p)
+	}
+	if !open && route.Hub != "" && route.Version != h.cfg.RouteVersion {
 		return response{Error: "stale_route"}
 	}
 	if route.Hub == "" {

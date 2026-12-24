@@ -2,6 +2,7 @@ package device
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -110,6 +111,34 @@ func TestReplicaPendingReceiptSurvivesLiveCutover(t *testing.T) {
 	}
 	if callbacks.Load() != 1 || current.Stats().Dispatches != 0 || old.Stats().Dispatches != 1 {
 		t.Fatal("repeated action or callback")
+	}
+}
+
+// A Worker that stops a turn names neither the session nor the route of a call.
+func TestACallIsStoppedOnLaterRoutes(t *testing.T) {
+	for name, version := range map[string]map[string]uint64{"both later": {"a": 2, "b": 2}, "during a cutover": {"a": 1, "b": 2}} {
+		t.Run(name, func(t *testing.T) {
+			holder, other := configuredPair(t, nil, func(id string, c *Config) { c.RouteVersion = version[id] })
+			ws, r := holder.device(t)
+			r.RouteVersion = version["a"]
+			go func() { _, _ = holder.Dispatch(holder.ctx, r) }()
+			holder.read(t, ws, "tool_call_request")
+
+			stale := r
+			stale.RouteVersion = 7
+			var refused *Refusal
+			if _, err := other.Cancel(other.ctx, stale); !errors.As(err, &refused) || refused.Reason != StaleRoute {
+				t.Fatal("a cancellation of another route", err)
+			}
+			stop := r
+			stop.SessionEpoch, stop.RouteVersion = 0, 0
+			if _, err := other.Cancel(other.ctx, stop); err != nil {
+				t.Fatal(err)
+			}
+			if got := holder.read(t, ws, "tool_call_cancel"); got["requestId"] != r.DispatchID {
+				t.Fatal(got)
+			}
+		})
 	}
 }
 
