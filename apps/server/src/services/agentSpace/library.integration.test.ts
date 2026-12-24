@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {
+  agentDocuments,
   agents,
   documents,
   files,
@@ -17,12 +18,15 @@ import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { DocumentService } from '../document';
+import { createFtsSearchRepo } from '../ftsSearch';
+import { KnowledgeBaseSearchService } from '../knowledgeBase';
 import {
   AGENT_SPACE_DOCUMENT_CANNOT_LEAVE,
   assertDocumentsMayLeaveLibrary,
   fileIntoLibrary,
 } from './index';
 
+vi.mock('@/server/services/ftsSearch', () => ({ createFtsSearchRepo: vi.fn() }));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 
 const db: LobeChatDatabase = await getTestDB();
@@ -168,6 +172,33 @@ describe("an agent's library", () => {
       await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
       await db.delete(users).where(eq(users.id, colleagueId));
     }
+  });
+
+  it("does not find a deleted page in the library's search, even if another agent reads it", async () => {
+    await db.insert(agents).values({ id: 'agt_reader', title: 'Reader', userId });
+    const write = (title: string) =>
+      service.createDocument({ content: 'Churn fell to 2.1%', knowledgeBaseId: spaceId, title });
+    const [deleted, kept] = [await write('Deleted'), await write('Kept')];
+    await db
+      .insert(agentDocuments)
+      .values({ agentId: 'agt_reader', documentId: deleted.id, userId });
+    // The index is not told about the trash, so it keeps returning both.
+    vi.mocked(createFtsSearchRepo).mockResolvedValue({
+      searchKnowledgeBaseDocuments: async () =>
+        [deleted, kept].map(({ id }) => ({ documentId: id, knowledgeBaseId: spaceId })),
+    } as any);
+    const search = async () => {
+      const { documents: found } = await new KnowledgeBaseSearchService(
+        db,
+        userId,
+      ).semanticSearchForChat({ knowledgeIds: [spaceId], query: 'churn' });
+      return found.map(({ documentId }) => documentId);
+    };
+    await expect(search()).resolves.toEqual([deleted.id, kept.id]);
+
+    await service.deleteDocument(deleted.id);
+
+    await expect(search()).resolves.toEqual([kept.id]);
   });
 
   it('still deletes for good in an ordinary library', async () => {

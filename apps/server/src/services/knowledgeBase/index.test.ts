@@ -18,6 +18,12 @@ vi.mock('@/database/models/agentDocuments', () => ({ AgentDocumentModel: vi.fn()
 vi.mock('@/database/models/chunk', () => ({ ChunkModel: vi.fn() }));
 vi.mock('@/database/models/document', () => ({ DocumentModel: vi.fn() }));
 vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
+// Every hit is still in its library; the filter itself is covered against a database.
+vi.mock('@/database/repositories/agentSpace', () => ({
+  AgentSpaceRepository: vi.fn(function () {
+    return { listSearchable: async (documentIds: string[]) => documentIds };
+  }),
+}));
 vi.mock('@/server/services/ftsSearch', () => ({ createFtsSearchRepo: vi.fn() }));
 vi.mock('../document', () => ({ DocumentService: vi.fn() }));
 vi.mock('./fileEmbeddingModel', () => ({ resolveFileEmbeddingModel: vi.fn() }));

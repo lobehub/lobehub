@@ -13,6 +13,7 @@ import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { ChunkModel } from '@/database/models/chunk';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
+import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import type { FtsSearchKnowledgeBaseDocumentHit } from '@/database/repositories/ftsSearch';
 import { knowledgeBaseFiles } from '@/database/schemas';
 import { isFileBackedPlaceholder } from '@/database/utils/fileBackedPlaceholder';
@@ -207,14 +208,13 @@ export class KnowledgeBaseSearchService {
         topK,
       );
       // The index still holds what an agent's library has in its trash.
-      const trashed = new Set(
-        await new AgentDocumentModel(
-          this.serverDB,
-          this.userId,
-          this.workspaceId,
-        ).listRevokedFromAllAgents(hits.map((hit) => hit.documentId)),
+      const searchable = new Set(
+        await new AgentSpaceRepository(this.serverDB, this.userId, this.workspaceId).listSearchable(
+          hits.map((hit) => hit.documentId),
+          knowledgeIds,
+        ),
       );
-      return hits.filter((hit) => !trashed.has(hit.documentId));
+      return hits.filter((hit) => searchable.has(hit.documentId));
     };
 
     const [vectorResult, bm25Result] = await Promise.allSettled([vectorPath(), bm25Path()]);
