@@ -198,6 +198,24 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       [documentId, onEditorInit, onInit],
     );
 
+    // The autosave of a long page waits up to 10 s after the last key (see
+    // `getAutoSaveTiming`). Save right away when the user switches away from the tab
+    // or the page is being hidden, so less is left to a tab that is closed or
+    // discarded meanwhile.
+    useEffect(() => {
+      const flushWhenHidden = () => {
+        if (document.visibilityState === 'hidden')
+          useDocumentStore.getState().flushSave(documentId);
+      };
+      const flushOnPageHide = () => useDocumentStore.getState().flushSave(documentId);
+      document.addEventListener('visibilitychange', flushWhenHidden);
+      window.addEventListener('pagehide', flushOnPageHide);
+      return () => {
+        document.removeEventListener('visibilitychange', flushWhenHidden);
+        window.removeEventListener('pagehide', flushOnPageHide);
+      };
+    }, [documentId]);
+
     // Leaving a document (a switch or unmount) reads what its editor holds into the
     // store before the editor moves on or goes away; its autosave then sends it.
     // A layout cleanup runs before the parent's passive cleanups tear the editor down.
