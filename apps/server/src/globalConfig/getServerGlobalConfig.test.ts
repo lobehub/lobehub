@@ -312,6 +312,8 @@ describe('getServerGlobalConfig', () => {
       APP_URL: 'http://localhost:3010',
       DEVICE_GATEWAY_PUBLIC_URL: 'https://public-gateway.example.com',
       DEVICE_GATEWAY_URL: 'https://internal-gateway.example.com',
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
       LOOP_DEVICE_GATEWAY_URL: 'https://go.example.com',
       LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),

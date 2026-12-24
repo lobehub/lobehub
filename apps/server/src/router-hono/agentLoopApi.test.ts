@@ -61,6 +61,8 @@ describe('device completion credentials on the shared callback', () => {
     for (const [key, value] of Object.entries({
       APP_URL: 'http://localhost:3010',
       DEVICE_GATEWAY_SERVICE_TOKEN: legacy,
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
       LOOP_DEVICE_RECEIPT_TOKEN: go,
       LOOP_ENABLED_AGENTS: 'test',

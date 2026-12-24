@@ -685,6 +685,8 @@ describe('AI Agent Router Integration Tests', () => {
   describe('issueGatewayUserToken', () => {
     it('returns the selected Go gateway with the user ticket and never falls back to legacy', async () => {
       const config = {
+        INTERNAL_RPC_PORT: '3313',
+        INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
         LOOP_DEPLOYMENT_ID: 'local',
         LOOP_ENABLED_AGENTS: testAgentId,
         LOOP_ENABLED_USERS: userId,

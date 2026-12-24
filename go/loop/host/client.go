@@ -23,7 +23,7 @@ type Client struct {
 	token string
 }
 
-// New returns a client for the base URL of the RPC routes.
+// New returns a client for the port of LobeHub Server for internal calls.
 func New(url, token string) *Client {
 	transport := &http.Transport{
 		Proxy:       http.ProxyFromEnvironment,

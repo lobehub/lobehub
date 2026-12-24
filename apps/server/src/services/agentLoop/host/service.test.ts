@@ -13,6 +13,7 @@ import {
   SignalStatus,
 } from '@lobechat/proto/loop/signal';
 import { TurnService } from '@lobechat/proto/loop/turn';
+import { createRpcHandler, rpcService } from '@lobechat/proto/server';
 import { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
@@ -23,7 +24,8 @@ import { drainAfterTasks, requestScope } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment as base, ids, request, scope, seed } from './host.testHelper';
-import { createHostHandlers } from './rpc';
+import { loopHostOptions } from './rpc';
+import { hostService } from './service';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
@@ -43,11 +45,17 @@ beforeAll(async () => {
   worker.listen(0, '127.0.0.1');
   await once(worker, 'listening');
   deployment = { ...base, LOOP_WORKER_URL: `http://127.0.0.1:${portOf(worker)}` };
-  const app = new Hono().use('*', requestScope()).all('*', (c) => {
-    // As the route does it: the handlers are made for every request.
-    const handle = createHostHandlers(db, deployment).get(new URL(c.req.url).pathname);
-    return handle!(c.req.raw);
+  const answer = createRpcHandler({
+    credentials: [{ name: 'loop', token: 'host' }],
+    services: [
+      rpcService(HostService, {
+        callers: ['loop'],
+        implementation: hostService(db, deployment),
+        options: loopHostOptions,
+      }),
+    ],
   });
+  const app = new Hono().use('*', requestScope()).post('*', (c) => answer(c.req.raw));
   host = createStandaloneServer(app, { host: '127.0.0.1', keepAliveTimeoutMs: 5000, port: 0 });
   await host.listen();
   client = createClient(
@@ -55,6 +63,12 @@ beforeAll(async () => {
     createConnectTransport({
       baseUrl: `http://127.0.0.1:${portOf(host.server)}`,
       httpVersion: '1.1',
+      interceptors: [
+        (next) => (message) => {
+          message.header.set('Authorization', 'Bearer host');
+          return next(message);
+        },
+      ],
     }),
   );
 });

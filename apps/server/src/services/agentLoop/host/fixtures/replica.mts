@@ -1,14 +1,14 @@
 // One LobeHub Server process for faults.process.test.ts; never imported by the
-// application. Only the tools are replaced. The route, its authentication, the
+// application. Only the tools are replaced. The port, its authentication, the
 // host service, Redis, the database and the shutdown are the real ones.
 import { appendFileSync, existsSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation/types';
 import { Hono } from 'hono';
 
-import { agentLoop } from '../../../../router-hono/agentLoop';
+import { createInternalRpc } from '../../../../router-hono/internal-rpc';
 import { startStandalone } from '../../../../router-hono/startStandalone';
-import { requestScope } from '../../../../utils/requestScope';
 import { mcpService } from '../../../mcp';
 import { ToolExecutionService } from '../../../toolExecution';
 
@@ -50,13 +50,24 @@ mcpService.callTool = async ({ elicitation }) => {
   } as never);
 };
 
-const { lifecycle, server } = await startStandalone(
-  new Hono().use('*', requestScope()).all('*', agentLoop),
-  {
-    env: { DEPLOY_PLATFORM: 'test', HONO_HOST: '127.0.0.1', HONO_PORT: '0', NODE_ENV: 'production' },
-    lifecycle: { drainDelayMs: 200, managementHost: '127.0.0.1', managementPort: 0 },
-  },
-);
+/** A request of the application that lasts, such as an answer that is still streamed. */
+let finishStream = () => {};
+const app = new Hono().get('/stream', () => {
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(new TextEncoder().encode('open'));
+      finishStream = () => controller.close();
+    },
+  });
+  return new Response(body);
+});
+process.on('message', () => finishStream());
+
+const { internalServer, lifecycle, server } = await startStandalone(app, {
+  env: { DEPLOY_PLATFORM: 'test', HONO_HOST: '127.0.0.1', HONO_PORT: '0', NODE_ENV: 'production' },
+  internalRpc: { app: createInternalRpc()!.app, port: 0 },
+  lifecycle: { drainDelayMs: 200, managementHost: '127.0.0.1', managementPort: 0 },
+});
 lifecycle!.markStarted();
-const address = server.address();
-process.send!({ port: typeof address === 'object' && address ? address.port : 0 });
+const portOf = (it: typeof server) => (it.address() as AddressInfo).port;
+process.send!({ applicationPort: portOf(server), port: portOf(internalServer!) });

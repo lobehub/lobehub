@@ -158,6 +158,8 @@ describe('Go terminal relay', () => {
       LOOP_DEVICE_GATEWAY_URL: origin,
       LOOP_GATEWAY_URL: origin,
       LOOP_WORKER_URL: origin,
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'test',
       LOOP_ENABLED_AGENTS: '',
       LOOP_ENABLED_USERS: '',

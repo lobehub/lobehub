@@ -15,9 +15,6 @@ import { type HostDependencies, hostDependencies } from './dependencies';
 import { ToolHost } from './toolHost';
 import { TurnEvents } from './turnEvents';
 
-/** Images and device results come and go in one message. */
-export const hostMessageBytes = 64 * 1024 * 1024;
-
 export function createHostService(
   db: LobeChatDatabase,
   deployment: LoopDeployment,

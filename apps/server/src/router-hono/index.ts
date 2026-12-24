@@ -7,7 +7,7 @@ import { honoExtensions } from '@/server/router-hono/extensions';
 import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
-import { agentLoop, loopModelGateway } from './agentLoop';
+import { loopModelGateway } from './agentLoop';
 import agentLoopApi from './agentLoopApi';
 import composio from './composio';
 import device from './device';
@@ -44,7 +44,6 @@ export const routeModuleLoaders = Object.assign(
 
 export const routeTemplates = [
   '/health',
-  '/lobehub.loop.v1.HostService/[...route]',
   '/internal/llm/[protocol]',
   '/api/loop/v1/[...route]',
   '/api/agent/[[...route]]',
@@ -74,7 +73,6 @@ app.get('/health', (c) =>
   }),
 );
 
-app.post('/lobehub.loop.v1.HostService/*', agentLoop);
 app.post('/internal/llm/:protocol', loopModelGateway);
 
 // File routes come before the mounted apps so the hosted build can claim paths under them.

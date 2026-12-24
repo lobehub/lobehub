@@ -1,8 +1,5 @@
-import { Hono } from 'hono';
 import { jwtVerify } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-import { agentLoop } from '@/server/router-hono/agentLoop';
 
 import {
   getLoopClientConfig,
@@ -11,10 +8,13 @@ import {
   readLoopDeployment,
   requireLoopConfiguration,
   requireLoopDeployment,
+  traceReadService,
 } from './configuration';
 
 const env = {
   APP_URL: 'http://localhost:3010',
+  INTERNAL_RPC_PORT: '3313',
+  INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}, loop=${'h'.repeat(32)}`,
   LOOP_DEPLOYMENT_ID: 'local',
   LOOP_ENABLED_AGENTS: 'a, b,a',
   LOOP_ENABLED_USERS: 'alice',
@@ -41,6 +41,12 @@ describe('Go deployment policy', () => {
     { LOOP_GATEWAY_URL: 'https://token@localhost' },
     { LOOP_WORKER_URL: 'http://localhost?token=bad' },
     { LOOP_WORKER_URL: 'file:///socket' },
+    // Turns would start, and their tools would have nobody to call.
+    { INTERNAL_RPC_PORT: undefined },
+    { INTERNAL_RPC_PORT: ' ' },
+    { INTERNAL_RPC_TOKENS: undefined },
+    { INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}` },
+    { INTERNAL_RPC_TOKENS: `loop=${env.LOOP_SERVICE_TOKEN}` },
     { LOOP_GATEWAY_URL: 'javascript:alert(1)' },
   ])('keeps incomplete or invalid deployments off (%j)', (change) => {
     expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
@@ -107,18 +113,10 @@ describe('Go deployment policy', () => {
     expect(payload).not.toHaveProperty('LOOP_SERVICE_TOKEN');
   });
 
-  it('rejects unauthorized RPC calls before parsing or loading the service', async () => {
-    const app = new Hono().post('/*', agentLoop);
-    const call = (token: string) =>
-      app.request('/lobehub.loop.v1.LeaseService/Acquire', {
-        body: 'intentionally invalid',
-        headers: { Authorization: 'Bearer ' + token },
-        method: 'POST',
-      });
-    vi.stubEnv('LOOP_DEPLOYMENT_ID', '');
-    expect((await call(env.LOOP_SERVICE_TOKEN)).status).toBe(404);
-    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-    expect((await call('')).status).toBe(401);
-    expect((await call(env.LOOP_GATEWAY_JWT_SECRET)).status).toBe(401);
+  it('takes no credential of another kind for reading traces', () => {
+    const read = (token: string) => traceReadService({ ...env, LOOP_TRACE_READ_TOKEN: token });
+    expect(read('r'.repeat(32))).toEqual({ deploymentId: 'local', token: 'r'.repeat(32) });
+    expect(read(env.LOOP_SERVICE_TOKEN)).toBeUndefined();
+    expect(read('h'.repeat(32))).toBeUndefined();
   });
 });

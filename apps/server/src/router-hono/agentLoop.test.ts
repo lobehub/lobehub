@@ -13,7 +13,6 @@ vi.mock('@/business/server/agent-run/loopDeployment', () => ({
   isLoopDeploymentAllowed: (url: string) => url !== 'https://production.test',
 }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
-vi.mock('@/server/services/agentLoop/host/rpc', () => ({ handleHostRpc: vi.fn() }));
 
 const token = 's'.repeat(32);
 const app = new Hono();
@@ -31,6 +30,8 @@ describe('the model gateway endpoint', () => {
     forward.mockReset();
     for (const [key, value] of Object.entries({
       APP_URL: 'http://localhost:3010',
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
       LOOP_DEPLOYMENT_ID: 'local',
       LOOP_ENABLED_AGENTS: 'test',
       LOOP_ENABLED_USERS: 'owner',

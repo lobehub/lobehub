@@ -1,45 +1,55 @@
-import { Code, ConnectError, createConnectRouter, type Interceptor } from '@connectrpc/connect';
-import { createFetchHandler } from '@connectrpc/connect/protocol';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { compressionGzip } from '@connectrpc/connect-node';
-import { HostService } from '@lobechat/proto/loop/host';
+import type { HostService } from '@lobechat/proto/loop/host';
+import type { RpcServiceOptions, ServiceImpl } from '@lobechat/proto/server';
 
 import { getServerDB } from '@/database/core/db-adaptor';
-import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { isStopping } from '@/server/utils/shutdown';
 
-import { hostMessageBytes, hostService } from './service';
+import { hostService } from './service';
 
-const sanitize: Interceptor = (next) => async (request) => {
-  try {
-    return await next(request);
-  } catch (error) {
-    if (error instanceof ConnectError) throw error;
-    throw new ConnectError('Agent service unavailable', Code.Unavailable);
-  }
+/** Images and device results come and go in one message. */
+const messageBytes = 64 * 1024 * 1024;
+
+export const loopHostOptions: RpcServiceOptions = {
+  acceptCompression: [compressionGzip],
+  readMaxBytes: messageBytes,
+  writeMaxBytes: messageBytes,
 };
 
-/** The handlers of `HostService` by their path. */
-export function createHostHandlers(db: LobeChatDatabase, deployment: LoopDeployment) {
-  const router = createConnectRouter({
-    acceptCompression: [compressionGzip],
-    connect: true,
-    grpc: false,
-    grpcWeb: false,
-    interceptors: [sanitize],
-    readMaxBytes: hostMessageBytes,
-    writeMaxBytes: hostMessageBytes,
-  });
-  router.service(HostService, hostService(db, deployment));
-  return new Map(
-    router.handlers.map((handler) => [
-      handler.requestPath,
-      createFetchHandler(handler, { httpVersion: '1.1' }),
-    ]),
-  );
-}
+const current = async () => {
+  const deployment = readLoopDeployment();
+  if (!deployment) throw new ConnectError('The engine is off here', Code.Unimplemented);
+  return hostService(await getServerDB(), deployment);
+};
 
-export async function handleHostRpc(request: Request, deployment: LoopDeployment) {
-  const handlers = createHostHandlers(await getServerDB(), deployment);
-  const handle = handlers.get(new URL(request.url).pathname);
-  return handle ? handle(request) : new Response(null, { status: 404 });
-}
+/** Go repeats a call that ends as unavailable, and takes any other code for an answer. */
+const failed = (error: unknown) => {
+  if (error instanceof ConnectError) return error;
+  console.error('[AgentLoop] Cannot answer the engine', error);
+  return new ConnectError('Agent service unavailable', Code.Unavailable);
+};
+
+/** What the execution engine asks this server for: the tools and the events of its turns. */
+export const loopHost: ServiceImpl<typeof HostService> = {
+  async *executeTool(request, context) {
+    // This port stays open until the last request of the application is done, which can take an
+    // hour. The engine finds another server for a tool that has not begun.
+    if (isStopping()) throw new ConnectError('This server is stopping', Code.Unavailable);
+    try {
+      const service = await current();
+      yield* service.executeTool(request, context);
+    } catch (error) {
+      throw failed(error);
+    }
+  },
+  async onTurnEvent(event, context) {
+    try {
+      const service = await current();
+      return await service.onTurnEvent(event, context);
+    } catch (error) {
+      throw failed(error);
+    }
+  },
+};

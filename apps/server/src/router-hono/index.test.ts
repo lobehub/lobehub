@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import app, { routeTemplates } from './index';
+import app from './index';
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => ({}) }));
 
@@ -49,12 +49,11 @@ vi.mock('./trpc/tools', () => ({
 }));
 
 describe('standalone Hono routes', () => {
-  it('does not serve the internal services, which have a port of their own', async () => {
-    const response = await app.request('/lobehub.oidc.v1.HostService/ResolveAccount', {
-      method: 'POST',
-    });
-
-    expect(response.status).toBe(404);
+  it.each([
+    'lobehub.oidc.v1.HostService/ResolveAccount',
+    'lobehub.loop.v1.HostService/OnTurnEvent',
+  ])('does not serve %s, which has a port of its own', async (method) => {
+    expect((await app.request(`/${method}`, { method: 'POST' })).status).toBe(404);
   });
 
   it('applies the site redirects before any route', async () => {
@@ -83,55 +82,5 @@ describe('standalone Hono routes', () => {
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(expected);
-  });
-});
-
-describe('the service of the execution engine', () => {
-  const token = 's'.repeat(32);
-  const call = (method: string, authorization = `Bearer ${token}`) =>
-    app.request(`/lobehub.loop.v1.${method}`, {
-      body: '{}',
-      headers: { authorization, 'content-type': 'application/json' },
-      method: 'POST',
-    });
-  const enable = () => {
-    for (const [key, value] of Object.entries({
-      APP_URL: 'http://localhost:3010',
-      LOOP_DEPLOYMENT_ID: 'local',
-      LOOP_ENABLED_AGENTS: 'test',
-      LOOP_ENABLED_USERS: 'owner',
-      LOOP_GATEWAY_JWT_SECRET: 'j'.repeat(32),
-      LOOP_GATEWAY_URL: 'http://localhost:8001/',
-      LOOP_SERVICE_TOKEN: token,
-      LOOP_WORKER_URL: 'http://localhost:8002/',
-    }))
-      vi.stubEnv(key, value);
-  };
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('answers the engine and nobody else', async () => {
-    expect((await call('HostService/OnTurnEvent')).status).toBe(404);
-    enable();
-    expect((await call('HostService/OnTurnEvent', 'Bearer other')).status).toBe(401);
-    const response = await call('HostService/OnTurnEvent');
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: 'invalid_argument' });
-    expect((await call('HostService/Other')).status).toBe(404);
-  });
-
-  it('is the only one, and known to the hosted build', async () => {
-    enable();
-    for (const method of [
-      'ActionService/Claim',
-      'AdapterService/StreamModel',
-      'LeaseService/Acquire',
-      'TraceService/Append',
-    ])
-      expect((await call(method)).status).toBe(404);
-    expect(routeTemplates.filter((path) => path.startsWith('/lobehub.'))).toEqual([
-      '/lobehub.loop.v1.HostService/[...route]',
-    ]);
   });
 });

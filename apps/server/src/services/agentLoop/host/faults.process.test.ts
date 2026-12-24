@@ -58,6 +58,7 @@ vi.hoisted(() => {
  */
 const databaseUrl = process.env.HOST_FAULTS_DATABASE_URL;
 const redisUrl = process.env.HOST_FAULTS_REDIS_URL;
+const hostToken = 'host-token-host-token-host-token-host';
 
 describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeout: 60_000 }, () => {
   const fixture = fileURLToPath(new URL('fixtures/replica.mts', import.meta.url));
@@ -167,6 +168,8 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       DATABASE_DRIVER: 'node',
       DATABASE_URL: databaseUrl,
       EFFECTS: path.join(folder, 'effects'),
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `loop=${hostToken}`,
       LOOP_DEPLOYMENT_ID: deploymentId,
       LOOP_ENABLED_AGENTS: '',
       LOOP_ENABLED_USERS: '',
@@ -192,12 +195,12 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     child.stdout!.on('data', (chunk) => (output += chunk));
     child.stderr!.on('data', (chunk) => (output += chunk));
     const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>;
-    const [{ port }] = (await Promise.race([
+    const [{ applicationPort, port }] = (await Promise.race([
       once(child, 'message'),
       exited.then(([code]) => {
         throw new Error(`The replica exited with ${code}\n${output}`);
       }),
-    ])) as [{ port: number }];
+    ])) as [{ applicationPort: number; port: number }];
     const client = createClient(
       HostService,
       createConnectTransport({
@@ -205,13 +208,13 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
         httpVersion: '1.1',
         interceptors: [
           (next) => (message) => {
-            message.header.set('Authorization', `Bearer ${base.LOOP_SERVICE_TOKEN}`);
+            message.header.set('Authorization', `Bearer ${hostToken}`);
             return next(message);
           },
         ],
       }),
     );
-    return { child, client, exited, output: () => output };
+    return { applicationPort, child, client, exited, output: () => output };
   }
   type Replica = Awaited<ReturnType<typeof startReplica>>;
 
@@ -255,6 +258,28 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     expect(await replica.exited).toEqual([0, null]);
     expect(effects()).toEqual(['started', 'finished']);
     expect(signals).toEqual([]);
+  });
+
+  it('N105: a server that stops with its last request takes no new tool meanwhile', async () => {
+    const replica = await startReplica();
+    const stream = await fetch(`http://127.0.0.1:${replica.applicationPort}/stream`);
+    const call = send(replica, await sealed());
+    await begun();
+    replica.child.kill('SIGTERM');
+    await vi.waitFor(() => expect(replica.output()).toContain('stopped accepting new connections'));
+
+    // The port still answers, for services that the open request may need.
+    const refused = send(replica, await sealed({ dispatchId: 'another' }));
+    expect(await refused.reply).toBe(Code.Unavailable);
+
+    // The tool outlasts the application, and its result still arrives.
+    replica.child.send('finish');
+    expect(await stream.text()).toBe('open');
+    expect(await exitOf(replica)).toBe('running');
+    release();
+    expect(await call.reply).toMatchObject({ content: 'done', success: true });
+    expect(await replica.exited).toEqual([0, null]);
+    expect(effects()).toEqual(['started', 'finished']);
   });
 
   it('N105: a killed worker neither cancels the tool nor ends the server', async () => {

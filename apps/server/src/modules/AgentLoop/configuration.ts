@@ -60,6 +60,15 @@ const deploymentSchema = z
     return new Set(secrets).size === secrets.length;
   });
 
+/** Who may call this server's port for internal calls, by token. */
+const internalCallers = ({ INTERNAL_RPC_TOKENS = '' }: Record<string, string | undefined>) =>
+  new Map(
+    INTERNAL_RPC_TOKENS.split(',').map((pair) => {
+      const [name, ...token] = pair.trim().split('=');
+      return [token.join('='), name];
+    }),
+  );
+
 // Read access can be provisioned before Go admission. Never make the DC
 // credential a substitute for an execution, administrative or device grant.
 export function traceReadService(env: Record<string, string | undefined> = process.env) {
@@ -77,6 +86,7 @@ export function traceReadService(env: Record<string, string | undefined> = proce
       env.DEVICE_GATEWAY_SERVICE_TOKEN,
       env.LOOP_GATEWAY_ADMIN_TOKEN,
       env.AGENT_GATEWAY_SERVICE_TOKEN,
+      ...internalCallers(env).keys(),
     ].includes(token.data)
   )
     return;
@@ -100,7 +110,13 @@ export function readLoopDeployment(env: Record<string, string | undefined> = pro
     result.data.LOOP_DEVICE_RECEIPT_TOKEN === env.DEVICE_GATEWAY_SERVICE_TOKEN
   )
     return;
-  return result.success ? result.data : undefined;
+  if (!result.success) return;
+
+  // The engine calls back on that port. Without it turns would start whose tools have nobody to run
+  // them.
+  const callers = internalCallers(env);
+  const answers = env.INTERNAL_RPC_PORT?.trim() && [...callers.values()].includes('loop');
+  return answers && !callers.has(result.data.LOOP_SERVICE_TOKEN) ? result.data : undefined;
 }
 
 /**

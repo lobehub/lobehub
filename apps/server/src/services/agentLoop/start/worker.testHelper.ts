@@ -5,13 +5,17 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { HostService } from '@lobechat/proto/loop/host';
+import { createRpcHandler, rpcService } from '@lobechat/proto/server';
+import { Hono } from 'hono';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
+import { requestScope } from '@/server/utils/requestScope';
 
-import { hostMessageBytes, hostService } from '../host/service';
+import { loopHostOptions } from '../host/rpc';
+import { hostService } from '../host/service';
 import { bodyOf } from './vendor.testHelper';
 
 const freePort = () =>
@@ -59,7 +63,8 @@ export async function openWorker({
         stdio: 'inherit',
       },
     );
-  const [enginePort, gatewayPort, hostPort] = [
+  const [enginePort, gatewayPort, applicationPort, hostPort] = [
+    await freePort(),
     await freePort(),
     await freePort(),
     await freePort(),
@@ -74,16 +79,26 @@ export async function openWorker({
     LOOP_WORKER_URL: `http://127.0.0.1:${enginePort}`,
   } satisfies LoopDeployment;
 
-  const adapter = connectNodeAdapter({
-    readMaxBytes: hostMessageBytes,
-    routes: (router) => void router.service(HostService, hostService(db, deployment)),
-    writeMaxBytes: hostMessageBytes,
+  const hostToken = 'host-token-of-the-parity-test-worker';
+  const answer = createRpcHandler({
+    credentials: [{ name: 'loop', token: hostToken }],
+    services: [
+      rpcService(HostService, {
+        callers: ['loop'],
+        implementation: hostService(db, deployment),
+        options: loopHostOptions,
+      }),
+    ],
   });
-  const host = createServer((request, response) =>
-    request.url!.startsWith('/internal/llm/')
-      ? void passOn(request, response).catch(() => response.destroy())
-      : adapter(request, response),
-  ).listen(hostPort, '127.0.0.1');
+  const host = createStandaloneServer(
+    new Hono().use('*', requestScope()).post('*', (c) => answer(c.req.raw)),
+    { host: '127.0.0.1', keepAliveTimeoutMs: 65_000, port: hostPort },
+  );
+  await host.listen();
+  const application = createServer((request, response) => {
+    if (!request.url!.startsWith('/internal/llm/')) return void response.writeHead(404).end();
+    void passOn(request, response).catch(() => response.destroy());
+  }).listen(applicationPort, '127.0.0.1');
 
   const log: string[] = [];
   const children: ChildProcess[] = [];
@@ -107,7 +122,7 @@ export async function openWorker({
     LOOP_GATEWAY_ALLOWED_ORIGINS: 'https://lobehub.test',
     LOOP_GATEWAY_JWT_SECRET: deployment.LOOP_GATEWAY_JWT_SECRET,
     LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
-    LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
+    LOOP_HOST_URL: `http://127.0.0.1:${applicationPort}`,
   });
   const startEngine = () =>
     run('loop-worker', {
@@ -118,7 +133,9 @@ export async function openWorker({
       LOOP_DEVICE_GATEWAY_INTERNAL_URL: deviceUrl ?? '',
       LOOP_GATEWAY_INTERNAL_URL: deployment.LOOP_GATEWAY_URL,
       LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
-      LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
+      LOOP_HOST_RPC_TOKEN: hostToken,
+      LOOP_HOST_RPC_URL: `http://127.0.0.1:${hostPort}`,
+      LOOP_HOST_URL: `http://127.0.0.1:${applicationPort}`,
       LOOP_LOBEHUB_VERSION: process.env.npm_package_version ?? '0.0.0',
       LOOP_RELEASE: 'parity',
       LOOP_SERVICE_TOKEN: deployment.LOOP_SERVICE_TOKEN,
@@ -129,8 +146,10 @@ export async function openWorker({
     close: () => {
       stopped = true;
       for (const child of children) child.kill('SIGKILL');
-      host.closeAllConnections();
-      host.close();
+      for (const server of [application, host.server]) {
+        server.closeAllConnections();
+        server.close();
+      }
       rmSync(place, { force: true, recursive: true });
     },
     deployment,

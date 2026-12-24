@@ -76,7 +76,7 @@ type lobehub struct {
 }
 
 func (l *lobehub) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, out *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
-	if call, _ := connect.CallInfoForHandlerContext(ctx); call.RequestHeader().Get("Authorization") != "Bearer "+l.config.ServiceToken {
+	if call, _ := connect.CallInfoForHandlerContext(ctx); call.RequestHeader().Get("Authorization") != "Bearer "+l.config.RPCToken {
 		return connect.NewError(connect.CodeUnauthenticated, nil)
 	}
 	if r.GetApiName() == "check_context_sources" {
@@ -115,7 +115,7 @@ func newLobehub(t *testing.T) *lobehub {
 	l.sql, l.account = db.Owner, db.Service(t)
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
-		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(),
+		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
 		GatewayToken: rand.Text() + rand.Text(), MetricsToken: rand.Text() + rand.Text(), Version: "2.1.0", Slots: 4,
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
@@ -139,7 +139,8 @@ func newLobehub(t *testing.T) *lobehub {
 	mux.Handle(loopv1connect.NewHostServiceHandler(l))
 	host := httptest.NewServer(mux)
 	t.Cleanup(host.Close)
-	l.config.HostURL = host.URL
+	// Only tools and events go to the port for internal calls.
+	l.config.HostURL, l.config.RPCURL = "http://127.0.0.1:1", host.URL
 
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -444,10 +445,16 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	good := Config{HostURL: "http://host", GatewayURL: "https://gate", ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), Slots: 1}
+	good := Config{
+		HostURL: "http://host", RPCURL: "http://host:3313", GatewayURL: "https://gate",
+		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32), Slots: 1,
+	}
 	ok(t, good.check())
 	for name, change := range map[string]func(*Config){
 		"no host":        func(c *Config) { c.HostURL = "" },
+		"no RPC port":    func(c *Config) { c.RPCURL = "" },
+		"no RPC token":   func(c *Config) { c.RPCToken = "" },
+		"one RPC token":  func(c *Config) { c.RPCToken = c.ServiceToken },
 		"a password":     func(c *Config) { c.GatewayURL = "https://u:p@gate" },
 		"short token":    func(c *Config) { c.ServiceToken = "a" },
 		"one token":      func(c *Config) { c.GatewayToken = c.ServiceToken },

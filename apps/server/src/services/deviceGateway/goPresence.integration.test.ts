@@ -72,6 +72,8 @@ beforeEach(async () => {
   for (const [name, value] of Object.entries({
     APP_URL: 'http://localhost:3010',
     DEVICE_GATEWAY_URL: '',
+    INTERNAL_RPC_PORT: '3313',
+    INTERNAL_RPC_TOKENS: `loop=${'h'.repeat(32)}`,
     LOOP_DEPLOYMENT_ID: 'local',
     LOOP_DEVICE_GATEWAY_INTERNAL_URL: url,
     LOOP_DEVICE_GATEWAY_URL: 'https://devices.invalid',

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,8 +42,12 @@ type Config struct {
 	RedisURL, Deployment string
 	// DatabaseURL is LobeHub's own database.
 	DatabaseURL string
-	// HostURL is LobeHub Server, ServiceToken the key for both directions.
-	HostURL, ServiceToken    string
+	// HostURL is LobeHub Server, whose model gateway takes ServiceToken, as this
+	// worker does from the server.
+	HostURL, ServiceToken string
+	// RPCURL is the port of LobeHub Server for internal calls, and RPCToken the
+	// credential that is named "loop" there.
+	RPCURL, RPCToken         string
 	GatewayURL, GatewayToken string
 	// DeviceURL is the gateway of the devices, which takes the same token. The
 	// host makes the calls of devices when it is empty.
@@ -64,7 +69,7 @@ type Config struct {
 }
 
 func (c *Config) check() error {
-	urls := map[string]string{"host": c.HostURL, "gateway": c.GatewayURL}
+	urls := map[string]string{"host": c.HostURL, "host RPC": c.RPCURL, "gateway": c.GatewayURL}
 	if c.DeviceURL != "" {
 		urls["device gateway"] = c.DeviceURL
 	}
@@ -75,10 +80,13 @@ func (c *Config) check() error {
 		}
 	}
 	good := func(token string) bool { return len(token) >= 32 && strings.TrimSpace(token) == token }
-	if !good(c.ServiceToken) || !good(c.GatewayToken) || c.ServiceToken == c.GatewayToken {
-		return errors.New("distinct service and gateway tokens of at least 32 bytes required")
+	secrets := []string{c.ServiceToken, c.RPCToken, c.GatewayToken}
+	for i, token := range secrets {
+		if !good(token) || slices.Contains(secrets[:i], token) {
+			return errors.New("distinct service, host and gateway tokens of at least 32 bytes required")
+		}
 	}
-	if c.MetricsToken != "" && (!good(c.MetricsToken) || c.MetricsToken == c.ServiceToken || c.MetricsToken == c.GatewayToken) {
+	if c.MetricsToken != "" && (!good(c.MetricsToken) || slices.Contains(secrets, c.MetricsToken)) {
 		return errors.New("metrics requires a separate read-only token of at least 32 bytes")
 	}
 	if c.Slots < 1 || c.Slots > 4096 {
@@ -147,7 +155,7 @@ func New(c Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := host.New(c.HostURL, c.ServiceToken)
+	server := host.New(c.RPCURL, c.RPCToken)
 	snapshots := service.NewSnapshots(shared, c.Deployment)
 	peers := service.NewPeers(shared, c.Deployment, worker, views, c.Log)
 	devices := devicetool.Config{Access: db, Host: server, Routes: devicetool.SharedRoutes{Redis: shared, Deployment: c.Deployment}}
