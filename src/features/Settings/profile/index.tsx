@@ -22,6 +22,7 @@ import ComposioAuthorizationList from './features/ComposioAuthorizationList';
 import EmailRow from './features/EmailRow';
 import FullNameRow from './features/FullNameRow';
 import InterestsRow from './features/InterestsRow';
+import PasskeyRow from './features/PasskeyRow';
 import PasswordRow from './features/PasswordRow';
 import ProfileRow from './features/ProfileRow';
 import SessionList from './features/SessionList';
@@ -104,6 +105,8 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
             <>
               <Divider style={{ margin: 0 }} />
               <PasswordRow />
+              <Divider style={{ margin: 0 }} />
+              <PasskeyRow />
             </>
           )}
 
