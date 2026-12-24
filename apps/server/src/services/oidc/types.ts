@@ -23,10 +23,12 @@ export interface OidcInteraction {
    * `https://oidc.example.com`. The browser goes on there, not on this server's domain.
    */
   directUrl?: string;
+  /** Only from the built-in provider, as are the details of the prompt. */
+  grantId?: string;
   /** What the user has already answered in this authorization. */
   lastSubmission?: { login?: unknown };
   params: Record<string, unknown>;
-  prompt: { name: string };
+  prompt: { details?: Record<string, unknown>; name: string };
   /** The provider's own session in this browser. */
   session?: { accountId?: string };
   uid: string;
@@ -39,7 +41,7 @@ export type OidcInteractionResult =
 /** What LobeHub's own pages and API ask the OIDC provider for, wherever it runs. */
 export interface OidcBackend {
   /** Grants everything the interaction asks for. Returns where the browser goes on. */
-  approveConsent: (uid: string, accountId: string) => Promise<string>;
+  approveConsent: (details: OidcInteraction, accountId: string) => Promise<string>;
   /** A device code the user has already approved, for `lh login --pair <code>`. */
   createCliPairingCode: (accountId: string) => Promise<{ code: string; expiresIn: number }>;
   findAuthorizationCodeResource: (code: string) => Promise<string | string[] | undefined>;

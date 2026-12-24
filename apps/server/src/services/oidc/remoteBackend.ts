@@ -54,7 +54,7 @@ export class RemoteOidcBackend implements OidcBackend {
     return continueUrl;
   }
 
-  async approveConsent(uid: string, accountId: string) {
+  async approveConsent({ uid }: OidcInteraction, accountId: string) {
     return this.complete(uid, { case: 'consent', value: { accountId } });
   }
 

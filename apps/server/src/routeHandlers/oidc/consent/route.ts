@@ -167,7 +167,7 @@ export async function POST(request: RouteRequest) {
     log('Interaction Result: %O', result);
 
     const internalRedirectUrlString = approvedBy
-      ? await oidcService.approveConsent(uid, approvedBy)
+      ? await oidcService.approveConsent(details, approvedBy)
       : await oidcService.getInteractionResult(uid, result!);
     log('OIDC Provider internal redirect URL string: %s', internalRedirectUrlString);
 

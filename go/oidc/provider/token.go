@@ -91,7 +91,8 @@ func pickAgain(params Params, allowed []string) Params {
 }
 
 // issuer is the issuer that this request sees: the one of the grant when there
-// is one, else the one of the domain.
+// is one, else the one of the domain. It is for what has no better answer when
+// the rules cannot be looked up, such as an error or a counter.
 func (r *request) issuer() string {
 	rules, err := r.currentRules()
 	if err != nil {

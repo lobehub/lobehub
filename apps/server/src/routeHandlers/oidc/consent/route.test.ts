@@ -175,7 +175,10 @@ describe('POST /oidc/consent', () => {
       await POST(createRequest({ consent: 'accept', uid: 'uid-1' }));
 
       expect(mocks.clearCurrentOIDCSession).not.toHaveBeenCalled();
-      expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user-old');
+      expect(mocks.approveConsent).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: expect.objectContaining({ name: 'consent' }) }),
+        'user-old',
+      );
     });
   });
 
@@ -214,7 +217,10 @@ describe('POST /oidc/consent', () => {
         clientId: 'gated-client',
         userId: 'user-1',
       });
-      expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user-1');
+      expect(mocks.approveConsent).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: expect.objectContaining({ name: 'consent' }) }),
+        'user-1',
+      );
     });
 
     it('does not check access when the user denies', async () => {
@@ -282,7 +288,10 @@ describe('POST /oidc/consent', () => {
         'user-1',
         '7f0c9a7e-0000-4000-8000-000000000001',
       );
-      expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user-1');
+      expect(mocks.approveConsent).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: expect.objectContaining({ name: 'consent' }) }),
+        'user-1',
+      );
     });
   });
 });

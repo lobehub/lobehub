@@ -106,7 +106,8 @@ const servedKeysFor = (kid: string) =>
 /**
  * Keys of the OIDC service that are not in `JWKS_KEY`. Each belongs to one kind of token, so a
  * token signed with one of them is refused as any other kind. They are kept, so tokens that are
- * already issued work while the service does not answer.
+ * already issued work while the service does not answer. The service does not start when one id
+ * names two keys, here or there, so the id is enough to find a key.
  */
 const findServedKeys = async (kid: string) => {
   const known = servedKeysFor(kid);

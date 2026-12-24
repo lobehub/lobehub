@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -211,10 +212,11 @@ func oneIssuer(d Deployment) (RulePolicy, error) {
 	if origin == nil {
 		origin = d.AppURL
 	}
+	_, legacyHost, _ := strings.Cut(clients.Origin(d.AppURL), "://")
 	out := singleIssuer{
 		current:    clients.Origin(origin) + "/oidc",
 		legacy:     clients.Origin(d.AppURL) + "/oidc",
-		legacyHost: d.AppURL.Host,
+		legacyHost: legacyHost,
 		keys:       d.Keys,
 	}
 	if d.PublicURL != nil {

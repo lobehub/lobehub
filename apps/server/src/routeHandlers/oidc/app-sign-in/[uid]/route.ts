@@ -53,7 +53,7 @@ const finishFreshSignIn = async (request: RouteRequest, uid: string) => {
       userId: accountId,
     });
     if (!access.allowed) return;
-    resume = await oidcService.approveConsent(uid, accountId);
+    resume = await oidcService.approveConsent(details, accountId);
   } else {
     return;
   }

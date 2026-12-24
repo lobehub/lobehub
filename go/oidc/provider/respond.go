@@ -79,7 +79,11 @@ func (r *request) respond() error {
 		out = append(out, pair{"state", r.params.get("state")})
 	}
 	if !idToken {
-		out = append(out, pair{"iss", r.issuer()})
+		rules, err := r.currentRules()
+		if err != nil {
+			return err
+		}
+		out = append(out, pair{"iss", rules.Issuer})
 	}
 	return r.sendBack(r.responseMode(), r.params.get("redirect_uri"), out)
 }

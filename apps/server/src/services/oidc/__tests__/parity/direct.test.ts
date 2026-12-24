@@ -153,6 +153,15 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(interactionOf(await person.authorize(less))).toBeDefined();
   });
 
+  // `auth_time` says that the user was there, so nobody may answer for them.
+  it('asks the user when the client wants to know how old the sign-in is', async () => {
+    const person = openBrowser('user_a');
+    const page = await person.authorize({ max_age: '60' });
+    expect(interactionOf(page)).toBeDefined();
+    const { body } = await person.web.send(`/oidc/interaction/${interactionOf(page)}`);
+    expect(body).toMatchObject({ prompt: 'login' });
+  });
+
   it('makes the user confirm a program that anyone could pretend to be', async () => {
     const person = openBrowser('user_a');
     for (let round = 0; round < 2; round++) {

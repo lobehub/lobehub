@@ -12,7 +12,12 @@ import { oidcServiceClient } from '@/libs/oidc-provider/service';
 
 import { getOIDCProvider } from './oidcProvider';
 import { RemoteOidcBackend } from './remoteBackend';
-import { type ConsentClientMetadata, InteractionNotFoundError, type OidcBackend } from './types';
+import {
+  type ConsentClientMetadata,
+  InteractionNotFoundError,
+  type OidcBackend,
+  type OidcInteraction,
+} from './types';
 
 const log = debug('lobe-oidc:service');
 
@@ -109,13 +114,10 @@ export class OIDCService implements OidcBackend {
    * Grant everything a consent prompt is asking for and return the saved grant's id: what the
    * user approves on the consent page, or what an app's own sign-in approves for them.
    */
-  async grantConsentPrompt(
-    accountId: string,
-    details: Awaited<ReturnType<OIDCService['getInteractionDetails']>>,
-  ) {
+  async grantConsentPrompt(accountId: string, details: OidcInteraction) {
     const clientId = details.params.client_id as string;
     const grant = await this.findOrCreateGrants(accountId, clientId, details.grantId);
-    const promptDetails = details.prompt.details;
+    const promptDetails = details.prompt.details ?? {};
 
     const missingOIDCScope = (promptDetails.missingOIDCScope as string[]) || [];
     grant.addOIDCScope(missingOIDCScope.join(' '));
@@ -137,9 +139,9 @@ export class OIDCService implements OidcBackend {
     return grantId;
   }
 
-  async approveConsent(uid: string, accountId: string) {
-    const grantId = await this.grantConsentPrompt(accountId, await this.getInteractionDetails(uid));
-    return this.getInteractionResult(uid, { consent: { grantId } });
+  async approveConsent(details: OidcInteraction, accountId: string) {
+    const grantId = await this.grantConsentPrompt(accountId, details);
+    return this.getInteractionResult(details.uid, { consent: { grantId } });
   }
 
   /**

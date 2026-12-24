@@ -205,6 +205,26 @@ describe('OIDCService', () => {
     expect(grantId).toBe('grant-saved');
   });
 
+  it('approveConsent uses what the page has read', async () => {
+    const provider = createMockProvider();
+    provider.Grant.mockImplementation(function () {
+      return { addOIDCClaims: vi.fn(), addOIDCScope: vi.fn(), save: vi.fn(async () => 'g') } as any;
+    });
+    provider.interactionResult.mockResolvedValue('/oidc/auth/uid-1');
+    vi.mocked(createContextForInteractionDetails).mockResolvedValue({ req: {}, res: {} } as any);
+
+    const service = new OIDCService(provider as any);
+    const details = {
+      params: { client_id: 'client-1' },
+      prompt: { details: {}, name: 'consent' },
+      uid: 'uid-1',
+    };
+    await expect(service.approveConsent(details, 'account-1')).resolves.toBe('/oidc/auth/uid-1');
+
+    expect(provider.interactionResult).toHaveBeenCalledWith({}, {}, { consent: { grantId: 'g' } });
+    expect(provider.interactionDetails).not.toHaveBeenCalled();
+  });
+
   it('findOrCreateGrants should reuse existing matching grant', async () => {
     const provider = createMockProvider();
     const existingGrant = { accountId: 'account-1', clientId: 'client-1' };

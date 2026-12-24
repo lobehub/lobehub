@@ -102,7 +102,10 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
 
     mocks.getInteractionDetails.mockResolvedValue(interaction('consent'));
     const consent = await visit(cookie);
-    expect(mocks.approveConsent).toHaveBeenCalledWith('uid-1', 'user_1');
+    expect(mocks.approveConsent).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: expect.objectContaining({ name: 'consent' }) }),
+      'user_1',
+    );
     expect(consent.headers.get('location')).toBe('/oidc/auth/uid-1?x=2');
     expect(consent.headers.get('set-cookie')).toContain(`${APP_SIGN_IN_STARTED_COOKIE}=;`);
   });

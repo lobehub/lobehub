@@ -469,6 +469,11 @@ func (r *request) allowedBefore() (bool, error) {
 	if !r.session.temporary || r.account == nil || r.result != nil && r.result.Consent != nil {
 		return false, nil
 	}
+	if slices.ContainsFunc(r.consentPrompt().Reasons, func(reason string) bool {
+		return reason != scopesMissing && reason != resourceScopesMissing
+	}) {
+		return false, nil // The user has to answer, whatever they allowed before.
+	}
 	ctx, fresh := r.r.Context(), r.grant
 	defer func() { r.grant = fresh }()
 	covered, err := r.store.HasGrant(ctx, r.account.ID, r.client.ID, func(it *store.Grant) bool {

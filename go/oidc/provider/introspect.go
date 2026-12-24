@@ -114,11 +114,15 @@ func (r *request) describeToken(token *store.Token) (map[string]any, error) {
 		}
 	}
 
+	rules, err := r.currentRules()
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]any{}
 	for name, value := range token.Extra {
 		out[name] = value
 	}
-	out["active"], out["client_id"], out["iss"] = true, token.ClientID, r.issuer()
+	out["active"], out["client_id"], out["iss"] = true, token.ClientID, rules.Issuer
 	out["exp"], out["iat"] = token.Expires, token.IssuedAt
 	if token.AccountID != "" && !ofApp {
 		out["sub"] = token.AccountID

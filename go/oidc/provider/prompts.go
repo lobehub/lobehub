@@ -87,6 +87,12 @@ func (r *request) loginPrompt() (*openPrompt, error) {
 	return it, nil
 }
 
+// The reasons for a consent that a grant can settle.
+const (
+	scopesMissing         = "op_scopes_missing"
+	resourceScopesMissing = "rs_scopes_missing"
+)
+
 func (r *request) consentPrompt() *openPrompt {
 	answered := r.result != nil && r.result.Consent != nil
 	it := &openPrompt{Prompt: store.Prompt{Name: "consent", Details: map[string]any{}}}
@@ -104,7 +110,7 @@ func (r *request) consentPrompt() *openPrompt {
 		return slices.DeleteFunc(asked, func(scope string) bool { return slices.Contains(allowed, scope) })
 	}
 	if missing := without(r.knownScopes(), r.grant.Scopes()); len(missing) > 0 {
-		it.add("op_scopes_missing", "consent_required", "requested scopes not granted")
+		it.add(scopesMissing, "consent_required", "requested scopes not granted")
 		it.Details["missingOIDCScope"] = missing
 	}
 	missing := map[string][]string{}
@@ -115,7 +121,7 @@ func (r *request) consentPrompt() *openPrompt {
 		}
 	}
 	if len(missing) > 0 {
-		it.add("rs_scopes_missing", "consent_required", "requested scopes not granted")
+		it.add(resourceScopesMissing, "consent_required", "requested scopes not granted")
 		it.Details["missingResourceScopes"] = missing
 	}
 	// Nothing tells which program receives the code of a desktop app, so the
@@ -208,10 +214,12 @@ func (r *request) pageFor(it *store.Interaction) string {
 				}
 			}
 		}
-	case r.session.temporary && it.Prompt.Name == "login" && !r.pending("login") && !r.desktop() && !r.client.Native():
-		// LobeHub knows who is signed in, so there is nothing to ask. A program on
-		// the user's computer or phone cannot be told apart from another one that
-		// pretends to be it, so there the user confirms.
+	case r.session.temporary && it.Prompt.Name == "login" && !r.pending("login") && !r.params.has("max_age") &&
+		!r.desktop() && !r.client.Native():
+		// LobeHub knows who is signed in, so there is nothing to ask, unless the
+		// client wants to be sure that the user is there. A program on the user's
+		// computer or phone cannot be told apart from another one that pretends to
+		// be it, so there the user confirms.
 		page = "/oidc/session-sign-in/"
 	}
 	page = r.site() + page + it.ID

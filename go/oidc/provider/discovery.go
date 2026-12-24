@@ -13,7 +13,11 @@ import (
 // algorithm name "Ed25519", which clients also call "EdDSA", and back-channel
 // logout, which no app can register for.
 func (r *request) discovery() error {
-	issuer := r.issuer()
+	rules, err := r.currentRules()
+	if err != nil {
+		return err
+	}
+	issuer := rules.Issuer
 	base := r.base
 	if r.entry.Forwarded {
 		// The endpoints are where the issuer is.

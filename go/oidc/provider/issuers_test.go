@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -48,6 +49,38 @@ func (p twoIssuers) MayContinue(context.Context, business.Entry, *store.Grant) (
 	return true, nil
 }
 func (p twoIssuers) Issuers() []business.Rules { return []business.Rules{p.now, p.before} }
+
+// noRules is a deployment that cannot look its rules up.
+type noRules struct{ twoIssuers }
+
+func (noRules) ForNewGrant(context.Context, business.Entry, *clients.Client) (business.Rules, error) {
+	return business.Rules{}, errors.New("no rules")
+}
+
+// Clients keep the metadata, so a wrong issuer would stay for long.
+func TestTheMetadataDoesNotGuessTheIssuer(t *testing.T) {
+	r := &request{Provider: &Provider{rules: noRules{}}, base: "https://id.test", r: httptest.NewRequest("GET", "/", nil), w: httptest.NewRecorder()}
+	if err := r.discovery(); err == nil {
+		t.Error("described an issuer")
+	}
+}
+
+// Every login on the service's own domain adds a grant, so they are only read
+// when one of them can help. There is no database here.
+func TestGrantsAreNotReadWhenTheUserHasToAnswer(t *testing.T) {
+	r := &request{
+		Provider: &Provider{},
+		account:  &Account{ID: "user_a"},
+		client:   &clients.Client{ID: "app"},
+		grant:    &store.Grant{},
+		params:   Params{"prompt": "consent", "scope": "openid"},
+		r:        httptest.NewRequest("GET", "/auth", nil),
+		session:  &browserSession{Session: newSession(), temporary: true},
+	}
+	if allowed, err := r.allowedBefore(); err != nil || allowed {
+		t.Errorf("got %v, %v", allowed, err)
+	}
+}
 
 // A client goes on using what it knows, also when its next login has another
 // issuer than the last one.
