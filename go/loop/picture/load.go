@@ -74,7 +74,7 @@ func sizeOnLoad(format string, size image.Point, edge int) image.Point {
 func fit[T sample](source raster[T], edge int) *pixels {
 	bands := source.bands
 	across, down := shrinkOf(source.width, source.height, edge)
-	x, y := newAxis(source.width, across, source.width), newAxis(source.height, down, strip)
+	x, y := newAxis(source.width, across, tile), newAxis(source.height, down, strip)
 	out := &pixels{x.out, y.out, max(bands, 3), make([]byte, x.out*y.out*max(bands, 3))}
 	clear := bands == 4 && (across > 1 || down > 1)
 	if clear {

@@ -137,6 +137,9 @@ await drawn('drawn photo', 'image/png', 'photo', 2600, 1950, 3, 2000);
 await drawn('drawn long screen', 'image/png', 'screen', 900, 7001, 3, 2000);
 await drawn('drawn clear screen', 'image/png', 'screen', 2101, 1403, 4, 2000);
 await drawn('drawn clear photo', 'image/png', 'photo', 1201, 803, 4, 500);
+// libvips finds the places of the samples anew every 128 columns. The rounding
+// in between shows only in images as wide as these.
+for (const width of [16_005, 16_025, 16_383]) await drawn(`drawn photo of ${width} columns`, 'image/png', 'photo', width, 120, 3, 2000);
 for (const format of ['jpeg', 'webp']) {
   await drawn(`drawn photo called ${format}`, `image/${format}`, 'photo', 2401, 1600, 3, 2000);
   await drawn(`drawn clear screen called ${format}`, `image/${format}`, 'screen', 1201, 803, 4, 500);

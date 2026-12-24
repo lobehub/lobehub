@@ -193,8 +193,11 @@ func clip[T sample](sum int32) T {
 	return T(min(max((sum+1<<(weightBits-1))>>weightBits, 0), int32(^T(0))))
 }
 
-// strip is how many rows libvips makes at once.
-const strip = 10
+// libvips makes the rows in strips, and then the columns in tiles.
+const (
+	strip = 10
+	tile  = 128
+)
 
 // resample makes the rows of a smaller image, from top to bottom.
 func resample[T sample](source raster[T], down, across *axis, use func(y int, row []T)) {
