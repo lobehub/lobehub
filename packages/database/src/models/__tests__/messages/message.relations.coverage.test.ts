@@ -97,12 +97,11 @@ describe('MessageModel relation coverage', () => {
 
     const fileList = message.fileList ?? [];
 
-    expect(fileList.find((file) => file.id === 'relations-coverage-visitor-file')).toMatchObject({
-      inaccessible: false,
-      name: 'visitor.txt',
-    });
-    expect(fileList.find((file) => file.id === 'relations-coverage-creator-file')).toMatchObject({
-      inaccessible: true,
-    });
+    const visitorFile = fileList.find((file) => file.id === 'relations-coverage-visitor-file');
+    const creatorFile = fileList.find((file) => file.id === 'relations-coverage-creator-file');
+
+    expect(visitorFile).toMatchObject({ name: 'visitor.txt' });
+    expect(visitorFile?.inaccessible).toBeUndefined();
+    expect(creatorFile).toMatchObject({ inaccessible: true });
   });
 });
