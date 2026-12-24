@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TrpcClient } from '../../api/client';
+import { log } from '../../utils/logger';
 import { followLoopRun } from './followLoopRun';
 
 const mocks = vi.hoisted(() => ({
@@ -212,6 +213,33 @@ describe('followLoopRun', () => {
       ['b', '.'],
       [undefined, undefined],
     ]);
+  });
+
+  it('prints a tool call once while its arguments arrive', async () => {
+    mocks.read
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce({ ...view, status: 'done', text: '' });
+    const toolCall = vi.spyOn(log, 'toolCall').mockImplementation(() => {});
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const following = followLoopRun(client as unknown as TrpcClient, 'op');
+    await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
+    const send = (type: string, data: object = {}) =>
+      mocks.listeners.get('agent_event')!({ data, operationId: 'op', type });
+    const calling = (args: string) =>
+      send('stream_chunk', {
+        chunkType: 'tools_calling',
+        messageId: 'msg',
+        toolsCalling: [{ apiName: 'search', arguments: args, id: 'call_0' }],
+      });
+    calling('{"q');
+    calling('{"query":"a"}');
+    expect(toolCall).toHaveBeenCalledExactlyOnceWith('search', 'call_0');
+    // Some providers number the calls of every answer anew.
+    send('stream_end');
+    calling('{"query":"b"}');
+    expect(toolCall).toHaveBeenCalledTimes(2);
+    send('agent_runtime_end');
+    await following;
   });
 
   it('does not emit blank JSONL lines when a snapshot supersedes an attempt with the same prefix', async () => {

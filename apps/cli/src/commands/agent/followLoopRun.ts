@@ -12,7 +12,7 @@ import { readLoopView } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
 import { type AgentRunOutcome, classifyRunStatus } from '../../utils/agentRunOutcome';
-import { replayAgentEvents } from '../../utils/agentStream';
+import { createRenderContext, replayAgentEvents } from '../../utils/agentStream';
 import { log } from '../../utils/logger';
 
 interface Options {
@@ -31,6 +31,7 @@ function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
  * UTF-8 wire offsets, or a model retry may start a different attempt. */
 function outputFor(operationId: string, options: Options, isReplaying: () => boolean) {
   const events: AgentStreamEvent[] = [];
+  const rendering = createRenderContext();
   type Prefix = { attempt?: string; bytes: number; replace: boolean; text: string };
   const seen = new Map<string, Prefix>();
   /** The requests made for each message. */
@@ -50,7 +51,7 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
   const emit = (event: AgentStreamEvent) => {
     if (options.jsonl) console.log(JSON.stringify(event));
     else if (options.json) events.push(event);
-    else replayAgentEvents([event], { verbose: options.verbose });
+    else replayAgentEvents([event], { verbose: options.verbose }, rendering);
   };
   const event = (type: AgentStreamEvent['type'], data: unknown): AgentStreamEvent => ({
     data,
