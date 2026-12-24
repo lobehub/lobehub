@@ -101,13 +101,11 @@ describe('read-only Loop context', () => {
     ];
     const rendered = parse(messages).flatList;
     expect(rendered.at(-1)?.role).toBe('assistantGroup');
-    expect(visibleLoopBranch(messages, rendered, query, () => false, 'other')).toEqual({
-      parentMessageId: 'a',
+    expect(visibleLoopBranch(messages, rendered, query, 'other')).toEqual({
       operationId: 'selected',
     });
     const switched = [{ ...messages[0], metadata: { activeBranchIndex: 1 } }, ...messages.slice(1)];
-    expect(visibleLoopBranch(switched, parse(switched).flatList, query, () => false)).toEqual({
-      parentMessageId: 'alt',
+    expect(visibleLoopBranch(switched, parse(switched).flatList, query)).toEqual({
       operationId: 'other',
     });
   });
@@ -131,16 +129,11 @@ describe('read-only Loop context', () => {
       { ...row, id: 'pending' },
     ];
     const select = (threadId?: string) =>
-      visibleLoopBranch(
-        messages,
-        messages,
-        { threadId, topicId: 'topic' },
-        (id) => id === 'pending',
-      );
-    expect(select('branch')).toEqual({ parentMessageId: 'copy', operationId: 'answer' });
-    expect(select()).toEqual({ parentMessageId: 'main', operationId: 'main' });
+      visibleLoopBranch(messages, messages, { threadId, topicId: 'topic' });
+    expect(select('branch')).toEqual({ operationId: 'answer' });
+    expect(select()).toEqual({ operationId: 'main' });
     expect(select('new')).toEqual({});
-    expect(visibleLoopBranch(messages, messages, {}, () => false)).toEqual({});
+    expect(visibleLoopBranch(messages, messages, {})).toEqual({});
   });
   it('recognizes only a standalone command', () => {
     expect(isContextCommand(' /context\n')).toBe(true);

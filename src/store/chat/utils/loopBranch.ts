@@ -20,7 +20,6 @@ export function visibleLoopBranch(
   messages: readonly UIChatMessage[],
   rendered: readonly UIChatMessage[],
   context: BranchScope,
-  creating: (id: string) => boolean,
   liveOperation?: string,
 ) {
   if (!context.topicId || context.isNew) return {};
@@ -40,12 +39,10 @@ export function visibleLoopBranch(
   }
 
   let operationId: string | undefined;
-  let parentMessageId: string | undefined;
   let visibleLive = false;
   const visit = (id: string) => {
     const row = rows.get(id);
     if (!row) return;
-    if (!parentMessageId && !creating(id)) parentMessageId = id;
     if (row.role === 'assistant' && !row.metadata?.copied && row.metadata?.operationId) {
       operationId ??= row.metadata.operationId;
       if (row.metadata.operationId === liveOperation) visibleLive = true;
@@ -57,12 +54,12 @@ export function visibleLoopBranch(
     if (node.role === 'assistantGroup' && node.children?.length) {
       for (let j = node.children.length - 1; j >= 0; j--) visit(node.children[j].id);
     } else if (node.role === 'assistant' || node.role === 'user') visit(node.id);
-    if (parentMessageId && operationId && (!liveInHistory || visibleLive)) break;
+    if (operationId && (!liveInHistory || visibleLive)) break;
   }
   // A live run can arrive before its placeholder. Once its row is known, a
   // hidden sibling's live stream must not overwrite the selected preview.
   const live = liveOperation && (!liveInHistory || visibleLive) ? liveOperation : undefined;
-  return { parentMessageId, operationId: live ?? operationId };
+  return { operationId: live ?? operationId };
 }
 
 const temporary = (row: Row) =>

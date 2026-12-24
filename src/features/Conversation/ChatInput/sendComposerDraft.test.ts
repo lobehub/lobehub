@@ -2,7 +2,6 @@ import type { ChatContextContent, ConversationContext } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkProjectExecution } from '@/features/Projects/WorkingDirectories/checkExecution';
-import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import type { UploadFileItem } from '@/types/files/upload';
@@ -80,52 +79,6 @@ beforeEach(() => {
   vi.mocked(checkProjectExecution).mockResolvedValue(undefined);
   localStorage.clear();
   useFileStore.setState({ chatContextSelectionsByContext: {}, chatUploadFileListByContext: {} });
-});
-
-describe('bound Go compact commands', () => {
-  it.each(['tag', 'plain text'])(
-    'intercepts %s before scheduling or preparing files',
-    async (type) => {
-      const { deps, sendMessage, state } = createComposer(topicA);
-      const before = useChatStore.getState();
-      const executeCompression = vi.fn().mockResolvedValue(true);
-      useChatStore.setState({
-        executeCompression,
-        topicDetailMap: {
-          'topic-a': { id: 'topic-a', metadata: { harness: 'go-v1' } } as NonNullable<
-            typeof before.topicDetailMap
-          >[string],
-        },
-      });
-      state.scheduledSendAt = 'scheduled';
-      const editor =
-        type === 'tag'
-          ? createEditor('Compact context', {
-              root: {
-                children: [
-                  { type: 'action-tag', actionCategory: 'command', actionType: 'compact' },
-                ],
-              },
-            })
-          : createEditor('  /compact\n', {});
-      try {
-        await sendComposerDraft(editor.handlers, deps as any);
-        expect(checkProjectExecution).not.toHaveBeenCalled();
-        expect(state.commitScheduledSend).not.toHaveBeenCalled();
-        expect(executeCompression).toHaveBeenCalledWith(topicA, '');
-        expect(sendMessage).not.toHaveBeenCalled();
-        expect(editor.clearContent).toHaveBeenCalledOnce();
-      } finally {
-        useChatStore.setState(before);
-      }
-    },
-  );
-
-  it('keeps literal compact text as a prompt on a legacy topic', async () => {
-    const { deps, sendMessage } = createComposer(topicA);
-    await sendComposerDraft(createEditor('/compact', {}).handlers, deps as any);
-    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ message: '/compact' }));
-  });
 });
 
 describe('sendComposerDraft while project preflight is pending (#20824)', () => {

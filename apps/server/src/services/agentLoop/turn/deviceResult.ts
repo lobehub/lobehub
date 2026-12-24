@@ -30,9 +30,16 @@ import { type HostOperation, isEnded } from '../host/operation';
 import type { ToolReplyMetadata } from '../host/reply';
 import { controlResult } from '../host/resultControl';
 import { findTurn } from './access';
+import { conflictOf } from './client';
 import type { TurnServices } from './services';
 
 type Services = Pick<TurnServices, 'db' | 'signal' | 'store'>;
+
+/** What proves that a client was given the call it reports on. */
+export interface ClientClaim {
+  dispatchId: string;
+  grant: string;
+}
 
 const encode = (value: unknown) => (value == null ? '' : JSON.stringify(value));
 
@@ -70,8 +77,7 @@ async function handOver(
   operation: HostOperation,
   toolMessageId: string,
   { content, error, executionTime, state, success }: ToolRunResult,
-  /** Of the client that claimed the call. */
-  grant = '',
+  claim?: ClientClaim,
 ): Promise<boolean> {
   const card = await findCard(db, operation, toolMessageId);
   if (!card?.dispatchId) return false;
@@ -82,7 +88,7 @@ async function handOver(
     dispatchId,
     errorJson: encode(error),
     finishedAtMs: BigInt(Date.now()),
-    grant,
+    grant: claim?.grant,
     metadataJson: encode(metadata),
     startedAtMs: BigInt(Date.now() - (executionTime ?? 0)),
     stateJson: encode(state),
@@ -94,6 +100,8 @@ async function handOver(
     signalId: `device_result:${dispatchId}`,
     turnId: operation.id,
   });
+  // Any other conflict means that the call has a result already.
+  if (answer?.status === SignalStatus.CONFLICT && conflictOf(answer) === 'grant') return false;
   if (answer && answer.status !== SignalStatus.TURN_ENDED) return true;
 
   const ended = isEnded(await findTurn(db, operation.id));
@@ -195,7 +203,7 @@ export async function takeResult(
   services: Services,
   turnId: string,
   { content, error, executionTimeMs, state, success, toolCallId }: DeferredShellResult,
-  grant?: string,
+  claim?: ClientClaim,
 ): Promise<boolean> {
   const { db } = services;
   const operation = await findTurn(db, turnId);
@@ -215,6 +223,7 @@ export async function takeResult(
         eq(messages.topicId, topicId),
         eq(messagePlugins.toolCallId, toolCallId),
         sql`${messages.metadata} ->> 'operationId' = ${turnId}`,
+        claim && sql`${messages.metadata} #>> '{loopAction,dispatchId}' = ${claim.dispatchId}`,
         notTrashed(messages.isDeleted),
       ),
     )
@@ -257,5 +266,5 @@ export async function takeResult(
           workspaceId,
         })
       : { content: result.content };
-  return handOver(services, operation, row.id, { ...result, content: shown.content }, grant);
+  return handOver(services, operation, row.id, { ...result, content: shown.content }, claim);
 }

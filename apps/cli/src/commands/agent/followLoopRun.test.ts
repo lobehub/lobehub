@@ -45,7 +45,7 @@ const view = {
   historyRev: 2,
   messageId: 'msg',
   operationId: 'op',
-  pendingActions: [],
+  openCalls: [],
   status: 'running',
   text: '',
 };
@@ -124,25 +124,14 @@ describe('followLoopRun', () => {
     expect(mocks.disconnect).toHaveBeenCalledOnce();
   });
 
-  it('distinguishes parked human approval from cancellation', async () => {
+  it('stops at a question without opening the gateway, and tells it from cancellation', async () => {
     mocks.read
-      .mockResolvedValueOnce({ ...view, status: 'parked', pendingActions: [{ status: 'pending' }] })
+      .mockResolvedValueOnce({ ...view, status: 'waiting_for_human' })
       .mockResolvedValueOnce({ ...view, status: 'interrupted' });
-    expect((await follow()).kind).toBe('waiting_for_human');
-    expect((await follow()).kind).toBe('interrupted');
-  });
-
-  it('returns a parked MCP challenge without opening the gateway', async () => {
-    mocks.read
-      .mockResolvedValueOnce({
-        ...view,
-        status: 'parked',
-        pendingActions: [{ status: 'claimed', inputRequired: true }],
-      })
-      .mockResolvedValueOnce({ ...view, status: 'done' });
     expect(await follow()).toEqual({ kind: 'waiting_for_human', status: 'waiting_for_human' });
     expect(delay).not.toHaveBeenCalled();
     expect(mocks.options).not.toHaveBeenCalled();
+    expect((await follow()).kind).toBe('interrupted');
   });
 
   it('switches model attempts on the same message and retains public events exactly once', async () => {

@@ -87,6 +87,7 @@ vi.mock('@/server/services/redis', async (orig) => ({
       claimDelivery: async () => true,
       releaseDelivery: async () => {},
     },
+    steerQueue: { confirmWritten: async () => {}, prepend: async () => {} },
   },
 }));
 const db = await singleConnectionTestDB();

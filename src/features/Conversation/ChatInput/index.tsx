@@ -51,7 +51,6 @@ import IdleCacheNotice from './IdleCacheNotice';
 import InputCompletionErrorAlert from './InputCompletionErrorAlert';
 import LinkedGoalTray from './LinkedGoalTray';
 import LoopControls from './LoopControls';
-import LoopPendingApprovals from './LoopPendingApprovals';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
@@ -62,6 +61,7 @@ import { transcribeVoiceMessage } from './transcribeVoiceMessage';
 import { useConversationChatInputUiState } from './useConversationChatInputUiState';
 import { useLoopContextCommand } from './useLoopContextCommand';
 import { useRestoreServerQueue } from './useRestoreServerQueue';
+import { useThreadRun } from './useThreadRun';
 import {
   createSendPreflightGate,
   getContextWindow,
@@ -389,6 +389,7 @@ const ChatInput = memo<ChatInputProps>(
       open: openBudget,
       visible: showBudget,
     } = useLoopContextCommand(context, contextKey);
+    useThreadRun(context);
 
     // Send handler - the composer's draft as it was when Send was pressed
     const handleSend: SendButtonHandler = useCallback(
@@ -504,7 +505,6 @@ const ChatInput = memo<ChatInputProps>(
                 so the whole floating column shares one pair of edges. */}
             {notices}
             <InputCompletionErrorAlert />
-            <LoopPendingApprovals context={context} />
             <LoopControls threadId={context.threadId} topicId={context.topicId} />
             {!disableQueue && hasQueuedMessages && <QueueTray />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />

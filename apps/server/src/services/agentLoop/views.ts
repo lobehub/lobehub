@@ -1,5 +1,4 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import { agentOperations, messages } from '@/database/schemas';
@@ -20,7 +19,12 @@ import { viewService } from './delivery';
 import { deviceSkill } from './deviceSkill';
 import { readSession } from './execution/interactions';
 import { externalHead } from './external/terminal';
-import { projectedContext as context, readParkedView } from './parkedView';
+import {
+  type LoopViewSnapshot,
+  loopViewSnapshotSchema,
+  projectedContext as context,
+  readParkedView,
+} from './parkedView';
 import { type LockedTurn, revoked, type Scope } from './state';
 import { assertStillAuthorized, readPlanBundle, readTurn } from './transaction';
 import { grantableDeviceTool } from './workspaceDevice';

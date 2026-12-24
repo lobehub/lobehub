@@ -146,14 +146,14 @@ export const openAsk = (deployment: LoopDeployment, turnId: string, sealed: stri
   open<TurnAsk>(context(deployment, turnId), Buffer.from(sealed, 'base64'));
 
 /** Loaded late: this service reaches most of the server, this file included. */
-async function turnDeps(
+export async function turnDeps(
   db: LobeChatDatabase,
-  { userId, workspaceId }: HostOperation,
-  ask: TurnAsk,
+  { userId, workspaceId }: Pick<HostOperation, 'userId' | 'workspaceId'>,
+  includeShareVisitor: boolean,
 ): Promise<ExecAgentTurnDeps> {
   const { AiAgentService } = await import('@/server/services/aiAgent');
   return new AiAgentService(db, userId, {
-    includeShareVisitor: ask.includesVisitors,
+    includeShareVisitor,
     workspaceId: workspaceId ?? undefined,
   }).execAgentTurnDeps;
 }
@@ -195,7 +195,7 @@ export async function restoreSource(
   operation: HostOperation,
   ask: TurnAsk,
 ): Promise<RunSource> {
-  const deps = await turnDeps(db, operation, ask);
+  const deps = await turnDeps(db, operation, ask.includesVisitors);
   const { attachments, fileTypes, turn, visitor } = ask;
   const { userId } = operation;
   const workspaceId = operation.workspaceId ?? undefined;

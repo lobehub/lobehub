@@ -2,63 +2,6 @@ import { z } from 'zod';
 
 const seq = z.number().int().nonnegative();
 const id = z.string().min(1).max(512);
-const status = z.enum([
-  'pending',
-  'approved',
-  'rejected',
-  'claimed',
-  'completed',
-  'cancelled',
-  'expired',
-  'failed',
-  'unknown',
-]);
-
-/** An authorized projection. Grants and transport credentials never enter the store. */
-export const loopActionSchema = z.object({
-  actionId: id,
-  argsDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  arguments: z.string(),
-  callId: id,
-  deadlineMs: seq,
-  executor: z.string(),
-  inputRequired: z.boolean().optional(),
-  inputRound: seq.optional(),
-  /** MCP continuation version, independent of the tool action revision. */
-  inputVersion: seq.positive().optional(),
-  parentActionId: id.optional(),
-  name: id,
-  /** Opaque owner-only version of the approved device file targets. */
-  resourceVersion: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
-  result: z.unknown().optional(),
-  status,
-  target: z.string(),
-  version: seq,
-  /** Owner's confirmed device binding. Null uses the device default. */
-  workingDirectory: z.string().min(1).nullable().optional(),
-});
-export type LoopAction = z.infer<typeof loopActionSchema>;
-
-export const loopCompactionInputSchema = z.object({
-  agentId: id,
-  beforeMessageId: id.optional(),
-  model: id,
-  /** Persisted tail of the rendered branch. Independent of the retry boundary. */
-  parentMessageId: id.optional(),
-  provider: id,
-  threadId: id.optional(),
-  topicId: id,
-});
-export type LoopCompactionInput = z.infer<typeof loopCompactionInputSchema>;
-
-export const loopCompactionResultSchema = z.object({
-  applied: z.boolean(),
-  reason: z.literal('nothing_to_compact').optional(),
-});
-export type LoopCompactionResult = z.infer<typeof loopCompactionResultSchema>;
 
 export const loopContextSchema = z.object({
   adjustment: z.number().int().optional(),
@@ -187,17 +130,30 @@ const viewVersions = {
   scope: id,
   viewSeq: seq,
 };
+
+/** A tool call the turn waits for somebody else to answer. */
+export const loopOpenCallSchema = z.object({
+  /** Only a call a client may run. */
+  call: z
+    .object({ apiName: id, arguments: z.string(), id: id.optional(), identifier: id })
+    .optional(),
+  deadline: seq.optional(),
+  dispatchId: id,
+  kind: z.enum(['tool_execute', 'tool_input_required']),
+  toolCallId: id.optional(),
+  toolMessageId: id,
+});
+export type LoopOpenCall = z.infer<typeof loopOpenCallSchema>;
+
 export const loopViewSnapshotSchema = z.object({
   ...viewVersions,
   attemptId: z.string().optional(),
-  context: loopContextSchema.optional(),
-  heteroType: z.string().optional(),
   historyRev: seq,
   messageId: z.string(),
+  model: z.string().optional(),
+  openCalls: z.array(loopOpenCallSchema),
   operationId: id,
-  pendingActions: z.array(loopActionSchema),
-  pendingFollowUp: z.boolean().optional(),
-  successorTurnId: id.optional(),
+  provider: z.string().optional(),
   status: id,
   text: z.string(),
   turnId: id,
@@ -211,148 +167,75 @@ export const loopViewEventSchema = z.object({
   entity: id,
   entityVersion: seq,
   eventId: id,
-  kind: z.enum([
-    'action.updated',
-    'action.progress',
-    'command.applied',
-    'context.updated',
-    'turn.updated',
-    'result.available',
-    'history.committed',
-  ]),
+  kind: z.enum(['turn.updated', 'result.available', 'history.committed']),
   payload: z.unknown(),
   turn: id,
 });
 export type LoopViewEvent = z.infer<typeof loopViewEventSchema>;
 
-const commandIdentity = { commandId: z.string().min(1).max(128), generation: seq.optional() };
+const commandId = z.string().min(1).max(128);
 export const loopCommandInputSchema = z.discriminatedUnion('kind', [
-  z.object({ ...commandIdentity, kind: z.literal('stop') }),
-  z.object({ ...commandIdentity, kind: z.literal('switch'), model: id, provider: id }),
+  z.object({ commandId, kind: z.literal('stop') }),
+  z.object({ commandId, kind: z.literal('switch'), model: id, provider: id }),
 ]);
 export type LoopCommandInput = z.infer<typeof loopCommandInputSchema>;
-export const loopCommandResultSchema = z.object({
-  acceptedSeq: seq,
-  duplicate: z.boolean(),
-  turnId: id,
-});
-export type LoopCommandResult = z.infer<typeof loopCommandResultSchema>;
 
-export const loopActionDecisionSchema = z.object({
-  commandId: commandIdentity.commandId,
-  decision: z.enum(['approve', 'reject']),
-  resourceVersion: loopActionSchema.shape.resourceVersion,
-  text: z.string().optional(),
-  version: seq,
-});
-export type LoopActionDecision = z.infer<typeof loopActionDecisionSchema>;
-/** Only the owner may fetch the private challenge. Transport state, URLs and
- * form answers never travel in an ordinary action or gateway projection. */
-export const loopToolInputSchema = z.object({
-  version: seq,
-  round: seq,
-  requests: z.record(
-    id,
-    z.union([
-      z.object({ mode: z.literal('url'), message: z.string(), url: z.string() }),
-      z.object({
-        mode: z.literal('form').optional(),
-        message: z.string(),
-        requestedSchema: z.record(z.string(), z.unknown()),
-      }),
-    ]),
-  ),
-});
-export type LoopToolInput = z.infer<typeof loopToolInputSchema>;
-export const loopToolAnswerSchema = z
-  .object({
-    commandId: commandIdentity.commandId,
-    version: seq,
-    round: seq,
-    responses: z.record(
-      id,
-      z
-        .object({
-          action: z.enum(['accept', 'decline', 'cancel']),
-          content: z
-            .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]))
-            .optional(),
-        })
-        .strict(),
-    ),
-  })
-  .strict();
-export type LoopToolAnswer = z.infer<typeof loopToolAnswerSchema>;
-export const loopToolAnswerResultSchema = z.object({
-  accepted: z.boolean(),
-  duplicate: z.boolean(),
-  version: seq,
-});
-export type LoopToolAnswerResult = z.infer<typeof loopToolAnswerResultSchema>;
-export const loopActionClaimInputSchema = z.object({
-  argsDigest: loopActionSchema.shape.argsDigest,
-  claimId: id,
-  target: z.string(),
-  version: seq,
-});
-export type LoopActionClaimInput = z.infer<typeof loopActionClaimInputSchema>;
-export const loopActionClaimResultSchema = z.object({
-  alreadyDispatched: z.boolean(),
-  /** Canonical invocation, returned only to the tab that won a browser claim. */
-  browserTool: z
-    .object({
-      agentId: id,
-      apiName: id,
-      arguments: z.string(),
-      assistantMessageId: id,
-      callId: id,
-      identifier: id,
-      topicId: id,
-    })
-    .optional(),
-  dispatchId: id,
-  expiresAtMs: seq,
+/** One window of the user asks to run a call. `clientId` stays the same when it asks again. */
+export const loopClaimInputSchema = z.object({ clientId: commandId, dispatchId: id, turnId: id });
+export type LoopClaimInput = z.infer<typeof loopClaimInputSchema>;
+
+/** `call` is the `data` of the previous engine's `tool_execute`, without its deadline. */
+export const loopClientToolSchema = z.object({
+  call: z.object({
+    agentId: z.string().nullish(),
+    apiName: id,
+    arguments: z.string(),
+    assistantMessageId: z.string().optional(),
+    documentId: z.string().nullish(),
+    groupId: z.string().nullish(),
+    identifier: id,
+    rootOperationId: z.string().optional(),
+    scope: z.string().nullish(),
+    sourceMessageId: z.string().nullish(),
+    taskId: z.string().nullish(),
+    threadId: z.string().nullish(),
+    toolCallId: id,
+    toolMessageId: z.string().optional(),
+    topicId: z.string().nullish(),
+  }),
   grant: z.string(),
 });
-export type LoopActionClaimResult = z.infer<typeof loopActionClaimResultSchema>;
+export type LoopClientTool = z.infer<typeof loopClientToolSchema>;
 
-export const loopReceiptInputSchema = z.object({
+export const loopClientResultSchema = z.object({
   dispatchId: id,
-  finishedAtMs: seq,
   grant: z.string().min(1),
-  receiptId: id,
-  resultJson: z.string(),
-  startedAtMs: seq,
-  status: z.enum(['completed', 'failed', 'cancelled', 'unknown']),
+  result: z.object({
+    content: z.string().nullable(),
+    error: z.object({ message: z.string(), type: z.string().optional() }).optional(),
+    executionTimeMs: z.number().nonnegative().optional(),
+    state: z.record(z.string(), z.unknown()).optional(),
+    success: z.boolean(),
+    toolCallId: id,
+  }),
+  turnId: id,
 });
-export type LoopReceiptInput = z.infer<typeof loopReceiptInputSchema>;
-export const loopReceiptResultSchema = z.object({
-  acceptedSeq: seq,
-  duplicate: z.boolean(),
-  ownerTurn: id,
-  version: seq,
-});
-export type LoopReceiptResult = z.infer<typeof loopReceiptResultSchema>;
+export type LoopClientResult = z.infer<typeof loopClientResultSchema>;
 
-/** Projected from the authenticated thread head. Independent threads never
- * replace the main topic's runningOperation or inherit a sibling's ticket. */
+/** The turn that runs in a thread, in the form of a topic's running operation. */
 export const loopThreadOperationSchema = z
   .object({
     agentId: id,
-    topicId: id,
-    threadId: id,
-    operationId: id,
-    turnId: id,
-    assistantMessageId: id,
+    assistantMessageId: z.string(),
     engine: z.literal('go-v1'),
     generation: seq,
-    scope: z.string().optional(),
     heteroType: z.string().nullish(),
+    operationId: id,
+    scope: z.string().optional(),
     startedAt: z.string().optional(),
+    threadId: id,
+    topicId: id,
+    turnId: id,
   })
-  .refine((m) => m.turnId === m.operationId);
-
-export const loopPendingActionsSchema = z.object({
-  items: z.array(z.object({ action: loopActionSchema, operationId: id })),
-  runningOperation: loopThreadOperationSchema.optional(),
-});
+  .refine((marker) => marker.turnId === marker.operationId);
+export type LoopThreadOperation = z.infer<typeof loopThreadOperationSchema>;

@@ -240,7 +240,7 @@ export const fullState = (overrides: Record<string, unknown> = {}) =>
     ],
     binding: {
       device: {
-        activeDeviceId: 'device-1',
+        id: 'device-1',
         systemInfo: { homePath: '/home', workingDirectory: '/work' },
       },
     },
@@ -289,7 +289,7 @@ export const fullState = (overrides: Record<string, unknown> = {}) =>
     },
     plan: {
       eval: { memory: { enabled: true } },
-      execution: { canUseDevice: true, target: 'device' },
+      execution: { deviceId: 'device-1', kind: 'device', target: 'device' },
       skills: {
         enabledPluginIds: ['skill-1'],
         skills: [

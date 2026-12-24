@@ -1,8 +1,7 @@
-import type { LoopViewSnapshot } from '@lobechat/types';
-
 import type { LobeChatDatabase } from '@/database/type';
 
 import { records } from '../execution';
+import type { LoopViewSnapshot } from '../parkedView';
 import { acknowledge, alarmId } from '../work';
 
 type Draft = Pick<LoopViewSnapshot, 'attemptId' | 'text' | 'context' | 'viewSeq'> & {

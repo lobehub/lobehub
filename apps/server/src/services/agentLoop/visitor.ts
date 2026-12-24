@@ -1,17 +1,19 @@
-import { TRPCError } from '@trpc/server';
-
 import type { LobeChatDatabase } from '@/database/type';
 import {
   issueLoopGatewayTicket,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 
-import { assertStillAuthorized, readTurn } from './transaction';
+import { isEnded } from './host/operation';
+import { findTurn, turnNotFound, visitorOf } from './turn/access';
+
+/** How long a visitor may still read the end of a turn. */
+const readableAfterMs = 5 * 60_000;
 
 /**
- * A visitor ticket is deliberately bound to a single run and projection.
- * Check the stored share instance and sender again on every reconnect. The
- * caller never receives the creator's subject, upstream config or tools.
+ * A ticket for one turn and what a visitor may see of it. The caller has
+ * checked that the share is still open. The visitor never learns who its
+ * creator is, nor its tools and upstream.
  */
 export async function issueVisitorTicket(
   db: LobeChatDatabase,
@@ -25,23 +27,16 @@ export async function issueVisitorTicket(
   deployment = requireLoopDeployment(),
 ) {
   const { operationId, shareId, visitorUserId, topicId, agentId } = request;
-  const rejected = () => new TRPCError({ code: 'NOT_FOUND', message: 'No matching shared turn' });
-  try {
-    const turn = await readTurn(db, deployment, operationId);
-    const visitor = turn.state.agentShare;
-    if (
-      !visitor ||
-      visitor.shareId !== shareId ||
-      visitor.visitorUserId !== visitorUserId ||
-      visitor.agentId !== agentId ||
-      (topicId && topicId !== turn.row.topicId) ||
-      (turn.state.phase === 'committed' && turn.row.updatedAt.getTime() < Date.now() - 300_000)
-    )
-      throw rejected();
-    await assertStillAuthorized(turn);
-  } catch {
-    throw rejected();
-  }
+  const operation = await findTurn(db, operationId);
+  const visitor = visitorOf(operation);
+  if (
+    visitor?.shareId !== shareId ||
+    visitor.visitorUserId !== visitorUserId ||
+    operation.agentId !== agentId ||
+    (topicId && topicId !== operation.topicId) ||
+    (isEnded(operation) && operation.updatedAt.getTime() < Date.now() - readableAfterMs)
+  )
+    throw turnNotFound();
   return {
     engine: 'go-v1' as const,
     gatewayUrl: deployment.LOOP_GATEWAY_URL,

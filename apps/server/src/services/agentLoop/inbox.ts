@@ -128,7 +128,6 @@ export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, a
   const prior = await replay(turn, input.commandId, digest);
   if (prior) return { eventId: undefined, result: prior };
   await assertStillAuthorized(turn);
-  if (input.generation !== undefined && input.generation !== state.generation) fenced();
   if (state.phase === 'committed' || (state.external && input.kind !== 'stop')) fenced();
   if (state.stopRequested) {
     if (input.kind !== 'stop') fenced();
