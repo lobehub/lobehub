@@ -32,6 +32,8 @@ const log = debug('lobe-server:ai-agent-service');
 /** An operation the Go engine executes. */
 const isTurnId = (operationId: string) => operationId.startsWith('op_go_');
 
+export type MayStopRun = (operationId: string) => Promise<boolean>;
+
 export interface TopicStartDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
@@ -43,6 +45,11 @@ export interface TopicStartDeps {
   }) => Promise<{ deviceCancellationConfirmed?: boolean; success: boolean }>;
   /** Whether an operation still owns its conversation (see `steerQueue/liveRuns`). */
   isRunAlive: (operationId: string) => Promise<boolean>;
+  /**
+   * Asked right before a run is stopped for the start. It throws to refuse the
+   * start, and answers false to leave the run alone.
+   */
+  mayStop?: MayStopRun;
   /** The Go turn that holds a thread. It never claims the topic marker. */
   readThreadTurn: (surface: { threadId: string; topicId: string }) => Promise<string | undefined>;
   /** The turn's shared facts, when the caller runs inside one; the topic read joins it. */
@@ -108,6 +115,7 @@ const retireTurn = async (
   if (!replaced && (holder.status !== 'running' || !isComposerSupersedableTrigger(holder.trigger)))
     conversationBusy(params, reason);
 
+  if (deps.mayStop && !(await deps.mayStop(holder.id))) return;
   log('execAgent: superseding running turn %s on topic %s', holder.id, topicId);
   await deps.interruptTask({ operationId: holder.id, topicId });
   await releaseAgentRunSlot({ userId: deps.userId, workspaceId: deps.workspaceId }, holder.id);
@@ -129,6 +137,7 @@ const retireTurn = async (
  * `lh hetero exec` wrappers can resume the same thread.
  */
 const settleReplacedRun = async (deps: TopicStartDeps, topicId: string, operationId: string) => {
+  if (deps.mayStop && !(await deps.mayStop(operationId))) return;
   const interruption = await deps.interruptTask({ operationId, topicId });
   if (interruption.deviceCancellationConfirmed === false) {
     throw new Error('Replaced heterogeneous agent process did not confirm termination');
@@ -203,6 +212,7 @@ export const supersedeRunningForegroundOperation = async (
   }
   if (!isComposerSupersedableTrigger(holder.trigger)) return;
   refuseIfForeignAndAlive();
+  if (deps.mayStop && !(await deps.mayStop(holderId))) return;
 
   // Read before interrupting: afterwards the sentinel is always set. The
   // read is diagnostic only, so a failure must not fail the send.

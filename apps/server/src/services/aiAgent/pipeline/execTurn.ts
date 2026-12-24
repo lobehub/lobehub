@@ -54,6 +54,7 @@ import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } fr
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
 import { resolveRunStartingModel } from './topicModelPin';
+import type { MayStopRun } from './topicStart';
 import { bindTopicWorkingDirectory } from './topicWorkingDirectory';
 import { setupTurn } from './turnSetup';
 
@@ -90,7 +91,11 @@ export interface ExecAgentTurnDeps {
     sourceOperationId?: string,
   ) => Promise<AgentSenderMetadata | undefined>;
   /** See `pipeline/topicStart`. */
-  retireLiveRun: (params: InternalExecAgentParams, runFacts?: RunFacts) => Promise<void>;
+  retireLiveRun: (
+    params: InternalExecAgentParams,
+    runFacts?: RunFacts,
+    mayStop?: MayStopRun,
+  ) => Promise<void>;
   retirePendingApprovalOperation: (operationId: string) => Promise<void>;
   topicModel: TopicModel;
   userId: string;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import {
   acquireAgentRunSlot,
@@ -493,6 +493,90 @@ describe('a conversation that is busy', () => {
     const question = (await messagesOf(topicId)).find(({ id }) => id === second.userMessageId);
     expect(question?.parentId).toBe(first.assistantMessageId);
     stop.mockRestore();
+  });
+
+  describe('that a sender saw at a revision', () => {
+    /** The way the Go engine stores the end of a turn. */
+    const letGo = async (id: string) => {
+      const { loopBranch, ...metadata } = (await topicOf(topicId)).metadata as Record<string, any>;
+      if (loopBranch.activeTurnId !== id) return;
+      const next = { ...loopBranch, activeTurnId: null, historyRev: loopBranch.historyRev + 1 };
+      await db
+        .update(topics)
+        .set({ metadata: { ...metadata, loopBranch: next, runningOperation: null } })
+        .where(eq(topics.id, topicId));
+      await finish(id);
+    };
+    let first: string;
+    let stop: MockInstance<AiAgentService['interruptTask']>;
+    const stopped = () => stop.mock.calls.map(([{ operationId }]) => operationId);
+    const revision = async () => (await branchHead(db, { userId }, topicId))!.historyRev;
+    beforeEach(async () => {
+      await bindTopic();
+      ({ operationId: first } = await send(inTopic));
+      stop = vi
+        .spyOn(AiAgentService.prototype, 'interruptTask')
+        .mockImplementation(async ({ operationId }) => {
+          await letGo(operationId!);
+          return { success: true };
+        });
+    });
+    afterEach(() => stop.mockRestore());
+
+    it('keeps its turn when the sender has not seen that one', async () => {
+      const historyRev = (await revision()) - 1;
+      await expect(send({ ...inTopic, commandId: 'command-2', historyRev })).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(stopped()).toEqual([]);
+      expect((await operationOf(first)).status).toBe('running');
+    });
+
+    it('is taken over by who saw the turn, whose end is another revision', async () => {
+      const historyRev = await revision();
+      const second = await send({ ...inTopic, commandId: 'command-2', historyRev });
+      expect(stopped()).toEqual([first]);
+      expect(second.historyRev).toBe(historyRev + 2);
+      // Nobody stopped a turn since, so one more revision is a change like any other.
+      await letGo(second.operationId);
+      await expect(
+        send({ ...inTopic, commandId: 'command-3', historyRev: historyRev + 2 }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+
+    it('goes to one of two senders, and the other stops nothing of it', async () => {
+      const request = { ...inTopic, historyRev: await revision(), replacesOperationId: first };
+      let winner = '';
+      stop.mockImplementationOnce(async () => {
+        await letGo(first);
+        const sent = await send({
+          ...inTopic,
+          commandId: 'command-2',
+          historyRev: request.historyRev + 1,
+        });
+        winner = sent.operationId;
+        return { success: true };
+      });
+      await expect(send({ ...request, commandId: 'command-3' })).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(stopped()).toEqual([first]);
+      expect((await operationOf(winner)).status).toBe('running');
+    });
+
+    it('stays with the turn of a request that arrives twice', async () => {
+      const request = { ...inTopic, commandId: 'command-2', replacesOperationId: first };
+      let winner = '';
+      stop.mockImplementationOnce(async () => {
+        await letGo(first);
+        winner = (await send({ ...request, replacesOperationId: undefined })).operationId;
+        return { success: true };
+      });
+      const { operationId } = await send(request);
+      expect(operationId).toBe(winner);
+      expect(stopped()).toEqual([first]);
+      expect((await operationOf(winner)).status).toBe('running');
+    });
   });
 
   it('gives up waiting without a trace', { timeout: 20_000 }, async () => {

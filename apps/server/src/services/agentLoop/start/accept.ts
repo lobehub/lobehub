@@ -11,7 +11,7 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { type BranchHead, branchHead } from '@/database/utils/loopBranch';
+import { type BranchHead, branchHead, initialBranch } from '@/database/utils/loopBranch';
 import { sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
@@ -59,7 +59,7 @@ import { endUnstarted } from '../turn/unstarted';
 import { planVerification } from '../verificationPlan';
 import { requireWakeSource } from '../webhook';
 import { askOf, sealAsk } from './ask';
-import { reserveBranch } from './branch';
+import { requireHistory, reserveBranch } from './branch';
 import type { RunSource } from './collect';
 import { type Command, commandOf } from './command';
 import { followUpSettingsOf } from './followUpSettings';
@@ -282,7 +282,23 @@ export async function acceptTurn(
   assertAgentRelayHop(agentSender);
 
   // First, because the run it takes over from holds a slot as well.
-  await deps.retireLiveRun(params, runFacts);
+  const { appContext, historyRev } = params;
+  let tookOver = false;
+  let repeated: HostOperation | undefined;
+  await deps.retireLiveRun(params, runFacts, async (running) => {
+    // The same request got here first, and what runs is its own turn.
+    const own = await readOperation(db, turnId);
+    if (own && acceptedTurn(own)) repeated = own;
+    if (repeated) return false;
+    const head =
+      topicId && (appContext?.threadId || !appContext?.newThread)
+        ? await branchHead(db, owner, topicId, appContext?.threadId)
+        : undefined;
+    requireHistory(head ?? initialBranch(), { historyRev, tookOver });
+    tookOver ||= head?.activeTurnId === running;
+    return true;
+  });
+  if (repeated) return resultOf(replay(repeated, owner, params, agent, command));
   // Which may have changed the topic.
   const { topic } = await readStart();
   // Before the turn writes any row: a refused send leaves nothing behind.
@@ -322,6 +338,7 @@ export async function acceptTurn(
         command,
         deployment,
         starting: { model, provider },
+        tookOver,
         topic,
       });
     });
@@ -373,6 +390,7 @@ interface WriteInput extends AcceptInput {
   command: Command;
   deployment: LoopDeployment;
   starting: { model: string; provider: string };
+  tookOver: boolean;
   topic: Awaited<ReturnType<typeof resolveRunStartingModel>>['topic'];
 }
 
@@ -539,7 +557,7 @@ const write = async (
         topicId,
         turnId,
         threadId,
-        params,
+        { ...params, tookOver: input.tookOver },
         threadId
           ? undefined
           : async (next) => {

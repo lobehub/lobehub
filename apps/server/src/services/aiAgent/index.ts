@@ -281,8 +281,8 @@ export class AiAgentService {
       resolveOperationTaskId: (id) => this.resolveOperationTaskId(id),
       resolveSourceAgentSnapshot: (agentId, sourceOperationId) =>
         this.resolveSourceAgentSnapshot(agentId, sourceOperationId),
-      retireLiveRun: (params, runFacts) =>
-        retireLiveRun({ ...this.topicStartDeps, runFacts }, params),
+      retireLiveRun: (params, runFacts, mayStop) =>
+        retireLiveRun({ ...this.topicStartDeps, mayStop, runFacts }, params),
       retirePendingApprovalOperation: (opId) => this.retirePendingApprovalOperation(opId),
       topicModel: this.topicModel,
       userId: this.userId,

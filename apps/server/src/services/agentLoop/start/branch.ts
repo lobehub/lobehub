@@ -28,6 +28,25 @@ const isGoing = async (db: LobeChatDatabase, turnId: string) => {
   return !!turn;
 };
 
+interface SeenBranch {
+  historyRev?: number;
+  /** The sender saw the turn that was stopped for it. */
+  tookOver?: boolean;
+}
+
+/**
+ * A send only counts on the history its sender saw. The end of the turn it
+ * takes over from is one more revision, which nobody could have seen.
+ */
+export function requireHistory(row: BranchHead, { historyRev, tookOver }: SeenBranch) {
+  if (historyRev === undefined || row.historyRev === historyRev) return;
+  if (tookOver && !row.activeTurnId && row.historyRev === historyRev + 1) return;
+  throw new TRPCError({
+    code: 'CONFLICT',
+    message: 'Conversation history changed. Refresh the conversation before sending.',
+  });
+}
+
 /** Gives a conversation to one turn until the Go engine stores its end. */
 export async function reserveBranch(
   db: LobeChatDatabase,
@@ -35,7 +54,7 @@ export async function reserveBranch(
   topicId: string,
   turnId: string,
   threadId?: string | null,
-  request: { historyRev?: number; interactiveStart?: boolean } = {},
+  request: SeenBranch & { interactiveStart?: boolean } = {},
   // Saves the reservation together with other changes to the locked row.
   save = (next: BranchHead, current: BranchHead | null) =>
     writeBranch(db, owner, topicId, threadId, current, next),
@@ -46,11 +65,7 @@ export async function reserveBranch(
     throw new TRPCError({ code: 'CONFLICT', message: 'The conversation is gone.' });
   if (row.activeTurnId && (await isGoing(db, row.activeTurnId)))
     conversationBusy(request, 'Another turn owns this conversation.');
-  if (request.historyRev !== undefined && row.historyRev !== request.historyRev)
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Conversation history changed. Refresh the conversation before sending.',
-    });
+  requireHistory(row, request);
   const next = {
     ...row,
     activeTurnId: turnId,
