@@ -19,7 +19,7 @@ import {
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { findReferencedFileIds } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
-import { buildWorkspaceWhere } from '../../utils/workspace';
+import { buildEntireWorkspaceWhere, buildWorkspaceWhere } from '../../utils/workspace';
 import {
   findToolResultImageFileIds,
   toolResultFileUnreferenced,
@@ -94,10 +94,21 @@ export class FileDeletionRepository {
     private readonly db: LobeChatDatabase,
     private readonly userId: string,
     private readonly workspaceId?: string,
+    private readonly options: {
+      /**
+       * Reach every member's files, private and trashed ones included. Only for
+       * a caller already verified as an administrator of the workspace.
+       */
+      entireWorkspace?: boolean;
+    } = {},
   ) {}
 
-  private ownership = () =>
-    buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files);
+  private scope = (table: typeof documents | typeof files) =>
+    this.options.entireWorkspace
+      ? buildEntireWorkspaceWhere(this.workspaceId, table)
+      : buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table);
+
+  private ownership = () => this.scope(files);
 
   /** Delete the caller's library files (agent-share uploads excluded). */
   deleteMany = async (
@@ -294,7 +305,7 @@ export class FileDeletionRepository {
       .where(
         and(
           inArray(documents.fileId, targetIds),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+          this.scope(documents),
           eq(documents.sourceType, 'file'),
         ),
       );

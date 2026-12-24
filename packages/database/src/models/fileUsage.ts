@@ -1,5 +1,8 @@
 import type {
   FileUsageCategory,
+  FileUsageCleanupPreview,
+  FileUsageCleanupTarget,
+  FileUsageFilterParams,
   FileUsageItem,
   FileUsageListParams,
   FileUsageOrigin,
@@ -14,7 +17,7 @@ import {
   FilesTabs,
 } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
-import { and, count, desc, eq, exists, inArray, ne, or, sql, sum } from 'drizzle-orm';
+import { and, count, desc, eq, exists, inArray, lte, ne, or, sql, sum } from 'drizzle-orm';
 
 import { files, knowledgeBaseFiles } from '../schemas';
 import type { LobeChatDatabase } from '../type';
@@ -75,6 +78,25 @@ const originCase = () =>
     sql` `,
   )} ELSE 'upload' END`;
 
+/**
+ * A file's stand-in for a viewer who may not have its id: one-way, so it picks
+ * the row for a cleanup but cannot be turned into a link to the file.
+ */
+const fileKey = () => sql<string>`encode(sha256(convert_to(${files.id}, 'UTF8')), 'hex')`;
+
+// Every value selected means no narrowing, so it skips the per-row CASE.
+const narrows = <T>(selected: T[] | undefined, all: number): selected is T[] =>
+  !!selected?.length && selected.length < all;
+
+const matching = ({ categories, origins, userIds }: FileUsageFilterParams) =>
+  and(
+    narrows(categories, FILE_USAGE_CATEGORIES.length)
+      ? inArray(categoryCase(), categories)
+      : undefined,
+    narrows(origins, FILE_USAGE_ORIGINS.length) ? inArray(originCase(), origins) : undefined,
+    userIds?.length ? inArray(files.userId, userIds) : undefined,
+  );
+
 const addTo = <TKey extends string>(
   slices: Map<TKey, FileUsageSlice<TKey>>,
   key: TKey,
@@ -113,6 +135,11 @@ export class FileUsageModel {
       ? eq(files.workspaceId, this.workspaceId)
       : buildWorkspaceWhere({ userId: this.userId }, files);
 
+  private othersPrivate = () =>
+    this.workspaceId
+      ? and(eq(files.visibility, 'private'), ne(files.userId, this.userId))
+      : undefined;
+
   /**
    * Rows the viewer must not be able to identify: another member's private
    * file, an upload a share visitor made, and a file in a knowledge base the
@@ -121,9 +148,7 @@ export class FileUsageModel {
   private hidden = (restrictedKnowledgeBaseIds: string[]) =>
     or(
       sql`NOT ${notAgentShareFile(files.metadata)}`,
-      this.workspaceId
-        ? and(eq(files.visibility, 'private'), ne(files.userId, this.userId))
-        : undefined,
+      this.othersPrivate(),
       restrictedKnowledgeBaseIds.length > 0
         ? exists(
             this.db
@@ -187,21 +212,10 @@ export class FileUsageModel {
 
   /** The counted files, largest first. */
   listLargest = async (
-    { categories, limit, offset, origins, userIds }: FileUsageListParams,
+    { limit, offset, ...filters }: FileUsageListParams,
     { restrictedKnowledgeBaseIds = [] }: { restrictedKnowledgeBaseIds?: string[] } = {},
   ): Promise<{ items: FileUsageItem[]; total: number }> => {
-    // Every value selected means no narrowing, so it skips the per-row CASE.
-    const narrows = (selected: unknown[] | undefined, all: number): selected is unknown[] =>
-      !!selected?.length && selected.length < all;
-
-    const where = and(
-      this.counted(),
-      narrows(categories, FILE_USAGE_CATEGORIES.length)
-        ? inArray(categoryCase(), categories!)
-        : undefined,
-      narrows(origins, FILE_USAGE_ORIGINS.length) ? inArray(originCase(), origins!) : undefined,
-      userIds?.length ? inArray(files.userId, userIds) : undefined,
-    );
+    const where = and(this.counted(), matching(filters));
 
     const [items, [row]] = await Promise.all([
       this.db
@@ -216,6 +230,7 @@ export class FileUsageModel {
             libraryVisibleFile(files.source, files.metadata),
             ownChatAttachment(files.source, files.userId, this.userId),
           )}, false)`,
+          key: fileKey(),
           name: files.name,
           origin: originCase(),
           size: files.size,
@@ -238,5 +253,43 @@ export class FileUsageModel {
       })),
       total: row?.total ?? 0,
     };
+  };
+
+  private targeted = (target: FileUsageCleanupTarget) =>
+    'keys' in target
+      ? and(this.counted(), inArray(fileKey(), target.keys))
+      : and(this.counted(), matching(target.filters), lte(files.createdAt, target.createdBefore));
+
+  /** What deleting the target frees, and how much of it the viewer may not see. */
+  previewCleanup = async (
+    target: FileUsageCleanupTarget,
+    { restrictedKnowledgeBaseIds = [] }: { restrictedKnowledgeBaseIds?: string[] } = {},
+  ): Promise<FileUsageCleanupPreview> => {
+    const [row] = await this.db
+      .select({
+        bytes: sql`COALESCE(${sum(files.size)}, 0)`.mapWith(Number),
+        files: count(),
+        hiddenFiles:
+          sql`count(*) FILTER (WHERE ${this.hidden(restrictedKnowledgeBaseIds)})`.mapWith(Number),
+        privateFiles: sql`count(*) FILTER (WHERE ${this.othersPrivate() ?? sql`false`})`.mapWith(
+          Number,
+        ),
+      })
+      .from(files)
+      .where(this.targeted(target));
+
+    return row;
+  };
+
+  /** Ids of the files to delete next, largest first. Never send these to the viewer. */
+  findCleanupIds = async (target: FileUsageCleanupTarget, limit: number): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: files.id })
+      .from(files)
+      .where(this.targeted(target))
+      .orderBy(desc(files.size), files.id)
+      .limit(limit);
+
+    return rows.map(({ id }) => id);
   };
 }
