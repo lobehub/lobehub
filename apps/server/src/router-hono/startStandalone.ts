@@ -8,6 +8,7 @@ import { collectGarbage, loadRouteModules, waitForEventLoopIdle } from './lifecy
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
 
 type HonoStandaloneGlobal = typeof globalThis & {
+  __lobeHonoInternalServer?: Server;
   __lobeHonoStandaloneServer?: Server;
   __lobeHonoStandaloneSignalHandler?: (signal: NodeJS.Signals) => void;
 };
@@ -16,6 +17,8 @@ const SHUTDOWN_SIGNALS: NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
 
 export interface StartStandaloneOptions {
   env?: Record<string, string | undefined>;
+  /** What only LobeHub's other services may call, on a port of its own. */
+  internalRpc?: { app: Hono; port: number };
   lifecycle?: LifecycleOptions;
   routeLoaders?: Record<string, () => Promise<unknown>>;
 }
@@ -37,6 +40,7 @@ export const startStandalone = async (
   app: Hono,
   {
     env = process.env,
+    internalRpc,
     lifecycle: lifecycleOptions,
     routeLoaders = {},
   }: StartStandaloneOptions = {},
@@ -48,9 +52,13 @@ export const startStandalone = async (
   // own would cut it shorter.
   if (withLifecycle) delete options.shutdownTimeoutMs;
   const { close, listen, server } = createStandaloneServer(app, options);
+  const internal =
+    internalRpc && createStandaloneServer(internalRpc.app, { ...options, port: internalRpc.port });
 
   await closePreviousServer(standaloneGlobal.__lobeHonoStandaloneServer);
   standaloneGlobal.__lobeHonoStandaloneServer = server;
+  await closePreviousServer(standaloneGlobal.__lobeHonoInternalServer);
+  standaloneGlobal.__lobeHonoInternalServer = internal?.server;
 
   const previousHandler = standaloneGlobal.__lobeHonoStandaloneSignalHandler;
   let shuttingDown = false;
@@ -58,14 +66,17 @@ export const startStandalone = async (
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
     console.info(`Hono runtime received ${signal}, draining in-flight requests and after() tasks`);
-    void close().then((result) => {
+    void (async () => {
+      const result = await close();
+      // Last: a request of the application may need a service that calls back.
+      await internal?.close();
       console.info(
         result === 'closed'
           ? 'Hono runtime stopped'
           : `Hono runtime shutdown timed out after ${options.shutdownTimeoutMs}ms`,
       );
       process.exit(result === 'closed' ? 0 : 1);
-    });
+    })();
   };
   for (const signal of SHUTDOWN_SIGNALS) {
     if (previousHandler) process.off(signal, previousHandler);
@@ -77,6 +88,7 @@ export const startStandalone = async (
   if (withLifecycle) lifecycle = await startKubernetesLifecycle({ env, ...lifecycleOptions });
 
   await loadRouteModules(routeLoaders);
+  await internal?.listen();
   await listen();
   console.info(
     `Hono runtime ready at http://${options.host}:${options.port} ` +
@@ -99,5 +111,5 @@ export const startStandalone = async (
     });
   }
 
-  return { lifecycle, server };
+  return { internalServer: internal?.server, lifecycle, server };
 };
