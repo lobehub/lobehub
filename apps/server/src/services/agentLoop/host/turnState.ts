@@ -132,8 +132,6 @@ export function operationState(operation: HostOperation, scope?: TurnScope): Age
       documentId: appContext?.documentId,
       groupId: operation.chatGroupId ?? undefined,
       lineage: {
-        // The starter says which children are not sub-agents.
-        isSubAgent: !!operation.parentOperationId,
         ...(metadata?.lineage as AgentRunLineage | undefined),
         parentOperationId: operation.parentOperationId ?? undefined,
       },
