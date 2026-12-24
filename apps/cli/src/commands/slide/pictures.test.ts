@@ -1,0 +1,105 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { readPage, uploadPictures, uploadPicturesIn } from './pictures';
+
+let folder: string;
+const upload = vi.fn(async (file: string) => `file_${path.parse(file).name.replaceAll(/\W/g, '')}`);
+
+beforeEach(() => {
+  folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-slide-'));
+  fs.mkdirSync(path.join(folder, 'img'));
+  for (const name of ['logo.png', 'img/my chart.png', 'img/bg.webp', 'notes.txt']) {
+    fs.writeFileSync(path.join(folder, name), name);
+  }
+  upload.mockClear();
+});
+
+afterEach(() => fs.rmSync(folder, { force: true, recursive: true }));
+
+describe('uploadPictures', () => {
+  it('names local pictures by file id, once per file, and leaves everything else', async () => {
+    const html = [
+      '<img class="a" src="logo.png"><img src=\'./logo.png\'>',
+      '<img src="img/my%20chart.png">',
+      '<div style="background:url(img/bg.webp)"></div>',
+      '<img src="file_kept"><img src="{{picture}}"><img src="https://example.com/logo.png">',
+      '<path fill="url(#gradient)"/><p>src="logo.png"</p>',
+    ].join('\n');
+
+    expect(await uploadPictures(html, folder, upload)).toBe(
+      [
+        '<img class="a" src="file_logo"><img src=\'file_logo\'>',
+        '<img src="file_mychart">',
+        '<div style="background:url(file_bg)"></div>',
+        '<img src="file_kept"><img src="{{picture}}"><img src="https://example.com/logo.png">',
+        '<path fill="url(#gradient)"/><p>src="logo.png"</p>',
+      ].join('\n'),
+    );
+  });
+
+  it('takes absolute paths', async () => {
+    const file = path.join(folder, 'logo.png');
+    expect(await uploadPictures(`<img src="${file}">`, os.tmpdir(), upload)).toBe(
+      '<img src="file_logo">',
+    );
+  });
+
+  it('uploads nothing when one of the pictures is wrong', async () => {
+    await expect(
+      uploadPictures('<img src="logo.png"><img src="gone.png">', folder, upload),
+    ).rejects.toThrow(`Picture not found: ${path.join(folder, 'gone.png')}`);
+    await expect(
+      uploadPictures('<img src="logo.png"><img src="notes.txt">', folder, upload),
+    ).rejects.toThrow('Not a picture a slide can hold');
+    expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe('uploadPicturesIn', () => {
+  it('looks into HTML and CSS only', async () => {
+    const markup = '<img src="logo.png">';
+    expect(
+      await uploadPicturesIn(
+        {
+          components: { card: markup },
+          css: 'body{background:url("logo.png")}',
+          layouts: [{ html: markup, name: 'page' }],
+          slides: [{ notes: markup, slots: { title: markup }, title: 'url(logo.png)' }],
+        },
+        folder,
+        upload,
+      ),
+    ).toEqual({
+      components: { card: '<img src="file_logo">' },
+      css: 'body{background:url(file_logo)}',
+      layouts: [{ html: '<img src="file_logo">', name: 'page' }],
+      slides: [
+        { notes: markup, slots: { title: '<img src="file_logo">' }, title: 'url(logo.png)' },
+      ],
+    });
+  });
+});
+
+describe('readPage', () => {
+  it('writes local stylesheets into the page, with their pictures', async () => {
+    fs.writeFileSync(path.join(folder, 'img/main.css'), '.a{background:url(bg.webp)}');
+    fs.writeFileSync(
+      path.join(folder, 'page.html'),
+      '<link rel="icon" href="logo.png"><link href="img/main.css" rel="stylesheet"><link rel="stylesheet" href="https://fonts.example.com/a.css"><p>Hi</p>',
+    );
+    expect(await readPage(path.join(folder, 'page.html'), upload)).toBe(
+      '<link rel="icon" href="logo.png"><style>.a{background:url(file_bg)}</style><link rel="stylesheet" href="https://fonts.example.com/a.css"><p>Hi</p>',
+    );
+  });
+
+  it('says which stylesheet is missing', async () => {
+    fs.writeFileSync(path.join(folder, 'page.html'), '<link rel="stylesheet" href="no.css">');
+    await expect(readPage(path.join(folder, 'page.html'), upload)).rejects.toThrow(
+      `Stylesheet not found: ${path.join(folder, 'no.css')}`,
+    );
+  });
+});
