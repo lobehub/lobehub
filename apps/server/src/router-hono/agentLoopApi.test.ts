@@ -1,7 +1,9 @@
+import { TRPCError } from '@trpc/server';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { DeviceExecNeedsApproval } from '@/server/routers/lambda/device/guards';
 
 import { deviceToolCompletion } from './agent/handlers/deviceToolCompletion';
 import { resolveOperationOwner } from './agent/handlers/resolveOperationOwner';
@@ -22,7 +24,11 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 vi.mock('@/server/services/aiAgent', () => ({ AiAgentService: class {} }));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
-vi.mock('@/server/services/agentLoop/api', () => ({ loopHttpApi: {}, ticket: {} }));
+const loopHttpApi = vi.hoisted(() => ({ createCaller: vi.fn() }));
+vi.mock('@/server/services/agentLoop/api', async () => {
+  const { z } = await import('zod');
+  return { loopHttpApi, ticket: z.any() };
+});
 vi.mock('./agent/handlers/resolveOperationOwner', () => ({ resolveOperationOwner: vi.fn() }));
 
 const go = 'g'.repeat(32);
@@ -101,6 +107,25 @@ describe('device completion credentials on the shared callback', () => {
       expect(getServerDB).not.toHaveBeenCalled();
     },
   );
+
+  it('says that a terminal needs approval, and nothing else about a refusal', async () => {
+    const refuse = async (error: Error) => {
+      loopHttpApi.createCaller.mockReturnValue({ ticket: vi.fn().mockRejectedValue(error) });
+      const response = await agentLoopApi.request('/tickets/terminal', {
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      });
+      return [response.status, await response.json()];
+    };
+    expect(await refuse(new DeviceExecNeedsApproval())).toEqual([
+      403,
+      { error: 'FORBIDDEN', message: expect.stringContaining('needs approval') },
+    ]);
+    expect(
+      await refuse(new TRPCError({ code: 'FORBIDDEN', message: 'Owned by someone else' })),
+    ).toEqual([403, { error: 'FORBIDDEN' }]);
+  });
 
   it('checks the legacy secret even when Go is disabled', async () => {
     vi.stubEnv('LOOP_DEPLOYMENT_ID', undefined);

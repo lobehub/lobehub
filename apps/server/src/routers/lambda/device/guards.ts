@@ -94,6 +94,17 @@ export const assertDeviceOperable = async (
   return row;
 };
 
+/** The one refusal a caller can lift: by asking a manager of the device for an exec grant. */
+export class DeviceExecNeedsApproval extends TRPCError {
+  constructor() {
+    super({
+      code: 'FORBIDDEN',
+      message:
+        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
+    });
+  }
+}
+
 /**
  * Gate running commands on a workspace device. Operating a device is open to
  * every member of a public one, but a command runs with the machine's own
@@ -128,11 +139,7 @@ export const assertDeviceExecAllowed = async (
   const grants = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
   const grant = await grants.findActive(deviceId, ctx.userId);
   if (!grant) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message:
-        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
-    });
+    throw new DeviceExecNeedsApproval();
   }
   return { grantId: grant.id };
 };

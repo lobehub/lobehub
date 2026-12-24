@@ -11,6 +11,7 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations } from '@/database/schemas';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
 import { readLoopDeployment, traceReadService } from '@/server/modules/AgentLoop/configuration';
+import { DeviceExecNeedsApproval } from '@/server/routers/lambda/device/guards';
 import { loopHttpApi, ticket } from '@/server/services/agentLoop/api';
 import { revoked } from '@/server/services/agentLoop/scope';
 import { acceptedTurn } from '@/server/services/agentLoop/start/launch';
@@ -34,6 +35,9 @@ function authenticated(c: Context, token?: string) {
 }
 
 function failure(error: unknown, c: Context) {
+  // The CLI asks for the approval this names and waits for it.
+  if (error instanceof DeviceExecNeedsApproval)
+    return c.json({ error: error.code, message: error.message }, 403);
   if (error instanceof TRPCError) {
     const status =
       error.code === 'UNAUTHORIZED'

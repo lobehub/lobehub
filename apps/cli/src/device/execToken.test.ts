@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const register = vi.hoisted(() => ({
   getDeviceExecRequest: vi.fn(),
@@ -58,6 +58,61 @@ describe('resolveExecToken', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe('for the Go gateway', () => {
+    const goTarget = { ...target, engine: 'go-v1' as const };
+    const refusal = (message?: string) =>
+      Response.json({ error: 'FORBIDDEN', message }, { status: 403 });
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+    const terminals = () =>
+      fetchMock.mock.calls.map(([, { body }]) => JSON.parse(body as string).terminalId);
+
+    beforeEach(() => {
+      fetchMock.mockReset();
+      vi.stubGlobal('fetch', fetchMock);
+      register.requestDeviceExec.mockResolvedValue({
+        approver: { id: 'u-b', name: 'Bee' },
+        requestId: 'req-1',
+        status: 'pending',
+      });
+      register.getDeviceExecRequest.mockResolvedValue({ status: 'approved' });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('asks for approval, waits, and takes another ticket once approved', async () => {
+      fetchMock
+        .mockResolvedValueOnce(refusal(NEEDS_APPROVAL))
+        .mockResolvedValueOnce(Response.json({ token: 'ticket' }));
+      expect(await resolveExecToken(auth, goTarget, { command: 'ls -la', onStatus })).toBe(
+        'ticket',
+      );
+      expect(register.requestDeviceExec).toHaveBeenCalledExactlyOnceWith(
+        auth,
+        'ws-1',
+        'dev-1',
+        'ls -la',
+      );
+      expect(lines.at(-1)).toContain('approved');
+      expect(new Set(terminals()).size).toBe(2);
+    });
+
+    it('fails at once when waiting is off', async () => {
+      fetchMock.mockResolvedValue(refusal(NEEDS_APPROVAL));
+      await expect(resolveExecToken(auth, goTarget, { wait: false })).rejects.toThrow(
+        'needs approval',
+      );
+      expect(register.requestDeviceExec).not.toHaveBeenCalled();
+    });
+
+    it('keeps every other refusal final, and falls back to no other token', async () => {
+      for (const status of [403, 404, 503]) {
+        fetchMock.mockResolvedValue(Response.json({ error: 'X' }, { status }));
+        await expect(resolveExecToken(auth, goTarget, { onStatus })).rejects.toThrow(`(${status})`);
+      }
+      expect(register.requestDeviceExec).not.toHaveBeenCalled();
+      expect(register.mintWorkspaceConnectToken).not.toHaveBeenCalled();
+    });
   });
 
   it('asks for approval, waits, and mints once approved', async () => {

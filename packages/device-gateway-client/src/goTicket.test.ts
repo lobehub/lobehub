@@ -47,6 +47,16 @@ describe('requestGoGatewayTicket', () => {
     });
   });
 
+  it('passes on the reason of a refusal that the caller can do something about', async () => {
+    const reason = 'Running commands on this device needs approval.';
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ error: 'FORBIDDEN', message: reason }, { status: 403 }),
+    );
+    await expect(
+      requestGoGatewayTicket(auth, { deviceId: 'laptop', kind: 'device' }),
+    ).rejects.toThrow(`Device gateway ticket denied (403): ${reason}`);
+  });
+
   it('fails without a ticket', async () => {
     const fetchMock = vi.fn(async () => new Response('', { status: 403 }));
     vi.stubGlobal('fetch', fetchMock);

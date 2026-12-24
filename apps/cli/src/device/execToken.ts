@@ -105,33 +105,34 @@ async function awaitExecApproval(
  * token of earlier CLIs is used, so exec keeps working against that server.
  * Any other refusal (a private device of another member, a viewer) is final.
  *
- * The Go gateway takes a ticket for one terminal instead (`target.engine`).
+ * The Go gateway takes a ticket for one terminal instead (`target.engine`), also on a personal
+ * device. On a workspace device it needs the same approval.
  */
 export async function resolveExecToken(
   auth: Auth,
   target: { deviceId: string; engine?: 'go-v1'; workspaceId?: string },
   options: ApprovalOptions = {},
 ): Promise<string> {
-  if (target.engine === 'go-v1')
-    return requestGoGatewayTicket(
-      auth,
-      { access: 'write', deviceId: target.deviceId, kind: 'terminal', terminalId: randomUUID() },
-      target.workspaceId,
-    );
-  if (!target.workspaceId) return auth.token;
+  const { deviceId, workspaceId } = target;
+  const isGo = target.engine === 'go-v1';
+  if (!isGo && !workspaceId) return auth.token;
+
+  const mint = async () =>
+    isGo
+      ? requestGoGatewayTicket(
+          auth,
+          { access: 'write', deviceId, kind: 'terminal', terminalId: randomUUID() },
+          workspaceId,
+        )
+      : (await mintDeviceExecToken(auth, workspaceId!, deviceId)).token;
 
   try {
-    return (await mintDeviceExecToken(auth, target.workspaceId, target.deviceId)).token;
+    return await mint();
   } catch (error) {
-    if (needsExecApproval(error) && options.wait !== false) {
-      const { recheck } = await awaitExecApproval(
-        auth,
-        target.workspaceId,
-        target.deviceId,
-        options,
-      );
+    if (workspaceId && needsExecApproval(error) && options.wait !== false) {
+      const { recheck } = await awaitExecApproval(auth, workspaceId, deviceId, options);
       try {
-        return (await mintDeviceExecToken(auth, target.workspaceId, target.deviceId)).token;
+        return await mint();
       } catch (retryError) {
         if (recheck && needsExecApproval(retryError)) {
           throw new Error(`The request was ${recheck} before it was approved.`, {
@@ -141,9 +142,9 @@ export async function resolveExecToken(
         throw retryError;
       }
     }
-    if (!isMissingProcedure(error)) throw error;
+    if (isGo || !isMissingProcedure(error)) throw error;
   }
 
-  if (carriesWorkspaceClaim(auth.token, target.workspaceId)) return auth.token;
-  return (await mintWorkspaceConnectToken(auth, target.workspaceId)).token;
+  if (carriesWorkspaceClaim(auth.token, workspaceId!)) return auth.token;
+  return (await mintWorkspaceConnectToken(auth, workspaceId!)).token;
 }
