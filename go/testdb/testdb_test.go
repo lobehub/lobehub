@@ -20,6 +20,13 @@ func TestURLNamesTheDatabaseOfTheTest(t *testing.T) {
 	}
 }
 
+// The driver reads a "#" as part of a value. The parser here does not.
+func TestAnAmbiguousURLIsRefused(t *testing.T) {
+	if got, err := rewrite("postgres://localhost/postgres?password=a#b&dbname=postgres", "test_own", "service"); err == nil {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestURLKeepsTheOtherOptions(t *testing.T) {
 	config, err := pgx.ParseConfig(with(t, "postgres://localhost/postgres?options=-c%20search_path%3Da%2Bb&password=a+b", "test_own", "service"))
 	if err != nil {
