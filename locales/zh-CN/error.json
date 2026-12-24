@@ -82,6 +82,7 @@
   "response.520": "服务遇到意外问题，暂时无法完成请求，请稍后再试",
   "response.522": "连接超时（可能网络不稳定或服务暂不可达），请稍后再试",
   "response.524": "等待上游响应超时，请稍后再试",
+  "response.AgentConcurrencyLimitExceeded": "同时运行的助理任务已达上限，等其中一个结束后再试。",
   "response.CreateMessageError": "消息未能发送。建议先复制内容再重试；刷新页面后该消息不会保留",
   "response.DeviceGatewayNotConfigured": "无法连接到运行此助理的设备。请先连接设备，或在服务端配置设备网关，然后重试。",
   "response.DeviceRejected": "设备拒绝了本次运行。",

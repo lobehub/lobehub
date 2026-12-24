@@ -11,7 +11,7 @@ const { releaseAgentRunSlot, settleAgentRunFee } = vi.hoisted(() => ({
   settleAgentRunFee: vi.fn(async (_params: SettleAgentRunFeeParams) => {}),
 }));
 
-vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot }));
+vi.mock('@/server/services/agentRuntime/runSlots', () => ({ releaseAgentRunSlot }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee }));
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));
@@ -29,8 +29,8 @@ vi.mock('@/server/services/workRegistration', async (importOriginal) => ({
   registerWorksForOperation: vi.fn(),
 }));
 
-const buildLifecycle = () => {
-  const lifecycle = new CompletionLifecycle({} as any, 'user-1');
+const buildLifecycle = (workspaceId?: string) => {
+  const lifecycle = new CompletionLifecycle({} as any, 'user-1', workspaceId);
   (lifecycle as any).agentOperationModel = {
     findById: vi.fn(async () => null),
     recordCompletion: vi.fn(async () => true),
@@ -62,14 +62,23 @@ describe('CompletionLifecycle.dispatchHooks — concurrency slot', () => {
         skipErrorMessageWrite: true,
       });
 
-      expect(releaseAgentRunSlot).toHaveBeenCalledWith('user-1', 'op-1');
+      expect(releaseAgentRunSlot).toHaveBeenCalledWith({ userId: 'user-1' }, 'op-1');
     },
   );
+
+  it("frees the Workspace's slot of a Workspace run", async () => {
+    await buildLifecycle('ws-1').dispatchHooks('op-1', state('done'), 'done');
+
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(
+      { userId: 'user-1', workspaceId: 'ws-1' },
+      'op-1',
+    );
+  });
 
   it('frees the slot while the run waits on a human decision', async () => {
     await buildLifecycle().dispatchHooks('op-1', state('waiting_for_human'), 'waiting_for_human');
 
-    expect(releaseAgentRunSlot).toHaveBeenCalledWith('user-1', 'op-1');
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith({ userId: 'user-1' }, 'op-1');
   });
 
   it.each(['waiting_for_async_tool', 'waiting_for_client'])(

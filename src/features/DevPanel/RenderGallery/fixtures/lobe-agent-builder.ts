@@ -3,7 +3,7 @@
 import { defineFixtures, single, variants } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-agent-builder',
+  identifier: 'builtin-agent-builder',
   fixtures: {
     getAvailableModels: single({
       pluginState: {

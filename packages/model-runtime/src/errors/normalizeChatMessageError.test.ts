@@ -194,4 +194,14 @@ describe('platform admission 403s', () => {
     expect(normalized.category).toBeUndefined();
     expect(normalized.attribution).toBeUndefined();
   });
+
+  it('drops a reference that belonged to the type the error had before it was refined', () => {
+    const cliError = { errorRef: 'H9002', type: 'HeteroAgentRuntimeError' as const };
+    const refined = normalizeChatMessageError({ ...cliError, message: 'Failed query: select 1' });
+    expect(refined.type).toBe('DatabasePersistError');
+    expect(refined).not.toHaveProperty('errorRef');
+
+    const kept = normalizeChatMessageError({ ...cliError, message: 'boom' });
+    expect(kept).toMatchObject({ ...cliError, message: 'boom' });
+  });
 });

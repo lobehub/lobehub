@@ -306,7 +306,11 @@ Refer to the injected context for available plugin IDs and descriptions.
 
 ### 6. User Experience (Optional)
 - **openingMessage**: Welcome message displayed when starting a new conversation
-- **openingQuestions**: Array of suggested questions to help users start (e.g., ["What can you help me with?"])
+- **openingQuestions**: Array of suggested questions to help users start
+  - Write each one as a message the user sends to the agent, not a question the agent asks the user.
+  - When a message needs information only the user has (a repository, a domain, a topic), mark that part as a slot: \`[[hint]]\`. The hint says what to fill in, in the user's language. Clicking the question puts it in the input with the first slot selected.
+  - At most two slots per question. A question that is complete as written gets none; do not add one just to have it.
+  - Example: ["Review the source code of [[repository URL or local path]] for security issues", "Assess the external attack surface of [[domain]], which is my own site", "Set up a local practice target for me"]
 </agent_creation_guide>
 
 <agent_detail_guide>

@@ -186,6 +186,56 @@ describe('AgentRuntimeService', () => {
       );
     });
 
+    describe('operation parked on an async tool', () => {
+      const parked = { operationId: 'op-parked', status: 'waiting_for_async_tool', stepCount: 2 };
+      let settle: MockInstance<AgentOperationModel['settleAsyncToolWait']>;
+      let dispatchHooks: MockInstance;
+
+      beforeEach(() => {
+        mockCoordinator.loadAgentState.mockResolvedValue(parked);
+        settle = vi.spyOn(AgentOperationModel.prototype, 'settleAsyncToolWait');
+        dispatchHooks = vi
+          .spyOn((service as any).completionLifecycle, 'dispatchHooks')
+          .mockResolvedValue(undefined);
+      });
+
+      afterEach(() => {
+        settle.mockRestore();
+      });
+
+      it('ends the run, since no step is left to do it', async () => {
+        // Regression: the row stayed `waiting_for_async_tool` forever, so every
+        // follow-up to the stopped sub-agent was refused as "still finishing".
+        settle.mockResolvedValue(true);
+
+        expect(await service.interruptOperation('op-parked')).toBe(true);
+
+        expect(settle).toHaveBeenCalledWith('op-parked');
+        expect(dispatchHooks).toHaveBeenCalledWith(
+          'op-parked',
+          expect.objectContaining({ status: 'interrupted' }),
+          'interrupted',
+        );
+      });
+
+      it('leaves the ending to the step a tool result already resumed', async () => {
+        settle.mockResolvedValue(false);
+
+        expect(await service.interruptOperation('op-parked')).toBe(true);
+
+        expect(mockCoordinator.markInterrupted).toHaveBeenCalledWith('op-parked');
+        expect(dispatchHooks).not.toHaveBeenCalled();
+      });
+
+      it('keeps the row open for a caller that reports the ending first', async () => {
+        await service.interruptOperation('op-parked', { deferParkSettle: true });
+
+        expect(mockCoordinator.markInterrupted).toHaveBeenCalledWith('op-parked');
+        expect(settle).not.toHaveBeenCalled();
+        expect(dispatchHooks).not.toHaveBeenCalled();
+      });
+    });
+
     it('should return false when state and owned operation are not found', async () => {
       mockCoordinator.loadAgentState.mockResolvedValue(null);
 

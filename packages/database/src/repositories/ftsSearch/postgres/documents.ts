@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { DOCUMENT_FOLDER_TYPE, documents, knowledgeBaseFiles } from '../../../schemas';
+import { notDeletedFromAgentSpace } from '../../../utils/agentSpaceOwnership';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
 import { notAgentShareFileReference } from '../../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
@@ -96,6 +97,7 @@ export async function searchFolders(
       and(
         context.liftedScopeWhere(hits.workspaceId),
         notAgentShareDocument(hits.metadata),
+        notDeletedFromAgentSpace(db, hits),
         context.liftsExclusionFilter ? excludeKb(hits.knowledgeBaseId) : undefined,
       ),
     )
@@ -199,6 +201,7 @@ export async function searchPages(
         context.liftedScopeWhere(hits.workspaceId),
         notAgentShareDocument(hits.metadata),
         notAgentShareFileReference(db, hits.fileId),
+        notDeletedFromAgentSpace(db, hits),
         context.liftsExclusionFilter
           ? and(
               excludeKb(hits.knowledgeBaseId, hits.fileId),
@@ -272,6 +275,8 @@ export async function searchKnowledgeBaseDocuments(
         folderClause,
         inArray(documents.knowledgeBaseId, knowledgeBaseIds),
         notAgentShareFileReference(db, documents.fileId),
+        // In the scan, so what is in the trash takes no slot from a page that is not.
+        notDeletedFromAgentSpace(db, documents, { agentReadable: true }),
         matchClause,
       ),
     )
@@ -317,7 +322,17 @@ export async function searchKnowledgeBaseDocuments(
       ),
     )
     .where(
-      and(userClause, folderClause, notAgentShareFileReference(db, documents.fileId), matchClause),
+      and(
+        userClause,
+        folderClause,
+        notAgentShareFileReference(db, documents.fileId),
+        notDeletedFromAgentSpace(
+          db,
+          { id: documents.id, knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId },
+          { agentReadable: true },
+        ),
+        matchClause,
+      ),
     )
     .orderBy(sql`${score} DESC`)
     .limit(context.scanCandidateLimit(limit))

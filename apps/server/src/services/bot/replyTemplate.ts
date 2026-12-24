@@ -1,3 +1,4 @@
+import { formatHeteroErrorId } from '@lobechat/heterogeneous-agents/errors';
 import {
   formatErrorRef,
   getErrorCodeSpec,
@@ -259,13 +260,17 @@ type SystemStrings = {
   errorInvalidProviderAPIKey: string;
   errorCommandConnectionClosed: string;
   errorContentModeration: string;
+  errorConcurrencyLimit: string;
   errorDeviceUnreachable: string;
   errorDeviceResponseTimeout: string;
   errorEmptyCompletion: string;
   errorModelRefusal: string;
+  errorOutputLimitReached: string;
   errorHarnessInternal: string;
+  errorHarnessInternalWithoutId: string;
   errorFreePlanLimit: string;
   errorInsufficientCredits: string;
+  errorInsufficientRunFee: string;
   errorInsufficientMemberBudget: string;
   errorInsufficientWorkspaceCredits: string;
   errorSubscriptionPlanLimit: string;
@@ -280,7 +285,9 @@ type SystemStrings = {
   errorTimeout: string;
   errorTransientNetwork: string;
   errorUserGeneric: string;
+  errorWorkspaceFrozen: string;
   errorWorkspaceModelRestricted: string;
+  errorWorkspaceSubscriptionInactive: string;
   errorWithDetails: (details: string, operationId?: string) => string;
   errorWithId: (operationId: string) => string;
   groupRejectedAllowlist: string;
@@ -368,18 +375,26 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       "**Blocked by the content-safety filter.**\nThe model provider's safety filter rejected the request or response. Please rephrase and try again.",
     errorDeviceResponseTimeout:
       "**The device didn't respond in time.**\nIt may be offline or asleep, or it may still be starting this run. Check that the LobeHub desktop app (or the `lh` CLI) is connected and whether this run is already in progress, then try again.",
+    errorConcurrencyLimit:
+      '**Too many agent runs in progress.**\nThe account this bot runs on has reached its limit of simultaneous runs. Wait for one to finish, then try again.',
     errorDeviceUnreachable:
       "**Couldn't reach the device this agent runs on.**\nThe run never started. Check that the LobeHub desktop app (or the `lh` CLI) is running and connected, then try again — or bind this agent to another online device in its settings.",
     errorEmptyCompletion:
       "**The model provider returned an empty response.**\nEven without visible content, this request may still incur charges. You can retry, or switch models in the agent's settings and try again.",
+    errorOutputLimitReached:
+      '**The model used up its output limit before answering.**\nThinking took all of it. Retrying as is will likely stop the same way and use the same tokens again. Set a lower reasoning effort, or split the work into smaller requests.',
     errorModelRefusal:
       '**The model declined to answer this request.**\nTry rephrasing it, or switch models in the agent settings and try again.',
     errorHarnessInternal:
       '**Something went wrong on our side.**\nThe agent run hit an internal error, which has been logged. Please try again — if it keeps happening, share the Operation ID below with support.',
+    errorHarnessInternalWithoutId:
+      '**Something went wrong on our side.**\nThe agent run could not start because of an internal error, which has been logged. Please try again — if it keeps happening, tell support when this message was sent.',
     errorFreePlanLimit:
       '**Free plan limit reached.**\nThe free-plan allowance this bot runs on is used up. Ask the bot owner to upgrade to a paid plan on the LobeHub website to keep going.',
     errorInsufficientCredits:
       "**Not enough balance.**\nThe balance this bot runs on can't cover this model's estimated cost. Ask the bot owner to top up or upgrade their plan on the LobeHub website, or switch to a less expensive model in the agent's settings.",
+    errorInsufficientRunFee:
+      "**Not enough balance.**\nThe balance this bot runs on can't pay the fee for an agent run. Ask the bot owner to top up or upgrade their plan on the LobeHub website.",
     errorInsufficientMemberBudget:
       "**Member budget in this workspace is used up.**\nThe bot owner's spending allowance in this workspace can't cover this run's estimated cost — topping up won't change it. Ask a workspace admin to raise the bot owner's member budget, or switch to a less expensive model in the agent's settings.",
     errorInsufficientWorkspaceCredits:
@@ -394,6 +409,10 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       "**Model not found.**\nThe configured model isn't available — it may have been removed or renamed. Please pick a different model in the agent's settings.",
     errorNoAvailableProvider:
       "**No model provider configured.**\nThis bot's agent has no available model provider — please add an API key and enable a provider in the agent's settings, then try again.",
+    errorWorkspaceFrozen:
+      '**This workspace is frozen.**\nIts agents cannot run for now. Ask a workspace admin to contact LobeHub support.',
+    errorWorkspaceSubscriptionInactive:
+      "**This workspace's subscription has lapsed.**\nIts agents cannot run until a workspace admin renews the subscription.",
     errorWorkspaceModelRestricted:
       "**Model above your tier.**\nThis agent's model is above the highest model tier your workspace admin allows you. Please switch the agent to a lower-tier model, or ask a workspace admin to raise your tier.",
     errorPermissionDenied:
@@ -492,18 +511,26 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**被内容安全策略拦截**\n模型 Provider 的安全策略拒绝了本次请求或回复。请调整内容后重试。',
     errorDeviceResponseTimeout:
       '**设备未及时响应**\n设备可能已离线或休眠，也可能仍在启动本次运行。请确认 LobeHub 桌面端（或 `lh` CLI）已连接、且没有正在进行的本次运行后，再重试。',
+    errorConcurrencyLimit:
+      '**同时运行的 Agent 太多**\n该机器人所用账号同时运行的 Agent 数已达上限。请等其中一个结束后重试。',
     errorDeviceUnreachable:
       '**无法连接到运行该 Agent 的设备**\n本次执行没有启动。请确认 LobeHub 桌面端（或 `lh` CLI）正在运行且已连接后重试，也可以在 Agent 设置中改绑其他在线设备。',
     errorEmptyCompletion:
       '**模型供应商返回了空内容**\n即使没有可显示的内容，本次请求仍可能产生费用。你可以重试，或在 Agent 设置中切换模型后再试。',
+    errorOutputLimitReached:
+      '**模型还没写出回答，输出上限就用完了**\n上限都用在了思考上。直接重试很可能还是这样，并再次消耗同样多的 Token。请调低推理强度，或把任务拆小后再试。',
     errorModelRefusal:
       '**模型拒绝回答该请求**\n请尝试调整表述，或在 Agent 设置中切换其他模型后重试。',
     errorHarnessInternal:
       '**我们这边出了点问题**\nAgent 执行遇到内部错误，已记录。请重试；如果持续出现，请把下方 Operation ID 提供给支持人员。',
+    errorHarnessInternalWithoutId:
+      '**我们这边出了点问题**\nAgent 因内部错误未能启动，已记录。请重试；如果持续出现，请把这条消息的发送时间提供给支持人员。',
     errorFreePlanLimit:
       '**免费计划额度已用尽**\n该机器人所使用的免费计划额度已经用完。请联系机器人所有者前往 LobeHub 网页端升级到付费计划后继续。',
     errorInsufficientCredits:
       '**余额不足**\n该机器人所使用的余额不足以覆盖本次模型调用的预估费用。请联系机器人所有者前往 LobeHub 网页端充值或升级订阅计划，或在 Agent 设置中切换到费用更低的模型。',
+    errorInsufficientRunFee:
+      '**余额不足**\n该机器人所使用的余额不足以支付 Agent 运行费。请联系机器人所有者前往 LobeHub 网页端充值或升级订阅计划。',
     errorInsufficientMemberBudget:
       '**该工作区的成员预算已用尽**\n机器人所有者在当前工作区的成员预算不足以覆盖本次运行的预估费用，充值不会改变该预算。请联系工作区管理员提高机器人所有者的成员预算，或在 Agent 设置中切换到费用更低的模型。',
     errorInsufficientWorkspaceCredits:
@@ -518,6 +545,10 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**未找到对应模型**\n所配置的模型不可用，可能已下线或更名。请在 Agent 设置中选择其他模型后重试。',
     errorNoAvailableProvider:
       '**未配置可用的模型 Provider**\n该机器人的 Agent 当前没有可用的模型 Provider，请在 Agent 设置中添加 API Key 并启用一个 Provider 后重试。',
+    errorWorkspaceFrozen:
+      '**工作区已被冻结**\n工作区内的 Agent 暂时无法运行。请让工作区管理员联系 LobeHub 支持。',
+    errorWorkspaceSubscriptionInactive:
+      '**工作区订阅已失效**\n工作区管理员续费后，Agent 才能继续运行。',
     errorWorkspaceModelRestricted:
       '**模型超出了你的可用档位**\n这个 Agent 使用的模型超出了工作区管理员给你设置的最高档位。请在 Agent 设置中切换到更低档位的模型，或联系工作区管理员调高你的档位。',
     errorPermissionDenied:
@@ -595,6 +626,7 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // device offline, registration gone) arrives under this one type — see
   // `HETERO_DISPATCH_ERROR_TYPES`. Without it a hetero dispatch failure fell to
   // the legacy tier and told an IM user nothing but an Operation ID.
+  AgentConcurrencyLimitExceeded: 'errorConcurrencyLimit',
   DeviceGatewayNotConfigured: 'errorDeviceUnreachable',
   DeviceResponseTimeout: 'errorDeviceResponseTimeout',
   // A managed device whose service ended is a flavour of the same failure: it
@@ -612,6 +644,7 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // rather than at a cheaper model, and doesn't claim the credits are spent. `budget` then refines any of them by the allowance that
   // actually ran out (see {@link BUDGET_SCOPE_ERROR}).
   FreePlanLimit: 'errorFreePlanLimit',
+  InsufficientBudgetForAgentRunFee: 'errorInsufficientRunFee',
   InsufficientBudgetForModel: 'errorInsufficientCredits',
   SubscriptionPlanLimit: 'errorSubscriptionPlanLimit',
   InsufficientQuota: 'errorQuotaLimitReached',
@@ -624,8 +657,12 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // A workspace admin closed the agent's model to this member: switching the
   // model or asking an admin fixes it, retrying does not.
   WorkspaceModelRestricted: 'errorWorkspaceModelRestricted',
+  WorkspaceFrozenByAdmin: 'errorWorkspaceFrozen',
+  WorkspaceFrozenByRiskControl: 'errorWorkspaceFrozen',
+  WorkspaceSubscriptionInactive: 'errorWorkspaceSubscriptionInactive',
   // ── transient provider / capacity (attribution: provider) ──
   ModelEmptyCompletion: 'errorEmptyCompletion',
+  ModelOutputLimitReached: 'errorOutputLimitReached',
   ModelRefusal: 'errorModelRefusal',
   NoAvailableChannel: 'errorProviderUnavailable',
   ProviderContentPolicyViolation: 'errorContentModeration',
@@ -771,7 +808,11 @@ export function renderAgentError(
     attribution = spec.attribution;
   }
   const withReference = (value: string) => {
-    const reference = formatErrorRef(errorType);
+    // A classified CLI failure was answered above, so what is left is the taxonomy's catch-all.
+    const reference =
+      errorType === 'HeteroAgentRuntimeError'
+        ? formatHeteroErrorId('agent_failed')
+        : formatErrorRef(errorType);
     const footer = reference
       ? `\n${lng === 'zh-CN' ? '错误码' : 'Error code'}: \`${reference}\``
       : '';
@@ -790,7 +831,13 @@ export function renderAgentError(
     friendlyKey ??
     (attribution ? FALLBACK_ERROR_BY_ATTRIBUTION[attribution] : undefined);
   if (stringKey) {
-    const value = strings[stringKey];
+    // A run that failed before it got an operation has no id to point the user to.
+    const value =
+      strings[
+        stringKey === 'errorHarnessInternal' && !operationId
+          ? 'errorHarnessInternalWithoutId'
+          : stringKey
+      ];
     if (typeof value === 'string') {
       return withReference(value);
     }

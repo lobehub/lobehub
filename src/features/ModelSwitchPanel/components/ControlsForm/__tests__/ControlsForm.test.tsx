@@ -114,6 +114,39 @@ describe('ControlsForm', () => {
     expect(testState.updateAgentChatConfig).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['claude-fable-5-2', {}, true],
+    ['claude-fable-5-2', { enableReasoning: false }, false],
+    ['claude-sonnet-5', {}, undefined],
+  ])('should show the reasoning switch of %s with %o as %s', (model, config, expected) => {
+    testState.agentState.config = config;
+
+    render(<ControlsForm model={model} provider="anthropic" />);
+
+    expect(testState.setValues.mock.lastCall?.[0].enableReasoning).toBe(expected);
+    expect(testState.updateAgentChatConfig).not.toHaveBeenCalled();
+  });
+
+  // The switch has to match the request: an adaptive opt-out hides the reasoning text only when
+  // the model declares that switch, and an explicit reasoning choice wins over it.
+  it.each([
+    [['enableReasoning', 'enableAdaptiveThinking'], { enableAdaptiveThinking: false }, false],
+    [['enableReasoning', 'enableAdaptiveThinking'], { enableAdaptiveThinking: true }, true],
+    [['enableReasoning'], { enableAdaptiveThinking: false }, true],
+    [
+      ['enableReasoning', 'enableAdaptiveThinking'],
+      { enableAdaptiveThinking: false, enableReasoning: true },
+      true,
+    ],
+  ])('should show the reasoning switch for params %o with %o as %s', (params, config, expected) => {
+    testState.agentState.config = config;
+    testState.aiState.extendParams = params;
+
+    render(<ControlsForm model="claude-fable-5-2" provider="anthropic" />);
+
+    expect(testState.setValues.mock.lastCall?.[0].enableReasoning).toBe(expected);
+  });
+
   it('should show model adaptive thinking default without persisting it', () => {
     testState.aiState.extendParams = ['enableAdaptiveThinking'];
 
