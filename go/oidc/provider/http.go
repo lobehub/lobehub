@@ -79,7 +79,7 @@ var (
 )
 
 func (p *Provider) endpoints() map[string][]endpoint {
-	return map[string][]endpoint{
+	out := map[string][]endpoint{
 		"/auth":                {{name: "authorization", methods: "GET", handle: withSession((*request).authorize), answerError: (*request).authorizationError}},
 		"/auth/:uid":           {{name: "resume", methods: "GET", handle: withSession((*request).resume), answerError: (*request).authorizationError}},
 		"/token":               {{name: "token", methods: "POST", handle: (*request).token, cors: corsClient, event: "grant rejected"}},
@@ -101,6 +101,11 @@ func (p *Provider) endpoints() map[string][]endpoint {
 		"/jwks":                             {{name: "jwks", methods: "GET", handle: (*request).jwks, cors: corsOpen}},
 		"/.well-known/openid-configuration": {{name: "discovery", methods: "GET", handle: (*request).discovery, cors: corsOpen}},
 	}
+	if p.config.Flags.Registration {
+		out["/reg"] = []endpoint{{name: "registration", methods: "POST", handle: (*request).register}}
+		out["/reg/:uid"] = []endpoint{{name: "client", methods: "GET", handle: withChallenge(false, (*request).readClient)}}
+	}
+	return out
 }
 
 // Forwarded answers what the main service passes on. The paths are the ones the

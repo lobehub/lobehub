@@ -23,53 +23,48 @@ const (
 
 var (
 	clientAuthParams     = []string{"client_id", "client_secret", "client_assertion", "client_assertion_type"}
-	clientAuthMethods    = []string{"client_secret_basic", "client_secret_jwt", "client_secret_post", "private_key_jwt", "none"}
 	symmetricAlgorithms  = []jose.SignatureAlgorithm{jose.HS256}
 	asymmetricAlgorithms = []jose.SignatureAlgorithm{jose.RS256, jose.PS256, jose.ES256, jose.EdDSA}
 )
 
 // registered turns a row into a client. It returns nil for one that cannot be
 // used right now.
-func (p *Provider) registered(row *db.OidcClient) *clients.Client {
+func (p *Provider) registered(row *db.OidcClient) (*clients.Client, error) {
 	if row.Enabled != nil && !*row.Enabled {
-		return nil
-	}
-	text := func(value *string) string {
-		if value == nil {
-			return ""
-		}
-		return *value
-	}
-	client := &clients.Client{
-		ID:              row.ID,
-		Name:            row.Name,
-		ApplicationType: text(row.ApplicationType),
-		GrantTypes:      row.Grants,
-		RedirectURIs:    row.RedirectUris,
-		ResponseTypes:   row.ResponseTypes,
-		Scope:           strings.Join(row.Scopes, " "),
-		AuthMethod:      text(row.TokenEndpointAuthMethod),
-		URI:             text(row.ClientUri),
-		LogoURI:         text(row.LogoUri),
-		PolicyURI:       text(row.PolicyUri),
-		TosURI:          text(row.TosUri),
-	}
-	if client.ApplicationType == "" {
-		client.ApplicationType = "web"
-	}
-	if client.AuthMethod == "" {
-		client.AuthMethod = "client_secret_basic"
-	}
-	if row.ClientSecret != nil && *row.ClientSecret != "" {
-		// Without its secret, the client fails to authenticate. The stored text
-		// must never be accepted in its place.
-		client.Secret, _ = p.config.Vault.Decrypt(*row.ClientSecret)
+		return nil, nil
 	}
 	// The secret of an app is created on demand. Before that nobody can use it.
-	if strings.HasPrefix(client.AuthMethod, "client_secret") && client.Secret == "" {
-		return nil
+	if method := row.TokenEndpointAuthMethod; method != nil && strings.HasPrefix(*method, "client_secret") &&
+		(row.ClientSecret == nil || *row.ClientSecret == "") {
+		return nil, nil
 	}
-	return client
+	given := clients.Metadata{"client_id": row.ID, "client_name": row.Name, "scope": strings.Join(row.Scopes, " ")}
+	for name, value := range map[string]*string{
+		"application_type": row.ApplicationType, "client_uri": row.ClientUri, "logo_uri": row.LogoUri,
+		"policy_uri": row.PolicyUri, "tos_uri": row.TosUri, "token_endpoint_auth_method": row.TokenEndpointAuthMethod,
+	} {
+		if value != nil {
+			given[name] = *value
+		}
+	}
+	for name, values := range map[string][]string{
+		"grant_types": row.Grants, "redirect_uris": row.RedirectUris, "response_types": row.ResponseTypes,
+	} {
+		list := make([]any, len(values))
+		for i, value := range values {
+			list[i] = value
+		}
+		given[name] = list
+	}
+	if row.ClientSecret != nil && *row.ClientSecret != "" {
+		// Without its secret the client is refused. The stored text must never be
+		// accepted in its place.
+		if secret, err := p.config.Vault.Decrypt(*row.ClientSecret); err == nil {
+			given["client_secret"] = secret
+		}
+	}
+	client, _, err := p.parseMetadata(given, p.limits())
+	return client, err
 }
 
 var invalidSecretCharacter = regexp.MustCompile(`[^\x20-\x7E]`)

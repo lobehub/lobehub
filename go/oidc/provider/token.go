@@ -201,7 +201,7 @@ func (r *request) exchangeCode() error {
 	if err := r.params.require("code"); err != nil {
 		return err
 	}
-	key, err := r.proof("")
+	key, err := r.grantProof()
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (r *request) exchangeDeviceCode() error {
 	if err := r.params.require("device_code"); err != nil {
 		return err
 	}
-	key, err := r.proof("")
+	key, err := r.grantProof()
 	if err != nil {
 		return err
 	}
@@ -337,7 +337,7 @@ func (r *request) refresh() error {
 	if err := r.params.require("refresh_token"); err != nil {
 		return err
 	}
-	key, err := r.proof("")
+	key, err := r.grantProof()
 	if err != nil {
 		return err
 	}
@@ -497,6 +497,15 @@ func (r *request) sign(access *store.Token) (string, error) {
 	return rules.Keys.Sign("at+jwt", claims)
 }
 
+// grantProof returns the DPoP key that new tokens are bound to, if any.
+func (r *request) grantProof() (string, error) {
+	key, err := r.proof("")
+	if err == nil && key == "" && r.client.ProvesPossession {
+		return "", invalidGrant("DPoP proof JWT not provided")
+	}
+	return key, err
+}
+
 // stamp records when an app was last used. It only informs the owner, so a
 // failure is not the user's problem.
 func (r *request) stamp(ctx context.Context, id string) {
@@ -514,7 +523,7 @@ func (r *request) stamp(ctx context.Context, id string) {
 
 func (r *request) clientCredentials() error {
 	ctx := r.r.Context()
-	key, err := r.proof("")
+	key, err := r.grantProof()
 	if err != nil {
 		return err
 	}

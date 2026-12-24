@@ -22,6 +22,8 @@ const (
 	AuthorizationCode = "AuthorizationCode"
 	RefreshToken      = "RefreshToken"
 	DeviceCode        = "DeviceCode"
+	// InitialAccessToken lets an app register itself.
+	InitialAccessToken = "InitialAccessToken"
 )
 
 // refreshGrace is how long a refresh token can be used again. A client that
@@ -73,7 +75,7 @@ func (s *Store) Token(ctx context.Context, kind, id string) (*Token, error) {
 		err      error
 	)
 	switch kind {
-	case AccessToken, ClientCredentials:
+	case AccessToken, ClientCredentials, InitialAccessToken:
 		var row db.OidcAccessToken
 		row, err = s.q.GetAccessToken(ctx, id)
 		data, expires, consumed = row.Data, row.ExpiresAt, row.ConsumedAt
@@ -326,6 +328,44 @@ func (s *Store) SaveInteraction(ctx context.Context, it *Interaction, signedIn s
 
 func (s *Store) DeleteInteraction(ctx context.Context, id string) error {
 	return s.q.DeleteInteraction(ctx, id)
+}
+
+// registrationClient fills the client column of a token for a registration.
+const registrationClient = "urn:lobehub:registration"
+
+// HasRegistrationToken tells whether an app can register itself with a token.
+func (s *Store) HasRegistrationToken(ctx context.Context, id string) (bool, error) {
+	token, err := s.Token(ctx, InitialAccessToken, id)
+	return token != nil, err
+}
+
+// RegistrationOwner is the user, and the workspace, that a new app belongs to.
+type RegistrationOwner struct {
+	UserID      string
+	WorkspaceID string
+}
+
+// TakeRegistrationToken uses up a token. It returns nil when that has happened
+// before.
+func (s *Store) TakeRegistrationToken(ctx context.Context, id string) (*RegistrationOwner, error) {
+	row, err := s.q.TakeRegistrationToken(ctx, db.TakeRegistrationTokenParams{ID: id, ClientID: registrationClient})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		WorkspaceID *string `json:"lobehubWorkspaceId"`
+	}
+	if err := json.Unmarshal(row.Data, &data); err != nil {
+		return nil, fmt.Errorf("decode a row: %w", err)
+	}
+	owner := &RegistrationOwner{UserID: row.UserID}
+	if data.WorkspaceID != nil {
+		owner.WorkspaceID = *data.WorkspaceID
+	}
+	return owner, nil
 }
 
 // Client returns the row of a registered client, whatever its state.

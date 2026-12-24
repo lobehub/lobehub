@@ -169,7 +169,7 @@ func (r *request) checkResponseType() error {
 	slices.Sort(kinds)
 	kind := strings.Join(slices.Compact(kinds), " ")
 	r.params["response_type"] = kind
-	if !slices.Contains(responseTypes, kind) {
+	if !slices.Contains(clients.ResponseTypes, kind) {
 		return protocolError("unsupported_response_type", "unsupported response_type requested")
 	}
 	if !r.client.AllowsResponse(kind) {

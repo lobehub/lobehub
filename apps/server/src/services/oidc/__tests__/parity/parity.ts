@@ -42,6 +42,8 @@ const deliberate = (exchange: Exchange): Exchange => {
     // Go accepts this kind of key under its usual name, `EdDSA`.
     .replaceAll('"Ed25519",', '')
     .replaceAll('algs=\\"ES256 Ed25519 EdDSA\\"', 'algs=\\"ES256 EdDSA\\"')
+    // No app can register for back-channel logout.
+    .replaceAll(/"backchannel_logout(_session)?_supported":true,/g, '')
     // The endpoint does not exist. The library writes it down even when it is off.
     .replaceAll(/"pushed_authorization_request_endpoint":"[^"]+",/g, '');
   return JSON.parse(text);

@@ -6,13 +6,12 @@ import (
 	"github.com/lobehub/lobehub/go/oidc/clients"
 )
 
-var responseTypes = []string{"code id_token", "code", "id_token", "none"}
-
 // discovery is the metadata of RFC 8414 and OpenID Connect Discovery.
 //
-// It differs from the one in Node in two entries that never worked there: the
-// address for pushed authorization requests, which no route served, and the
-// algorithm name "Ed25519", which clients also call "EdDSA".
+// It differs from the one in Node in what no client of LobeHub uses: the
+// address for pushed authorization requests, which no route served, the
+// algorithm name "Ed25519", which clients also call "EdDSA", and back-channel
+// logout, which no app can register for.
 func (r *request) discovery() error {
 	issuer := r.issuer()
 	base := r.base
@@ -20,11 +19,6 @@ func (r *request) discovery() error {
 		// The endpoints are where the issuer is.
 		base = issuer
 	}
-	grants := []string{"implicit", clients.GrantAuthorizationCode, clients.GrantRefreshToken}
-	if r.config.Flags.ClientCredentials {
-		grants = append(grants, clients.GrantClientCredentials)
-	}
-	grants = append(grants, clients.GrantDeviceCode)
 	signing := []string{"HS256"}
 	for _, algorithm := range asymmetricAlgorithms {
 		signing = append(signing, string(algorithm))
@@ -36,8 +30,6 @@ func (r *request) discovery() error {
 	out := map[string]any{
 		"authorization_endpoint":                           base + "/auth",
 		"authorization_response_iss_parameter_supported":   true,
-		"backchannel_logout_session_supported":             true,
-		"backchannel_logout_supported":                     true,
 		"claim_types_supported":                            []string{"normal"},
 		"claims_parameter_supported":                       false,
 		"claims_supported":                                 supportedClaims,
@@ -45,19 +37,19 @@ func (r *request) discovery() error {
 		"device_authorization_endpoint":                    base + "/device/auth",
 		"dpop_signing_alg_values_supported":                proofs,
 		"end_session_endpoint":                             base + "/session/end",
-		"grant_types_supported":                            grants,
+		"grant_types_supported":                            r.grantTypes(),
 		"id_token_signing_alg_values_supported":            []string{"RS256"},
 		"introspection_endpoint":                           base + "/token/introspection",
 		"issuer":                                           issuer,
 		"jwks_uri":                                         base + "/jwks",
 		"request_uri_parameter_supported":                  false,
 		"response_modes_supported":                         []string{"form_post", "fragment", "query"},
-		"response_types_supported":                         responseTypes,
+		"response_types_supported":                         clients.ResponseTypes,
 		"revocation_endpoint":                              base + "/token/revocation",
 		"scopes_supported":                                 r.scopes,
 		"subject_types_supported":                          []string{"public"},
 		"token_endpoint":                                   base + "/token",
-		"token_endpoint_auth_methods_supported":            clientAuthMethods,
+		"token_endpoint_auth_methods_supported":            clients.AuthMethods,
 		"token_endpoint_auth_signing_alg_values_supported": signing,
 		"userinfo_endpoint":                                base + "/me",
 	}

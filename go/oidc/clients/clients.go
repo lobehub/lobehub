@@ -39,6 +39,9 @@ type Client struct {
 	JWKS    json.RawMessage `json:"jwks,omitempty"`
 	JWKSURI string          `json:"jwks_uri,omitempty"`
 
+	// ProvesPossession is set when every token must be bound to a DPoP key.
+	ProvesPossession bool `json:"dpop_bound_access_tokens,omitempty"`
+
 	// OwnSignIn is set for an app with sign-in pages of its own in LobeHub.
 	OwnSignIn bool `json:"-"`
 	// BuiltIn is set for the clients of the deployment itself.

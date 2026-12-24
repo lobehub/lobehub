@@ -35,6 +35,7 @@ export const startMainService = async (
     getServerDB: async () => db,
     getServerDBInstance: () => db,
   }));
+  vi.unstubAllEnvs(); // A service that was started before has other settings.
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 
   // Some modules are loaded by a request, when the copy of this service is gone.

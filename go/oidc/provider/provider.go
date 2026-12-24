@@ -97,9 +97,9 @@ func New(config Config, state *store.Store, host Host, slots business.Slots) (*P
 		rules:     rules,
 		builtin:   map[string]*clients.Client{},
 		resources: slots.Resources(),
-		documents: newDocuments(slots.Documents()),
 		scopes:    supportedScopes(config.Flags),
 	}
+	p.documents = newDocuments(slots.Documents(), p.limits())
 	for _, client := range append(builtinClients(config), slots.Clients()...) {
 		if p.builtin[client.ID] != nil {
 			return nil, errors.New("client " + client.ID + " is registered more than once")
@@ -122,7 +122,7 @@ func (p *Provider) Client(ctx context.Context, id string) (*clients.Client, erro
 	if err != nil || row == nil {
 		return nil, err
 	}
-	return p.registered(row), nil
+	return p.registered(row)
 }
 
 // newID returns a random id in the form that Node uses.
