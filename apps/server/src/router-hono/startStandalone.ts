@@ -51,9 +51,19 @@ export const startStandalone = async (
   // The lifecycle watchdog (SHUTDOWN_TIMEOUT_MS) bounds the shutdown; a timeout of the server's
   // own would cut it shorter.
   if (withLifecycle) delete options.shutdownTimeoutMs;
-  const { close, listen, server } = createStandaloneServer(app, options);
   const internal =
-    internalRpc && createStandaloneServer(internalRpc.app, { ...options, port: internalRpc.port });
+    internalRpc &&
+    createStandaloneServer(internalRpc.app, {
+      ...options,
+      port: internalRpc.port,
+      shutdownTimeoutMs: undefined,
+    });
+  const { close, listen, server } = createStandaloneServer(app, {
+    ...options,
+    // Last, and within the same timeout: a request of the application may need a service that calls
+    // back.
+    onDrained: internal?.close,
+  });
 
   await closePreviousServer(standaloneGlobal.__lobeHonoStandaloneServer);
   standaloneGlobal.__lobeHonoStandaloneServer = server;
@@ -66,17 +76,14 @@ export const startStandalone = async (
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
     console.info(`Hono runtime received ${signal}, draining in-flight requests and after() tasks`);
-    void (async () => {
-      const result = await close();
-      // Last: a request of the application may need a service that calls back.
-      await internal?.close();
+    void close().then((result) => {
       console.info(
         result === 'closed'
           ? 'Hono runtime stopped'
           : `Hono runtime shutdown timed out after ${options.shutdownTimeoutMs}ms`,
       );
       process.exit(result === 'closed' ? 0 : 1);
-    })();
+    });
   };
   for (const signal of SHUTDOWN_SIGNALS) {
     if (previousHandler) process.off(signal, previousHandler);
