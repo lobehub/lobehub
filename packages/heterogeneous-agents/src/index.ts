@@ -30,6 +30,7 @@ export type {
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -60,6 +61,8 @@ export {
   getExternalAgentPreset,
   getHeterogeneousAgentConfig,
   getHeterogeneousAgentConfigOrThrow,
+  getHeterogeneousAgentRemoteInstall,
+  getHeterogeneousAgentUpdate,
   GROK_BUILD_CLI_INSTALL_COMMANDS,
   GROK_BUILD_CLI_INSTALL_DOCS_URL,
   HETEROGENEOUS_AGENT_CONFIGS,
@@ -170,7 +173,12 @@ export {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG,
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from './providerBinding';
-export type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './scan/types';
+export type {
+  HeterogeneousAgentCliJob,
+  HeterogeneousAgentCliJobAction,
+  HeterogeneousAgentScanMap,
+  HeterogeneousAgentScanStatus,
+} from './scan/types';
 export type {
   CreateMessageIntent,
   CreateThreadIntent,

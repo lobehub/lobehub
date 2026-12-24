@@ -2,15 +2,20 @@ import {
   EXTERNAL_AGENT_CONFIGS,
   EXTERNAL_AGENT_TYPES,
   type ExternalAgentListing,
+  getHeterogeneousAgentRemoteInstall,
+  getHeterogeneousAgentUpdate,
   type HeterogeneousAgentScanMap,
 } from '@lobechat/heterogeneous-agents';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { resolveDeviceClaudeCodeQuota } from '@/business/server/deviceClaudeCodeQuota';
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
+import { agentCliRelease } from '@/server/services/agentCliRelease';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
-import { assertDeviceOperable } from './guards';
+import { assertDeviceExecAllowed, assertDeviceOperable, isDeviceExecAllowed } from './guards';
 import { deviceProcedure } from './procedures';
 
 // Derive the zod enums from the canonical config so new external agents are
@@ -33,6 +38,8 @@ const AGENT_PROBE_TIMEOUT_MS = 60_000;
  * device is gated like a terminal rather than by visibility alone.
  */
 const AGENT_PROBE_ACTION = 'run agent probes';
+
+const agentCliInput = z.object({ agentType: z.string(), deviceId: z.string() }).strict();
 
 export const agentsRouter = router({
   /**
@@ -80,6 +87,87 @@ export const agentsRouter = router({
         return { available: false, reason: 'Invalid response from device' };
       }
     }),
+  /**
+   * Newest release of an agent CLI, so a device card can tell its CLI is
+   * behind. Not device-scoped: one registry read serves every device. `null`
+   * when the agent offers no update or the release cannot be read.
+   */
+  getAgentCliLatestVersion: deviceProcedure
+    .input(z.object({ agentType: z.string() }))
+    .query(async ({ input }): Promise<{ latestVersion: string | null }> => {
+      const update = getHeterogeneousAgentUpdate(input.agentType);
+      return {
+        latestVersion: update ? await agentCliRelease.getLatestVersion(update.npmPackage) : null,
+      };
+    }),
+  /**
+   * Install an agent CLI on a device that lacks it, with the installer built
+   * into the device's own client: the call names an agent type, never a
+   * command. The device runs it in the background and returns the job; poll
+   * `getAgentCliJob` until it ends. Only offered when the device's scan marks
+   * the CLI `installable`, which clients that predate these RPCs never do.
+   *
+   * An installer is a script run with the machine's own privileges, so a
+   * workspace device asks for the same right as `mintDeviceExecToken`.
+   */
+  startAgentCliInstall: deviceProcedure.input(agentCliInput).mutation(async ({ ctx, input }) => {
+    await assertDeviceOperable(ctx, input.deviceId, 'install an agent CLI');
+    const { grantId } = await assertDeviceExecAllowed(ctx, input.deviceId);
+    if (!getHeterogeneousAgentRemoteInstall(input.agentType)) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `${input.agentType} cannot be installed remotely.`,
+      });
+    }
+    if (grantId && ctx.workspaceId) {
+      await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
+    }
+    return deviceGateway.startAgentCliJob({
+      action: 'install',
+      deviceId: input.deviceId,
+      type: input.agentType,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    });
+  }),
+  /**
+   * Update an agent CLI on a device with the CLI's own updater, as a background
+   * job like `startAgentCliInstall`. Only offered when the device's scan marks
+   * the CLI `updatable`.
+   */
+  startAgentCliUpdate: deviceProcedure.input(agentCliInput).mutation(async ({ ctx, input }) => {
+    await assertDeviceOperable(ctx, input.deviceId, 'update an agent CLI');
+    if (!getHeterogeneousAgentUpdate(input.agentType)?.selfUpdateArgs) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `${input.agentType} cannot be updated remotely.`,
+      });
+    }
+    return deviceGateway.startAgentCliJob({
+      action: 'update',
+      deviceId: input.deviceId,
+      type: input.agentType,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    });
+  }),
+  /**
+   * The latest agent CLI install or update on a device (`job` is `null` before
+   * the first one), and whether the caller may start an install there.
+   */
+  getAgentCliJob: deviceProcedure.input(agentCliInput).query(async ({ ctx, input }) => {
+    await assertDeviceOperable(ctx, input.deviceId, 'read an agent CLI job');
+    const [canInstall, result] = await Promise.all([
+      isDeviceExecAllowed(ctx, input.deviceId),
+      deviceGateway.getAgentCliJob({
+        deviceId: input.deviceId,
+        type: input.agentType,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      }),
+    ]);
+    return { ...result, canInstall };
+  }),
   /**
    * Scan the given device for every known heterogeneous agent type in one
    * pass. Dispatches a `scanHeterogeneousAgents` tool call to the device via

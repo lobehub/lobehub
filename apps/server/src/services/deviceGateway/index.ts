@@ -365,6 +365,14 @@ export class DeviceGateway {
     return agents.listHeterogeneousAgentModels(this.clientGetter, ...args);
   }
 
+  startAgentCliJob(...args: DeviceRpcArgs<typeof agents.startAgentCliJob>) {
+    return agents.startAgentCliJob(this.clientGetter, ...args);
+  }
+
+  getAgentCliJob(...args: DeviceRpcArgs<typeof agents.getAgentCliJob>) {
+    return agents.getAgentCliJob(this.clientGetter, ...args);
+  }
+
   listGitBranches(...args: DeviceRpcArgs<typeof gitRead.listGitBranches>) {
     return gitRead.listGitBranches(this.clientGetter, ...args);
   }
