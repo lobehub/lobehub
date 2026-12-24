@@ -133,6 +133,14 @@ describe('lh topic send', () => {
     expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
   });
 
+  it('reports a failed append at once outside a Go conversation', async () => {
+    client.agentSteerQueue.append.mutate.mockRejectedValue(new TypeError('lost reply'));
+    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--json');
+    expect(client.agentSteerQueue.append.mutate).toHaveBeenCalledOnce();
+    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
   it('queues behind a running turn instead of starting a second run', async () => {
     client.agentSteerQueue.append.mutate.mockResolvedValue({ id: 'q-1', queued: true });
 

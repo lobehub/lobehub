@@ -114,11 +114,12 @@ export const sendToConversation = async (
     } catch (error) {
       const code = (error as { data?: { code?: string } })?.data?.code;
       if (
+        !loop ||
         attempt + 1 >= MAX_DELIVERY_ATTEMPTS ||
         (code && !['SERVICE_UNAVAILABLE', 'BAD_GATEWAY', 'TIMEOUT'].includes(code))
       )
         throw error;
-      // An uncertain append may have landed. Retry only with the same entry ID.
+      // An uncertain append may have landed. The same entry ID stores it once.
       continue;
     }
     if (queued.queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
@@ -209,7 +210,7 @@ const resolveTargetDevice = async (
   // the selected gateway. Never reroute to a replacement device. An external
   // agent is dispatched over the legacy gateway, so its device has to be there.
   if (matched.registered && agentId) {
-    const config = await client.agent.getAgentConfigById.query({ agentId });
+    const config = await client.agent.getAgentConfigById.query({ agentId }).catch(() => undefined);
     if (config?.chatConfig?.newTopicHarness === 'go-v1' && !runsExternalAgent(config))
       return { asleep: false, deviceId, online: false };
   }
