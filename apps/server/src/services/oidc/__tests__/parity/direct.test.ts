@@ -2,7 +2,7 @@
 import { decodeJwt } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { Browser, type Exchange, type RequestOptions } from './browser';
+import type { Exchange, RequestOptions } from './browser';
 import {
   authorizeUrl,
   codeOf,
@@ -12,14 +12,15 @@ import {
   type Tokens,
   tokensOf,
 } from './flows';
-import { APP_URL, DIRECT_URL, startServices } from './services';
+import { openPerson, type Person } from './person';
+import { APP_URL, DIRECT_URL, type Services, startServices } from './services';
 
 const serverUrl = process.env.OIDC_PARITY_DATABASE_URL;
 const REDIRECT = 'https://app.test/callback';
 const app = { client_id: 'lca_app', redirect_uri: REDIRECT };
 
 describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
-  let running: Awaited<ReturnType<typeof startServices>>;
+  let running: Services;
 
   beforeAll(async () => {
     running = await startServices(serverUrl!, 'direct');
@@ -34,45 +35,9 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     await insertApp(running.database.pool);
   });
 
-  /** One person's browser. It keeps the cookies of the two domains apart. */
-  const openBrowser = (userId?: string) => {
-    const web = new Browser(() => running.main.origin, userId, []);
-    const direct = new Browser(() => running.go.publicOrigin, undefined, []);
-    /** Follows redirects until a page has to be answered or the client gets its answer. */
-    const goOn = async (first: Exchange): Promise<Exchange> => {
-      const to = new URL(first.headers.location ?? '', APP_URL);
-      if (to.origin === DIRECT_URL) return goOn(await direct.follow(first));
-      const silent = /^\/oidc\/[\w-]+-sign-in\//.test(to.pathname);
-      return to.origin === APP_URL && silent ? goOn(await web.follow(first)) : first;
-    };
-    return {
-      answer: async (page: Exchange, consent = 'accept') => {
-        const uid = interactionOf(page);
-        if (!uid) throw new Error(`not a page: ${page.headers.location}`);
-        return goOn(await web.send('/oidc/consent', { form: { consent, uid } }));
-      },
-      authorize: async (changes: Record<string, string | undefined> = {}) =>
-        goOn(await direct.send(authorizeUrl({ ...app, ...changes }).replace('/oidc', ''))),
-      direct,
-      goOn,
-      web,
-    };
-  };
-  type Person = ReturnType<typeof openBrowser>;
-
-  const redeemDirectly = (person: Person, code: string) =>
-    person.direct.send('/token', {
-      form: {
-        ...app,
-        code,
-        code_verifier: 'v'.repeat(50),
-        grant_type: 'authorization_code',
-      },
-    });
-  const signIn = async (person: Person, changes?: Record<string, string>) => {
-    const page = await person.authorize(changes);
-    return tokensOf(await redeemDirectly(person, codeOf(await person.answer(page))));
-  };
+  const openBrowser = (userId?: string) => openPerson(running, userId, app);
+  const signIn = async (person: Person, changes?: Record<string, string>) =>
+    (await person.signIn(changes)).tokens;
   const issuerOf = ({ access_token }: Tokens) => decodeJwt(access_token).iss;
 
   it('describes itself where clients look for the issuer', async () => {
@@ -102,7 +67,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(end.headers.location).toMatch(REDIRECT);
     expect(new URL(end.headers.location).searchParams.get('iss')).toBe(DIRECT_URL);
 
-    const tokens = tokensOf(await redeemDirectly(person, codeOf(end)));
+    const tokens = tokensOf(await person.redeem(codeOf(end)));
     expect(issuerOf(tokens)).toBe(DIRECT_URL);
     expect(decodeJwt(tokens.id_token).iss).toBe(DIRECT_URL);
     const accepted = await running.main.loginTokens.validateOIDCJWT(tokens.access_token);
@@ -212,7 +177,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(restarted.headers.location).toMatch(`${DIRECT_URL}/auth?`);
 
     const end = await person.answer(await person.goOn(restarted));
-    const { access_token } = tokensOf(await redeemDirectly(person, codeOf(end)));
+    const { access_token } = tokensOf(await person.redeem(codeOf(end)));
     expect(decodeJwt(access_token).sub).toBe('user_b');
   });
 

@@ -10,7 +10,7 @@ export const APP_URL = 'https://lobehub.test';
 /** The domain of the OIDC service itself. */
 export const DIRECT_URL = 'https://id.test';
 
-const SERVICE_TOKEN = 'main-service-credential-of-32-characters';
+export const SERVICE_TOKEN = 'main-service-credential-of-32-characters';
 const HOST_TOKEN = 'oidc-service-credential-of-32-characters';
 
 /** Starts the Go service, and the main service that uses it, on a database of their own. */
@@ -18,6 +18,8 @@ export const startServices = async (
   serverUrl: string,
   name: string,
   extra: Record<string, string> = {},
+  /** Which build of the Go service to start, and settings that only this one gets. */
+  { goEnv, goModule }: { goEnv?: Record<string, string>; goModule?: string } = {},
 ) => {
   const database = await openDatabase(serverUrl, `oidc_parity_${name.replaceAll(/\W+/g, '_')}`);
   const { privateKey } = await generateKeyPair('RS256', { extractable: true });
@@ -41,7 +43,7 @@ export const startServices = async (
     OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
   });
   const publicPort = await freePort();
-  const go = await startGoService(buildGoService(), port, {
+  const go = await startGoService(buildGoService(goModule), port, {
     ...env,
     DATABASE_URL: database.serviceUrl,
     OIDC_HOST_TOKEN: HOST_TOKEN,
@@ -49,6 +51,7 @@ export const startServices = async (
     OIDC_PUBLIC_ADDR: `127.0.0.1:${publicPort}`,
     OIDC_PUBLIC_URL: DIRECT_URL,
     OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}`,
+    ...goEnv,
   });
 
   return {
@@ -64,3 +67,5 @@ export const startServices = async (
     },
   };
 };
+
+export type Services = Awaited<ReturnType<typeof startServices>>;

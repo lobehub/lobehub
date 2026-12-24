@@ -7,9 +7,10 @@ import path from 'node:path';
 const GO_MODULE = new URL('../../../../../../../go', import.meta.url).pathname;
 
 /** Builds the OIDC service once per test run. */
-export const buildGoService = () => {
+/** Another module can have a build of its own, with other slots. */
+export const buildGoService = (module = GO_MODULE) => {
   const binary = path.join(mkdtempSync(path.join(tmpdir(), 'oidc-parity-')), 'oidc');
-  execFileSync('go', ['build', '-o', binary, './cmd/oidc'], { cwd: GO_MODULE, stdio: 'inherit' });
+  execFileSync('go', ['build', '-o', binary, './cmd/oidc'], { cwd: module, stdio: 'inherit' });
   return binary;
 };
 
