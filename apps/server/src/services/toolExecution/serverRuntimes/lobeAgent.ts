@@ -662,33 +662,36 @@ class LobeAgentExecutionRuntime {
     }
 
     const abilities = await getModelAbilities(model, provider);
-    const hasAudios = selectedItems.some((item) => item.type === 'audio');
-    const hasImages = selectedItems.some((item) => item.type === 'image');
-    const hasVideos = selectedItems.some((item) => item.type === 'video');
+    const findUnsupportedMedia = (items: MediaFileItem[]) => {
+      const has = (type: MediaFileItem['type']) => items.some((item) => item.type === type);
 
-    if (hasAudios && abilities?.audio === false) {
-      return buildError(
-        `Configured multimodal understanding model "${provider}/${model}" does not support audio understanding.`,
-        'MULTIMODAL_MODEL_AUDIO_UNSUPPORTED',
-      );
-    }
+      if (has('audio') && abilities?.audio === false) {
+        return buildError(
+          `Configured multimodal understanding model "${provider}/${model}" does not support audio understanding.`,
+          'MULTIMODAL_MODEL_AUDIO_UNSUPPORTED',
+        );
+      }
 
-    if (hasImages && abilities?.vision === false) {
-      return buildError(
-        `Configured multimodal understanding model "${provider}/${model}" does not support image vision.`,
-        'MULTIMODAL_MODEL_IMAGE_UNSUPPORTED',
-      );
-    }
+      if (has('image') && abilities?.vision === false) {
+        return buildError(
+          `Configured multimodal understanding model "${provider}/${model}" does not support image vision.`,
+          'MULTIMODAL_MODEL_IMAGE_UNSUPPORTED',
+        );
+      }
 
-    if (hasVideos && abilities?.video === false) {
-      return buildError(
-        `Configured multimodal understanding model "${provider}/${model}" does not support video understanding.`,
-        'MULTIMODAL_MODEL_VIDEO_UNSUPPORTED',
-      );
-    }
+      if (has('video') && abilities?.video === false) {
+        return buildError(
+          `Configured multimodal understanding model "${provider}/${model}" does not support video understanding.`,
+          'MULTIMODAL_MODEL_VIDEO_UNSUPPORTED',
+        );
+      }
+    };
+
+    const unsupported = findUnsupportedMedia(selectedItems);
+    if (unsupported) return unsupported;
 
     let modelItems = selectedItems;
-    if (hasImages) {
+    if (selectedItems.some((item) => item.type === 'image')) {
       try {
         modelItems = await normalizeMultimodalImageItems(
           selectedItems,
@@ -703,6 +706,10 @@ class LobeAgentExecutionRuntime {
           'MULTIMODAL_IMAGE_PREPARATION_FAILED',
         );
       }
+
+      // Reading the files may have turned an extensionless URL into audio or video.
+      const unsupportedAfterRead = findUnsupportedMedia(modelItems);
+      if (unsupportedAfterRead) return unsupportedAfterRead;
     }
 
     let content = '';
