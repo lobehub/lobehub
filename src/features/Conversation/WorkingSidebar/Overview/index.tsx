@@ -47,6 +47,7 @@ import { useDensity } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
+import type { SidebarTabDescriptor } from '../dynamicTabs';
 import GoalSection from '../GoalSection';
 import ProgressSection from '../ProgressSection';
 import { toLinkedPullRequest } from '../PullRequest/useSidebarPullRequests';
@@ -83,6 +84,8 @@ const styles = stylex.create({
 interface OverviewProps {
   active: boolean;
   agentId?: string;
+  /** Business tabs open from the start, listed with the resources. */
+  defaultBusinessTabs?: SidebarTabDescriptor[];
   /** Routes file / git RPCs; empty for "This device", which reads over IPC. */
   deviceId?: string;
   environmentAvailable: boolean;
@@ -114,6 +117,7 @@ const Overview = memo<OverviewProps>(
   ({
     active,
     agentId,
+    defaultBusinessTabs,
     deviceId,
     environmentAvailable,
     onDismissPullRequest,
@@ -593,6 +597,15 @@ const Overview = memo<OverviewProps>(
               onClick={() => onOpenTab('documents')}
             />
           )}
+          {defaultBusinessTabs?.map(({ icon, key, label }) => (
+            <OverviewRow
+              icon={icon}
+              key={key}
+              trailing={<ChevronRight />}
+              value={label}
+              onClick={() => onOpenTab(key)}
+            />
+          ))}
           {(otherDeviceId || isThisDevice) && hasWorkspace && (
             <SimulatorRow
               active={active}
