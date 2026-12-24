@@ -334,13 +334,6 @@ const transformOpenAIStream = (
   }
 };
 
-function providerAction(item: { type?: string }) {
-  if (item?.type === 'function_call') return 'namespace' in item && !!item.namespace;
-  return (
-    typeof item?.type === 'string' && (item.type.endsWith('_call') || item.type.startsWith('mcp_'))
-  );
-}
-
 export const OpenAIResponsesStream = (
   stream: Stream<OpenAI.Responses.ResponseStreamEvent> | ReadableStream,
   {
@@ -361,15 +354,6 @@ export const OpenAIResponsesStream = (
   // use closure to pass payload to transformOpenAIStream
   const transformWithPayload: typeof transformOpenAIStream = (chunk, streamContext) => {
     recordProviderReportedCost(streamStack, chunk);
-    // Non-streaming replies can contain actions only in the terminal output.
-    if (
-      callbacks?.onProviderAction &&
-      (((chunk.type === 'response.output_item.added' ||
-        chunk.type === 'response.output_item.done') &&
-        providerAction(chunk.item)) ||
-        (chunk.type === 'response.completed' && chunk.response.output?.some(providerAction)))
-    )
-      callbacks.onProviderAction();
     return transformOpenAIStream(chunk, streamContext, payload);
   };
 

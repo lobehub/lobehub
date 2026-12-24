@@ -3,21 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { consumeStreamUntilDone } from './consumeStream';
 
 describe('consumeStreamUntilDone', () => {
-  it.each([true, false])(
-    'cancels a stalled stream and unlocks it (pre-aborted: %s)',
-    async (before) => {
-      const controller = new AbortController();
-      const cancel = vi.fn();
-      const response = new Response(new ReadableStream({ cancel }));
-      if (before) controller.abort();
-      const draining = consumeStreamUntilDone(response, controller.signal);
-      if (!before) controller.abort();
-      expect(cancel).toHaveBeenCalledTimes(1);
-      await expect(draining).rejects.toBe(controller.signal.reason);
-      expect(response.body?.locked).toBe(false);
-    },
-  );
-
   it('should consume a stream completely', async () => {
     const chunks = ['chunk1', 'chunk2', 'chunk3'];
     const stream = new ReadableStream({

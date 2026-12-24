@@ -1,5 +1,3 @@
-import { createHmac, randomBytes } from 'node:crypto';
-
 import { type GoogleGenAIOptions } from '@google/genai';
 import type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/heterogeneous-agents';
@@ -34,14 +32,13 @@ import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
-import { getDefaultModelProviderList, isProviderFetchOnClient } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { type LobeChatDatabase } from '@/database/type';
 import { getLLMConfig } from '@/envs/llm';
 import { getServerAiProviderConfig } from '@/server/globalConfig';
-import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetchOnClient';
 import { createLLMGenerationTracingHook } from '@/server/services/llmGenerationTracing/hook';
 import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh';
 
@@ -637,69 +634,11 @@ export const describeProviderConnection = (
  */
 export interface ProviderConfigSnapshot {
   config?: AiProviderConfig | null;
-  fetchOnClient?: boolean | null;
   keyVaults?: string | null;
   settings?: AiProviderSettings | null;
 }
 
 export type ProviderConfigReader = () => Promise<ProviderConfigSnapshot | undefined>;
-
-// A process without deployment credentials cannot attest another process's
-// channel. Shared deployments derive the same opaque binding on every replica.
-const localBindingKey = randomBytes(32);
-
-/**
- * Use the runtime's endpoint and credential precedence without consuming a
- * random/round-robin key or initializing an SDK. The caller gets only an opaque
- * revision. Neither the configured settings nor the selected account is logged.
- */
-export async function inspectModelChannel(
-  provider: string,
-  userId: string,
-  snapshot: ProviderConfigSnapshot | undefined,
-  revision: string,
-) {
-  const sdk = resolveRuntimeProvider(provider, snapshot?.settings?.sdkType);
-  const vault = snapshot?.keyVaults
-    ? await KeyVaultsGateKeeper.getUserKeyVaults(snapshot.keyVaults, userId).catch(() => ({}))
-    : {};
-  const payload = buildPayloadFromKeyVaults(vault as ProviderKeyVaults, sdk);
-  // A hosted router can select different upstream accounts per request.
-  let replay = sdk !== ModelProvider.LobeHub;
-  const params = getParamsFromPayload(provider, payload, (keys = '') => {
-    if (keys.split(',').filter((key) => key.trim()).length > 1) replay = false;
-    return keys;
-  });
-  const vertex = sdk === ModelProvider.VertexAI && canUseServerProviderConfig(provider, payload);
-  if (sdk === ModelProvider.VertexAI && !payload.apiKey && !process.env.VERTEXAI_CREDENTIALS)
-    replay = false;
-  const binding = createHmac('sha256', process.env.LOOP_GATEWAY_JWT_SECRET || localBindingKey)
-    .update('lobehub.loop.model-channel.v1\0')
-    .update(
-      JSON.stringify([
-        userId,
-        provider,
-        sdk,
-        revision,
-        params,
-        sdk === ModelProvider.VertexAI && payload,
-        vertex && [
-          process.env.VERTEXAI_CREDENTIALS,
-          process.env.VERTEXAI_PROJECT,
-          process.env.VERTEXAI_LOCATION,
-        ],
-        sdk === ModelProvider.Azure && process.env.AZURE_API_VERSION,
-      ]),
-    )
-    .digest('hex');
-  // Match the existing relay decision using the very same decrypted row as
-  // the channel binding. Expose no credentials or endpoint to the caller.
-  const clientRequested = isProviderFetchOnClient(provider, {
-    fetchOnClient: snapshot?.fetchOnClient ?? getServerFetchOnClientOverride(provider),
-    keyVaults: vault as ProviderKeyVaults,
-  });
-  return { binding, clientRequested, replay };
-}
 
 /**
  * Initialize ModelRuntime by reading user's provider configuration from database
@@ -725,8 +664,6 @@ export const initModelRuntimeFromDB = async (
   provider: string,
   workspaceId?: string,
   readProviderConfig?: ProviderConfigReader,
-  /** A durable attempt owns every retry, including SDK and route fallback. */
-  dispatch?: { maxRetries: 0; fetch?: typeof fetch },
 ): Promise<ModelRuntime> => {
   // 1. Get user's provider configuration from database, or use the caller's
   // shared read of the same provider row.
@@ -790,12 +727,7 @@ export const initModelRuntimeFromDB = async (
   const hooks = mergeModelRuntimeHooks(businessHooks, tracingHooks);
 
   // 6. Initialize ModelRuntime with the payload and hooks
-  return initModelRuntimeWithUserPayload(
-    provider,
-    payload,
-    { userId, workspaceId, ...dispatch },
-    hooks,
-  );
+  return initModelRuntimeWithUserPayload(provider, payload, { userId, workspaceId }, hooks);
 };
 
 /**
@@ -873,7 +805,7 @@ const getEnabledServerChatModels = async (provider: ModelProvider) => {
   return providerConfig.serverModelLists.filter((model) => model.enabled && model.type === 'chat');
 };
 
-export const findEnabledServerChatModel = async (provider: string, model: string) => {
+const findEnabledServerChatModel = async (provider: string, model: string) => {
   if (!Object.values(ModelProvider).includes(provider as ModelProvider)) {
     throw new Error('Deployment-level custom providers are not supported for server agents');
   }

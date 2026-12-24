@@ -115,7 +115,6 @@ export const chatViaChatCompletions = async (
       }),
     };
     const requestPayload = runtime.withMappedRequestModel(customRequestPayload, payload.model);
-    options?.beforeProviderRequest?.('chat_completions', requestPayload);
     providerResponseDiagnostics = initializeOpenAIDiagnostics({
       apiMode: 'chat_completions',
       diagnostics: options?.diagnostics,
@@ -147,7 +146,6 @@ export const chatViaChatCompletions = async (
       stream_options: includeUsageRequested ? { include_usage: true } : undefined,
     };
     const requestPayload = runtime.withMappedRequestModel(finalPayload, payload.model);
-    options?.beforeProviderRequest?.('chat_completions', requestPayload);
 
     log('sending chat completion request with %d messages', messages.length);
 

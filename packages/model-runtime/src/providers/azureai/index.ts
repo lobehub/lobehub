@@ -31,7 +31,6 @@ interface AzureAIParams {
   apiKey?: string;
   apiVersion?: string;
   baseURL?: string;
-  maxRetries?: number;
 }
 
 export class LobeAzureAI implements LobeRuntimeAI {
@@ -41,11 +40,7 @@ export class LobeAzureAI implements LobeRuntimeAI {
     if (!params?.apiKey || !params?.baseURL)
       throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
-    const credential = new AzureKeyCredential(params.apiKey);
-    this.client =
-      params.maxRetries === 0
-        ? createClient(params.baseURL, credential, { retryOptions: { maxRetries: 0 } })
-        : createClient(params.baseURL, credential);
+    this.client = createClient(params?.baseURL, new AzureKeyCredential(params?.apiKey));
 
     this.baseURL = params?.baseURL;
   }

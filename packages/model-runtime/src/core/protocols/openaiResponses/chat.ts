@@ -132,7 +132,6 @@ export const chatViaResponses = async (
   } as ResponseCreateParamsWithPromptCacheKey;
   const preparedRequest = runtime.prepareResponsesRequest(postPayload, usageModel);
   const requestPayload = preparedRequest.payload;
-  options?.beforeProviderRequest?.('responses', requestPayload);
   const providerResponseDiagnostics = initializeOpenAIDiagnostics({
     apiMode: 'responses',
     diagnostics: options?.diagnostics,

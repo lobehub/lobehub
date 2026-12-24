@@ -25,7 +25,7 @@ export const AWSBedrockClaudeStream = (
   const stream = res instanceof ReadableStream ? res : createBedrockStream(res);
 
   const transformWithPayload: typeof transformAnthropicStream = (chunk, ctx) =>
-    transformAnthropicStream(chunk, ctx, options?.payload, options?.callbacks?.onProviderAction);
+    transformAnthropicStream(chunk, ctx, options?.payload);
 
   return stream.pipeThrough(
     fuseStages<any, Uint8Array>([
