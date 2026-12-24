@@ -274,6 +274,23 @@ func TestOneBadEventDoesNotStopTheRest(t *testing.T) {
 	}
 }
 
+// Offering it again cannot help, and what follows would wait.
+func TestAnEventThatNeverFitsIsOfferedOnce(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.refuse["huge"] = gateway.TooLarge
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("huge", true)})
+	h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("isSuccess", true)})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(false), "tool_end")
+	if len(w.inits) != 1 {
+		t.Fatal("connections", len(w.inits))
+	}
+}
+
 func TestBacklogIsBounded(t *testing.T) {
 	t.Parallel()
 	w := newWindow()

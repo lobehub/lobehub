@@ -14,6 +14,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/lobehub/lobehub/go/agent/bridge"
 )
 
 // Init binds one dedicated Worker socket to one operation and ownership epoch.
@@ -60,6 +62,10 @@ type response struct {
 
 // ErrRejected marks an explicit refusal. Repeating the same event cannot help.
 var ErrRejected = errors.New("gateway rejected")
+
+// TooLarge refuses an event that no frame can carry. It was not sent, and the
+// connection can go on.
+const TooLarge = "too_large"
 
 // Rejection is an ErrRejected with the reason.
 type Rejection struct{ Frame, Code string }
@@ -134,7 +140,15 @@ func (p *Publisher) exchange(ctx context.Context, f frame) error {
 	defer p.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	if err := wsjson.Write(ctx, p.ws, f); err != nil {
+	// As it is, or a sender could not tell whether an event fits.
+	raw, err := bridge.Encode(f)
+	if err != nil {
+		return fmt.Errorf("gateway send: %w", err)
+	}
+	if len(raw) > maxFrameSize {
+		return &Rejection{f.Type, TooLarge}
+	}
+	if err := p.ws.Write(ctx, websocket.MessageText, raw); err != nil {
 		return fmt.Errorf("gateway send: %w", err)
 	}
 	var reply response

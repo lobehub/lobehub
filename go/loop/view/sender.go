@@ -311,6 +311,11 @@ func (s *sender) run() (ended bool) {
 			s.hub.Log.Info("the gateway has a later state of a turn", "turn", s.turn, "error", err)
 			s.close()
 			return ended
+		case tooLarge(err):
+			// The gateway never saw it.
+			s.hub.Log.Warn("an event does not fit into a frame", "turn", s.turn, "event", i.name, "bytes", len(i.body))
+			s.drop(i)
+			continue
 		case errors.Is(err, gateway.ErrRejected) && conn != nil:
 			// The gateway may take everything else, only not this. After a
 			// refusal it closes the connection.
@@ -351,6 +356,11 @@ func (s *sender) gather() time.Duration {
 func lost(err error) bool {
 	var refusal *gateway.Rejection
 	return errors.As(err, &refusal) && refusal.Lost()
+}
+
+func tooLarge(err error) bool {
+	var refusal *gateway.Rejection
+	return errors.As(err, &refusal) && refusal.Code == gateway.TooLarge
 }
 
 // split cuts text at a character, so that every piece can be shown.

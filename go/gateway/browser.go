@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 
 	"github.com/coder/websocket"
+
+	"github.com/lobehub/lobehub/go/agent/bridge"
 )
 
 type subscription struct {
@@ -34,8 +36,9 @@ type request struct {
 	LastEventID string `json:"lastEventId"`
 }
 
+// encode leaves HTML as it is, or a page could not take a large event of it.
 func encode(v any) []byte {
-	data, err := json.Marshal(v)
+	data, err := bridge.Encode(v)
 	if err != nil {
 		// Only typed server frames and previously validated JSON reach this point.
 		panic(err)

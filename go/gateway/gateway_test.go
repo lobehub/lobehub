@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -337,6 +338,32 @@ func TestReplayAndLivePublishShareOneOrder(t *testing.T) {
 	}
 	write(t, a, request{Type: "heartbeat"})
 	read(t, a, "heartbeat_ack")
+}
+
+// Escaped HTML takes up to six times the space of the text a sender measured.
+func TestAPageOfHTMLArrives(t *testing.T) {
+	s := newTestServer(t)
+	p := s.publisher(t, s.init)
+	b := s.dial(t, "owner")
+	write(t, b, request{Type: "subscribe", OperationID: "op1"})
+	read(t, b, "resume_complete")
+	text := strings.Repeat("<&>", (maxFrameSize-1024)/3)
+	publish(t, p, "1", event("stream_end", text))
+	got := read(t, b, "agent_event")["event"].(map[string]any)["data"].(map[string]any)["content"]
+	if got != text {
+		t.Fatal("the text changed")
+	}
+}
+
+// The gateway would close the connection without a word.
+func TestAnEventBeyondTheFrameLimitIsRefused(t *testing.T) {
+	s := newTestServer(t)
+	p := s.publisher(t, s.init)
+	var refused *Rejection
+	if err := p.Publish(t.Context(), "1", event("stream_end", strings.Repeat("a", maxFrameSize))); !errors.As(err, &refused) || refused.Code != TooLarge || refused.Lost() {
+		t.Fatal(err)
+	}
+	publish(t, p, "2", event("stream_end", "small"))
 }
 
 func TestReplayBoundAndRetention(t *testing.T) {
