@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "Tools & Skills‑activator",
   "tools.builtins.lobe-agent-browser.description": "Browserautomatisering CLI voor AI‑agents. Gebruik dit wanneer taken website‑ of Electron‑interactie vereisen, zoals navigeren, formulieren invullen, klikken, screenshots maken, gegevens scrapen, inlogflows en end‑to‑end app‑tests.",
   "tools.builtins.lobe-agent-browser.title": "Agentbrowser",
-  "tools.builtins.lobe-agent-documents.description": "Beheer agent‑specifieke documenten (lijst, maken, lezen, bewerken, verwijderen, hernoemen) en laadregels",
-  "tools.builtins.lobe-agent-documents.title": "Documenten",
   "tools.builtins.lobe-agent-management.description": "Maak, beheer en orkestreer AI‑agents",
   "tools.builtins.lobe-agent-management.title": "Agentbeheer",
   "tools.builtins.lobe-agent.description": "Ingebouwde Lobe Agent-mogelijkheden: beheer van plannen en taken, sub-agent dispatch en visuele media-analyse",

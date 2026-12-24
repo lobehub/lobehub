@@ -40,7 +40,7 @@ const styles = stylex.create({
 });
 
 interface AgentSpaceCardProps {
-  onOpen: (space: AgentKnowledgeSpaceItem) => void;
+  onOpen: (space: AgentKnowledgeSpaceItem) => unknown;
   /** The library is being prepared and opens when it is ready. */
   opening: boolean;
   space: AgentKnowledgeSpaceItem;

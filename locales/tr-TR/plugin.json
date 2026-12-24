@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "Konum",
   "builtins.lobe-agent-documents.ref.root": "Kök",
   "builtins.lobe-agent-documents.ref.unknown": "Bilinmeyen belge {{id}}",
-  "builtins.lobe-agent-documents.title": "Ajan Belgeleri",
   "builtins.lobe-agent-management.apiName.callAgent": "Çağrı ajanı",
   "builtins.lobe-agent-management.apiName.createAgent": "Ajan oluştur",
   "builtins.lobe-agent-management.apiName.deleteAgent": "Ajan sil",

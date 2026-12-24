@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "位置",
   "builtins.lobe-agent-documents.ref.root": "根目錄",
   "builtins.lobe-agent-documents.ref.unknown": "未知文件 {{id}}",
-  "builtins.lobe-agent-documents.title": "代理文件",
   "builtins.lobe-agent-management.apiName.callAgent": "呼叫代理",
   "builtins.lobe-agent-management.apiName.createAgent": "建立代理",
   "builtins.lobe-agent-management.apiName.deleteAgent": "刪除代理",

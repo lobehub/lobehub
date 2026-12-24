@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "الموقع",
   "builtins.lobe-agent-documents.ref.root": "الجذر",
   "builtins.lobe-agent-documents.ref.unknown": "مستند غير معروف {{id}}",
-  "builtins.lobe-agent-documents.title": "مستندات الوكيل",
   "builtins.lobe-agent-management.apiName.callAgent": "وكيل الاتصال",
   "builtins.lobe-agent-management.apiName.createAgent": "إنشاء وكيل",
   "builtins.lobe-agent-management.apiName.deleteAgent": "حذف الوكيل",

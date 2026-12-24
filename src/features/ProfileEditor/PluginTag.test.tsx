@@ -111,7 +111,11 @@ vi.mock('@/store/tool/selectors', () => ({
   pluginSelectors: { installedPluginMetaList: () => [], isPluginInstalled: () => () => false },
 }));
 vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { enableComposio: () => false, enableLobehubSkill: () => false },
+  serverConfigSelectors: {
+    enableAgentKnowledgeSpace: () => false,
+    enableComposio: () => false,
+    enableLobehubSkill: () => false,
+  },
   useServerConfigStore: (sel: (s: unknown) => unknown) => sel({}),
 }));
 vi.mock('@/store/discover', () => ({
