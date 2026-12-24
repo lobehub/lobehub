@@ -9,7 +9,7 @@ export type DeviceCliState =
   | { status: 'deviceMissing' }
   | { status: 'offline' }
   | { reason?: string; status: 'scanFailed' }
-  | { status: 'unavailable' };
+  | { installable?: boolean; status: 'unavailable' };
 
 interface ResolveDeviceCliStateParams {
   agentType: string;
@@ -50,7 +50,7 @@ export const resolveDeviceCliState = ({
 
   return entry.available
     ? { status: 'available', updatable: entry.updatable, version: entry.version }
-    : { status: 'unavailable' };
+    : { installable: entry.installable, status: 'unavailable' };
 };
 
 /**

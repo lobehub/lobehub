@@ -1,6 +1,6 @@
 'use client';
 
-import type { HeterogeneousAgentUpdateDescriptor } from '@lobechat/heterogeneous-agents';
+import { getHeterogeneousAgentUpdate } from '@lobechat/heterogeneous-agents';
 import type { DeviceListItem } from '@lobechat/types';
 import { Button, Flexbox, Popover, Snippet, Spin, Text, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -11,10 +11,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useDeviceRunningSummary } from '@/features/DeviceManager/DeviceActivity/RunningUsers';
 import { useCanOperateDevice } from '@/features/DeviceManager/useCanEditDevice';
+import { useAgentCliLatestVersion } from '@/store/device';
 
 import { getDeviceCommands, getNewerAgentCliVersion } from './deviceCliStatus';
-import { useAgentCliLatestVersion } from './useAgentCliLatestVersion';
-import { useDeviceAgentCliUpdate } from './useDeviceAgentCliUpdate';
+import { useDeviceAgentCliJob } from './useDeviceAgentCliJob';
 
 const styles = stylex.create({
   details: {
@@ -37,15 +37,12 @@ const popoverStyles = { content: { maxWidth: 'min(400px, 80vw)' } };
 
 interface DeviceCliUpdateProps {
   agentType: string;
-  device?: DeviceListItem;
-  deviceId: string;
-  deviceName: string;
+  device: DeviceListItem;
   displayName: string;
-  /** Re-scan the CLI once an update ends. */
+  /** Re-scan the CLI once a job on it ends. */
   onFinish: () => void;
   /** Whether the device's client can update the CLI itself (absent on older clients). */
   updatable?: boolean;
-  update: HeterogeneousAgentUpdateDescriptor;
   version?: string;
 }
 
@@ -55,27 +52,23 @@ interface DeviceCliUpdateProps {
  * A device whose client can update the CLI gets a one-click update for anyone
  * who may operate it, held back while topics run there. Older clients, and
  * callers who cannot operate the device, get the commands to run instead.
+ * Renders nothing for a CLI that offers no update.
  */
 export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
-  ({
-    agentType,
-    device,
-    deviceId,
-    deviceName,
-    displayName,
-    onFinish,
-    update,
-    updatable,
-    version,
-  }) => {
+  ({ agentType, device, displayName, onFinish, updatable, version }) => {
     const { t } = useTranslation('setting');
     const canOperateDevice = useCanOperateDevice();
 
-    const { data: latestVersion } = useAgentCliLatestVersion(agentType);
-    const newerVersion = getNewerAgentCliVersion(version, latestVersion);
-    const canUpdate = !!updatable && !!device && canOperateDevice(device);
+    const { deviceId } = device;
+    const deviceName = device.friendlyName || device.hostname || deviceId;
+    const update = getHeterogeneousAgentUpdate(agentType);
 
-    const { error, failed, job, start, starting } = useDeviceAgentCliUpdate({
+    const latestVersion = useAgentCliLatestVersion(update && agentType);
+    const newerVersion = getNewerAgentCliVersion(version, latestVersion);
+    const canUpdate = !!update && !!updatable && canOperateDevice(device);
+
+    const { error, failed, job, start, starting } = useDeviceAgentCliJob({
+      action: 'update',
       agentType,
       deviceId,
       enabled: canUpdate,
@@ -83,6 +76,8 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
     });
     const { data: runningSummary } = useDeviceRunningSummary(canUpdate && !!newerVersion);
     const busy = runningSummary?.some((item) => item.deviceId === deviceId && item.count > 0);
+
+    if (!update) return null;
 
     if (job?.status === 'running') {
       return (
@@ -98,8 +93,11 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
     // The updater ran but the CLI stayed put (e.g. its release channel lags
     // npm `latest`): a second click would do the same, so say so instead.
     const upToDate =
-      job?.status === 'succeeded' && !!job.version && job.version === job.fromVersion;
-    const updateCommands = getDeviceCommands(update.commands, device?.platform);
+      job?.action === 'update' &&
+      job.status === 'succeeded' &&
+      !!job.version &&
+      job.version === job.fromVersion;
+    const updateCommands = getDeviceCommands(update.commands, device.platform);
 
     return (
       <>
@@ -117,7 +115,7 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
                   </Text>
                 }
               >
-                <Button size={'small'} type={'text'}>
+                <Button size={'small'} variant={'text'}>
                   {t('heterogeneousStatus.device.showDetails')}
                 </Button>
               </Popover>
@@ -140,10 +138,10 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
               <span>
                 <Button
                   disabled={busy}
-                  icon={<ArrowUpCircle size={14} />}
+                  icon={<ArrowUpCircle size="1em" />}
                   loading={starting}
                   size={'small'}
-                  onClick={start}
+                  onClick={() => void start()}
                 >
                   {t('heterogeneousStatus.update.action', { version: newerVersion })}
                 </Button>
@@ -168,7 +166,7 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
                   </Flexbox>
                 }
               >
-                <Button icon={<ArrowUpCircle size={14} />} size={'small'} type={'text'}>
+                <Button icon={<ArrowUpCircle size="1em" />} size={'small'} variant={'text'}>
                   {t('heterogeneousStatus.update.available', { version: newerVersion })}
                 </Button>
               </Popover>

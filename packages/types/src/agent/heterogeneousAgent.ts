@@ -13,6 +13,17 @@ export interface HeterogeneousAgentAuthDescriptor {
 export interface HeterogeneousAgentInstallDescriptor {
   commands: readonly string[];
   docsUrl: string;
+  /**
+   * What a device runs to install the CLI when someone asks for it remotely.
+   * Omit until the vendor's installer has been seen to finish without a
+   * terminal and without root; the device then only shows `commands`.
+   */
+  remote?: {
+    /** One of `commands`. Runs in `bash`. */
+    command: string;
+    /** Node `os.platform()` values the command works on. */
+    platforms: readonly string[];
+  };
 }
 
 /**
@@ -86,8 +97,12 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
     defaultTopicGroupMode: 'byProject',
     iconId: 'Antigravity',
     install: {
-      commands: [],
+      commands: ['curl -fsSL https://antigravity.google/cli/install.sh | bash'],
       docsUrl: 'https://antigravity.google/docs/cli/install/',
+      remote: {
+        command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+        platforms: ['darwin', 'linux'],
+      },
     },
     kind: 'local-cli',
     menuKey: 'newAntigravityAgent',
@@ -142,6 +157,10 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
         'brew install --cask claude-code',
       ],
       docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup',
+      remote: {
+        command: 'curl -fsSL https://claude.ai/install.sh | bash',
+        platforms: ['darwin', 'linux'],
+      },
     },
     kind: 'local-cli',
     menuKey: 'newClaudeCodeAgent',

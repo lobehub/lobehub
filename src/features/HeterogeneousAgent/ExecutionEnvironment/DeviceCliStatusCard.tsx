@@ -26,7 +26,6 @@ import { electronSystemService } from '@/services/electron/system';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { type DeviceCliState, getDeviceCommands } from './deviceCliStatus';
-import { DeviceCliUpdate } from './DeviceCliUpdate';
 import { useDeviceCliStatus } from './useDeviceCliStatus';
 
 const styles = stylex.create({
@@ -86,7 +85,6 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
     providerConfig && 'install' in providerConfig ? providerConfig.install : undefined;
   const signInCommand =
     providerConfig && 'auth' in providerConfig ? providerConfig.auth.signInCommand : undefined;
-  const update = providerConfig && 'update' in providerConfig ? providerConfig.update : undefined;
 
   const { device, isRedetecting, redetect, state } = useDeviceCliStatus({
     agentType: provider.type,
@@ -121,24 +119,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
     const params = { device: deviceName, name: displayName };
     switch (current.status) {
       case 'available': {
-        return (
-          <>
-            {current.version && <Tag color="processing">{current.version}</Tag>}
-            {update && (
-              <DeviceCliUpdate
-                agentType={provider.type}
-                device={device}
-                deviceId={deviceId}
-                deviceName={deviceName}
-                displayName={displayName}
-                updatable={current.updatable}
-                update={update}
-                version={current.version}
-                onFinish={redetect}
-              />
-            )}
-          </>
-        );
+        return current.version ? <Tag color="processing">{current.version}</Tag> : null;
       }
       case 'checking': {
         return (

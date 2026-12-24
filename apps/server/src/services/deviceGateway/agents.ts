@@ -10,7 +10,8 @@ import {
   type GatewayToolCallCompletion,
 } from '@lobechat/device-gateway-client';
 import type {
-  HeterogeneousAgentCliUpdateJob,
+  HeterogeneousAgentCliJob,
+  HeterogeneousAgentCliJobAction,
   HeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type {
@@ -161,29 +162,31 @@ export function kimiCodeQuota(
   });
 }
 
-/** A remote agent CLI update as the server relays it. */
-export type AgentCliUpdateResult =
-  | { job: HeterogeneousAgentCliUpdateJob | null; status: 'ok' }
+/** A remote agent CLI install or update as the server relays it. */
+export type AgentCliJobResult =
+  | { job: HeterogeneousAgentCliJob | null; status: 'ok' }
   | { message: string; status: 'unavailable' | 'unsupported' };
 
-/**
- * Start or read a remote agent CLI update on a device. The device runs the
- * update in the background, so both calls return at once and the caller polls
- * `getHeterogeneousAgentCliUpdate` until the job ends.
- */
-export async function invokeAgentCliUpdate(
+interface AgentCliJobTarget {
+  deviceId: string;
+  type: string;
+  userId: string;
+  workspaceId?: string;
+}
+
+const invokeAgentCliJob = async (
   getClient: DeviceClientGetter,
-  method: 'getHeterogeneousAgentCliUpdate' | 'startHeterogeneousAgentCliUpdate',
-  params: { deviceId: string; type: string; userId: string; workspaceId?: string },
-): Promise<AgentCliUpdateResult> {
-  const { deviceId, type, userId, workspaceId } = params;
+  method: 'getHeterogeneousAgentCliJob' | 'startHeterogeneousAgentCliJob',
+  { deviceId, userId, workspaceId }: AgentCliJobTarget,
+  params: { action?: HeterogeneousAgentCliJobAction; type: string },
+): Promise<AgentCliJobResult> => {
   const client = getClient();
   if (!client) return { message: 'Device Gateway is not configured', status: 'unavailable' };
 
   try {
-    const result = await client.invokeRpc<HeterogeneousAgentCliUpdateJob | null>(
+    const result = await client.invokeRpc<HeterogeneousAgentCliJob | null>(
       { deviceId, timeout: 15_000, userId, workspaceId },
-      { method, params: { type } },
+      { method, params },
     );
     if (result.success) return { job: result.data ?? null, status: 'ok' };
 
@@ -198,7 +201,30 @@ export async function invokeAgentCliUpdate(
     log('%s: error for deviceId=%s — %s', method, deviceId, message);
     return { message, status: 'unavailable' };
   }
-}
+};
+
+/**
+ * Start installing or updating an agent CLI on a device. The device runs it in
+ * the background, so this returns at once and the caller polls `getAgentCliJob`
+ * until the job ends.
+ */
+export const startAgentCliJob = async (
+  getClient: DeviceClientGetter,
+  { action, ...target }: AgentCliJobTarget & { action: HeterogeneousAgentCliJobAction },
+) => {
+  const result = await invokeAgentCliJob(getClient, 'startHeterogeneousAgentCliJob', target, {
+    action,
+    type: target.type,
+  });
+  if (result.status !== 'ok') return result;
+  return result.job
+    ? { job: result.job, status: result.status }
+    : { message: 'The device started no job', status: 'unavailable' as const };
+};
+
+/** The latest install or update of an agent CLI on a device. */
+export const getAgentCliJob = (getClient: DeviceClientGetter, target: AgentCliJobTarget) =>
+  invokeAgentCliJob(getClient, 'getHeterogeneousAgentCliJob', target, { type: target.type });
 
 /** Query a heterogeneous CLI's model catalog on the device that will execute it. */
 export async function listHeterogeneousAgentModels(

@@ -61,6 +61,7 @@ export {
   getExternalAgentPreset,
   getHeterogeneousAgentConfig,
   getHeterogeneousAgentConfigOrThrow,
+  getHeterogeneousAgentRemoteInstall,
   getHeterogeneousAgentUpdate,
   GROK_BUILD_CLI_INSTALL_COMMANDS,
   GROK_BUILD_CLI_INSTALL_DOCS_URL,
@@ -173,7 +174,8 @@ export {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from './providerBinding';
 export type {
-  HeterogeneousAgentCliUpdateJob,
+  HeterogeneousAgentCliJob,
+  HeterogeneousAgentCliJobAction,
   HeterogeneousAgentScanMap,
   HeterogeneousAgentScanStatus,
 } from './scan/types';

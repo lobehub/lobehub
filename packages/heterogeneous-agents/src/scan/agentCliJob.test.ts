@@ -1,5 +1,6 @@
 import * as childProcess from 'node:child_process';
 import * as fs from 'node:fs/promises';
+import type * as NodeOs from 'node:os';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,12 +8,25 @@ vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
 
 vi.mock('node:fs/promises', () => ({ realpath: vi.fn(async (path: string) => path) }));
 
-const { detectHeterogeneousCliCommandMock } = vi.hoisted(() => ({
-  detectHeterogeneousCliCommandMock: vi.fn(),
+const { detectHeterogeneousCliCommandMock, platformMock, runInstallCommandMock } = vi.hoisted(
+  () => ({
+    detectHeterogeneousCliCommandMock: vi.fn(),
+    platformMock: vi.fn(() => 'linux'),
+    runInstallCommandMock: vi.fn(),
+  }),
+);
+
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  platform: platformMock,
 }));
+
+vi.mock('./runInstallCommand', () => ({ runInstallCommand: runInstallCommandMock }));
 
 vi.mock('../spawn/resolveCliCommand', () => ({
   detectHeterogeneousCliCommand: detectHeterogeneousCliCommandMock,
+  invalidateLoginShellPathCache: vi.fn(),
+  resolveUserSpawnPath: vi.fn(async () => '/home/user/.local/bin:/usr/bin'),
 }));
 
 vi.mock('../spawn/cliSpawn', () => ({
@@ -50,7 +64,7 @@ const captureSpawns = () => {
 // Jobs live in module state, so every test starts from a fresh module.
 const loadModule = async () => {
   vi.resetModules();
-  return import('./agentCliUpdate');
+  return import('./agentCliJob');
 };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -86,7 +100,7 @@ describe('canSelfUpdateAgentCli', () => {
   });
 });
 
-describe('startAgentCliUpdate', () => {
+describe('startAgentCliJob', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     realpathMock.mockImplementation(async (path) => path as string);
@@ -97,9 +111,9 @@ describe('startAgentCliUpdate', () => {
     detectHeterogeneousCliCommandMock
       .mockResolvedValueOnce(NATIVE_CLAUDE)
       .mockResolvedValueOnce({ ...NATIVE_CLAUDE, version: '2.1.316' });
-    const { getAgentCliUpdate, startAgentCliUpdate } = await loadModule();
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
 
-    expect(startAgentCliUpdate('claude-code')).toMatchObject({
+    expect(startAgentCliJob('claude-code', 'update')).toMatchObject({
       agentType: 'claude-code',
       status: 'running',
     });
@@ -109,7 +123,7 @@ describe('startAgentCliUpdate', () => {
     expect(spawns[0].command).toBe(NATIVE_CLAUDE.path);
     expect(spawns[0].args).toEqual(['update']);
     expect(spawns[0].env.PATH).toBe(NATIVE_CLAUDE.resolvedPathEnv);
-    expect(getAgentCliUpdate('claude-code')).toMatchObject({
+    expect(getAgentCliJob('claude-code')).toMatchObject({
       fromVersion: '2.1.301',
       status: 'running',
     });
@@ -117,7 +131,7 @@ describe('startAgentCliUpdate', () => {
     spawns[0].callback(null, 'Successfully updated', '');
     await flush();
 
-    expect(getAgentCliUpdate('claude-code')).toMatchObject({
+    expect(getAgentCliJob('claude-code')).toMatchObject({
       finishedAt: expect.any(Number),
       fromVersion: '2.1.301',
       status: 'succeeded',
@@ -128,12 +142,12 @@ describe('startAgentCliUpdate', () => {
   it('keeps one update per agent while it runs', async () => {
     const spawns = captureSpawns();
     detectHeterogeneousCliCommandMock.mockResolvedValue(NATIVE_CLAUDE);
-    const { startAgentCliUpdate } = await loadModule();
+    const { startAgentCliJob } = await loadModule();
 
-    const first = startAgentCliUpdate('claude-code');
+    const first = startAgentCliJob('claude-code', 'update');
     await flush();
 
-    expect(startAgentCliUpdate('claude-code')).toMatchObject({
+    expect(startAgentCliJob('claude-code', 'update')).toMatchObject({
       startedAt: first.startedAt,
       status: 'running',
     });
@@ -144,14 +158,14 @@ describe('startAgentCliUpdate', () => {
   it('reports the end of the updater output when it fails', async () => {
     const spawns = captureSpawns();
     detectHeterogeneousCliCommandMock.mockResolvedValue(NATIVE_CLAUDE);
-    const { getAgentCliUpdate, startAgentCliUpdate } = await loadModule();
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
 
-    startAgentCliUpdate('claude-code');
+    startAgentCliJob('claude-code', 'update');
     await flush();
     spawns[0].callback(new Error('Command failed'), 'Checking for updates', 'EACCES: denied');
     await flush();
 
-    expect(getAgentCliUpdate('claude-code')).toMatchObject({
+    expect(getAgentCliJob('claude-code')).toMatchObject({
       error: 'Checking for updates\nEACCES: denied',
       status: 'failed',
     });
@@ -161,19 +175,98 @@ describe('startAgentCliUpdate', () => {
     const spawns = captureSpawns();
     realpathMock.mockResolvedValue('/opt/homebrew/Caskroom/claude-code/2.1.301/claude');
     detectHeterogeneousCliCommandMock.mockResolvedValue(NATIVE_CLAUDE);
-    const { getAgentCliUpdate, startAgentCliUpdate } = await loadModule();
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
 
-    startAgentCliUpdate('claude-code');
+    startAgentCliJob('claude-code', 'update');
     await flush();
 
     expect(spawns).toHaveLength(0);
-    expect(getAgentCliUpdate('claude-code')).toMatchObject({ status: 'failed' });
+    expect(getAgentCliJob('claude-code')).toMatchObject({ status: 'failed' });
   });
 
   it('rejects an agent that cannot update itself', async () => {
-    const { getAgentCliUpdate, startAgentCliUpdate } = await loadModule();
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
 
-    expect(() => startAgentCliUpdate('codex')).toThrow('codex does not support remote updates');
-    expect(getAgentCliUpdate('codex')).toBeNull();
+    expect(() => startAgentCliJob('codex', 'update')).toThrow(
+      'codex does not support remote update',
+    );
+    expect(getAgentCliJob('codex')).toBeNull();
+  });
+});
+
+describe('installing an agent CLI', () => {
+  const MISSING = { available: false };
+  const AGY = { available: true, path: '/home/user/.local/bin/agy', version: '1.4.0' };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    platformMock.mockReturnValue('linux');
+  });
+
+  it('offers it only for a missing CLI with a built-in command for this OS', async () => {
+    const { canInstallAgentCli } = await loadModule();
+
+    expect(canInstallAgentCli('antigravity', MISSING)).toBe(true);
+    expect(canInstallAgentCli('claude-code', MISSING)).toBe(true);
+    expect(canInstallAgentCli('antigravity', AGY)).toBe(false);
+    expect(canInstallAgentCli('codex', MISSING)).toBe(false);
+    platformMock.mockReturnValue('win32');
+    expect(canInstallAgentCli('antigravity', MISSING)).toBe(false);
+  });
+
+  it('runs the built-in command and reports the version found afterwards', async () => {
+    detectHeterogeneousCliCommandMock.mockResolvedValueOnce(MISSING).mockResolvedValueOnce(AGY);
+    runInstallCommandMock.mockResolvedValue('done');
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
+
+    expect(startAgentCliJob('antigravity', 'install')).toMatchObject({
+      action: 'install',
+      status: 'running',
+    });
+    await flush();
+
+    expect(runInstallCommandMock).toHaveBeenCalledExactlyOnceWith(
+      'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      expect.objectContaining({
+        env: expect.objectContaining({ PATH: '/home/user/.local/bin:/usr/bin' }),
+      }),
+    );
+    expect(getAgentCliJob('antigravity')).toMatchObject({ status: 'succeeded', version: '1.4.0' });
+  });
+
+  it('does not run an installer over a CLI that is there by now', async () => {
+    detectHeterogeneousCliCommandMock.mockResolvedValue(AGY);
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
+
+    startAgentCliJob('antigravity', 'install');
+    await flush();
+
+    expect(runInstallCommandMock).not.toHaveBeenCalled();
+    expect(getAgentCliJob('antigravity')).toMatchObject({ status: 'succeeded', version: '1.4.0' });
+  });
+
+  it('fails when the installer ends well but the CLI still cannot be run', async () => {
+    detectHeterogeneousCliCommandMock.mockResolvedValue(MISSING);
+    runInstallCommandMock.mockResolvedValue("Notice: 'agy' is already installed");
+    const { getAgentCliJob, startAgentCliJob } = await loadModule();
+
+    startAgentCliJob('antigravity', 'install');
+    await flush();
+
+    expect(getAgentCliJob('antigravity')).toMatchObject({
+      error:
+        "Notice: 'agy' is already installed\nThe installer finished, but `agy` still cannot be run",
+      status: 'failed',
+    });
+  });
+
+  it('refuses an agent without a built-in command, and any other action', async () => {
+    const { startAgentCliJob } = await loadModule();
+
+    expect(() => startAgentCliJob('codex', 'install')).toThrow(
+      'codex does not support remote install',
+    );
+    expect(() => startAgentCliJob('antigravity; rm -rf ~', 'install')).toThrow();
+    expect(() => startAgentCliJob('antigravity', 'uninstall' as never)).toThrow();
   });
 });

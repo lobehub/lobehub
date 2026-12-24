@@ -365,16 +365,12 @@ export class DeviceGateway {
     return agents.listHeterogeneousAgentModels(this.clientGetter, ...args);
   }
 
-  startAgentCliUpdate(params: Parameters<typeof agents.invokeAgentCliUpdate>[2]) {
-    return agents.invokeAgentCliUpdate(
-      this.clientGetter,
-      'startHeterogeneousAgentCliUpdate',
-      params,
-    );
+  startAgentCliJob(...args: DeviceRpcArgs<typeof agents.startAgentCliJob>) {
+    return agents.startAgentCliJob(this.clientGetter, ...args);
   }
 
-  getAgentCliUpdate(params: Parameters<typeof agents.invokeAgentCliUpdate>[2]) {
-    return agents.invokeAgentCliUpdate(this.clientGetter, 'getHeterogeneousAgentCliUpdate', params);
+  getAgentCliJob(...args: DeviceRpcArgs<typeof agents.getAgentCliJob>) {
+    return agents.getAgentCliJob(this.clientGetter, ...args);
   }
 
   listGitBranches(...args: DeviceRpcArgs<typeof gitRead.listGitBranches>) {

@@ -30,12 +30,12 @@ import {
 import type { DeviceControlDeps } from '../types';
 import { WORKSPACE_ESCAPE_MESSAGE } from '../workspaceGuard';
 
-const agentCliUpdateMocks = vi.hoisted(() => ({
-  getAgentCliUpdate: vi.fn(),
-  startAgentCliUpdate: vi.fn(),
+const agentCliJobMocks = vi.hoisted(() => ({
+  getAgentCliJob: vi.fn(),
+  startAgentCliJob: vi.fn(),
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/agentCliUpdate', () => agentCliUpdateMocks);
+vi.mock('@lobechat/heterogeneous-agents/agentCliJob', () => agentCliJobMocks);
 
 let root: string;
 let deviceHome: string;
@@ -164,26 +164,27 @@ describe('executeDeviceRpc', () => {
     },
   );
 
-  it('starts an agent CLI update and reads its job back', async () => {
+  it('starts an agent CLI job and reads it back', async () => {
     expect(DEVICE_RPC_METHODS).toEqual(
-      expect.arrayContaining([
-        'startHeterogeneousAgentCliUpdate',
-        'getHeterogeneousAgentCliUpdate',
-      ]),
+      expect.arrayContaining(['startHeterogeneousAgentCliJob', 'getHeterogeneousAgentCliJob']),
     );
     const job = { agentType: 'claude-code', startedAt: 1, status: 'running' };
-    agentCliUpdateMocks.startAgentCliUpdate.mockReturnValue(job);
-    agentCliUpdateMocks.getAgentCliUpdate.mockReturnValue(job);
+    agentCliJobMocks.startAgentCliJob.mockReturnValue(job);
+    agentCliJobMocks.getAgentCliJob.mockReturnValue(job);
 
     await expect(
-      executeDeviceRpc('startHeterogeneousAgentCliUpdate', { type: 'claude-code' }, makeDeps()),
+      executeDeviceRpc(
+        'startHeterogeneousAgentCliJob',
+        { action: 'install', type: 'claude-code' },
+        makeDeps(),
+      ),
     ).resolves.toBe(job);
-    expect(agentCliUpdateMocks.startAgentCliUpdate).toHaveBeenCalledWith('claude-code');
+    expect(agentCliJobMocks.startAgentCliJob).toHaveBeenCalledWith('claude-code', 'install');
 
     await expect(
-      executeDeviceRpc('getHeterogeneousAgentCliUpdate', { type: 'claude-code' }, makeDeps()),
+      executeDeviceRpc('getHeterogeneousAgentCliJob', { type: 'claude-code' }, makeDeps()),
     ).resolves.toBe(job);
-    expect(agentCliUpdateMocks.getAgentCliUpdate).toHaveBeenCalledWith('claude-code');
+    expect(agentCliJobMocks.getAgentCliJob).toHaveBeenCalledWith('claude-code');
   });
 
   it('dispatches CLI maintenance and preserves the restart idempotency key', async () => {
