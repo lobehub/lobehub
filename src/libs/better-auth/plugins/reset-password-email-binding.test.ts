@@ -6,6 +6,7 @@ import { username } from 'better-auth/plugins';
 import { type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth/types';
 import { describe, expect, it, vi } from 'vitest';
 
+import { sessionOptions } from '../session-options';
 import { resetPasswordEmailBinding } from './reset-password-email-binding';
 import { usernameSignIn } from './username-sign-in';
 
@@ -37,6 +38,24 @@ const createMemoryStorage = () => {
 };
 
 /**
+ * The memory adapter with its rollback removed. The production Drizzle adapter runs without
+ * transactions, so whatever a reset wrote before it was rejected stays written.
+ */
+const memoryAdapterWithoutTransactions =
+  (db: Record<string, any[]>) =>
+  (options: BetterAuthOptions): ReturnType<ReturnType<typeof memoryAdapter>> => {
+    const adapter = memoryAdapter(db)(options);
+    return {
+      ...adapter,
+      options: {
+        ...adapter.options,
+        adapterConfig: { ...adapter.options!.adapterConfig, transaction: false },
+      },
+      transaction: (callback) => callback(adapter),
+    };
+  };
+
+/**
  * A real Better Auth instance with the production reset-password and change-email setup, so the
  * test runs Better Auth's own token and email-change flows instead of asserting hook wiring.
  */
@@ -59,7 +78,7 @@ const createAuth = ({
 
   const auth = betterAuth({
     baseURL: BASE_URL,
-    database: memoryAdapter(db),
+    database: memoryAdapterWithoutTransactions(db),
     databaseHooks,
     emailAndPassword: {
       enabled: true,
@@ -85,6 +104,7 @@ const createAuth = ({
     },
     plugins,
     secret: 'test-secret-test-secret-test-secret',
+    session: sessionOptions,
     ...(secondaryStorage && { secondaryStorage: createMemoryStorage() }),
     user: { changeEmail: { enabled: true } },
   });
@@ -143,11 +163,12 @@ describe.each([
 ])('resetPasswordEmailBinding (%s verification storage)', (_name, secondaryStorage) => {
   it('lets a reset link change the password while the account keeps its address', async () => {
     const instance = createAuth({ secondaryStorage });
-    await signUp(instance, 'owner@example.com');
+    const headers = await signUp(instance, 'owner@example.com');
 
     const token = await requestReset(instance, 'owner@example.com');
 
     await expect(resetPassword(instance, token)).resolves.toEqual({ status: true });
+    await expect(instance.auth.api.getSession({ headers })).resolves.toBeNull();
     await expect(signIn(instance, 'owner@example.com', NEW_PASSWORD)).resolves.toBeTruthy();
   });
 
@@ -255,7 +276,7 @@ describe.each([
       },
       secondaryStorage,
     });
-    await signUp(instance, 'old@example.com');
+    const headers = await signUp(instance, 'old@example.com');
     userId = instance.db.user[0].id;
     const token = await requestReset(instance, 'old@example.com');
 
@@ -264,6 +285,10 @@ describe.each([
       body: { code: 'INVALID_TOKEN' },
     });
     expect(changeEmailDuringReset).toBe(false);
+    // A rejected reset must not sign the user out: Better Auth revokes sessions before it writes
+    // the password.
+    expect(instance.db.session).toHaveLength(1);
+    await expect(instance.auth.api.getSession({ headers })).resolves.toBeTruthy();
     await expect(signIn(instance, 'new@example.com', PASSWORD)).resolves.toBeTruthy();
     await expect(signIn(instance, 'new@example.com', NEW_PASSWORD)).rejects.toBeTruthy();
   });

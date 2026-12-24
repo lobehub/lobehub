@@ -77,9 +77,12 @@ const invalidTokenError = () =>
   new APIError('BAD_REQUEST', { code: 'INVALID_TOKEN', message: 'Invalid token' });
 
 /**
- * Right before a reset writes the new password (inside Better Auth's reset transaction, after the
- * token is consumed), check the account address again so an address change that lands while the
- * reset request is in flight still invalidates the link.
+ * After a reset consumed its token, check the account address again so an address change that
+ * lands while the reset request is in flight still invalidates the link.
+ *
+ * Runs before each step Better Auth takes from there: revoking the user's sessions, then writing
+ * the new password. The database adapter has no transactions, so a rejection that waited for the
+ * password write would leave the user signed out everywhere.
  */
 const assertResetBindingCurrent = async (ctx: HookContext | null) => {
   if (ctx?.path !== RESET_PASSWORD_PATH) return;
@@ -137,6 +140,9 @@ export const resetPasswordEmailBinding = (): BetterAuthPlugin => ({
           account: {
             create: { before: async (_account: unknown, ctx) => assertResetBindingCurrent(ctx) },
             update: { before: async (_account: unknown, ctx) => assertResetBindingCurrent(ctx) },
+          },
+          session: {
+            delete: { before: async (_session: unknown, ctx) => assertResetBindingCurrent(ctx) },
           },
           verification: {
             create: {
