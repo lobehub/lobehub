@@ -214,6 +214,7 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
           disabled={!live || snapshot.consentPending}
           quality={quality}
           resizable={!simulator}
+          scaleSupported={sources && sources.scale === true}
           supported={sources && sources.quality === true}
           onChange={(patch) => viewer.setQuality(patch)}
         />

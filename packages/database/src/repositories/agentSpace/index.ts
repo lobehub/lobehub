@@ -8,6 +8,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   inArray,
@@ -16,11 +17,12 @@ import {
   ne,
   not,
   notExists,
-  type SQL,
   sql,
 } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
+import { DEFAULT_AGENT_DOCUMENT_BINDING } from '../../models/agentDocuments/defaultBinding';
+import { PolicyLoad } from '../../models/agentDocuments/types';
 import {
   agentDocuments,
   agents,
@@ -62,21 +64,6 @@ const isOrdinaryDocumentOf = (agentId: string | AnyPgColumn) =>
     sql`starts_with(${documents.source}, 'agent-document://' || ${agentId} || '/')`,
   )!;
 
-/** How many items a library's card previews. */
-const RECENT_ITEM_COUNT = 3;
-
-/** Enough source text for a card's two-line excerpt once markup is stripped. */
-const EXCERPT_SOURCE_LENGTH = 1024;
-
-const documentTitle = sql`coalesce(nullif(trim(${documents.title}), ''), ${documents.filename})`;
-
-/** The newest titled items of a group, with their time so several groups can be merged. */
-const recentItems = (id: AnyPgColumn, title: SQL | AnyPgColumn, updatedAt: AnyPgColumn) =>
-  sql<{ at: number; id: string; title: string }[] | null>`to_json((array_agg(
-    json_build_object('id', ${id}, 'title', ${title}, 'at', extract(epoch from ${updatedAt}))
-    ORDER BY ${updatedAt} DESC
-  ) FILTER (WHERE ${title} IS NOT NULL))[1:${sql.raw(String(RECENT_ITEM_COUNT))}])`;
-
 const agentIdentityColumns = {
   agentId: agents.id,
   avatar: agents.avatar,
@@ -104,6 +91,8 @@ const toSpaceOwner = ({
 });
 
 export interface AgentSpaceMigrationResult {
+  /** Documents already in the space that this batch made readable by the agent. */
+  adopted: number;
   /** No dedicated document of this agent is left outside its space. */
   done: boolean;
   /**
@@ -164,7 +153,7 @@ export class AgentSpaceRepository {
    * Migration runs per agent as agents are used, so listing built spaces alone would
    * hide every agent nobody has opened since.
    */
-  async list(): Promise<Omit<AgentKnowledgeSpaceItem, 'excerpt'>[]> {
+  async list(): Promise<AgentKnowledgeSpaceItem[]> {
     // Distinct: an agent can hold one binding per member for the same document.
     const liveBindings = this.db
       .selectDistinct({
@@ -204,7 +193,6 @@ export class AgentSpaceRepository {
       this.db
         .select({
           key: knowledgeBases.id,
-          recent: recentItems(documents.id, documentTitle, documents.updatedAt),
           total: count(),
           updatedAt: max(documents.updatedAt),
         })
@@ -224,26 +212,28 @@ export class AgentSpaceRepository {
       this.db
         .select({
           key: knowledgeBases.id,
-          recent: recentItems(files.id, files.name, files.updatedAt),
-          total: count(),
+          // Distinct: more than one page can be derived from the same file.
+          total: countDistinct(files.id),
           updatedAt: max(files.updatedAt),
         })
         .from(knowledgeBaseFiles)
         .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeBaseFiles.knowledgeBaseId))
         .innerJoin(files, eq(files.id, knowledgeBaseFiles.fileId))
+        .leftJoin(documents, eq(documents.fileId, files.id))
         .where(
           and(
             eq(knowledgeBases.type, AGENT_SPACE_TYPE),
             buildWorkspaceWhere(this.scope(), knowledgeBases),
             buildWorkspaceWhere(this.scope(), files),
             notAgentShareFile(files.metadata),
+            // A page in the agent's trash keeps its file row until it is purged.
+            notDeletedFromAgentSpace(this.db, documents),
           ),
         )
         .groupBy(knowledgeBases.id),
       this.db
         .select({
           key: liveBindings.agentId,
-          recent: recentItems(documents.id, documentTitle, documents.updatedAt),
           total: count(),
           updatedAt: max(documents.updatedAt),
         })
@@ -282,35 +272,10 @@ export class AgentSpaceRepository {
           id: spaceId,
           itemCount: parts.reduce((sum, { total }) => sum + total, 0),
           pending: pending !== undefined,
-          recentItems: parts
-            .flatMap(({ recent }) => recent ?? [])
-            .sort((a, b) => b.at - a.at)
-            .slice(0, RECENT_ITEM_COUNT)
-            .map(({ id, title }) => ({ id, title })),
           updatedAt: changes.length > 0 ? new Date(Math.max(...changes)) : null,
         };
       })
       .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
-  }
-
-  /**
-   * Reads the beginning of documents picked from {@link list}, to build excerpts from.
-   *
-   * Separate from the listing because it touches document bodies: only the one document
-   * a card shows is read, not every document it counts.
-   */
-  async readExcerptSources(documentIds: string[]) {
-    if (documentIds.length === 0) return [];
-
-    return this.db
-      .select({
-        content: sql<string | null>`left(${documents.content}, ${EXCERPT_SOURCE_LENGTH})`,
-        fileType: documents.fileType,
-        id: documents.id,
-        title: documents.title,
-      })
-      .from(documents)
-      .where(and(inArray(documents.id, documentIds), this.listedDocumentWhere()));
   }
 
   /**
@@ -441,11 +406,15 @@ export class AgentSpaceRepository {
       const { rows } = await trx.execute<{ locked: boolean }>(
         sql`SELECT pg_try_advisory_xact_lock(hashtext(${lockKey})::bigint) AS locked`,
       );
-      if (!rows[0]?.locked) return { done: false, ejected: 0, migrated: 0, skipped: true };
+      if (!rows[0]?.locked)
+        return { adopted: 0, done: false, ejected: 0, migrated: 0, skipped: true };
 
       const existingSpaceId = await this.findId(agentId, trx);
       const ejected = existingSpaceId
         ? await this.ejectSkillFilesWithTx(trx, agentId, existingSpaceId, limit)
+        : 0;
+      const adopted = existingSpaceId
+        ? await this.adoptWithTx(trx, agentId, existingSpaceId, { limit })
         : 0;
 
       const candidates = await trx
@@ -463,15 +432,15 @@ export class AgentSpaceRepository {
         .orderBy(asc(documents.id))
         .limit(limit);
 
-      const ejectDone = ejected < limit;
+      const existingDone = ejected < limit && adopted < limit;
 
       // Agents without dedicated documents never get an empty space.
       if (candidates.length === 0) {
-        return { done: ejectDone, ejected, migrated: 0, skipped: false };
+        return { adopted, done: existingDone, ejected, migrated: 0, skipped: false };
       }
 
       const spaceId = existingSpaceId ?? (await this.ensureWithTx(trx, agentId));
-      if (!spaceId) return { done: false, ejected, migrated: 0, skipped: true };
+      if (!spaceId) return { adopted, done: false, ejected, migrated: 0, skipped: true };
 
       const migrated = await trx
         .update(documents)
@@ -489,12 +458,169 @@ export class AgentSpaceRepository {
         .returning({ id: documents.id });
 
       return {
-        done: ejectDone && candidates.length < limit,
+        adopted,
+        done: existingDone && candidates.length < limit,
         ejected,
         migrated: migrated.length,
         skipped: false,
       };
     });
+  }
+
+  /**
+   * The agent a library is dedicated to, or undefined for any other library.
+   */
+  async findAgentId(knowledgeBaseId: string): Promise<string | undefined> {
+    const [space] = await this.db
+      .select({ agentId: sql<string | null>`${knowledgeBases.settings} -> 'owner' ->> 'id'` })
+      .from(knowledgeBases)
+      .where(
+        and(
+          eq(knowledgeBases.id, knowledgeBaseId),
+          eq(knowledgeBases.type, AGENT_SPACE_TYPE),
+          buildWorkspaceWhere(this.scope(), knowledgeBases),
+        ),
+      )
+      .limit(1);
+
+    return space?.agentId ?? undefined;
+  }
+
+  /**
+   * Makes documents a person put in the space readable by its agent.
+   *
+   * The agent reads through `agent_documents`, and only its own create path writes that
+   * row. A page created in, or moved into, the space from the library would otherwise
+   * sit there without the agent ever seeing it.
+   *
+   * Use when:
+   * - A document was just created in or added to a library that may be an agent's space.
+   *
+   * Returns:
+   * - How many documents were bound; 0 when the library is not an agent's space.
+   */
+  async adopt(knowledgeBaseId: string, documentIds: string[]): Promise<number> {
+    if (documentIds.length === 0) return 0;
+    const agentId = await this.findAgentId(knowledgeBaseId);
+    if (!agentId) return 0;
+
+    return this.adoptWithTx(this.db, agentId, knowledgeBaseId, { documentIds });
+  }
+
+  /**
+   * Moves a document of the space to its agent's trash, where it can be restored.
+   *
+   * Deleting the row instead cascades to the binding, so a deletion in the library
+   * would take the document from the agent with nothing left to recover.
+   *
+   * Expects:
+   * - The caller has already authorized deleting `documentId`.
+   *
+   * Returns:
+   * - Whether the document was in an agent's space. When false nothing was changed and
+   *   the caller deletes it the ordinary way.
+   */
+  async trash(document: { id: string; knowledgeBaseId: string | null }): Promise<boolean> {
+    if (!document.knowledgeBaseId) return false;
+    const agentId = await this.findAgentId(document.knowledgeBaseId);
+    if (!agentId) return false;
+
+    await this.db.transaction(async (trx) => {
+      // The trash is a state of the binding, so a document without one gets it first.
+      await this.adoptWithTx(trx, agentId, document.knowledgeBaseId!, {
+        documentIds: [document.id],
+      });
+      await trx
+        .update(agentDocuments)
+        .set({
+          deletedAt: new Date(),
+          deletedByAgentId: null,
+          deletedByUserId: this.userId,
+          policyLoad: PolicyLoad.DISABLED,
+        })
+        .where(
+          and(
+            eq(agentDocuments.agentId, agentId),
+            eq(agentDocuments.documentId, document.id),
+            isNull(agentDocuments.deletedAt),
+          ),
+        );
+    });
+
+    return true;
+  }
+
+  /**
+   * Which of these documents live in an agent's space other than `exceptId`.
+   *
+   * Use when:
+   * - Filing documents into another library, which would take them out of the space
+   *   while the agent's binding keeps them readable by it.
+   */
+  async listFiledDocumentIds(documentIds: string[], exceptId?: string): Promise<string[]> {
+    if (documentIds.length === 0) return [];
+
+    const rows = await this.db
+      .select({ id: documents.id })
+      .from(documents)
+      .innerJoin(knowledgeBases, eq(knowledgeBases.id, documents.knowledgeBaseId))
+      .where(
+        and(
+          inArray(documents.id, documentIds),
+          eq(knowledgeBases.type, AGENT_SPACE_TYPE),
+          exceptId ? ne(knowledgeBases.id, exceptId) : undefined,
+          buildWorkspaceWhere(this.scope(), documents),
+        ),
+      );
+
+    return rows.map(({ id }) => id);
+  }
+
+  private async adoptWithTx(
+    db: Db,
+    agentId: string,
+    spaceId: string,
+    { documentIds, limit }: { documentIds?: string[]; limit?: number },
+  ): Promise<number> {
+    const unbound = db
+      .select({
+        createdAt: documents.createdAt,
+        documentId: documents.id,
+        updatedAt: documents.updatedAt,
+        userId: documents.userId,
+        workspaceId: documents.workspaceId,
+      })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.knowledgeBaseId, spaceId),
+          documentIds ? inArray(documents.id, documentIds) : undefined,
+          notAgentShareDocument(documents.metadata),
+          // A deleted binding counts: the document is in the trash, not new.
+          notExists(
+            db
+              .select({ one: sql`1` })
+              .from(agentDocuments)
+              .where(
+                and(
+                  eq(agentDocuments.agentId, agentId),
+                  eq(agentDocuments.documentId, documents.id),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(documents.id));
+    const rows = await (limit ? unbound.limit(limit) : unbound);
+    if (rows.length === 0) return 0;
+
+    const adopted = await db
+      .insert(agentDocuments)
+      .values(rows.map((row) => ({ ...DEFAULT_AGENT_DOCUMENT_BINDING, ...row, agentId })))
+      .onConflictDoNothing()
+      .returning({ id: agentDocuments.id });
+
+    return adopted.length;
   }
 
   /**

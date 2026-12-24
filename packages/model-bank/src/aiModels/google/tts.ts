@@ -17,6 +17,7 @@ export const googleTTSModels: AITTSModelCard[] = [
     displayName: 'Gemini 3.8 Flash TTS',
     enabled: true,
     id: 'gemini-3.8-flash-tts',
+    isOfficial: true,
     parameters: googleTTSSchema,
     pricing: {
       units: [
@@ -39,6 +40,7 @@ export const googleTTSModels: AITTSModelCard[] = [
     displayName: 'Gemini 3.8 Flash-Lite TTS',
     enabled: true,
     id: 'gemini-3.8-flash-lite-tts',
+    isOfficial: true,
     parameters: googleTTSSchema,
     pricing: {
       units: [
@@ -60,6 +62,7 @@ export const googleTTSModels: AITTSModelCard[] = [
       'Gemini 2.5 Flash Preview TTS is the earlier low-latency Gemini speech model. Google shuts it down on 2026-11-17; use Gemini 3.8 Flash TTS instead.',
     displayName: 'Gemini 2.5 Flash Preview TTS',
     id: 'gemini-2.5-flash-preview-tts',
+    isOfficial: true,
     legacy: true,
     parameters: googleTTSSchema,
     pricing: {
@@ -76,6 +79,7 @@ export const googleTTSModels: AITTSModelCard[] = [
       'Gemini 2.5 Pro Preview TTS is the earlier high-quality Gemini speech model. Google shuts it down on 2026-11-17; use Gemini 3.8 Flash TTS instead.',
     displayName: 'Gemini 2.5 Pro Preview TTS',
     id: 'gemini-2.5-pro-preview-tts',
+    isOfficial: true,
     legacy: true,
     parameters: googleTTSSchema,
     pricing: {

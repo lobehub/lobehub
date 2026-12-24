@@ -631,7 +631,10 @@ export class AiAgentService {
         runFacts,
       );
     } finally {
-      await releaseUnstartedRunSlot(runSlot, this.userId);
+      await releaseUnstartedRunSlot(runSlot, {
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
       await releaseUnstartedRunFee(runFee, this.userId);
       if (
         !approvalClaim.continuationPrepared &&
@@ -995,7 +998,7 @@ export class AiAgentService {
   };
 
   /**
-   * Fork a single group member ("call agent member") under a `lobe-group-management`
+   * Fork a single group member ("call agent member") under a `builtin-group-management`
    * tool call. Dispatches to the in-group (non-isolated, shared group session)
    * or isolated (own thread) path, installing the group-action member completion
    * bridge. Invoked once per member by the runtime's `agentMember` runner.

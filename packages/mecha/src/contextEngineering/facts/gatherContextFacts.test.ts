@@ -454,7 +454,7 @@ describe('gatherContextFacts', () => {
     expect(plain.agentDocuments).toEqual([{ id: 'doc-of-agt_1' }]);
 
     const building = await gatherContextFacts(
-      request({ editingAgentId: 'agt_edit', enabledToolIds: ['lobe-agent-builder'] }),
+      request({ editingAgentId: 'agt_edit', enabledToolIds: ['builtin-agent-builder'] }),
       { listAgentDocuments },
     );
     expect(building.agentDocuments).toEqual([{ id: 'doc-of-agt_edit' }]);
@@ -528,7 +528,7 @@ describe('gatherContextFacts', () => {
       expect(ctx.availableProviders).toEqual([{ id: 'openai', models: [], name: 'OpenAI' }]);
       const types = new Set(ctx.availablePlugins?.map((p) => p.type));
       expect(types).toEqual(new Set(['builtin', 'composio', 'lobehub-skill', 'custom']));
-      expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('lobe-agent-builder');
+      expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('builtin-agent-builder');
     });
 
     it('leaves tools gated off for the user out of the plugin catalog', async () => {
@@ -661,7 +661,7 @@ describe('gatherContextFacts', () => {
     expect(tools.find((t) => t.identifier === builtinId)).toMatchObject({ installed: false });
 
     const facts = await gatherContextFacts(
-      request({ editingAgentId: 'agt_edit', enabledToolIds: ['lobe-agent-builder'] }),
+      request({ editingAgentId: 'agt_edit', enabledToolIds: ['builtin-agent-builder'] }),
       {
         getAgentDefinition: async () => ({ plugins: [] }),
         listUninstalledBuiltinIds: async () => [builtinId],
@@ -757,7 +757,7 @@ describe('gatherContextFacts — revoked document reads', () => {
       plugin: {
         apiName: 'readKnowledge',
         arguments: JSON.stringify({ fileIds }),
-        identifier: 'lobe-knowledge-base',
+        identifier: 'builtin-knowledge-base',
       },
       role: 'tool',
       updatedAt: 0,
@@ -809,7 +809,7 @@ describe('gatherContextFacts — revoked document reads', () => {
     await gatherContextFacts(
       request({
         editingAgentId: 'agt_edit',
-        enabledToolIds: ['lobe-agent-builder'],
+        enabledToolIds: ['builtin-agent-builder'],
         messages: [readKnowledge(['docs_a'])],
       }),
       { findRevokedDocumentReads },

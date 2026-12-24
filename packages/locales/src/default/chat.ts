@@ -1076,10 +1076,10 @@ export default {
     'The agent session is kept in the current working directory. After switching, the previous context is restored when you send the first message in the new directory, but the restore may be lossy. Paths mentioned earlier still point to the previous directory.',
   'heteroAgent.switchCwd.ok': 'Switch directory',
   'heteroAgent.switchCwd.title': 'Switch working directory?',
-  'heteroAgent.cloudNotConfigured.action': 'Configure',
+  'heteroAgent.cloudNotConfigured.action': 'Add token',
   'heteroAgent.cloudNotConfigured.desc':
-    'Configure your Claude Code token in agent profile to start sending messages.',
-  'heteroAgent.cloudNotConfigured.title': 'Cloud credentials required',
+    "Running Claude Code in the cloud needs it. You can send messages once it's added.",
+  'heteroAgent.cloudNotConfigured.title': 'Add a Claude Code token',
   'heteroAgent.apiMode.agentUnsupported': '{{name}} does not support LobeHub provider binding.',
   'heteroAgent.apiMode.configMissing':
     'Provider binding requires a provider and model. Open the agent profile to configure it.',
@@ -1111,8 +1111,8 @@ export default {
   'heteroAgent.cloudRepo.noRepos': 'No repositories configured. Add them in agent settings.',
   'heteroAgent.cloudRepo.multiSelected': '{{count}} repos selected',
   'heteroAgent.executionTarget.selectRequired.desc':
-    'Choose where this agent runs in the environment menu below, then send.',
-  'heteroAgent.executionTarget.selectRequired.title': 'No execution environment selected',
+    'Pick one below the input box, then send your message.',
+  'heteroAgent.executionTarget.selectRequired.title': 'Choose where to run',
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
@@ -1236,6 +1236,11 @@ export default {
     'Couldn’t confirm which agent this link opens. Check your connection, then try again.',
   'input.concurrencyLimit.desc': 'Send again when one finishes.',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
+  'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
+  'input.concurrencyLimit.workspace.titleWithCount_one':
+    'This workspace runs up to {{count}} task at once, and it is taken',
+  'input.concurrencyLimit.workspace.titleWithCount_other':
+    'This workspace runs up to {{count}} tasks at once, and all are taken',
   'input.concurrencyLimit.titleWithCount_one': 'Your plan runs up to {{count}} agent task at once',
   'input.concurrencyLimit.titleWithCount_other':
     'Your plan runs up to {{count}} agent tasks at once',
@@ -1939,16 +1944,16 @@ export default {
   'connectAgent.providerDesc.hermes': 'Personal agent platform',
 
   // Connect agent device guard banner
-  'platformAgent.deviceGuard.deviceOffline.title': 'Device not connected',
+  'platformAgent.deviceGuard.deviceOffline.title': '{{name}} is offline',
   'platformAgent.deviceGuard.deviceOffline.desc':
-    'The bound device is not connected. Run `lh connect` on that machine then refresh.',
-  'platformAgent.deviceGuard.platformUnavailable.title': '{{name}} not available',
+    'Open LobeHub on that device, or run lh connect there to reconnect.',
+  'platformAgent.deviceGuard.platformUnavailable.title': "{{name}} isn't installed on {{device}}",
   'platformAgent.deviceGuard.platformUnavailable.desc':
-    '{{name}} is not installed on the connected device.',
-  'platformAgent.deviceGuard.noDevice.title': 'No device bound',
-  'platformAgent.deviceGuard.noDevice.desc':
-    'This agent has no bound device. Edit the agent profile to configure one.',
-  'platformAgent.deviceGuard.refresh': 'Refresh',
+    'Install it there and check again, or change the device.',
+  'platformAgent.deviceGuard.noDevice.title': 'No device selected',
+  'platformAgent.deviceGuard.noDevice.desc': 'Choose a device to run on, then send your message.',
+  'platformAgent.deviceGuard.refresh': 'Check again',
+  'platformAgent.deviceGuard.changeDevice': 'Change device',
   'platformAgent.deviceGuard.configure': 'Configure',
   'platformAgent.deviceGuard.wakeFailed.desc': 'Check your plan and try again.',
   'platformAgent.deviceGuard.wakeFailed.title': "Couldn't start the cloud machine",

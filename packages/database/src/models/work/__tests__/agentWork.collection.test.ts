@@ -26,7 +26,7 @@ const run: AgentWorkRunContext = {
   operationId: 'op-collection',
   threadId,
   toolCallId: 'call-collection-1',
-  toolIdentifier: 'lobe-work',
+  toolIdentifier: 'builtin-work',
   topicId,
   userId,
 };
@@ -76,7 +76,7 @@ describe('WorkModel · agent collections', () => {
     expect(work).toMatchObject({
       resourceType: 'collection',
       title: 'Top ten CD shelf',
-      toolIdentifier: 'lobe-work',
+      toolIdentifier: 'builtin-work',
       type: 'collection',
       url: 'https://app.example.com/f/file-cd-2',
     });

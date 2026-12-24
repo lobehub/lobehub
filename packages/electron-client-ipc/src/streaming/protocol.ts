@@ -82,9 +82,16 @@ const qualityLimits = z.object({
   maxBitrate: z.number().int().min(100_000).max(200_000_000).optional(),
   /** Pixels on the picture's shorter side, e.g. 1080 for 1080p. The desktop and windows only. */
   maxShortSide: z.number().int().min(240).max(4320).optional(),
+  /**
+   * Pixels per point for the desktop and windows. 2 sends a Retina Mac's full detail whatever the
+   * viewer's screen, 1 one pixel per point. Left out, the full detail goes over the LAN and elsewhere
+   * the picture is no larger than the viewer's screen.
+   */
+  scale: z.union([z.literal(1), z.literal(2)]).optional(),
 });
 /** The viewer's limits on the picture; one left out is up to the publisher. */
 export type StreamQuality = z.infer<typeof qualityLimits>;
+export type StreamScale = NonNullable<StreamQuality['scale']>;
 
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
@@ -130,6 +137,8 @@ const controlSchema = z.discriminatedUnion('type', [
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
     /** Follows `quality`; absent from publishers that predate it. */
     quality: z.boolean().optional(),
+    /** Follows `quality.scale`; absent from publishers that predate it. */
+    scale: z.boolean().optional(),
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
     type: z.literal('sources'),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { atDensity } from '../display';
 import { fitWindowSize, toWindowEntries, windowResized } from '../windows';
 
 describe('toWindowEntries', () => {
@@ -32,6 +33,14 @@ describe('fitWindowSize', () => {
     expect(fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, display, undefined, 720)).toEqual(
       { height: 720, width: 960 },
     );
+  });
+
+  it('captures a window at one pixel per point at 1x', () => {
+    const display = { height: 982, pixelHeight: 1964, pixelWidth: 3024, width: 1512 };
+    expect(fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, atDensity(display, 1))).toEqual({
+      height: 600,
+      width: 800,
+    });
   });
 });
 

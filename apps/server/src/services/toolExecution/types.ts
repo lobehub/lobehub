@@ -218,7 +218,7 @@ export interface ToolExecutionContext {
   agentId?: string;
   /**
    * Server-side "call agent member" runner, injected per tool call by the agent
-   * runtime for group orchestration. The `lobe-group-management` server tool
+   * runtime for group orchestration. The `builtin-group-management` server tool
    * calls `agentMember.run(...)` to fork member op(s) and returns a `deferred`
    * result; the member barrier backfills + resumes/finishes the parked supervisor.
    */
@@ -345,6 +345,8 @@ export interface ToolExecutionContext {
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */
   isEval?: boolean;
+  /** Bind this dispatch to the same isolated visitor topic as the parent run. */
+  isolatedVisitorUserId?: string;
   /** Whether this tool call is executing inside an isolated sub-agent run. */
   isSubAgent?: boolean;
   /**

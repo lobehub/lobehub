@@ -635,6 +635,11 @@ export interface OperationCreationParams {
    */
   connectorOwnershipNote?: string;
   /**
+   * The parked operation this one carries on after a person approved, rejected
+   * or answered. Only links the two as one run for measuring its time.
+   */
+  continuesOperationId?: string;
+  /**
    * Device-access policy decision computed once per turn by
    * `resolveDeviceAccessPolicy`. Forwarded into `state.principal.policy.deviceAccess`
    * so the dispatch site can include `reason` in the audit entry without
@@ -686,6 +691,8 @@ export interface OperationCreationParams {
     sourceOperationId: string;
     sourceToolMessageIds: string[];
   };
+  /** Owner-scoped execution without owner context or any share grant. */
+  isolatedVisitorUserId?: string;
   /**
    * The client that started this run can execute relayed LLM attempts
    * (`llm_execute`). Stored on `state.host.llmExecutor`; a sub-agent run

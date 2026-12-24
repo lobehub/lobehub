@@ -110,16 +110,11 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Hotkey,
       WorkspaceSettingsTabs.Conversation,
     ]);
-    // A member's own memory is its own group right under Agent, as in personal settings.
-    const groupOrder = result.current.map((group) => group.key);
-    expect(groupOrder.indexOf(WorkspaceSettingsGroupKey.Memory)).toBe(
-      groupOrder.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
-    );
+    // A member's own memory settings close the Agent group, as in personal settings.
     expect(
-      result.current
-        .find((group) => group.key === WorkspaceSettingsGroupKey.Memory)
-        ?.items.map((item) => item.key),
-    ).toEqual([SettingsTabs.Memory]);
+      result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Agent)?.items.at(-1)
+        ?.key,
+    ).toBe(SettingsTabs.Memory);
     expect(generalGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.Profile,
     );
@@ -162,9 +157,9 @@ describe('workspace settings useCategory', () => {
       wrapper: wrapperWithMcpEvents,
     });
     const orderedKeys = withConnection.current.map((group) => group.key);
-    // Runtime sits under the Agent group that uses it (after Memory), before Connection.
+    // Runtime sits under the Agent group that uses it, before Connection.
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
-      orderedKeys.indexOf(WorkspaceSettingsGroupKey.Memory) + 1,
+      orderedKeys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
     );
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Connection)).toBe(
       orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource) + 1,

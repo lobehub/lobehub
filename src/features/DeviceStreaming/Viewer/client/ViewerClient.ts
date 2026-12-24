@@ -42,6 +42,12 @@ import {
 } from './viewerState';
 
 const MAX_DECODE_QUEUE = 2;
+/**
+ * How long a keyframe request may go unanswered while deltas keep arriving before it is sent again.
+ * Longer than the stream host's own request spacing (250 ms), which drops a request that comes too
+ * soon after the previous one.
+ */
+const KEYFRAME_RETRY_MS = 500;
 /** Main profile, level 5.1: covers a Simulator screen at 60 fps. */
 const HEVC_PROBE_CODEC = 'hvc1.1.6.L153.B0';
 const TICK_MS = 1000;
@@ -174,6 +180,7 @@ export class ViewerClient {
   private decoder?: VideoDecoder;
   private configuredCodec?: string;
   private waitingForKeyframe = true;
+  private lastKeyframeRequestMs = -Infinity;
   private chunkTimestamp = 0;
   private readonly decodeStartedAt = new Map<number, number>();
   private framesThisSecond = 0;
@@ -638,6 +645,7 @@ export class ViewerClient {
 
   private requestKeyframe() {
     this.waitingForKeyframe = true;
+    this.lastKeyframeRequestMs = performance.now();
     this.send({ type: 'keyframe' });
   }
 
@@ -675,7 +683,13 @@ export class ViewerClient {
       if (!unit.key) this.requestKeyframe();
       return;
     }
-    if (this.waitingForKeyframe && !unit.key) return;
+    if (this.waitingForKeyframe && !unit.key) {
+      // A request can be lost on the way, and nothing else would ask again: the picture would stay
+      // frozen while deltas keep arriving.
+      if (performance.now() - this.lastKeyframeRequestMs >= KEYFRAME_RETRY_MS)
+        this.requestKeyframe();
+      return;
+    }
     // A decoder that falls behind would show a picture drifting into the past; skip to a keyframe.
     if (!unit.key && decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
       this.requestKeyframe();

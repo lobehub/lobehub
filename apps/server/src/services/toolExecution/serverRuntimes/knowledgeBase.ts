@@ -7,8 +7,10 @@ import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { ProjectModel } from '@/database/models/project';
+import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { DEDICATED_KNOWLEDGE_BASE_TYPES } from '@/database/schemas';
+import { assertDocumentsMayLeaveLibrary, fileIntoLibrary } from '@/server/services/agentSpace';
 import { DocumentService } from '@/server/services/document';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
 import { updateDocumentFromInput } from '@/server/services/document/writeFlow';
@@ -55,6 +57,11 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         const knowledge = await agentModel.getAgentAssignedKnowledge(agentId);
         return knowledge.knowledgeBases.filter((k) => k.enabled && k.id).map((k) => k.id as string);
       };
+      // What the agent wrote itself. A share visitor is not the one it was written for.
+      const ownKnowledgeBaseId = async () =>
+        agentId && !context.agentShareVisitor
+          ? new AgentSpaceRepository(serverDB, userId, workspaceId).findId(agentId)
+          : undefined;
       // Every agent working inside a project — its coordinator, or a member
       // running one of its tasks — searches the project's knowledge too.
       const projectKnowledgeBaseIds = () => {
@@ -62,14 +69,16 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         if (taskId) return projectModel.getEnabledKnowledgeBaseIdsForTask(taskId);
         return Promise.resolve([]);
       };
-      const [agentIds, projectIds] = await Promise.all([
+      const [ownId, agentIds, projectIds] = await Promise.all([
+        ownKnowledgeBaseId(),
         agentKnowledgeBaseIds(),
         projectKnowledgeBaseIds(),
       ]);
-      return [...new Set([...agentIds, ...projectIds])];
+      return [...new Set([...(ownId ? [ownId] : []), ...agentIds, ...projectIds])];
     };
 
     const accessCtx = { serverDB, userId, workspaceId };
+    const libraryCtx = { db: serverDB, userId, workspaceId };
 
     // "No access" keeps a knowledge base usable on the agents it is mounted on.
     const resolveUsableKnowledgeBaseIds = async (restrictedIds: string[]) => {
@@ -156,7 +165,9 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
             ids,
           );
           try {
-            return await knowledgeBaseModel.addFilesToKnowledgeBase(knowledgeBaseId, ids);
+            return await fileIntoLibrary(libraryCtx, { ids, knowledgeBaseId }, () =>
+              knowledgeBaseModel.addFilesToKnowledgeBase(knowledgeBaseId, ids),
+            );
           } catch (e: any) {
             // PG unique-constraint violation on (knowledge_base_id, file_id).
             // Re-throw with a friendly message so the ExecutionRuntime's
@@ -201,13 +212,15 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
             updatedAt: kb.updatedAt,
           }));
         },
-        getKnowledgeItems: async ({ knowledgeBaseId, limit, offset }) => {
+        getKnowledgeItems: async ({ knowledgeBaseId, limit, offset, parentId }) => {
           await assertKnowledgeBaseReadable(knowledgeBaseId);
           const items = await knowledgeRepo.query({
             includeContent: false,
+            includePath: true,
             knowledgeBaseId,
             limit: limit + 1,
             offset,
+            parentId,
           });
           const hasMore = items.length > limit;
           const slice = hasMore ? items.slice(0, limit) : items;
@@ -217,6 +230,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
               fileType: item.fileType,
               id: item.id,
               name: item.name,
+              path: item.path,
               size: item.size,
               sourceType: item.sourceType,
               updatedAt: item.updatedAt,
@@ -225,6 +239,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         },
         removeFilesFromKnowledgeBase: async (knowledgeBaseId, ids) => {
           await assertKnowledgeBaseBrowsable(accessCtx, knowledgeBaseId);
+          await assertDocumentsMayLeaveLibrary(libraryCtx, { ids, knowledgeBaseId });
           return knowledgeBaseModel.removeFilesFromKnowledgeBase(knowledgeBaseId, ids);
         },
         removeKnowledgeBase: async (id) => {

@@ -42,6 +42,7 @@ interface FileContentResult {
   filename: string;
   /** Original character count when the stored text was cut at parse time. */
   originalCharCount?: number;
+  path?: string;
   preview?: string;
   totalCharCount?: number;
   totalLineCount?: number;
@@ -59,6 +60,7 @@ interface FileListItemResult {
   fileType: string;
   id: string;
   name: string;
+  path?: string;
   size: number;
   sourceType: string;
   updatedAt: Date;
@@ -130,6 +132,8 @@ interface KnowledgeBaseService {
     knowledgeBaseId: string;
     limit: number;
     offset: number;
+    /** Only the direct children of this folder. */
+    parentId?: string;
   }) => Promise<{ hasMore: boolean; items: FileListItemResult[] }>;
   removeFilesFromKnowledgeBase: (knowledgeBaseId: string, ids: string[]) => Promise<any>;
   removeKnowledgeBase: (id: string) => Promise<void>;
@@ -242,6 +246,8 @@ export class KnowledgeBaseExecutionRuntime {
 
       const { id, limit = 50, offset = 0 } = args;
       const cappedLimit = Math.min(limit, 100);
+      // Models often fill optional fields with "".
+      const parentId = args.parentId?.trim() || undefined;
 
       const knowledgeBase = await this.knowledgeBaseService.getKnowledgeBaseById(id);
 
@@ -249,16 +255,31 @@ export class KnowledgeBaseExecutionRuntime {
         return { content: `Knowledge base with ID "${id}" not found.`, success: false };
       }
 
+      // The listing is scoped to the knowledge base anyway; checking the folder first keeps a
+      // wrong ID from reading as an empty folder.
+      let folder: DocumentDetailResult | undefined;
+      if (parentId) {
+        folder = await this.documentService?.getDocumentById(parentId);
+        if (folder?.knowledgeBaseId !== id) {
+          return {
+            content: `Folder "${parentId}" not found in knowledge base \`${id}\`. Use the ID of a custom/folder item listed by viewKnowledgeBase, or omit parentId to list items at every level.`,
+            success: false,
+          };
+        }
+      }
+
       const result = await this.knowledgeBaseService.getKnowledgeItems({
         knowledgeBaseId: id,
         limit: cappedLimit,
         offset,
+        ...(parentId && { parentId }),
       });
 
       const items: KnowledgeBaseFileInfo[] = result.items.map((item) => ({
         fileType: item.fileType,
         id: item.id,
         name: item.name,
+        path: item.path,
         size: item.size,
         sourceType: item.sourceType,
         updatedAt: item.updatedAt,
@@ -274,11 +295,13 @@ export class KnowledgeBaseExecutionRuntime {
 
       let content = `**${knowledgeBase.name}** (ID: \`${knowledgeBase.id}\`)`;
       if (knowledgeBase.description) content += `\nDescription: ${knowledgeBase.description}`;
-      content += `\n\nShowing ${items.length} item(s) (offset: ${offset}):`;
+      const location = folder ? ` in folder "${folder.title || folder.id}"` : '';
+      content += `\n\nShowing ${items.length} item(s)${location} (offset: ${offset}):`;
 
       if (items.length > 0) {
         const fileLines = items.map(
-          (f) => `- \`${f.id}\` | ${f.sourceType} | ${f.name} | ${f.fileType} | ${f.size} bytes`,
+          (f) =>
+            `- \`${f.id}\` | ${f.sourceType} | ${f.path ?? f.name} | ${f.fileType} | ${f.size} bytes`,
         );
         content += '\n\n' + fileLines.join('\n');
       }
@@ -417,6 +440,7 @@ export class KnowledgeBaseExecutionRuntime {
                 fileId: file.fileId,
                 filename: file.filename,
                 originalChars: file.originalCharCount,
+                path: file.path,
                 range: window,
               }
             : {
@@ -424,6 +448,7 @@ export class KnowledgeBaseExecutionRuntime {
                 error: file.error,
                 fileId: file.fileId,
                 filename: file.filename,
+                path: file.path,
               },
         ),
       );
@@ -434,6 +459,7 @@ export class KnowledgeBaseExecutionRuntime {
           error: file.error,
           fileId: file.fileId,
           filename: file.filename,
+          path: file.path,
           // Preview what this window actually returned, so a paged read shows
           // its own first lines on the card instead of the file head.
           preview: window ? window.content.split('\n').slice(0, 5).join('\n') : file.preview,

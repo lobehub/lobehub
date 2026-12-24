@@ -5,16 +5,32 @@ import type { ErrorAttribution, ErrorCategory, ErrorSeverity } from './taxonomy'
 
 /**
  * Cloud-only business codes live in `ChatErrorType` (not `AgentRuntimeErrorType`)
- * because they're emitted solely by the managed LobeHub Cloud gateway. They're
- * still classified here, distinguished by the `9` tier digit of their
- * `numericId` (e.g. `E2902`). See `CLOUD_TIER_DIGIT` in `./taxonomy`.
+ * because they're emitted solely by LobeHub Cloud. They're still classified
+ * here, marked `cloudOnly`, and shown with a `C` prefix (e.g. `C2002`).
  */
 export type CloudErrorCode =
+  | typeof ChatErrorType.AgentConcurrencyLimitExceeded
+  | typeof ChatErrorType.AgentShareProviderNotSupported
+  | typeof ChatErrorType.ChannelAttachmentUnavailable
   | typeof ChatErrorType.FreePlanLimit
+  | typeof ChatErrorType.InsufficientBudgetForAgentRunFee
   | typeof ChatErrorType.InsufficientBudgetForModel
   | typeof ChatErrorType.LobeHubModelDeprecated
+  | typeof ChatErrorType.ManagedDeviceEnded
+  | typeof ChatErrorType.ManagedDeviceFrozen
+  | typeof ChatErrorType.ShareAttachmentTooLarge
+  | typeof ChatErrorType.ShareFileStorageExceeded
+  | typeof ChatErrorType.ShareFundingExhausted
+  | typeof ChatErrorType.ShareHeteroDeviceUnavailable
+  | typeof ChatErrorType.ShareHeterogeneousAgentUnsupported
+  | typeof ChatErrorType.ShareMessageLimitExceeded
+  | typeof ChatErrorType.SharePromptTooLong
+  | typeof ChatErrorType.ShareSpendLimitExceeded
   | typeof ChatErrorType.SubscriptionPlanLimit
-  | typeof ChatErrorType.WorkspaceModelRestricted;
+  | typeof ChatErrorType.WorkspaceFrozenByAdmin
+  | typeof ChatErrorType.WorkspaceFrozenByRiskControl
+  | typeof ChatErrorType.WorkspaceModelRestricted
+  | typeof ChatErrorType.WorkspaceSubscriptionInactive;
 
 /** Every code the spec table can classify. */
 export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType;
@@ -22,6 +38,8 @@ export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType;
 export interface ErrorCodeSpec {
   attribution: ErrorAttribution;
   category: ErrorCategory;
+  /** Only LobeHub Cloud emits this code; its reference starts with `C`. */
+  cloudOnly?: true;
   code: SpecErrorCode;
   /** Whether this error counts toward operational failure metrics. */
   countAsFailure: boolean;
@@ -40,12 +58,14 @@ export interface ErrorCodeSpec {
   isFallback?: boolean;
 
   /**
-   * Stable numeric identifier surfaced as `E<numericId>` (e.g. `E1001`).
+   * Stable numeric identifier surfaced as `E<numericId>` (e.g. `E1001`), or as
+   * `C<numericId>` for Cloud-only codes (e.g. `C2002`). The two series reuse the
+   * same digits for different errors, so digits alone do not name one.
    *
    * Append-only: once assigned, a (code, numericId) pair must never change so
    * that external docs / support tickets / SDKs can reference it long-term.
-   * Structure: digit 1 = category (`CATEGORY_NUMERIC_PREFIX`); digit 2 = tier
-   * (`0` OSS / `9` Cloud-only, see `CLOUD_TIER_DIGIT`); digits 3-4 = sequence.
+   * Structure: digit 1 = category (`CATEGORY_NUMERIC_PREFIX`); the rest is the
+   * sequence within that category and series.
    */
   numericId: number;
 
@@ -66,7 +86,7 @@ type SpecMap = Partial<Record<SpecErrorCode, ErrorCodeSpec>>;
  * To add a new code:
  *   1. Add it to `AgentRuntimeErrorType` in `@lobechat/types/agentRuntime.ts`
  *      (or `ChatErrorType` + `CloudErrorCode` above for Cloud-only codes).
- *   2. Add a spec entry here (Cloud-only codes use the `9` tier digit).
+ *   2. Add a spec entry here (Cloud-only codes set `cloudOnly`).
  *   3. Add a locale key `response.<code>` in `src/locales/default/error.ts`.
  *   4. (If user-side) add upstream message patterns in `./patterns.ts`.
  */
@@ -161,10 +181,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider unavailable from the caller geographic region.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.WorkspaceModelRestricted]: {
     code: ChatErrorType.WorkspaceModelRestricted,
-    numericId: 1901,
+    numericId: 1001,
+    cloudOnly: true,
     category: 'auth',
     severity: 'info',
     attribution: 'user',
@@ -172,6 +193,30 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description: 'A workspace admin restricted the requested LobeHub Cloud model for this member.',
+  },
+  [ChatErrorType.WorkspaceFrozenByAdmin]: {
+    code: ChatErrorType.WorkspaceFrozenByAdmin,
+    numericId: 1002,
+    cloudOnly: true,
+    category: 'auth',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Workspace was frozen by a LobeHub admin.',
+  },
+  [ChatErrorType.WorkspaceFrozenByRiskControl]: {
+    code: ChatErrorType.WorkspaceFrozenByRiskControl,
+    numericId: 1003,
+    cloudOnly: true,
+    category: 'auth',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Workspace was frozen automatically by risk control.',
   },
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
@@ -186,10 +231,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Account balance or billing quota exhausted.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.FreePlanLimit]: {
     code: ChatErrorType.FreePlanLimit,
-    numericId: 2901,
+    numericId: 2001,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -200,7 +246,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.InsufficientBudgetForModel]: {
     code: ChatErrorType.InsufficientBudgetForModel,
-    numericId: 2902,
+    numericId: 2002,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -211,7 +258,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.SubscriptionPlanLimit]: {
     code: ChatErrorType.SubscriptionPlanLimit,
-    numericId: 2903,
+    numericId: 2003,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -220,6 +268,105 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description:
       'LobeHub Cloud paid-plan allowance reached, or the plan tier does not cover the requested model.',
+  },
+  [ChatErrorType.InsufficientBudgetForAgentRunFee]: {
+    code: ChatErrorType.InsufficientBudgetForAgentRunFee,
+    numericId: 2004,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 402,
+    retryable: false,
+    countAsFailure: false,
+    description:
+      'Balance cannot pay the per-run agent fee; refused before the run starts, also on the user’s own key.',
+  },
+  [ChatErrorType.WorkspaceSubscriptionInactive]: {
+    code: ChatErrorType.WorkspaceSubscriptionInactive,
+    numericId: 2005,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description:
+      'Workspace’s paid subscription has lapsed; spending is blocked until it is renewed.',
+  },
+  [ChatErrorType.ShareSpendLimitExceeded]: {
+    code: ChatErrorType.ShareSpendLimitExceeded,
+    numericId: 2006,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Shared agent reached its monthly spend limit; recovers on the next reset.',
+  },
+  [ChatErrorType.ShareFundingExhausted]: {
+    code: ChatErrorType.ShareFundingExhausted,
+    numericId: 2007,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Shared agent’s visitor tips are spent and its owner’s monthly limit is reached.',
+  },
+  [ChatErrorType.ShareMessageLimitExceeded]: {
+    code: ChatErrorType.ShareMessageLimitExceeded,
+    numericId: 2008,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 429,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Visitor sent every message this shared agent allows them.',
+  },
+  [ChatErrorType.ShareFileStorageExceeded]: {
+    code: ChatErrorType.ShareFileStorageExceeded,
+    numericId: 2009,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description:
+      'Visitor attachments would exceed the shared agent’s file storage or its creator’s own.',
+  },
+  [ChatErrorType.ManagedDeviceEnded]: {
+    code: ChatErrorType.ManagedDeviceEnded,
+    numericId: 2010,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 410,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Managed cloud device was deleted because its service period ended.',
+  },
+  [ChatErrorType.ManagedDeviceFrozen]: {
+    code: ChatErrorType.ManagedDeviceFrozen,
+    numericId: 2011,
+    cloudOnly: true,
+    category: 'quota',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 402,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Managed cloud device is paused until its service is renewed.',
   },
 
   // ─── 3xxx Capacity ────────────────────────────────────────────────────
@@ -277,6 +424,20 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description: 'Local ComfyUI service is not reachable.',
+  },
+  // —— Cloud-only ——
+  [ChatErrorType.AgentConcurrencyLimitExceeded]: {
+    code: ChatErrorType.AgentConcurrencyLimitExceeded,
+    numericId: 3001,
+    cloudOnly: true,
+    category: 'capacity',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 429,
+    retryable: true,
+    countAsFailure: false,
+    description:
+      'User already has as many agent runs in flight as allowed; recovers when one finishes.',
   },
 
   // ─── 4xxx Request / Model ─────────────────────────────────────────────
@@ -373,10 +534,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'A user-attached file exceeds the size limit for inlining into the model request.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.LobeHubModelDeprecated]: {
     code: ChatErrorType.LobeHubModelDeprecated,
-    numericId: 4901,
+    numericId: 4001,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -384,6 +546,66 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description: 'Requested LobeHub Cloud model has been deprecated / removed.',
+  },
+  [ChatErrorType.SharePromptTooLong]: {
+    code: ChatErrorType.SharePromptTooLong,
+    numericId: 4002,
+    cloudOnly: true,
+    category: 'request',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 400,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Visitor’s message to a shared agent is too long.',
+  },
+  [ChatErrorType.ShareAttachmentTooLarge]: {
+    code: ChatErrorType.ShareAttachmentTooLarge,
+    numericId: 4003,
+    cloudOnly: true,
+    category: 'request',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 413,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Visitor’s turn carries too many files, or one that is too large.',
+  },
+  [ChatErrorType.ShareHeterogeneousAgentUnsupported]: {
+    code: ChatErrorType.ShareHeterogeneousAgentUnsupported,
+    numericId: 4004,
+    cloudOnly: true,
+    category: 'request',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Agent’s configuration cannot run for shared visitors.',
+  },
+  [ChatErrorType.AgentShareProviderNotSupported]: {
+    code: ChatErrorType.AgentShareProviderNotSupported,
+    numericId: 4005,
+    cloudOnly: true,
+    category: 'request',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Shared agent uses a provider that is not supported for visitors.',
+  },
+  [ChatErrorType.ChannelAttachmentUnavailable]: {
+    code: ChatErrorType.ChannelAttachmentUnavailable,
+    numericId: 4006,
+    cloudOnly: true,
+    category: 'request',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 400,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Channel message names a file its sender cannot attach there.',
   },
 
   // ─── 5xxx Safety ──────────────────────────────────────────────────────
@@ -461,6 +683,19 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description:
       'Provider closed the stream before sending a terminal event (stop / usage / error).',
+  },
+  // —— Cloud-only ——
+  [ChatErrorType.ShareHeteroDeviceUnavailable]: {
+    code: ChatErrorType.ShareHeteroDeviceUnavailable,
+    numericId: 6001,
+    cloudOnly: true,
+    category: 'network',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 409,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Device that runs the shared local CLI agent is offline or not set.',
   },
 
   // ─── 7xxx Stream / Runtime ────────────────────────────────────────────
@@ -762,6 +997,22 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider explicitly refused to produce an otherwise empty completion.',
   },
+  [AgentRuntimeErrorType.ModelOutputLimitReached]: {
+    code: AgentRuntimeErrorType.ModelOutputLimitReached,
+    numericId: 8016,
+    category: 'provider',
+    severity: 'warning',
+    // The default limit is ours (`stepOutputCap`), so the fix is too.
+    attribution: 'harness',
+    httpStatus: 471,
+    // The same request thinks just as long on a retry or another channel, and
+    // the used-up output is billed every time.
+    retryable: false,
+    routeFallback: false,
+    countAsFailure: true,
+    description:
+      'The output-token limit ended the turn before any answer, typically because thinking used it up.',
+  },
 
   // ─── 9xxx Config ──────────────────────────────────────────────────────
   [AgentRuntimeErrorType.InvalidOllamaArgs]: {
@@ -869,7 +1120,8 @@ export const getErrorCodeSpec = (
 };
 
 /**
- * Format an error code as its stable numeric reference, e.g. `E1001`.
+ * Format an error code as its stable numeric reference: `E1001`, or `C2002`
+ * for a Cloud-only code.
  * Returns `undefined` for codes that are not in the spec table.
  *
  * Use this when surfacing the error in places that need a stable, language-
@@ -879,22 +1131,33 @@ export const getErrorCodeSpec = (
 export const formatErrorRef = (code: SpecErrorCode | string | undefined): string | undefined => {
   const spec = getErrorCodeSpec(code);
   if (!spec) return undefined;
-  return `E${spec.numericId}`;
+  return `${spec.cloudOnly ? 'C' : 'E'}${spec.numericId}`;
 };
 
-const ERROR_REF_PATTERN = /^E(\d{4})$/;
+const ERROR_REF_PATTERN = /^([CE])(\d{4})$/;
+
+/** References Cloud-only codes had before the `C` series, still in old messages and tickets. */
+const FORMER_CLOUD_REFS: Record<string, CloudErrorCode> = {
+  E1901: ChatErrorType.WorkspaceModelRestricted,
+  E2901: ChatErrorType.FreePlanLimit,
+  E2902: ChatErrorType.InsufficientBudgetForModel,
+  E2903: ChatErrorType.SubscriptionPlanLimit,
+  E4901: ChatErrorType.LobeHubModelDeprecated,
+};
 
 /**
  * Inverse of `formatErrorRef`: parse `E1001` back into the matching error
- * code. Returns `undefined` if the ref doesn't correspond to a known spec.
+ * code. The former reference of a Cloud-only code still resolves. Returns
+ * `undefined` if the ref doesn't correspond to a known spec.
  */
 export const parseErrorRef = (ref: string | undefined): SpecErrorCode | undefined => {
   if (!ref) return undefined;
   const match = ERROR_REF_PATTERN.exec(ref);
   if (!match) return undefined;
-  const id = Number.parseInt(match[1], 10);
+  const id = Number.parseInt(match[2], 10);
+  const cloudOnly = match[1] === 'C';
   for (const spec of Object.values(ERROR_CODE_SPECS)) {
-    if (spec?.numericId === id) return spec.code;
+    if (spec?.numericId === id && !!spec.cloudOnly === cloudOnly) return spec.code;
   }
-  return undefined;
+  return FORMER_CLOUD_REFS[ref];
 };

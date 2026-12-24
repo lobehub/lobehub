@@ -1,4 +1,5 @@
 import type { BuiltinInspector } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 /**
  * Builtin tools inspector registry
@@ -46,7 +47,10 @@ export const getBuiltinInspector = (
 ): BuiltinInspector | undefined => {
   if (!identifier || !apiName) return undefined;
 
-  const toolset = builtinToolInspectors[identifier];
+  // Calls persisted before a tool was renamed still carry its legacy id.
+  const toolset =
+    builtinToolInspectors[identifier] ??
+    builtinToolInspectors[normalizeBuiltinToolIdentifier(identifier)];
   if (!toolset) return undefined;
 
   return toolset[apiName];

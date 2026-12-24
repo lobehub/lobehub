@@ -60,7 +60,7 @@ describe('skill capture workflow rules', () => {
 
   it('ignores the background self-iteration tools', () => {
     expect(isWorkflowTool('agent-signal-skill-management')).toBe(false);
-    expect(isWorkflowTool('lobe-self-feedback-intent')).toBe(false);
+    expect(isWorkflowTool('builtin-self-feedback-intent')).toBe(false);
     expect(isWorkflowTool('lobe-web-browsing')).toBe(true);
     expect(isWorkflowTool(null)).toBe(false);
     expect(toToolKey('lobe-web-browsing', 'search')).toBe('lobe-web-browsing/search');

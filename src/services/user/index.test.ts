@@ -16,6 +16,7 @@ const mockLambdaClient = vi.hoisted(() => ({
     reviseOnboardingUnderstanding: { mutate: vi.fn() },
     startOnboardingUnderstanding: { mutate: vi.fn() },
     updateAvatar: { mutate: vi.fn() },
+    updateBio: { mutate: vi.fn() },
     updateFullName: { mutate: vi.fn() },
     updatePreference: { mutate: vi.fn() },
     updateGuide: { mutate: vi.fn() },
@@ -212,6 +213,16 @@ describe('UserService', () => {
       await userService.updateFullName('John Doe');
 
       expect(mockLambdaClient.user.updateFullName.mutate).toHaveBeenCalledWith('John Doe');
+    });
+  });
+
+  describe('updateBio', () => {
+    it('should call lambdaClient.user.updateBio.mutate with bio string', async () => {
+      mockLambdaClient.user.updateBio.mutate.mockResolvedValueOnce({ success: true });
+
+      await userService.updateBio('Building AI agents');
+
+      expect(mockLambdaClient.user.updateBio.mutate).toHaveBeenCalledWith('Building AI agents');
     });
   });
 

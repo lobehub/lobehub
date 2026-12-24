@@ -62,6 +62,21 @@ describe('useQualityMenu', () => {
     ]);
   });
 
+  it('offers the pixel density only when the streamed Mac follows it', () => {
+    const scaleKeys = (options: Partial<QualityMenuOptions>) =>
+      setup(options)
+        .choices.filter(({ key }) => key.startsWith('scale'))
+        .map(({ key }) => key);
+    expect(scaleKeys({ scaleSupported: true })).toEqual(['scale-auto', 'scale-2', 'scale-1']);
+    expect(scaleKeys({ scaleSupported: false })).toEqual([]);
+    expect(scaleKeys({ resizable: false, scaleSupported: true })).toEqual([]);
+
+    const { choices, menu, onChange } = setup({ quality: { scale: 1 }, scaleSupported: true });
+    expect(menu.active).toBe(true);
+    choices.find(({ key }) => key === 'scale-2')!.onCheckedChange();
+    expect(onChange).toHaveBeenCalledWith({ scale: 2 });
+  });
+
   it('leaves resolution out for a source of fixed size, also from the highlight', () => {
     const { choices, menu } = setup({ quality: { maxShortSide: 1080 }, resizable: false });
     expect(choices.some(({ key }) => key.startsWith('maxShortSide'))).toBe(false);

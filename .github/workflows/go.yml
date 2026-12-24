@@ -1,0 +1,118 @@
+name: Go CI
+
+# The Go services, and the files generated for them. A change of the Drizzle
+# schema runs this too: it can break a query of a Go service.
+on:
+  push:
+    branches:
+      - main
+      - canary
+    paths: &paths
+      - '.github/workflows/go.yml'
+      - 'go/**'
+      - 'package.json'
+      # Some defaults of the schema come from here.
+      - 'packages/const/src/**'
+      - 'packages/database/migrations/**'
+      - 'packages/database/src/schemas/**'
+      - 'packages/database/src/types/**'
+      - 'packages/proto/**'
+      - 'proto/**'
+      - 'scripts/exportGoSchema.mts'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
+jobs:
+  test:
+    name: Go Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres: &postgres
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        ports:
+          - 5432:5432
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Format
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+  generated:
+    name: Generated Files and TypeScript Client
+    runs-on: ubuntu-latest
+    services:
+      postgres: *postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The base of a pull request is the first parent of its merge commit.
+          fetch-depth: 2
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Install deps
+        run: pnpm i
+
+      - name: Regenerate
+        run: |
+          bun run go:generate
+          go -C go mod tidy
+
+      - name: Committed copies are current
+        run: |
+          git add --intent-to-add go packages/proto
+          git diff --exit-code HEAD -- go packages/proto || {
+            echo '::error::Run "bun run go:generate" and commit the result.'
+            exit 1
+          }
+
+      - name: Protobuf changes keep old callers working
+        if: github.event_name == 'pull_request'
+        run: |
+          if git cat-file -e HEAD^1:proto/buf.yaml; then
+            git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+            cd proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 breaking --against "$RUNNER_TEMP/base/proto"
+          fi
+
+      - name: TypeScript client against the Go service
+        run: go -C go test -count=1 -run '^TestTypeScriptClient$' ./server
+        env:
+          GO_TEST_TYPESCRIPT: '1'

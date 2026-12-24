@@ -67,7 +67,6 @@ export enum WorkspaceSettingsGroupKey {
   Connection = 'connection',
   Data = 'data',
   General = 'general',
-  Memory = 'memory',
   Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
@@ -309,26 +308,19 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Labels,
               label: t('workspaceSetting.tab.labels'),
             },
-          ].filter(Boolean) as WorkspaceSettingCategoryItem[],
-          key: WorkspaceSettingsGroupKey.Agent,
-          scope: 'space',
-          title: t('workspaceSetting.group.agent'),
-        },
-        // The member's own memory, right under the Agent group as in personal
-        // settings. Its pages are personal in every space, so each links to
-        // `/settings/memory/*`; it sits in the space set to stay next to Agent.
-        {
-          items: [
+            // The member's own memory settings, listed where personal settings
+            // list them. They are personal in every space, so the item opens
+            // the personal page.
             {
               href: `/settings/${SettingsTabs.Memory}`,
               icon: BrainCircuit,
               key: SettingsTabs.Memory,
               label: t('tab.memory'),
             },
-          ],
-          key: WorkspaceSettingsGroupKey.Memory,
+          ].filter(Boolean) as WorkspaceSettingCategoryItem[],
+          key: WorkspaceSettingsGroupKey.Agent,
           scope: 'space',
-          title: t('tab.memory'),
+          title: t('workspaceSetting.group.agent'),
         },
         // What the workspace's agents run on and spend: machines, coding-agent
         // subscriptions, code environments and the drive. Each item keeps its

@@ -1037,6 +1037,8 @@ export default {
     'Visitor runs stop once this month’s spend on this agent reaches the cap. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitTipsHint':
     'Caps what you pay for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
+  'share.settings.limits.monthlySpendLimitWorkspaceTipsHint':
+    'Caps what the workspace pays for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitUnit': 'USD',
   'share.settings.limits.saved': 'Limits saved',
   'share.settings.limits.title': 'Limits',
@@ -1185,6 +1187,8 @@ export default {
   'share.settings.tips.styleHint':
     'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
   'share.settings.tips.title': 'Visitor tips',
+  'share.settings.tips.workspaceDesc':
+    'Visitors can tip this agent. Tips pay for visitor runs before the workspace budget. They can’t be withdrawn, expire 6 months after they’re given, and are lost if the agent is permanently deleted.',
   'share.settings.title': 'Share agent',
   'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
   'share.settings.usage.conversations': 'Topics',
@@ -1213,6 +1217,9 @@ export default {
   'share.settings.usage.tips.monthSpend': 'Paid by tips this month',
   'share.settings.usage.tips.monthSpendHint': 'Not counted toward your monthly spend cap.',
   'share.settings.usage.tips.title': 'Tips',
+  'share.settings.usage.tips.workspaceBalanceHint':
+    'Spent on visitor runs before the workspace budget.',
+  'share.settings.usage.tips.workspaceMonthSpendHint': 'Not counted toward the monthly spend cap.',
   'share.settings.usage.views': 'Page views',
   'share.settings.usage.viewsHint': 'Repeat views included. Your own previews are excluded.',
   'share.settings.usage.visitors': 'Users',

@@ -1,6 +1,6 @@
 import type { ChatSemanticSearchChunk, FileSearchResult } from '@lobechat/types';
 
-export const KnowledgeBaseIdentifier = 'lobe-knowledge-base';
+export const KnowledgeBaseIdentifier = 'builtin-knowledge-base';
 
 export const KnowledgeBaseApiName = {
   addFiles: 'addFiles',
@@ -34,6 +34,8 @@ export interface KnowledgeBaseDocumentResult {
   documentId: string;
   fileId?: string;
   knowledgeBaseId: string;
+  /** Location in the knowledge base. Absent at the root. */
+  path?: string;
   relevance: number;
   snippet: string;
   title: string;
@@ -73,6 +75,8 @@ export interface FileContentDetail {
   error?: string;
   fileId: string;
   filename: string;
+  /** Location in its library. Absent at the root. */
+  path?: string;
   preview?: string;
   /** 1-based inclusive start line of the returned window. */
   startLine?: number;
@@ -107,12 +111,16 @@ export interface ViewKnowledgeBaseArgs {
   id: string;
   limit?: number;
   offset?: number;
+  /** Only the direct children of this folder. Omit to list items at every level. */
+  parentId?: string;
 }
 
 export interface KnowledgeBaseFileInfo {
   fileType: string;
   id: string;
   name: string;
+  /** Location in the knowledge base. Absent at the root. */
+  path?: string;
   size: number;
   sourceType: string;
   updatedAt: Date;

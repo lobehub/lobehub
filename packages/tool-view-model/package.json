@@ -10,9 +10,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@lobechat/const": "workspace:*"
-  },
-  "devDependencies": {
+    "@lobechat/const": "workspace:*",
     "@lobechat/types": "workspace:*"
   }
 }

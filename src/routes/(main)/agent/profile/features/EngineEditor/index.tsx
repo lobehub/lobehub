@@ -24,7 +24,9 @@ import { useHeteroAuthRows } from '@/features/HeterogeneousAgent/AuthMode';
 import HeteroDefaultSelection, {
   useHasHeteroDefaultSelection,
 } from '@/features/HeterogeneousAgent/DefaultSelection';
-import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
+import ReasoningEffortSelect, {
+  useHasReasoningEffortSelect,
+} from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
@@ -52,6 +54,7 @@ const EngineEditor = memo(() => {
   const selectedModel = useAiInfraStore(
     aiModelSelectors.getEnabledModelById(config?.model ?? '', config?.provider ?? ''),
   );
+  const hasReasoningEffortSelect = useHasReasoningEffortSelect(config?.model, config?.provider);
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
@@ -205,7 +208,7 @@ const EngineEditor = memo(() => {
                   layout: 'horizontal' as const,
                   minWidth: undefined,
                 },
-                ...(config?.model && config.provider
+                ...(config?.model && config.provider && hasReasoningEffortSelect
                   ? [
                       {
                         children: (

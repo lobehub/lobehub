@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  */
+import { errors } from 'oidc-provider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RouteRequest } from '@/server/utils/routeRequest';
@@ -84,7 +85,9 @@ describe('POST /oidc/consent', () => {
   });
 
   it('returns 400 when the interaction session is gone', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(
+      new errors.SessionNotFound('interaction session not found'),
+    );
 
     const response = await POST(createRequest({ consent: 'accept', uid: 'uid-1' }));
 

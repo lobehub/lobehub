@@ -23,6 +23,7 @@ import { CompletionLifecycle } from './CompletionLifecycle';
 import { getServerHooks } from './hooks/serverHooks';
 import type { SerializedHook } from './hooks/types';
 import { OperationTraceRecorder } from './OperationTraceRecorder';
+import { endRunMeter } from './runMeterReport';
 import { createDefaultSnapshotStore } from './snapshotStore';
 
 const log = debug('lobe-server:abandon-operation');
@@ -416,6 +417,13 @@ export class AbandonOperationService {
           origin.userId,
           origin.workspaceId,
         ).settleLive(operationId, 'error');
+        // The dispatch above skips a sub-agent, whose run is measured all the same.
+        await endRunMeter({
+          lost: true,
+          operationId,
+          reason: 'error',
+          userId: origin.userId,
+        });
         if (settled) {
           log('[%s] durable row settled by abandon safety net', operationId);
         }
@@ -752,6 +760,8 @@ export class AbandonOperationService {
         );
       }
     } finally {
+      // The lifecycle above is skipped for a run without hooks or a proven owner.
+      await endRunMeter({ lost: true, operationId, reason: 'error', userId: op.userId });
       // Last, because the lifecycle's terminal write above sets the counters
       // it has no state for to null, which would erase the totals written here.
       if ((op.metadata as Record<string, unknown> | null)?.heterogeneousRuntimeConfig) {

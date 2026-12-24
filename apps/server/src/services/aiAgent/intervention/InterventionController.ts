@@ -19,7 +19,9 @@ import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
+import { endHeteroRun } from '@/server/services/heterogeneousAgent/runReport';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
 import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
 import { releaseHeteroSteers } from '../steerQueue/hetero';
@@ -316,6 +318,12 @@ export class InterventionController {
       if (settled) {
         await this.settleInterruptedRunFee(resolvedOperationId);
         const row = await readOperationRow();
+        await endHeteroRun({
+          operationId: resolvedOperationId,
+          reason: 'interrupted',
+          userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId,
+        });
         await settleHeteroTrace({
           db: this.deps.db,
           keepSources: true,
@@ -527,6 +535,7 @@ export class InterventionController {
         status: 'interrupted',
       });
     }
+    await endRunMeter({ operationId, reason: 'interrupted', userId: operation.userId });
 
     // A group member stopped on its approval never reaches its own completion,
     // so its bridge never fires and the supervisor stays parked on the member

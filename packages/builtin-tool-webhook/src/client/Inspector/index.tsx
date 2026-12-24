@@ -38,7 +38,7 @@ const WebhookInspector = ({
   const params = args ?? partialArgs ?? {};
   const pending = isArgumentsStreaming || isLoading;
 
-  const title = t(`builtins.lobe-webhook.apiName.${apiName}` as any);
+  const title = t(`builtins.builtin-webhook.apiName.${apiName}` as any);
   const subject =
     pluginState?.webhook?.name?.trim() ||
     pluginState?.name?.trim() ||
@@ -70,7 +70,7 @@ const WebhookInspector = ({
       )}
       {failed && (
         <Text as={'span'} color={cssVar.colorError} fontSize={12} style={{ marginInlineStart: 6 }}>
-          {t('builtins.lobe-webhook.inspector.failed')}
+          {t('builtins.builtin-webhook.inspector.failed')}
         </Text>
       )}
     </div>

@@ -61,7 +61,7 @@ const summarize = (work: WorkItem, imageCount?: number): WorkSummary => ({
 });
 
 /**
- * The `lobe-work` tools: the agent registers collections and links it produced
+ * The `builtin-work` tools: the agent registers collections and links it produced
  * as Works of this run. The run (conversation, operation, tool call) comes
  * from the execution context, never from the model, and the agent can change
  * only the Works it created in this conversation (`findAgentManagedWork`).

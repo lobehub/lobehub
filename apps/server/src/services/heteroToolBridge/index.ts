@@ -46,6 +46,8 @@ const log = debug('lobe-server:hetero-tool-bridge');
  * anchored to a native run's messages). They stay out of the bridge.
  */
 const EXCLUDED_BUILTIN_IDS = new Set([
+  // A CLI agent drives artboards with `lh artboard`.
+  'builtin-artboard',
   'claude-code',
   'lobe-activator',
   'lobe-agent',
@@ -53,7 +55,7 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-canvas',
   'lobe-cloud-sandbox',
   'lobe-local-system',
-  'lobe-page-agent',
+  'builtin-page-agent',
   'lobe-remote-device',
   'builtin-skills',
   // The skills tool before its rename; never registered, kept so a stray id stays excluded.

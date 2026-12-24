@@ -50,6 +50,7 @@ import { notAgentShareDocument } from '../../utils/documentVisibility';
 import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../utils/fileTypeCategory';
 import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
+import { findFolderPaths } from './folderPaths';
 import { naturalNameKey } from './naturalSort';
 import {
   inspectDocumentTree as inspectTree,
@@ -277,6 +278,8 @@ export interface KnowledgeItem {
   knowledgeBaseIds?: string[];
   metadata?: Record<string, any> | null;
   name: string;
+  /** Location from the library root (`okx/spot/rest.md`). Set by `includePath`, never at the root. */
+  path?: string;
   size: number;
   slug?: string | null;
   /**
@@ -569,6 +572,7 @@ export class KnowledgeRepo {
     excludeKnowledgeBaseIds,
     includeContent = true,
     includeContentPreview = false,
+    includePath = false,
     filesOnly,
     knowledgeBaseId,
     showFilesInKnowledgeBase,
@@ -614,6 +618,8 @@ export class KnowledgeRepo {
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
           ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
           : undefined,
+        // A page created in the library keeps its file row while it is in the agent's trash.
+        knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
       ],
       knowledgeBaseId,
       sourceFilter,
@@ -664,7 +670,17 @@ export class KnowledgeRepo {
       .limit(limit)
       .offset(offset);
 
-    return rows.map(toKnowledgeItem);
+    const items = rows.map(toKnowledgeItem);
+    if (!includePath) return items;
+
+    const folders = await findFolderPaths(this.db, this.scope(), {
+      ids: items.map(({ id }) => id),
+      knowledgeBaseIds: knowledgeBaseId ? [knowledgeBaseId] : undefined,
+    });
+    return items.map((item) => {
+      const folder = folders.get(item.id);
+      return folder ? { ...item, path: folder + item.name } : item;
+    });
   }
 
   /**

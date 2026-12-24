@@ -276,6 +276,7 @@ export const startOperation = async (
       includeFinalState: input.includeFinalState,
       llmExecutor,
       agentConfig,
+      isolatedVisitorUserId: ctx.isolatedVisitorUserId,
       agentShareVisitor: shareGate
         ? {
             agentId: shareGate.agentId,
@@ -295,7 +296,7 @@ export const startOperation = async (
             // (`agentConfig.knowledgeBases`, already blanked by
             // `applyShareGateToAgentConfig` in `execAgent`), never from visitor
             // input. Lets `isShareBlockedDataToolCall` scope
-            // `lobe-knowledge-base.viewKnowledgeBase`'s `id` argument to
+            // `builtin-knowledge-base.viewKnowledgeBase`'s `id` argument to
             // knowledge bases actually mounted on this agent.
             knowledgeBaseIds: (agentConfig.knowledgeBases ?? [])
               .filter((kb: { enabled?: boolean | null; id?: string | null }) => kb.enabled && kb.id)
@@ -396,6 +397,7 @@ export const startOperation = async (
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
+      ...(approvalSourceOperationId && { continuesOperationId: approvalSourceOperationId }),
       ...(providedApprovalResolutionRequestId && approvalSourceOperationId
         ? {
             interventionResolution: {
@@ -483,7 +485,7 @@ export const startOperation = async (
     // registered under the visitor's id (`streamOwnerUserId`), so the
     // visitor's own `sub` matches.
     let gatewayToken: string | undefined;
-    if (!deps.withholdGatewayToken) {
+    if (!deps.withholdGatewayToken && !ctx.isolatedVisitorUserId) {
       try {
         gatewayToken = await traceStartStage('sign_gateway_token', () =>
           signUserJWT(shareGate?.visitorUserId ?? deps.userId),

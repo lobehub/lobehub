@@ -4,6 +4,7 @@ import {
   LobeActivatorIdentifier,
 } from '@lobechat/builtin-tool-activator';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { ActionIcon, Avatar, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -71,14 +72,18 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     const { getStagedArguments, stageArguments, stagedArguments } = useStagedArguments(id);
 
     const pluginMeta = useToolStore(toolSelectors.getMetaById(identifier));
-    const isBuiltin = builtinToolIdentifiers.includes(identifier);
+    const builtinIdentifier = normalizeBuiltinToolIdentifier(identifier);
+    const isBuiltin = builtinToolIdentifiers.includes(builtinIdentifier);
 
     const toolTitle = isBuiltin
-      ? t(`builtins.${identifier}.title`, { defaultValue: identifier, ns: 'plugin' })
+      ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
       : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier);
 
     const actionTitle = isBuiltin
-      ? t(`builtins.${identifier}.apiName.${apiName}`, { defaultValue: apiName, ns: 'plugin' })
+      ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
+          defaultValue: apiName,
+          ns: 'plugin',
+        })
       : apiName;
 
     const parsedArgs = useMemo(

@@ -171,6 +171,7 @@ export class UserModel {
     const result = await this.db
       .select({
         avatar: users.avatar,
+        bio: users.bio,
         agentOnboarding: users.agentOnboarding,
         createdAt: users.createdAt,
         email: users.email,
@@ -233,6 +234,7 @@ export class UserModel {
 
     return {
       avatar: state.avatar || undefined,
+      bio: state.bio ?? null,
       agentOnboarding: state.agentOnboarding || undefined,
       createdAt: state.createdAt,
       email: state.email || undefined,
