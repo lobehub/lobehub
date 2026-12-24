@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PageCollabState } from '../store/initialState';
-import { applyRoomStatus } from './roomStatus';
+import { applyRoomStatus, resolveRoomRefusal } from './roomStatus';
 
 const target = (collab: Partial<PageCollabState>) => {
   let state = { access: 'edit', pending: 0, status: 'connecting', ...collab } as PageCollabState;
@@ -63,5 +63,32 @@ describe('applyRoomStatus', () => {
     applyRoomStatus('synced', page);
 
     expect(page.waitForBody).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('resolveRoomRefusal', () => {
+  // The room never held the page, so editing its stored body alone loses nothing.
+  it('edits a page too large for a room alone when large documents are on', () => {
+    expect(resolveRoomRefusal({ joined: false, largeDocument: true, reason: 'too_large' })).toBe(
+      'single_writer',
+    );
+  });
+
+  it('keeps the page read-only while large documents are off', () => {
+    expect(resolveRoomRefusal({ joined: false, largeDocument: false, reason: 'too_large' })).toBe(
+      'read_only',
+    );
+  });
+
+  it('keeps a page that filled up after joining read-only', () => {
+    expect(resolveRoomRefusal({ joined: true, largeDocument: true, reason: 'too_large' })).toBe(
+      'read_only',
+    );
+  });
+
+  it('keeps a deleted page read-only', () => {
+    expect(resolveRoomRefusal({ joined: false, largeDocument: true, reason: 'deleted' })).toBe(
+      'read_only',
+    );
   });
 });

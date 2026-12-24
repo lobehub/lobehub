@@ -440,6 +440,8 @@
   "pageEditor.collab.presence.title": "Also on this page",
   "pageEditor.collab.presence.trigger": "People on this page",
   "pageEditor.collab.retry": "Retry",
+  "pageEditor.collab.singleWriter.description": "You can keep editing. One member edits this page at a time.",
+  "pageEditor.collab.singleWriter.title": "This page is too large for live collaboration for now",
   "pageEditor.collab.status.connecting": "Connecting…",
   "pageEditor.collab.status.error": "Couldn't sync this page.",
   "pageEditor.collab.status.offline": "Offline. Edits sync when you reconnect.",

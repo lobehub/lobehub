@@ -2,10 +2,12 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  markRoomTooLarge,
   markRoomUnreadable,
   MAX_ROOM_RESETS,
   noteRoomReset,
   resetRoomFallbacks,
+  useRoomFallback,
   useRoomUnreadable,
 } from './roomFallback';
 
@@ -28,5 +30,15 @@ describe('room fallback', () => {
     act(() => markRoomUnreadable('doc_1'));
 
     expect(result.current).toBe(true);
+  });
+
+  it('tells a mounted page its room refused it as too large', () => {
+    const { result } = renderHook(() => useRoomFallback('doc_1'));
+    expect(result.current).toBeUndefined();
+
+    act(() => markRoomTooLarge('doc_1'));
+
+    expect(result.current).toBe('too_large');
+    expect(renderHook(() => useRoomUnreadable('doc_1')).result.current).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { NoticeAlert } from '@/components/NoticeAlert';
 
 import { usePageEditorStore } from '../store';
+import { useRoomFallback } from './roomFallback';
 
 const BANNER_STYLE: CSSProperties = {
   insetBlockStart: 0,
@@ -19,6 +20,11 @@ const NOTICE = {
     description: 'pageEditor.collab.deleted.description',
     title: 'pageEditor.collab.deleted.title',
     type: 'warning',
+  },
+  single_writer: {
+    description: 'pageEditor.collab.singleWriter.description',
+    title: 'pageEditor.collab.singleWriter.title',
+    type: 'info',
   },
   near_full: {
     description: 'pageEditor.collab.nearFull.description',
@@ -34,10 +40,13 @@ const NOTICE = {
 
 const CollabBlockedBanner = memo(() => {
   const { t } = useTranslation('file');
-  const notice = usePageEditorStore((s) => {
+  const documentId = usePageEditorStore((s) => s.documentId);
+  const singleWriter = useRoomFallback(documentId) === 'too_large';
+  const roomNotice = usePageEditorStore((s) => {
     if (s.collab?.blocked) return s.collab.blocked;
     return s.collab?.capacity === 'near_full' ? 'near_full' : undefined;
   });
+  const notice = singleWriter ? 'single_writer' : roomNotice;
   if (!notice) return null;
 
   return (

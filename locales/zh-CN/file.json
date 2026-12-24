@@ -440,6 +440,8 @@
   "pageEditor.collab.presence.title": "同时在此页面",
   "pageEditor.collab.presence.trigger": "此页面上的协作者",
   "pageEditor.collab.retry": "重试",
+  "pageEditor.collab.singleWriter.description": "你仍可以继续编辑，同一时间只有一位成员能编辑此页面。",
+  "pageEditor.collab.singleWriter.title": "这个页面太大，暂时不支持多人实时协同",
   "pageEditor.collab.status.connecting": "连接中…",
   "pageEditor.collab.status.error": "页面同步失败。",
   "pageEditor.collab.status.offline": "已离线，重新连接后会自动同步。",

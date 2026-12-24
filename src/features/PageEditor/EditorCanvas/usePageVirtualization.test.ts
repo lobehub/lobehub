@@ -8,9 +8,17 @@ import { create } from 'zustand';
 import { usePageVirtualization } from './usePageVirtualization';
 
 const store = vi.hoisted(() => ({ current: undefined as any }));
+const flags = vi.hoisted(() => ({ largeDocument: true }));
 
 vi.mock('@/store/document', () => ({
   useDocumentStore: (selector: (state: unknown) => unknown) => store.current(selector),
+}));
+
+vi.mock('@/store/serverConfig', () => ({
+  serverConfigSelectors: {
+    enableLargeDocument: (s: { largeDocument: boolean }) => s.largeDocument,
+  },
+  useServerConfigStore: (selector: (state: unknown) => unknown) => selector(flags),
 }));
 
 const body = (blocks: number) => ({
@@ -32,7 +40,17 @@ const setDocument = (id: string, editorData: unknown) =>
 
 describe('usePageVirtualization', () => {
   beforeEach(() => {
+    flags.largeDocument = true;
     store.current = create(() => ({ documents: {} as Record<string, unknown> }));
+  });
+
+  // Virtualizing a long page ships behind the large_document flag.
+  it('keeps a long page on the standard surface while large documents are off', () => {
+    flags.largeDocument = false;
+    setDocument('doc-1', LONG);
+    const { result } = renderHook(() => usePageVirtualization('doc-1'));
+
+    expect(result.current).toBe(false);
   });
 
   it('stays on the standard surface until the body loads, then virtualizes a long one', () => {

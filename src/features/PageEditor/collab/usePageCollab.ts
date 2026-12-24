@@ -18,8 +18,13 @@ import { loroServiceOf } from './loroService';
 import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offlineEdits';
 import { getPresenceColor, type PresenceAwarenessData } from './presence';
 import { PAGE_ROOM_UNREADABLE_CODE, PageCollabProvider } from './provider';
-import { markRoomUnreadable, noteRoomReset, useRoomUnreadable } from './roomFallback';
-import { applyRoomStatus } from './roomStatus';
+import {
+  markRoomTooLarge,
+  markRoomUnreadable,
+  noteRoomReset,
+  useRoomFallback,
+} from './roomFallback';
+import { applyRoomStatus, resolveRoomRefusal } from './roomStatus';
 import { usePresenceColor } from './usePresenceColor';
 import { useTabAway } from './useTabAway';
 import { whenBodyFilled } from './whenBodyFilled';
@@ -45,6 +50,9 @@ const readGatewayUrl = () => {
 
 export const usePageCollabAvailable = () => !!readGatewayUrl();
 
+const readLargeDocument = () =>
+  getServerConfigStoreState()?.featureFlags?.enableLargeDocument === true;
+
 export const usePageCollabEnabled = () => {
   const labEnabled = useUserStore(labPreferSelectors.enablePageCollab);
   const available = usePageCollabAvailable();
@@ -65,10 +73,9 @@ export const usePageCollabEligible = (documentId: string | undefined) => {
     const document = documentId ? s.documentDetailMap[documentId]?.document : undefined;
     return !!document && !document.workspaceId;
   });
-  const unreadable = useRoomUnreadable(documentId);
-  return (
-    usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage && !unreadable
-  );
+  // A page whose room is unreadable or too large stays on its stored body.
+  const fallback = useRoomFallback(documentId);
+  return usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage && !fallback;
 };
 
 export const usePageCollab = (documentId: string | undefined, onReset?: () => void) => {
@@ -107,7 +114,17 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
       getGatewayMux({ gatewayUrl }),
       {
         onAccess: (access) => setCollab({ access }),
-        onBlocked: (blocked) => setCollab({ blocked }),
+        onBlocked: (blocked) => {
+          const refusal = resolveRoomRefusal({
+            joined: storeApi.getState().collab?.status === 'synced',
+            largeDocument: readLargeDocument(),
+            reason: blocked,
+          });
+          // Leaving the room tears this session down; the page reopens on its
+          // stored body, which saves under the edit lock.
+          if (refusal === 'single_writer') markRoomTooLarge(documentId!);
+          else setCollab({ blocked });
+        },
         onCapacity: (capacity) => setCollab({ capacity }),
         onLocalEdit: () => {
           if (!storeApi.getState().collab?.edited) setCollab({ edited: true });
