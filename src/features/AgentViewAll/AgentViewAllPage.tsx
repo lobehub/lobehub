@@ -13,7 +13,6 @@ import {
   Flexbox,
   Icon,
   SearchBar,
-  Segmented,
   Text,
   toast,
   Tooltip,
@@ -28,10 +27,12 @@ import { useSearchParams } from 'react-router';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
+import PrivateLockIcon from '@/components/PrivateLockIcon';
 import {
   AgentViewAllRowsSkeleton,
   AgentViewAllSidebarSectionSkeleton,
 } from '@/components/Skeleton/AgentViewAll';
+import VisibilityFilter, { type VisibilityFilterValue } from '@/components/VisibilityFilter';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useKeepSidebarGroupsListed } from '@/features/HomeSidebar/Body/Agent/List/useAgentList';
 import { useWorkspaceSidebarItemIds } from '@/features/HomeSidebar/Body/Agent/List/useWorkspaceAgentSections';
@@ -50,11 +51,12 @@ import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AgentCard, { AgentCardGrid } from './AgentCard';
 import AgentRow from './AgentRow';
 import { buildAuthorMap } from './buildAuthorMap';
-import { flattenAgentBuckets } from './flattenBuckets';
+import { dedupeById, flattenAgentBuckets } from './flattenBuckets';
 import { groupItemsByAuthor } from './groupByAuthor';
 import { groupItemsByFolder } from './groupByFolder';
 import ListConfig from './ListConfig';
@@ -62,7 +64,6 @@ import { type AgentListViewOptions, normalizeAgentListViewOptions } from './list
 import RecommendedAgentsSection from './RecommendedAgentsSection';
 import SidebarAgentsSection from './SidebarAgentsSection';
 
-type SegmentValue = 'private' | 'workspace';
 type ViewMode = 'card' | 'list';
 
 interface GroupHeaderProps {
@@ -75,6 +76,8 @@ interface GroupHeaderProps {
   dimmed?: boolean;
   /** Position in the group list — drives the alternating bar tint. */
   index: number;
+  /** Lock on the caller's own folders, which list next to the shared ones. */
+  isPrivate?: boolean;
   label: string;
   onToggle: () => void;
 }
@@ -85,6 +88,7 @@ interface AgentListGroup {
   children?: AgentListGroup[];
   color?: string | null;
   dimmed?: boolean;
+  isPrivate?: boolean;
   items: SidebarAgentItem[];
   key: string;
   label: string;
@@ -133,7 +137,7 @@ const groupHeaderStyles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 const GroupHeader = memo<GroupHeaderProps>(
-  ({ avatar, collapsed, color, count, dimmed, index, label, onToggle }) => {
+  ({ avatar, collapsed, color, count, dimmed, index, isPrivate, label, onToggle }) => {
     const compact = useInterfaceDensity() === 'compact';
 
     return (
@@ -172,6 +176,7 @@ const GroupHeader = memo<GroupHeaderProps>(
         <Text fontSize={13} type={dimmed ? 'secondary' : undefined} weight={500}>
           {label}
         </Text>
+        {isPrivate && <PrivateLockIcon />}
         <Text fontSize={12} type={'secondary'}>
           {count}
         </Text>
@@ -182,31 +187,19 @@ const GroupHeader = memo<GroupHeaderProps>(
 
 GroupHeader.displayName = 'AgentViewAllGroupHeader';
 
-// Bucket tab label: name plus how many agents the tab would list, in the same
-// muted-count style the group headers use.
-const SegmentLabel = memo<{ count: number; label: string }>(({ count, label }) => (
-  <Flexbox horizontal align={'center'} gap={6}>
-    {label}
-    <Text fontSize={12} type={'secondary'}>
-      {count}
-    </Text>
-  </Flexbox>
-));
-
-SegmentLabel.displayName = 'AgentViewAllSegmentLabel';
-
 const AgentViewAllPage = memo(() => {
   const { t } = useTranslation('common');
   const activeWorkspaceId = useActiveWorkspaceId();
-  // `?tab=private` lands the page on the Private tab, so each sidebar
-  // section's "View all" arrow opens its own bucket. The URL is the single
-  // source of truth — the page stays mounted across same-route navigations
-  // (Workspace-arrow while on the Private tab), so local state would go stale.
+  // `?tab=private` / `?tab=workspace` opens the page already filtered; without
+  // it everything lists together. The URL is the single source of truth — the
+  // page stays mounted across same-route navigations, so local state would go
+  // stale.
   const [searchParams, setSearchParams] = useSearchParams();
-  const segment: SegmentValue = searchParams.get('tab') === 'private' ? 'private' : 'workspace';
-  const handleSegmentChange = useCallback(
-    (value: SegmentValue) => {
-      setSearchParams(value === 'private' ? { tab: 'private' } : {}, { replace: true });
+  const tab = searchParams.get('tab');
+  const visibility: VisibilityFilterValue = tab === 'private' || tab === 'workspace' ? tab : 'all';
+  const handleVisibilityChange = useCallback(
+    (value: VisibilityFilterValue) => {
+      setSearchParams(value === 'all' ? {} : { tab: value }, { replace: true });
     },
     [setSearchParams],
   );
@@ -288,7 +281,11 @@ const AgentViewAllPage = memo(() => {
     [privatePinnedAgents, privateAgentGroups, privateUngroupedAgents],
   );
 
-  const items = activeWorkspaceId && segment === 'private' ? privateItems : workspaceItems;
+  const items = useMemo(() => {
+    if (!activeWorkspaceId || visibility === 'workspace') return workspaceItems;
+    if (visibility === 'private') return privateItems;
+    return dedupeById([...workspaceItems, ...privateItems]);
+  }, [activeWorkspaceId, privateItems, visibility, workspaceItems]);
 
   // The workspace's recommended Agents, in the owners'/admins' order; ids of
   // rows that no longer exist (or turned private) are skipped.
@@ -301,8 +298,8 @@ const AgentViewAllPage = memo(() => {
 
   // "In sidebar" overview data: everything visible in the sidebar across BOTH
   // the workspace and private buckets — the block answers "what's in my
-  // sidebar right now", so it ignores the tab and the search keyword (it
-  // hides entirely while searching to keep results scannable).
+  // sidebar right now", so it ignores the visibility filter and the
+  // search keyword (it hides entirely while searching to keep results scannable).
   const sidebarItems = useMemo(() => {
     // Rebuilt from folder-filtered buckets rather than reusing the page's
     // flattened lists: hiding a Category removes its whole section from the
@@ -338,9 +335,9 @@ const AgentViewAllPage = memo(() => {
     workspaceSidebarIds,
   ]);
 
-  // Author info (column, grouping, sorting) only means something on the
-  // workspace tab — every private item is the viewer's own.
-  const showAuthor = !!activeWorkspaceId && segment !== 'private';
+  // Author info (column, grouping, sorting) only means something while shared
+  // items are listed — every private item is the viewer's own.
+  const showAuthor = !!activeWorkspaceId && visibility !== 'private';
 
   // Creator column: resolve each item's userId against the member roster.
   const members = useWorkspaceMembers();
@@ -361,15 +358,6 @@ const AgentViewAllPage = memo(() => {
   // author controls are hidden) — coerce back to visible defaults instead of
   // sorting by an invisible key with a select value that has no option.
   const { orderDirection, showSidebarHidden } = viewOptions;
-
-  // Tab counts describe how big each bucket is, so they follow the persisted
-  // hidden-agent setting (what the tab would list) but ignore the keyword —
-  // searching narrows the list below, it doesn't shrink the buckets.
-  const bucketCounts = useMemo(() => {
-    const count = (list: SidebarAgentItem[]) =>
-      showSidebarHidden ? list.length : list.filter(isListed).length;
-    return { private: count(privateItems), workspace: count(workspaceItems) };
-  }, [workspaceItems, privateItems, showSidebarHidden, isListed]);
 
   // Label grouping works on every tab (labels exist in personal mode too);
   // author grouping only makes sense where the author column shows.
@@ -423,7 +411,7 @@ const AgentViewAllPage = memo(() => {
   // read alphabetically, with members who left folded into one trailing group.
   const groupedItems = useMemo<AgentListGroup[] | null>(() => {
     if (groupBy === 'author') {
-      if (!activeWorkspaceId || segment === 'private') return null;
+      if (!activeWorkspaceId || visibility === 'private') return null;
       const { current, left } = groupItemsByAuthor(
         filteredItems,
         authorByUserId,
@@ -443,16 +431,22 @@ const AgentViewAllPage = memo(() => {
     }
 
     if (groupBy === 'folder') {
-      const folders = segment === 'private' ? privateAgentGroups : agentGroups;
+      const allFolders = [...agentGroups, ...privateAgentGroups];
+      const folders = {
+        all: allFolders,
+        private: privateAgentGroups,
+        workspace: agentGroups,
+      }[visibility];
       const sections = groupItemsByFolder(
         filteredItems,
-        activeWorkspaceId ? folders : [...agentGroups, ...privateAgentGroups],
+        activeWorkspaceId ? folders : allFolders,
         t('agentViewAll.groupBy.noFolder'),
       ).filter((section) => !searching || section.items.length > 0);
       // Without any folder the grouping would be a single bucket: stay flat.
       if (sections.every((section) => !section.folder)) return null;
 
       return sections.map((section) => ({
+        isPrivate: showAuthor && section.folder?.visibility === 'private',
         items: section.items,
         key: section.key,
         label: section.label,
@@ -503,7 +497,8 @@ const AgentViewAllPage = memo(() => {
     groupBy,
     privateAgentGroups,
     searching,
-    segment,
+    showAuthor,
+    visibility,
     filteredItems,
     authorByUserId,
     t,
@@ -547,6 +542,7 @@ const AgentViewAllPage = memo(() => {
       <AgentCard
         item={item}
         key={item.id}
+        lock={showAuthor && item.visibility === 'private'}
         owner={showAuthor && item.userId ? authorByUserId.get(item.userId) : undefined}
         sidebarHidden={!isListed(item)}
         onToggleSidebar={handleToggleSidebar}
@@ -584,6 +580,7 @@ const AgentViewAllPage = memo(() => {
           count={group.items.length}
           dimmed={group.dimmed}
           index={index}
+          isPrivate={group.isPrivate}
           label={group.label}
           onToggle={() => toggleGroupCollapsed(group.key)}
         />
@@ -605,15 +602,16 @@ const AgentViewAllPage = memo(() => {
   const { createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem } =
     useCreateMenuItems();
 
-  // Each tab starts creation in its own bucket, so the new row appears in the
-  // list the user is currently looking at. The create dialogs still show the
-  // choice and let the user change it.
+  // Creation follows the filter, so the new row appears in the list the user is
+  // currently looking at. Unfiltered it starts private, the safe default the
+  // sidebar uses too. The create dialogs still show the choice and let the
+  // user change it.
   const createOptions = useMemo(
     () =>
       activeWorkspaceId
-        ? { visibility: segment === 'private' ? ('private' as const) : ('public' as const) }
+        ? { visibility: visibility === 'workspace' ? ('public' as const) : ('private' as const) }
         : undefined,
-    [activeWorkspaceId, segment],
+    [activeWorkspaceId, visibility],
   );
 
   // Omit "add from Agent list": it navigates to this page.
@@ -626,22 +624,60 @@ const AgentViewAllPage = memo(() => {
     ];
   }, [createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem, createOptions]);
 
+  // A phone header has no room beside the title, so the controls keep a row of
+  // their own above the list there.
+  const mobile = isMobileSurface();
+  const controlSize = mobile ? undefined : 'small';
+  const createButton = (
+    <Button disabled={!canCreate} icon={PlusIcon} size={controlSize}>
+      <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
+    </Button>
+  );
+  const toolbar = (
+    <>
+      <SearchBar
+        allowClear
+        aria-label={t('navPanel.searchAgent')}
+        placeholder={t('navPanel.searchAgent')}
+        size={controlSize}
+        style={mobile ? { flex: 1, minWidth: 0 } : { minWidth: 0, width: 200 }}
+        value={keyword}
+        variant={'filled'}
+        onChange={(e) => setKeyword(e.target.value)}
+      />
+      {/* Private and shared rows only exist side by side inside a workspace. */}
+      {activeWorkspaceId && (
+        <VisibilityFilter size={controlSize} value={visibility} onChange={handleVisibilityChange} />
+      )}
+      {canCreate ? (
+        <DropdownMenu items={createMenuItems}>{createButton}</DropdownMenu>
+      ) : (
+        <Tooltip title={createBlockedReason}>{createButton}</Tooltip>
+      )}
+    </>
+  );
+
   return (
-    <Flexbox flex={1} height={'100%'}>
+    <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }} width={'100%'}>
       <NavHeader
+        // The search box gives up width first on a narrow window, not the title.
+        styles={{ left: { flex: 'none' }, right: { gap: 8, minWidth: 0 } }}
         left={
           <Text style={{ paddingInlineStart: 4 }} weight={500}>
             {t('agentViewAll.title')}
           </Text>
         }
         right={
-          <ListConfig
-            options={effectiveViewOptions}
-            setOptions={setViewOptions}
-            setViewMode={handleViewModeChange}
-            showAuthor={showAuthor}
-            viewMode={viewMode}
-          />
+          <>
+            {!mobile && toolbar}
+            <ListConfig
+              options={effectiveViewOptions}
+              setOptions={setViewOptions}
+              setViewMode={handleViewModeChange}
+              showAuthor={showAuthor}
+              viewMode={viewMode}
+            />
+          </>
         }
       />
       <WideScreenContainer
@@ -665,68 +701,11 @@ const AgentViewAllPage = memo(() => {
         {isInit && !keyword.trim() && sidebarItems.length > 0 && (
           <SidebarAgentsSection items={sidebarItems} onToggleSidebar={handleToggleSidebar} />
         )}
-        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-          {/* The workspace/private split only exists inside a workspace;
-              personal mode leads with the search box instead. */}
-          {activeWorkspaceId ? (
-            <Segmented
-              value={segment}
-              options={[
-                {
-                  label: (
-                    <SegmentLabel
-                      count={bucketCounts.workspace}
-                      label={t('navPanel.publicAgents')}
-                    />
-                  ),
-                  value: 'workspace',
-                },
-                {
-                  label: (
-                    <SegmentLabel
-                      count={bucketCounts.private}
-                      label={t('navPanel.privateAgents')}
-                    />
-                  ),
-                  value: 'private',
-                },
-              ]}
-              onChange={(value) => handleSegmentChange(value as SegmentValue)}
-            />
-          ) : (
-            <SearchBar
-              allowClear
-              placeholder={t('navPanel.searchAgent')}
-              style={{ maxWidth: 240 }}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-          )}
+        {mobile && (
           <Flexbox horizontal align={'center'} gap={8}>
-            {activeWorkspaceId && (
-              <SearchBar
-                allowClear
-                placeholder={t('navPanel.searchAgent')}
-                style={{ maxWidth: 240 }}
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-              />
-            )}
-            {canCreate ? (
-              <DropdownMenu items={createMenuItems}>
-                <Button icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
-                </Button>
-              </DropdownMenu>
-            ) : (
-              <Tooltip title={createBlockedReason}>
-                <Button disabled icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
-                </Button>
-              </Tooltip>
-            )}
+            {toolbar}
           </Flexbox>
-        </Flexbox>
+        )}
         {!isInit ? (
           <AgentViewAllRowsSkeleton />
         ) : filteredItems.length === 0 ? (
