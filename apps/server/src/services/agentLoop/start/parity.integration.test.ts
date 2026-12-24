@@ -241,7 +241,6 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
     const answers = await db
       .select({
         content: messages.content,
-        metadata: messages.metadata,
         model: messages.model,
         provider: messages.provider,
         usage: messages.usage,
@@ -250,10 +249,7 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
       .where(and(eq(messages.topicId, topicId), eq(messages.role, 'assistant')))
       .orderBy(messages.createdAt, messages.id);
     return {
-      answers: answers.map(({ metadata, usage, ...answer }) => ({
-        ...answer,
-        usage: usage ?? metadata?.usage,
-      })),
+      answers,
       requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
     };
   };
