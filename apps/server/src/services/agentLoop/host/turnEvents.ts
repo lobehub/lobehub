@@ -21,7 +21,6 @@ import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLi
 import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/completionReason';
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
-import type { HostStore } from '@/server/services/redis/loopHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import {
@@ -35,6 +34,7 @@ import { keepApproval } from '../turn/approval';
 import { announceHeldCalls, closeReviews, requestReviews } from './approvals';
 import { reportChild } from './childResult';
 import { type HostOperation, isEnded, loadOperation } from './operation';
+import type { RefreshServices } from './refresh';
 import { returnSteers } from './steers';
 import { announceStep } from './steps';
 import { completionReason, includesVisitor, turnState } from './turnState';
@@ -50,7 +50,7 @@ export interface FollowUps {
   startNext: (operation: HostOperation, scope: SteerQueueScope) => Promise<void>;
 }
 
-export interface EventServices {
+export interface EventServices extends RefreshServices {
   /** `TurnService.AttachTrace`. */
   attachTrace: (request: AttachTraceRequest) => Promise<unknown>;
   cancelTools: (dispatchIds: string[]) => Promise<void>;
@@ -58,7 +58,6 @@ export interface EventServices {
   followUps: FollowUps;
   /** `TurnService.Signal`. */
   signal: (request: SignalRequest) => Promise<SignalResponse>;
-  store: HostStore;
 }
 
 /** Longer than Go keeps sending an event that was handled. */
@@ -266,7 +265,7 @@ export class TurnEvents {
     step: Step,
   ) {
     if (!isEnded(operation)) throw new ConnectError('The turn has not ended', Code.Unavailable);
-    const { attachTrace, db, followUps, signal, store } = this.services;
+    const { attachTrace, db, followUps, store } = this.services;
     const { id, parentOperationId, taskId, threadId, topicId, userId } = operation;
     const workspaceId = operation.workspaceId ?? undefined;
     const reason = completionReason(operation);
@@ -280,11 +279,9 @@ export class TurnEvents {
       await step('child', () =>
         reportChild(
           {
-            db,
+            ...this.services,
             deliverBackgroundResults: (parent, topicId) =>
               followUps.deliverBackgroundResults(parent, { topicId }),
-            signal,
-            store,
           },
           operation,
           scope,

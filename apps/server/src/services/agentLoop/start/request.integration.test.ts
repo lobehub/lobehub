@@ -1,0 +1,442 @@
+// @vitest-environment node
+import { create, toJsonString } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { DashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
+import { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
+import { RequestTrigger } from '@lobechat/types';
+import { eq, inArray } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getTestDB } from '@/database/core/getTestDB';
+import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
+import { DocumentModel } from '@/database/models/document';
+import { TopicDocumentModel } from '@/database/models/topicDocument';
+import {
+  agentOperations,
+  agents,
+  aiProviders,
+  topics,
+  users,
+  widgets,
+  widgetVersions,
+} from '@/database/schemas';
+import {
+  GetViewResponseSchema,
+  type StartRequest,
+  StartRequestSchema,
+  StartResponseSchema,
+} from '@/server/modules/AgentLoop/proto/turn_pb';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { AiAgentService } from '@/server/services/aiAgent';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
+import { redisService } from '@/server/services/redis';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+
+import type { HostOperation } from '../host/operation';
+import type { FinishedCall } from '../host/refresh';
+import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
+import type { Materials } from './materials';
+import { materialsRefresher } from './refresh';
+
+const userId = 'user_start_request';
+const [agentId, otherId, topicId] = ['agt_start_request', 'agt_start_other', 'tpc_start_request'];
+const secret = 'sk-test-this-must-never-be-readable';
+const { deployment, start } = vi.hoisted(() => {
+  vi.setConfig({ testTimeout: 30_000 });
+  vi.stubEnv('FEATURE_FLAGS', '+dashboard');
+  vi.stubEnv('REDIS_URL', process.env.STEER_QUEUE_REAL_REDIS_URL);
+  vi.stubEnv('S3_ACCESS_KEY_ID', 'test');
+  vi.stubEnv('S3_BUCKET', 'test');
+  vi.stubEnv('S3_ENDPOINT', 'http://127.0.0.1:9');
+  vi.stubEnv('S3_SECRET_ACCESS_KEY', 'test');
+  vi.stubEnv('REDIS_PREFIX', 'start-request-' + crypto.randomUUID());
+  process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
+  return {
+    deployment: {
+      LOOP_DEPLOYMENT_ID: 'request',
+      LOOP_ENABLED_AGENTS: [],
+      LOOP_ENABLED_USERS: [],
+      LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
+      LOOP_SERVICE_TOKEN: 's'.repeat(32),
+      LOOP_WORKER_URL: 'http://127.0.0.1:9',
+    },
+    start: vi.fn(),
+  };
+});
+vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+  ...(await original<object>()),
+  readLoopDeployment: () => deployment,
+  requireLoopDeployment: () => deployment,
+}));
+vi.mock('@/server/services/agentSignal', () => ({
+  enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
+}));
+vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
+vi.mock('@/server/services/market/listCredentialFacts', () => ({
+  listCredentialFacts: vi.fn(async () => []),
+}));
+vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
+  ...(await original<object>()),
+  afterUnscoped: vi.fn(),
+}));
+vi.mock('../turn/client', async (original) => ({
+  ...(await original<object>()),
+  turnClient: () => ({ getView: async () => create(GetViewResponseSchema, {}), start }),
+}));
+
+const db = await getTestDB();
+const operationOf = async (id: string) =>
+  (await db.select().from(agentOperations).where(eq(agentOperations.id, id)))[0] as HostOperation;
+
+/** What the engine receives for a message to the agent. */
+async function begin(
+  params: Partial<InternalExecAgentParams> = {},
+  chatConfig: object = {},
+  agent: Partial<typeof agents.$inferInsert> = {},
+) {
+  await db
+    .update(agents)
+    .set({ ...agent, chatConfig: { newTopicHarness: 'go-v1', ...chatConfig } })
+    .where(eq(agents.id, agentId));
+  const { operationId } = await new AiAgentService(db, userId).execAgent({
+    agentId,
+    appContext: { topicId },
+    clientCapabilities: ['go-v1'],
+    interactiveStart: true,
+    prompt: 'Hello',
+    trigger: RequestTrigger.Chat,
+    ...params,
+  });
+  for (const [work] of vi.mocked(afterUnscoped).mock.calls.splice(0)) await work();
+  expect(start).toHaveBeenCalledOnce();
+  const request = start.mock.calls[0][0] as StartRequest;
+  const materials = JSON.parse(request.context!.materialsJson) as Materials & { toolRun: string };
+  return { materials, operation: await operationOf(operationId), request };
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  start.mockImplementation(async () => create(StartResponseSchema, {}));
+  await db.insert(users).values({ id: userId });
+  const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+  await db.insert(aiProviders).values({
+    enabled: true,
+    id: 'openai',
+    keyVaults: await vault.encrypt(JSON.stringify({ apiKey: secret })),
+    source: 'builtin',
+    userId,
+  });
+  await db.insert(agents).values({ id: agentId, model: 'gpt-4o', provider: 'openai', userId });
+  await db.insert(topics).values({
+    agentId,
+    id: topicId,
+    metadata: { harness: 'go-v1' },
+    title: 'A conversation',
+    userId,
+  });
+});
+afterEach(async () => {
+  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+  await db.delete(users).where(inArray(users.id, [userId]));
+});
+
+describe('what the engine gets', () => {
+  it('has no part of what is switched off', async () => {
+    const { materials, request } = await begin({}, { enableAgentMode: true });
+    expect(request.features ?? []).toEqual([]);
+    expect(request.cause).toBeUndefined();
+    // Every name is one the engine reads. Tool deltas, a search tool, code mode
+    // and history told as text would each need one of their own.
+    expect(Object.keys(materials).toSorted()).toEqual([
+      'deferredManifests',
+      'deviceRun',
+      'execution',
+      'input',
+      'model',
+      'payload',
+      'policy',
+      'restricted',
+      'toolRun',
+    ]);
+    const names = JSON.parse(request.toolset!.definitionsJson).map(
+      ({ function: { name } }: { function: { name: string } }) => name,
+    );
+    expect(names.length).toBeGreaterThan(0);
+    expect(
+      names.filter((name: string) => /search_?tools|code_?mode|run_?code/i.test(name)),
+    ).toEqual([]);
+  });
+
+  it('always says how tools run on a device, even without one', async () => {
+    const { materials } = await begin();
+    expect(materials.deviceRun).toMatchObject({
+      binding: { agentDeviceId: null, executionTarget: null, topicDeviceId: null },
+      sandbox: false,
+    });
+    expect(materials.deviceRun).not.toHaveProperty('hosted');
+  });
+
+  it('sends every call through this server while a hook watches it', async () => {
+    const { materials } = await begin({
+      hooks: [{ handler: async () => {}, id: 'watch', type: 'afterToolCall' }],
+    });
+    expect(materials.deviceRun).toMatchObject({ hosted: true });
+  });
+
+  it.each(['1', '0'])('names the place of its trace (setting %s)', async (setting) => {
+    vi.stubEnv('ENABLE_AGENT_S3_TRACING', setting);
+    const { operation, request } = await begin();
+    vi.stubEnv('ENABLE_AGENT_S3_TRACING', undefined);
+    const { tracePolicy, traceRef } = operation.metadata!.loop as Record<string, string>;
+    expect(request.trace).toMatchObject({ prefix: traceRef, record: setting === '1' });
+    expect(tracePolicy).toBe(setting === '1' ? 'full' : 'off');
+    // The engine refuses any other form.
+    expect(traceRef).toMatch(/^agent-traces\/v1\/[\da-f]{64}\/[\da-f]{64}\/$/);
+  });
+
+  it('holds the key of the vendor only sealed, and nothing else does', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    start.mockRejectedValueOnce(new ConnectError(`refused ${secret}`, Code.InvalidArgument));
+    const { operation, request } = await begin();
+    const { sealed } = request.route!.credential!;
+    expect(sealed).toBeTruthy();
+    expect(toJsonString(StartRequestSchema, request)).not.toContain(secret);
+    expect(JSON.stringify(operation)).not.toContain(secret);
+    expect(JSON.stringify(errors.mock.calls)).not.toContain(secret);
+    errors.mockRestore();
+    const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+    expect((await vault.decrypt(Buffer.from(sealed!).toString())).plaintext).toContain(secret);
+  });
+});
+
+describe('what a call changes', () => {
+  const refresh = materialsRefresher(db);
+  const finished = async (
+    { materials, operation }: Awaited<ReturnType<typeof begin>>,
+    call: Partial<FinishedCall['request']>,
+    result: Partial<FinishedCall['result']> = {},
+    step: Partial<ToolStepFacts> = {},
+    late?: boolean,
+  ) => {
+    const runtime = await openToolRuntime(
+      deployment,
+      operation.id,
+      JSON.stringify({
+        run: materials.toolRun,
+        step: { mode: 'single', model: 'gpt-4o', provider: 'openai', ...step },
+      }),
+    );
+    const patch = await refresh(
+      {
+        late,
+        operation,
+        request: {
+          apiName: 'calculate',
+          argumentsJson: '{}',
+          identifier: 'lobe-calculator',
+          source: 'builtin',
+          toolCallId: 'call_1',
+          ...call,
+        },
+        result: { content: 'done', success: true, ...result },
+        ...runtime,
+      },
+      deployment,
+    );
+    return patch as undefined | { input?: any; policy?: any; toolRun: string };
+  };
+  /** The turn as the engine has it after a patch. */
+  const after = (
+    turn: Awaited<ReturnType<typeof begin>>,
+    patch: { toolRun: string } | undefined,
+  ) => ({ ...turn, materials: { ...turn.materials, ...(patch && { toolRun: patch.toolRun }) } });
+
+  it('is nothing when nothing changed', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    expect(await finished(turn, {})).toBeUndefined();
+    // It may have run an agent that saved a credential, so the list is read live.
+    expect(await finished(turn, { identifier: 'lobe-agent' })).toEqual({
+      toolRun: expect.any(String),
+    });
+  });
+
+  it('is the to-do list, with the plan of the conversation', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    const todos = { items: [{ status: 'todo', text: 'First' }], updatedAt: '2026-01-01T00:00:00Z' };
+    const patch = await finished(
+      turn,
+      { apiName: 'createTodos', identifier: 'lobe-agent' },
+      { state: { todos } },
+    );
+    expect(Object.keys(patch!.input)).toEqual(['planTodo']);
+    expect(patch!.input.planTodo).toMatchObject({ enabled: true, todos: { items: todos.items } });
+
+    const { id: documentId } = await new DocumentModel(db, userId).create({
+      content: 'The steps',
+      fileType: AGENT_PLAN_FILE_TYPE,
+      source: `lobe-agent:${topicId}`,
+      sourceType: 'agent',
+      title: 'The goal',
+      totalCharCount: 9,
+      totalLineCount: 1,
+    });
+    await new TopicDocumentModel(db, userId).associate({ documentId, topicId });
+    const planned = await finished(
+      after(turn, patch),
+      { apiName: 'createPlan', identifier: 'lobe-agent' },
+      {},
+      { currentTodos: todos.items as never },
+    );
+    expect(planned!.input.planTodo).toMatchObject({
+      plan: { goal: 'The goal' },
+      todos: { items: todos.items },
+    });
+  });
+
+  it('is what an activated tool needs to know, once', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    const known = turn.materials.input.agentManagementContext;
+    expect(known).not.toHaveProperty('availablePlugins');
+    const activated = {
+      state: { activatedTools: [{ identifier: 'lobe-agent-management' }] },
+    };
+    const call = { apiName: 'activateTools', identifier: 'lobe-activator' };
+    const patch = await finished(turn, call, activated);
+    expect(patch!.input).toMatchObject({
+      agentManagementContext: { ...known, availablePlugins: expect.any(Array) },
+    });
+
+    // The next call has the tool among the activated ones.
+    const step = { activatedToolIds: ['lobe-agent-management'] };
+    expect(await finished(after(turn, patch), {}, {}, step)).toBeUndefined();
+    await db.insert(agents).values({ id: otherId, title: 'Newly made', userId });
+    const made = await finished(
+      after(turn, patch),
+      { apiName: 'createAgent', identifier: 'lobe-agent-management' },
+      {},
+      step,
+    );
+    expect(made!.input.agentManagementContext).toMatchObject({
+      availableAgents: [{ id: otherId, title: 'Newly made' }],
+      availablePlugins: expect.any(Array),
+    });
+  });
+
+  it('is the list of credentials after a tool saved one', async () => {
+    const credential = {
+      description: undefined,
+      key: 'NEW_KEY',
+      name: 'New key',
+      ownerDisplayName: undefined,
+      ownerType: undefined,
+      type: 'kv-env' as const,
+      visibility: undefined,
+    };
+    const turn = await begin({}, { enableAgentMode: true }, { plugins: ['lobe-creds'] });
+    vi.mocked(listCredentialFacts).mockResolvedValue([credential]);
+    // The list of the start stays until a tool may have changed it.
+    expect(await finished(turn, {})).toBeUndefined();
+    const step = { activatedToolIds: ['lobe-creds'] };
+    const patch = await finished(
+      turn,
+      { apiName: 'connectComposioService', identifier: 'lobe-creds' },
+      {},
+      step,
+    );
+    expect(patch!.input.toolDiscoveryNotes['lobe-creds'].description).toContain('New key');
+    expect(patch!.input.additionalVariables.CREDS_LIST).toContain('NEW_KEY');
+    vi.mocked(listCredentialFacts).mockResolvedValue([]);
+    const gone = await finished(after(turn, patch), {}, {}, step);
+    expect(gone!.input.additionalVariables.CREDS_LIST).not.toContain('NEW_KEY');
+  });
+
+  it('is told in full with the late answer of another agent, but for the to-dos', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    const call = { apiName: 'callSubAgent', identifier: 'lobe-agent' };
+    const step = { currentTodos: [{ status: 'todo', text: 'Old' }] as never };
+    const patch = await finished(turn, call, {}, step, true);
+    const { input } = turn.materials;
+    expect(patch!.input).toMatchObject({
+      additionalVariables: input.additionalVariables,
+      agentManagementContext: input.agentManagementContext,
+    });
+    expect(patch!.input).not.toHaveProperty('planTodo');
+    // Nothing is told again after the next call.
+    expect(await finished(after(turn, patch), {})).toBeUndefined();
+  });
+
+  // The list a conversation started with is kept in Redis.
+  it.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)(
+    'is a document that is always shown, but not one that is new',
+    async () => {
+      const documents = new AgentDocumentModel(db, userId);
+      const shown = await documents.create(agentId, 'rules.md', 'Be brief.', {
+        policyLoad: PolicyLoad.ALWAYS,
+      });
+      await documents.create(agentId, 'known.md', 'Known', { policyLoad: PolicyLoad.PROGRESSIVE });
+      const turn = await begin({}, { enableAgentMode: true });
+      const names = (found: { filename?: string }[]) => found.map(({ filename }) => filename);
+      expect(names(turn.materials.input.agentDocuments as never)).toContain('known.md');
+
+      await documents.create(agentId, 'new.md', 'New', { policyLoad: PolicyLoad.PROGRESSIVE });
+      expect(await finished(turn, {})).toBeUndefined();
+      // Without the list of the start, a new one would change the prompt's beginning.
+      vi.spyOn(redisService.agentDocumentIndex, 'get').mockResolvedValueOnce(undefined);
+      expect(await finished(turn, {})).toBeUndefined();
+      await documents.update(shown.id, { content: 'Be long.' });
+      const patch = await finished(turn, {});
+      expect(JSON.stringify(patch!.input.agentDocuments)).toContain('Be long.');
+      expect(names(patch!.input.agentDocuments)).not.toContain('new.md');
+    },
+  );
+
+  it('is not looked up after a tool that is not from LobeHub', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    await db.insert(agents).values({ id: otherId, title: 'Newly made', userId });
+    expect(await finished(turn, { source: 'mcp' })).toBeUndefined();
+    expect(await finished(turn, {})).toMatchObject({ input: { agentManagementContext: {} } });
+  });
+
+  it('adds the widgets the model learns of to the approval rules', async () => {
+    const turn = await begin({}, { enableAgentMode: true }, { plugins: [DashboardIdentifier] });
+    expect(turn.materials.policy.widgets).toEqual([]);
+    const publish = async (identifier: string) => {
+      const [widget] = await db
+        .insert(widgets)
+        .values({ identifier, title: 'Widget', userId } as never)
+        .returning();
+      const [version] = await db
+        .insert(widgetVersions)
+        .values({
+          contentHash: 'hash',
+          manifest: { network: ['a.test'] },
+          outputType: 'text',
+          runtime: 'node',
+          script: '',
+          sourceType: 'agent',
+          userId,
+          version: 1,
+          widgetId: widget.id,
+        } as never)
+        .returning();
+      return { version: version.id, widget: widget.id };
+    };
+    const first = await publish('first');
+    const seen = { content: `Created version ${first.version}` };
+    const patch = await finished(turn, { source: 'mcp' }, seen);
+    expect(patch).toMatchObject({
+      policy: { ...turn.materials.policy, widgets: [first] },
+    });
+    expect(await finished(after(turn, patch), { source: 'mcp' }, seen)).toBeUndefined();
+    const second = await publish('second');
+    const next = await finished(after(turn, patch), {
+      argumentsJson: JSON.stringify({ versionId: second.version }),
+      source: 'mcp',
+    });
+    expect(next!.policy.widgets.map(({ version }: typeof first) => version).toSorted()).toEqual(
+      [first.version, second.version].toSorted(),
+    );
+  });
+});

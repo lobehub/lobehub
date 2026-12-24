@@ -1,18 +1,18 @@
 import type { LobeChatDatabase } from '@/database/type';
 
+import { childLauncher } from '../start/children';
+import { materialsRefresher } from '../start/refresh';
 import type { ChildLauncher } from './children';
 import type { HostOperation } from './operation';
-import type { HostServices } from './toolHost';
+import type { RefreshMaterials } from './refresh';
 import type { FollowUps } from './turnEvents';
 
 /** What the host needs from the code that assembles and starts turns. */
 export interface HostDependencies {
   children: ChildLauncher;
   followUps: FollowUps;
-  refreshMaterials?: HostServices['refreshMaterials'];
+  refreshMaterials?: RefreshMaterials;
 }
-
-const notStarted = () => Promise.reject(new Error('Child turns cannot start on this engine yet'));
 
 /** Loaded late, because starting a turn reaches most of the server. */
 const agentService = async (db: LobeChatDatabase, { userId, workspaceId }: HostOperation) => {
@@ -21,11 +21,7 @@ const agentService = async (db: LobeChatDatabase, { userId, workspaceId }: HostO
 };
 
 export const hostDependencies = (db: LobeChatDatabase): HostDependencies => ({
-  children: {
-    cancelSubAgent: notStarted,
-    startMember: notStarted,
-    startSubAgent: notStarted,
-  },
+  children: childLauncher(db),
   followUps: {
     deliverBackgroundResults: async (operation, params) => {
       await (await agentService(db, operation)).deliverBackgroundSubAgentResults(params);
@@ -35,4 +31,5 @@ export const hostDependencies = (db: LobeChatDatabase): HostDependencies => ({
       await service.startQueuedFollowUp({ operationId: operation.id, scope });
     },
   },
+  refreshMaterials: materialsRefresher(db),
 });

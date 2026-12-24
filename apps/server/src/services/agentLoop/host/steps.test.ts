@@ -18,7 +18,7 @@ import { buildStepPresentation } from '@/server/services/agentRuntime/stepPresen
 import { memoryStore } from '@/server/services/redis/loopHost';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import { clean, fullState, ids, scope, seed } from './host.testHelper';
+import { clean, deployment, fullState, ids, scope, seed } from './host.testHelper';
 import { wantsStepEvents } from './steps';
 import { TurnEvents } from './turnEvents';
 
@@ -139,6 +139,7 @@ const host = () =>
     attachTrace: vi.fn(),
     cancelTools: vi.fn(),
     db,
+    deployment,
     followUps: { deliverBackgroundResults: vi.fn(), startNext: vi.fn() },
     signal: vi.fn(),
     store: memoryStore(),

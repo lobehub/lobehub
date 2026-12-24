@@ -117,6 +117,9 @@ export async function isOperationInterrupted(
   deps: OperationControlDeps,
   operationId: string,
 ): Promise<boolean> {
+  // A turn of the Go engine shows it once the stop took effect.
+  if (isTurn(operationId))
+    return (await deps.agentOperationModel.findById(operationId))?.status === 'interrupted';
   return deps.coordinator.isInterrupted(operationId);
 }
 

@@ -1,12 +1,16 @@
 import type { ServiceImpl } from '@connectrpc/connect';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  type LoopDeployment,
+  requireLoopDeployment,
+} from '@/server/modules/AgentLoop/configuration';
 import type { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
 import { hostStream } from '@/server/utils/loopHostObservation';
 
 import { turnClient } from '../turn/client';
+import { type ChildResultServices, reportExternalChild } from './childResult';
 import { type HostDependencies, hostDependencies } from './dependencies';
 import { ToolHost } from './toolHost';
 import { TurnEvents } from './turnEvents';
@@ -21,8 +25,14 @@ export function createHostService(
   store: HostStore = createHostStore(deployment.LOOP_DEPLOYMENT_ID),
 ): ServiceImpl<typeof HostService> {
   const { attachTrace, signal } = turnClient(deployment);
-  const common = { db, signal: (request: Parameters<typeof signal>[0]) => signal(request), store };
-  const tools = new ToolHost({ ...common, children, deployment, refreshMaterials });
+  const common = {
+    db,
+    deployment,
+    refreshMaterials,
+    signal: (request: Parameters<typeof signal>[0]) => signal(request),
+    store,
+  };
+  const tools = new ToolHost({ ...common, children });
   const events = new TurnEvents({
     ...common,
     attachTrace: (request) => attachTrace(request),
@@ -36,6 +46,25 @@ export function createHostService(
       return {};
     },
   };
+}
+
+/** Tells a turn about the end of an external agent it started. */
+export function reportExternalChildOf(
+  db: LobeChatDatabase,
+  child: Parameters<typeof reportExternalChild>[1],
+  deliverBackgroundResults: (topicId: string) => Promise<void>,
+) {
+  const deployment = requireLoopDeployment();
+  const { signal } = turnClient(deployment);
+  const services: ChildResultServices = {
+    db,
+    deliverBackgroundResults: (_parent, topicId) => deliverBackgroundResults(topicId),
+    deployment,
+    refreshMaterials: hostDependencies(db).refreshMaterials,
+    signal: (request) => signal(request),
+    store: createHostStore(deployment.LOOP_DEPLOYMENT_ID),
+  };
+  return reportExternalChild(services, child);
 }
 
 const services = new WeakMap<LobeChatDatabase, Map<string, ServiceImpl<typeof HostService>>>();

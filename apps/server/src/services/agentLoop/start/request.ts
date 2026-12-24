@@ -15,21 +15,30 @@ import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapte
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks';
-import { shouldUseAgentS3Tracing } from '@/server/services/agentRuntime/snapshotStore';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
 import { inlineManifest, toolCatalog } from '../toolCatalog';
-import { archiveRoot, retentionDays } from '../traceDestination';
+import { retentionDays } from '../traceDestination';
 import type { CollectedRun } from './collect';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
+import { liveFacts } from './refresh';
 import { buildModelRoute, type RouteOwner, type RouteTarget } from './route';
 
-/** Hooks that only carry a child's result to its parent. The engine does that itself. */
-const bridgeHooks = new Set(['group-member-bridge', 'sub-agent-bridge']);
-export const callerHooks = (hooks: AgentHook[] | undefined) =>
-  (hooks ?? []).filter(({ id }) => !bridgeHooks.has(id));
+/** Hooks for what the engine does itself: a child's result for its parent, and its thread. */
+const childHooks = new Set([
+  'group-member-bridge',
+  'sub-agent-bridge',
+  'thread-completion',
+  'thread-metadata-update',
+]);
+export const callerHooks = ({
+  hooks = [],
+  loopSource,
+}: Pick<InternalExecAgentParams, 'hooks' | 'loopSource'>) =>
+  loopSource?.kind === 'child' ? hooks.filter(({ id }) => !childHooks.has(id)) : hooks;
 
 /** Where a turn belongs, as its rows were written. */
 export interface TurnPlace {
@@ -38,6 +47,12 @@ export interface TurnPlace {
   historyRev: number;
   /** The parent's tool call a child answers. */
   parentDispatchId?: string;
+}
+
+/** Where the trace of a turn goes, if it is kept. */
+export interface TurnTrace {
+  tracePolicy: 'full' | 'off';
+  traceRef: string;
 }
 
 export interface TurnLimitsInput {
@@ -54,7 +69,7 @@ export interface RequestInput {
   /** Types of the caller's hooks, stored or registered in this process. */
   hookTypes: string[];
   limits?: TurnLimitsInput;
-  place: TurnPlace;
+  place: TurnPlace & TurnTrace;
   run: CollectedRun;
   /** Snapshots only this server's own store has. */
   snapshots: Record<string, string>;
@@ -176,26 +191,28 @@ async function contextOf({
   const { built, state } = run;
   const owner = ownerOf(db, state);
   const { provider } = state.modelRuntimeConfig!;
-  const [apiMode, policy, toolRun] = await Promise.all([
+  const facts = toolRunFacts(state);
+  const [apiMode, policy] = await Promise.all([
     resolveProviderResponseApiMode(db, owner.userId, provider, owner.workspaceId),
     buildPolicy(
       { ...owner, topicId: state.origin?.topicId, trigger: state.origin?.trigger },
-      state,
+      facts,
       mentionedIds(state.messages),
     ),
-    sealToolRun(deployment, state.operationId, toolRunFacts(state)),
   ]);
+  const materials = buildMaterials({
+    ...run,
+    apiMode,
+    hosted: isWatched(state, hookTypes),
+    policy,
+  });
+  const live = liveFacts(run, materials.input, policy);
   return {
     firstMessagesJson: JSON.stringify(built.processedMessages),
-    materialsJson: JSON.stringify(
-      buildMaterials({
-        ...run,
-        apiMode,
-        hosted: isWatched(state, hookTypes),
-        policy,
-        toolRun,
-      }),
-    ),
+    materialsJson: JSON.stringify({
+      ...materials,
+      toolRun: await sealToolRun(deployment, state.operationId, { ...facts, live }),
+    }),
     snapshotsJson: snapshots,
     sourceIds: built.contextReplaySnapshot?.sourceIds ?? [],
   };
@@ -244,8 +261,8 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
     toolset: toolsetOf(state),
     trace: {
       captureSignals: true,
-      prefix: archiveRoot(JSON.stringify([workspaceId ?? null, userId]), turnId),
-      record: shouldUseAgentS3Tracing(),
+      prefix: place.traceRef,
+      record: place.tracePolicy === 'full',
       retentionDays: retentionDays(),
     },
     turnId,
@@ -255,7 +272,10 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
 
 /** Measures a context without starting anything. */
 export async function buildEstimateRequest(
-  input: Omit<RequestInput, 'cause' | 'hookTypes' | 'limits'> & { pendingActions?: number },
+  input: Omit<RequestInput, 'cause' | 'hookTypes' | 'limits' | 'place'> & {
+    pendingActions?: number;
+    place: TurnPlace;
+  },
 ): Promise<EstimateContextRequest> {
   const { db, pendingActions, place, run } = input;
   // A conversation that has not begun has no topic yet.

@@ -21,11 +21,11 @@ import { turnServices } from '../turn/services';
 import { endUnstarted, type StartFailure } from '../turn/unstarted';
 import { openAsk, restoreSource } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
-import { buildStartRequest } from './request';
+import { buildStartRequest, type TurnTrace } from './request';
 import { snapshotReader } from './snapshots';
 
 /** `metadata.loop` of an accepted turn. */
-export interface AcceptedTurn {
+export interface AcceptedTurn extends TurnTrace {
   agentShare?: { agentId: string; canUseDevice: boolean; shareId: string; visitorUserId: string };
   /** `sealAsk`. */
   ask: string;
@@ -45,8 +45,6 @@ export interface AcceptedTurn {
   parentDispatchId?: string;
   /** When a child is stopped, as epoch milliseconds. */
   stopAtMs?: number;
-  tracePolicy: 'full';
-  traceRef: string;
   trigger?: string;
 }
 

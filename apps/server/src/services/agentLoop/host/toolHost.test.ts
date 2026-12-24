@@ -31,6 +31,7 @@ import {
   call,
   clean,
   collect,
+  deployment,
   execute,
   executeResult,
   ids,
@@ -44,6 +45,7 @@ import {
 } from './host.testHelper';
 import { INTERNAL_IDENTIFIER } from './internalCalls';
 import { childAnchorId, childTurnId } from './operation';
+import { materialsAfterChild } from './refresh';
 import { toolRunFacts } from './runtime';
 import { type HostServices, ToolHost } from './toolHost';
 
@@ -416,8 +418,23 @@ describe('waiting for children', () => {
       await subAgent!.run({ agentId: ids.agent, description: 'd', instruction: 'go' } as never);
       return { content: '', deferred: true, state: { threadId: 'thread' }, success: true };
     });
-    const host = new ToolHost(services(db, { children: launcher({ startSubAgent } as never) }));
+    const children = launcher({ startSubAgent } as never);
+    const values = services(db, { children, refreshMaterials: vi.fn() });
+    const host = new ToolHost(values);
     const reply = await deferred(host, await request());
+    // Whatever the child changes is looked up when it ends, not now.
+    expect(values.refreshMaterials).not.toHaveBeenCalled();
+    const result = { content: 'answer', success: true };
+    const operation = { id: ids.turn } as never;
+    await materialsAfterChild(values, operation, 'dispatch', result);
+    expect(values.refreshMaterials).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        late: true,
+        request: expect.objectContaining({ identifier: call.identifier, source: call.type }),
+        result,
+      }),
+      deployment,
+    );
     expect(reply).toMatchObject({ childTurnId: childTurnId('dispatch'), reason: 'child' });
     expect(parse(reply.requestJson).state).toMatchObject({ status: 'pending' });
     expect(startSubAgent).toHaveBeenCalledWith(
@@ -457,6 +474,7 @@ describe('waiting for children', () => {
 
 describe('a group action', () => {
   // The three members are the turns below; the second one cannot start.
+  const refreshMaterials = async () => ({ input: { a: 1 } });
   const start = async (store: HostStore, signal: HostServices['signal'], ends: () => void) => {
     mockTool(async ({ agentMember }) => {
       await agentMember!.run({
@@ -473,7 +491,8 @@ describe('a group action', () => {
     const children = { ...noChildren, startMember } as never;
     await db.update(agentOperations).set({ chatGroupId: 'host-group' });
     const facts = toolRunFacts({ origin: { groupId: 'host-group' } } as never);
-    return execute(new ToolHost(services(db, { children, signal, store })), await request(facts));
+    const values = { children, refreshMaterials, signal, store };
+    return execute(new ToolHost(services(db, values)), await request(facts));
   };
   const report = async (store: HostStore, signal: HostServices['signal'], index: number) => {
     const { reportChild } = await import('./childResult');
@@ -492,10 +511,10 @@ describe('a group action', () => {
       },
       parentOperationId: ids.turn,
     };
-    const state = { messages: [], origin: { agentId: 'member' } };
+    const state = { messages: [], origin: { agentId: 'member', topicId: ids.topic } };
     const childScope = { ...scope, parentDispatchId: 'dispatch' };
     await reportChild(
-      { db, signal, store },
+      { db, deployment, refreshMaterials, signal, store },
       child as never,
       childScope as never,
       state as never,
@@ -507,6 +526,13 @@ describe('a group action', () => {
 
   beforeEach(async () => {
     await db.insert(chatGroups).values({ id: 'host-group', userId: ids.user });
+    await db.insert(messages).values({
+      content: 'What the first one said',
+      metadata: { operationId: childTurnId('dispatch', 0) } as never,
+      role: 'assistant',
+      topicId: ids.topic,
+      userId: ids.user,
+    });
   });
 
   it('ends after its last member, whichever comes last', async () => {
@@ -515,12 +541,22 @@ describe('a group action', () => {
 
     // One member ends before the action has started them all.
     const store = memoryStore();
-    const signal = vi.fn(accepted);
+    const signal = vi.fn((_request: any) => accepted());
     const reply = await start(store, signal, () => report(store, signal, 0));
     expect(reply.case).toBe('deferred');
     expect(sent(signal)).toEqual([first]);
     await report(store, signal, 2);
     expect(sent(signal)).toEqual([first, last, 'dispatch']);
+    // Go has written none of the members' rows yet.
+    const { content, materialsPatchJson } = signal.mock.calls.at(-1)![0].kind.value;
+    expect(materialsPatchJson).toBe('{"input":{"a":1}}');
+    expect(content).toContain('2 of 3 agent members completed; 1 did not.');
+    expect(content.match(/<member_result .*>/g)).toEqual([
+      '<member_result index="1" agentId="a" status="completed">',
+      '<member_result index="2" agentId="b" status="error">',
+      '<member_result index="3" agentId="c" status="completed">',
+    ]);
+    expect(content).toContain('What the first one said');
 
     // All of them do.
     const other = memoryStore();
