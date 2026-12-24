@@ -32,7 +32,11 @@ import TaskDetailSkeleton from '@/features/AgentTasks/AgentTaskDetail/TaskDetail
 import DevicesPageSkeleton from '@/features/DeviceManager/Skeleton';
 import { WORKSPACE_SETTINGS_TABS } from '@/features/Workspace/workspaceAwarePath';
 import AppShellSkeleton from '@/spa/BootShell/AppShellSkeleton';
-import { LegacyCommunityRedirect, LegacyPathRedirect } from '@/spa/router/legacyPathRedirect';
+import {
+  LegacyCommunityRedirect,
+  LegacyMemoryRedirect,
+  LegacyPathRedirect,
+} from '@/spa/router/legacyPathRedirect';
 import { createTabRouter } from '@/spa/router/tabRouter';
 import { resolveRouteSkeleton } from '@/spa/router/useRouteSkeleton';
 
@@ -302,18 +306,28 @@ describe('desktop router shared definition', () => {
       expect(paths).toContain('settings');
       expect(paths).not.toContain(':workspaceSlug');
       expect(paths).toContain('memory');
-      expect(matches?.at(-1)?.route.index).toBe(true);
       expect(matches?.at(-1)?.route.handle).toMatchObject({ settingsTab: 'memory' });
     },
   );
 
-  it.each(mainAreaVariants)('%s mounts the memory pages under settings', (_, factory) => {
-    for (const section of ['overview', 'identities', 'preferences', 'contexts', 'activities']) {
-      const matches = matchRoutes(createMainAreaRoutes(factory), `/settings/memory/${section}`);
-      expect(matches?.map((match) => match.route.path)).toContain('settings');
-      expect(matches?.at(-1)?.route.path).toBe(section);
-    }
-  });
+  it.each(mainAreaVariants)(
+    '%s forwards the memory sections settings used to list to /memory',
+    (_, factory) => {
+      for (const [section, to] of [
+        ['overview', '/memory'],
+        ['identities', '/memory/identities'],
+        ['preferences', '/memory/preferences'],
+        ['contexts', '/memory/contexts'],
+        ['activities', '/memory/activities'],
+        ['rules', '/memory/rules'],
+      ]) {
+        const matches = matchRoutes(createMainAreaRoutes(factory), `/settings/memory/${section}`);
+        const element = matches?.at(-1)?.route.element as ReactElement<{ to?: string }>;
+        expect(element.type).toBe(LegacyMemoryRedirect);
+        expect(element.props.to).toBe(to);
+      }
+    },
+  );
 
   it.each(mainAreaVariants)(
     '%s mounts the memory pages at /memory, in a space too',
