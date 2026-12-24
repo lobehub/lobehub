@@ -3,7 +3,15 @@ import type { PermissionGuideState } from '@lobechat/electron-mac-permission-gui
 import type { GuidedPermission } from './settingsPanes';
 
 export type GuidePhase =
-  'confirming' | 'granted' | 'missing' | 'offPane' | 'relaunch' | 'retry' | 'waiting';
+  'confirming' | 'granted' | 'missing' | 'offPane' | 'overview' | 'relaunch' | 'retry' | 'waiting';
+
+// System Settings localization keys, not the URL anchors.
+const PANE_TITLE_KEYS: Record<GuidedPermission, string> = {
+  accessibility: 'ACCESSIBILITY',
+  fullDisk: 'ALL_FILES',
+  inputMonitoring: 'LISTEN_EVENT',
+  screen: 'SCREENANDAUDIOCAPTURE',
+};
 
 const BOTTOM_INSET = 20;
 const MISSING_TIMEOUT_MS = 3000;
@@ -16,6 +24,7 @@ interface BuildGuideStateParams {
   phase: GuidePhase;
   sidebarWidth: number;
   t: (key: string, options?: Record<string, string>) => string;
+  usePicker: boolean;
 }
 
 export const buildGuideState = ({
@@ -26,8 +35,10 @@ export const buildGuideState = ({
   phase,
   sidebarWidth,
   t,
+  usePicker,
 }: BuildGuideStateParams): PermissionGuideState => {
-  const permissionName = t(`permissionGuide.permission.${permission}`);
+  const pane = usePicker && permission === 'accessibility' ? 'protectionOverride' : permission;
+  const permissionName = t(`permissionGuide.permission.${pane}`);
   const base = {
     appPath,
     bottomInset: BOTTOM_INSET,
@@ -35,12 +46,23 @@ export const buildGuideState = ({
     iconLabel: appName,
     launchOrigin,
     missingTimeoutMs: MISSING_TIMEOUT_MS,
+    paneTitleKey: usePicker ? PANE_TITLE_KEYS[permission] : undefined,
     sidebarWidth,
   };
 
   switch (phase) {
     case 'waiting':
     case 'retry': {
+      if (usePicker) {
+        return {
+          ...base,
+          accessory: 'appIcon',
+          draggable: false,
+          showAddHint: true,
+          subtitle: t('permissionGuide.add.subtitle', { appName }),
+          title: permissionName,
+        };
+      }
       return {
         ...base,
         accessory: 'appIcon',
@@ -57,8 +79,13 @@ export const buildGuideState = ({
         ...base,
         accessory: 'spinner',
         draggable: false,
-        subtitle: t('permissionGuide.confirming.subtitle'),
-        title: t('permissionGuide.confirming.title'),
+        // Settings reports both its app picker and authentication sheet as a prompt.
+        subtitle: usePicker
+          ? t('permissionGuide.select.subtitle')
+          : t('permissionGuide.confirming.subtitle'),
+        title: usePicker
+          ? t('permissionGuide.select.title', { appName })
+          : t('permissionGuide.confirming.title'),
       };
     }
     case 'granted': {
@@ -79,6 +106,17 @@ export const buildGuideState = ({
         draggable: false,
         subtitle: t('permissionGuide.relaunch.subtitle'),
         title: t('permissionGuide.granted.title', { permission: permissionName }),
+      };
+    }
+    case 'overview': {
+      return {
+        ...base,
+        accessory: 'settingsIcon',
+        actionLabel: t('permissionGuide.overview.action'),
+        actionStyle: 'secondary',
+        draggable: false,
+        subtitle: permissionName,
+        title: t('permissionGuide.overview.title'),
       };
     }
     case 'offPane': {
