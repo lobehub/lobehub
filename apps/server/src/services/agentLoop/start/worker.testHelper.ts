@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import path from 'node:path';
 
 import { connectNodeAdapter } from '@connectrpc/connect-node';
 
@@ -33,11 +33,11 @@ export async function openWorker({
   directory: string;
   redisUrl: string;
 }) {
-  const place = mkdtempSync(join(tmpdir(), 'loop-worker-'));
+  const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
   for (const command of ['engine', 'gateway'])
     execFileSync(
       'go',
-      ['build', '-buildvcs=false', '-o', join(place, command), `./cmd/${command}`],
+      ['build', '-buildvcs=false', '-o', path.join(place, command), `./cmd/${command}`],
       {
         cwd: directory,
         stdio: 'inherit',
@@ -68,7 +68,7 @@ export async function openWorker({
   const log: string[] = [];
   const children: ChildProcess[] = [];
   const run = (command: string, env: Record<string, string>) => {
-    const child = spawn(join(place, command), {
+    const child = spawn(path.join(place, command), {
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

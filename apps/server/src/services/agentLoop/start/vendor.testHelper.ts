@@ -194,10 +194,11 @@ export const bodyOf = async (request: IncomingMessage) => {
 
 export const listen = async (
   handle: (request: IncomingMessage, response: ServerResponse) => unknown,
+  port = 0,
 ) => {
   const server = createServer((request, response) => void handle(request, response));
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', resolve);
   });
   return {
     close: () => {
@@ -208,9 +209,43 @@ export const listen = async (
   };
 };
 
-/** Stands in for every model vendor: keeps what it is sent, and answers from a script. */
-export async function openVendor() {
+/** The gateway of the devices. Every one of them answers the same. */
+const deviceAnswer = (path: string, devices: string[]) => {
+  if (path.endsWith('/devices'))
+    return {
+      devices: devices.map((deviceId) => ({
+        channels: [{ channel: 'cli', connectedAt: 0, connectionId: 'connection' }],
+        connectedAt: 0,
+        deviceId,
+        hostname: 'parity',
+        platform: 'darwin',
+      })),
+    };
+  if (path.endsWith('/status')) return { deviceCount: devices.length, online: devices.length > 0 };
+  if (path.endsWith('/system-info'))
+    return {
+      success: devices.length > 0,
+      systemInfo: {
+        arch: 'arm64',
+        desktopPath: '/home/Desktop',
+        documentsPath: '/home/Documents',
+        homePath: '/home',
+        userDataPath: '/home/data',
+        workingDirectory: '/work',
+      },
+    };
+  if (path.endsWith('/tool-call'))
+    return { content: '42', state: { exitCode: 0, output: '42', success: true }, success: true };
+  return { data: {}, success: true };
+};
+
+/**
+ * Stands in for every model vendor: keeps what it is sent, and answers from a
+ * script. Also serves stored files and the gateway of the devices.
+ */
+export async function openVendor(port?: number) {
   const requests: Captured[] = [];
+  const devices: string[] = [];
   const files = new Map<string, { bytes: Buffer; type: string }>();
   let script: Reply[] = [];
   const server = await listen(async (request, response) => {
@@ -218,6 +253,10 @@ export async function openVendor() {
     const file = files.get(path);
     if (file) return response.writeHead(200, { 'content-type': file.type }).end(file.bytes);
     const body = (await bodyOf(request)).toString();
+    if (path.startsWith('/api/device/'))
+      return response
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify(deviceAnswer(path, devices)));
     const format = formatOf(path);
     if (!format) return response.writeHead(404).end();
     requests.push({ body, path });
@@ -228,9 +267,10 @@ export async function openVendor() {
         `${event ? `event: ${event}\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`,
       );
     response.end();
-  });
+  }, port);
   return {
     ...server,
+    devices,
     files,
     /** Forgets earlier requests and answers the next ones in this order. */
     plan: (replies: Reply[]) => {

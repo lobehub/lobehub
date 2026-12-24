@@ -1,0 +1,436 @@
+import { RequestTrigger } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
+
+import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
+import { CompressionRepository } from '@/database/repositories/compression';
+import {
+  agents,
+  agentsFiles,
+  agentShares,
+  agentSkills,
+  agentsKnowledgeBases,
+  chatGroups,
+  chatGroupsAgents,
+  devices,
+  documents,
+  files,
+  knowledgeBases,
+  messagePlugins,
+  messages,
+  messagesFiles,
+  tasks,
+  topics,
+  users,
+} from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import type { AiAgentService } from '@/server/services/aiAgent';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+
+import type { openVendor, Reply } from './vendor.testHelper';
+
+export const now = new Date('2026-03-04T05:06:07Z');
+
+export interface Place {
+  agentId: string;
+  db: LobeChatDatabase;
+  /**
+   * An ID of this run. Both engines keep facts under these outside of the
+   * database, so no two runs may share one.
+   */
+  id: (name: string) => string;
+  topicId: string;
+  userId: string;
+  vendor: Awaited<ReturnType<typeof openVendor>>;
+}
+
+export interface Scenario {
+  agent?: Partial<typeof agents.$inferInsert>;
+  /** Adds rows before the message is sent, and says what is sent with it. */
+  prepare?: () => Promise<Partial<InternalExecAgentParams> | void>;
+  replies: Reply[];
+  send?: Partial<InternalExecAgentParams>;
+  service?: ConstructorParameters<typeof AiAgentService>[2];
+}
+
+const call = (id: string, name: string, args: unknown): Reply => ({ calls: [{ args, id, name }] });
+const activate = (id: string, ...identifiers: string[]) =>
+  call(id, 'lobe-activator____activateTools', { identifiers });
+const calculate = (id: string): Reply => ({
+  ...call(id, 'lobe-calculator____calculate', { expression: '6 * 7' }),
+  text: 'Let me calculate.',
+});
+const answer = { text: 'It is 42.' };
+/** A tool is offered once the model activated it. */
+const calculation = [activate('call_0', 'lobe-calculator'), calculate('call_1'), answer];
+const agentMode = { chatConfig: { enableAgentMode: true } };
+const dates = { createdAt: now, updatedAt: now };
+
+/** Two finished rounds, one of them with a tool. */
+const earlier = async ({ agentId, db, id, topicId, userId }: Place) => {
+  const row = (index: number) => {
+    const time = new Date(now.getTime() - 600_000 + index * 1000);
+    return {
+      agentId,
+      createdAt: time,
+      id: id(`msg_${index}`),
+      parentId: index > 1 ? id(`msg_${index - 1}`) : undefined,
+      topicId,
+      updatedAt: time,
+      userId,
+    };
+  };
+  const payload = {
+    apiName: 'calculate',
+    arguments: '{"expression":"1 + 1"}',
+    id: 'call_old',
+    identifier: 'lobe-calculator',
+    type: 'builtin' as const,
+  };
+  await db.insert(messages).values([
+    { ...row(1), content: 'Hello', role: 'user' },
+    { ...row(2), content: 'Hi.', role: 'assistant' },
+    { ...row(3), content: 'What is 1 + 1?', role: 'user' },
+    { ...row(4), content: '', role: 'assistant', tools: [payload] },
+    { ...row(5), content: '2', role: 'tool' },
+    { ...row(6), content: 'It is 2.', role: 'assistant' },
+  ]);
+  await db
+    .insert(messagePlugins)
+    .values({ ...payload, id: id('msg_5'), toolCallId: payload.id, userId });
+};
+
+const pixel = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** Without content it is a picture. */
+const addFile = async ({ db, id, userId, vendor }: Place, name: string, content?: string) => {
+  const fileId = id(`file_${name.split('.')[0]}`);
+  const type = content === undefined ? 'image/png' : 'text/plain';
+  const key = `files/${fileId}/${name}`;
+  const bytes = content === undefined ? pixel : Buffer.from(content);
+  for (const path of [`/f/${fileId}`, `/${key}`]) vendor.files.set(path, { bytes, type });
+  await db.insert(files).values({
+    ...dates,
+    fileType: type,
+    id: fileId,
+    name,
+    size: bytes.length,
+    url: key,
+    userId,
+  });
+  if (content !== undefined)
+    await db.insert(documents).values({
+      ...dates,
+      content,
+      fileId,
+      fileType: type,
+      filename: name,
+      id: id(`docs_${name.split('.')[0]}`),
+      source: key,
+      sourceType: 'file',
+      title: name,
+      totalCharCount: content.length,
+      totalLineCount: 1,
+      userId,
+    });
+  return fileId;
+};
+
+const addSkill = ({ db, userId }: Place) =>
+  db.insert(agentSkills).values({
+    ...dates,
+    content: 'Multiply slowly.',
+    description: 'How to multiply',
+    identifier: 'multiply',
+    manifest: { description: 'How to multiply', name: 'multiply' } as never,
+    name: 'multiply',
+    source: 'user',
+    userId,
+  });
+
+const addHelper = async ({ agentId, db, id, userId }: Place) => {
+  const [{ model, provider }] = await db.select().from(agents).where(eq(agents.id, agentId));
+  const helperId = id('agt_helper');
+  await db.insert(agents).values({
+    id: helperId,
+    model,
+    provider,
+    systemRole: 'You are good with numbers.',
+    title: 'Helper',
+    userId,
+  });
+  return helperId;
+};
+
+const addDevice = async ({ db, id, userId, vendor }: Place) => {
+  const deviceId = id('device');
+  await db.insert(devices).values({
+    ...dates,
+    defaultCwd: '/work',
+    deviceId,
+    hostname: 'parity',
+    identitySource: 'machine-id',
+    platform: 'darwin',
+    userId,
+  });
+  vendor.devices.push(deviceId);
+};
+
+/** What every vendor's format has to carry. */
+export const basics: Record<string, (place: Place) => Scenario> = {
+  'a tool call after earlier messages': (place) => ({
+    prepare: () => earlier(place),
+    replies: calculation,
+  }),
+  'a tool call in agent mode': () => ({ agent: agentMode, replies: calculation }),
+  'plain chat': () => ({ replies: [answer] }),
+  'settings of the model': () => ({
+    agent: {
+      chatConfig: {
+        enableReasoning: true,
+        enableReasoningEffort: true,
+        reasoningBudgetToken: 2048,
+        reasoningEffort: 'high',
+        thinkingBudget: 2048,
+      },
+      params: { frequency_penalty: 0.2, max_tokens: 4096, temperature: 0.3, top_p: 0.9 },
+    },
+    replies: [answer],
+  }),
+};
+
+export const memberThatSpeaks = (place: Place): Scenario => {
+  const { agentId, db, id, topicId, userId } = place;
+  const groupId = id('cg_parity');
+  return {
+    prepare: async () => {
+      const helperId = await addHelper(place);
+      await db.insert(chatGroups).values({ id: groupId, title: 'Numbers', userId });
+      await db.update(topics).set({ groupId }).where(eq(topics.id, topicId));
+      await db.insert(chatGroupsAgents).values([
+        { agentId, chatGroupId: groupId, order: 0, role: 'supervisor', userId },
+        { agentId: helperId, chatGroupId: groupId, order: 1, role: 'participant', userId },
+      ]);
+    },
+    replies: [
+      call('call_1', 'lobe-group-management____speak', {
+        agentId: id('agt_helper'),
+        instruction: 'Compute it.',
+      }),
+      { text: 'I say 42.' },
+      answer,
+    ],
+    send: { appContext: { groupId, topicId } },
+  };
+};
+
+/** What a conversation can be made of. */
+export const scenarios: Record<string, (place: Place) => Scenario> = {
+  'a bot': () => ({
+    replies: calculation,
+    send: {
+      botContext: {
+        applicationId: 'app',
+        platform: 'telegram',
+        platformThreadId: 'telegram:1',
+      } as never,
+      botPlatformContext: { platformName: 'Telegram', supportsMarkdown: false } as never,
+      interactiveStart: false,
+      trigger: RequestTrigger.Bot,
+    },
+  }),
+  'a compressed history': (place) => ({
+    prepare: async () => {
+      await earlier(place);
+      const { db, id, topicId, userId } = place;
+      await new CompressionRepository(db, userId).createCompressionGroup({
+        content: 'They greeted each other and added 1 and 1.',
+        messageIds: [1, 2, 3, 4, 5, 6].map((index) => id(`msg_${index}`)),
+        metadata: {},
+        topicId,
+      });
+    },
+    replies: [answer],
+  }),
+  'a device nobody chose': (place) => ({
+    agent: agentMode,
+    prepare: () => addDevice(place),
+    replies: [answer],
+  }),
+  'a device the agent is bound to': (place) => ({
+    agent: {
+      ...agentMode,
+      agencyConfig: { boundDeviceId: place.id('device'), executionTarget: 'device' },
+    },
+    prepare: () => addDevice(place),
+    replies: [
+      activate('call_0', 'lobe-local-system'),
+      call('call_1', 'lobe-local-system____runCommand', {
+        command: 'echo 42',
+        description: 'Say it',
+      }),
+      answer,
+    ],
+  }),
+  'a history longer than the agent takes': (place) => ({
+    agent: { chatConfig: { enableHistoryCount: true, historyCount: 2 } },
+    prepare: () => earlier(place),
+    replies: calculation,
+  }),
+  'a selected skill and more context': (place) => ({
+    agent: { ...agentMode, plugins: ['multiply'] },
+    prepare: () => addSkill(place).then(() => {}),
+    replies: [answer],
+    send: {
+      additionalContexts: [
+        {
+          content: { text: 'The page shows 6 x 7.', type: 'text' },
+          placement: 'virtual_tail',
+          wrapper: { tag: 'page' },
+        },
+        {
+          content: { text: 'Always metric.', type: 'text' },
+          placement: 'stable_prefix',
+          wrapper: { tag: 'units' },
+        },
+      ],
+      selectedSkillIds: ['multiply'],
+    },
+  }),
+  'a skill of the user': (place) => ({
+    agent: { ...agentMode, plugins: ['multiply'] },
+    prepare: () => addSkill(place).then(() => {}),
+    replies: [call('call_1', 'builtin-skills____activateSkill', { name: 'multiply' }), answer],
+  }),
+  'a sub-agent': () => ({
+    agent: agentMode,
+    replies: [
+      activate('call_0', 'lobe-agent'),
+      call('call_1', 'lobe-agent____callSubAgent', {
+        description: 'Multiply',
+        instruction: 'Compute 6 * 7.',
+      }),
+      { text: 'The product is 42.' },
+      answer,
+    ],
+  }),
+  'a task': ({ agentId, db, id, userId }) => ({
+    agent: agentMode,
+    prepare: async () => {
+      const taskId = id('task_parity');
+      await db.insert(tasks).values({
+        ...dates,
+        assigneeAgentId: agentId,
+        createdByUserId: userId,
+        id: taskId,
+        identifier: 'T-1',
+        instruction: 'Compute 6 * 7.',
+        name: 'Multiply',
+        seq: 1,
+      });
+      return { taskId };
+    },
+    replies: calculation,
+    send: {
+      additionalPluginIds: ['lobe-task'],
+      interactiveStart: false,
+      trigger: RequestTrigger.Task,
+    },
+  }),
+  'a tool the model did not activate': () => ({
+    agent: { plugins: ['lobe-calculator'] },
+    replies: [calculate('call_1'), answer],
+  }),
+  'a visitor of a share': ({ agentId, db, id, topicId }) => ({
+    agent: { ...agentMode, plugins: ['lobe-calculator'] },
+    prepare: async () => {
+      const shareConfig = { toolGrants: [{ identifier: 'lobe-calculator' }] };
+      const senderId = id('user_visitor');
+      await db.insert(users).values({ id: senderId });
+      await db
+        .update(topics)
+        .set({ senderId, trigger: RequestTrigger.AgentShare })
+        .where(eq(topics.id, topicId));
+      const [{ shareId }] = await db
+        .insert(agentShares)
+        .values({ agentId, shareConfig, visibility: 'link' })
+        .returning({ shareId: agentShares.id });
+      const gate = { agentId, canUseDevice: false, shareConfig, shareId };
+      return { shareGate: { ...gate, visitorUserId: senderId } as never };
+    },
+    replies: calculation,
+    send: { trigger: RequestTrigger.AgentShare },
+    service: { includeShareVisitor: true },
+  }),
+  'an evaluation': () => ({
+    agent: agentMode,
+    replies: calculation,
+    send: {
+      evalContext: { envPrompt: 'You are in a test.', sessionDate: '2025-01-02' },
+      evalRuntime: { allowedTools: ['lobe-activator', 'lobe-calculator'] },
+      interactiveStart: false,
+      trigger: RequestTrigger.Eval,
+    },
+  }),
+  'another agent mentioned': (place) => ({
+    agent: agentMode,
+    prepare: () => addHelper(place).then(() => {}),
+    replies: [answer],
+    send: { mentionedAgents: [{ id: place.id('agt_helper'), name: 'Helper' }] },
+  }),
+  'documents of the agent': ({ agentId, db, userId }) => ({
+    agent: agentMode,
+    prepare: async () => {
+      const model = new AgentDocumentModel(db, userId);
+      await model.create(agentId, 'rules.md', 'Be brief.', {
+        ...dates,
+        policyLoad: PolicyLoad.ALWAYS,
+      });
+      await model.create(agentId, 'notes.md', 'Notes', {
+        ...dates,
+        policyLoad: PolicyLoad.PROGRESSIVE,
+      });
+    },
+    replies: calculation,
+  }),
+  'images and files': (place) => ({
+    prepare: async () => {
+      await earlier(place);
+      const { db, id, userId } = place;
+      const fileId = await addFile(place, 'old.png');
+      await db.insert(messagesFiles).values({ fileId, messageId: id('msg_3'), userId });
+      return {
+        fileIds: [
+          await addFile(place, 'new.png'),
+          await addFile(place, 'numbers.txt', 'The numbers are 6 and 7.'),
+        ],
+      };
+    },
+    replies: calculation,
+  }),
+  'knowledge of the agent': (place) => ({
+    prepare: async () => {
+      const { agentId, db, id, userId } = place;
+      const fileId = await addFile(place, 'six.txt', 'Six is a number.');
+      const knowledgeBaseId = id('kb_parity');
+      await db.insert(agentsFiles).values({ agentId, enabled: true, fileId, userId });
+      await db
+        .insert(knowledgeBases)
+        .values({ description: 'All about numbers', id: knowledgeBaseId, name: 'Numbers', userId });
+      await db
+        .insert(agentsKnowledgeBases)
+        .values({ agentId, enabled: true, knowledgeBaseId, userId });
+    },
+    replies: [answer],
+  }),
+  'to-dos made on the way': () => ({
+    agent: agentMode,
+    replies: [
+      activate('call_0', 'lobe-agent', 'lobe-calculator'),
+      call('call_1', 'lobe-agent____createTodos', { adds: ['Think', 'Answer'] }),
+      calculate('call_2'),
+      answer,
+    ],
+  }),
+};

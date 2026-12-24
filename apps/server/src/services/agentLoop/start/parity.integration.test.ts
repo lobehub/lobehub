@@ -8,37 +8,53 @@
  *   TEST_SERVER_DB=1 DATABASE_TEST_URL=postgres://... vitest run <this file>
  */
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import path from 'node:path';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import {
-  agentOperations,
-  agents,
-  aiProviders,
-  messagePlugins,
-  messages,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, aiProviders, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
-import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
-import { openVendor, type Reply } from './vendor.testHelper';
+import {
+  basics,
+  memberThatSpeaks,
+  now,
+  type Place,
+  type Scenario,
+  scenarios,
+} from './scenarios.testHelper';
+import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
-const { database } = vi.hoisted(() => {
+const { database, vendorPort } = await vi.hoisted(async () => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
-  process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
-  return { database: { current: undefined as unknown } };
+  const { createServer } = await import('node:net');
+  const vendorPort = await new Promise<number>((resolve) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => resolve(port));
+    });
+  });
+  // The previous engine downloads what is at 127.0.0.1 itself, as the local
+  // file server of the desktop app. No deployment stores files there.
+  const url = `http://localhost:${vendorPort}`;
+  Object.assign(process.env, {
+    APP_URL: url,
+    DEVICE_GATEWAY_SERVICE_TOKEN: 'parity',
+    DEVICE_GATEWAY_URL: url,
+    S3_ENDPOINT: url,
+    S3_PUBLIC_DOMAIN: url,
+    S3_SET_ACL: '1',
+  });
+  return { database: { current: undefined as unknown }, vendorPort };
 });
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: async () => database.current,
@@ -46,48 +62,33 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 
 const { LOOP_INTEROP_GO_DIR: directory, LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
-const userId = 'user_parity';
-const agentId = 'agt_parity';
-const topicId = 'tpc_parity';
-const now = new Date('2026-03-04T05:06:07Z');
 
-/** Two finished rounds, one of them with a tool. */
-const earlier = async (db: LobeChatDatabase) => {
-  const at = (seconds: number) => ({
-    agentId,
-    createdAt: new Date(now.getTime() - 600_000 + seconds * 1000),
-    topicId,
-    updatedAt: new Date(now.getTime() - 600_000 + seconds * 1000),
-    userId,
-  });
-  const call = {
-    apiName: 'calculate',
-    arguments: '{"expression":"1 + 1"}',
-    id: 'call_old',
-    identifier: 'lobe-calculator',
-    type: 'builtin' as const,
-  };
-  await db.insert(messages).values([
-    { ...at(0), content: 'Hello', id: 'msg_1', role: 'user' },
-    { ...at(1), content: 'Hi.', id: 'msg_2', parentId: 'msg_1', role: 'assistant' },
-    { ...at(2), content: 'What is 1 + 1?', id: 'msg_3', parentId: 'msg_2', role: 'user' },
-    { ...at(3), content: '', id: 'msg_4', parentId: 'msg_3', role: 'assistant', tools: [call] },
-    { ...at(4), content: '2', id: 'msg_5', parentId: 'msg_4', role: 'tool' },
-    { ...at(5), content: 'It is 2.', id: 'msg_6', parentId: 'msg_5', role: 'assistant' },
-  ]);
-  await db.insert(messagePlugins).values({ ...call, id: 'msg_5', toolCallId: call.id, userId });
+/** IDs made on the way and times read from the clock differ from run to run. IDs are named by their order. */
+const comparable = (bodies: string[]) => {
+  const known = new Map<string, string>();
+  return bodies.map((body) =>
+    body
+      .replaceAll(
+        /\b(?:(op(?:_go)?|msg|thd|tpc)_(?:[\w-]{8,}|\w{6}(?=\.image_))|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/g,
+        (id, kind = 'uuid') => {
+          if (!known.has(id)) known.set(id, `${kind.slice(0, 2)}#${known.size}`);
+          return known.get(id)!;
+        },
+      )
+      .replaceAll(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)/g, (time) =>
+        // The messages of a scenario have fixed times.
+        time.startsWith('2026-03-04') ? time : 'now',
+      ),
+  );
 };
 
-interface Scenario {
-  agent?: Partial<typeof agents.$inferInsert>;
-  model: string;
-  /** Adds rows to the conversation before the message is sent. */
-  prepare?: (db: LobeChatDatabase) => Promise<unknown>;
-  provider: string;
-  replies: Reply[];
-  send?: Partial<InternalExecAgentParams>;
-  settings?: (typeof aiProviders.$inferInsert)['settings'];
-}
+const vendors = [
+  ['anthropic', 'claude-sonnet-4-5-20250929'],
+  ['openai', 'gpt-4o'],
+  ['openai', 'gpt-5'],
+  ['google', 'gemini-2.5-pro'],
+  ['deepseek', 'deepseek-chat'],
+] as const;
 
 describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
   let db: LobeChatDatabase;
@@ -97,7 +98,7 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
   beforeAll(async () => {
     db = await getTestDB();
     database.current = db;
-    vendor = await openVendor();
+    vendor = await openVendor(vendorPort);
     worker = await openWorker({
       databaseUrl: await getTestDatabaseUrl(),
       db,
@@ -113,9 +114,18 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
     vendor?.close();
   });
 
-  const run = async (scenario: Scenario, engine: 'go-v1' | 'legacy') => {
-    const { model, provider } = scenario;
-    await db.delete(users).where(eq(users.id, userId));
+  let runs = 0;
+  const run = async (
+    [provider, model]: (typeof vendors)[number],
+    scenarioOf: (place: Place) => Scenario,
+    engine: 'go-v1' | 'legacy',
+  ) => {
+    const unique = `${process.pid}x${Date.now().toString(36)}x${(runs += 1)}`;
+    const id = (name: string) => `${name}_${unique}`;
+    const [agentId, topicId, userId] = [id('agt'), id('tpc'), id('user')];
+    const place = { agentId, db, id, topicId, userId, vendor };
+    const scenario = scenarioOf(place);
+
     await db.insert(users).values({ id: userId });
     const vault = await KeyVaultsGateKeeper.initWithEnvKey();
     await db.insert(aiProviders).values({
@@ -124,7 +134,7 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
       keyVaults: await vault.encrypt(
         JSON.stringify({ apiKey: 'sk-test-parity', baseURL: `${vendor.url}/v1` }),
       ),
-      settings: scenario.settings ?? {},
+      settings: {},
       source: 'builtin',
       userId,
     });
@@ -148,20 +158,22 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
       updatedAt: now,
       userId,
     });
-    await scenario.prepare?.(db);
+    vendor.devices.length = 0;
+    const prepared = await scenario.prepare?.();
 
     vendor.plan(scenario.replies);
-    const { operationId } = await new AiAgentService(db, userId).execAgent({
+    const { operationId } = await new AiAgentService(db, userId, scenario.service).execAgent({
       agentId,
       appContext: { topicId },
       clientCapabilities: ['go-v1'],
-      clientIds: { assistantMessageId: 'msg_answer', userMessageId: 'msg_question' },
+      clientIds: { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') },
       interactiveStart: true,
       prompt: 'How much is 6 times 7?',
       sentAt: now,
       trigger: 'chat',
       userInterventionConfig: { approvalMode: 'headless' },
       ...scenario.send,
+      ...prepared,
     });
     expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
     await vi.waitFor(
@@ -176,72 +188,50 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
       },
       { interval: 100, timeout: 30_000 },
     );
-    return vendor.requests.map(({ body, path }) => ({
-      body: body.replaceAll(operationId, 'op_id'),
-      path,
-    }));
+    const bodies = comparable(vendor.requests.map(({ body }) => body.replaceAll(`_${unique}`, '')));
+    expect(bodies).toHaveLength(scenario.replies.length);
+    return vendor.requests.map(({ path }, index) => ({ body: bodies[index], path }));
   };
 
   /** Both engines have to ask the same, for every request of the turn. */
-  const compare = async (scenario: Scenario) => {
-    const expected = await run(scenario, 'legacy');
+  const compare = async (
+    route: (typeof vendors)[number],
+    scenarioOf: (place: Place) => Scenario,
+  ) => {
+    const expected = await run(route, scenarioOf, 'legacy');
     worker.log.length = 0;
-    const actual = await run(scenario, 'go-v1').catch((error) => {
+    const actual = await run(route, scenarioOf, 'go-v1').catch((error) => {
       throw new Error(`${error}\n${worker.log.join('')}`);
     });
     if (process.env.LOOP_INTEROP_DUMP)
       writeFileSync(
-        join(
+        path.join(
           process.env.LOOP_INTEROP_DUMP,
           `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
         JSON.stringify({ actual, expected }, null, 1),
       );
-    expect(expected).toHaveLength(scenario.replies.length);
     expect(actual).toEqual(expected);
     expect(worker.log.join('')).not.toContain('context differs');
   };
 
-  const calculate = (id: string): Reply => ({
-    calls: [
-      {
-        args: { expression: '6 * 7' },
-        id,
-        name: 'lobe-calculator____calculate____builtin',
-      },
-    ],
-    text: 'Let me calculate.',
+  describe.each(vendors.map((route) => [route.join(' '), route] as const))(
+    '%s',
+    { timeout: 120_000 },
+    (_route, route) => {
+      it.each(Object.entries(basics))('%s', async (_name, scenario) => {
+        await compare(route, scenario);
+      });
+    },
+  );
+
+  it.each(Object.entries(scenarios))('%s', { timeout: 120_000 }, async (_name, scenario) => {
+    await compare(vendors[0], scenario);
   });
-  const vendors = [
-    ['anthropic', 'claude-sonnet-4-5-20250929'],
-    ['openai', 'gpt-4o'],
-    ['openai', 'gpt-5'],
-    ['google', 'gemini-2.5-pro'],
-    ['deepseek', 'deepseek-chat'],
-  ] as const;
 
-  describe.each(vendors)('%s %s', { timeout: 120_000 }, (provider, model) => {
-    it('plain chat', async () => {
-      await compare({ model, provider, replies: [{ text: '42.' }] });
-    });
-
-    it('a tool call in agent mode', async () => {
-      await compare({
-        agent: { chatConfig: { enableAgentMode: true }, plugins: ['lobe-calculator'] },
-        model,
-        provider,
-        replies: [calculate('call_1'), { text: 'It is 42.' }],
-      });
-    });
-
-    it('a tool call after earlier messages', async () => {
-      await compare({
-        agent: { plugins: ['lobe-calculator'] },
-        model,
-        prepare: earlier,
-        provider,
-        replies: [calculate('call_2'), { text: 'It is 42.' }],
-      });
-    });
+  // The protocol has no place yet for the messages a member adds to the
+  // conversation, so the supervisor on Go does not read them.
+  it.fails('a group and a member that speaks', { timeout: 120_000 }, async () => {
+    await compare(vendors[0], memberThatSpeaks);
   });
 });
