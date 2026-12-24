@@ -11,14 +11,12 @@ import {
   countDistinct,
   desc,
   eq,
-  exists,
   inArray,
   isNull,
   max,
   ne,
   not,
   notExists,
-  or,
   sql,
 } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -292,59 +290,6 @@ export class AgentSpaceRepository {
       .limit(1);
 
     return agent && toSpaceOwner(agent);
-  }
-
-  /**
-   * Narrows search hits to what the searched libraries still offer an agent.
-   *
-   * Use when:
-   * - A search index returned `documentIds` for `knowledgeBaseIds`; it also holds what an
-   *   agent's library has in its trash.
-   *
-   * Expects:
-   * - The caller has already authorized both lists.
-   *
-   * Returns:
-   * - The documents at least one searched library still holds. Another agent that can read
-   *   the document does not bring it back into the library it was deleted from.
-   */
-  async listSearchable(documentIds: string[], knowledgeBaseIds: string[]): Promise<string[]> {
-    if (documentIds.length === 0 || knowledgeBaseIds.length === 0) return [];
-
-    const offeredBy = (knowledgeBaseId: AnyPgColumn) =>
-      and(
-        inArray(knowledgeBaseId, knowledgeBaseIds),
-        notDeletedFromAgentSpace(
-          this.db,
-          { id: documents.id, knowledgeBaseId },
-          { agentReadable: true },
-        ),
-      );
-
-    const rows = await this.db
-      .select({ id: documents.id })
-      .from(documents)
-      .where(
-        and(
-          inArray(documents.id, documentIds),
-          or(
-            offeredBy(documents.knowledgeBaseId),
-            exists(
-              this.db
-                .select({ one: sql`1` })
-                .from(knowledgeBaseFiles)
-                .where(
-                  and(
-                    eq(knowledgeBaseFiles.fileId, documents.fileId),
-                    offeredBy(knowledgeBaseFiles.knowledgeBaseId),
-                  ),
-                ),
-            ),
-          ),
-        ),
-      );
-
-    return rows.map(({ id }) => id);
   }
 
   private scope = () => ({ userId: this.userId, workspaceId: this.workspaceId });

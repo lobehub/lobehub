@@ -341,61 +341,6 @@ describe('AgentSpaceRepository', () => {
       });
     });
 
-    it("keeps a trashed page out of its library's search while another agent reads it", async () => {
-      const otherAgentId = 'agt_space_reader';
-      await db.insert(agents).values({ id: otherAgentId, title: 'Reader', userId });
-      const spaceId = (await repository.ensure(agentId))!;
-      const otherSpaceId = (await repository.ensure(otherAgentId))!;
-      await insertLibraryPage('docs_page', spaceId);
-      await insertLibraryPage('docs_kept', spaceId);
-      await repository.adopt(spaceId, ['docs_page', 'docs_kept']);
-      await db
-        .insert(agentDocuments)
-        .values({ agentId: otherAgentId, documentId: 'docs_page', userId });
-      const found = ['docs_page', 'docs_kept'];
-      await expect(
-        repository.listSearchable(found, [spaceId]).then((ids) => ids.sort()),
-      ).resolves.toEqual(['docs_kept', 'docs_page']);
-
-      await repository.trash({ id: 'docs_page', knowledgeBaseId: spaceId });
-
-      await expect(repository.listSearchable(found, [spaceId])).resolves.toEqual(['docs_kept']);
-      await expect(repository.listSearchable(found, [otherSpaceId])).resolves.toEqual([]);
-
-      // A library the user filed the page into is not the agent's to clean up.
-      await db.insert(knowledgeBases).values({ id: 'kb_mine', name: 'Mine', userId });
-      await db.insert(files).values({
-        fileType: 'custom/document',
-        id: 'file_page',
-        name: 'page',
-        size: 1,
-        url: 'internal://page',
-        userId,
-      });
-      await db.update(documents).set({ fileId: 'file_page' }).where(eq(documents.id, 'docs_page'));
-      await db
-        .insert(knowledgeBaseFiles)
-        .values({ fileId: 'file_page', knowledgeBaseId: 'kb_mine', userId });
-      await expect(
-        repository.listSearchable(found, [spaceId, 'kb_mine']).then((ids) => ids.sort()),
-      ).resolves.toEqual(['docs_kept', 'docs_page']);
-    });
-
-    it('keeps a page its agent may not read out of search, but listed', async () => {
-      const spaceId = (await repository.ensure(agentId))!;
-      await insertLibraryPage('docs_page', spaceId);
-      await repository.adopt(spaceId, ['docs_page']);
-      await db
-        .update(agentDocuments)
-        .set({ accessSelf: 0 })
-        .where(eq(agentDocuments.documentId, 'docs_page'));
-
-      await expect(repository.listSearchable(['docs_page'], [spaceId])).resolves.toEqual([]);
-      await expect(
-        new KnowledgeRepo(db, userId).query({ knowledgeBaseId: spaceId }),
-      ).resolves.toHaveLength(1);
-    });
-
     it('leaves deleting to the caller outside an agent space', async () => {
       await db.insert(knowledgeBases).values({ id: 'kb_mine', name: 'Mine', userId });
 

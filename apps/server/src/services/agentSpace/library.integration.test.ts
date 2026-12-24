@@ -15,6 +15,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
+import { FtsSearchRepo, PgLikeFtsSearchBackend } from '@/database/repositories/ftsSearch';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { DocumentService } from '../document';
@@ -178,27 +179,28 @@ describe("an agent's library", () => {
     await db.insert(agents).values({ id: 'agt_reader', title: 'Reader', userId });
     const write = (title: string) =>
       service.createDocument({ content: 'Churn fell to 2.1%', knowledgeBaseId: spaceId, title });
-    const [deleted, kept] = [await write('Deleted'), await write('Kept')];
+    const deleted = await write('Deleted');
+    await write('Kept');
     await db
       .insert(agentDocuments)
       .values({ agentId: 'agt_reader', documentId: deleted.id, userId });
-    // The index is not told about the trash, so it keeps returning both.
-    vi.mocked(createFtsSearchRepo).mockResolvedValue({
-      searchKnowledgeBaseDocuments: async () =>
-        [deleted, kept].map(({ id }) => ({ documentId: id, knowledgeBaseId: spaceId })),
-    } as any);
+    vi.mocked(createFtsSearchRepo).mockResolvedValue(
+      new FtsSearchRepo(db, userId, undefined, undefined, {
+        backend: new PgLikeFtsSearchBackend(db, { userId }),
+      }),
+    );
     const search = async () => {
       const { documents: found } = await new KnowledgeBaseSearchService(
         db,
         userId,
       ).semanticSearchForChat({ knowledgeIds: [spaceId], query: 'churn' });
-      return found.map(({ documentId }) => documentId);
+      return found.map(({ title }) => title).sort();
     };
-    await expect(search()).resolves.toEqual([deleted.id, kept.id]);
+    await expect(search()).resolves.toEqual(['Deleted', 'Kept']);
 
     await service.deleteDocument(deleted.id);
 
-    await expect(search()).resolves.toEqual([kept.id]);
+    await expect(search()).resolves.toEqual(['Kept']);
   });
 
   it('still deletes for good in an ordinary library', async () => {
