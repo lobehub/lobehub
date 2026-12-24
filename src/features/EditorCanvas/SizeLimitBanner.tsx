@@ -18,21 +18,10 @@ export interface SizeLimitBannerProps {
    * the grace on a room page; without it the banner only offers the upgrade.
    */
   roomAction?: ReactNode;
-  /**
-   * Keeps the notice pinned to the top of the scrolling body, so it stays
-   * visible when the banner sits inside the scroll host. A host that renders
-   * the banner above its scroll area leaves this off.
-   */
-  sticky?: boolean;
 }
 
+// A host whose body scrolls under it pins it (the page editor, with its other notices).
 const BANNER_STYLE: CSSProperties = { marginBlock: 8 };
-const STICKY_BANNER_STYLE: CSSProperties = {
-  ...BANNER_STYLE,
-  insetBlockStart: 0,
-  position: 'sticky',
-  zIndex: 2,
-};
 
 const TITLE_KEY = {
   grace: 'pageEditor.sizeLimit.grace.title',
@@ -70,7 +59,7 @@ const extraActionOf = (variant: SizeBannerVariant, roomAction: ReactNode) => {
  * {@link getSizeBannerVariant}. It stays until the page is back under the limit.
  * Past the grace it offers ways to shrink the page beside the upgrade.
  */
-const SizeLimitBanner = memo<SizeLimitBannerProps>(({ documentId, roomAction, sticky }) => {
+const SizeLimitBanner = memo<SizeLimitBannerProps>(({ documentId, roomAction }) => {
   const { t } = useTranslation('file');
   const size = useDocumentSizeNotice(documentId);
   const room = useDocumentStore((s) => (documentId ? !!s.documents[documentId]?.collab : false));
@@ -87,7 +76,7 @@ const SizeLimitBanner = memo<SizeLimitBannerProps>(({ documentId, roomAction, st
       showIcon
       description={t(DESCRIPTION_KEY[variant])}
       key={variant}
-      style={sticky ? STICKY_BANNER_STYLE : BANNER_STYLE}
+      style={BANNER_STYLE}
       title={t(TITLE_KEY[variant], values)}
       type={blocked ? 'error' : 'warning'}
       action={

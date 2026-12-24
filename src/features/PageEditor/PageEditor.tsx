@@ -103,6 +103,13 @@ const styles = StyleSheet.create({
   editorContentMobile: {
     position: 'relative',
   },
+  // One pinned slot for the notices over the body: pinned one by one, they
+  // stick at the same top and cover each other once the body scrolls.
+  stickyNotices: {
+    insetBlockStart: 0,
+    position: 'sticky',
+    zIndex: 2,
+  },
 });
 
 interface PageEditorProps {
@@ -422,9 +429,13 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
               {/* Prominent in-body notice when another member holds the lock; the
                   compact status badge lives in the Header (EditingIndicator). */}
               <LockedAlert />
-              {/* Plan page-size limit past the limit; below it the header shows usage. */}
-              <RoomSizeLimitBanner documentId={documentId} />
-              <CollabBlockedBanner />
+              {/* Plan page-size limit past the limit (below it the header shows usage),
+                  stacked over the room's notice. A block box, so the banners'
+                  margins collapse as they did side by side. */}
+              <div style={styles.stickyNotices}>
+                <RoomSizeLimitBanner documentId={documentId} />
+                <CollabBlockedBanner />
+              </div>
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
               {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
               {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
