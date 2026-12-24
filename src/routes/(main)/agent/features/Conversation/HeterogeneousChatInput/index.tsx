@@ -50,10 +50,11 @@ const blockedRightActions: ActionKeys[] = [];
 /**
  * GuardBanner
  *
- * A deliberately thin, single-line warning that sits just above the input. We
+ * A deliberately thin, single-line notice that sits just above the input. We
  * fold the headline and the hint onto one line (no separate `description`
  * block, no oversized 24px icon) so the guard stays a compact strip instead of
- * eating a chunk of the conversation area.
+ * eating a chunk of the conversation area. It is a blocking state, not an
+ * emergency, so the strip stays neutral (`secondary`) rather than yellow.
  *
  * Rendered through `ChatInput`'s `notices` slot, which places it at the top of
  * the composer's floating stack: above the run-status tray, and with no inline
@@ -64,7 +65,7 @@ const GuardBanner = memo<{ action?: ReactNode; hint?: string; title: string }>(
     <Flexbox paddingBlock={'0 8px'}>
       <Alert
         action={action}
-        type={'warning'}
+        type={'secondary'}
         title={
           <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
             <span>{title}</span>
