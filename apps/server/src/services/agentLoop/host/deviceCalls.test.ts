@@ -7,7 +7,9 @@ import { localSystemRuntime } from '@/server/services/toolExecution/serverRuntim
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import {
   clean,
+  execute,
   executeResult,
+  fullState,
   ids,
   parse,
   request,
@@ -30,8 +32,8 @@ vi.mock('@/libs/trpc/utils/internalJwt', async (original) => ({
   signHeteroOperationJWT: mocks.sign,
 }));
 vi.mock('@/server/services/deviceGateway/authorizedToolCall', () => ({
-  executeAuthorizedDeviceToolCall: (_db: unknown, _device: unknown, call: unknown) =>
-    mocks.device(call),
+  executeAuthorizedDeviceToolCall: (_db: unknown, device: unknown, call: unknown) =>
+    mocks.device(call, device),
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { readExternalAssetForPublish: mocks.read },
@@ -114,6 +116,41 @@ it('signs a command on a device in as the previous engine does', async () => {
   expect(mocks.sign.mock.calls).toEqual(Array.from({ length: 3 }, () => mocks.sign.mock.calls[0]));
   for (const write of keep) expect(write).not.toHaveBeenCalled();
   expect(JSON.stringify(logged.map(({ mock }) => mock.calls))).not.toContain(token);
+});
+
+it('asks the device to report the end of a command, as the previous engine does', async () => {
+  const running = { commandId: 'shell-1', completionWatch: true, running: true, success: true };
+  mocks.device.mockResolvedValue({ content: '', state: running, success: true });
+  const args = { command: 'make' };
+  await previously('runCommand', args, { activeDeviceId: 'device-1', toolCallId: ids.toolCall });
+  const command = {
+    apiName: 'runCommand',
+    argumentsJson: JSON.stringify(args),
+    identifier: 'lobe-local-system',
+  };
+  const host = new ToolHost(services(db));
+  const reply = await execute(host, await request(toolRunFacts(fullState()), command));
+  const [previous, current] = mocks.device.mock.calls.map(([, device]) => device);
+  expect(previous.completion).toEqual({
+    callbackUrl: expect.stringMatching(/^http.*\/api\/agent\/device-tool-completion$/),
+    toolCallId: ids.toolCall,
+    ttlMs: 40 * 60_000,
+  });
+  expect(current).toEqual(previous);
+  if (reply.case !== 'deferred') throw new Error(`Got ${reply.case}`);
+  expect(parse(reply.value.requestJson).state).toMatchObject({
+    asyncShell: { commandId: 'shell-1', operationId: ids.turn },
+    status: 'pending',
+  });
+
+  // A device that does not promise a report is asked for the output instead.
+  mocks.device.mockResolvedValue({
+    content: 'shell-1',
+    state: { ...running, completionWatch: undefined },
+    success: true,
+  });
+  const polled = await request(toolRunFacts(fullState()), { ...command, dispatchId: 'second' });
+  expect((await execute(host, polled)).case).toBe('result');
 });
 
 it('gives a visitor no sign-in, like the previous engine', async () => {
