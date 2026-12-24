@@ -24,7 +24,10 @@ describe('renderThrownAgentError', () => {
 
     expect(out).not.toBe('**Agent Execution Failed**');
     expect(out).toContain('Something went wrong on our side');
-    expect(out).not.toContain('Operation ID: `');
+    expect(out).not.toContain('Operation ID');
+    expect(renderThrownAgentError(new Error('boom'), undefined, 'zh-CN')).not.toContain(
+      'Operation ID',
+    );
   });
 
   it('keeps the precise copy for a classified runtime payload', () => {
