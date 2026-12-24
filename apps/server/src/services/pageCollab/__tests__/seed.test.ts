@@ -6,7 +6,12 @@ import * as Y from 'yjs';
 
 import { projectPageState } from '../fork';
 import { projectLoroPageState } from '../loroFork';
-import { buildPageSeed, getPageRoomStatus } from '../seed';
+import {
+  buildPageSeed,
+  DEFAULT_ROOM_CAP_BYTES,
+  getPageRoomStatus,
+  ROOM_BYTES_PER_BODY_BYTE,
+} from '../seed';
 
 const rows = vi.hoisted(() => new Map<string, any>());
 
@@ -118,6 +123,32 @@ describe('buildPageSeed for a Loro room', () => {
     const projected = await projectLoroPageState(seed.update);
     expect(projected.markdown).toBe('# Plan\n\nfirst paragraph\n');
     expect(projected.title).toBe('Plan');
+  });
+
+  it('refuses a page whose estimated room is over the cap the room sent, before building it', async () => {
+    const editorData = editorDataOf('# Plan\n\nfirst paragraph\n');
+    const bodyBytes = Buffer.byteLength(JSON.stringify(editorData));
+    rows.set('doc_1', page({ editorData }));
+    const estimated = Math.ceil(bodyBytes * ROOM_BYTES_PER_BODY_BYTE);
+
+    expect(
+      await buildPageSeed({} as any, 'doc_1', 'loro', { roomCapBytes: estimated - 1 }),
+    ).toEqual({ estimatedRoomBytes: estimated, roomCapBytes: estimated - 1, status: 'too_large' });
+    expect(
+      (await buildPageSeed({} as any, 'doc_1', 'loro', { roomCapBytes: estimated })).status,
+    ).toBe('ok');
+  });
+
+  it('estimates against the 5 MiB room cap when the room sends none', async () => {
+    expect(DEFAULT_ROOM_CAP_BYTES).toBe(5 * 1024 * 1024);
+    // A body in S3 is measured by its recorded size: no need to read it to refuse it.
+    const bodyBytes = Math.ceil((5 * 1024 * 1024 + 1) / ROOM_BYTES_PER_BODY_BYTE);
+    rows.set('doc_1', page({ bodyBytes, bodyKey: 'documents/doc_1/a.json.gz', editorData: null }));
+
+    expect(await buildPageSeed({} as any, 'doc_1', 'loro')).toMatchObject({
+      roomCapBytes: DEFAULT_ROOM_CAP_BYTES,
+      status: 'too_large',
+    });
   });
 
   it('refuses a Yjs room for a page that moved to Loro', async () => {
