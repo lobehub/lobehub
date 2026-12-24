@@ -86,8 +86,7 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
     if (!isDownloadReady) return;
     setDownloadError(null);
     try {
-      await downloadPdf();
-      toast.success(t('shareModal.downloadSuccess'));
+      if (await downloadPdf()) toast.success(t('shareModal.downloadSuccess'));
     } catch (cause) {
       setDownloadError(toInlineError(t('shareModal.downloadFailedRetry'), cause));
     }

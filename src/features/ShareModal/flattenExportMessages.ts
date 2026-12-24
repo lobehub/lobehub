@@ -19,6 +19,7 @@ const GROUP_ROLES = new Set<UIChatMessage['role']>(['assistantGroup', 'superviso
 export const flattenExportMessages = (
   messages: UIChatMessage[],
   rawMessages: UIChatMessage[] = [],
+  onFoldedTool?: (id: string, group: UIChatMessage) => void,
 ): UIChatMessage[] => {
   const rawById = new Map(rawMessages.map((message) => [message.id, message]));
 
@@ -31,6 +32,7 @@ export const flattenExportMessages = (
 
     const raw = rawById.get(id);
     if (raw) return [raw];
+    onFoldedTool?.(id, group);
 
     return [
       {

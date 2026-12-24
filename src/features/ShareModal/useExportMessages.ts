@@ -9,26 +9,6 @@ import {
   selectProjectedToolIds,
 } from '@/services/message/hydrateProjectedTools';
 
-// A PDF serializes tool results, but never the projected reasoning or replay fields.
-export const useExportToolMessages = (messages: UIChatMessage[]) => {
-  const ids = selectProjectedToolIds(messages);
-  const { data, isValidating, mutate } = useSWR(
-    ids.length > 0 ? ['shareExportToolPayloads', ...ids] : null,
-    ([, ...ids]: string[]) => messageService.getToolResultPayloads(ids),
-    { revalidateOnFocus: false },
-  );
-  const restored = mergeStoredToolPayloads(messages, data);
-  const missing = restored.missing.length > 0;
-
-  return {
-    // A partial response is already cached when a retry starts, so isLoading stays false.
-    isHydrating: missing && isValidating,
-    isIncomplete: missing && !isValidating,
-    messages: restored.messages,
-    retry: mutate,
-  };
-};
-
 /**
  * The messages an export may serialize.
  *
@@ -47,8 +27,14 @@ export const useExportToolMessages = (messages: UIChatMessage[]) => {
  * messages, so a new turn arriving with the modal open is exported too.
  */
 export const useExportMessages = (messages: UIChatMessage[]) => {
-  const tools = useExportToolMessages(messages);
+  const omittedToolIds = selectProjectedToolIds(messages);
   const omittedReasoningIds = selectOmittedReasoningIds(messages);
+
+  const { data: toolData, isLoading: isLoadingTools } = useSWR(
+    omittedToolIds.length > 0 ? ['shareExportToolPayloads', ...omittedToolIds] : null,
+    ([, ...ids]: string[]) => messageService.getToolResultPayloads(ids),
+    { revalidateOnFocus: false },
+  );
 
   const { data: reasoningData, isLoading: isLoadingReasonings } = useSWR(
     omittedReasoningIds.length > 0 ? ['shareExportReasonings', ...omittedReasoningIds] : null,
@@ -56,14 +42,21 @@ export const useExportMessages = (messages: UIChatMessage[]) => {
     { revalidateOnFocus: false },
   );
 
-  const hydratedAll = mergeStoredReasonings(tools.messages, reasoningData);
+  const hydratedTools = mergeStoredToolPayloads(messages, toolData);
+  const hydratedAll = mergeStoredReasonings(hydratedTools.messages, reasoningData);
+
+  const isHydrating =
+    (omittedToolIds.length > 0 && isLoadingTools) ||
+    (omittedReasoningIds.length > 0 && isLoadingReasonings);
 
   // A row we could not restore would serialize as an empty result and import
   // would take it as the truth, so the export stays blocked rather than
   // quietly shipping a lossy file.
   return {
-    isHydrating: tools.isHydrating || (omittedReasoningIds.length > 0 && isLoadingReasonings),
-    isIncomplete: tools.isIncomplete || (!isLoadingReasonings && hydratedAll.missing.length > 0),
+    isHydrating,
+    isIncomplete:
+      (!isLoadingTools && hydratedTools.missing.length > 0) ||
+      (!isLoadingReasonings && hydratedAll.missing.length > 0),
     messages: hydratedAll.messages,
   };
 };

@@ -184,4 +184,187 @@ describe('PDF download readiness', () => {
     expect(exportPdf.mock.calls[0][0].content).not.toContain('private question');
     expect(result.current.isDownloadReady).toBe(true);
   });
+
+  it.each(['raw', 'folded'])(
+    'requires fresh %s tool results after an equal-length edit and a failed refresh',
+    async (kind) => {
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const id = 'revision-' + kind;
+      const group = {
+        children: [
+          {
+            content: 'answer',
+            id: reply.id,
+            tools: [{ id: 'call', result: { content: '', contentLength: 3, id } }],
+          },
+        ],
+        createdAt: 1,
+        id: 'group',
+        role: 'assistantGroup',
+        updatedAt: 1,
+      };
+      const select = (updatedAt: number) =>
+        shareData.mockReturnValue({
+          ...topic,
+          dbMessages: kind === 'raw' ? [{ ...tool, contentLength: 3, id, updatedAt }] : [],
+          displayMessages: [user, { ...group }],
+        });
+
+      const refresh = Promise.withResolvers<Record<string, { content: string }>>();
+      getToolResultPayloads
+        .mockResolvedValueOnce({ [id]: { content: 'AAA' } })
+        .mockReturnValueOnce(refresh.promise)
+        .mockResolvedValueOnce({ [id]: { content: 'BBB' } });
+      select(2);
+      const { result, rerender } = render();
+      await tick(1100);
+      expect(result.current.isDownloadReady).toBe(true);
+      expect(exportPdf.mock.calls[0][0].content).toContain('AAA');
+
+      // The folded row has only the parent's timestamp. Neither its id nor length changed.
+      select(3);
+      rerender(options);
+      expect(result.current.isDownloadReady).toBe(false);
+      await tick(1100);
+      expect(getToolResultPayloads).toHaveBeenCalledTimes(2);
+      await act(() => result.current.downloadPdf());
+      await act(async () => refresh.reject(new Error('offline')));
+      await tick();
+      expect(result.current.isIncomplete).toBe(true);
+      expect(result.current.isDownloadReady).toBe(false);
+      await act(() => result.current.downloadPdf());
+      expect(click).not.toHaveBeenCalled();
+      expect(exportPdf).toHaveBeenCalledOnce();
+
+      exportPdf.mockResolvedValueOnce(resultB);
+      await act(async () => result.current.regenerate());
+      await tick();
+      expect(exportPdf).toHaveBeenCalledTimes(2);
+      expect(exportPdf.mock.calls[1][0].content).toContain('BBB');
+      expect(exportPdf.mock.calls[1][0].content).not.toContain('AAA');
+      expect(result.current.pdfData).toBe(resultB.pdf);
+      expect(result.current.isDownloadReady).toBe(true);
+    },
+  );
+
+  it('ignores late results after exclusion and starts a new read on re-inclusion', async () => {
+    const pending = Promise.withResolvers<Record<string, { content: string }>>();
+    getToolResultPayloads.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+      late: { content: 'fresh' },
+    });
+    shareData.mockReturnValue({ ...topic, displayMessages: [reply, { ...tool, id: 'late' }] });
+    const { result, rerender } = render();
+    await tick();
+    rerender({ ...options, includeTool: false });
+    await tick();
+    expect(result.current.isDownloadReady).toBe(true);
+    expect(getToolResultPayloads).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve({ late: { content: 'outdated' } }));
+    await tick(10);
+    expect(exportPdf).toHaveBeenCalledOnce();
+    rerender(options);
+    expect(result.current.isDownloadReady).toBe(false);
+    await tick(1100);
+    expect(exportPdf).toHaveBeenCalledTimes(2);
+    expect(exportPdf.mock.calls[1][0].content).toContain('fresh');
+    expect(exportPdf.mock.calls[1][0].content).not.toContain('outdated');
+  });
+
+  it('keeps a shared reply ready while an unrelated message streams', async () => {
+    const message = { ...reply, createdAt: 1, updatedAt: 1 } as UIChatMessage;
+    const { result, rerender } = renderHook(() => useSharePdfExport(options, message));
+    for (let n = 1; n <= 4; n++) {
+      await tick(250);
+      const rows = [message, { ...reply, content: 'x'.repeat(n), id: 'stream' }];
+      shareData.mockReturnValue({ ...topic, dbMessages: rows, displayMessages: rows });
+      rerender();
+    }
+    expect(exportPdf).toHaveBeenCalledOnce();
+    expect(result.current.isDownloadReady).toBe(true);
+  });
+
+  it('keeps an unchanged PDF ready while excluded tools and reasoning stream', async () => {
+    const settings = { ...options, includeTool: false };
+    const { result, rerender } = renderHook(useSharePdfExport, { initialProps: settings });
+    await tick();
+    for (let n = 1; n <= 4; n++) {
+      const rows = [
+        user,
+        { ...reply, reasoning: { content: 'x'.repeat(n) } },
+        { ...tool, contentLength: n },
+      ];
+      shareData.mockReturnValue({ ...topic, dbMessages: rows, displayMessages: rows });
+      rerender(settings);
+      expect(result.current.isDownloadReady).toBe(true);
+      await tick(250);
+    }
+    await tick();
+    expect(exportPdf).toHaveBeenCalledOnce();
+    expect(getToolResultPayloads).not.toHaveBeenCalled();
+  });
+
+  it.each(['raw', 'folded'])(
+    'keeps a PDF with a %s result ready while only reasoning streams',
+    async (kind) => {
+      const source =
+        kind === 'raw'
+          ? tool
+          : {
+              children: [
+                {
+                  content: 'prior',
+                  id: 'child',
+                  tools: [{ id: 'call', result: { content: '', contentLength: 6, id: 'lookup' } }],
+                },
+              ],
+              id: 'prior',
+              role: 'assistantGroup',
+            };
+      getToolResultPayloads.mockResolvedValue({ lookup: { content: 'stored' } });
+      shareData.mockReturnValue({ ...topic, displayMessages: [source, reply] });
+      const { result, rerender } = render();
+      await tick();
+
+      for (let n = 1; n <= 4; n++) {
+        shareData.mockReturnValue({
+          ...topic,
+          displayMessages: [source, { ...reply, reasoning: { content: 'x'.repeat(n) } }],
+        });
+        rerender(options);
+        expect(result.current.isDownloadReady).toBe(true);
+        await tick(250);
+      }
+      await tick();
+      expect(getToolResultPayloads).toHaveBeenCalledOnce();
+      expect(exportPdf).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('checks for a silent edit before saving an already open PDF', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const check = Promise.withResolvers<Record<string, { content: string }>>();
+    shareData.mockReturnValue({ ...topic, displayMessages: [reply, tool] });
+    getToolResultPayloads
+      .mockResolvedValueOnce({ lookup: { content: 'AAA' } })
+      .mockReturnValueOnce(check.promise)
+      .mockResolvedValue({ lookup: { content: 'BBB' } });
+    const { result } = render();
+    await tick();
+    expect(result.current.isDownloadReady).toBe(true);
+    exportPdf.mockResolvedValueOnce(resultB);
+
+    act(() => {
+      void result.current.downloadPdf();
+    });
+    expect(result.current.isDownloadReady).toBe(false);
+    await act(async () => check.resolve({ lookup: { content: 'BBB' } }));
+    expect(click).not.toHaveBeenCalled();
+    expect(exportPdf.mock.calls[1][0].content).toContain('BBB');
+    expect(result.current.pdfData).toBe(resultB.pdf);
+    await act(async () => {
+      await result.current.downloadPdf();
+    });
+    expect(click).toHaveBeenCalledOnce();
+    expect(click.mock.instances[0]).toMatchObject({ download: 'second.pdf' });
+  });
 });
