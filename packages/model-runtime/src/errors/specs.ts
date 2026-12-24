@@ -1,18 +1,12 @@
 import type { ILobeAgentRuntimeErrorType } from '@lobechat/types';
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 
-import {
-  CLOUD_TIER_DIGIT,
-  type ErrorAttribution,
-  type ErrorCategory,
-  type ErrorSeverity,
-} from './taxonomy';
+import type { ErrorAttribution, ErrorCategory, ErrorSeverity } from './taxonomy';
 
 /**
  * Cloud-only business codes live in `ChatErrorType` (not `AgentRuntimeErrorType`)
  * because they're emitted solely by LobeHub Cloud. They're still classified
- * here, distinguished by the `9` tier digit of their `numericId`, and shown
- * with a `C` prefix (e.g. `C2902`). See `CLOUD_TIER_DIGIT` in `./taxonomy`.
+ * here, marked `cloudOnly`, and shown with a `C` prefix (e.g. `C2002`).
  */
 export type CloudErrorCode =
   | typeof ChatErrorType.AgentConcurrencyLimitExceeded
@@ -44,6 +38,8 @@ export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType;
 export interface ErrorCodeSpec {
   attribution: ErrorAttribution;
   category: ErrorCategory;
+  /** Only LobeHub Cloud emits this code; its reference starts with `C`. */
+  cloudOnly?: true;
   code: SpecErrorCode;
   /** Whether this error counts toward operational failure metrics. */
   countAsFailure: boolean;
@@ -63,12 +59,13 @@ export interface ErrorCodeSpec {
 
   /**
    * Stable numeric identifier surfaced as `E<numericId>` (e.g. `E1001`), or as
-   * `C<numericId>` for Cloud-only codes (e.g. `C2902`).
+   * `C<numericId>` for Cloud-only codes (e.g. `C2002`). The two series reuse the
+   * same digits for different errors, so digits alone do not name one.
    *
    * Append-only: once assigned, a (code, numericId) pair must never change so
    * that external docs / support tickets / SDKs can reference it long-term.
-   * Structure: digit 1 = category (`CATEGORY_NUMERIC_PREFIX`); digit 2 = tier
-   * (`0` OSS / `9` Cloud-only, see `CLOUD_TIER_DIGIT`); digits 3-4 = sequence.
+   * Structure: digit 1 = category (`CATEGORY_NUMERIC_PREFIX`); the rest is the
+   * sequence within that category and series.
    */
   numericId: number;
 
@@ -89,7 +86,7 @@ type SpecMap = Partial<Record<SpecErrorCode, ErrorCodeSpec>>;
  * To add a new code:
  *   1. Add it to `AgentRuntimeErrorType` in `@lobechat/types/agentRuntime.ts`
  *      (or `ChatErrorType` + `CloudErrorCode` above for Cloud-only codes).
- *   2. Add a spec entry here (Cloud-only codes use the `9` tier digit).
+ *   2. Add a spec entry here (Cloud-only codes set `cloudOnly`).
  *   3. Add a locale key `response.<code>` in `src/locales/default/error.ts`.
  *   4. (If user-side) add upstream message patterns in `./patterns.ts`.
  */
@@ -184,10 +181,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider unavailable from the caller geographic region.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.WorkspaceModelRestricted]: {
     code: ChatErrorType.WorkspaceModelRestricted,
-    numericId: 1901,
+    numericId: 1001,
+    cloudOnly: true,
     category: 'auth',
     severity: 'info',
     attribution: 'user',
@@ -198,7 +196,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.WorkspaceFrozenByAdmin]: {
     code: ChatErrorType.WorkspaceFrozenByAdmin,
-    numericId: 1902,
+    numericId: 1002,
+    cloudOnly: true,
     category: 'auth',
     severity: 'warning',
     attribution: 'user',
@@ -209,7 +208,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.WorkspaceFrozenByRiskControl]: {
     code: ChatErrorType.WorkspaceFrozenByRiskControl,
-    numericId: 1903,
+    numericId: 1003,
+    cloudOnly: true,
     category: 'auth',
     severity: 'warning',
     attribution: 'user',
@@ -231,10 +231,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Account balance or billing quota exhausted.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.FreePlanLimit]: {
     code: ChatErrorType.FreePlanLimit,
-    numericId: 2901,
+    numericId: 2001,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -245,7 +246,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.InsufficientBudgetForModel]: {
     code: ChatErrorType.InsufficientBudgetForModel,
-    numericId: 2902,
+    numericId: 2002,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -256,7 +258,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.SubscriptionPlanLimit]: {
     code: ChatErrorType.SubscriptionPlanLimit,
-    numericId: 2903,
+    numericId: 2003,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -268,7 +271,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.InsufficientBudgetForAgentRunFee]: {
     code: ChatErrorType.InsufficientBudgetForAgentRunFee,
-    numericId: 2904,
+    numericId: 2004,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -280,7 +284,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.WorkspaceSubscriptionInactive]: {
     code: ChatErrorType.WorkspaceSubscriptionInactive,
-    numericId: 2905,
+    numericId: 2005,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -292,7 +297,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ShareSpendLimitExceeded]: {
     code: ChatErrorType.ShareSpendLimitExceeded,
-    numericId: 2906,
+    numericId: 2006,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -303,7 +309,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ShareFundingExhausted]: {
     code: ChatErrorType.ShareFundingExhausted,
-    numericId: 2907,
+    numericId: 2007,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -314,7 +321,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ShareMessageLimitExceeded]: {
     code: ChatErrorType.ShareMessageLimitExceeded,
-    numericId: 2908,
+    numericId: 2008,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -325,7 +333,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ShareFileStorageExceeded]: {
     code: ChatErrorType.ShareFileStorageExceeded,
-    numericId: 2909,
+    numericId: 2009,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -337,7 +346,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ManagedDeviceEnded]: {
     code: ChatErrorType.ManagedDeviceEnded,
-    numericId: 2910,
+    numericId: 2010,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -348,7 +358,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ManagedDeviceFrozen]: {
     code: ChatErrorType.ManagedDeviceFrozen,
-    numericId: 2911,
+    numericId: 2011,
+    cloudOnly: true,
     category: 'quota',
     severity: 'warning',
     attribution: 'user',
@@ -414,10 +425,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Local ComfyUI service is not reachable.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.AgentConcurrencyLimitExceeded]: {
     code: ChatErrorType.AgentConcurrencyLimitExceeded,
-    numericId: 3901,
+    numericId: 3001,
+    cloudOnly: true,
     category: 'capacity',
     severity: 'warning',
     attribution: 'user',
@@ -522,10 +534,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'A user-attached file exceeds the size limit for inlining into the model request.',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.LobeHubModelDeprecated]: {
     code: ChatErrorType.LobeHubModelDeprecated,
-    numericId: 4901,
+    numericId: 4001,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -536,7 +549,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.SharePromptTooLong]: {
     code: ChatErrorType.SharePromptTooLong,
-    numericId: 4902,
+    numericId: 4002,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -547,7 +561,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ShareAttachmentTooLarge]: {
     code: ChatErrorType.ShareAttachmentTooLarge,
-    numericId: 4903,
+    numericId: 4003,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -558,7 +573,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ShareHeterogeneousAgentUnsupported]: {
     code: ChatErrorType.ShareHeterogeneousAgentUnsupported,
-    numericId: 4904,
+    numericId: 4004,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -569,7 +585,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.AgentShareProviderNotSupported]: {
     code: ChatErrorType.AgentShareProviderNotSupported,
-    numericId: 4905,
+    numericId: 4005,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -580,7 +597,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
   },
   [ChatErrorType.ChannelAttachmentUnavailable]: {
     code: ChatErrorType.ChannelAttachmentUnavailable,
-    numericId: 4906,
+    numericId: 4006,
+    cloudOnly: true,
     category: 'request',
     severity: 'warning',
     attribution: 'user',
@@ -666,10 +684,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description:
       'Provider closed the stream before sending a terminal event (stop / usage / error).',
   },
-  // —— Cloud-only (tier 9) ——
+  // —— Cloud-only ——
   [ChatErrorType.ShareHeteroDeviceUnavailable]: {
     code: ChatErrorType.ShareHeteroDeviceUnavailable,
-    numericId: 6901,
+    numericId: 6001,
+    cloudOnly: true,
     category: 'network',
     severity: 'warning',
     attribution: 'user',
@@ -1101,13 +1120,7 @@ export const getErrorCodeSpec = (
 };
 
 /**
- * Whether a `numericId` belongs to a code only LobeHub Cloud emits.
- */
-export const isCloudNumericId = (numericId: number): boolean =>
-  Math.floor(numericId / 100) % 10 === CLOUD_TIER_DIGIT;
-
-/**
- * Format an error code as its stable numeric reference: `E1001`, or `C2902`
+ * Format an error code as its stable numeric reference: `E1001`, or `C2002`
  * for a Cloud-only code.
  * Returns `undefined` for codes that are not in the spec table.
  *
@@ -1118,24 +1131,33 @@ export const isCloudNumericId = (numericId: number): boolean =>
 export const formatErrorRef = (code: SpecErrorCode | string | undefined): string | undefined => {
   const spec = getErrorCodeSpec(code);
   if (!spec) return undefined;
-  return `${isCloudNumericId(spec.numericId) ? 'C' : 'E'}${spec.numericId}`;
+  return `${spec.cloudOnly ? 'C' : 'E'}${spec.numericId}`;
 };
 
 const ERROR_REF_PATTERN = /^([CE])(\d{4})$/;
 
+/** References Cloud-only codes had before the `C` series, still in old messages and tickets. */
+const FORMER_CLOUD_REFS: Record<string, CloudErrorCode> = {
+  E1901: ChatErrorType.WorkspaceModelRestricted,
+  E2901: ChatErrorType.FreePlanLimit,
+  E2902: ChatErrorType.InsufficientBudgetForModel,
+  E2903: ChatErrorType.SubscriptionPlanLimit,
+  E4901: ChatErrorType.LobeHubModelDeprecated,
+};
+
 /**
  * Inverse of `formatErrorRef`: parse `E1001` back into the matching error
- * code. Cloud-only codes were first published with `E`, so `E2902` still finds
- * `C2902`. Returns `undefined` if the ref doesn't correspond to a known spec.
+ * code. The former reference of a Cloud-only code still resolves. Returns
+ * `undefined` if the ref doesn't correspond to a known spec.
  */
 export const parseErrorRef = (ref: string | undefined): SpecErrorCode | undefined => {
   if (!ref) return undefined;
   const match = ERROR_REF_PATTERN.exec(ref);
   if (!match) return undefined;
   const id = Number.parseInt(match[2], 10);
-  if (match[1] === 'C' && !isCloudNumericId(id)) return undefined;
+  const cloudOnly = match[1] === 'C';
   for (const spec of Object.values(ERROR_CODE_SPECS)) {
-    if (spec?.numericId === id) return spec.code;
+    if (spec?.numericId === id && !!spec.cloudOnly === cloudOnly) return spec.code;
   }
-  return undefined;
+  return FORMER_CLOUD_REFS[ref];
 };

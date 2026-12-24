@@ -11,7 +11,7 @@ import type {
   SearchMarketToolsParams,
 } from '@lobechat/builtin-tool-agent-builder';
 import type { BuiltinToolContext, BuiltinToolResult, ToolAfterCallContext } from '@lobechat/types';
-import { BaseExecutor } from '@lobechat/types';
+import { BaseExecutor, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import { agentService } from '@/services/agent';
 import { chatGroupService } from '@/services/chatGroup';
@@ -81,7 +81,8 @@ const findGroupCreatedInConversation = ({
   for (let i = conversation.length - 1; i >= 0; i--) {
     const { plugin, pluginState } = conversation[i];
     if (
-      plugin?.identifier === GroupAgentBuilderIdentifier &&
+      plugin &&
+      normalizeBuiltinToolIdentifier(plugin.identifier) === GroupAgentBuilderIdentifier &&
       plugin.apiName === GroupAgentBuilderApiName.createGroup &&
       typeof pluginState?.groupId === 'string'
     )

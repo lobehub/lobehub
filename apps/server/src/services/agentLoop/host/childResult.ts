@@ -59,6 +59,7 @@ type Unused =
   | 'baseURL'
   | 'completeGroupActionMember'
   | 'completeSubAgentBridge'
+  | 'completionLifecycle'
   | 'countFulfilledMemberAnchors'
   | 'interruptOperation'
   | 'maybeScheduleAsyncToolVerify'

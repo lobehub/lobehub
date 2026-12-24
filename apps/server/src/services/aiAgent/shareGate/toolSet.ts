@@ -214,7 +214,7 @@ const applyShareGateToCloudSandbox = (toolSet: ShareGateToolSet): void => {
  * after every other pass so a tool those passes removed never keeps it alive.
  *
  * A kept activator gets the share-visitor `systemRole`: the default one sends
- * the model to activate `lobe-skill-store` / `lobe-creds` first, which are
+ * the model to activate `builtin-skill-store` / `lobe-creds` first, which are
  * never in a visitor's set, and its `activateSkill` lines stay only while
  * `builtin-skills` itself survived the gate (a share with `skillGrants`).
  */

@@ -5,7 +5,7 @@ import {
   type ServerDefaultHeterogeneousRelayInvocation,
   type VerifyRunStatus,
 } from '@lobechat/types';
-import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
@@ -26,6 +26,7 @@ import {
   stillReadable,
 } from './agentOperationQueries';
 import { isReservedKey, operationStart } from './agentOperationStart';
+import { listClientWaits, moveOperationStatus } from './agentOperationWaits';
 
 /**
  * Verify rollup states. Aliases the single `VerifyRunStatus` source of truth in
@@ -1086,19 +1087,8 @@ export class AgentOperationModel {
    * double-resuming the parent.
    */
   async tryResumeFromAsyncTool(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'running' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          eq(agentOperations.userId, this.userId),
-          eq(agentOperations.status, 'waiting_for_async_tool'),
-          legacyOperation(),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    const owner = and(eq(agentOperations.userId, this.userId), legacyOperation());
+    return moveOperationStatus(this.db, owner, operationId, 'waiting_for_async_tool', 'running');
   }
 
   /**
@@ -1107,18 +1097,13 @@ export class AgentOperationModel {
    * automatic one resumes the run once.
    */
   async tryResumeFromClientWait(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'running' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.legacyOwnership(),
-          eq(agentOperations.status, 'waiting_for_client'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    return moveOperationStatus(
+      this.db,
+      this.legacyOwnership(),
+      operationId,
+      'waiting_for_client',
+      'running',
+    );
   }
 
   /**
@@ -1127,18 +1112,13 @@ export class AgentOperationModel {
    * sitting in `running` with nothing scheduled.
    */
   async revertClientWaitResume(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'waiting_for_client' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.legacyOwnership(),
-          eq(agentOperations.status, 'running'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    return moveOperationStatus(
+      this.db,
+      this.legacyOwnership(),
+      operationId,
+      'running',
+      'waiting_for_client',
+    );
   }
 
   /**
@@ -1154,29 +1134,21 @@ export class AgentOperationModel {
   }
 
   /**
+   * Retire a stopped op still parked in `waiting_for_async_tool`. Only matches
+   * the parked row, so a run its tool result already resumed is left alone.
+   */
+  async settleAsyncToolWait(operationId: string): Promise<boolean> {
+    return this.settleFrom(operationId, 'interrupted', ['waiting_for_async_tool']);
+  }
+
+  /**
    * Operations of this user parked in `waiting_for_client`, newest first.
    * `providers` narrows to the ones the asking client can run before the
    * limit applies, so waits for another device's providers cannot crowd out
    * the ones it could take.
    */
   async listWaitingForClient(options: { limit?: number; providers?: string[] } = {}) {
-    const { limit = 20, providers } = options;
-    return this.db
-      .select({
-        id: agentOperations.id,
-        provider: agentOperations.provider,
-        topicId: agentOperations.topicId,
-      })
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.status, 'waiting_for_client'),
-          this.legacyOwnership(),
-          providers ? inArray(agentOperations.provider, providers) : undefined,
-        ),
-      )
-      .orderBy(desc(agentOperations.createdAt))
-      .limit(limit);
+    return listClientWaits(this.db, this.legacyOwnership(), options);
   }
 
   // ============================================

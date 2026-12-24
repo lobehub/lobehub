@@ -90,7 +90,11 @@ describe('resolveAgentWorkCollectionItems for an image without a source', () => 
     // their text; neither produced the file.
     await toolCall(
       'msg_refusal',
-      { apiName: 'createWork', identifier: 'lobe-work', state: { error: { code: 'not_found' } } },
+      {
+        apiName: 'createWork',
+        identifier: 'builtin-work',
+        state: { error: { code: 'not_found' } },
+      },
       `Image ${fileId} not found`,
     );
     await toolCall(

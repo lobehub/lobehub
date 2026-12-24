@@ -54,11 +54,11 @@ describe('MessagesEngine filesystem skill loading instruction', () => {
   it('names the Skill Store for linked skills only when the run can reach it', async () => {
     const withoutStore = await systemPromptFor(['builtin-skills']);
     const withStore = await systemPromptFor(
-      ['builtin-skills', 'lobe-skill-store'],
+      ['builtin-skills', 'builtin-skill-store'],
       [
         {
           api: [{ description: 'Import a skill', name: 'importSkill', parameters: {} }],
-          identifier: 'lobe-skill-store',
+          identifier: 'builtin-skill-store',
           meta: { title: 'Skill Store' },
           type: 'builtin',
         },

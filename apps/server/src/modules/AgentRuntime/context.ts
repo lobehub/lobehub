@@ -86,7 +86,7 @@ export interface RuntimeExecutorContext {
   ) => Promise<CancelVirtualSubAgentResult>;
   /**
    * Callback to fork a group member ("call agent member") under a
-   * `lobe-group-management` tool call. Injected by AiAgentService; powers the
+   * `builtin-group-management` tool call. Injected by AiAgentService; powers the
    * per-tool `agentMember` runner (in-group + isolated members, K=N barrier).
    */
   execGroupMember?: (params: ExecGroupMemberParams) => Promise<ExecGroupMemberResult>;

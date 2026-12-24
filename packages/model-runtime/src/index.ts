@@ -15,7 +15,6 @@ export { createCallbacksTransformer } from './core/streams/protocol';
 export * from './core/usageConverters';
 export {
   CATEGORY_NUMERIC_PREFIX,
-  CLOUD_TIER_DIGIT,
   type CloudErrorCode,
   ERROR_CODE_SPECS,
   ERROR_PATTERNS,
