@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { isDesktop } from '@lobechat/const';
 import {
   getMcpAppEntrypoints,
@@ -7,7 +5,6 @@ import {
   isMcpThreadEntrypoint,
   lacksUiResourceMeta,
   partitionMcpToolsForViews,
-  resolveMcpUiToolMeta,
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import {
@@ -25,7 +22,6 @@ import {
   type ToolManifestSettings,
 } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
-import { withMcpStructuredContent } from '@lobechat/utils/mcpModelResult';
 import { getMcpServerDescription } from '@lobechat/utils/mcpServerDescription';
 import { type DeploymentOption } from '@lobehub/market-sdk';
 import { ProtocolError, SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
@@ -44,10 +40,8 @@ import {
   type StdioMCPParams,
 } from '@/libs/mcp';
 import { MCPClient } from '@/libs/mcp';
-import type { McpDispatch } from '@/libs/mcp/catalog';
 import type { McpSubscribeEventParams, McpUnsubscribeEventParams } from '@/libs/mcp/events/schema';
 import { isToolVisibleToModel } from '@/libs/mcp/mcpApp';
-import type { McpInspection } from '@/libs/mcp/protocol';
 import {
   getMCPConnectionErrorType,
   getMCPErrorLogMetadata,
@@ -61,8 +55,6 @@ import {
   toMcpResultState,
 } from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
-import { prepareModelCall } from './durable';
-import { McpSessionPool } from './sessionPool';
 
 const log = debug('lobe-mcp:service');
 
@@ -136,18 +128,9 @@ const isMcpToolFailure = (error: unknown): error is ProtocolError | SdkError =>
   (SdkError.isInstance(error) &&
     (error.code === SdkErrorCode.RequestTimeout || error.code === SdkErrorCode.ConnectionClosed));
 
-/** The server no longer knows this session and has not run the operation. */
-const canRunOnFreshSession = (error: unknown) =>
-  (error instanceof McpCallNotStartedError && error.retryable) ||
-  (error as Error).message === 'NoValidSessionId';
-
-const isDeadSession = (error: unknown) =>
-  canRunOnFreshSession(error) ||
-  (SdkError.isInstance(error) && error.code === SdkErrorCode.ConnectionClosed);
-
 export class MCPService {
   // Store instances of the custom MCPClient, keyed by serialized MCPClientParams
-  private clients = new McpSessionPool();
+  private clients: Map<string, MCPClient> = new Map();
 
   /**
    * Process MCP tool call result with content blocks processing
@@ -194,10 +177,9 @@ export class MCPService {
    * When the remote MCP server restarts, the cached client keeps sending the
    * stale session id and the server rejects it (`-32000 / No valid session ID
    * provided`), surfaced by MCPClient as a `NoValidSessionId` error. On that
-   * error we discard the cached client and retry, so the next attempt
-   * re-initializes a fresh session transparently. Any other error bails
-   * immediately as a TRPCError without retrying, and keeps the session unless
-   * its connection is closed.
+   * error we discard the cached client (`skipCache`) and retry, so the next
+   * attempt re-initializes a fresh session transparently. Any other error bails
+   * immediately as a TRPCError without retrying.
    */
   private async withSessionRetry<T>(
     params: MCPClientParams,
@@ -225,24 +207,17 @@ export class MCPService {
             owner,
             scope,
           });
-          let retire = false;
-          try {
-            return await operation(client);
-          } catch (error) {
-            // Forget *this* connection before retry; another caller may already
-            // be using its replacement when the retry is scheduled.
-            retire = isDeadSession(error);
-            throw error;
-          } finally {
-            this.clients.release(client, retire);
-          }
+          return await operation(client);
         } catch (error) {
           if (error instanceof McpInputRequiredError) {
             bail(error);
             return undefined as T;
           }
           // Only retry for NoValidSessionId errors
-          if (!canRunOnFreshSession(error)) {
+          if (
+            !(error instanceof McpCallNotStartedError && error.retryable) &&
+            (error as Error).message !== 'NoValidSessionId'
+          ) {
             console.error('MCP operation failed:', {
               ...operationLog,
               error: getMCPErrorLogMetadata(error),
@@ -362,31 +337,6 @@ export class MCPService {
     );
   }
 
-  // A subscription owns its connection and notification handlers. Close on
-  // every outcome, including client disconnect or protocol failure.
-  async inspect(
-    params: HttpMCPClientParams,
-    query: McpInspection,
-    owner: McpSessionOwner,
-    caller?: AbortSignal,
-  ) {
-    if (
-      !owner.userId ||
-      params.type !== 'http' ||
-      params.boundDevice ||
-      params.connectVia === 'device'
-    )
-      throw new TRPCError({ code: 'FORBIDDEN' });
-    const signal = AbortSignal.any([AbortSignal.timeout(20_000), ...(caller ? [caller] : [])]);
-    const client = new MCPClient(params);
-    try {
-      await client.initialize({ signal });
-      return await client.inspect(query, signal);
-    } finally {
-      await client.disconnect().catch(() => {});
-    }
-  }
-
   // listResources now accepts MCPClientParams
   async listResources(params: MCPClientParams, owner: McpSessionOwner): Promise<McpResource[]> {
     return this.withSessionRetry(
@@ -442,7 +392,6 @@ export class MCPService {
 
   // callTool now accepts an object with clientParams, toolName, argsStr, and processContentBlocks
   async callTool(options: {
-    dispatch?: McpDispatch;
     argsStr: any;
     elicitation?: {
       host?: McpElicitationHost;
@@ -482,77 +431,8 @@ export class MCPService {
 
     const args = fromEntrypoint ? {} : safeParseJSON(argsStr);
 
-    const interaction = options.dispatch?.interaction;
-    const binding = interaction
-      ? createHash('sha256')
-          .update(
-            JSON.stringify([
-              options.owner.userId,
-              options.owner.workspaceId,
-              this.serializeParams(clientParams),
-              toolName,
-            ]),
-          )
-          .digest('hex')
-      : undefined;
-    if (interaction?.resume && interaction.resume.binding !== binding)
-      throw new Error('MCP credentials or endpoint changed');
     const run = async (client: MCPClient) => {
       log('Calling MCP tool: %s', toolName);
-
-      if (options.dispatch) {
-        options.dispatch.signal.throwIfAborted();
-        const catalog = await client.listTools({ pinned: true, refreshCatalog: true });
-        const call = await prepareModelCall(
-          catalog,
-          toolName,
-          args,
-          options.dispatch.expectedSchema,
-          interaction,
-          options.dispatch.requireReadOnly,
-        );
-        if (!call) {
-          return { content: 'MCP tool unavailable or arguments no longer valid.', success: false };
-        }
-        options.dispatch.signal.throwIfAborted();
-        const raw = await client.callTool(
-          toolName,
-          args,
-          binding
-            ? { ...options.dispatch, binding, interaction: call.interaction }
-            : options.dispatch,
-        );
-        const result = call.project(raw);
-        const processed = await MCPService.processToolCallResult(result, processContentBlocksFn);
-        processed.content = withMcpStructuredContent(processed.content, result.structuredContent);
-        if (
-          mcpApps &&
-          options.dispatch.onAppResult &&
-          !result.isError &&
-          processed.success &&
-          clientParams.type === 'http'
-        ) {
-          const ui = resolveMcpUiToolMeta(
-            catalog.find((tool) => tool.name === toolName)?._meta,
-            true,
-          );
-          if (ui.resourceUri) {
-            options.dispatch.onAppResult({
-              content: raw.content,
-              structuredContent: raw.structuredContent,
-              ...('_meta' in raw && { _meta: raw._meta }),
-              mcpApp: {
-                resourceUri: ui.resourceUri,
-                ...(ui.preferredModelDisplayMode && {
-                  preferredModelDisplayMode: ui.preferredModelDisplayMode,
-                }),
-                server: await getMcpServerFingerprint(clientParams),
-              },
-            });
-          }
-        }
-        return processed;
-      }
 
       if (
         fromEntrypoint &&
@@ -655,27 +535,6 @@ export class MCPService {
       }
     };
 
-    if (options.dispatch) {
-      // This grant already owns a durable dispatch. Do not reuse a previous
-      // principal's session or reconnect/replay a possibly executed tool.
-      if (clientParams.type !== 'http' || !options.owner.userId || fromApp || fromEntrypoint) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'This operation requires a direct authenticated MCP HTTP endpoint.',
-        });
-      }
-      options.dispatch.signal.throwIfAborted();
-      const client = new MCPClient(clientParams, {
-        mcpApps,
-        ...(interaction && { elicitationEnabled: true, tasksEnabled: true }),
-      });
-      try {
-        await client.initialize({ signal: options.dispatch.signal });
-        return await run(client);
-      } finally {
-        await client.disconnect().catch(() => {});
-      }
-    }
     return this.withSessionRetry(clientParams, `calling tool "${toolName}"`, run, {
       mcpApps,
       owner: options.owner,
@@ -686,7 +545,7 @@ export class MCPService {
   // Private method to get or initialize a client based on parameters
   private async getClient(
     params: MCPClientParams,
-    _skipCache = false,
+    skipCache = false,
     { mcpApps = false, mcpEvents = false, owner, scope = 'metadata' }: ClientCacheOptions,
   ): Promise<MCPClient> {
     // Every server caller (including connector sync and agent tool execution)
@@ -705,48 +564,49 @@ export class MCPService {
     const ownerKey = JSON.stringify([owner.userId ?? null, owner.workspaceId ?? null]);
     const key = `${ownerKey}:${scope}:${this.serializeParams(params)}${mcpApps ? '#mcp-apps' : ''}${mcpEvents ? '#mcp-events' : ''}`;
 
-    return this.clients.acquire(key, async () => {
-      const connection = this.getConnectionLogMetadata(params);
-      let client: MCPClient | undefined;
-      try {
-        client = new MCPClient(params, {
-          mcpApps,
-          mcpEvents,
-          ...(scope.endsWith(':elicitation') && { elicitationEnabled: true }),
-        });
-        await client.initialize({
-          onProgress: (progress) => {
-            log(`New client initializing... ${progress.progress}/${progress.total}`);
-          },
-        }); // Initialization logic should be within MCPClient
+    if (!skipCache && this.clients.has(key)) {
+      return this.clients.get(key)!;
+    }
 
-        log('New MCP client initialized and cached: %O', connection);
-        return client;
-      } catch (error) {
-        if (client) await Promise.resolve(client.disconnect()).catch(() => {});
-        const errorLog = getMCPErrorLogMetadata(error);
-        console.error('Failed to initialize MCP client:', { connection, error: errorLog });
+    const connection = this.getConnectionLogMetadata(params);
+    log(`No cached client found, Initializing new client.`);
+    try {
+      const client = new MCPClient(params, {
+        mcpApps,
+        mcpEvents,
+        ...(scope.endsWith(':elicitation') && { elicitationEnabled: true }),
+      });
+      await client.initialize({
+        onProgress: (progress) => {
+          log(`New client initializing... ${progress.progress}/${progress.total}`);
+        },
+      }); // Initialization logic should be within MCPClient
+      this.clients.set(key, client);
+      log('New MCP client initialized and cached: %O', connection);
+      return client;
+    } catch (error) {
+      const errorLog = getMCPErrorLogMetadata(error);
+      console.error('Failed to initialize MCP client:', { connection, error: errorLog });
 
-        // Preserve complete error information, especially detailed stderr output
-        const errorMessage = error instanceof Error ? error.message : String(error);
+      // Preserve complete error information, especially detailed stderr output
+      const errorMessage = error instanceof Error ? error.message : String(error);
 
-        if (typeof error === 'object' && !!error && 'data' in error) {
-          throw toMCPConnectionTRPCError(error, errorMessage);
-        }
-
-        // Log detailed error information for debugging
-        log('Detailed initialization error: %O', {
-          connection,
-          error: errorLog,
-        });
-
-        throw new TRPCError({
-          cause: error,
-          code: 'INTERNAL_SERVER_ERROR',
-          message: errorMessage, // Use complete error message directly
-        });
+      if (typeof error === 'object' && !!error && 'data' in error) {
+        throw toMCPConnectionTRPCError(error, errorMessage);
       }
-    });
+
+      // Log detailed error information for debugging
+      log('Detailed initialization error: %O', {
+        connection,
+        error: errorLog,
+      });
+
+      throw new TRPCError({
+        cause: error,
+        code: 'INTERNAL_SERVER_ERROR',
+        message: errorMessage, // Use complete error message directly
+      });
+    }
   }
 
   // Custom serialization function to ensure consistent keys
@@ -759,7 +619,7 @@ export class MCPService {
       sortedParams[key] = (params as any)[key];
     }
 
-    return createHash('sha256').update(JSON.stringify(sortedParams)).digest('hex');
+    return JSON.stringify(sortedParams);
   }
 
   async getStreamableMcpServerManifest(
@@ -837,13 +697,12 @@ export class MCPService {
       command: params.command,
       env: params.env,
       name: params.name,
-      ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
       type: 'stdio' as const,
     };
 
     const client = await this.getClient(mcpParams, false, { mcpApps, owner });
 
-    const manifest = await client.listManifests().finally(() => this.clients.release(client));
+    const manifest = await client.listManifests();
 
     const identifier = params.name;
     const api = manifest.tools ? this.transformMCPToolToLobeAPI(manifest.tools, mcpApps) : [];

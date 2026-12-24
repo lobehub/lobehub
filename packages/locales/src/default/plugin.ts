@@ -12,7 +12,6 @@ export default {
   'mcpElicitation.waiting':
     'The external operation is still waiting. Continue to check its status.',
   'mcpElicitation.retry': 'Check status',
-  'mcpElicitation.checkValues': 'Check the requested values and try again.',
   'mcpElicitation.invalidInput': 'Check the requested values: {{detail}}',
   'mcpElicitation.openError': 'The external page could not be opened. Try opening it again.',
   'mcpElicitation.externalPrivacy':

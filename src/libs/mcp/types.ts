@@ -11,11 +11,9 @@ interface InputSchema {
 export interface McpTool {
   /** Server metadata, e.g. MCP Apps `ui.resourceUri` / `ui.visibility` */
   _meta?: Record<string, unknown>;
-  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean };
   description: string;
   inputSchema: InputSchema;
   name: string;
-  outputSchema?: Record<string, unknown>;
 }
 
 export interface McpResource {
@@ -156,8 +154,6 @@ export interface HttpMCPClientParams {
   connectVia?: 'device';
   headers?: Record<string, string>;
   name: string;
-  protocolVersion?: 'legacy' | '2026-07-28';
-  transport?: 'sse' | 'streamable';
   type: 'http';
   url: string;
 }
@@ -169,7 +165,6 @@ export interface StdioMCPParams {
   command: string;
   env?: Record<string, string>;
   name: string;
-  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 

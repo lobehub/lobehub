@@ -1,4 +1,3 @@
-import { useLoopMcpApp } from '@/features/MCPApp/useLoopMcpApp';
 import { useMcpAppIdentity } from '@/features/MCPApp/useMcpAppIdentity';
 import { useToolResultPayload } from '@/hooks/useToolResultPayload';
 import { canServeMcpAppHere, getMcpAppFromState } from '@/libs/mcp/mcpApp';
@@ -29,14 +28,7 @@ export const useMcpAppPaneSource = (id: string, scope: string) => {
     message?.plugin?.identifier ?? '',
     message?.agentId ?? host?.agentId,
   );
-  const state = useLoopMcpApp(payload?.pluginState ?? message?.pluginState, {
-    agentId: message?.agentId ?? host?.agentId,
-    apiName: message?.plugin?.apiName,
-    identifier: message?.plugin?.identifier,
-    messageId: message?.id,
-    enabled: !view || view.scope === scope,
-    toolCallId: id,
-  });
+  const state = payload?.pluginState ?? message?.pluginState;
   const mcpApp = getMcpAppFromState(state);
 
   // A view stays with the conversation that produced it: another one (a thread

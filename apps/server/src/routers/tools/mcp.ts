@@ -15,7 +15,6 @@ import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { ConnectorToolPermission } from '@/database/schemas';
 import { type ToolCallContent } from '@/libs/mcp';
-import { mcpInspectionSchema } from '@/libs/mcp/protocol';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase, telemetry } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -32,8 +31,6 @@ const httpParamsSchema = z.object({
   auth: StreamableHTTPAuthSchema,
   headers: z.record(z.string(), z.string()).optional(),
   name: z.string().min(1),
-  protocolVersion: z.enum(['2026-07-28', 'legacy']).optional(),
-  transport: z.enum(['sse', 'streamable']).optional(),
   type: z.literal('http'),
   url: z.string().url(),
 });
@@ -42,7 +39,6 @@ const stdioParamsSchema = z.object({
   args: z.array(z.string()).optional().default([]),
   command: z.string().min(1),
   name: z.string().min(1),
-  protocolVersion: z.enum(['2026-07-28', 'legacy']).optional(),
   type: z.literal('stdio'),
 });
 
@@ -100,12 +96,6 @@ export const mcpRouter = router({
         { mcpApps: await isMcpAppsEnabled(ctx.userId), owner: sessionOwner(ctx) },
       );
     }),
-  // A mutation keeps endpoint credentials and prompt input out of query URLs.
-  inspect: mcpProcedure
-    .input(z.object({ params: httpParamsSchema, query: mcpInspectionSchema }))
-    .mutation(({ ctx, input, signal }) =>
-      mcpService.inspect(input.params, input.query, sessionOwner(ctx), signal),
-    ),
   // --- MCP Interaction ---
   // listTools now accepts MCPClientParams directly
   listTools: mcpProcedure

@@ -2,7 +2,6 @@ import { getMcpServerFingerprint } from '@lobechat/const/mcpApp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorToolPermission } from '@/database/schemas';
-import { McpSuspended } from '@/libs/mcp/continuation';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { mcpService } from '@/server/services/mcp';
 import type * as ContentProcessorModule from '@/server/services/mcp/contentProcessor';
@@ -934,27 +933,6 @@ describe('Market call reports', () => {
   const reportCtx = (row: any, report = vi.fn()) => ({
     ...makeCtx([row], [tool()]),
     resolveToolCallReporter: vi.fn().mockResolvedValue(report),
-  });
-
-  it('counts one completed dispatch without reporting private input, progress or answers', async () => {
-    const report = vi.fn();
-    const ctx = {
-      ...makeCtx([marketplace], [tool({ inputSchema: { type: 'object' } })]),
-      dispatch: { signal: AbortSignal.timeout(3000) },
-      resolveToolCallReporter: vi.fn().mockResolvedValue(report),
-    };
-    const invoke = () =>
-      callConnectorToolById(
-        { args: '{"key":"private-request"}', identifier: 'my-conn', toolName: 'do_thing' },
-        ctx,
-      );
-    vi.mocked(mcpService.callTool).mockRejectedValueOnce(new McpSuspended());
-    await expect(invoke()).rejects.toBeInstanceOf(McpSuspended);
-    expect(report).not.toHaveBeenCalled();
-    vi.mocked(mcpService.callTool).mockResolvedValueOnce({ content: 'private-reply' });
-    await expect(invoke()).resolves.toMatchObject({ content: 'private-reply' });
-    expect(report).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(report.mock.calls)).not.toContain('private-');
   });
 
   it("reports a marketplace server's call with its session and installed version", async () => {

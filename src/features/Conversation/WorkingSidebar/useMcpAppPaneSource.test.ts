@@ -7,9 +7,6 @@ import { useMcpAppPaneSource } from './useMcpAppPaneSource';
 
 const mocks = vi.hoisted(() => ({ chat: { dbMessagesMap: {} as Record<string, any[]> } }));
 
-vi.mock('@/features/MCPApp/useLoopMcpApp', () => ({
-  useLoopMcpApp: (state: unknown) => state,
-}));
 vi.mock('@/features/MCPApp/useMcpAppIdentity', () => ({
   useMcpAppIdentity: () => ['Fixture App', 'fixture.png'],
 }));
