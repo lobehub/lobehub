@@ -6,7 +6,7 @@ import { ToolNameResolver } from '@lobechat/context-engine';
 import { hasHistoricalSkillCalls } from '@lobechat/mecha';
 import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
 import { TRPCError } from '@trpc/server';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import { agents } from '@/database/schemas';
@@ -42,7 +42,6 @@ import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
 import { afterCommit, boundEpoch, records } from './execution';
-import type { prepareExternal } from './external/plan';
 import { frozenContext, instructionVersion } from './frozenContext';
 import type { Receiver } from './historyMessages';
 import { dropHistory, type HistorySnapshot, writeHistory } from './historySnapshot';
@@ -608,11 +607,10 @@ async function readPlanInputs(
   input: PlanInput,
   turn: PlanTurn,
   supported?: readonly string[],
-  external?: Awaited<ReturnType<typeof prepareExternal>>,
 ) {
   const [stored] = await deps.db
     .select({
-      channel: external ? sql<string>`''` : channelStamp(deps, turn.provider, turn.model),
+      channel: channelStamp(deps, turn.provider, turn.model),
       clock: sourceClock(
         deps.userId,
         input.resolvedAgentId,
@@ -628,15 +626,13 @@ async function readPlanInputs(
   turn = selectedHistory(turn);
   const sources = hostSources.parse({
     activatedToolIds:
-      external ||
       params.exclusivePluginIds ||
       params.disableTools ||
       input.agentConfig.chatConfig?.toolMode === 'chat'
         ? undefined
         : await historicalToolIds(deps, turn, params.appContext?.threadId),
     additionalPluginIds: params.additionalPluginIds,
-    delegation:
-      external || !supported?.includes('child.v1') ? undefined : delegationSelection(params),
+    delegation: !supported?.includes('child.v1') ? undefined : delegationSelection(params),
     canUseChildren: supported?.includes('child.v1') ?? false,
     canUseDeviceSkill: supported?.includes(skillDeviceFeature) ?? false,
     canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
@@ -662,7 +658,7 @@ async function readPlanInputs(
     isFixedDeviceTarget: turn.isFixedDeviceTarget,
     localDeviceId: params.localDeviceId,
     requireDevice: params.requireDevice,
-    projectedModel: external ? undefined : [turn.provider, turn.model],
+    projectedModel: [turn.provider, turn.model],
     revision: '',
     selectedSkillIds: params.selectedSkillIds,
     selectedToolIds: params.selectedToolIds,
@@ -791,53 +787,40 @@ export async function buildPlan(
   generation: number,
   causeId: string,
   supported?: readonly string[],
-  external?: Awaited<ReturnType<typeof prepareExternal>>,
   gateway?: GatewayRoute,
   prepared?: Awaited<ReturnType<typeof prepareNativePlan>>,
 ) {
-  const checked = await readPlanInputs(deps, params, input, turn, supported, external);
-  if (prepared && (external || prepared.binding !== checked.binding))
+  const checked = await readPlanInputs(deps, params, input, turn, supported);
+  if (prepared && prepared.binding !== checked.binding)
     throw new TRPCError({
       code: 'CONFLICT',
       message: 'Plan inputs changed during admission. Retry the command.',
     });
   const sources = prepared?.sources ?? checked.sources;
-  const { tools, materials, deviceDirectory, documentReads, contextJson, history } = external
-    ? {
-        tools: [external.tool],
-        materials: [],
-        deviceDirectory: undefined,
-        documentReads: undefined,
-        contextJson: undefined,
-        history: undefined,
-      }
-    : prepared
-      ? await prepared.finish(deps)
-      : await projectSources(
-          deps,
-          params,
-          input,
-          checked.turn,
-          deployment,
-          gateway,
-          sources.canUseSharedDevice,
-          sources.canBindDirectory,
-          sources,
-        );
+  const { tools, materials, deviceDirectory, documentReads, contextJson, history } = prepared
+    ? await prepared.finish(deps)
+    : await projectSources(
+        deps,
+        params,
+        input,
+        checked.turn,
+        deployment,
+        gateway,
+        sources.canUseSharedDevice,
+        sources.canBindDirectory,
+        sources,
+      );
   sources.deviceDirectory = deviceDirectory;
   sources.documentReads = documentReads;
-  if (!external) bindToolGrants(tools, checked.clock);
-  const route = prepared?.route ?? external?.route ?? (await planRoute(deps, params, turn));
+  bindToolGrants(tools, checked.clock);
+  const route = prepared?.route ?? (await planRoute(deps, params, turn));
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,
-    ...(!external && supported?.includes(compactionFeature) ? [compactionFeature] : []),
-    ...(external ? ['hetero.v1'] : []),
+    ...(supported?.includes(compactionFeature) ? [compactionFeature] : []),
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
-    ...(!external && tools.length && supported?.includes(toolAnchorFeature)
-      ? [toolAnchorFeature]
-      : []),
+    ...(tools.length && supported?.includes(toolAnchorFeature) ? [toolAnchorFeature] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tools.some((tool) => !!tool.deviceOwnerId) ? [workspaceDeviceFeature] : []),
     ...(deviceDirectory ? [directoryFeature] : []),
@@ -849,19 +832,16 @@ export async function buildPlan(
   ];
   const plan = create(PlanSchema, {
     budget: {
-      maxRuns: external ? 1 : (params.maxSteps ?? defaultMaxRuns),
-      maxParallel: external ? 1 : 4,
+      maxRuns: params.maxSteps ?? defaultMaxRuns,
+      maxParallel: 4,
       maxDepth: 8,
-      deadlineMs: BigInt(
-        Date.now() + (external?.timeoutMs ?? params.timeLimitMs ?? defaultTimeLimitMs),
-      ),
+      deadlineMs: BigInt(Date.now() + (params.timeLimitMs ?? defaultTimeLimitMs)),
       // Only a child answers a parent. A verification round just belongs to one.
       parentTurn: params.loopSource?.kind === 'child' ? params.parentOperationId : undefined,
     },
     causeId,
     contextJson,
     interventionJson: JSON.stringify(interventionFor(params)),
-    delegatedCall: external?.call,
     features,
     generation: BigInt(generation),
     groupId: params.appContext?.groupId ?? undefined,

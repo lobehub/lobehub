@@ -80,14 +80,11 @@ export function ownUsage(
   evidence: Evidence | undefined,
   records: Tools,
   usage: ModelUsage | undefined,
-  external?: { llmCalls: number; toolCalls: number; stepCount: number },
 ) {
   const { row, state } = turn;
   const { tools, batches } = toolUsage(records);
   const attempts = [...(evidence?.attempts.values() ?? [])];
-  const llmCalls =
-    external?.llmCalls ??
-    (attempts.length || result.runs.length || (state.phase === 'dispatched' ? 1 : 0));
+  const llmCalls = attempts.length || result.runs.length || (state.phase === 'dispatched' ? 1 : 0);
   let stats = accumulateModels(attempts);
   if (!stats.usage)
     stats = UsageCounter.accumulateLLM({
@@ -106,13 +103,13 @@ export function ownUsage(
     (r) => r.originTurn === row.id && r.approvalRequired,
   ).length;
   local.humanInteraction.totalWaitingTimeMs = state.waitDurationMs ?? 0;
-  local.tools = external ? { byTool: [], totalTimeMs: 0, totalCalls: external.toolCalls } : tools;
+  local.tools = tools;
   const iteration = Math.max(
     state.completedIteration ?? 0,
     ...result.runs.map((r) => r.iterationNo),
     ...attempts.map((a) => a.iterationNo),
   );
-  return { usage: local, cost: stats.cost!, stepCount: external?.stepCount ?? iteration + batches };
+  return { usage: local, cost: stats.cost!, stepCount: iteration + batches };
 }
 
 function scalar(usage: Usage, cost: Cost): Scalar {

@@ -18,7 +18,6 @@ import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
 import { deviceSkill } from './deviceSkill';
 import { readSession } from './execution/interactions';
-import { externalHead } from './external/terminal';
 import {
   type LoopViewSnapshot,
   loopViewSnapshotSchema,
@@ -231,18 +230,14 @@ export async function snapshot(
       .limit(1);
     if (forward?.owner) base.successorTurnId = forward.owner;
   }
-  if (state.phase === 'committed' || state.external) {
-    const external = state.external ? await externalHead(turn) : undefined;
+  if (state.phase === 'committed') {
     if (row.topicId) {
       const [tail] = await db
         .select({ content: messages.content, id: messages.id })
         .from(messages)
         .where(
           and(
-            eq(
-              messages.id,
-              external?.assistantId ?? state.tailMessageId ?? state.assistantMessageId,
-            ),
+            eq(messages.id, state.tailMessageId ?? state.assistantMessageId),
             eq(messages.topicId, row.topicId),
             eq(messages.role, 'assistant'),
             notTrashed(messages.isDeleted),

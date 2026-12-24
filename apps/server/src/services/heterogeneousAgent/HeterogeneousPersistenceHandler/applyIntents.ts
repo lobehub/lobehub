@@ -27,9 +27,7 @@ const reportTurnUsage = (
   subagent: boolean,
 ) => {
   const { userId, workspaceId } = deps;
-  // Delegated coding plans are metered at /coding on every proxy request.
-  // Keep device-reported tokens on the message for display only.
-  if (deps.delegated || !userId || !intent.usage) return;
+  if (!userId || !intent.usage) return;
   afterUnscoped(() =>
     onHeteroTurnUsage({
       messageId: intent.messageId,
@@ -76,7 +74,6 @@ export async function applyMainIntent(
         intent.messageId,
       );
 
-      deps.delegated?.createdAssistants.add(intent.messageId);
       if (deps.topicModel.updateRunningOperationAssistantMessage) {
         await deps.topicModel.updateRunningOperationAssistantMessage(
           state.topicId,
@@ -99,7 +96,6 @@ export async function applyMainIntent(
       if (intent.provider) update.provider = intent.provider;
       update.metadata = {
         ...intent.metadata,
-        ...(deps.delegated && heteroProvenance(state, state.main.currentMainMessageId)),
         operationId: state.operationId,
       };
       if (Object.keys(update).length > 0) {
@@ -128,10 +124,7 @@ export async function applyMainIntent(
       // Phase 2: create new tool rows with reducer-preallocated ids.
       for (const tool of intent.tools) {
         if (!tool.isNew) continue;
-        const toolMetadata = {
-          ...heteroProvenance(state, state.main.currentMainMessageId),
-          ...(deps.delegated && { operationId: state.operationId }),
-        };
+        const toolMetadata = heteroProvenance(state, state.main.currentMainMessageId);
         await deps.messageModel.create(
           {
             agentId: state.agentId ?? undefined,
@@ -225,7 +218,6 @@ async function applyToolResult(
 ) {
   const toolMsgId = state.toolMsgIdByCallId.get(intent.toolCallId);
   if (!toolMsgId) {
-    if (deps.delegated) throw new Error('Unresolved tool call in this operation');
     log('tool_result for unknown toolCallId=%s op=%s', intent.toolCallId, state.operationId);
     return;
   }
@@ -344,9 +336,7 @@ export async function applySubagentIntent(
     }
 
     case 'createMessage': {
-      if (intent.role === 'assistant') deps.delegated?.createdAssistants.add(intent.messageId);
       const subMetadata: Record<string, any> = {
-        ...(deps.delegated && { operationId: state.operationId }),
         ...heteroProvenance(state, intent.subagentMessageId),
       };
       // Persist the turn's CC message.id so a cold replica can recover
@@ -410,10 +400,7 @@ export async function applySubagentIntent(
       // register them in the global tool-message map for tool_result lookup.
       for (const t of intent.tools) {
         if (!t.isNew) continue;
-        const subToolMetadata = {
-          ...heteroProvenance(state, intent.subagentMessageId),
-          ...(deps.delegated && { operationId: state.operationId }),
-        };
+        const subToolMetadata = heteroProvenance(state, intent.subagentMessageId);
         await deps.messageModel.create(
           {
             agentId: state.agentId ?? undefined,
@@ -446,7 +433,6 @@ export async function applySubagentIntent(
         // Wholesale metadata overwrite — re-stamp the session + message
         // provenance the createMessage write put there, or usage would wipe it.
         metadata: {
-          ...(deps.delegated && { operationId: state.operationId }),
           ...heteroProvenance(state, intent.subagentMessageId),
           usage: intent.usage as any,
         },

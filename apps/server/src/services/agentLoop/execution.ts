@@ -102,7 +102,6 @@ type Collection =
   | 'link'
   | 'wait'
   | 'proxy'
-  | 'delegate'
   | 'grant'
   | 'approval'
   | 'session'

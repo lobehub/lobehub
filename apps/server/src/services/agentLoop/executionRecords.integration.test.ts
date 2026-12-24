@@ -12,7 +12,6 @@ import { TokenUsageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { finalizeAttempt } from './attempts';
 import { records } from './execution';
 import { confirmGrants } from './execution/authorization';
-import { acknowledgeBatch, readDelegated } from './execution/delegate';
 import { completeRequest, modelRequests } from './execution/modelRequests';
 import { readWait, releaseWait, waitDigest, waitRecord } from './execution/waits';
 import { hostTurnId } from './identity';
@@ -119,26 +118,6 @@ describe('turn inputs and grants', () => {
       );
     });
     expect((await records(db, turnId).list('grant')).map((v) => v.data)).toContainEqual(value);
-  });
-  it('reconciles overlapping device batches by event identity within the original turn', async () => {
-    const { turnId } = await fixture();
-    const events = [1, 2, 3].map((sourceSeq) => ({
-      sourceSeq,
-      eventKey: 'e' + sourceSeq,
-      digest: 'd' + sourceSeq,
-    }));
-    await withLockedTurn(db, deployment, turnId, async (turn) => {
-      await acknowledgeBatch(turn.db, turn.row, events.slice(0, 2));
-      expect(await readDelegated(turn.db, turnId, events.slice(1))).toEqual([
-        { seq: 2, key: 'e2', digest: 'd2' },
-      ]);
-      await acknowledgeBatch(turn.db, turn.row, events.slice(1));
-      await expect(
-        acknowledgeBatch(turn.db, turn.row, [{ ...events[1], digest: 'foreign' }]),
-      ).rejects.toThrow('identity conflict');
-    });
-    expect(await readDelegated(db, turnId, events)).toHaveLength(3);
-    expect(await readDelegated(db, 'other', events)).toEqual([]);
   });
 });
 const done = {

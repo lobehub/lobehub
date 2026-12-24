@@ -36,7 +36,6 @@ import { planVerification } from './completionEffects';
 import { deliver } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
 import { bindEpoch, bindRuntime, records, transact } from './execution';
-import { prepareExternal } from './external/plan';
 import { operationModelConfig } from './frozenContext';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
@@ -446,7 +445,7 @@ export async function acceptLoopTurn(
             topicId: existing.topicId,
             userMessageId: existing.appContext.sourceMessageId,
             generation: state.generation,
-            heteroType: state.external?.agentType ?? null,
+            heteroType: null,
             historyRev: state.historyRev,
             eventId: undefined,
           };
@@ -679,15 +678,6 @@ export async function acceptLoopTurn(
             (turn.model !== starting.model || turn.provider !== starting.provider))
         )
           unsupported();
-        const external = await prepareExternal(
-          db,
-          deps,
-          operationId,
-          deployment,
-          params,
-          input,
-          turn,
-        );
         const branch =
           initialLoop?.branch ??
           (await reserveBranch(
@@ -710,7 +700,7 @@ export async function acceptLoopTurn(
                         engine: 'go-v1',
                         generation: next.generation,
                         turnId: operationId,
-                        heteroType: external?.head.agentType ?? null,
+                        heteroType: null,
                         operationId,
                         scope: appContext?.scope ?? undefined,
                         startedAt: startedAt.toISOString(),
@@ -734,14 +724,13 @@ export async function acceptLoopTurn(
           branch.generation,
           commandId,
           child?.child.virtual ? supported?.filter((feature) => feature !== 'child.v1') : supported,
-          external,
           profile?.gateway,
           selection.plan,
         );
         if (child) await constrainChildPlan(plan, child);
         assertRouteDelivery(params, { agentId: resolvedAgentId, userId, workspaceId }, plan);
         if (!profile) conflict();
-        const agentSignals = !external && optedIn;
+        const agentSignals = optedIn;
         setSignalCapture(plan, profile.supported, agentSignals);
         requireFeatures(profile.supported, plan.features);
         plan.gateway = profile.gateway;
@@ -768,7 +757,6 @@ export async function acceptLoopTurn(
             selection.plan?.selectedContent,
           ),
           child: child?.child,
-          external: external?.head,
           generation: branch.generation,
           historyRev: branch.historyRev,
           epoch: 0,
@@ -883,7 +871,7 @@ export async function acceptLoopTurn(
           userMessageId,
           generation: branch.generation,
           historyRev: branch.historyRev,
-          heteroType: external?.head.agentType ?? null,
+          heteroType: null,
           eventId,
         };
       });
