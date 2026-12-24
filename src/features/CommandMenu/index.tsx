@@ -18,7 +18,6 @@ import { useGlobalStore } from '@/store/global';
 
 import { buildSearchQueryKey, useCommandMenuAnalytics } from './analytics';
 import AskAgentCommands from './AskAgentCommands';
-import AskAIMenu from './AskAIMenu';
 import { CommandMenuProvider, useCommandMenuContext } from './CommandMenuContext';
 import CommandFooter from './components/CommandFooter';
 import CommandInput from './components/CommandInput';
@@ -157,12 +156,6 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
 
-  const handleOpenAskAI = useCallback(() => {
-    if (page !== 'ask-ai' && !selectedAgent && search.trim()) {
-      setPages([...pages, 'ask-ai']);
-    }
-  }, [page, pages, search, selectedAgent, setPages]);
-
   const handleClearFilters = useCallback(() => {
     searchAnalytics.trackFilterChange();
     resetFilters();
@@ -187,9 +180,9 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     setValue(undefined);
   }, [search, page, selectedAgent, typeFilter, timeRangePreset, sortMode, activeAgentId]);
 
-  // Clear search input when entering certain submenu pages (but not ask-ai)
+  // Clear search input when entering a submenu page
   useEffect(() => {
-    if (page && page !== 'ask-ai') {
+    if (page) {
       setSearch('');
     }
   }, [page, setSearch]);
@@ -213,7 +206,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           className={styles.commandRoot}
           data-closing={isClosing}
           filter={commandFilter}
-          shouldFilter={page !== 'ask-ai' && !selectedAgent && !isMentionMode}
+          shouldFilter={!selectedAgent && !isMentionMode}
           value={value}
           onValueChange={setValue}
           onKeyDown={(e) => {
@@ -226,18 +219,6 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             if (e.key === 'Enter' && !e.shiftKey && selectedAgent && search.trim()) {
               e.preventDefault();
               handleSendToSelectedAgent();
-              return;
-            }
-            // Shift+Enter opens Ask AI with the typed prompt
-            if (
-              e.key === 'Enter' &&
-              e.shiftKey &&
-              page !== 'ask-ai' &&
-              !selectedAgent &&
-              search.trim()
-            ) {
-              e.preventDefault();
-              setPages([...pages, 'ask-ai']);
               return;
             }
             // Tab / Shift+Tab cycles primary entity filter chips
@@ -287,7 +268,6 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           <CommandInput
             inputRef={inputRef}
             isValidating={isSearchValidating && hasSearch}
-            onAskAI={handleOpenAskAI}
             onBack={handleBack}
             onInputChange={searchAnalytics.trackInputChange}
             onTypeFilterChange={searchAnalytics.trackFilterChange}
@@ -393,7 +373,6 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             {showMainMenu && <MainMenu />}
 
             {page === 'theme' && <ThemeMenu />}
-            {page === 'ask-ai' && <AskAIMenu />}
           </Command.List>
 
           <CommandFooter />

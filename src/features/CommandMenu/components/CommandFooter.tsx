@@ -29,12 +29,6 @@ const CommandFooter = memo(() => {
           <span>{t('cmdk.toFilter')}</span>
         </div>
       )}
-      {showFilterHints && search.trim().length > 0 && (
-        <div className={styles.kbd}>
-          <span>{t('cmdk.keyboard.ShiftEnter')}</span>
-          <span>{t('cmdk.askAI')}</span>
-        </div>
-      )}
     </div>
   );
 });

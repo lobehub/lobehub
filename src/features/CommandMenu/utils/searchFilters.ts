@@ -17,8 +17,8 @@ export const PRIMARY_FILTER_TYPES_GLOBAL: readonly (ValidSearchType | undefined)
 
 export const PRIMARY_FILTER_TYPES_AGENT: readonly (ValidSearchType | undefined)[] = [
   undefined,
-  'message',
   'topic',
+  'message',
   'task',
   'goal',
 ];

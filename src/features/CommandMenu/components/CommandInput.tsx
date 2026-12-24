@@ -16,14 +16,13 @@ import { styles } from '../styles';
 interface CommandInputProps {
   inputRef: RefObject<HTMLInputElement | null>;
   isValidating?: boolean;
-  onAskAI?: () => void;
   onBack: () => void;
   onInputChange: (value: string) => void;
   onTypeFilterChange: () => void;
 }
 
 const CommandInput = memo<CommandInputProps>(
-  ({ inputRef, isValidating, onAskAI, onBack, onInputChange, onTypeFilterChange }) => {
+  ({ inputRef, isValidating, onBack, onInputChange, onTypeFilterChange }) => {
     const { t } = useTranslation('common');
 
     const {
@@ -32,7 +31,6 @@ const CommandInput = memo<CommandInputProps>(
       launchMode,
       menuContext,
       pages,
-      page,
       search,
       setSearch,
       selectedAgent,
@@ -52,16 +50,11 @@ const CommandInput = memo<CommandInputProps>(
       if (hasSelectedAgent) {
         return t('cmdk.askAgentPlaceholder', { agent: agentDisplayName(selectedAgent) });
       }
-      if (page === 'ask-ai') {
-        return t('cmdk.aiModePlaceholder');
-      }
       if (launchMode === 'search' && hasActiveAgent) {
         return t('cmdk.searchInAgentPlaceholder', { agent: agentName });
       }
       return t('cmdk.searchPlaceholder');
     };
-
-    const showAskAI = page !== 'ask-ai' && !hasSelectedAgent && search.trim().length > 0;
 
     return (
       <div className={styles.inputWrapper}>
@@ -136,27 +129,6 @@ const CommandInput = memo<CommandInputProps>(
           }}
         />
 
-        {showAskAI && onAskAI && (
-          <button
-            type="button"
-            style={{
-              alignItems: 'center',
-              background: 'transparent',
-              border: 'none',
-              color: 'inherit',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              flexShrink: 0,
-              gap: 6,
-              padding: 0,
-            }}
-            onClick={onAskAI}
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            <span style={{ fontSize: 12, opacity: 0.7 }}>{t('cmdk.askAI')}</span>
-            <Tag>{t('cmdk.keyboard.ShiftEnter')}</Tag>
-          </button>
-        )}
         <Tag style={{ flexShrink: 0 }}>{t('cmdk.keyboard.ESC')}</Tag>
       </div>
     );

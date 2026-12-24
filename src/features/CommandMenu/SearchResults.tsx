@@ -25,7 +25,11 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import AsyncError from '@/components/AsyncError';
 import { ICON_SIZE } from '@/const/iconSize';
-import type { FtsSearchResult } from '@/database/repositories/ftsSearch';
+import type {
+  FtsSearchMessageResult,
+  FtsSearchResult,
+  FtsSearchTopicResult,
+} from '@/database/repositories/ftsSearch';
 import { goalItemPath } from '@/features/AgentGoals/goalItemPath';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import { useCommandMenuContext } from '@/features/CommandMenu/CommandMenuContext';
@@ -44,6 +48,10 @@ import { CommandItem, HighlightedText } from './components';
 import { styles } from './styles';
 import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
+import {
+  type MergedTopicSearchResult,
+  mergeTopicSearchResults,
+} from './utils/mergeTopicSearchResults';
 import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messageSnippet';
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
@@ -99,7 +107,7 @@ const SearchResults = memo<SearchResultsProps>(
     const { t: tImage } = useTranslation('image');
     const { t: tVideo } = useTranslation('video');
     const navigate = useWorkspaceAwareNavigate();
-    const { activeAgentId, menuContext, timeRangePreset } = useCommandMenuContext();
+    const { activeAgentId, menuContext, sortMode, timeRangePreset } = useCommandMenuContext();
     const imageTopics = useImageStore(imageGenerationTopicSelectors.generationTopics);
     const activeImageTopicId = useImageStore((s) => s.activeGenerationTopicId);
     const videoTopics = useVideoStore(videoGenerationTopicSelectors.generationTopics);
@@ -332,6 +340,80 @@ const SearchResults = memo<SearchResultsProps>(
       return result.description;
     };
 
+    const handleNavigateMergedTopic = (item: MergedTopicSearchResult, position: number) => {
+      onResultClick({ position, resultType: 'topic' });
+      if (item.matchedMessage) {
+        const locateQuery = `?locate=${encodeURIComponent(item.matchedMessage.id)}`;
+        if (searchQuery.trim()) {
+          setSearchRevealHandoff({
+            messageId: item.matchedMessage.id,
+            openTopicSearch: false,
+            query: searchQuery,
+            topicId: item.id,
+          });
+        }
+        if (item.agentId) {
+          navigate(`${AGENT_CHAT_TOPIC_URL(item.agentId, item.id)}${locateQuery}`);
+        } else if (item.groupId) {
+          navigate(`${GROUP_CHAT_TOPIC_URL(item.groupId, item.id)}${locateQuery}`);
+        } else {
+          navigate('/');
+        }
+      } else {
+        if (searchQuery.trim()) {
+          setSearchRevealHandoff({
+            openTopicSearch: true,
+            query: searchQuery,
+            topicId: item.id,
+          });
+        }
+        if (item.agentId) {
+          navigate(AGENT_CHAT_TOPIC_URL(item.agentId, item.id));
+        } else if (item.groupId) {
+          navigate(GROUP_CHAT_TOPIC_URL(item.groupId, item.id));
+        } else {
+          navigate('/');
+        }
+      }
+      onClose();
+    };
+
+    const renderMessageSubtitle = (message: FtsSearchMessageResult): ReactNode => {
+      const speaker =
+        message.role === 'user'
+          ? tChat('workingPanel.search.role.user')
+          : message.description || tChat('workingPanel.search.role.assistant');
+      const snippet = buildMessageSearchSnippet(message.content || message.title, searchQuery);
+      const showAgentMeta = !activeAgentId && message.role === 'user' && message.description;
+      return (
+        <>
+          <span style={{ fontWeight: 500, opacity: 0.9 }}>{speaker}: </span>
+          <HighlightedText query={searchQuery} text={snippet} />
+          {showAgentMeta && <span style={{ opacity: 0.7 }}> · {message.description}</span>}
+        </>
+      );
+    };
+
+    const renderTopicAgentIdentity = (
+      agent: NonNullable<FtsSearchTopicResult['agent']>,
+      agentId: string | null,
+    ): ReactNode => {
+      const name = agentDisplayName(agent, t('defaultAgent'));
+      return (
+        <>
+          <AgentAvatar
+            agentId={agentId}
+            avatar={agent.avatar}
+            background={agent.backgroundColor || undefined}
+            name={name}
+            shape={'circle'}
+            size={14}
+          />
+          <span style={{ flex: 'none' }}>{name}</span>
+        </>
+      );
+    };
+
     const getSubtitle = (result: FtsSearchResult): ReactNode => {
       const description = getDescription(result);
 
@@ -344,17 +426,7 @@ const SearchResults = memo<SearchResultsProps>(
         }
         return (
           <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
-            <AgentAvatar
-              agentId={result.agentId}
-              avatar={result.agent.avatar}
-              background={result.agent.backgroundColor || undefined}
-              name={agentDisplayName(result.agent, t('defaultAgent'))}
-              shape={'circle'}
-              size={14}
-            />
-            <span style={{ flex: 'none' }}>
-              {agentDisplayName(result.agent, t('defaultAgent'))}
-            </span>
+            {renderTopicAgentIdentity(result.agent, result.agentId)}
             <span style={{ flex: 'none' }}>·</span>
             <span style={{ flex: 'none' }}>{formattedDate}</span>
             {description && (
@@ -386,19 +458,7 @@ const SearchResults = memo<SearchResultsProps>(
 
       // For message results, show speaker prefix + match-centered highlighted snippet
       if (result.type === 'message') {
-        const speaker =
-          result.role === 'user'
-            ? tChat('workingPanel.search.role.user')
-            : result.description || tChat('workingPanel.search.role.assistant');
-        const snippet = buildMessageSearchSnippet(result.content || result.title, searchQuery);
-        const showAgentMeta = !activeAgentId && result.role === 'user' && result.description;
-        return (
-          <>
-            <span style={{ fontWeight: 500, opacity: 0.9 }}>{speaker}: </span>
-            <HighlightedText query={searchQuery} text={snippet} />
-            {showAgentMeta && <span style={{ opacity: 0.7 }}> · {result.description}</span>}
-          </>
-        );
+        return renderMessageSubtitle(result);
       }
 
       if (description && (result.type === 'page' || result.type === 'file')) {
@@ -455,7 +515,6 @@ const SearchResults = memo<SearchResultsProps>(
             }))
         : [];
 
-    const hasResults = results.length > 0;
     const hasLocalTopicResults =
       localImageTopicResults.length > 0 || localVideoTopicResults.length > 0;
 
@@ -476,6 +535,16 @@ const SearchResults = memo<SearchResultsProps>(
       task: results.filter((r) => r.type === 'task'),
       topic: results.filter((r) => r.type === 'topic'),
     };
+    const mergedTopicResults =
+      typeFilter === 'topic'
+        ? mergeTopicSearchResults({
+            messages: resultsByType.message as FtsSearchMessageResult[],
+            sortMode,
+            topics: resultsByType.topic as FtsSearchTopicResult[],
+            untitledTopic: t('cmdk.search.untitledTopic'),
+          })
+        : undefined;
+    const hasResults = mergedTopicResults ? mergedTopicResults.length > 0 : results.length > 0;
     const orderedGroups = getResultGroupOrder(Boolean(activeAgentId)).map((type) => ({
       items: resultsByType[type],
       type,
@@ -485,7 +554,9 @@ const SearchResults = memo<SearchResultsProps>(
       orderedGroups.map(({ items }) => items),
       localResultCount,
     );
-    const visibleResultCount = localResultCount + visibleResultPositions.size;
+    const visibleResultCount =
+      localResultCount +
+      (mergedTopicResults ? mergedTopicResults.length : visibleResultPositions.size);
 
     useLayoutEffect(() => {
       onVisibleResultCountChange(visibleResultCount);
@@ -724,15 +795,45 @@ const SearchResults = memo<SearchResultsProps>(
           </Command.Group>
         )}
 
-        {/* Render search results grouped by type without headers */}
-        {orderedGroups.map(
-          ({ items, type }) =>
-            items.length > 0 && (
-              <Command.Group forceMount key={type}>
-                {items.map((result) => renderResultItem(result))}
-                {renderSearchMore(type, items.length)}
-              </Command.Group>
-            ),
+        {/* Under the Topic chip, merge title and message-body hits into one row per topic */}
+        {mergedTopicResults && mergedTopicResults.length > 0 ? (
+          <Command.Group forceMount key="topic">
+            {mergedTopicResults.map((item, index) => (
+              <CommandItem
+                forceMount
+                icon={<MessageSquare size={ICON_SIZE.sm} />}
+                key={item.id}
+                multilineDescription={Boolean(item.matchedMessage)}
+                title={<HighlightedText query={searchQuery} text={item.title} />}
+                value={`search-result topic ${item.id} ${item.title}`}
+                variant="detailed"
+                description={
+                  item.matchedMessage ? (
+                    renderMessageSubtitle(item.matchedMessage)
+                  ) : item.agent ? (
+                    <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
+                      {renderTopicAgentIdentity(item.agent, item.agentId)}
+                    </Flexbox>
+                  ) : undefined
+                }
+                trailingLabel={formatSearchResultDate(
+                  item.matchedMessage?.createdAt ?? item.updatedAt,
+                )}
+                onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
+              />
+            ))}
+          </Command.Group>
+        ) : (
+          /* Render search results grouped by type without headers */
+          orderedGroups.map(
+            ({ items, type }) =>
+              items.length > 0 && (
+                <Command.Group forceMount key={type}>
+                  {items.map((result) => renderResultItem(result))}
+                  {renderSearchMore(type, items.length)}
+                </Command.Group>
+              ),
+          )
         )}
 
         {/* Marketplace typed-search entries as the no-result fallback; see

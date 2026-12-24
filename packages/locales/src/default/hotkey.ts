@@ -18,8 +18,6 @@ export default {
   'findInTopic.desc':
     'Search every message of the current topic in the right panel, or find text on the open task page',
   'findInTopic.title': 'Find in topic or task',
-  'globalSearch.desc': 'Open unified search directly in content search mode',
-  'globalSearch.title': 'Search content',
   'navigateToChat.desc': 'Switch to the chat tab and enter Lobe AI',
   'navigateToChat.title': 'Switch to default chat',
   'nextTab.desc':

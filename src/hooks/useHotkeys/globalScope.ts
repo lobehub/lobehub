@@ -98,14 +98,6 @@ export const useCommandPaletteHotkey = () => {
   });
 };
 
-export const useGlobalSearchHotkey = () => {
-  const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
-
-  return useHotkeyById(HotkeyEnum.GlobalSearch, () => toggleCommandMenu(true, { mode: 'search' }), {
-    enableOnContentEditable: true,
-  });
-};
-
 export const useRegisterGlobalHotkeys = () => {
   // Global auto-registration doesn't need enableScope
   useToggleLeftPanelHotkey();
@@ -113,5 +105,4 @@ export const useRegisterGlobalHotkeys = () => {
   useNavigateToChatHotkey();
   useOpenHotkeyHelperHotkey();
   useCommandPaletteHotkey();
-  useGlobalSearchHotkey();
 };

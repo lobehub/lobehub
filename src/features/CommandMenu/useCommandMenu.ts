@@ -14,8 +14,6 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import { useGroupWizard } from '@/layout/GlobalProvider/GroupWizardProvider';
 import { lambdaClient } from '@/libs/trpc/client';
-import { useAgentStore } from '@/store/agent';
-import { builtinAgentSelectors } from '@/store/agent/selectors/builtinAgentSelectors';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
@@ -57,7 +55,6 @@ export const useCommandMenu = () => {
   const { allowed: canCreate } = usePermission('create_content');
   const { setTheme } = useNextThemesTheme();
   const openCreateAgentModal = useOpenCreateAgentModal();
-  const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
   const { openGroupWizard } = useGroupWizard();
   const { createGroupWithMembers, createGroupFromTemplate, createPage } = useCreateMenuItems();
   const { open: openCreateLibraryModal } = useCreateNewModal();
@@ -87,7 +84,7 @@ export const useCommandMenu = () => {
     hasSearch ? ['search', requestKey] : null,
     async () => {
       const locale = globalHelpers.getCurrentLanguage();
-      const results = await lambdaClient.search.query.query({
+      const baseParams = {
         agentId,
         // Keep the aggregate response DB-only: marketplace results are reached
         // through the permanent typed-search entries instead of gating every
@@ -96,11 +93,21 @@ export const useCommandMenu = () => {
         // Goals are not in the full-text index; the server looks them up by
         // title/requirement only when asked, and the menu renders them.
         includeGoals: true,
-        limitPerType: typeFilter ? 50 : 5, // Show more results when filtering by type
         locale,
         query: searchQuery,
         sort: sortMode,
         timeRange,
+      };
+      if (typeFilter === 'topic') {
+        const [topicResults, messageResults] = await Promise.all([
+          lambdaClient.search.query.query({ ...baseParams, limitPerType: 50, type: 'topic' }),
+          lambdaClient.search.query.query({ ...baseParams, limitPerType: 50, type: 'message' }),
+        ]);
+        return { key: requestKey, results: [...topicResults, ...messageResults] };
+      }
+      const results = await lambdaClient.search.query.query({
+        ...baseParams,
+        limitPerType: typeFilter ? 50 : 5, // Show more results when filtering by type
         type: typeFilter,
       });
       return { key: requestKey, results };
@@ -161,23 +168,6 @@ export const useCommandMenu = () => {
     },
     [setTheme, onClose],
   );
-
-  const handleAskLobeAI = useCallback(() => {
-    // Navigate to inbox agent with the message query parameter
-    if (inboxAgentId && search.trim()) {
-      navigate(buildAgentSendMessagePath(inboxAgentId, search.trim()));
-      onClose();
-    }
-  }, [inboxAgentId, search, navigate, onClose]);
-
-  const handleAIPainting = useCallback(() => {
-    // Navigate to painting page with search as prompt
-    if (search.trim()) {
-      const prompt = encodeURIComponent(search.trim());
-      navigate(`/image?prompt=${prompt}`);
-      onClose();
-    }
-  }, [search, navigate, onClose]);
 
   const handleBack = useCallback(() => {
     setPages((prev) => prev.slice(0, -1));
@@ -259,8 +249,6 @@ export const useCommandMenu = () => {
 
   return {
     closeCommandMenu,
-    handleAIPainting,
-    handleAskLobeAI,
     handleBack,
     handleCreateAgentTeam,
     handleCreateLibrary,

@@ -16,8 +16,9 @@ describe('cycleTypeFilter', () => {
   });
 
   it('uses agent-scoped primary types when inside an agent', () => {
-    expect(cycleTypeFilter(undefined, true, 1)).toBe('message');
-    expect(cycleTypeFilter('topic', true, 1)).toBe('task');
+    expect(cycleTypeFilter(undefined, true, 1)).toBe('topic');
+    expect(cycleTypeFilter('topic', true, 1)).toBe('message');
+    expect(cycleTypeFilter('message', true, 1)).toBe('task');
     expect(cycleTypeFilter('task', true, 1)).toBe('goal');
     expect(cycleTypeFilter('goal', true, 1)).toBeUndefined();
   });
