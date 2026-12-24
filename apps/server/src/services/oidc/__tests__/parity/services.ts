@@ -35,7 +35,7 @@ export const startServices = async (
   const port = await freePort();
   const main = await startMainService(database.db, {
     ...env,
-    INTERNAL_RPC_PORT: String(await freePort()),
+    INTERNAL_RPC_PORT: '3313',
     INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
     OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
     OIDC_SERVICE_TOKEN_TYPES: Object.keys(TOKEN_TYPES).join(','),

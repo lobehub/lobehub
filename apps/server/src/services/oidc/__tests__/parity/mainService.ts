@@ -63,12 +63,12 @@ export const startMainService = async (
   app.use('/oidc/*', oidcSignInGate());
   app.use('*', fileRoutes(compileRouteTrees([{ modules, root: '../../../../routeHandlers' }])));
 
-  const listen = async (it: Hono, port = 0) => {
+  const listen = async (it: Hono) => {
     const { close, listen, server } = createStandaloneServer(it, {
       host: '127.0.0.1',
       keepAliveTimeoutMs: 5000,
       logger: { error: console.error, info: () => {} },
-      port,
+      port: 0,
       shutdownTimeoutMs: 5000,
     });
     await listen();
@@ -76,7 +76,8 @@ export const startMainService = async (
   };
   const { close, origin } = await listen(app);
   const rpc = createInternalRpc();
-  const internal = rpc && (await listen(rpc.app, rpc.port));
+  // On a free port, not the one in the settings: other services run beside this one.
+  const internal = rpc && (await listen(rpc.app));
 
   return {
     OIDCService,
