@@ -1,47 +1,47 @@
 'use client';
 
-import type { LoopContextAttempt } from '@lobechat/types';
+import type { LoopContextLlmCall } from '@lobechat/types';
 import { Flexbox, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 const statusLabels = {
-  completed: 'loop.context.attempt.completed',
-  failed: 'loop.context.attempt.failed',
-  not_sent: 'loop.context.attempt.notSent',
-  rejected: 'loop.context.attempt.rejected',
-  reserved: 'loop.context.attempt.reserved',
-  unknown: 'loop.context.attempt.unknown',
+  completed: 'loop.context.llmCall.completed',
+  failed: 'loop.context.llmCall.failed',
+  not_sent: 'loop.context.llmCall.notSent',
+  rejected: 'loop.context.llmCall.rejected',
+  reserved: 'loop.context.llmCall.reserved',
+  unknown: 'loop.context.llmCall.unknown',
 } as const;
 
-export const LoopAttempts = ({
-  attempts,
+export const LoopLlmCalls = ({
+  llmCalls,
   more,
 }: {
-  attempts?: LoopContextAttempt[];
+  llmCalls?: LoopContextLlmCall[];
   more?: boolean;
 }) => {
   const { t } = useTranslation('chat');
-  if (!attempts?.length) return null;
+  if (!llmCalls?.length) return null;
   const count = (n?: number) => (n === undefined ? t('loop.context.unknown') : n.toLocaleString());
 
   return (
     <details>
       <summary style={{ cursor: 'pointer', paddingBlock: 4 }}>
-        {t('loop.context.attempt.summary')}
+        {t('loop.context.llmCall.summary')}
       </summary>
       <Flexbox gap={12} style={{ paddingBlock: 8 }}>
         {more && (
           <Text type={'secondary'}>
-            {t('loop.context.attempt.more', { count: attempts.length })}
+            {t('loop.context.llmCall.more', { count: llmCalls.length })}
           </Text>
         )}
-        {attempts.map((item) => (
-          <Flexbox gap={2} key={item.attemptId} style={{ overflowWrap: 'anywhere' }}>
+        {llmCalls.map((item) => (
+          <Flexbox gap={2} key={item.llmCallId} style={{ overflowWrap: 'anywhere' }}>
             <Flexbox horizontal gap={4} justify={'space-between'} wrap={'wrap'}>
               <Text weight={500}>
-                {t('loop.context.attempt.iteration', {
+                {t('loop.context.llmCall.iteration', {
                   iterationNo: item.iterationNo,
-                  attempt: item.attemptNo,
+                  llmCallNo: item.llmCallNo,
                 })}
               </Text>
               <Text type={item.status === 'completed' ? 'secondary' : 'warning'}>
@@ -52,7 +52,7 @@ export const LoopAttempts = ({
               {[
                 item.provider + ' / ' + item.model,
                 item.sentAtMs !== undefined &&
-                  t('loop.context.attempt.sent', {
+                  t('loop.context.llmCall.sent', {
                     time: new Date(item.sentAtMs).toLocaleTimeString(),
                   }),
               ]
@@ -61,7 +61,7 @@ export const LoopAttempts = ({
             </Text>
             <Text>
               {[
-                t('loop.context.attempt.counts', {
+                t('loop.context.llmCall.counts', {
                   input: count(item.input),
                   output: count(item.output),
                 }),

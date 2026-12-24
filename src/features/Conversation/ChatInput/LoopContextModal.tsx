@@ -19,8 +19,8 @@ import { userProfileSelectors } from '@/store/user/selectors';
 
 import { dataSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
-import { LoopAttempts } from './LoopAttempts';
 import { includeDraft, inputCapacity, type LoopBudgetDetails } from './loopContext';
+import { LoopLlmCalls } from './LoopLlmCalls';
 import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
 import { loopForTopic } from './loopRun';
 import { loopBudgetIdentity, type LoopBudgetRequest, useLoopBudget } from './useLoopBudget';
@@ -231,7 +231,7 @@ const BudgetCard = ({
       {extraDraft && <Text type={'secondary'}>{t('loop.context.exclusions')}</Text>}
       <Text fontSize={12} style={{ overflowWrap: 'anywhere' }} type={'secondary'}>
         {[
-          value.attemptId,
+          value.llmCallId,
           value.estimator,
           !preview && value.sampledAt ? new Date(value.sampledAt).toLocaleString() : undefined,
         ]
@@ -376,7 +376,7 @@ const LoopContextModal = ({
                   ) : (
                     <Text type={'secondary'}>{t('loop.context.empty')}</Text>
                   )}
-                  <LoopAttempts attempts={result.attempts} more={result.moreAttempts} />
+                  <LoopLlmCalls llmCalls={result.llmCalls} more={result.moreLlmCalls} />
                 </>
               )}
             </ScopedBudget>

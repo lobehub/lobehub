@@ -1,13 +1,13 @@
-import type { LoopContext, LoopContextAttempt } from '@lobechat/types';
+import type { LoopContext, LoopContextLlmCall } from '@lobechat/types';
 
 import { type LoopClient, type LoopPreviewQuery, LoopRequestError } from '@/services/agentLoop';
 
 export interface LoopBudgetDetails {
-  attempts?: LoopContextAttempt[];
   generation?: number;
   historyRev?: number;
   last?: LoopContext;
-  moreAttempts?: boolean;
+  llmCalls?: LoopContextLlmCall[];
+  moreLlmCalls?: boolean;
   preview: LoopContext;
 }
 

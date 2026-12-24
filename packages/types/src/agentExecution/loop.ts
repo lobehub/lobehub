@@ -5,7 +5,7 @@ const id = z.string().min(1).max(512);
 
 export const loopContextSchema = z.object({
   adjustment: z.number().int().optional(),
-  attemptId: id.optional(),
+  llmCallId: id.optional(),
   // A failed projection can accompany the last confirmed request. Never
   // treat its counters as usage or a separate model invocation.
   blocked: z
@@ -19,7 +19,7 @@ export const loopContextSchema = z.object({
     })
     .optional(),
   budget: seq.optional(),
-  // A projection made before observing this attempt. A later provider
+  // A projection made before observing this call. A later provider
   // measurement is carried separately, never used as its own prediction.
   calibration: z
     .object({
@@ -97,9 +97,9 @@ export type LoopContext = z.infer<typeof loopContextSchema>;
 
 /** A reservation may never reach the provider. Never infer missing counts
  * from the total or add cache hits to the provider's input. */
-export const loopContextAttemptSchema = z.object({
-  attemptId: id,
-  attemptNo: seq.positive(),
+export const loopContextLlmCallSchema = z.object({
+  llmCallId: id,
+  llmCallNo: seq.positive(),
   cached: seq.optional(),
   input: seq.optional(),
   model: id,
@@ -110,11 +110,11 @@ export const loopContextAttemptSchema = z.object({
   status: z.enum(['reserved', 'not_sent', 'rejected', 'completed', 'failed', 'unknown']),
   total: seq.optional(),
 });
-export type LoopContextAttempt = z.infer<typeof loopContextAttemptSchema>;
+export type LoopContextLlmCall = z.infer<typeof loopContextLlmCallSchema>;
 
 export const loopContextSummarySchema = z.object({
-  attempts: z.array(loopContextAttemptSchema).optional(),
-  moreAttempts: z.boolean().optional(),
+  llmCalls: z.array(loopContextLlmCallSchema).optional(),
+  moreLlmCalls: z.boolean().optional(),
   generation: seq,
   historyRev: seq,
   last: loopContextSchema.optional(),

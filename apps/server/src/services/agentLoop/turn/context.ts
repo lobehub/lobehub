@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getCompressionThresholdFor } from '@lobechat/agent-runtime';
 import { DEFAULT_DRIFT_MULTIPLIER } from '@lobechat/context-engine';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
-import type { LoopContext, LoopContextAttempt, LoopContextSummary } from '@lobechat/types';
+import type { LoopContext, LoopContextLlmCall, LoopContextSummary } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -17,8 +17,10 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/plan_pb';
-import type { EstimateContextRequest } from '@/server/modules/AgentLoop/proto/turn_pb';
+import type {
+  ContextEstimate,
+  EstimateContextRequest,
+} from '@/server/modules/AgentLoop/proto/turn_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { resolveRunAgent } from '@/server/services/aiAgent/pipeline/runInit';
@@ -280,8 +282,8 @@ const shownRequests = 8;
 async function storedRequests(
   db: LobeChatDatabase,
   { id, topicId, userId }: HostOperation,
-): Promise<{ attempts: LoopContextAttempt[]; moreAttempts: boolean }> {
-  if (!topicId) return { attempts: [], moreAttempts: false };
+): Promise<{ llmCalls: LoopContextLlmCall[]; moreLlmCalls: boolean }> {
+  if (!topicId) return { llmCalls: [], moreLlmCalls: false };
   const answers = await db
     .select({
       createdAt: messages.createdAt,
@@ -304,9 +306,9 @@ async function storedRequests(
     )
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(shownRequests + 1);
-  const attempts = answers.slice(0, shownRequests).map((answer) => ({
-    attemptId: answer.id,
-    attemptNo: 1,
+  const llmCalls = answers.slice(0, shownRequests).map((answer) => ({
+    llmCallId: answer.id,
+    llmCallNo: 1,
     cached: answer.usage?.inputCachedTokens,
     input: answer.usage?.totalInputTokens,
     iterationNo: answer.number,
@@ -317,18 +319,18 @@ async function storedRequests(
     status: 'completed' as const,
     total: answer.usage?.totalTokens,
   }));
-  return { attempts: attempts.reverse(), moreAttempts: answers.length > shownRequests };
+  return { llmCalls: llmCalls.reverse(), moreLlmCalls: answers.length > shownRequests };
 }
 
 /** The last request as its provider counted it. */
 async function measured({
-  attemptId,
+  llmCallId,
   input,
   model,
   provider,
   sentAtMs,
   ...usage
-}: LoopContextAttempt): Promise<LoopContext | undefined> {
+}: LoopContextLlmCall): Promise<LoopContext | undefined> {
   if (input === undefined) return;
   const window =
     (await getModelPropertyWithFallback<number | undefined>(
@@ -337,7 +339,7 @@ async function measured({
       provider,
     )) ?? 0;
   return {
-    attemptId,
+    llmCallId,
     disposition: 'sent',
     estimated: false,
     input,
@@ -381,7 +383,7 @@ export async function contextSummary(
     ),
     storedRequests(db, operation),
   ]);
-  const last = requests.attempts.at(-1);
+  const last = requests.llmCalls.at(-1);
   const accepted = acceptedTurn(operation);
   return {
     ...requests,
