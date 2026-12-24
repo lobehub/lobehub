@@ -8,13 +8,11 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
 
 type interactions struct {
-	oidcv1connect.UnimplementedInteractionServiceHandler
 	oidc *provider.Provider
 }
 

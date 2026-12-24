@@ -62,6 +62,9 @@ type Token struct {
 	DeviceInfo       json.RawMessage `json:"deviceInfo,omitempty"`
 	Error            string          `json:"error,omitempty"`
 	ErrorDescription string          `json:"errorDescription,omitempty"`
+	// Host is the domain where the device asked, when that was the service's own.
+	// Node never writes it.
+	Host string `json:"lobeHost,omitempty"`
 }
 
 // Scopes returns the granted scopes in their order.

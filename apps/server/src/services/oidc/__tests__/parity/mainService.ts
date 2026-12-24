@@ -49,6 +49,8 @@ export const startMainService = async (
   const { default: oidcHost } = await import('@/server/router-hono/oidc-host');
   const { createStandaloneServer } = await import('@/server/router-hono/standaloneServer');
   const { OIDCService } = await import('@/server/services/oidc');
+  const { KeyVaultsGateKeeper } = await import('@/server/modules/KeyVaultsEncrypt');
+  const keeper = await KeyVaultsGateKeeper.initWithEnvKey();
 
   const app = new Hono();
   app.use('*', requestScopeModule.requestScope());
@@ -68,6 +70,7 @@ export const startMainService = async (
   return {
     OIDCService,
     close,
+    encrypt: keeper.encrypt,
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   };
 };

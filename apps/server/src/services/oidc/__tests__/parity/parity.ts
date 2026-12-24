@@ -15,6 +15,8 @@ const HOST_TOKEN = 'oidc-service-credential-of-32-characters';
 export interface World {
   /** Opens a browser, signed in to the web app as `userId`. */
   browser: (userId?: string) => Browser;
+  /** Encrypts a client secret the way the database keeps it. */
+  encrypt: (secret: string) => Promise<string>;
   pool: Pool;
 }
 
@@ -28,13 +30,22 @@ const MODES = {
 };
 
 export interface ParityOptions {
-  /**
-   * Rewrites an exchange answered by Node to what Go answers on purpose. Everything that is not
-   * listed here has to be the same.
-   */
-  deliberate?: (exchange: Exchange) => Exchange;
   env?: Record<string, string>;
 }
+
+/**
+ * Rewrites an answer of Node to what Go answers on purpose. Everything that is not listed here has
+ * to be the same.
+ */
+const deliberate = (exchange: Exchange): Exchange => {
+  const text = JSON.stringify(exchange)
+    // Go accepts this kind of key under its usual name, `EdDSA`.
+    .replaceAll('"Ed25519",', '')
+    .replaceAll('algs=\\"ES256 Ed25519 EdDSA\\"', 'algs=\\"ES256 EdDSA\\"')
+    // The endpoint does not exist. The library writes it down even when it is off.
+    .replaceAll(/"pushed_authorization_request_endpoint":"[^"]+",/g, '');
+  return JSON.parse(text);
+};
 
 /**
  * Runs every scenario against the provider built into the main service, and then against the Go
@@ -43,7 +54,7 @@ export interface ParityOptions {
 export const describeParity = (
   name: string,
   scenarios: Record<string, Scenario>,
-  { deliberate = (it) => it, env: extra = {} }: ParityOptions = {},
+  { env: extra = {} }: ParityOptions = {},
 ) => {
   const serverUrl = process.env.OIDC_PARITY_DATABASE_URL;
 
@@ -99,11 +110,11 @@ export const describeParity = (
       const log: Exchange[] = [];
       const browser = (userId?: string) =>
         new Browser(() => services[serviceOf(log.length)].origin, userId, log);
-      await scenario({ browser, pool: database.pool });
+      await scenario({ browser, encrypt: services[0].encrypt, pool: database.pool });
 
       const normalizer = new Normalizer();
       return {
-        log: log.map((it) => normalizer.apply(deliberate(it))),
+        log: log.map((it) => normalizer.exchange(deliberate(it))),
         rows: normalizer.rows(await database.dump()),
       };
     };

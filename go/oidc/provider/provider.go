@@ -134,6 +134,23 @@ func random(size int) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
+// randomBelow returns numbers from 0 to limit-1, each one as likely as the others.
+func randomBelow(limit, count int) []int {
+	out := make([]int, 0, count)
+	raw := make([]byte, 2*count)
+	for {
+		_, _ = rand.Read(raw)
+		for _, it := range raw {
+			if int(it) >= 256/limit*limit {
+				continue
+			}
+			if out = append(out, int(it)%limit); len(out) == count {
+				return out
+			}
+		}
+	}
+}
+
 func randomHex(size int) string {
 	raw := make([]byte, size)
 	_, _ = rand.Read(raw)

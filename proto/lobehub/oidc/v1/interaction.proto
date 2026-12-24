@@ -17,10 +17,6 @@ service InteractionService {
   // Describes any client that may ask for an authorization, also one that is
   // built in or is identified by a URL. Returns NOT_FOUND for an unknown one.
   rpc DescribeClient(DescribeClientRequest) returns (DescribeClientResponse);
-  // Reads the request behind a user code for the confirmation page. Returns
-  // NOT_FOUND for a code that is unknown, used or expired.
-  rpc GetDeviceCode(GetDeviceCodeRequest) returns (GetDeviceCodeResponse);
-  rpc ConfirmDeviceCode(ConfirmDeviceCodeRequest) returns (ConfirmDeviceCodeResponse);
   // Creates a device code that the user has already approved, so
   // `lh login --pair <code>` needs no browser.
   rpc CreatePairingCode(CreatePairingCodeRequest) returns (CreatePairingCodeResponse);
@@ -117,24 +113,6 @@ message DescribeClientRequest {
 message DescribeClientResponse {
   ClientInfo client = 1;
 }
-
-message GetDeviceCodeRequest {
-  string user_code = 1;
-}
-
-message GetDeviceCodeResponse {
-  ClientInfo client = 1;
-  google.protobuf.Struct params = 2;
-}
-
-message ConfirmDeviceCodeRequest {
-  string user_code = 1;
-  string account_id = 2;
-  // False tells the device that the user refused.
-  bool approved = 3;
-}
-
-message ConfirmDeviceCodeResponse {}
 
 message CreatePairingCodeRequest {
   string account_id = 1;

@@ -72,8 +72,11 @@ func (p *Provider) Approve(ctx context.Context, it *store.Interaction, account s
 	if err != nil {
 		return "", err
 	}
-	entry := business.Entry{Forwarded: it.Host == "", Host: it.Host}
 	if grant == nil {
+		entry, err := p.interactionEntry(ctx, it)
+		if err != nil {
+			return "", err
+		}
 		if grant, err = p.createGrant(ctx, entry, id, account); err != nil {
 			return "", err
 		}

@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/oidc/v1/interaction.proto.
  */
 export const file_lobehub_oidc_v1_interaction: GenFile = /*@__PURE__*/
-  fileDesc("CiFsb2JlaHViL29pZGMvdjEvaW50ZXJhY3Rpb24ucHJvdG8SD2xvYmVodWIub2lkYy52MSIwCgxTaWduZWRDb29raWUSDQoFdmFsdWUYASABKAkSEQoJc2lnbmF0dXJlGAIgASgJIlwKFEludGVyYWN0aW9uUmVmZXJlbmNlEi8KBmNvb2tpZRgBIAEoCzIdLmxvYmVodWIub2lkYy52MS5TaWduZWRDb29raWVIABINCgN1aWQYAiABKAlIAEIECgJieSJ3CgpDbGllbnRJbmZvEhEKCWNsaWVudF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCGxvZ29fdXJpGAMgASgJEhIKCnBvbGljeV91cmkYBCABKAkSEAoIYnVpbHRfaW4YBSABKAgSEAoIb3duZXJfaWQYBiABKAkiUwoVR2V0SW50ZXJhY3Rpb25SZXF1ZXN0EjoKC2ludGVyYWN0aW9uGAEgASgLMiUubG9iZWh1Yi5vaWRjLnYxLkludGVyYWN0aW9uUmVmZXJlbmNlItQBChZHZXRJbnRlcmFjdGlvblJlc3BvbnNlEgsKA3VpZBgBIAEoCRIOCgZwcm9tcHQYAiABKAkSJwoGcGFyYW1zGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIaChJzZXNzaW9uX2FjY291bnRfaWQYBCABKAkSFwoPbG9naW5fc3VibWl0dGVkGAUgASgIEisKBmNsaWVudBgGIAEoCzIbLmxvYmVodWIub2lkYy52MS5DbGllbnRJbmZvEhIKCmZvcl9kZXZpY2UYByABKAgi8wEKGkNvbXBsZXRlSW50ZXJhY3Rpb25SZXF1ZXN0EjoKC2ludGVyYWN0aW9uGAEgASgLMiUubG9iZWh1Yi5vaWRjLnYxLkludGVyYWN0aW9uUmVmZXJlbmNlEi0KBWxvZ2luGAIgASgLMhwubG9iZWh1Yi5vaWRjLnYxLkxvZ2luQW5zd2VySAASMQoHY29uc2VudBgDIAEoCzIeLmxvYmVodWIub2lkYy52MS5Db25zZW50QW5zd2VySAASLQoFZXJyb3IYBCABKAsyHC5sb2JlaHViLm9pZGMudjEuRXJyb3JBbnN3ZXJIAEIICgZhbnN3ZXIiIQoLTG9naW5BbnN3ZXISEgoKYWNjb3VudF9pZBgBIAEoCSIjCg1Db25zZW50QW5zd2VyEhIKCmFjY291bnRfaWQYASABKAkiMAoLRXJyb3JBbnN3ZXISDAoEY29kZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCSIzChtDb21wbGV0ZUludGVyYWN0aW9uUmVzcG9uc2USFAoMY29udGludWVfdXJsGAEgASgJIioKFURlc2NyaWJlQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkiRQoWRGVzY3JpYmVDbGllbnRSZXNwb25zZRIrCgZjbGllbnQYASABKAsyGy5sb2JlaHViLm9pZGMudjEuQ2xpZW50SW5mbyIpChRHZXREZXZpY2VDb2RlUmVxdWVzdBIRCgl1c2VyX2NvZGUYASABKAkibQoVR2V0RGV2aWNlQ29kZVJlc3BvbnNlEisKBmNsaWVudBgBIAEoCzIbLmxvYmVodWIub2lkYy52MS5DbGllbnRJbmZvEicKBnBhcmFtcxgCIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QiUwoYQ29uZmlybURldmljZUNvZGVSZXF1ZXN0EhEKCXVzZXJfY29kZRgBIAEoCRISCgphY2NvdW50X2lkGAIgASgJEhAKCGFwcHJvdmVkGAMgASgIIhsKGUNvbmZpcm1EZXZpY2VDb2RlUmVzcG9uc2UiLgoYQ3JlYXRlUGFpcmluZ0NvZGVSZXF1ZXN0EhIKCmFjY291bnRfaWQYASABKAkiWAoZQ3JlYXRlUGFpcmluZ0NvZGVSZXNwb25zZRIMCgRjb2RlGAEgASgJEi0KCmV4cGlyZXNfaW4YAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iMwojR2V0QXV0aG9yaXphdGlvbkNvZGVSZXNvdXJjZVJlcXVlc3QSDAoEY29kZRgBIAEoCSI4CiRHZXRBdXRob3JpemF0aW9uQ29kZVJlc291cmNlUmVzcG9uc2USEAoIcmVzb3VyY2UYASABKAkiYAoTQ2xlYXJTZXNzaW9uUmVxdWVzdBIuCgdzZXNzaW9uGAEgASgLMh0ubG9iZWh1Yi5vaWRjLnYxLlNpZ25lZENvb2tpZRIZChF1bmxlc3NfYWNjb3VudF9pZBgCIAEoCSI/ChRDbGVhclNlc3Npb25SZXNwb25zZRIPCgdjbGVhcmVkGAEgASgIEhYKDmV4cGlyZV9jb29raWVzGAIgASgIMu8GChJJbnRlcmFjdGlvblNlcnZpY2USYQoOR2V0SW50ZXJhY3Rpb24SJi5sb2JlaHViLm9pZGMudjEuR2V0SW50ZXJhY3Rpb25SZXF1ZXN0GicubG9iZWh1Yi5vaWRjLnYxLkdldEludGVyYWN0aW9uUmVzcG9uc2UScAoTQ29tcGxldGVJbnRlcmFjdGlvbhIrLmxvYmVodWIub2lkYy52MS5Db21wbGV0ZUludGVyYWN0aW9uUmVxdWVzdBosLmxvYmVodWIub2lkYy52MS5Db21wbGV0ZUludGVyYWN0aW9uUmVzcG9uc2USYQoORGVzY3JpYmVDbGllbnQSJi5sb2JlaHViLm9pZGMudjEuRGVzY3JpYmVDbGllbnRSZXF1ZXN0GicubG9iZWh1Yi5vaWRjLnYxLkRlc2NyaWJlQ2xpZW50UmVzcG9uc2USXgoNR2V0RGV2aWNlQ29kZRIlLmxvYmVodWIub2lkYy52MS5HZXREZXZpY2VDb2RlUmVxdWVzdBomLmxvYmVodWIub2lkYy52MS5HZXREZXZpY2VDb2RlUmVzcG9uc2USagoRQ29uZmlybURldmljZUNvZGUSKS5sb2JlaHViLm9pZGMudjEuQ29uZmlybURldmljZUNvZGVSZXF1ZXN0GioubG9iZWh1Yi5vaWRjLnYxLkNvbmZpcm1EZXZpY2VDb2RlUmVzcG9uc2USagoRQ3JlYXRlUGFpcmluZ0NvZGUSKS5sb2JlaHViLm9pZGMudjEuQ3JlYXRlUGFpcmluZ0NvZGVSZXF1ZXN0GioubG9iZWh1Yi5vaWRjLnYxLkNyZWF0ZVBhaXJpbmdDb2RlUmVzcG9uc2USiwEKHEdldEF1dGhvcml6YXRpb25Db2RlUmVzb3VyY2USNC5sb2JlaHViLm9pZGMudjEuR2V0QXV0aG9yaXphdGlvbkNvZGVSZXNvdXJjZVJlcXVlc3QaNS5sb2JlaHViLm9pZGMudjEuR2V0QXV0aG9yaXphdGlvbkNvZGVSZXNvdXJjZVJlc3BvbnNlElsKDENsZWFyU2Vzc2lvbhIkLmxvYmVodWIub2lkYy52MS5DbGVhclNlc3Npb25SZXF1ZXN0GiUubG9iZWh1Yi5vaWRjLnYxLkNsZWFyU2Vzc2lvblJlc3BvbnNlQr8BChNjb20ubG9iZWh1Yi5vaWRjLnYxQhBJbnRlcmFjdGlvblByb3RvUAFaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViL2dvL2dlbi9sb2JlaHViL29pZGMvdjE7b2lkY3YxogIDTE9YqgIPTG9iZWh1Yi5PaWRjLlYxygIPTG9iZWh1YlxPaWRjXFYx4gIbTG9iZWh1YlxPaWRjXFYxXEdQQk1ldGFkYXRh6gIRTG9iZWh1Yjo6T2lkYzo6VjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_struct]);
+  fileDesc("CiFsb2JlaHViL29pZGMvdjEvaW50ZXJhY3Rpb24ucHJvdG8SD2xvYmVodWIub2lkYy52MSIwCgxTaWduZWRDb29raWUSDQoFdmFsdWUYASABKAkSEQoJc2lnbmF0dXJlGAIgASgJIlwKFEludGVyYWN0aW9uUmVmZXJlbmNlEi8KBmNvb2tpZRgBIAEoCzIdLmxvYmVodWIub2lkYy52MS5TaWduZWRDb29raWVIABINCgN1aWQYAiABKAlIAEIECgJieSJ3CgpDbGllbnRJbmZvEhEKCWNsaWVudF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCGxvZ29fdXJpGAMgASgJEhIKCnBvbGljeV91cmkYBCABKAkSEAoIYnVpbHRfaW4YBSABKAgSEAoIb3duZXJfaWQYBiABKAkiUwoVR2V0SW50ZXJhY3Rpb25SZXF1ZXN0EjoKC2ludGVyYWN0aW9uGAEgASgLMiUubG9iZWh1Yi5vaWRjLnYxLkludGVyYWN0aW9uUmVmZXJlbmNlItQBChZHZXRJbnRlcmFjdGlvblJlc3BvbnNlEgsKA3VpZBgBIAEoCRIOCgZwcm9tcHQYAiABKAkSJwoGcGFyYW1zGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIaChJzZXNzaW9uX2FjY291bnRfaWQYBCABKAkSFwoPbG9naW5fc3VibWl0dGVkGAUgASgIEisKBmNsaWVudBgGIAEoCzIbLmxvYmVodWIub2lkYy52MS5DbGllbnRJbmZvEhIKCmZvcl9kZXZpY2UYByABKAgi8wEKGkNvbXBsZXRlSW50ZXJhY3Rpb25SZXF1ZXN0EjoKC2ludGVyYWN0aW9uGAEgASgLMiUubG9iZWh1Yi5vaWRjLnYxLkludGVyYWN0aW9uUmVmZXJlbmNlEi0KBWxvZ2luGAIgASgLMhwubG9iZWh1Yi5vaWRjLnYxLkxvZ2luQW5zd2VySAASMQoHY29uc2VudBgDIAEoCzIeLmxvYmVodWIub2lkYy52MS5Db25zZW50QW5zd2VySAASLQoFZXJyb3IYBCABKAsyHC5sb2JlaHViLm9pZGMudjEuRXJyb3JBbnN3ZXJIAEIICgZhbnN3ZXIiIQoLTG9naW5BbnN3ZXISEgoKYWNjb3VudF9pZBgBIAEoCSIjCg1Db25zZW50QW5zd2VyEhIKCmFjY291bnRfaWQYASABKAkiMAoLRXJyb3JBbnN3ZXISDAoEY29kZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCSIzChtDb21wbGV0ZUludGVyYWN0aW9uUmVzcG9uc2USFAoMY29udGludWVfdXJsGAEgASgJIioKFURlc2NyaWJlQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkiRQoWRGVzY3JpYmVDbGllbnRSZXNwb25zZRIrCgZjbGllbnQYASABKAsyGy5sb2JlaHViLm9pZGMudjEuQ2xpZW50SW5mbyIuChhDcmVhdGVQYWlyaW5nQ29kZVJlcXVlc3QSEgoKYWNjb3VudF9pZBgBIAEoCSJYChlDcmVhdGVQYWlyaW5nQ29kZVJlc3BvbnNlEgwKBGNvZGUYASABKAkSLQoKZXhwaXJlc19pbhgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiIzCiNHZXRBdXRob3JpemF0aW9uQ29kZVJlc291cmNlUmVxdWVzdBIMCgRjb2RlGAEgASgJIjgKJEdldEF1dGhvcml6YXRpb25Db2RlUmVzb3VyY2VSZXNwb25zZRIQCghyZXNvdXJjZRgBIAEoCSJgChNDbGVhclNlc3Npb25SZXF1ZXN0Ei4KB3Nlc3Npb24YASABKAsyHS5sb2JlaHViLm9pZGMudjEuU2lnbmVkQ29va2llEhkKEXVubGVzc19hY2NvdW50X2lkGAIgASgJIj8KFENsZWFyU2Vzc2lvblJlc3BvbnNlEg8KB2NsZWFyZWQYASABKAgSFgoOZXhwaXJlX2Nvb2tpZXMYAiABKAgyowUKEkludGVyYWN0aW9uU2VydmljZRJhCg5HZXRJbnRlcmFjdGlvbhImLmxvYmVodWIub2lkYy52MS5HZXRJbnRlcmFjdGlvblJlcXVlc3QaJy5sb2JlaHViLm9pZGMudjEuR2V0SW50ZXJhY3Rpb25SZXNwb25zZRJwChNDb21wbGV0ZUludGVyYWN0aW9uEisubG9iZWh1Yi5vaWRjLnYxLkNvbXBsZXRlSW50ZXJhY3Rpb25SZXF1ZXN0GiwubG9iZWh1Yi5vaWRjLnYxLkNvbXBsZXRlSW50ZXJhY3Rpb25SZXNwb25zZRJhCg5EZXNjcmliZUNsaWVudBImLmxvYmVodWIub2lkYy52MS5EZXNjcmliZUNsaWVudFJlcXVlc3QaJy5sb2JlaHViLm9pZGMudjEuRGVzY3JpYmVDbGllbnRSZXNwb25zZRJqChFDcmVhdGVQYWlyaW5nQ29kZRIpLmxvYmVodWIub2lkYy52MS5DcmVhdGVQYWlyaW5nQ29kZVJlcXVlc3QaKi5sb2JlaHViLm9pZGMudjEuQ3JlYXRlUGFpcmluZ0NvZGVSZXNwb25zZRKLAQocR2V0QXV0aG9yaXphdGlvbkNvZGVSZXNvdXJjZRI0LmxvYmVodWIub2lkYy52MS5HZXRBdXRob3JpemF0aW9uQ29kZVJlc291cmNlUmVxdWVzdBo1LmxvYmVodWIub2lkYy52MS5HZXRBdXRob3JpemF0aW9uQ29kZVJlc291cmNlUmVzcG9uc2USWwoMQ2xlYXJTZXNzaW9uEiQubG9iZWh1Yi5vaWRjLnYxLkNsZWFyU2Vzc2lvblJlcXVlc3QaJS5sb2JlaHViLm9pZGMudjEuQ2xlYXJTZXNzaW9uUmVzcG9uc2VCvwEKE2NvbS5sb2JlaHViLm9pZGMudjFCEEludGVyYWN0aW9uUHJvdG9QAVo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvb2lkYy92MTtvaWRjdjGiAgNMT1iqAg9Mb2JlaHViLk9pZGMuVjHKAg9Mb2JlaHViXE9pZGNcVjHiAhtMb2JlaHViXE9pZGNcVjFcR1BCTWV0YWRhdGHqAhFMb2JlaHViOjpPaWRjOjpWMWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_struct]);
 
 /**
  * A cookie of the OIDC service as the browser sent it to the main service. The
@@ -351,87 +351,6 @@ export const DescribeClientResponseSchema: GenMessage<DescribeClientResponse> = 
   messageDesc(file_lobehub_oidc_v1_interaction, 11);
 
 /**
- * @generated from message lobehub.oidc.v1.GetDeviceCodeRequest
- */
-export type GetDeviceCodeRequest = Message<"lobehub.oidc.v1.GetDeviceCodeRequest"> & {
-  /**
-   * @generated from field: string user_code = 1;
-   */
-  userCode: string;
-};
-
-/**
- * Describes the message lobehub.oidc.v1.GetDeviceCodeRequest.
- * Use `create(GetDeviceCodeRequestSchema)` to create a new message.
- */
-export const GetDeviceCodeRequestSchema: GenMessage<GetDeviceCodeRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 12);
-
-/**
- * @generated from message lobehub.oidc.v1.GetDeviceCodeResponse
- */
-export type GetDeviceCodeResponse = Message<"lobehub.oidc.v1.GetDeviceCodeResponse"> & {
-  /**
-   * @generated from field: lobehub.oidc.v1.ClientInfo client = 1;
-   */
-  client?: ClientInfo | undefined;
-
-  /**
-   * @generated from field: google.protobuf.Struct params = 2;
-   */
-  params?: JsonObject | undefined;
-};
-
-/**
- * Describes the message lobehub.oidc.v1.GetDeviceCodeResponse.
- * Use `create(GetDeviceCodeResponseSchema)` to create a new message.
- */
-export const GetDeviceCodeResponseSchema: GenMessage<GetDeviceCodeResponse> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 13);
-
-/**
- * @generated from message lobehub.oidc.v1.ConfirmDeviceCodeRequest
- */
-export type ConfirmDeviceCodeRequest = Message<"lobehub.oidc.v1.ConfirmDeviceCodeRequest"> & {
-  /**
-   * @generated from field: string user_code = 1;
-   */
-  userCode: string;
-
-  /**
-   * @generated from field: string account_id = 2;
-   */
-  accountId: string;
-
-  /**
-   * False tells the device that the user refused.
-   *
-   * @generated from field: bool approved = 3;
-   */
-  approved: boolean;
-};
-
-/**
- * Describes the message lobehub.oidc.v1.ConfirmDeviceCodeRequest.
- * Use `create(ConfirmDeviceCodeRequestSchema)` to create a new message.
- */
-export const ConfirmDeviceCodeRequestSchema: GenMessage<ConfirmDeviceCodeRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 14);
-
-/**
- * @generated from message lobehub.oidc.v1.ConfirmDeviceCodeResponse
- */
-export type ConfirmDeviceCodeResponse = Message<"lobehub.oidc.v1.ConfirmDeviceCodeResponse"> & {
-};
-
-/**
- * Describes the message lobehub.oidc.v1.ConfirmDeviceCodeResponse.
- * Use `create(ConfirmDeviceCodeResponseSchema)` to create a new message.
- */
-export const ConfirmDeviceCodeResponseSchema: GenMessage<ConfirmDeviceCodeResponse> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 15);
-
-/**
  * @generated from message lobehub.oidc.v1.CreatePairingCodeRequest
  */
 export type CreatePairingCodeRequest = Message<"lobehub.oidc.v1.CreatePairingCodeRequest"> & {
@@ -446,7 +365,7 @@ export type CreatePairingCodeRequest = Message<"lobehub.oidc.v1.CreatePairingCod
  * Use `create(CreatePairingCodeRequestSchema)` to create a new message.
  */
 export const CreatePairingCodeRequestSchema: GenMessage<CreatePairingCodeRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 16);
+  messageDesc(file_lobehub_oidc_v1_interaction, 12);
 
 /**
  * @generated from message lobehub.oidc.v1.CreatePairingCodeResponse
@@ -468,7 +387,7 @@ export type CreatePairingCodeResponse = Message<"lobehub.oidc.v1.CreatePairingCo
  * Use `create(CreatePairingCodeResponseSchema)` to create a new message.
  */
 export const CreatePairingCodeResponseSchema: GenMessage<CreatePairingCodeResponse> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 17);
+  messageDesc(file_lobehub_oidc_v1_interaction, 13);
 
 /**
  * @generated from message lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
@@ -485,7 +404,7 @@ export type GetAuthorizationCodeResourceRequest = Message<"lobehub.oidc.v1.GetAu
  * Use `create(GetAuthorizationCodeResourceRequestSchema)` to create a new message.
  */
 export const GetAuthorizationCodeResourceRequestSchema: GenMessage<GetAuthorizationCodeResourceRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 18);
+  messageDesc(file_lobehub_oidc_v1_interaction, 14);
 
 /**
  * @generated from message lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
@@ -504,7 +423,7 @@ export type GetAuthorizationCodeResourceResponse = Message<"lobehub.oidc.v1.GetA
  * Use `create(GetAuthorizationCodeResourceResponseSchema)` to create a new message.
  */
 export const GetAuthorizationCodeResourceResponseSchema: GenMessage<GetAuthorizationCodeResourceResponse> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 19);
+  messageDesc(file_lobehub_oidc_v1_interaction, 15);
 
 /**
  * @generated from message lobehub.oidc.v1.ClearSessionRequest
@@ -528,7 +447,7 @@ export type ClearSessionRequest = Message<"lobehub.oidc.v1.ClearSessionRequest">
  * Use `create(ClearSessionRequestSchema)` to create a new message.
  */
 export const ClearSessionRequestSchema: GenMessage<ClearSessionRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 20);
+  messageDesc(file_lobehub_oidc_v1_interaction, 16);
 
 /**
  * @generated from message lobehub.oidc.v1.ClearSessionResponse
@@ -553,7 +472,7 @@ export type ClearSessionResponse = Message<"lobehub.oidc.v1.ClearSessionResponse
  * Use `create(ClearSessionResponseSchema)` to create a new message.
  */
 export const ClearSessionResponseSchema: GenMessage<ClearSessionResponse> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_interaction, 21);
+  messageDesc(file_lobehub_oidc_v1_interaction, 17);
 
 /**
  * InteractionService lets the main service show the pages of a sign-in. The
@@ -594,25 +513,6 @@ export const InteractionService: GenService<{
     methodKind: "unary";
     input: typeof DescribeClientRequestSchema;
     output: typeof DescribeClientResponseSchema;
-  },
-  /**
-   * Reads the request behind a user code for the confirmation page. Returns
-   * NOT_FOUND for a code that is unknown, used or expired.
-   *
-   * @generated from rpc lobehub.oidc.v1.InteractionService.GetDeviceCode
-   */
-  getDeviceCode: {
-    methodKind: "unary";
-    input: typeof GetDeviceCodeRequestSchema;
-    output: typeof GetDeviceCodeResponseSchema;
-  },
-  /**
-   * @generated from rpc lobehub.oidc.v1.InteractionService.ConfirmDeviceCode
-   */
-  confirmDeviceCode: {
-    methodKind: "unary";
-    input: typeof ConfirmDeviceCodeRequestSchema;
-    output: typeof ConfirmDeviceCodeResponseSchema;
   },
   /**
    * Creates a device code that the user has already approved, so

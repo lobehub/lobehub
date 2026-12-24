@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import type { Pool } from 'pg';
+
 import type { Browser, Exchange } from './browser';
 import { APP_URL } from './parity';
 
@@ -27,7 +29,7 @@ export const interactionOf = ({ headers }: Exchange) =>
   /\/oauth\/consent\/([\w-]+)/.exec(headers.location ?? '')?.[1];
 
 /** Does what a browser does by itself: follows redirects inside the provider, submits its forms. */
-const goOn = async (browser: Browser, first: Exchange) => {
+export const goOn = async (browser: Browser, first: Exchange) => {
   let current = first;
   for (;;) {
     if (/\/oidc\/(?:auth|device|session)\b/.test(current.headers.location ?? ''))
@@ -88,6 +90,61 @@ export const refresh = (
       ...changes,
     },
   });
+
+/** Puts an opaque access token into the database. Nothing issues them any more, but both know them. */
+export const insertAccessToken = async (
+  pool: Pool,
+  { clientId = 'lobehub-desktop', ...changes }: Record<string, unknown> = {},
+) => {
+  const id = 'opaque-access-token-of-exactly-43-chars-aaa';
+  const { rows } = await pool.query(
+    'SELECT id, user_id FROM oidc_grants WHERE client_id = $1 LIMIT 1',
+    [clientId],
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const data = {
+    accountId: rows[0].user_id,
+    clientId,
+    exp: now + 3600,
+    grantId: rows[0].id,
+    gty: 'authorization_code',
+    iat: now,
+    jti: id,
+    kind: 'AccessToken',
+    scope: 'openid profile email',
+    ...changes,
+  };
+  await pool.query(
+    `INSERT INTO oidc_access_tokens (id, data, expires_at, user_id, client_id, grant_id)
+      VALUES ($1, $2, now() + interval '1 hour', $3, $4, $5)
+      ON CONFLICT (id) DO UPDATE SET data = excluded.data`,
+    [id, data, rows[0].user_id, clientId, rows[0].id],
+  );
+  return id;
+};
+
+/** Registers an app with a secret, as its owner would. */
+export const insertApp = async (pool: Pool, changes: Record<string, unknown> = {}) => {
+  const app: Record<string, unknown> = {
+    application_type: 'web',
+    client_secret: null,
+    enabled: true,
+    grants: ['authorization_code', 'refresh_token'],
+    id: 'lca_app',
+    name: 'App <1>',
+    redirect_uris: ['https://app.test/callback'],
+    response_types: ['code'],
+    scopes: ['openid', 'profile', 'email', 'offline_access'],
+    token_endpoint_auth_method: 'none',
+    user_id: 'user_b',
+    ...changes,
+  };
+  const columns = Object.keys(app);
+  await pool.query(
+    `INSERT INTO oidc_clients (${columns.join(', ')}) VALUES (${columns.map((_, i) => `$${i + 1}`)})`,
+    Object.values(app),
+  );
+};
 
 export interface Tokens {
   access_token: string;

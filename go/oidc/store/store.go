@@ -123,11 +123,12 @@ func (s *Store) SaveToken(ctx context.Context, t *Token, signedIn string) error 
 		owner = signedIn
 	}
 	stored := *t
-	// The account of a device code says that the user has approved it, so it
-	// must not appear before that.
-	if t.Kind != DeviceCode {
-		stored.AccountID = owner
+	if t.Kind == DeviceCode {
+		// The account of a device code says that the user has approved it, so it
+		// must not appear before that.
+		owner = t.AccountID
 	}
+	stored.AccountID = owner
 	data, err := json.Marshal(stored)
 	if err != nil {
 		return err

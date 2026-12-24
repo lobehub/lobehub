@@ -43,6 +43,8 @@ type request struct {
 	// redirectChecked is set when the redirect URI is known to be the client's.
 	redirectChecked bool
 	unknownClient   bool
+	// boundToken is set when the presented access token needs a DPoP proof.
+	boundToken bool
 
 	// The answer is written at the end, because the session adds its cookies
 	// last.
@@ -72,13 +74,30 @@ type cors struct {
 var (
 	corsOpen   = cors{methods: "GET"}
 	corsClient = cors{methods: "POST", byClient: true, expose: "WWW-Authenticate"}
+	// corsUserinfo is for the browser, too.
+	corsUserinfo = cors{methods: "GET,POST", byClient: true, expose: "WWW-Authenticate"}
 )
 
 func (p *Provider) endpoints() map[string][]endpoint {
 	return map[string][]endpoint{
-		"/auth":                             {{name: "authorization", methods: "GET", handle: withSession((*request).authorize), answerError: (*request).authorizationError}},
-		"/auth/:uid":                        {{name: "resume", methods: "GET", handle: withSession((*request).resume), answerError: (*request).authorizationError}},
-		"/token":                            {{name: "token", methods: "POST", handle: (*request).token, cors: corsClient, event: "grant rejected"}},
+		"/auth":                {{name: "authorization", methods: "GET", handle: withSession((*request).authorize), answerError: (*request).authorizationError}},
+		"/auth/:uid":           {{name: "resume", methods: "GET", handle: withSession((*request).resume), answerError: (*request).authorizationError}},
+		"/token":               {{name: "token", methods: "POST", handle: (*request).token, cors: corsClient, event: "grant rejected"}},
+		"/token/introspection": {{name: "introspection", methods: "POST", handle: (*request).introspect, cors: corsClient}},
+		"/token/revocation":    {{name: "revocation", methods: "POST", handle: (*request).revoke, cors: corsClient}},
+		"/me": {
+			{name: "userinfo", methods: "GET", handle: withChallenge(true, (*request).userinfo), cors: corsUserinfo},
+			{name: "userinfo", methods: "POST", handle: withChallenge(true, (*request).userinfo), cors: corsUserinfo},
+		},
+		"/device/auth": {{name: "device_authorization", methods: "POST", handle: (*request).authorizeDevice, cors: corsClient}},
+		"/device": {
+			{name: "code_verification", methods: "GET", handle: withSession((*request).enterCode), answerError: (*request).codeError},
+			{name: "code_verification", methods: "POST", handle: withSession((*request).verifyCode), answerError: (*request).codeError},
+		},
+		"/device/:uid":                      {{name: "device_resume", methods: "GET", handle: withSession((*request).resumeCode), answerError: (*request).codeError}},
+		"/session/end":                      {{name: "end_session", methods: "GET", handle: withSession((*request).startLogout)}},
+		"/session/end/confirm":              {{name: "end_session_confirm", methods: "POST", handle: withSession((*request).confirmLogout)}},
+		"/session/end/success":              {{name: "end_session_success", methods: "GET", handle: (*request).loggedOut}},
 		"/jwks":                             {{name: "jwks", methods: "GET", handle: (*request).jwks, cors: corsOpen}},
 		"/.well-known/openid-configuration": {{name: "discovery", methods: "GET", handle: (*request).discovery, cors: corsOpen}},
 	}
@@ -136,12 +155,10 @@ func cutPrefixFold(path, prefix string) (string, bool) {
 
 func (r *request) serve(endpoints map[string][]endpoint, path string) {
 	path = strings.TrimSuffix(path, "/")
-	found, variable := endpoints[strings.ToLower(path)], ""
-	if found == nil {
-		// The last part can be the id of an interaction.
-		if cut := strings.LastIndexByte(path, '/'); cut > 0 {
-			found, variable = endpoints[strings.ToLower(path[:cut])+"/:uid"], path[cut+1:]
-		}
+	found, variable := slices.Clone(endpoints[strings.ToLower(path)]), ""
+	// The last part can be the id of an interaction.
+	if cut := strings.LastIndexByte(path, '/'); cut > 0 {
+		found, variable = append(found, endpoints[strings.ToLower(path[:cut])+"/:uid"]...), path[cut+1:]
 	}
 	method := r.r.Method
 	for _, it := range found {
@@ -204,11 +221,7 @@ func (r *request) preflight(it endpoint) {
 	if r.r.Header.Get("Access-Control-Request-Method") != "" {
 		r.allowOrigin(cors{methods: it.cors.methods})
 		header.Set("Access-Control-Max-Age", "3600")
-		methods := it.cors.methods
-		if it.name == "userinfo" {
-			methods = "GET,POST"
-		}
-		header.Set("Access-Control-Allow-Methods", methods)
+		header.Set("Access-Control-Allow-Methods", it.cors.methods)
 		if asked := r.r.Header.Get("Access-Control-Request-Headers"); asked != "" {
 			header.Set("Access-Control-Allow-Headers", asked)
 		}
@@ -272,11 +285,17 @@ func (r *request) fail(it endpoint, err error) {
 	switch {
 	case it.answerError != nil:
 		it.answerError(r, answer)
-	case prefersPage(r.r.Header.Get("Accept")):
-		r.showError(answer)
 	default:
-		_ = r.json(answer.Status, answer.body())
+		r.plainError(answer)
 	}
+}
+
+func (r *request) plainError(answer *Error) {
+	if prefersPage(r.r.Header.Get("Accept")) {
+		r.showError(answer)
+		return
+	}
+	_ = r.json(answer.Status, answer.body())
 }
 
 func (r *request) log(it endpoint, answer *Error, err error) {
@@ -355,14 +374,17 @@ func prefersPage(accept string) bool {
 }
 
 // challenge adds a WWW-Authenticate header.
-func (r *request) challenge(scheme, realm string, err *Error) {
+func (r *request) challenge(scheme string, err *Error) {
 	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-	value := scheme + ` realm="` + quote.Replace(realm) + `"`
+	value := scheme + ` realm="` + quote.Replace(r.issuer()) + `"`
 	if err != nil {
 		value += `, error="` + quote.Replace(err.Code) + `", error_description="` + quote.Replace(err.Description) + `"`
 		if err.Scope != "" {
 			value += `, scope="` + quote.Replace(err.Scope) + `"`
 		}
+	}
+	if scheme == "DPoP" {
+		value += `, algs="` + proofAlgorithmNames() + `"`
 	}
 	r.w.Header().Add("WWW-Authenticate", value)
 }

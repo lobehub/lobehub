@@ -20,7 +20,9 @@ type Error struct {
 	// NoRedirect keeps the error on LobeHub's own page: the redirect URI cannot
 	// be trusted.
 	NoRedirect bool
-	// UserCode is what the user typed on the device page.
+	// AskAgain is set for an error that the user can correct on the page for the
+	// code of a device. UserCode is what they typed there.
+	AskAgain bool
 	UserCode string
 }
 

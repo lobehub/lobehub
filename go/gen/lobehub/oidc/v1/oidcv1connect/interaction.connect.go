@@ -42,12 +42,6 @@ const (
 	// InteractionServiceDescribeClientProcedure is the fully-qualified name of the InteractionService's
 	// DescribeClient RPC.
 	InteractionServiceDescribeClientProcedure = "/lobehub.oidc.v1.InteractionService/DescribeClient"
-	// InteractionServiceGetDeviceCodeProcedure is the fully-qualified name of the InteractionService's
-	// GetDeviceCode RPC.
-	InteractionServiceGetDeviceCodeProcedure = "/lobehub.oidc.v1.InteractionService/GetDeviceCode"
-	// InteractionServiceConfirmDeviceCodeProcedure is the fully-qualified name of the
-	// InteractionService's ConfirmDeviceCode RPC.
-	InteractionServiceConfirmDeviceCodeProcedure = "/lobehub.oidc.v1.InteractionService/ConfirmDeviceCode"
 	// InteractionServiceCreatePairingCodeProcedure is the fully-qualified name of the
 	// InteractionService's CreatePairingCode RPC.
 	InteractionServiceCreatePairingCodeProcedure = "/lobehub.oidc.v1.InteractionService/CreatePairingCode"
@@ -69,10 +63,6 @@ type InteractionServiceClient interface {
 	// Describes any client that may ask for an authorization, also one that is
 	// built in or is identified by a URL. Returns NOT_FOUND for an unknown one.
 	DescribeClient(context.Context, *v1.DescribeClientRequest) (*v1.DescribeClientResponse, error)
-	// Reads the request behind a user code for the confirmation page. Returns
-	// NOT_FOUND for a code that is unknown, used or expired.
-	GetDeviceCode(context.Context, *v1.GetDeviceCodeRequest) (*v1.GetDeviceCodeResponse, error)
-	ConfirmDeviceCode(context.Context, *v1.ConfirmDeviceCodeRequest) (*v1.ConfirmDeviceCodeResponse, error)
 	// Creates a device code that the user has already approved, so
 	// `lh login --pair <code>` needs no browser.
 	CreatePairingCode(context.Context, *v1.CreatePairingCodeRequest) (*v1.CreatePairingCodeResponse, error)
@@ -111,18 +101,6 @@ func NewInteractionServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(interactionServiceMethods.ByName("DescribeClient")),
 			connect.WithClientOptions(opts...),
 		),
-		getDeviceCode: connect.NewClient[v1.GetDeviceCodeRequest, v1.GetDeviceCodeResponse](
-			httpClient,
-			baseURL+InteractionServiceGetDeviceCodeProcedure,
-			connect.WithSchema(interactionServiceMethods.ByName("GetDeviceCode")),
-			connect.WithClientOptions(opts...),
-		),
-		confirmDeviceCode: connect.NewClient[v1.ConfirmDeviceCodeRequest, v1.ConfirmDeviceCodeResponse](
-			httpClient,
-			baseURL+InteractionServiceConfirmDeviceCodeProcedure,
-			connect.WithSchema(interactionServiceMethods.ByName("ConfirmDeviceCode")),
-			connect.WithClientOptions(opts...),
-		),
 		createPairingCode: connect.NewClient[v1.CreatePairingCodeRequest, v1.CreatePairingCodeResponse](
 			httpClient,
 			baseURL+InteractionServiceCreatePairingCodeProcedure,
@@ -149,8 +127,6 @@ type interactionServiceClient struct {
 	getInteraction               *connect.Client[v1.GetInteractionRequest, v1.GetInteractionResponse]
 	completeInteraction          *connect.Client[v1.CompleteInteractionRequest, v1.CompleteInteractionResponse]
 	describeClient               *connect.Client[v1.DescribeClientRequest, v1.DescribeClientResponse]
-	getDeviceCode                *connect.Client[v1.GetDeviceCodeRequest, v1.GetDeviceCodeResponse]
-	confirmDeviceCode            *connect.Client[v1.ConfirmDeviceCodeRequest, v1.ConfirmDeviceCodeResponse]
 	createPairingCode            *connect.Client[v1.CreatePairingCodeRequest, v1.CreatePairingCodeResponse]
 	getAuthorizationCodeResource *connect.Client[v1.GetAuthorizationCodeResourceRequest, v1.GetAuthorizationCodeResourceResponse]
 	clearSession                 *connect.Client[v1.ClearSessionRequest, v1.ClearSessionResponse]
@@ -177,24 +153,6 @@ func (c *interactionServiceClient) CompleteInteraction(ctx context.Context, req 
 // DescribeClient calls lobehub.oidc.v1.InteractionService.DescribeClient.
 func (c *interactionServiceClient) DescribeClient(ctx context.Context, req *v1.DescribeClientRequest) (*v1.DescribeClientResponse, error) {
 	response, err := c.describeClient.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// GetDeviceCode calls lobehub.oidc.v1.InteractionService.GetDeviceCode.
-func (c *interactionServiceClient) GetDeviceCode(ctx context.Context, req *v1.GetDeviceCodeRequest) (*v1.GetDeviceCodeResponse, error) {
-	response, err := c.getDeviceCode.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// ConfirmDeviceCode calls lobehub.oidc.v1.InteractionService.ConfirmDeviceCode.
-func (c *interactionServiceClient) ConfirmDeviceCode(ctx context.Context, req *v1.ConfirmDeviceCodeRequest) (*v1.ConfirmDeviceCodeResponse, error) {
-	response, err := c.confirmDeviceCode.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -239,10 +197,6 @@ type InteractionServiceHandler interface {
 	// Describes any client that may ask for an authorization, also one that is
 	// built in or is identified by a URL. Returns NOT_FOUND for an unknown one.
 	DescribeClient(context.Context, *v1.DescribeClientRequest) (*v1.DescribeClientResponse, error)
-	// Reads the request behind a user code for the confirmation page. Returns
-	// NOT_FOUND for a code that is unknown, used or expired.
-	GetDeviceCode(context.Context, *v1.GetDeviceCodeRequest) (*v1.GetDeviceCodeResponse, error)
-	ConfirmDeviceCode(context.Context, *v1.ConfirmDeviceCodeRequest) (*v1.ConfirmDeviceCodeResponse, error)
 	// Creates a device code that the user has already approved, so
 	// `lh login --pair <code>` needs no browser.
 	CreatePairingCode(context.Context, *v1.CreatePairingCodeRequest) (*v1.CreatePairingCodeResponse, error)
@@ -277,18 +231,6 @@ func NewInteractionServiceHandler(svc InteractionServiceHandler, opts ...connect
 		connect.WithSchema(interactionServiceMethods.ByName("DescribeClient")),
 		connect.WithHandlerOptions(opts...),
 	)
-	interactionServiceGetDeviceCodeHandler := connect.NewUnaryHandlerSimple(
-		InteractionServiceGetDeviceCodeProcedure,
-		svc.GetDeviceCode,
-		connect.WithSchema(interactionServiceMethods.ByName("GetDeviceCode")),
-		connect.WithHandlerOptions(opts...),
-	)
-	interactionServiceConfirmDeviceCodeHandler := connect.NewUnaryHandlerSimple(
-		InteractionServiceConfirmDeviceCodeProcedure,
-		svc.ConfirmDeviceCode,
-		connect.WithSchema(interactionServiceMethods.ByName("ConfirmDeviceCode")),
-		connect.WithHandlerOptions(opts...),
-	)
 	interactionServiceCreatePairingCodeHandler := connect.NewUnaryHandlerSimple(
 		InteractionServiceCreatePairingCodeProcedure,
 		svc.CreatePairingCode,
@@ -315,10 +257,6 @@ func NewInteractionServiceHandler(svc InteractionServiceHandler, opts ...connect
 			interactionServiceCompleteInteractionHandler.ServeHTTP(w, r)
 		case InteractionServiceDescribeClientProcedure:
 			interactionServiceDescribeClientHandler.ServeHTTP(w, r)
-		case InteractionServiceGetDeviceCodeProcedure:
-			interactionServiceGetDeviceCodeHandler.ServeHTTP(w, r)
-		case InteractionServiceConfirmDeviceCodeProcedure:
-			interactionServiceConfirmDeviceCodeHandler.ServeHTTP(w, r)
 		case InteractionServiceCreatePairingCodeProcedure:
 			interactionServiceCreatePairingCodeHandler.ServeHTTP(w, r)
 		case InteractionServiceGetAuthorizationCodeResourceProcedure:
@@ -344,14 +282,6 @@ func (UnimplementedInteractionServiceHandler) CompleteInteraction(context.Contex
 
 func (UnimplementedInteractionServiceHandler) DescribeClient(context.Context, *v1.DescribeClientRequest) (*v1.DescribeClientResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.InteractionService.DescribeClient is not implemented"))
-}
-
-func (UnimplementedInteractionServiceHandler) GetDeviceCode(context.Context, *v1.GetDeviceCodeRequest) (*v1.GetDeviceCodeResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.InteractionService.GetDeviceCode is not implemented"))
-}
-
-func (UnimplementedInteractionServiceHandler) ConfirmDeviceCode(context.Context, *v1.ConfirmDeviceCodeRequest) (*v1.ConfirmDeviceCodeResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.InteractionService.ConfirmDeviceCode is not implemented"))
 }
 
 func (UnimplementedInteractionServiceHandler) CreatePairingCode(context.Context, *v1.CreatePairingCodeRequest) (*v1.CreatePairingCodeResponse, error) {

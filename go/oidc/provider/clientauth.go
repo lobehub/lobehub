@@ -82,7 +82,7 @@ func (r *request) authenticate() error {
 	}
 	answer := answerOf(err)
 	if answer.Status == 401 && r.r.Header.Get("Authorization") != "" {
-		r.challenge("Basic", r.issuer(), answer)
+		r.challenge("Basic", answer)
 	}
 	return err
 }

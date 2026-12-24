@@ -112,7 +112,12 @@ func (r *request) closeSession() error {
 	if s.temporary || s.ended || s.fresh && !s.touched {
 		return nil
 	}
-	ctx := r.r.Context()
+	return r.saveSession(true)
+}
+
+// saveSession stores the session. The browser keeps its cookie without cookie.
+func (r *request) saveSession(cookie bool) error {
+	s, ctx := r.session, r.r.Context()
 	if s.replaced != "" {
 		if err := r.store.DeleteSession(ctx, s.replaced); err != nil {
 			return err
@@ -123,12 +128,15 @@ func (r *request) closeSession() error {
 	if err := r.store.SaveSession(ctx, s.Session, r.signedIn); err != nil {
 		return err
 	}
+	s.fresh, s.touched = false, false
+	if !cookie {
+		return nil
+	}
 	expires := ""
 	if !s.Transient {
 		expires = "; expires=" + time.Unix(s.Expires, 0).UTC().Format(http.TimeFormat)
 	}
 	r.setSigned(sessionCookie, s.ID, "; path=/", expires)
-	s.fresh, s.touched = false, false
 	return nil
 }
 

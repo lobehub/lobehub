@@ -1,7 +1,10 @@
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 
+import type { Exchange } from './browser';
+
 const JWT = /eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g;
 const RANDOM: [RegExp, string][] = [
+  [/\b[\da-f]{24}:[\da-f]{32}:[\da-f]+\b/g, 'encrypted'],
   // Client secrets and ids carry a prefix, so they come before the bare tokens.
   [/\blcs_[\w-]{43}/g, 'secret'],
   [/\blcd_[\w-]{24}/g, 'client'],
@@ -9,6 +12,7 @@ const RANDOM: [RegExp, string][] = [
   [/(?<![\w-])[\w-]{43}(?![\w-])/g, 'id'],
   [/(?<![\w-])[\w-]{27}(?![\w-])/g, 'signature'],
   [/\b[BCDFGHJKLMNPQRSTVWXZ]{4}-?[BCDFGHJKLMNPQRSTVWXZ]{4}\b/g, 'code'],
+  [/\b[bcdfghjklmnpqrstvwxz]{4}-[bcdfghjklmnpqrstvwxz]{4}\b/g, 'code'],
 ];
 const HTTP_DATE = /[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT/g;
 const CLOCK_SLACK_SECONDS = 20;
@@ -74,6 +78,16 @@ export class Normalizer {
           .map(([, row]) => this.apply(row)),
       ]),
     );
+  }
+
+  exchange(value: Exchange) {
+    const exchange = this.apply(value) as Exchange;
+    // The order of cookie attributes has no meaning, and Node can repeat one.
+    exchange.setCookie = exchange.setCookie.map((cookie) => {
+      const [pair, ...attributes] = cookie.split('; ');
+      return [pair, ...new Set(attributes.sort())].join('; ');
+    });
+    return exchange;
   }
 
   apply(value: unknown): unknown {

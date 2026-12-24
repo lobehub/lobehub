@@ -30,7 +30,7 @@ func (r *request) allowedParams() []string {
 	if r.route == "authorization" || r.route == "resume" {
 		return slices.Concat(commonParams, redirectParams)
 	}
-	return commonParams
+	return slices.Clone(commonParams)
 }
 
 // single reports the parameters that were repeated. Only "resource" may be.
@@ -357,7 +357,7 @@ func (r *request) useSessionAccount() error {
 // newGrant returns a grant that allows nothing yet. It has no id until it is
 // stored.
 func (r *request) newGrant() (*store.Grant, error) {
-	rules, err := r.rules.ForNewGrant(r.r.Context(), r.entry, r.client)
+	rules, err := r.rules.ForNewGrant(r.r.Context(), grantEntry(r.entry, r.deviceCode), r.client)
 	if err != nil {
 		return nil, err
 	}

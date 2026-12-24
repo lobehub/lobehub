@@ -774,199 +774,6 @@ func (x *DescribeClientResponse) GetClient() *ClientInfo {
 	return nil
 }
 
-type GetDeviceCodeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserCode      string                 `protobuf:"bytes,1,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetDeviceCodeRequest) Reset() {
-	*x = GetDeviceCodeRequest{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetDeviceCodeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetDeviceCodeRequest) ProtoMessage() {}
-
-func (x *GetDeviceCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetDeviceCodeRequest.ProtoReflect.Descriptor instead.
-func (*GetDeviceCodeRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *GetDeviceCodeRequest) GetUserCode() string {
-	if x != nil {
-		return x.UserCode
-	}
-	return ""
-}
-
-type GetDeviceCodeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Client        *ClientInfo            `protobuf:"bytes,1,opt,name=client,proto3" json:"client,omitempty"`
-	Params        *structpb.Struct       `protobuf:"bytes,2,opt,name=params,proto3" json:"params,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetDeviceCodeResponse) Reset() {
-	*x = GetDeviceCodeResponse{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetDeviceCodeResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetDeviceCodeResponse) ProtoMessage() {}
-
-func (x *GetDeviceCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetDeviceCodeResponse.ProtoReflect.Descriptor instead.
-func (*GetDeviceCodeResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *GetDeviceCodeResponse) GetClient() *ClientInfo {
-	if x != nil {
-		return x.Client
-	}
-	return nil
-}
-
-func (x *GetDeviceCodeResponse) GetParams() *structpb.Struct {
-	if x != nil {
-		return x.Params
-	}
-	return nil
-}
-
-type ConfirmDeviceCodeRequest struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	UserCode  string                 `protobuf:"bytes,1,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
-	AccountId string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	// False tells the device that the user refused.
-	Approved      bool `protobuf:"varint,3,opt,name=approved,proto3" json:"approved,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConfirmDeviceCodeRequest) Reset() {
-	*x = ConfirmDeviceCodeRequest{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConfirmDeviceCodeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConfirmDeviceCodeRequest) ProtoMessage() {}
-
-func (x *ConfirmDeviceCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConfirmDeviceCodeRequest.ProtoReflect.Descriptor instead.
-func (*ConfirmDeviceCodeRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *ConfirmDeviceCodeRequest) GetUserCode() string {
-	if x != nil {
-		return x.UserCode
-	}
-	return ""
-}
-
-func (x *ConfirmDeviceCodeRequest) GetAccountId() string {
-	if x != nil {
-		return x.AccountId
-	}
-	return ""
-}
-
-func (x *ConfirmDeviceCodeRequest) GetApproved() bool {
-	if x != nil {
-		return x.Approved
-	}
-	return false
-}
-
-type ConfirmDeviceCodeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConfirmDeviceCodeResponse) Reset() {
-	*x = ConfirmDeviceCodeResponse{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConfirmDeviceCodeResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConfirmDeviceCodeResponse) ProtoMessage() {}
-
-func (x *ConfirmDeviceCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConfirmDeviceCodeResponse.ProtoReflect.Descriptor instead.
-func (*ConfirmDeviceCodeResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{15}
-}
-
 type CreatePairingCodeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -976,7 +783,7 @@ type CreatePairingCodeRequest struct {
 
 func (x *CreatePairingCodeRequest) Reset() {
 	*x = CreatePairingCodeRequest{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[16]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -988,7 +795,7 @@ func (x *CreatePairingCodeRequest) String() string {
 func (*CreatePairingCodeRequest) ProtoMessage() {}
 
 func (x *CreatePairingCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[16]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1001,7 +808,7 @@ func (x *CreatePairingCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePairingCodeRequest.ProtoReflect.Descriptor instead.
 func (*CreatePairingCodeRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{16}
+	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreatePairingCodeRequest) GetAccountId() string {
@@ -1021,7 +828,7 @@ type CreatePairingCodeResponse struct {
 
 func (x *CreatePairingCodeResponse) Reset() {
 	*x = CreatePairingCodeResponse{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[17]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1033,7 +840,7 @@ func (x *CreatePairingCodeResponse) String() string {
 func (*CreatePairingCodeResponse) ProtoMessage() {}
 
 func (x *CreatePairingCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[17]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1046,7 +853,7 @@ func (x *CreatePairingCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePairingCodeResponse.ProtoReflect.Descriptor instead.
 func (*CreatePairingCodeResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{17}
+	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreatePairingCodeResponse) GetCode() string {
@@ -1072,7 +879,7 @@ type GetAuthorizationCodeResourceRequest struct {
 
 func (x *GetAuthorizationCodeResourceRequest) Reset() {
 	*x = GetAuthorizationCodeResourceRequest{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[18]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1084,7 +891,7 @@ func (x *GetAuthorizationCodeResourceRequest) String() string {
 func (*GetAuthorizationCodeResourceRequest) ProtoMessage() {}
 
 func (x *GetAuthorizationCodeResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[18]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1097,7 +904,7 @@ func (x *GetAuthorizationCodeResourceRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetAuthorizationCodeResourceRequest.ProtoReflect.Descriptor instead.
 func (*GetAuthorizationCodeResourceRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{18}
+	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetAuthorizationCodeResourceRequest) GetCode() string {
@@ -1117,7 +924,7 @@ type GetAuthorizationCodeResourceResponse struct {
 
 func (x *GetAuthorizationCodeResourceResponse) Reset() {
 	*x = GetAuthorizationCodeResourceResponse{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[19]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1129,7 +936,7 @@ func (x *GetAuthorizationCodeResourceResponse) String() string {
 func (*GetAuthorizationCodeResourceResponse) ProtoMessage() {}
 
 func (x *GetAuthorizationCodeResourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[19]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1142,7 +949,7 @@ func (x *GetAuthorizationCodeResourceResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GetAuthorizationCodeResourceResponse.ProtoReflect.Descriptor instead.
 func (*GetAuthorizationCodeResourceResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{19}
+	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetAuthorizationCodeResourceResponse) GetResource() string {
@@ -1163,7 +970,7 @@ type ClearSessionRequest struct {
 
 func (x *ClearSessionRequest) Reset() {
 	*x = ClearSessionRequest{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[20]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1175,7 +982,7 @@ func (x *ClearSessionRequest) String() string {
 func (*ClearSessionRequest) ProtoMessage() {}
 
 func (x *ClearSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[20]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1188,7 +995,7 @@ func (x *ClearSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearSessionRequest.ProtoReflect.Descriptor instead.
 func (*ClearSessionRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{20}
+	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ClearSessionRequest) GetSession() *SignedCookie {
@@ -1217,7 +1024,7 @@ type ClearSessionResponse struct {
 
 func (x *ClearSessionResponse) Reset() {
 	*x = ClearSessionResponse{}
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[21]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1229,7 +1036,7 @@ func (x *ClearSessionResponse) String() string {
 func (*ClearSessionResponse) ProtoMessage() {}
 
 func (x *ClearSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[21]
+	mi := &file_lobehub_oidc_v1_interaction_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1242,7 +1049,7 @@ func (x *ClearSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearSessionResponse.ProtoReflect.Descriptor instead.
 func (*ClearSessionResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{21}
+	return file_lobehub_oidc_v1_interaction_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ClearSessionResponse) GetCleared() bool {
@@ -1311,18 +1118,7 @@ const file_lobehub_oidc_v1_interaction_proto_rawDesc = "" +
 	"\x15DescribeClientRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\"M\n" +
 	"\x16DescribeClientResponse\x123\n" +
-	"\x06client\x18\x01 \x01(\v2\x1b.lobehub.oidc.v1.ClientInfoR\x06client\"3\n" +
-	"\x14GetDeviceCodeRequest\x12\x1b\n" +
-	"\tuser_code\x18\x01 \x01(\tR\buserCode\"}\n" +
-	"\x15GetDeviceCodeResponse\x123\n" +
-	"\x06client\x18\x01 \x01(\v2\x1b.lobehub.oidc.v1.ClientInfoR\x06client\x12/\n" +
-	"\x06params\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06params\"r\n" +
-	"\x18ConfirmDeviceCodeRequest\x12\x1b\n" +
-	"\tuser_code\x18\x01 \x01(\tR\buserCode\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1a\n" +
-	"\bapproved\x18\x03 \x01(\bR\bapproved\"\x1b\n" +
-	"\x19ConfirmDeviceCodeResponse\"9\n" +
+	"\x06client\x18\x01 \x01(\v2\x1b.lobehub.oidc.v1.ClientInfoR\x06client\"9\n" +
 	"\x18CreatePairingCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"i\n" +
@@ -1339,13 +1135,11 @@ const file_lobehub_oidc_v1_interaction_proto_rawDesc = "" +
 	"\x11unless_account_id\x18\x02 \x01(\tR\x0funlessAccountId\"W\n" +
 	"\x14ClearSessionResponse\x12\x18\n" +
 	"\acleared\x18\x01 \x01(\bR\acleared\x12%\n" +
-	"\x0eexpire_cookies\x18\x02 \x01(\bR\rexpireCookies2\xef\x06\n" +
+	"\x0eexpire_cookies\x18\x02 \x01(\bR\rexpireCookies2\xa3\x05\n" +
 	"\x12InteractionService\x12a\n" +
 	"\x0eGetInteraction\x12&.lobehub.oidc.v1.GetInteractionRequest\x1a'.lobehub.oidc.v1.GetInteractionResponse\x12p\n" +
 	"\x13CompleteInteraction\x12+.lobehub.oidc.v1.CompleteInteractionRequest\x1a,.lobehub.oidc.v1.CompleteInteractionResponse\x12a\n" +
-	"\x0eDescribeClient\x12&.lobehub.oidc.v1.DescribeClientRequest\x1a'.lobehub.oidc.v1.DescribeClientResponse\x12^\n" +
-	"\rGetDeviceCode\x12%.lobehub.oidc.v1.GetDeviceCodeRequest\x1a&.lobehub.oidc.v1.GetDeviceCodeResponse\x12j\n" +
-	"\x11ConfirmDeviceCode\x12).lobehub.oidc.v1.ConfirmDeviceCodeRequest\x1a*.lobehub.oidc.v1.ConfirmDeviceCodeResponse\x12j\n" +
+	"\x0eDescribeClient\x12&.lobehub.oidc.v1.DescribeClientRequest\x1a'.lobehub.oidc.v1.DescribeClientResponse\x12j\n" +
 	"\x11CreatePairingCode\x12).lobehub.oidc.v1.CreatePairingCodeRequest\x1a*.lobehub.oidc.v1.CreatePairingCodeResponse\x12\x8b\x01\n" +
 	"\x1cGetAuthorizationCodeResource\x124.lobehub.oidc.v1.GetAuthorizationCodeResourceRequest\x1a5.lobehub.oidc.v1.GetAuthorizationCodeResourceResponse\x12[\n" +
 	"\fClearSession\x12$.lobehub.oidc.v1.ClearSessionRequest\x1a%.lobehub.oidc.v1.ClearSessionResponseB\xbf\x01\n" +
@@ -1363,7 +1157,7 @@ func file_lobehub_oidc_v1_interaction_proto_rawDescGZIP() []byte {
 	return file_lobehub_oidc_v1_interaction_proto_rawDescData
 }
 
-var file_lobehub_oidc_v1_interaction_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_lobehub_oidc_v1_interaction_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_lobehub_oidc_v1_interaction_proto_goTypes = []any{
 	(*SignedCookie)(nil),                         // 0: lobehub.oidc.v1.SignedCookie
 	(*InteractionReference)(nil),                 // 1: lobehub.oidc.v1.InteractionReference
@@ -1377,54 +1171,44 @@ var file_lobehub_oidc_v1_interaction_proto_goTypes = []any{
 	(*CompleteInteractionResponse)(nil),          // 9: lobehub.oidc.v1.CompleteInteractionResponse
 	(*DescribeClientRequest)(nil),                // 10: lobehub.oidc.v1.DescribeClientRequest
 	(*DescribeClientResponse)(nil),               // 11: lobehub.oidc.v1.DescribeClientResponse
-	(*GetDeviceCodeRequest)(nil),                 // 12: lobehub.oidc.v1.GetDeviceCodeRequest
-	(*GetDeviceCodeResponse)(nil),                // 13: lobehub.oidc.v1.GetDeviceCodeResponse
-	(*ConfirmDeviceCodeRequest)(nil),             // 14: lobehub.oidc.v1.ConfirmDeviceCodeRequest
-	(*ConfirmDeviceCodeResponse)(nil),            // 15: lobehub.oidc.v1.ConfirmDeviceCodeResponse
-	(*CreatePairingCodeRequest)(nil),             // 16: lobehub.oidc.v1.CreatePairingCodeRequest
-	(*CreatePairingCodeResponse)(nil),            // 17: lobehub.oidc.v1.CreatePairingCodeResponse
-	(*GetAuthorizationCodeResourceRequest)(nil),  // 18: lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
-	(*GetAuthorizationCodeResourceResponse)(nil), // 19: lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
-	(*ClearSessionRequest)(nil),                  // 20: lobehub.oidc.v1.ClearSessionRequest
-	(*ClearSessionResponse)(nil),                 // 21: lobehub.oidc.v1.ClearSessionResponse
-	(*structpb.Struct)(nil),                      // 22: google.protobuf.Struct
-	(*durationpb.Duration)(nil),                  // 23: google.protobuf.Duration
+	(*CreatePairingCodeRequest)(nil),             // 12: lobehub.oidc.v1.CreatePairingCodeRequest
+	(*CreatePairingCodeResponse)(nil),            // 13: lobehub.oidc.v1.CreatePairingCodeResponse
+	(*GetAuthorizationCodeResourceRequest)(nil),  // 14: lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
+	(*GetAuthorizationCodeResourceResponse)(nil), // 15: lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
+	(*ClearSessionRequest)(nil),                  // 16: lobehub.oidc.v1.ClearSessionRequest
+	(*ClearSessionResponse)(nil),                 // 17: lobehub.oidc.v1.ClearSessionResponse
+	(*structpb.Struct)(nil),                      // 18: google.protobuf.Struct
+	(*durationpb.Duration)(nil),                  // 19: google.protobuf.Duration
 }
 var file_lobehub_oidc_v1_interaction_proto_depIdxs = []int32{
 	0,  // 0: lobehub.oidc.v1.InteractionReference.cookie:type_name -> lobehub.oidc.v1.SignedCookie
 	1,  // 1: lobehub.oidc.v1.GetInteractionRequest.interaction:type_name -> lobehub.oidc.v1.InteractionReference
-	22, // 2: lobehub.oidc.v1.GetInteractionResponse.params:type_name -> google.protobuf.Struct
+	18, // 2: lobehub.oidc.v1.GetInteractionResponse.params:type_name -> google.protobuf.Struct
 	2,  // 3: lobehub.oidc.v1.GetInteractionResponse.client:type_name -> lobehub.oidc.v1.ClientInfo
 	1,  // 4: lobehub.oidc.v1.CompleteInteractionRequest.interaction:type_name -> lobehub.oidc.v1.InteractionReference
 	6,  // 5: lobehub.oidc.v1.CompleteInteractionRequest.login:type_name -> lobehub.oidc.v1.LoginAnswer
 	7,  // 6: lobehub.oidc.v1.CompleteInteractionRequest.consent:type_name -> lobehub.oidc.v1.ConsentAnswer
 	8,  // 7: lobehub.oidc.v1.CompleteInteractionRequest.error:type_name -> lobehub.oidc.v1.ErrorAnswer
 	2,  // 8: lobehub.oidc.v1.DescribeClientResponse.client:type_name -> lobehub.oidc.v1.ClientInfo
-	2,  // 9: lobehub.oidc.v1.GetDeviceCodeResponse.client:type_name -> lobehub.oidc.v1.ClientInfo
-	22, // 10: lobehub.oidc.v1.GetDeviceCodeResponse.params:type_name -> google.protobuf.Struct
-	23, // 11: lobehub.oidc.v1.CreatePairingCodeResponse.expires_in:type_name -> google.protobuf.Duration
-	0,  // 12: lobehub.oidc.v1.ClearSessionRequest.session:type_name -> lobehub.oidc.v1.SignedCookie
-	3,  // 13: lobehub.oidc.v1.InteractionService.GetInteraction:input_type -> lobehub.oidc.v1.GetInteractionRequest
-	5,  // 14: lobehub.oidc.v1.InteractionService.CompleteInteraction:input_type -> lobehub.oidc.v1.CompleteInteractionRequest
-	10, // 15: lobehub.oidc.v1.InteractionService.DescribeClient:input_type -> lobehub.oidc.v1.DescribeClientRequest
-	12, // 16: lobehub.oidc.v1.InteractionService.GetDeviceCode:input_type -> lobehub.oidc.v1.GetDeviceCodeRequest
-	14, // 17: lobehub.oidc.v1.InteractionService.ConfirmDeviceCode:input_type -> lobehub.oidc.v1.ConfirmDeviceCodeRequest
-	16, // 18: lobehub.oidc.v1.InteractionService.CreatePairingCode:input_type -> lobehub.oidc.v1.CreatePairingCodeRequest
-	18, // 19: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:input_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
-	20, // 20: lobehub.oidc.v1.InteractionService.ClearSession:input_type -> lobehub.oidc.v1.ClearSessionRequest
-	4,  // 21: lobehub.oidc.v1.InteractionService.GetInteraction:output_type -> lobehub.oidc.v1.GetInteractionResponse
-	9,  // 22: lobehub.oidc.v1.InteractionService.CompleteInteraction:output_type -> lobehub.oidc.v1.CompleteInteractionResponse
-	11, // 23: lobehub.oidc.v1.InteractionService.DescribeClient:output_type -> lobehub.oidc.v1.DescribeClientResponse
-	13, // 24: lobehub.oidc.v1.InteractionService.GetDeviceCode:output_type -> lobehub.oidc.v1.GetDeviceCodeResponse
-	15, // 25: lobehub.oidc.v1.InteractionService.ConfirmDeviceCode:output_type -> lobehub.oidc.v1.ConfirmDeviceCodeResponse
-	17, // 26: lobehub.oidc.v1.InteractionService.CreatePairingCode:output_type -> lobehub.oidc.v1.CreatePairingCodeResponse
-	19, // 27: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:output_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
-	21, // 28: lobehub.oidc.v1.InteractionService.ClearSession:output_type -> lobehub.oidc.v1.ClearSessionResponse
-	21, // [21:29] is the sub-list for method output_type
-	13, // [13:21] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	19, // 9: lobehub.oidc.v1.CreatePairingCodeResponse.expires_in:type_name -> google.protobuf.Duration
+	0,  // 10: lobehub.oidc.v1.ClearSessionRequest.session:type_name -> lobehub.oidc.v1.SignedCookie
+	3,  // 11: lobehub.oidc.v1.InteractionService.GetInteraction:input_type -> lobehub.oidc.v1.GetInteractionRequest
+	5,  // 12: lobehub.oidc.v1.InteractionService.CompleteInteraction:input_type -> lobehub.oidc.v1.CompleteInteractionRequest
+	10, // 13: lobehub.oidc.v1.InteractionService.DescribeClient:input_type -> lobehub.oidc.v1.DescribeClientRequest
+	12, // 14: lobehub.oidc.v1.InteractionService.CreatePairingCode:input_type -> lobehub.oidc.v1.CreatePairingCodeRequest
+	14, // 15: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:input_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
+	16, // 16: lobehub.oidc.v1.InteractionService.ClearSession:input_type -> lobehub.oidc.v1.ClearSessionRequest
+	4,  // 17: lobehub.oidc.v1.InteractionService.GetInteraction:output_type -> lobehub.oidc.v1.GetInteractionResponse
+	9,  // 18: lobehub.oidc.v1.InteractionService.CompleteInteraction:output_type -> lobehub.oidc.v1.CompleteInteractionResponse
+	11, // 19: lobehub.oidc.v1.InteractionService.DescribeClient:output_type -> lobehub.oidc.v1.DescribeClientResponse
+	13, // 20: lobehub.oidc.v1.InteractionService.CreatePairingCode:output_type -> lobehub.oidc.v1.CreatePairingCodeResponse
+	15, // 21: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:output_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
+	17, // 22: lobehub.oidc.v1.InteractionService.ClearSession:output_type -> lobehub.oidc.v1.ClearSessionResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_oidc_v1_interaction_proto_init() }
@@ -1447,7 +1231,7 @@ func file_lobehub_oidc_v1_interaction_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_oidc_v1_interaction_proto_rawDesc), len(file_lobehub_oidc_v1_interaction_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

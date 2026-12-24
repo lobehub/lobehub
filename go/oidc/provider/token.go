@@ -433,7 +433,7 @@ func (r *request) accessToken(ctx context.Context, access, source *store.Token, 
 		if err := r.store.SaveToken(ctx, access, ""); err != nil {
 			return nil, err
 		}
-		r.stamp(ctx)
+		r.stamp(ctx, r.client.ID)
 		return answerWith(access, access.ID, source.Scope != nil && *source.Scope != ""), nil
 	}
 	if !slices.Contains(source.Resource, asked[0]) {
@@ -453,7 +453,7 @@ func (r *request) accessToken(ctx context.Context, access, source *store.Token, 
 	if err != nil {
 		return nil, err
 	}
-	r.stamp(ctx)
+	r.stamp(ctx, r.client.ID)
 	return answerWith(access, signed, source.Scope != nil && *source.Scope != ""), nil
 }
 
@@ -499,11 +499,10 @@ func (r *request) sign(access *store.Token) (string, error) {
 
 // stamp records when an app was last used. It only informs the owner, so a
 // failure is not the user's problem.
-func (r *request) stamp(ctx context.Context) {
-	if !store.Registered(r.client.ID) {
+func (r *request) stamp(ctx context.Context, id string) {
+	if !store.Registered(id) {
 		return
 	}
-	id := r.client.ID
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	go func() {
 		defer cancel()
@@ -556,7 +555,6 @@ func (r *request) clientCredentials() error {
 	if err != nil {
 		return err
 	}
-	r.stamp(ctx)
 	return r.json(200, answerWith(access, signed, false))
 }
 
