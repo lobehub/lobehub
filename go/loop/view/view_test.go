@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -195,6 +196,36 @@ func TestChangesAreNumberedForEachAudience(t *testing.T) {
 		`owner 1 turn.updated {"status":"running","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`,
 		`workspace 2 turn.updated {"status":"waiting"}`,
 		`owner 2 turn.updated {"status":"waiting","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`)
+}
+
+// A browser that is connected already learns of the calls it may run, and
+// nobody else does.
+func TestOpenCallsAreAnnouncedToTheOwner(t *testing.T) {
+	t.Parallel()
+	s := scope()
+	s.WorkspaceId = new("ws")
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	call := func(id string) *js.Object {
+		return js.Obj("call", js.Obj("id", "call-"+id, "arguments", "private"), "dispatchId", "d/"+id)
+	}
+	h.Show("op", claimed(s))
+	h.Show("op", engine.Update{Kind: "tool_execute", Data: call("0")})
+	h.Show("op", engine.Update{Kind: "tool_execute", Data: call("1")})
+	h.Show("op", engine.Update{Kind: "tool_input_required", Data: js.Obj("dispatchId", "d/2")})
+	for _, id := range []string{"0", "1"} {
+		h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("payload", js.Obj("toolCalling", js.Obj("id", "call-"+id)))})
+	}
+	h.Show("op", engine.Update{Kind: "compression_start"})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	const own = `turn.updated {"status":"running","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"`
+	same(t, slices.DeleteFunc(w.lines(true), func(line string) bool { return line == "tool_end" }),
+		`workspace 1 turn.updated {"status":"running"}`, `owner 1 `+own+`}`,
+		`workspace 2 turn.updated {"status":"running"}`, `owner 2 `+own+`,"openCalls":["d/0"]}`,
+		`workspace 3 turn.updated {"status":"running"}`, `owner 3 `+own+`,"openCalls":["d/0","d/1"]}`,
+		`workspace 4 turn.updated {"status":"running"}`, `owner 4 `+own+`,"openCalls":["d/0","d/1"]}`,
+		`workspace 5 turn.updated {"status":"running"}`, `owner 5 `+own+`}`)
 }
 
 func TestVisitorDoesNotLearnWhatItRunsOn(t *testing.T) {

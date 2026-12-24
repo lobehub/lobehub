@@ -265,11 +265,23 @@ func (l *live) send(u engine.Update, data *js.Object) {
 	l.out.push(&item{step: u.Step, name: u.Kind, data: data})
 }
 
-// status announces a change of the turn, or that its messages changed.
+// status announces a change of the turn, or that its messages changed. The
+// owner also learns which calls a browser may run, by ID: one that does not know
+// a call asks for the view.
 func (l *live) status(status string) {
 	l.state.status = status
-	l.note("turn.updated", l.id, js.Obj("status", status, "turnId", l.id, "operationId", l.id, "generation", float64(l.start.GetScope().GetGeneration()),
-		"assistantMessageId", l.state.answer), js.Obj("status", status))
+	own := js.Obj("status", status, "turnId", l.id, "operationId", l.id, "generation", float64(l.start.GetScope().GetGeneration()),
+		"assistantMessageId", l.state.answer)
+	var open []any
+	for _, call := range l.state.open {
+		if call.Get("kind") == "tool_execute" {
+			open = append(open, call.Get("dispatchId"))
+		}
+	}
+	if open != nil {
+		own.Set("openCalls", open)
+	}
+	l.note("turn.updated", l.id, own, js.Obj("status", status))
 }
 
 // note sends a numbered change to the owner and what others may know of it.
