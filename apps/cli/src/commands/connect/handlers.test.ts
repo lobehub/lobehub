@@ -1,7 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-
 import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,15 +26,14 @@ const createClient = () => {
   const handlers: Record<string, (...args: any[]) => Promise<void>> = {};
   const client = {
     connectionStatus: 'connected',
-    getGatewayUrl: () => 'https://gateway.test',
-    handlesFileVersions: false,
-    handlesLoopSkills: false,
+    currentDeviceId: 'laptop',
     off: vi.fn(),
     on: vi.fn((event: string, handler: (...args: any[]) => Promise<void>) => {
       handlers[event] = handler;
     }),
-    sendRpcResponse: vi.fn(),
+    getGatewayUrl: () => 'https://gateway.test',
     sendToolCallResponse: vi.fn(),
+    setCapabilities: vi.fn(),
   };
   return { client, handlers };
 };
@@ -78,64 +73,6 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     ({ client, handlers } = createClient());
     bindGatewayClientHandlers(client as unknown as GatewayClient, createContext());
   });
-  it('resolves an opaque version only on a negotiated connection and refuses unbound writes', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'cli-file-version-'));
-    try {
-      const params = {
-        api: 'writeFile',
-        args: { path: path.join(root, 'new.txt') },
-        __loopDirectory: { path: root, root },
-      };
-      const request = { method: 'getFileVersion', params, requestId: 'check' };
-      await handlers.rpc_request(request);
-      expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
-        requestId: 'check',
-        result: expect.objectContaining({ success: false }),
-      });
-      client.handlesFileVersions = true;
-      await handlers.rpc_request(request);
-      expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
-        requestId: 'check',
-        result: {
-          success: true,
-          data: { resourceVersion: expect.stringMatching(/^[a-f0-9]{64}$/) },
-        },
-      });
-      await handlers.tool_call_request(
-        toolCallRequest({ apiName: 'writeFile', arguments: JSON.stringify(params.args) }),
-      );
-      expect(executeToolCall).not.toHaveBeenCalled();
-      expect(client.sendToolCallResponse.mock.calls[0][0].result.success).toBe(false);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('runs an approved script only on an opted-in connection and keeps archive grants out of the shell', async () => {
-    const request = {
-      ...toolCallRequest({
-        identifier: 'lobe-device-skill',
-        arguments: JSON.stringify({ command: 'pwd', sandbox: false, __loopSkill: [] }),
-      }),
-      operationId: 'op',
-    };
-    await handlers.tool_call_request(request);
-    expect(executeToolCall).not.toHaveBeenCalled();
-    expect(client.sendToolCallResponse.mock.calls[0][0].result.success).toBe(false);
-    client.handlesLoopSkills = true;
-    await handlers.tool_call_request({ ...request, requestId: 'req-2' });
-    expect(executeToolCall).toHaveBeenCalledTimes(1);
-    const [api, args] = vi.mocked(executeToolCall).mock.calls[0];
-    expect(api).toBe('runCommand');
-    expect(JSON.parse(args)).toEqual({ command: 'pwd', sandbox: false });
-    await handlers.tool_call_request({ ...request, operationId: undefined });
-    await handlers.tool_call_request({
-      ...request,
-      toolCall: { ...request.toolCall, arguments: 'signed?secret=hidden' },
-    });
-    expect(executeToolCall).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(client.sendToolCallResponse.mock.calls)).not.toContain('secret=hidden');
-  });
 
   it('runs a plain tool call, and one from an older server without a type, locally', async () => {
     await handlers.tool_call_request(toolCallRequest({ type: 'tool' }));
@@ -144,14 +81,18 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     expect(executeToolCall).toHaveBeenCalledTimes(2);
   });
 
-  it('holds the queue until a bound MCP call settles and refuses work after handover', async () => {
-    const work = createWork();
-    const goClient = { ...client, currentDeviceId: 'local', setCapabilities: vi.fn() };
-    bindGatewayClientHandlers(goClient as unknown as GatewayClient, {
-      ...createContext(work),
-      goGateway: true,
+  it('says in the login message what the bridge of the Go engine may use', () => {
+    expect(client.setCapabilities).toHaveBeenCalledExactlyOnceWith({
+      loopMcpV1: true,
+      terminalRpc: true,
+      toolCallCancelV1: true,
     });
-    const request = toolCallRequest({ apiName: 'call', identifier: 'lobe-device-mcp' });
+  });
+
+  it('runs an MCP call by ticket until it settles or the gateway cancels it', async () => {
+    const work = createWork();
+    bindGatewayClientHandlers(client as unknown as GatewayClient, createContext(work));
+    const request = toolCallRequest({ apiName: 'execute', identifier: 'lobe-device-mcp' });
     let finish!: () => void;
     vi.mocked(runDeviceMcp).mockImplementationOnce(
       () =>
@@ -160,14 +101,19 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
         }),
     );
     const pending = handlers.tool_call_request(request);
-    expect(runDeviceMcp).toHaveBeenCalledTimes(1);
-    expect(work.running()).toEqual(['request']);
+    expect(runDeviceMcp).toHaveBeenCalledExactlyOnceWith(
+      request,
+      expect.objectContaining({ deviceId: 'laptop' }),
+    );
     expect(work.tryClose()).toBe(false);
+    const { cancel } = vi.mocked(runDeviceMcp).mock.calls[0][1];
+    handlers.tool_call_cancel({ requestId: 'another' });
+    expect(cancel?.aborted).toBe(false);
+    handlers.tool_call_cancel({ requestId: request.requestId });
+    expect(cancel?.aborted).toBe(true);
     finish();
     await pending;
     expect(work.tryClose()).toBe(true);
-    await handlers.tool_call_request({ ...request, requestId: 'after-handover' });
-    expect(runDeviceMcp).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {
@@ -453,6 +399,11 @@ describe('bindGatewayClientHandlers external-only connection', () => {
   });
 
   const lastToolReply = () => client.sendToolCallResponse.mock.calls.at(-1)![0].result;
+
+  it('offers nothing to the bridge of the Go engine', () => {
+    expect(client.setCapabilities).not.toHaveBeenCalled();
+    expect(handlers.tool_call_cancel).toBeUndefined();
+  });
 
   it('runs and stops external agents', async () => {
     await handlers.tool_call_request(toolCallRequest({ apiName: 'runHeteroTask', type: 'tool' }));

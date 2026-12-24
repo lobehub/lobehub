@@ -1,6 +1,7 @@
 import type { DeviceClient, DeviceScope } from '@lobechat/types';
 import debug from 'debug';
 
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { deviceService } from '@/services/device';
 
 import { type TerminalSessionSink, xtermManager } from './xtermManager';
@@ -54,7 +55,6 @@ const decodeBase64 = (base64: string): string => {
 
 type UnloadCloser = (input: {
   client?: DeviceClient;
-  engine?: 'go-v1';
   deviceId: string;
   id: string;
 }) => Promise<unknown>;
@@ -88,16 +88,6 @@ export class DeviceTerminalSession {
   private timer?: ReturnType<typeof setTimeout>;
   /** Set while nobody can see the terminal: reads slow down. */
   private background = false;
-  private detached = false;
-
-  private updateVisibility = () => {
-    this.setBackground(this.detached || document.visibilityState === 'hidden');
-  };
-
-  private onPageHide = (event: PageTransitionEvent) => {
-    // A cached page still owns its shell. A real navigation releases it.
-    if (!event.persisted) this.disposeOnUnload();
-  };
   /** A read is in flight; a second one must not start alongside it. */
   private polling = false;
 
@@ -112,25 +102,17 @@ export class DeviceTerminalSession {
    */
   private pendingInput = '';
   private sendingInput = false;
-  private changing?: Promise<void>;
+  private changing: Promise<unknown> = Promise.resolve();
 
-  /** The gateway accepts one PTY mutation at a time. Keep a read independent,
-   * but sequence resize, script input, typed input and the normal close.
-   * An ambiguous write is never submitted again. */
-  private async change(run: () => Promise<unknown>) {
-    const apply = async () => {
-      if (this.disposed) throw new Error('Terminal session ended');
-      await run();
-    };
-    if (!this.engine) return apply();
-    const current = this.changing ? this.changing.then(apply) : apply();
-    const settled = current.catch(() => {});
-    this.changing = settled;
-    try {
-      await current;
-    } finally {
-      if (this.changing === settled) this.changing = undefined;
-    }
+  /**
+   * Devices of an all-Go deployment hang off a gateway that refuses a second
+   * write, resize or close while one is under way, so those take turns there.
+   */
+  private change<T>(run: () => Promise<T>): Promise<T> {
+    if (getGatewayServerConfig()?.deviceGatewayEngine !== 'go-v1') return run();
+    const next = this.changing.then(run);
+    this.changing = next.catch(() => {});
+    return next;
   }
 
   private constructor(
@@ -140,8 +122,6 @@ export class DeviceTerminalSession {
     private readonly scope?: DeviceScope,
     /** Ends the shell from `pagehide` (see {@link disposeOnUnload}); absent if it failed to prepare. */
     private readonly closeOnUnload?: UnloadCloser,
-    /** Session ownership never moves to a different gateway on topic changes. */
-    private readonly engine?: 'go-v1',
   ) {}
 
   /**
@@ -152,7 +132,7 @@ export class DeviceTerminalSession {
   static async open(
     deviceId: string,
     params: { cols: number; cwd?: string; rows: number },
-    options: { engine?: 'go-v1'; scope?: DeviceScope } = {},
+    options: { scope?: DeviceScope } = {},
   ): Promise<DeviceTerminalSession> {
     // The unload closer is prepared alongside the shell and the session is only
     // handed out once both are ready, so a page closed right after the shell
@@ -160,7 +140,7 @@ export class DeviceTerminalSession {
     // `disposeOnUnload` then falls back to an ordinary close.
     const [info, closeOnUnload] = await Promise.all([
       deviceService.createTerminalSession(
-        { ...params, deviceId, ...(options.engine && { engine: options.engine }) },
+        { ...params, deviceId },
         options.scope,
       ) as Promise<DeviceTerminalInfo>,
       deviceService.prepareCloseTerminalOnUnload(options.scope).catch((error): undefined => {
@@ -168,21 +148,10 @@ export class DeviceTerminalSession {
         return undefined;
       }),
     ]);
-    const session = new DeviceTerminalSession(
-      deviceId,
-      info,
-      options.scope,
-      closeOnUnload,
-      options.engine,
-    );
+    const session = new DeviceTerminalSession(deviceId, info, options.scope, closeOnUnload);
     // Registered before the first poll so input typed during the initial read
     // is not dropped.
     xtermManager.setSessionSink(info.id, session.sink);
-    if (options.engine && typeof window !== 'undefined') {
-      window.addEventListener('pagehide', session.onPageHide);
-      document.addEventListener('visibilitychange', session.updateVisibility);
-      session.updateVisibility();
-    }
     void session.poll();
     return session;
   }
@@ -210,20 +179,11 @@ export class DeviceTerminalSession {
    * created this shell instead of letting the gateway pick one per call.
    */
   private get target() {
-    return {
-      client: this.info.client,
-      deviceId: this.deviceId,
-      ...(this.engine && { engine: this.engine }),
-    };
+    return { client: this.info.client, deviceId: this.deviceId };
   }
 
   /** How this session's keystrokes and resizes reach the device. */
   readonly sink: TerminalSessionSink = {
-    setAttached: (attached) => {
-      if (!this.engine || this.disposed) return;
-      this.detached = !attached;
-      this.updateVisibility();
-    },
     close: () => {
       void this.dispose();
     },
@@ -248,9 +208,8 @@ export class DeviceTerminalSession {
   }
 
   private queueInput(sessionId: string, data: string) {
-    if (this.disposed) return;
     this.pendingInput += data;
-    if (this.sendingInput) return;
+    if (this.sendingInput || this.disposed) return;
     this.sendingInput = true;
     void this.flushInput(sessionId);
   }
@@ -276,10 +235,8 @@ export class DeviceTerminalSession {
   async dispose(): Promise<void> {
     if (!this.stop()) return;
     try {
-      if (this.changing) await this.changing;
-      await deviceService.closeTerminal(
-        { ...this.target, id: this.info.id },
-        { scope: this.scope },
+      await this.change(() =>
+        deviceService.closeTerminal({ ...this.target, id: this.info.id }, { scope: this.scope }),
       );
     } catch (error) {
       log('closeTerminal %s failed: %O', this.info.id, error);
@@ -325,11 +282,6 @@ export class DeviceTerminalSession {
   private stop(): boolean {
     if (this.disposed) return false;
     this.disposed = true;
-    this.pendingInput = '';
-    if (this.engine && typeof window !== 'undefined') {
-      window.removeEventListener('pagehide', this.onPageHide);
-      document.removeEventListener('visibilitychange', this.updateVisibility);
-    }
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -352,7 +304,6 @@ export class DeviceTerminalSession {
           this.scope,
         );
 
-        if (this.disposed) return;
         this.cursor = result.nextCursor;
         if (result.chunk) {
           xtermManager.write(this.info.id, decodeBase64(result.chunk));
@@ -360,7 +311,6 @@ export class DeviceTerminalSession {
 
         if (result.exited) {
           this.exited = true;
-          this.stop();
           // The session is gone device-side; the exit code only tells the store
           // to close the pane.
           xtermManager.notifyExit(this.info.id, result.exitCode ?? 0);

@@ -168,7 +168,11 @@ export async function decideByRun(
   await sendDecisions(turn, {
     action: resumeToolResult
       ? { ...resumeToolResult, type: 'resume_tool_result' }
-      : { decisions: approvalDecisions, type: 'resume_approval' },
+      : {
+          decisions: approvalDecisions,
+          parentMessageId: params.parentMessageId,
+          type: 'resume_approval',
+        },
     actorId: shareGate?.visitorUserId ?? userId,
     approval: await approvalFor(
       turn,

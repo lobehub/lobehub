@@ -11,11 +11,6 @@ import type {
 } from '@lobechat/device-gateway-client';
 import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
-import {
-  assertFileGrant,
-  getFileVersion,
-  isDeviceFileWrite,
-} from '@lobechat/local-file-shell/file';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
 import type { resolveToken } from '../../auth/resolveToken';
@@ -55,8 +50,6 @@ export interface GatewayHandlerContext {
   getAuth: () => Awaited<ReturnType<typeof resolveToken>>;
   /** Credentials tools may use against the server API (e.g. image upload); none when absent. */
   getToolAuth: () => Awaited<ReturnType<typeof resolveToken>> | undefined;
-  /** Whether this is the connection to the Go gateway. Only it runs durable MCP calls. */
-  goGateway?: boolean;
   info: (msg: string) => void;
   isDaemonChild: boolean;
   maintenance: CliMaintenance;
@@ -120,13 +113,37 @@ export function bindGatewayClientHandlers(
     work,
   } = ctx;
 
-  // Each connection owns its own opaque request IDs. A cancellation is
-  // advisory and never grants authority to start or replay a dispatch.
+  // The MCP calls that this connection runs by ticket, by the request ID it got.
   const activeMcp = new Map<string, AbortController>();
-  if (ctx.goGateway && !externalOnly) {
-    client.setCapabilities({ loopMcpV1: true });
+  if (!externalOnly) {
+    client.setCapabilities({ loopMcpV1: true, terminalRpc: true, toolCallCancelV1: true });
     client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
   }
+
+  const runMcpByTicket = async (request: ToolCallRequestMessage) => {
+    const { requestId } = request;
+    const deviceId = client.currentDeviceId;
+    if (externalOnly || !deviceId) throw new Error('Unsupported device.');
+    if (!requestId || activeMcp.has(requestId)) return;
+    const stop = new AbortController();
+    activeMcp.set(requestId, stop);
+    const connection = watchConnectionLoss(client);
+    try {
+      await work.run('request', () =>
+        runDeviceMcp(request, {
+          cancel: stop.signal,
+          client,
+          deviceId,
+          getAuth: getToolAuth,
+          signal: connection.signal,
+          workspaceId: connectionWorkspaceId,
+        }),
+      );
+    } finally {
+      activeMcp.delete(requestId);
+      connection.dispose();
+    }
+  };
 
   // Handle system info requests
   client.on('system_info_request', async (request: SystemInfoRequestMessage) => {
@@ -144,31 +161,11 @@ export function bindGatewayClientHandlers(
     const endActivity = activity?.begin();
     const { operationId, requestId, timeout, toolCall } = request;
     if (toolCall.identifier === 'lobe-device-mcp') {
-      // Do not log a one-shot redemption proof, arguments or MCP output.
       try {
-        const deviceId = client.currentDeviceId;
-        if (!ctx.goGateway || externalOnly || !deviceId) throw new Error('Unsupported device.');
-        if (!requestId || activeMcp.has(requestId)) return;
-        const stop = new AbortController();
-        activeMcp.set(requestId, stop);
-        const connection = watchConnectionLoss(client);
-        try {
-          await work.run('request', () =>
-            runDeviceMcp(request, {
-              deviceId,
-              client,
-              workspaceId: connectionWorkspaceId,
-              getAuth: getToolAuth,
-              signal: connection.signal,
-              cancel: stop.signal,
-            }),
-          );
-        } finally {
-          activeMcp.delete(requestId);
-          connection.dispose();
-        }
+        await runMcpByTicket(request);
       } catch {
-        error('A bound MCP dispatch was not acknowledged.');
+        // The ticket, the arguments and the output of the call stay out of the log.
+        error('An MCP call was not confirmed.');
       } finally {
         endActivity?.();
       }
@@ -179,12 +176,7 @@ export function bindGatewayClientHandlers(
         `[TOOL] ${toolCall.apiName}${operationId ? ` op=${operationId}` : ''} (${requestId})`,
       );
     } else {
-      log.toolCall(
-        toolCall.apiName,
-        requestId,
-        toolCall.identifier === 'lobe-device-skill' ? '{}' : toolCall.arguments,
-        operationId,
-      );
+      log.toolCall(toolCall.apiName, requestId, toolCall.arguments, operationId);
     }
 
     // Timed on the DEVICE's clock. The server can only see the whole dispatch
@@ -193,27 +185,6 @@ export function bindGatewayClientHandlers(
     const startedAt = performance.now();
     const dispatch = async () => {
       const type = toolCall.type ?? 'tool';
-      if (toolCall.identifier === 'lobe-device-skill') {
-        if (
-          !client.handlesLoopSkills ||
-          externalOnly ||
-          !operationId ||
-          type !== 'tool' ||
-          toolCall.apiName !== 'runCommand'
-        )
-          throw new Error('Unsupported device skill.');
-        const { runLoopSkill } = await import('@lobechat/device-control/skill-directory');
-        // Parse failures must not echo a signed archive link into the reply.
-        let input: Record<string, unknown>;
-        try {
-          input = JSON.parse(toolCall.arguments);
-        } catch {
-          throw new Error('Invalid device skill.');
-        }
-        return runLoopSkill(input, (args) =>
-          executeToolCall('runCommand', JSON.stringify(args), timeout, getToolAuth()),
-        );
-      }
       if (
         externalOnly &&
         (type !== 'tool' ||
@@ -259,9 +230,6 @@ export function bindGatewayClientHandlers(
       if (type !== 'tool') {
         const message = `This device's lh connect does not support "${type}" tool calls. Update the LobeHub CLI and retry.`;
         return { content: message, error: message, state: undefined, success: false };
-      }
-      if (client.handlesFileVersions && isDeviceFileWrite(toolCall.apiName)) {
-        assertFileGrant(toolCall.apiName, JSON.parse(toolCall.arguments));
       }
       // Computer Use's `runCommand` shares its apiName with the shell tool, and
       // the browser's apis (`click`, `screenshot`, …) are routed by identifier too.
@@ -333,12 +301,7 @@ export function bindGatewayClientHandlers(
 
     const endActivity = activity?.begin();
     try {
-      if (method === 'getFileVersion' && !client.handlesFileVersions)
-        throw new Error('File inspection unavailable');
-      const run = () =>
-        method === 'getFileVersion'
-          ? getFileVersion(params)
-          : executeDeviceRpc(method, params, deps);
+      const run = () => executeDeviceRpc(method, params, deps);
       const isMaintenance = ['getCliUpdateState', 'checkCliUpdate', 'restartCli'].includes(method);
       const data = await (isMaintenance ? run() : work.run('request', run));
       client.sendRpcResponse({ requestId, result: { data, success: true } });

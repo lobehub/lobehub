@@ -44,7 +44,7 @@ import { acceptWorkerReceipt } from './receipt.testHelper';
 import { decode, sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { getLoopAppState } from './toolSessions/appAccess';
-import { deviceMcpProof, redeemDeviceMcp } from './toolSessions/device';
+import { deviceMcpProof, redeemDeviceMcp, redeemForGateway } from './toolSessions/device';
 import { cancelToolSessions, drainToolSessions, resumeSession } from './toolSessions/resume';
 import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, withLockedTurn } from './transaction';
@@ -830,14 +830,52 @@ describe('Device MCP single-dispatch authorization', () => {
     await expect(redeem({ proof: '0'.repeat(64) })).rejects.toThrow();
     await expect(redeem({ deviceId: 'another' })).rejects.toThrow();
     await expect(redeem({ toolCallId: 'another' })).rejects.toThrow();
+    await expect(redeem({ expiresAtMs: Date.now() - 1 })).rejects.toThrow();
     await expect(redeemDeviceMcp(db, deployment, { userId: 'other' }, request)).rejects.toThrow();
     const pair = await Promise.allSettled([redeem(), redeem()]);
     expect(pair.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(pair.find((r) => r.status === 'fulfilled')).toMatchObject({
-      value: { apiName: 'ask', arguments: '{}', params: { type: 'http', url: server.url } },
+      value: {
+        invocation: {
+          apiName: 'ask',
+          arguments: '{}',
+          params: { type: 'http', url: server.url },
+        },
+      },
     });
     expect(server.requests).toHaveLength(0);
     expect((await session()).checkpoint).toBeNull();
+  });
+
+  it('lets the gateway redeem once for a client of the previous protocol', async () => {
+    server = await startDurableServer(() => ({}));
+    const deviceId = 'old-client-device';
+    const { turnId, grant } = await start(undefined, false, deviceId);
+    const request = {
+      actionId,
+      deviceId,
+      dispatchId,
+      expiresAtMs: Date.now() + 60_000,
+      proof: deviceMcpProof(grant),
+      toolCallId: 'source-call',
+      turnId,
+      userId,
+    };
+    for (const other of [
+      { userId: 'other' },
+      { deviceId: 'unregistered' },
+      { workspaceId: 'elsewhere' },
+      { proof: '0'.repeat(64) },
+    ])
+      await expect(redeemForGateway(db, deployment, { ...request, ...other })).rejects.toThrow();
+    // Exactly the fields of the `mcp` request that these clients read.
+    expect(await redeemForGateway(db, deployment, request)).toEqual({
+      apiName: 'ask',
+      arguments: '{}',
+      identifier: target,
+      params: expect.objectContaining({ type: 'http', url: server.url }),
+    });
+    await expect(redeemForGateway(db, deployment, request)).rejects.toThrow();
   });
 });
 

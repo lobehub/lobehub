@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
+import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
@@ -32,7 +33,6 @@ const assertTunnelDeviceWritable = (
 const MAX_TERMINAL_WRITE_CHARS = 65_536;
 
 /** The client a terminal session lives on, as `createTerminalSession` answered. */
-const terminalEngineSchema = z.enum(['legacy', 'go-v1']).optional();
 const terminalClientSchema = z.enum(['cli', 'desktop']).optional();
 
 /**
@@ -199,14 +199,12 @@ export const operateRouter = router({
         cols: z.number().int().min(1).max(1000),
         cwd: z.string().optional(),
         deviceId: z.string(),
-        engine: terminalEngineSchema,
         rows: z.number().int().min(1).max(1000),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'open a terminal');
-      if (input.engine === 'go-v1')
-        return relayLoopTerminal(ctx, checked, 'createTerminalSession', input);
+      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'createTerminalSession', input);
       return relayTerminal(() =>
         deviceGateway.createTerminalSession({
           cols: input.cols,
@@ -225,13 +223,12 @@ export const operateRouter = router({
         /** Base64 keystrokes. */
         data: z.string().max(MAX_TERMINAL_WRITE_CHARS),
         deviceId: z.string(),
-        engine: terminalEngineSchema,
         id: z.string(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (input.engine === 'go-v1') return relayLoopTerminal(ctx, checked, 'writeTerminal', input);
+      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'writeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.writeTerminal({
           client: input.client,
@@ -249,13 +246,12 @@ export const operateRouter = router({
         client: terminalClientSchema,
         cursor: z.number().int().min(0),
         deviceId: z.string(),
-        engine: terminalEngineSchema,
         id: z.string(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (input.engine === 'go-v1') return relayLoopTerminal(ctx, checked, 'readTerminal', input);
+      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'readTerminal', input);
       return relayTerminal(() =>
         deviceGateway.readTerminal({
           client: input.client,
@@ -273,14 +269,13 @@ export const operateRouter = router({
         client: terminalClientSchema,
         cols: z.number().int().min(1).max(1000),
         deviceId: z.string(),
-        engine: terminalEngineSchema,
         id: z.string(),
         rows: z.number().int().min(1).max(1000),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (input.engine === 'go-v1') return relayLoopTerminal(ctx, checked, 'resizeTerminal', input);
+      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'resizeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.resizeTerminal({
           client: input.client,
@@ -298,13 +293,12 @@ export const operateRouter = router({
       z.object({
         client: terminalClientSchema,
         deviceId: z.string(),
-        engine: terminalEngineSchema,
         id: z.string(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (input.engine === 'go-v1') return relayLoopTerminal(ctx, checked, 'closeTerminal', input);
+      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'closeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.closeTerminal({
           client: input.client,

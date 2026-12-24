@@ -6,7 +6,7 @@ import { createPublicLambdaClient } from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
 import { loadDeviceGatewayUrl, saveDeviceGatewayUrl } from '../settings';
 import { log } from '../utils/logger';
-import { reportGoGateway, warnStaleConnectors } from './connectStatus';
+import { warnStaleConnectors } from './connectStatus';
 import { registerStatusCommand } from './status';
 
 const OFFICIAL_AUTH = {
@@ -17,7 +17,7 @@ const OFFICIAL_AUTH = {
 };
 const SELF_HOSTED = 'https://self-hosted.example.com';
 
-vi.mock('./connectStatus', () => ({ reportGoGateway: vi.fn(), warnStaleConnectors: vi.fn() }));
+vi.mock('./connectStatus', () => ({ warnStaleConnectors: vi.fn() }));
 
 // Mock resolveToken
 vi.mock('../auth/resolveToken', () => ({ resolveToken: vi.fn() }));
@@ -71,7 +71,6 @@ describe('status command', () => {
     vi.mocked(loadDeviceGatewayUrl).mockReturnValue(undefined);
     getGlobalConfig.mockResolvedValue({ serverConfig: {} });
     vi.mocked(warnStaleConnectors).mockResolvedValue(undefined);
-    vi.mocked(reportGoGateway).mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -86,15 +85,6 @@ describe('status command', () => {
     registerStatusCommand(program);
     return program;
   }
-
-  it('reports the Go gateway connection of a running connector', async () => {
-    vi.mocked(reportGoGateway).mockRejectedValue(new Error('unreadable'));
-    const program = createProgram();
-    await program.parseAsync(['node', 'test', 'status']);
-    expect(reportGoGateway).toHaveBeenCalledOnce();
-    // Its failure must not keep the status from being checked.
-    expect(connectCalled).toBe(true);
-  });
 
   it('should create client with autoReconnect false', async () => {
     const program = createProgram();

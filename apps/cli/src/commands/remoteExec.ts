@@ -4,14 +4,12 @@ import { resolveToken } from '../auth/resolveToken';
 import { runRemoteDeviceExec } from '../device/execRelay';
 import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
-import { resolveLoopExec } from '../device/loopExec';
 import { log } from '../utils/logger';
 
 export interface RemoteExecCliOptions {
   cwd?: string;
   env: string[];
   gateway?: string;
-  gatewayEngine?: string;
   tty?: boolean;
   workspace?: string;
 }
@@ -32,7 +30,6 @@ export function addRemoteExecOptions(cmd: Command, workspaceDescription: string)
     .option('-t, --tty', 'Allocate a pseudo-terminal')
     .option('--no-tty', 'Disable pseudo-terminal allocation')
     .option('--gateway <url>', 'Device gateway URL override')
-    .option('--gateway-engine <engine>', 'Device gateway engine (legacy or go-v1)')
     .option('--workspace <id|slug>', workspaceDescription);
 }
 
@@ -64,20 +61,16 @@ export async function executeRemoteDeviceCommand(params: {
   deviceId: string;
   env: Record<string, string>;
   gateway?: string;
-  gatewayEngine?: string;
   /** Called once the device has answered, i.e. the id reached a live machine. */
   onConnected?: () => void;
   tty?: boolean;
   workspaceId?: string;
 }): Promise<void> {
   const auth = await resolveToken({});
-  const loop = await resolveLoopExec(auth, params);
-  const gw = loop
-    ? { ok: true as const, endpoint: { url: loop.gatewayUrl } }
-    : await resolveCliDeviceGateway({
-        override: params.gateway,
-        serverUrl: auth.serverUrl,
-      });
+  const gw = await resolveCliDeviceGateway({
+    override: params.gateway,
+    serverUrl: auth.serverUrl,
+  });
   if (!gw.ok) {
     const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
     log.error(failure.detail);
@@ -90,14 +83,16 @@ export async function executeRemoteDeviceCommand(params: {
   // checking the caller may operate it (see `resolveExecToken`).
   let execToken: string;
   try {
-    execToken = loop
-      ? await loop.getToken()
-      : await resolveExecToken(
-          auth,
-          { deviceId: params.deviceId, workspaceId: params.workspaceId },
-          // Shown to the device's managers if the caller has to ask for exec.
-          { command: params.argv.join(' ') },
-        );
+    execToken = await resolveExecToken(
+      auth,
+      {
+        deviceId: params.deviceId,
+        engine: gw.endpoint.engine,
+        workspaceId: params.workspaceId,
+      },
+      // Shown to the device's managers if the caller has to ask for exec.
+      { command: params.argv.join(' ') },
+    );
   } catch (err) {
     log.error(`Could not get an exec token for this device: ${(err as Error).message}`);
     process.exit(1);

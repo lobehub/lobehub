@@ -27,19 +27,6 @@ export async function warnStaleConnectors() {
   }
 }
 
-/**
- * The Go gateway connection of a running connector, for `lh status`. Its own probe reaches the
- * device gateway only: a second Go gateway connection would take this machine's place there.
- */
-export async function reportGoGateway() {
-  const { runtimes } = await readConnectRuntimes();
-  for (const { pid, status } of runtimes)
-    if (pid && status?.goGateway)
-      log.info(
-        `Go gateway: ${status.goGateway.connectionStatus} (as reported by connector PID ${pid})`,
-      );
-}
-
 /** Shared by status and update, including when the installed CLI is already current. */
 export async function printConnectStatus(
   options: {
@@ -95,11 +82,6 @@ export async function printConnectStatus(
       `  Manager          : ${runtime.manager === 'daemon' ? 'CLI daemon' : `${runtime.manager}-level systemd`}`,
     );
     log.info(`  Connection       : ${pid ? status?.connectionStatus || 'unknown' : 'stopped'}`);
-    if (pid && status?.goGateway) {
-      const { connectionStatus, gatewayUrl } = status.goGateway;
-      const url = options.verbose && gatewayUrl ? ` (${gatewayUrl})` : '';
-      log.info(`  Go gateway       : ${connectionStatus}${url}`);
-    }
     log.info(
       `  Running version  : ${pid ? status?.cliVersion || 'unknown (not reported by this process)' : 'not running'}${pid && status?.cliVersion === installedVersion ? ' (matches installed CLI)' : ''}`,
     );

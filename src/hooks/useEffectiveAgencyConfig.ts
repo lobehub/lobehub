@@ -13,12 +13,12 @@ import {
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
 import { getGatewayServerConfig, useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
-import { useDeviceEngine } from '@/hooks/useLoopBinding';
+import { useLoopBinding } from '@/hooks/useLoopBinding';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { deviceSelectors, loopDeviceSelectors, useDeviceStore } from '@/store/device';
+import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 
@@ -33,8 +33,6 @@ export interface UseEffectiveAgencyConfigResult {
   canDisplayExecutionTarget: boolean;
   /** Whether this caller may open the execution-target selector. */
   canSelectExecutionTarget: boolean;
-  /** Gateway whose presence and device bindings apply to this conversation. */
-  deviceEngine?: 'go-v1';
   /**
    * The caller's own per-agent execution target applies instead of the shared
    * row: a private workspace agent owner's this-machine pick, or an "Only me"
@@ -100,14 +98,16 @@ export const useEffectiveAgencyConfig = (
   // own online device. The server plan applies the same rule; a workspace agent
   // runs on the workspace pool, which holds none of the user's own devices.
   // Only a Gateway Mode send reaches that plan: with Gateway Mode off a plain
-  // agent runs in the browser, which no device can serve.
+  // agent runs in the browser, which no device can serve. A Go turn always runs
+  // behind a gateway.
+  // Select inside the store callback so an explicit `topicId` (including
+  // `null`) does not subscribe the caller to every active-topic switch.
   const bindingTopicId = useChatStore((s) => (topicId === undefined ? s.activeTopicId : topicId));
-  const engine = useDeviceEngine(agentId, bindingTopicId);
-  const listSelectors = engine ? loopDeviceSelectors : deviceSelectors;
-  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId) || !!engine;
+  const go = useLoopBinding(agentId, bindingTopicId);
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId) || go;
   const soleOwnDeviceId = useDeviceStore((s) =>
     !isDesktop && gatewayModeEnabled && !agent?.workspaceId
-      ? listSelectors.soleOwnDeviceId(s)
+      ? deviceSelectors.soleOwnDeviceId(s)
       : undefined,
   );
   // The web default falls back to the cloud sandbox, the same way the server's
@@ -185,7 +185,7 @@ export const useEffectiveAgencyConfig = (
   const ownDeviceId = getAgentOwnDevice(agentAgencyConfig)?.deviceId;
   const ownDeviceOnline = useDeviceStore((s) => {
     const device = ownDeviceId
-      ? listSelectors.deviceList(s).find((item) => item.deviceId === ownDeviceId)
+      ? deviceSelectors.deviceList(s).find((item) => item.deviceId === ownDeviceId)
       : undefined;
     return !device || device.onlineUnknown ? undefined : !!device.online;
   });
@@ -221,7 +221,6 @@ export const useEffectiveAgencyConfig = (
       !isProjectDirectoryTopic &&
       !isPreferenceLoading &&
       agencyConfig?.executionTargetSelectionPolicy !== 'fixed',
-    ...(engine && { deviceEngine: engine }),
     executionTargetOverridden,
     isPreferenceLoading,
     topicDeviceUnknown,

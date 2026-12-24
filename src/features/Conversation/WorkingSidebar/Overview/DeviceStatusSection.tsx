@@ -130,7 +130,6 @@ interface DeviceStatusSectionProps {
   /** Polls the device's presence and CPU / memory / disk series only while the Overview is on screen. */
   active: boolean;
   deviceId: string;
-  engine?: 'go-v1';
 }
 
 /**
@@ -138,9 +137,9 @@ interface DeviceStatusSectionProps {
  * hostname, running topics and the latest CPU / memory / disk usage. Answers "is the
  * machine doing this work healthy and busy?" without leaving the conversation.
  */
-const DeviceStatusSection = memo<DeviceStatusSectionProps>(({ active, deviceId, engine }) => {
+const DeviceStatusSection = memo<DeviceStatusSectionProps>(({ active, deviceId }) => {
   const { t } = useTranslation('chat');
-  const bound = useBoundDevice(deviceId, active, engine);
+  const bound = useBoundDevice(deviceId, active);
   const device = bound.status === 'ready' ? bound.device : undefined;
   const { data, error } = useDeviceMetricSeries(deviceId, device?.scope, active && !!device);
 

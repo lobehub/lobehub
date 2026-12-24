@@ -7,7 +7,6 @@ export interface DaemonArgOptions {
   deviceId?: string;
   externalOnly?: boolean;
   gateway?: string;
-  gatewayEngine?: string;
   managed?: boolean;
   public?: boolean;
   token?: string;
@@ -23,7 +22,6 @@ export function buildDaemonArgs(options: DaemonArgOptions): string[] {
 
   if (options.token) args.push('--token', options.token);
   if (options.gateway) args.push('--gateway', options.gateway);
-  if (options.gatewayEngine) args.push('--gateway-engine', options.gatewayEngine);
   if (options.deviceId) args.push('--device-id', options.deviceId);
   if (options.workspace) args.push('--workspace', options.workspace);
   if (options.public) args.push('--public');

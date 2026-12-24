@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./connectionLoss": "./src/connectionLoss.ts",
-    "./endpoint": "./src/endpoint.ts"
+    "./endpoint": "./src/endpoint.ts",
+    "./goTicket": "./src/goTicket.ts"
   },
   "main": "./src/index.ts",
   "scripts": {

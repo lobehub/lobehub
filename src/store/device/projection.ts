@@ -7,11 +7,10 @@ import {
   type ReplicaStorage,
 } from '@/libs/replica';
 
-/** Registration is shared, but a device's presence belongs to one gateway. */
+/** The store reads every device of the active scope, so the list has one entry. */
 export const DEVICE_LIST_KEY = 'all';
 
-export type DeviceListParams = { engine?: 'go-v1' };
-export const deviceListKey = ({ engine }: DeviceListParams) => engine ?? DEVICE_LIST_KEY;
+export type DeviceListParams = Record<string, never>;
 
 /** Upper bound on persisted device rows — the snapshot must stay a small shell. */
 export const MAX_PERSISTED_DEVICES = 50;
@@ -53,12 +52,12 @@ const createDeviceListStorage = (namespace: string): ReplicaStorage<DeviceListIt
 };
 
 /**
- * Every device of the active scope, keyed by gateway. Persisted per user +
+ * Every device of the active scope (`deviceListMap.all`). Persisted per user +
  * workspace so a reload names the bound device and resolves its cwd on first
  * paint; presence stays unknown until the server answers.
  */
 export const deviceListResource = defineReplica<DeviceListParams, DeviceListItem[]>({
-  key: deviceListKey,
+  key: () => DEVICE_LIST_KEY,
   name: 'deviceList',
   storage: createDeviceListStorage('replica:deviceList:v1'),
   version: 1,

@@ -67,7 +67,9 @@ export async function openWorker({
 
   const log: string[] = [];
   const children: ChildProcess[] = [];
+  let stopped = false;
   const run = (command: string, env: Record<string, string>) => {
+    if (stopped) return;
     const child = spawn(path.join(place, command), {
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -75,6 +77,7 @@ export async function openWorker({
     for (const stream of [child.stdout, child.stderr])
       stream.on('data', (text: Buffer) => log.push(text.toString()));
     children.push(child);
+    return child;
   };
   const gatewayToken = 'gateway-token-of-the-parity-test-worker';
   run('gateway', {
@@ -86,27 +89,37 @@ export async function openWorker({
     LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
     LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
   });
-  run('engine', {
-    KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
-    LOOP_CHECKPOINT_REDIS_URL: redisUrl,
-    LOOP_DATABASE_URL: databaseUrl,
-    LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
-    LOOP_GATEWAY_INTERNAL_URL: deployment.LOOP_GATEWAY_URL,
-    LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
-    LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
-    LOOP_LOBEHUB_VERSION: process.env.npm_package_version ?? '0.0.0',
-    LOOP_RELEASE: 'parity',
-    LOOP_SERVICE_TOKEN: deployment.LOOP_SERVICE_TOKEN,
-    LOOP_WORKER_ADDR: `127.0.0.1:${enginePort}`,
-  });
+  const startEngine = () =>
+    run('engine', {
+      KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
+      LOOP_CHECKPOINT_REDIS_URL: redisUrl,
+      LOOP_DATABASE_URL: databaseUrl,
+      LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
+      LOOP_GATEWAY_INTERNAL_URL: deployment.LOOP_GATEWAY_URL,
+      LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
+      LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
+      LOOP_LOBEHUB_VERSION: process.env.npm_package_version ?? '0.0.0',
+      LOOP_RELEASE: 'parity',
+      LOOP_SERVICE_TOKEN: deployment.LOOP_SERVICE_TOKEN,
+      LOOP_WORKER_ADDR: `127.0.0.1:${enginePort}`,
+    });
+  let engine = startEngine();
   return {
     close: () => {
+      stopped = true;
       for (const child of children) child.kill('SIGKILL');
       host.closeAllConnections();
       host.close();
       rmSync(place, { force: true, recursive: true });
     },
     deployment,
+    /** Ends the engine without a warning and starts another one. */
+    replaceEngine: async () => {
+      const gone = new Promise((resolve) => engine!.once('exit', resolve));
+      engine!.kill('SIGKILL');
+      await gone;
+      engine = startEngine();
+    },
     /** What the processes have written so far. */
     log,
   };

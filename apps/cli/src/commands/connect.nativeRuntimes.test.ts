@@ -152,6 +152,7 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
     return {
       connect: vi.fn().mockResolvedValue(undefined),
       currentDeviceId: 'mock-device-id',
+      setCapabilities: vi.fn(),
       disconnect: vi.fn(),
       on: vi.fn().mockImplementation((event: string, handler: (...args: any[]) => any) => {
         clientEventHandlers[event] = handler;
