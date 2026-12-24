@@ -320,6 +320,21 @@ describe('deferred editor sync', () => {
     expect(useDocumentStore.getState().documents).toBe(before);
   });
 
+  it('sends unread edits at once when the page asks to flush its save', async () => {
+    const { editor, type } = createTypingEditor('A');
+    seed('doc', 'A', editor);
+    await useDocumentStore.getState().onEditorInit(editor, 'doc');
+    type('B');
+
+    useDocumentStore.getState().flushSave('doc');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(1);
+    expect(documentService.updateDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'AB' }),
+    );
+  });
+
   it('drops the unread edits of a removed document', async () => {
     const { editor, spy, type } = createTypingEditor('A');
     seed('doc', 'A', editor, { autoSave: false });

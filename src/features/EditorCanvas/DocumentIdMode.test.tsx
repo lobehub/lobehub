@@ -19,7 +19,7 @@ const isEditorAhead = vi.fn(() => false);
 const isStoreBodyFromEditor = vi.fn(() => false);
 /** What `useDocumentStore.getState()` returns: the documents plus the sync probes. */
 const storeState = (documents: Record<string, unknown> = {}) =>
-  ({ documents, flushEditorSync, isEditorAhead, isStoreBodyFromEditor }) as any;
+  ({ documents, flushEditorSync, flushSave, isEditorAhead, isStoreBodyFromEditor }) as any;
 const performSave = vi.fn();
 const saveVersion = vi.fn();
 const flushSave = vi.fn();
@@ -279,6 +279,19 @@ describe('DocumentIdMode', () => {
 
     expect(markEditorChanged).toHaveBeenCalledTimes(1);
     expect(handleContentChangeStore).not.toHaveBeenCalled();
+  });
+
+  it('should save right away when the page is hidden', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    visibility.mockRestore();
+
+    expect(flushSave).toHaveBeenCalledWith('doc-1');
   });
 
   it('should read unread edits into the store when the canvas leaves the document', () => {
