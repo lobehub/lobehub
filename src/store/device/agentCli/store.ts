@@ -91,6 +91,8 @@ export const useAgentCliStore = createWithEqualityFn<AgentCliStore>()(
           canInstall: current?.canInstall ?? job.action === 'install',
           job,
         }));
+        // Retires a poll sent before the start: its answer knows nothing of this job.
+        slices.jobs.fetch(params, { fresh: true }).catch(() => {});
       },
       slices,
     };

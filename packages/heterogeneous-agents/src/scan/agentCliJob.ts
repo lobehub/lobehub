@@ -30,7 +30,9 @@ import type { HeterogeneousAgentCliJob, HeterogeneousAgentCliJobAction } from '.
  * one per agent type in memory, which the caller polls.
  */
 
-const JOB_TIMEOUT_MS = 10 * 60_000;
+const UPDATE_TIMEOUT_MS = 10 * 60_000;
+/** An installer downloads over 100 MB, which a slow connection takes long to do. */
+const INSTALL_TIMEOUT_MS = 30 * 60_000;
 const OUTPUT_TAIL_LENGTH = 2000;
 
 /** Install trees a package manager owns; the CLI's own updater cannot replace them. */
@@ -74,7 +76,7 @@ const runSelfUpdate = (command: string, args: string[], env: NodeJS.ProcessEnv):
     execFile(
       command,
       args,
-      { encoding: 'utf8', env, timeout: JOB_TIMEOUT_MS, windowsHide: true },
+      { encoding: 'utf8', env, timeout: UPDATE_TIMEOUT_MS, windowsHide: true },
       (error, stdout, stderr) => {
         if (!error) {
           resolve();
@@ -118,7 +120,7 @@ const runInstall = async (type: LocalHeterogeneousAgentType, defaultCommand: str
   if (!command) throw new Error('This CLI cannot be installed remotely on this device');
   const output = await runInstallCommand(command, {
     env: { ...process.env, PATH: await resolveUserSpawnPath() },
-    timeoutMs: JOB_TIMEOUT_MS,
+    timeoutMs: INSTALL_TIMEOUT_MS,
   });
 
   const after = await detectAfresh(type, defaultCommand);

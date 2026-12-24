@@ -79,6 +79,7 @@ describe('useDeviceAgentCliJob', () => {
     const getAgentCliJob = vi
       .spyOn(deviceService, 'getAgentCliJob')
       .mockResolvedValueOnce({ job: null, canInstall: true, status: 'ok' })
+      .mockResolvedValueOnce({ job: running, canInstall: true, status: 'ok' })
       .mockResolvedValue({ job: succeeded, canInstall: true, status: 'ok' });
     vi.spyOn(deviceService, 'startAgentCliUpdate').mockResolvedValue({
       job: running,
@@ -131,12 +132,10 @@ describe('useDeviceAgentCliJob', () => {
   });
 
   it('starts an install and says who may', async () => {
-    vi.spyOn(deviceService, 'getAgentCliJob').mockResolvedValue({
-      canInstall: true,
-      job: null,
-      status: 'ok',
-    });
     const install = { ...running, action: 'install' as const };
+    vi.spyOn(deviceService, 'getAgentCliJob')
+      .mockResolvedValueOnce({ canInstall: true, job: null, status: 'ok' })
+      .mockResolvedValue({ canInstall: true, job: install, status: 'ok' });
     const startInstall = vi
       .spyOn(deviceService, 'startAgentCliInstall')
       .mockResolvedValue({ job: install, status: 'ok' });
@@ -166,6 +165,25 @@ describe('useDeviceAgentCliJob', () => {
     await act(() => vi.advanceTimersByTimeAsync(2000));
     await waitFor(() => expect(result.current.job).toEqual(succeeded));
     expect(onFinish).toHaveBeenCalledExactlyOnceWith(succeeded);
+  });
+
+  it('keeps a started job over an older answer that arrives after it', async () => {
+    let answerFirst!: (value: { canInstall: boolean; job: null; status: 'ok' }) => void;
+    vi.spyOn(deviceService, 'getAgentCliJob')
+      .mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)) as never)
+      .mockResolvedValue({ canInstall: true, job: running, status: 'ok' });
+    vi.spyOn(deviceService, 'startAgentCliUpdate').mockResolvedValue({
+      job: running,
+      status: 'ok',
+    });
+
+    const { onFinish, result } = renderUpdate();
+    await act(() => result.current.start());
+    expect(result.current.job).toEqual(running);
+
+    await act(async () => answerFirst({ canInstall: true, job: null, status: 'ok' }));
+    expect(result.current.job).toEqual(running);
+    expect(onFinish).not.toHaveBeenCalled();
   });
 
   it('does not report the failure of another kind of job', async () => {
