@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentDocumentsRuntimeService } from './index';
-import { LibraryExecutionRuntime } from './library';
+import { LIBRARY_RUNTIME_WORDING, LibraryExecutionRuntime } from './library';
 
 const context = { agentId: 'agt_1' };
 const own = { documentId: 'docs_own', id: '11111111-1111-4111-8111-111111111111', title: 'Mine' };
@@ -19,8 +19,16 @@ const service = {
   updateLoadRule: vi.fn(),
 };
 const knowledge = {
+  addFiles: vi.fn(),
   createDocument: vi.fn(),
+  createKnowledgeBase: vi.fn(),
+  deleteKnowledgeBase: vi.fn(),
+  getFileDetail: vi.fn(),
+  listFiles: vi.fn(),
+  listKnowledgeBases: vi.fn(),
   readKnowledge: vi.fn(),
+  removeFiles: vi.fn(),
+  searchKnowledgeBase: vi.fn(),
   updateDocument: vi.fn(),
   viewKnowledgeBase: vi.fn(),
 };
@@ -54,6 +62,67 @@ describe('LibraryExecutionRuntime', () => {
       expect(created.state).toMatchObject({ agentId: 'agt_1', documentId: 'docs_own' });
       for (const fn of Object.values(knowledge)) expect(fn).not.toHaveBeenCalled();
     });
+
+    it('keeps working where the knowledge bases cannot be set up', async () => {
+      const withoutStorage = new LibraryExecutionRuntime(
+        service as unknown as AgentDocumentsRuntimeService,
+        () => {
+          throw new Error('S3 is not configured');
+        },
+      );
+
+      expect((await withoutStorage.readDocument({ id: own.id }, context)).success).toBe(true);
+      await expect(withoutStorage.listKnowledgeBases()).rejects.toThrow('S3 is not configured');
+    });
+
+    it.each([
+      ['to the root', null],
+      ['under a document it holds', own.documentId],
+    ])('moves %s without touching the knowledge bases', async (_, parentId) => {
+      service.moveDocuments.mockResolvedValue([{ id: 'docs_a', status: 'moved' }]);
+
+      const result = await runtime.moveDocuments({ ids: ['docs_a'], parentId }, context);
+
+      expect(result.success).toBe(true);
+      expect(service.moveDocuments).toHaveBeenCalledTimes(1);
+      expect(knowledge.updateDocument).not.toHaveBeenCalled();
+    });
+
+    it('does not move into a folder that was taken away from the agent', async () => {
+      isReadableElsewhere.mockResolvedValue(false);
+      service.moveDocuments.mockResolvedValue([
+        { error: 'Parent not found', id: 'docs_a', status: 'failed' },
+      ]);
+
+      const result = await runtime.moveDocuments(
+        { ids: ['docs_a'], parentId: 'docs_deleted' },
+        context,
+      );
+
+      expect(result.success).toBe(false);
+      expect(knowledge.updateDocument).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['addFiles', { fileIds: ['file_a'], knowledgeBaseId: 'kb_team' }],
+    ['createKnowledgeBase', { name: 'Team' }],
+    ['deleteKnowledgeBase', { id: 'kb_team' }],
+    ['getFileDetail', { id: 'file_a' }],
+    ['listFiles', { category: 'images' }],
+    ['removeFiles', { fileIds: ['file_a'], knowledgeBaseId: 'kb_team' }],
+    ['searchKnowledgeBase', { query: 'churn' }],
+  ] as const)('%s answers what the knowledge-base tool answers', async (api, args) => {
+    const answer = { content: api, success: true };
+    knowledge[api].mockResolvedValue(answer);
+
+    expect(await (runtime[api] as any)(args)).toBe(answer);
+    expect(knowledge[api].mock.calls[0][0]).toEqual(args);
+  });
+
+  it('points to its own read API in knowledge-base results', () => {
+    expect(LIBRARY_RUNTIME_WORDING.read).toMatchObject({ apiName: 'readDocument' });
+    expect(LIBRARY_RUNTIME_WORDING.read!.call('docs_a')).toBe('id="docs_a"');
   });
 
   describe('other knowledge bases', () => {
@@ -149,6 +218,28 @@ describe('LibraryExecutionRuntime', () => {
 
       expect(result.state).toMatchObject({ failedCount: 1, movedCount: 1 });
       expect(service.moveDocuments).not.toHaveBeenCalled();
+    });
+
+    it('passes on why the knowledge base refused', async () => {
+      const refused = { content: 'No access to this knowledge base', success: false };
+      for (const fn of [
+        knowledge.createDocument,
+        knowledge.readKnowledge,
+        knowledge.updateDocument,
+        knowledge.viewKnowledgeBase,
+      ])
+        fn.mockResolvedValue(refused);
+
+      for (const result of [
+        await runtime.readDocument({ id: 'docs_team' }, context),
+        await runtime.renameDocument({ id: 'docs_team', newTitle: 'New' }, context),
+        await runtime.listDocuments({ knowledgeBaseId: 'kb_team' }, context),
+        await runtime.createDocument(
+          { content: 'x', knowledgeBaseId: 'kb_team', title: 'T' },
+          context,
+        ),
+      ])
+        expect(result).toEqual(refused);
     });
 
     it.each([
