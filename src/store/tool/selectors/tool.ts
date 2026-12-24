@@ -6,6 +6,7 @@ import {
 } from '@lobechat/const';
 import {
   manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
   type RenderDisplayControl,
   type ToolManifest,
 } from '@lobechat/types';
@@ -57,7 +58,8 @@ const discoverableMetaList = (s: ToolStoreState): LobeToolMeta[] => {
 const getMetaById =
   (id: string) =>
   (s: ToolStoreState): MetaData | undefined => {
-    const item = metaList(s).find((m) => m.identifier === id);
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    const item = metaList(s).find((m) => m.identifier === currentId);
 
     if (!item) return;
 
@@ -95,12 +97,16 @@ const executableConnectorManifests = (s: ToolStoreState): ToolManifest[] => {
  */
 const getManifestById =
   (id: string) =>
-  (s: ToolStoreState): ToolManifest | undefined =>
-    pluginSelectors
-      .installedPluginManifestList(s)
-      .concat(s.builtinTools.map((b) => b.manifest as ToolManifest))
-      .find((i) => i.identifier === id) ??
-    executableConnectorManifests(s).find((i) => i.identifier === id);
+  (s: ToolStoreState): ToolManifest | undefined => {
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    return (
+      pluginSelectors
+        .installedPluginManifestList(s)
+        .concat(s.builtinTools.map((b) => b.manifest as ToolManifest))
+        .find((i) => i.identifier === currentId) ??
+      executableConnectorManifests(s).find((i) => i.identifier === currentId)
+    );
+  };
 
 // Get plugin manifest loading status
 const getManifestLoadingStatus = (id: string) => (s: ToolStoreState) => {
@@ -120,7 +126,9 @@ const getPluginInstallError = (id: string) => (s: ToolStoreState) => s.pluginIns
 const isToolHasUI = (id: string) => (s: ToolStoreState) => {
   const manifest = getManifestById(id)(s);
   if (!manifest) return false;
-  const builtinTool = s.builtinTools.find((tool) => tool.identifier === id);
+  const builtinTool = s.builtinTools.find(
+    (tool) => tool.identifier === normalizeBuiltinToolIdentifier(id),
+  );
 
   if (builtinTool && builtinTool.type === 'builtin') {
     return true;
@@ -143,7 +151,9 @@ const isToolHasUI = (id: string) => (s: ToolStoreState) => {
 const getRenderDisplayControl =
   (identifier: string, apiName: string, pluginState?: unknown, args?: string) =>
   (s: ToolStoreState): RenderDisplayControl => {
-    const builtinTool = s.builtinTools.find((t) => t.identifier === identifier);
+    const builtinTool = s.builtinTools.find(
+      (t) => t.identifier === normalizeBuiltinToolIdentifier(identifier),
+    );
     const manifestControl = builtinTool?.manifest.api.find(
       (a) => a.name === apiName,
     )?.renderDisplayControl;

@@ -87,7 +87,7 @@ describe('resolveAgentConfig without a host', () => {
     const plugins = [
       { identifier: 'lobe-image-generation', mode: 'auto' },
       { builtinOverride: true, identifier: 'lobe-task', mode: 'auto' },
-      { identifier: 'lobe-video-generation', mode: 'disabled' },
+      { identifier: 'builtin-video-generation', mode: 'disabled' },
     ];
 
     expect(

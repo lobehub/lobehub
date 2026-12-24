@@ -51,13 +51,14 @@ export const useDeliveryLabel = () => {
   const { t } = useTranslation('plugin');
   return (deliversTo: WebhookSummary['deliversTo']) => {
     if (!deliversTo) return undefined;
-    const channel = deliversTo.channelTitle?.trim() || t('builtins.lobe-webhook.render.aChannel');
+    const channel =
+      deliversTo.channelTitle?.trim() || t('builtins.builtin-webhook.render.aChannel');
     if (deliversTo.threadId)
-      return t('builtins.lobe-webhook.render.deliversToThread', {
+      return t('builtins.builtin-webhook.render.deliversToThread', {
         channel,
-        thread: deliversTo.threadTitle?.trim() || t('builtins.lobe-webhook.render.aThread'),
+        thread: deliversTo.threadTitle?.trim() || t('builtins.builtin-webhook.render.aThread'),
       });
-    return t('builtins.lobe-webhook.render.deliversToChannel', { channel });
+    return t('builtins.builtin-webhook.render.deliversToChannel', { channel });
   };
 };
 
@@ -102,7 +103,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
           </Flexbox>
           <span {...stylex.props(styles.meta)}>
             <span
-              title={t('builtins.lobe-webhook.render.identifier')}
+              title={t('builtins.builtin-webhook.render.identifier')}
               {...stylex.props(styles.identifier)}
             >
               {webhook.identifier}

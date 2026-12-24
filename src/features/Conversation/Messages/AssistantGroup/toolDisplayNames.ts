@@ -4,6 +4,7 @@ import {
 } from '@lobechat/builtin-tool-claude-code/client/labels';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { formatDuration } from '@lobechat/utils';
 import { t } from 'i18next';
 
@@ -109,7 +110,10 @@ export const getWorkflowCompletionStatus = (
  */
 const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
   const builtinLabel = tool.identifier
-    ? t(`builtins.${tool.identifier}.apiName.${tool.apiName}`, { defaultValue: '', ns: 'plugin' })
+    ? t(`builtins.${normalizeBuiltinToolIdentifier(tool.identifier)}.apiName.${tool.apiName}`, {
+        defaultValue: '',
+        ns: 'plugin',
+      })
     : '';
   return builtinLabel || getToolDisplayName(tool.apiName);
 };

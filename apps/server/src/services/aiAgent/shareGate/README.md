@@ -28,7 +28,7 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   `replaceSkillContentCAS` are unconditional creator-scoped mutations, and
   share grants are `none`/`read` only.
 
-- `lobe-skill-maintainer` / `agent-signal-skill-management`: hidden,
+- `builtin-skill-maintainer` / `agent-signal-skill-management`: hidden,
   system-only tools whose every API WRITES agent-document rows under the
   creator's account. No write grant exists to honor.
 
@@ -54,7 +54,7 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   creator's live agent. `installPlugin` installs an arbitrary market MCP
   plugin onto it as the creator, with no consent step.
 
-- `lobe-brief`: `createBrief` unconditionally persists a row via
+- `builtin-brief`: `createBrief` unconditionally persists a row via
   `BriefModel.create` under `context.userId` (the creator) from
   model-supplied content, with no intervention marker to gate it.
 
@@ -94,7 +94,7 @@ tool does not ship):
   Agent that runs locally (Claude Code, Codex and the other local CLIs) on that device; without it the run is refused,
   and a share run never falls back to the cloud sandbox.
 
-- `lobe-self-feedback-intent` / `agent-signal-reflection` /
+- `builtin-self-feedback-intent` / `agent-signal-reflection` /
   `agent-signal-feedback-intent`: hidden, system-only self-iteration tools
   whose write paths were never audited for share safety.
 

@@ -63636,8 +63636,7 @@ paths:
                             properties:
                               type:
                                 type: string
-                                format: starts_with
-                                pattern: ^lobe-.*
+                                pattern: ^(?:builtin|lobe)-
                             required:
                               - type
                     - type: "null"
