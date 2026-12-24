@@ -119,11 +119,10 @@ describe('formatSandboxStoragePromptVariables', () => {
 
     for (const key of placeholders) expect(rendered).not.toContain(key);
     expect(rendered).toContain(
-      '- Files created here are temporary and session-specific\n- Each conversation topic has its own isolated session\n- Sessions may expire after inactivity; files will be recreated if needed\n- The sandbox has its own isolated file system starting at the root directory\n- This is a temporary sandbox, discarded after use',
+      '- Files created here are temporary and session-specific\n- Each conversation topic has its own isolated session\n',
     );
-    expect(rendered).toContain(
-      'export finished files with `exportFile`.\n- Commands will time out',
-    );
+    expect(rendered).toContain('- This is a temporary sandbox, discarded after use');
+    expect(rendered).toContain(`${vars.sandbox_workspace}\n- Commands will time out`);
     expect(rendered).toContain(
       '- If a session expires, it will be automatically recreated\n- Files from previous sessions may not persist\n- The sessionExpiredAndRecreated flag',
     );

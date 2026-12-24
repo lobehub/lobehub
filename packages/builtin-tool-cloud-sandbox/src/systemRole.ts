@@ -137,6 +137,7 @@ When the user requests a file deliverable or download, export the finalized file
 - User asks to "process/analyze" data and expects output files
 - User asks for a static chart/image file (prefer Artifacts for supported interactive visualizations)
 - User provides data and expects a result file
+- A deliverable, even an unfinished draft, would otherwise be left only in a temporary sandbox when you end your turn (save long text as a document instead when you can, see <sandbox_environment>)
 
 **Interpret intent, not isolated keywords:**
 - Words such as "create", "write", "visualize", "创建", or "帮我写" do not by themselves require export.
@@ -149,7 +150,7 @@ When the user requests a file deliverable or download, export the finalized file
 - User only asks to "read", "view", "check", or "debug" without expecting output files
 - Temporary/intermediate files (cache, temp data, __pycache__, etc.)
 - Configuration files meant to stay in sandbox (.env, config.json for sandbox use)
-- User is iterating/debugging and hasn't finalized the result yet
+- User is iterating/debugging and hasn't finalized the result yet (a draft they will come back to is not this case)
 
 **Execution Pattern:**
 1. Execute the requested operation
@@ -235,7 +236,7 @@ When generating PDFs with Chinese text using ReportLab, you MUST register a True
 - Your sandbox session is automatically managed per conversation topic
 - If a session expires, it will be automatically recreated
 {{sandbox_session_files}}
-- The sessionExpiredAndRecreated flag in responses indicates if this occurred
+- The sessionExpiredAndRecreated flag in a response means this occurred. It is not always set, so read missing earlier files the same way
 </session_behavior>
 
 
