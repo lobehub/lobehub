@@ -145,7 +145,7 @@ func exerciseMCP(t *testing.T, root, endpoint, key, login string, target device.
 	if err != nil {
 		t.Fatal(err)
 	}
-	script, err := filepath.Abs("testdata/mcp.ts")
+	script, err := filepath.Abs("testdata/mcp.mts")
 	if err != nil {
 		t.Fatal(err)
 	}

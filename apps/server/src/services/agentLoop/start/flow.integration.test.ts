@@ -28,7 +28,7 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
-import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
+import { listFollowUps, queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { MessageService } from '@/server/services/message';
 import { redisService } from '@/server/services/redis';
@@ -48,8 +48,8 @@ const { atWork, database } = vi.hoisted(() => {
     process.env[`S3_${name}`] = 'parity';
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
   return {
-    /** Waits in the middle of the tool that lists the skills. */
-    atWork: { current: undefined as (() => Promise<void>) | undefined },
+    /** Waits in the middle of the tools that read the skills. */
+    atWork: { current: undefined as ((api: string) => Promise<void>) | undefined },
     database: { current: undefined as unknown },
   };
 });
@@ -63,8 +63,12 @@ vi.mock('@/server/services/skillRegistry/skillAuthoring', async (original) => {
       const service = module.createSkillAuthoringService(...args);
       return {
         ...service,
+        getSkill: async (params: Parameters<typeof service.getSkill>[0]) => {
+          await atWork.current?.('getSkill');
+          return service.getSkill(params);
+        },
         listSkills: async (params: Parameters<typeof service.listSkills>[0]) => {
-          await atWork.current?.();
+          await atWork.current?.('listSkills');
           return service.listSkills(params);
         },
       };
@@ -148,13 +152,16 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
       .where(eq(agentOperations.userId, userId))
       .orderBy(asc(agentOperations.createdAt));
 
-  /** The rows of the conversation, without what differs between any two runs. */
-  const stored = async () => {
-    const rows = await db
+  const rowsOf = () =>
+    db
       .select()
       .from(messages)
       .where(eq(messages.topicId, topicId))
       .orderBy(asc(messages.createdAt), asc(messages.id));
+
+  /** The rows of the conversation, without what differs between any two runs. */
+  const stored = async () => {
+    const rows = await rowsOf();
     const plugins = await db.select().from(messagePlugins).where(eq(messagePlugins.userId, userId));
     // Tools that run at once finish in any order.
     const callOf = (id: string) => plugins.find((plugin) => plugin.id === id)?.toolCallId ?? '';
@@ -203,6 +210,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
           provider,
           reasoning,
           role,
+          steer: (row.metadata as { steer?: boolean } | null)?.steer,
           threadId: row.threadId,
           tools,
           usage: usage && { ...usage, duration: 0, latency: 0, tps: 0, ttft: 0 },
@@ -233,6 +241,8 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   const play = async (scenario: Scenario, engine: Engine) => {
     await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
+    for (const { id } of (await redisService.steerQueue.snapshot(scope)).waiting)
+      await redisService.steerQueue.remove(scope, id);
     await db.insert(users).values({ id: userId });
     const vault = await KeyVaultsGateKeeper.initWithEnvKey();
     await db.insert(aiProviders).values({
@@ -398,7 +408,50 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   const asking = {
     userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
   };
+  type Config = InternalExecAgentParams['userInterventionConfig'];
+  const scope = { threadId: null, topicId, userId };
+  /** Sends a message while a run is at work or waits. */
+  const queue = async (
+    prompt: string,
+    followUpMode: 'queue' | 'steer' = 'steer',
+    userInterventionConfig: Config = { approvalMode: 'headless' },
+  ) => {
+    const id = `follow_${++played}`;
+    const outcome = await queueFollowUp(
+      { db, userId },
+      {
+        followUpMode,
+        id,
+        request: {
+          agentId,
+          appContext: { topicId },
+          clientIds: {
+            assistantMessageId: `msg_answer_${id}`,
+            userMessageId: `msg_question_${id}`,
+          },
+          prompt,
+          userInterventionConfig,
+        } as never,
+        scope,
+      },
+    );
+    expect(outcome).toMatchObject({ queued: true });
+  };
   const waiting = ['waiting_for_human'];
+  const ask = (id: string) => ({
+    args: {
+      questions: [
+        {
+          header: 'Color',
+          multiSelect: false,
+          options: ['red', 'blue'].map((label) => ({ description: label, label })),
+          question: 'Which color?',
+        },
+      ],
+    },
+    id,
+    name: 'lobe-agent____askUserQuestion',
+  });
 
   describe('decisions', { timeout: 120_000 }, () => {
     for (const decision of ['approved', 'rejected_continue', 'rejected'] as const)
@@ -543,20 +596,6 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   });
 
   describe('questions', { timeout: 120_000 }, () => {
-    const ask = {
-      args: {
-        questions: [
-          {
-            header: 'Color',
-            multiSelect: false,
-            options: ['red', 'blue'].map((label) => ({ description: label, label })),
-            question: 'Which color?',
-          },
-        ],
-      },
-      id: 'call_1',
-      name: 'lobe-agent____askUserQuestion',
-    };
     for (const outcome of ['submitted', 'skipped'] as const)
       it(outcome, async () => {
         await compare(() => ({
@@ -590,7 +629,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
                 },
               ],
             },
-            { calls: [ask] },
+            { calls: [ask('call_1')] },
             { text: 'I can write.' },
           ],
           // Nothing but this tool asks in this mode.
@@ -772,28 +811,6 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   });
 
   describe('messages for a run at work', { timeout: 120_000 }, () => {
-    const queue = async (prompt: string, followUpMode: 'queue' | 'steer') => {
-      const id = `follow_${++played}`;
-      const outcome = await queueFollowUp(
-        { db, userId },
-        {
-          followUpMode,
-          id,
-          request: {
-            agentId,
-            appContext: { topicId },
-            clientIds: {
-              assistantMessageId: `msg_answer_${id}`,
-              userMessageId: `msg_question_${id}`,
-            },
-            prompt,
-            userInterventionConfig: { approvalMode: 'headless' },
-          } as never,
-          scope: { threadId: null, topicId, userId },
-        },
-      );
-      expect(outcome).toMatchObject({ queued: true });
-    };
     for (const mode of ['steer', 'queue'] as const)
       for (const moment of ['before a tool', 'during the last answer'] as const)
         it(`${mode} ${moment}`, async () => {
@@ -815,6 +832,195 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
             };
           });
         });
+  });
+
+  describe('messages for a run that waits', { timeout: 180_000 }, () => {
+    const approvalMode = 'allow-list' as const;
+    const some: Config = { allowList: ['builtin-skills/getSkill'], approvalMode };
+    const always: Config = {
+      ...some,
+      allowList: [...some.allowList!, 'builtin-skills/listSkills'],
+    };
+    const read = (id: string) => ({
+      args: { name: 'x' },
+      id,
+      name: 'builtin-skills____getSkill',
+    });
+    const headless: Config = { approvalMode: 'headless' };
+    const autoRun: Config = { approvalMode: 'auto-run' };
+    type Message = [prompt: string, mode?: 'queue' | 'steer', config?: Config];
+    type Decide = (stage: Stage) => Promise<unknown>;
+    const decide =
+      (decision: 'approved' | 'rejected' | 'rejected_continue', config = some): Decide =>
+      async ({ send, waitingCalls }) => {
+        const [{ messageId: parentMessageId, toolCallId }] = await waitingCalls();
+        await send({
+          parentMessageId,
+          resumeApproval: { decision, parentMessageId, toolCallId },
+          userInterventionConfig: config,
+        });
+      };
+    const answer: Decide = async ({ send, waitingCalls }) => {
+      const [{ messageId: parentMessageId, toolCallId }] = await waitingCalls();
+      await send({
+        parentMessageId,
+        resumeToolResult: {
+          content: 'User submitted: blue',
+          outcome: 'submitted',
+          parentMessageId,
+          pluginState: { askUserAnswers: { color: 'blue' } },
+          toolCallId,
+        },
+        userInterventionConfig: autoRun,
+      });
+    };
+    const stop: Decide = async ({ operationId, service, waitingCalls }) => {
+      const calls = await waitingCalls();
+      await service.stopPendingApproval({
+        batchId: calls[0].batchId,
+        operationId,
+        toolMessageIds: calls.map(({ messageId }) => messageId),
+        topicId,
+      });
+    };
+    const left = async () => (await listFollowUps({ db }, scope)).map(({ prompt }) => prompt);
+    /** Every message was answered. */
+    const answered = (sent: Message[]) =>
+      vi.waitFor(
+        async () => {
+          const rows = await rowsOf();
+          const said = rows.filter(({ role }) => role === 'user').map(({ content }) => content);
+          for (const [prompt] of sent) expect(said.join()).toContain(prompt);
+          const { content, role } = rows.at(-1)!;
+          expect(role === 'assistant' && content !== '...').toBe(true);
+          for (const { status } of await operations()) expect(status).toBe('done');
+        },
+        { interval: 200, timeout: 60_000 },
+      );
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 1000));
+    /** Holds the next tool that needs no approval until it is let go. */
+    const holdTool = () => {
+      const begun = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      atWork.current = async (api) => {
+        if (api !== 'getSkill') return;
+        atWork.current = undefined;
+        begun.resolve();
+        await promise;
+      };
+      return { begun: begun.promise, letGo: resolve };
+    };
+
+    interface Case {
+      /** Sent while the next tool after the decision runs. */
+      after?: Message;
+      before: Message[];
+      /** An approval, if nothing is said. */
+      decide?: Decide;
+      /** The messages come while a tool still runs, before the run waits. */
+      early?: true;
+      end?: 'interrupted';
+      question?: true;
+      /** The messages stay in the queue. */
+      stays?: true;
+    }
+    const brief: Message = ['Be brief.', 'steer', some];
+    const kind: Message = ['And kind.', 'steer', some];
+    const cli: Message = ['Be brief.', 'steer', headless];
+    const question = { decide: answer, question: true } as const;
+    const stopped: Case = { before: [brief], decide: stop, end: 'interrupted', stays: true };
+    const cases: Record<string, Case> = {
+      'approve': { before: [brief, kind] },
+      'approve, sent early': { before: [brief], early: true },
+      'approve, for the queue': {
+        before: [['Be brief.', 'queue', some]],
+      },
+      'approve, with other settings': { before: [cli] },
+      'reject, sent early': { before: [brief], decide: decide('rejected'), early: true },
+      'reject and go on': { before: [brief], decide: decide('rejected_continue') },
+      'answer': { before: [['Be brief.', 'steer', autoRun]], ...question },
+      'answer, sent early': { before: [['Be brief.', 'steer', autoRun]], ...question, early: true },
+      'stop': stopped,
+      'stop, sent early': { ...stopped, early: true },
+      'another one later': { after: kind, before: [brief] },
+      'one with other settings later': {
+        after: ['And kind.', 'steer', headless],
+        before: [brief],
+      },
+      'one later behind one with other settings': {
+        after: kind,
+        before: [cli],
+      },
+      'one for the queue later': {
+        after: ['And kind.', 'queue', some],
+        before: [brief],
+      },
+      'one with the settings of the decision': {
+        after: ['And kind.', 'steer', always],
+        before: [],
+        decide: decide('approved', always),
+      },
+      'one with the settings from before the decision': {
+        after: kind,
+        before: [],
+        decide: decide('approved', always),
+      },
+    };
+    for (const [name, one] of Object.entries(cases))
+      it(name, async () => {
+        await compare(() => {
+          const first = holdTool();
+          return {
+            act: async (stage) => {
+              const sendAll = async () => {
+                for (const message of one.before) await queue(...message);
+              };
+              await first.begun;
+              if (one.early) await sendAll();
+              first.letGo();
+              await stage.until(...waiting);
+              if (!one.early) await sendAll();
+              await pause();
+              expect(await left()).toEqual(one.before.map(([prompt]) => prompt));
+              await stage.note();
+              const second = one.after && holdTool();
+              await (one.decide ?? decide('approved'))(stage);
+              if (second) {
+                await second.begun;
+                await queue(...one.after!);
+                second.letGo();
+              }
+              if (!one.stays) return answered([...one.before, ...(one.after ? [one.after] : [])]);
+              await pause();
+              expect(await left()).toEqual(one.before.map(([prompt]) => prompt));
+            },
+            end: one.end,
+            replies: [
+              ...(one.question
+                ? [
+                    {
+                      calls: [
+                        {
+                          args: { identifiers: ['lobe-agent'] },
+                          id: 'call_0',
+                          name: 'lobe-activator____activateTools',
+                        },
+                      ],
+                    },
+                  ]
+                : []),
+              {
+                calls: [read('call_1'), one.question ? ask('call_2') : look('call_2')],
+              },
+              { calls: [read('call_3')], text: 'First.' },
+              { text: 'Second.' },
+              { text: 'Third.' },
+              { text: 'Fourth.' },
+            ],
+            send: { userInterventionConfig: one.question ? autoRun : some },
+          };
+        });
+      });
   });
 
   describe('limits', { timeout: 120_000 }, () => {

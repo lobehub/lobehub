@@ -11,6 +11,7 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
+import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
 
@@ -21,7 +22,7 @@ import { turnServices } from '../turn/services';
 import { endUnstarted, type StartFailure } from '../turn/unstarted';
 import { openAsk, restoreSource } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
-import { noteDevice } from './followUpDevice';
+import { noteFollowUpSettings } from './followUpSettings';
 import { buildStartRequest, type TurnTrace } from './request';
 import { snapshotReader } from './snapshots';
 
@@ -40,7 +41,7 @@ export interface AcceptedTurn extends TurnTrace {
   deploymentId: string;
   epoch?: number;
   /** Settings a message has to agree with to join the turn. */
-  followUpSettings?: Record<string, unknown>;
+  followUpSettings?: RunningTurn;
   generation: number;
   historyRev: number;
   parentDispatchId?: string;
@@ -119,7 +120,7 @@ async function collect(
       throw error;
     }
   const deviceId = state.binding?.device?.id;
-  if (deviceId) await noteDevice(deps.db, operation.id, deviceId);
+  if (deviceId) await noteFollowUpSettings(deps.db, operation.id, { deviceId });
   const { previous, read } = snapshotReader(client);
   const run = await collectContext(deps, state, read);
   return buildStartRequest({

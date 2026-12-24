@@ -12,7 +12,7 @@ import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { HostOperation } from '../host/operation';
 import { askOf, keepAsk, openAsk, type TurnAsk, turnDeps } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
-import { noteDevice } from './followUpDevice';
+import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { acceptedTurn, storedHooks } from './launch';
 import { buildPlan } from './request';
 
@@ -74,7 +74,7 @@ async function renewedSource(
   const agent = await resolveRunAgent(deps, params, { runFacts, throwIfExecutionAborted: never });
   const { appContext, botContext } = params;
   const { shareGate } = agent;
-  const device = acceptedTurn(operation)?.followUpSettings?.deviceId as string | undefined;
+  const device = acceptedTurn(operation)?.followUpSettings?.deviceId;
   const target = await resolveTurnTarget(
     { ...deps, runFacts },
     {
@@ -150,7 +150,10 @@ export async function renew(
   const deviceId = state.binding?.device?.id;
   return {
     keep: async () => {
-      if (deviceId) await noteDevice(db, operation.id, deviceId);
+      await noteFollowUpSettings(db, operation.id, {
+        ...followUpSettingsOf(source.params, !!source.agent.shareGate),
+        ...(deviceId && { deviceId }),
+      });
       const { turn, ...next } = askOf(source);
       await keepAsk(db, deployment, operation.id, {
         ...next,

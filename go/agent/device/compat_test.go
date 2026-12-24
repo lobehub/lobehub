@@ -16,7 +16,7 @@ func TestProductDeviceClient(t *testing.T) {
 	if root == "" {
 		t.Skip("set LOBEHUB_CHECKOUT to use the product Device Gateway client")
 	}
-	script, err := filepath.Abs("testdata/client.ts")
+	script, err := filepath.Abs("testdata/client.mts")
 	if err != nil {
 		t.Fatal(err)
 	}
