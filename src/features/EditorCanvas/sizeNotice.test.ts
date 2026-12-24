@@ -102,12 +102,20 @@ describe('getSizeBannerVariant', () => {
 });
 
 describe('getSizeBannerVariant in a room', () => {
-  // A room takes deletions past the grace; edits that add content are rolled back.
-  it('asks to delete content inside the room once it is blocked', () => {
+  // A blocked room takes no edit; the page leaves it to be trimmed alone.
+  it('offers leaving the room to trim the page once it is blocked', () => {
     const notice = resolveSizeNotice({
       size: { bodyBytes: 1.13 * LIMIT, limit: LIMIT, state: 'blocked' },
     });
-    expect(getSizeBannerVariant(notice, { room: true })).toBe('room');
+    expect(getSizeBannerVariant(notice, { canLeaveRoom: true, room: true })).toBe('room');
+  });
+
+  // Without large documents the page cannot be edited outside the room.
+  it('only offers the upgrade when the page cannot leave the room', () => {
+    const notice = resolveSizeNotice({
+      size: { bodyBytes: 1.13 * LIMIT, limit: LIMIT, state: 'blocked' },
+    });
+    expect(getSizeBannerVariant(notice, { room: true })).toBe('roomReadOnly');
   });
 
   it('warns in the grace like a stored page', () => {

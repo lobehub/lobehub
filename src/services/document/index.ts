@@ -308,6 +308,14 @@ export class DocumentService {
     };
   }
 
+  /**
+   * Leaves a page's room the size limit blocked, so its members trim the page
+   * alone on its stored body. `dropped: false` when the room is no longer blocked.
+   */
+  async leaveBlockedRoom(id: string) {
+    return lambdaClient.document.leaveBlockedRoom.mutate({ id });
+  }
+
   /** Store a page's live collaboration room as a version; false when it has no live room. */
   async snapshotPageVersion(documentId: string, saveSource: 'manual'): Promise<boolean> {
     const { recorded } = await lambdaClient.document.snapshotPageVersion.mutate({
