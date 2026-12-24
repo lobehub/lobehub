@@ -265,7 +265,7 @@ export class Cases {
       }
       case 'readDocument': {
         args = this.pick([{ id: this.pick(DOCS) }, { documentId: this.pick(DOCS) }]);
-        state = this.chance(0.5) ? { id: this.pick(DOCS) } : undefined;
+        state = this.chance(0.5) ? { id: this.pick(DOCS), ...(args.documentId && { source: 'library' }) } : undefined;
         break;
       }
       default: {

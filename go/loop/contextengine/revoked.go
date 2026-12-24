@@ -120,8 +120,10 @@ func (sets *revokedReads) replacement(identifier, api, arguments, state any) str
 		return ""
 	}
 	var revoked, unverified, kept []string
+	// A readDocument that went through a knowledge base is judged like readKnowledge.
+	own := api == "readDocument" && obj(state).Get("source") != any("library")
 	for _, id := range readDocumentIDs(identifier, api, arguments, state) {
-		if sets.any.has[id] || api == "readDocument" && sets.agentRead.has[id] {
+		if sets.any.has[id] || own && sets.agentRead.has[id] {
 			revoked = append(revoked, id)
 			continue
 		}
