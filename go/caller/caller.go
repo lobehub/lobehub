@@ -48,6 +48,9 @@ func ParseCredentials(value string) (Credentials, error) {
 		if len(token) < minTokenLength {
 			return nil, fmt.Errorf("the token of entry %d is shorter than %d characters", i+1, minTokenLength)
 		}
+		if strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+			return nil, fmt.Errorf("the token of entry %d has characters other than visible ASCII", i+1)
+		}
 		digest := sha256.Sum256([]byte(token))
 		if owner, taken := owners[digest]; taken && owner != name {
 			return nil, fmt.Errorf("entry %d has the token of another caller", i+1)

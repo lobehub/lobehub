@@ -166,7 +166,8 @@ func with(t testing.TB, address, database, role string) string {
 	if role != "" {
 		query.Set("role", role)
 	}
-	u.RawQuery = query.Encode()
+	// PostgreSQL reads a plus sign as itself, not as a space.
+	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	return u.String()
 }
 

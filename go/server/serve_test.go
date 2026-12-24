@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -39,7 +40,7 @@ func receive[T any](t *testing.T, what string, from <-chan T) T {
 
 func TestStopLetsARequestFinish(t *testing.T) {
 	started, finish := make(chan struct{}), make(chan struct{})
-	address, stop, stopped := startServe(t, timeouts{read: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
+	address, stop, stopped := startServe(t, timeouts{read: time.Minute, handle: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
 		<-finish
 		_, _ = io.WriteString(w, "done")
@@ -70,7 +71,7 @@ func TestStopLetsARequestFinish(t *testing.T) {
 // waits for it forever.
 func TestStopCancelsARequestThatDoesNotFinish(t *testing.T) {
 	started, canceled := make(chan struct{}), make(chan struct{})
-	address, stop, stopped := startServe(t, timeouts{read: time.Minute, grace: 50 * time.Millisecond}, func(_ http.ResponseWriter, r *http.Request) {
+	address, stop, stopped := startServe(t, timeouts{read: time.Minute, handle: time.Minute, grace: 50 * time.Millisecond}, func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-r.Context().Done()
 		close(canceled)
@@ -89,7 +90,7 @@ func TestStopCancelsARequestThatDoesNotFinish(t *testing.T) {
 }
 
 func TestAnUnfinishedBodyDoesNotHoldTheConnection(t *testing.T) {
-	address, _, _ := startServe(t, timeouts{read: 50 * time.Millisecond, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
+	address, _, _ := startServe(t, timeouts{read: 50 * time.Millisecond, handle: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	conn, err := net.Dial("tcp", address)
@@ -105,5 +106,23 @@ func TestAnUnfinishedBodyDoesNotHoldTheConnection(t *testing.T) {
 	}
 	if _, err := io.ReadAll(conn); err != nil {
 		t.Errorf("the connection stayed open: %v", err)
+	}
+}
+
+// A caller may set no deadline of its own. Its query must not hold a database
+// connection for as long as a lock lasts.
+func TestARequestThatTakesTooLongIsCanceled(t *testing.T) {
+	canceled := make(chan error, 1)
+	address, _, _ := startServe(t, timeouts{read: time.Minute, handle: 50 * time.Millisecond, grace: time.Minute}, func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+		canceled <- r.Context().Err()
+	})
+	go func() {
+		if r, err := http.Get("http://" + address); err == nil {
+			_ = r.Body.Close()
+		}
+	}()
+	if err := receive(t, "cancellation", canceled); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -55,6 +56,9 @@ func main() {
 // LobeHub Cloud does, so it fails when a deployment needs something that is
 // internal or not exported.
 func TestAnotherModuleReplacesASlot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot send the signals that stop the program")
+	}
 	db := open(t)
 	binary := buildDeployment(t)
 
