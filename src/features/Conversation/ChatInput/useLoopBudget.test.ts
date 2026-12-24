@@ -107,7 +107,6 @@ describe('scoped context preview', () => {
     client.context.mockResolvedValue({
       operationId: 'op',
       preview: budget('snapshot'),
-      last: { ...budget('pending'), disposition: 'prepared' },
     });
     request = { ...request, evidence: 'preparing' };
     rerender();

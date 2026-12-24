@@ -215,7 +215,6 @@ export const publicEstimate = (found: ContextEstimate, compactsAt?: number): Loo
     overage: Math.max(0, input - budget),
     pendingActions: found.pendingActions,
     provider: found.provider,
-    rawInput: input,
     remaining: budget - input,
     reserved: Number(found.reserved),
     sections: found.sections.map(({ estimated, id, label, tokens }) => ({
@@ -308,7 +307,6 @@ async function storedRequests(
     .limit(shownRequests + 1);
   const llmCalls = answers.slice(0, shownRequests).map((answer) => ({
     llmCallId: answer.id,
-    llmCallNo: 1,
     cached: answer.usage?.inputCachedTokens,
     input: answer.usage?.totalInputTokens,
     iterationNo: answer.number,
@@ -316,7 +314,6 @@ async function storedRequests(
     output: answer.usage?.totalOutputTokens,
     provider: answer.provider ?? '',
     sentAtMs: answer.createdAt.getTime(),
-    status: 'completed' as const,
     total: answer.usage?.totalTokens,
   }));
   return { llmCalls: llmCalls.reverse(), moreLlmCalls: answers.length > shownRequests };
@@ -340,7 +337,6 @@ async function measured({
     )) ?? 0;
   return {
     llmCallId,
-    disposition: 'sent',
     estimated: false,
     input,
     model,

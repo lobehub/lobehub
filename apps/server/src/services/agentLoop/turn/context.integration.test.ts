@@ -320,7 +320,7 @@ describe('the size of the next request', () => {
     const summary = await contextSummary(go, caller, operationId, deployment);
     expect(summary).toMatchObject({
       llmCalls: [{ cached: 5, input: 900, iterationNo: 1, output: 30, total: 930 }],
-      last: { disposition: 'sent', input: 900, model: 'gpt-4o' },
+      last: { estimated: false, input: 900, model: 'gpt-4o' },
       moreLlmCalls: false,
       operationId,
       preview: { input: 1000 },

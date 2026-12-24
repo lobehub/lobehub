@@ -21,7 +21,7 @@ import { dataSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
 import { includeDraft, inputCapacity, type LoopBudgetDetails } from './loopContext';
 import { LoopLlmCalls } from './LoopLlmCalls';
-import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
+import { LoopRequestUsage } from './LoopRequestUsage';
 import { loopForTopic } from './loopRun';
 import { loopBudgetIdentity, type LoopBudgetRequest, useLoopBudget } from './useLoopBudget';
 import { LoopControlScope } from './useLoopControl';
@@ -44,51 +44,6 @@ const sectionLabels = {
   uncommitted_tail: 'loop.context.section.uncommitted',
 } as const;
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
-
-const Speed = ({ speed }: { speed: NonNullable<LoopContext['speed']> }) => {
-  const { t } = useTranslation('chat');
-  const {
-    firstKind,
-    firstTokenMs,
-    visibleMs,
-    tokensPerSecond,
-    overallTokensPerSecond,
-    source,
-    partial,
-  } = speed;
-  const metrics = [
-    firstTokenMs !== undefined &&
-      [
-        t('loop.context.first', { ms: number(firstTokenMs) }),
-        firstKind && t(`loop.context.first.${firstKind}`),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    visibleMs !== undefined && t('loop.context.visible', { ms: number(visibleMs) }),
-    tokensPerSecond !== undefined && t('loop.context.speed', { speed: number(tokensPerSecond) }),
-    overallTokensPerSecond !== undefined &&
-      t('loop.context.throughput', { speed: number(overallTokensPerSecond) }),
-  ].filter(Boolean);
-  if (!metrics.length) return null;
-  const labels = [
-    source === 'estimated' ? t('loop.context.speed.estimate') : source,
-    partial && t('loop.context.speed.partial'),
-  ].filter(Boolean);
-  return (
-    <Flexbox gap={2}>
-      {metrics.map((line, index) => (
-        <Text key={index} type={'secondary'}>
-          {line}
-        </Text>
-      ))}
-      {labels.length > 0 && (
-        <Text fontSize={12} type={'secondary'}>
-          {labels.join(' · ')}
-        </Text>
-      )}
-    </Flexbox>
-  );
-};
 
 const BudgetCard = ({
   value,
@@ -150,8 +105,6 @@ const BudgetCard = ({
         </Text>
       ) : (
         <LoopRequestUsage
-          disposition={value.disposition}
-          estimated={value.estimated}
           remaining={capacity ? Math.max(0, value.window - value.input) : undefined}
           usage={value.usage}
         />
@@ -159,8 +112,6 @@ const BudgetCard = ({
       {preview && !uncertain && value.budget !== undefined && (
         <Text type={'secondary'}>
           {t('loop.context.inputLimit', { amount: number(value.budget) })}
-          {value.safetyMargin !== undefined &&
-            ' · ' + t('loop.context.safety', { amount: number(value.safetyMargin) })}
         </Text>
       )}
       {preview && !uncertain && value.compressionThreshold !== undefined && (
@@ -198,26 +149,11 @@ const BudgetCard = ({
             </Text>
           </Flexbox>
         ))}
-      {!preview && value.rawInput !== undefined && value.rawInput !== value.input && (
-        <Text type={'secondary'}>{t('loop.context.raw', { amount: number(value.rawInput) })}</Text>
-      )}
-      {value.adjustment !== undefined && (
-        <Text type={'secondary'}>
-          {t('loop.context.adjustment', { value: number(value.adjustment) })}
-        </Text>
-      )}
       {preview && value.compression === 'may_compress' && (
         <Text type={'warning'}>{t('loop.context.compression')}</Text>
       )}
       {!!value.pendingActions && (
         <Text type={'warning'}>{t('loop.context.pending', { count: value.pendingActions })}</Text>
-      )}
-      {value.disposition === 'rejected' && (
-        <Text type={'danger'}>{t('loop.context.rejected')}</Text>
-      )}
-      {!preview && value.speed && <Speed speed={value.speed} />}
-      {!preview && (
-        <LoopRouteDetails calibration={value.calibration} usageSummary={value.usageSummary} />
       )}
       {!!value.unknown?.length && (
         <Text type={'secondary'}>

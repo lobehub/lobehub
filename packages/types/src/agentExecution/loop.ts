@@ -4,102 +4,39 @@ const seq = z.number().int().nonnegative();
 const id = z.string().min(1).max(512);
 
 export const loopContextSchema = z.object({
-  adjustment: z.number().int().optional(),
   llmCallId: id.optional(),
-  // A failed projection can accompany the last confirmed request. Never
-  // treat its counters as usage or a separate model invocation.
-  blocked: z
-    .object({
-      source: z.enum(['provider', 'estimated']),
-      input: seq.optional(),
-      limit: seq.optional(),
-      largest: seq.optional(),
-      largestKind: z.enum(['system', 'tools', 'exchange']).optional(),
-      repairs: seq.max(2),
-    })
-    .optional(),
   budget: seq.optional(),
-  // A projection made before observing this call. A later provider
-  // measurement is carried separately, never used as its own prediction.
-  calibration: z
-    .object({
-      absoluteErrorAtZero: z.number().nonnegative().optional(),
-      confidence: z.enum(['low', 'calibrated']),
-      estimator: id,
-      factor: z.number().positive().optional(),
-      p95RelativeError: z.number().nonnegative().optional(),
-      prediction: seq,
-      rawInput: seq,
-      samples: seq,
-      signedMedian: z.number().optional(),
-      source: z.literal('estimated'),
-      zeroSamples: seq.optional(),
-    })
-    .optional(),
   compression: z.string().optional(),
   compressionThreshold: seq.optional(),
-  disposition: z.string().optional(),
   estimated: z.boolean(),
   estimator: z.string().optional(),
-  evidenceVersion: seq.optional(),
   input: seq,
   media: seq.optional(),
   model: id,
   overage: seq.optional(),
   pendingActions: seq.optional(),
   provider: id,
-  rawInput: seq.optional(),
   remaining: z.number().int(),
   reserved: seq,
-  safetyMargin: seq.optional(),
   sampledAt: seq.optional(),
   sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
-  speed: z
-    .object({
-      firstKind: z.enum(['reasoning', 'text', 'tool']).optional(),
-      firstTokenMs: seq.optional(),
-      overallTokensPerSecond: z.number().nonnegative().optional(),
-      partial: z.boolean().optional(),
-      source: z.string(),
-      tokensPerSecond: z.number().nonnegative().optional(),
-      visibleMs: seq.optional(),
-    })
-    .optional(),
   unknown: z.array(z.string()).optional(),
-  usage: z.record(z.string(), z.unknown()).optional(),
-  // Same-route, contiguous execution only. The denominator for hits is the
-  // full input of requests reporting cache reads, excluding missing data.
-  usageSummary: z
+  /** What the provider counted. Cache reads are a part of the input. */
+  usage: z
     .object({
-      costMicros: seq.optional(),
-      costReports: seq,
-      estimatedInputTokens: seq.optional(),
-      estimatedOutputReports: seq.optional(),
-      estimatedOutputTokens: seq.optional(),
-      hitRate: z.number().min(0).max(1).optional(),
-      inputReports: seq,
-      inputTokens: seq.optional(),
-      outputReports: seq.optional(),
-      outputTokens: seq.optional(),
-      readInputTokens: seq.optional(),
-      readReports: seq,
-      readTokens: seq.optional(),
-      requests: seq,
-      unpairedReadReports: seq.optional(),
-      unpairedReadTokens: seq.optional(),
-      writeReports: seq,
-      writeTokens: seq.optional(),
+      inputCachedTokens: seq.optional(),
+      totalInputTokens: seq.optional(),
+      totalOutputTokens: seq.optional(),
+      totalTokens: seq.optional(),
     })
     .optional(),
   window: seq,
 });
 export type LoopContext = z.infer<typeof loopContextSchema>;
 
-/** A reservation may never reach the provider. Never infer missing counts
- * from the total or add cache hits to the provider's input. */
+/** A model request of a turn whose answer is stored. Counts the provider left out stay missing. */
 export const loopContextLlmCallSchema = z.object({
   llmCallId: id,
-  llmCallNo: seq.positive(),
   cached: seq.optional(),
   input: seq.optional(),
   model: id,
@@ -107,7 +44,6 @@ export const loopContextLlmCallSchema = z.object({
   provider: id,
   iterationNo: seq,
   sentAtMs: seq.optional(),
-  status: z.enum(['reserved', 'not_sent', 'rejected', 'completed', 'failed', 'unknown']),
   total: seq.optional(),
 });
 export type LoopContextLlmCall = z.infer<typeof loopContextLlmCallSchema>;

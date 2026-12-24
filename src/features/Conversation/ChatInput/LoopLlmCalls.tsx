@@ -4,15 +4,6 @@ import type { LoopContextLlmCall } from '@lobechat/types';
 import { Flexbox, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-const statusLabels = {
-  completed: 'loop.context.llmCall.completed',
-  failed: 'loop.context.llmCall.failed',
-  not_sent: 'loop.context.llmCall.notSent',
-  rejected: 'loop.context.llmCall.rejected',
-  reserved: 'loop.context.llmCall.reserved',
-  unknown: 'loop.context.llmCall.unknown',
-} as const;
-
 export const LoopLlmCalls = ({
   llmCalls,
   more,
@@ -37,17 +28,9 @@ export const LoopLlmCalls = ({
         )}
         {llmCalls.map((item) => (
           <Flexbox gap={2} key={item.llmCallId} style={{ overflowWrap: 'anywhere' }}>
-            <Flexbox horizontal gap={4} justify={'space-between'} wrap={'wrap'}>
-              <Text weight={500}>
-                {t('loop.context.llmCall.iteration', {
-                  iterationNo: item.iterationNo,
-                  llmCallNo: item.llmCallNo,
-                })}
-              </Text>
-              <Text type={item.status === 'completed' ? 'secondary' : 'warning'}>
-                {t(statusLabels[item.status])}
-              </Text>
-            </Flexbox>
+            <Text weight={500}>
+              {t('loop.context.llmCall.iteration', { iterationNo: item.iterationNo })}
+            </Text>
             <Text fontSize={12} type={'secondary'}>
               {[
                 item.provider + ' / ' + item.model,
