@@ -20,7 +20,6 @@ import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
 import { inlineManifest, toolCatalog } from '../toolCatalog';
-import { retentionDays } from '../traceDestination';
 import type { CollectedRun } from './collect';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
@@ -118,11 +117,9 @@ export function deviceOf(state: AgentState): MessageInitShape<typeof DeviceSchem
   const id = resolveRunActiveDeviceId(state);
   if (!id) return;
   const { platform, systemInfo } = state.binding?.device ?? {};
-  const personal = state.principal?.actor?.deviceScope !== 'workspace';
   return {
     id,
     infoJson: JSON.stringify({ platform, systemInfo }),
-    ownerId: personal ? state.origin?.userId : undefined,
     workingDirectory: systemInfo?.workingDirectory,
   };
 }
@@ -214,7 +211,6 @@ async function contextOf({
       toolRun: await sealToolRun(deployment, state.operationId, { ...facts, live }),
     }),
     snapshotsJson: snapshots,
-    sourceIds: built.contextReplaySnapshot?.sourceIds ?? [],
   };
 }
 
@@ -263,7 +259,6 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
       captureSignals: true,
       prefix: place.traceRef,
       record: place.tracePolicy === 'full',
-      retentionDays: retentionDays(),
     },
     turnId,
     userMessageId: origin?.sourceMessageId,

@@ -19,6 +19,7 @@ import {
   aiProviders,
   messagePlugins,
   messages,
+  threads,
   topics,
   users,
 } from '@/database/schemas';
@@ -137,7 +138,10 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
     const runs = await operations();
     const names = new Map<string, string>();
     // One run of the Go engine goes on where the previous engine started another.
-    for (const { id } of runs) names.set(id, 'op');
+    for (const { id, threadId } of runs) names.set(id, threadId ? 'child' : 'op');
+    const branches = await db.select().from(threads).where(eq(threads.userId, userId));
+    branches.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    for (const [index, { id }] of branches.entries()) names.set(id, `thread#${index}`);
     // Rows of one instant have no order, so they are told apart by what they are.
     for (const role of ['user', 'assistant', 'tool'])
       for (const [index, { id }] of rows.filter((row) => row.role === role).entries())
@@ -164,18 +168,27 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
           provider,
           reasoning,
           role,
+          threadId: row.threadId,
           tools,
           usage: usage && { ...usage, duration: 0, latency: 0, tps: 0, ttft: 0 },
         };
       }),
-      run: {
-        completionReason: runs.at(-1)!.completionReason,
-        error: runs.at(-1)!.error,
-        llmCalls: runs.reduce((sum, run) => sum + (run.llmCalls ?? 0), 0),
-        status: runs.at(-1)!.status,
-        stepCount: runs.reduce((sum, run) => sum + (run.stepCount ?? 0), 0),
-        toolCalls: runs.reduce((sum, run) => sum + (run.toolCalls ?? 0), 0),
-      },
+      runs: [runs.filter(({ threadId }) => !threadId), runs.filter(({ threadId }) => threadId)]
+        .filter((some) => some.length > 0)
+        .map((some) => ({
+          completionReason: some.at(-1)!.completionReason,
+          error: some.at(-1)!.error,
+          llmCalls: some.reduce((sum, run) => sum + (run.llmCalls ?? 0), 0),
+          status: some.at(-1)!.status,
+          stepCount: some.reduce((sum, run) => sum + (run.stepCount ?? 0), 0),
+          toolCalls: some.reduce((sum, run) => sum + (run.toolCalls ?? 0), 0),
+        })),
+      threads: branches.map(({ sourceMessageId, status, title, type }) => ({
+        sourceMessageId,
+        status,
+        title,
+        type,
+      })),
     });
     let out = text;
     for (const [id, name] of names) out = out.replaceAll(id, name);
@@ -237,7 +250,7 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
     const until = (...statuses: string[]) =>
       vi.waitFor(
         async () => {
-          const run = (await operations()).at(-1)!;
+          const run = (await operations()).findLast(({ threadId }) => !threadId)!;
           if (!statuses.includes(run.status) && ['error', 'interrupted'].includes(run.status))
             throw new Error(`${run.status}: ${JSON.stringify(run.error)}`);
           expect(statuses, JSON.stringify(await stored())).toContain(run.status);
@@ -291,10 +304,19 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
     await until(scenario.end ?? 'done');
     // Some rows follow the end of the run.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    const ids = (await operations()).map(({ id }) => id);
+    const names = [
+      ...(await operations()).map(({ id }) => [id, 'op']),
+      ...(await db.select().from(threads).where(eq(threads.userId, userId))).map(({ id }) => [
+        id,
+        'thread',
+      ]),
+    ];
     return {
       requests: vendor.requests.map(({ body, path }) => ({
-        body: ids.reduce((text, id) => text.replaceAll(id, 'op'), body),
+        body: names
+          .reduce((text, [id, name]) => text.replaceAll(id, name), body)
+          // A message that waits is dated by when it was queued.
+          .replaceAll(/sent_at time=\\"(?!2026-03-04)[^"]+"/g, 'sent_at time=\\"later\\"'),
         path,
       })),
       stored: [...noted, await stored()],
@@ -578,6 +600,67 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
           calls: [{ args: {}, id: `call_${index}`, name: 'nothing____here' }],
         })),
       }));
+    });
+  });
+
+  describe('sub-agents', { timeout: 120_000 }, () => {
+    const activate = {
+      calls: [
+        {
+          args: { identifiers: ['lobe-agent'] },
+          id: 'call_0',
+          name: 'lobe-activator____activateTools',
+        },
+      ],
+    };
+    const dispatch = (args = {}) => ({
+      calls: [
+        {
+          args: { description: 'Look', instruction: 'Look it up.', ...args },
+          id: 'call_1',
+          name: 'lobe-agent____callSubAgent',
+        },
+      ],
+    });
+    it('waits for one', async () => {
+      await compare(() => ({
+        replies: [
+          activate,
+          dispatch(),
+          { calls: [look('call_2')] },
+          { text: 'It says words.' },
+          { text: 'I can write.' },
+        ],
+      }));
+    });
+
+    // The previous engine left the row waiting and the sub-agent at work.
+    it('stops with one at work', async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const flow = await play(
+        {
+          act: async ({ operationId, service, until, vendorAsked }) => {
+            await vendorAsked(3);
+            await new Promise((done) => setTimeout(done, 1000));
+            await service.interruptTask({ operationId, topicId });
+            await until('interrupted');
+            await vi.waitFor(
+              async () =>
+                expect((await operations()).map(({ status }) => status)).toEqual([
+                  'interrupted',
+                  'interrupted',
+                ]),
+              { interval: 100, timeout: 30_000 },
+            );
+            resolve();
+          },
+          end: 'interrupted',
+          replies: [activate, dispatch(), { hold: promise, text: 'It says' }],
+        },
+        'go-v1',
+      );
+      expect(flow.requests).toHaveLength(3);
+      expect(flow.stored.at(-1)).toMatchObject({ threads: [{ status: 'cancel' }] });
     });
   });
 

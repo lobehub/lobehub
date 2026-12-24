@@ -41,8 +41,6 @@ message TurnContext {
   // Context snapshots that only the previous engine's store holds, by
   // assistant message ID.
   map<string, string> snapshots_json = 3;
-  // Documents, files and other sources whose access is checked before use.
-  repeated string source_ids = 4;
 }
 
 message Toolset {
@@ -64,15 +62,12 @@ message Tool {
   string source = 3;
   // server, device or client.
   string executor = 4;
-  // Changes only when the grant of this very tool changes.
-  string grant_revision = 5;
 }
 
 message Device {
   string id = 1;
-  string owner_id = 2;
-  string working_directory = 3;
-  string info_json = 4;
+  string working_directory = 2;
+  string info_json = 3;
 }
 
 message Approval {
@@ -91,18 +86,16 @@ message ModelRoute {
   string api_type = 3;
   // base URL, default headers and adapter switches. No credentials.
   string options_json = 4;
-  // Sampling and reasoning settings of the request.
-  string params_json = 5;
   // Model card: window, output limit, abilities, pricing.
-  string card_json = 6;
-  Credential credential = 7;
+  string card_json = 5;
+  Credential credential = 6;
   // The deployment pays. The call goes through its model gateway.
-  bool billed = 8;
-  string rewrites_json = 9;
+  bool billed = 7;
+  string rewrites_json = 8;
   // Digest of everything here that changes the request body.
-  string revision = 10;
-  string router_id = 11;
-  string channel_id = 12;
+  string revision = 9;
+  string router_id = 10;
+  string channel_id = 11;
 }
 
 // Encrypted with the deployment key. Never logged, stored or traced.
@@ -133,6 +126,5 @@ message TurnLimits {
 message TracePolicy {
   bool record = 1;
   string prefix = 2;
-  uint32 retention_days = 3;
-  bool capture_signals = 4;
+  bool capture_signals = 3;
 }
