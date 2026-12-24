@@ -23,6 +23,8 @@ export const goGatewayLogin = (
             workspaceId,
           );
         },
+        // The gateway takes nothing but tickets, so a failed request must not send the login.
+        requireFreshToken: true,
         tokenType: 'jwt' as const,
       }
     : {};

@@ -19,9 +19,11 @@ export const goGatewayLogin = ({
   deviceId: string;
   getAuth: () => GoGatewayCredential | Promise<GoGatewayCredential>;
   workspaceId?: string;
-}): Pick<GatewayClientOptions, 'deviceId' | 'getToken' | 'tokenType'> => ({
+}): Pick<GatewayClientOptions, 'deviceId' | 'getToken' | 'requireFreshToken' | 'tokenType'> => ({
   deviceId,
   getToken: async () =>
     requestGoGatewayTicket(await getAuth(), { deviceId, kind: 'device' }, workspaceId),
+  // The gateway takes nothing but tickets, so a failed request must not send the login.
+  requireFreshToken: true,
   tokenType: 'jwt',
 });

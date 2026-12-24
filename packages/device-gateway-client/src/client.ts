@@ -139,6 +139,12 @@ export interface GatewayClientOptions {
    * host whose kernel reports `linux`, or `ios` / `android` from a mobile client).
    */
   platform?: string;
+  /**
+   * Dial only with a token `getToken` has just returned. For a gateway that takes one-time
+   * tickets, where neither `token` nor an earlier ticket can log in, however long it is valid.
+   * Without a fresh token the dial is skipped and tried again like any failed one.
+   */
+  requireFreshToken?: boolean;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -206,6 +212,7 @@ export class GatewayClient extends EventEmitter {
 
   private gatewayUrl: string;
   private getToken?: GatewayClientOptions['getToken'];
+  private requireFreshToken: boolean;
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -226,6 +233,7 @@ export class GatewayClient extends EventEmitter {
     this.userAgent = options.userAgent;
     this.gatewayUrl = options.gatewayUrl || DEFAULT_GATEWAY_URL;
     this.getToken = options.getToken;
+    this.requireFreshToken = options.requireFreshToken ?? false;
     this.deviceId = options.deviceId || randomUUID();
     this.connectionId = options.connectionId || randomUUID();
     this.channel = options.channel;
@@ -440,6 +448,7 @@ export class GatewayClient extends EventEmitter {
 
     if (this.getToken) {
       let freshToken: string | null | undefined;
+      let failure: Error | undefined;
       let tokenTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         freshToken = await Promise.race([
@@ -453,8 +462,8 @@ export class GatewayClient extends EventEmitter {
         ]);
       } catch (error) {
         if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
-        const msg = error instanceof Error ? error.message : String(error);
-        this.logger.warn(`Failed to fetch auth token before connecting: ${msg}`);
+        failure = error instanceof Error ? error : new Error(String(error));
+        this.logger.warn(`Failed to fetch auth token before connecting: ${failure.message}`);
       } finally {
         if (tokenTimer) clearTimeout(tokenTimer);
       }
@@ -463,15 +472,21 @@ export class GatewayClient extends EventEmitter {
 
       if (freshToken) {
         this.token = freshToken;
-      } else if (!this.token || isJwtExpired(this.token)) {
+      } else if (this.requireFreshToken || !this.token || isJwtExpired(this.token)) {
         this.logger.warn(
-          'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',
+          this.requireFreshToken
+            ? 'Skipping WebSocket connect: getToken did not return a fresh token'
+            : 'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',
         );
         if (this.autoReconnect) {
           this.setStatus('reconnecting');
           this.scheduleReconnect();
         } else {
           this.setStatus('disconnected');
+          // Nothing will try again, so this is the only word on why there is no connection.
+          if (this.requireFreshToken && failure && this.listenerCount('error') > 0) {
+            this.emit('error', failure);
+          }
           this.emit('disconnected');
         }
         return;

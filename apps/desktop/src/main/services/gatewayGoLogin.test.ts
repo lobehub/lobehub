@@ -17,19 +17,20 @@ describe('goGatewayLogin', () => {
   it('dials with a ticket, and never with the login', async () => {
     const fetchMock = vi.fn(async () => Response.json({ token: 'ticket' }));
     vi.stubGlobal('fetch', fetchMock);
-    const { getToken, tokenType } = goGatewayLogin(
+    const { getToken, requireFreshToken, tokenType } = goGatewayLogin(
       session('go-v1'),
       async () => 'login',
       'laptop',
       'team',
     );
     expect(tokenType).toBe('jwt');
+    // The login the client was created with is no ticket.
+    expect(requireFreshToken).toBe(true);
     await expect(getToken!()).resolves.toBe('ticket');
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       'https://app.test/api/loop/v1/tickets/device',
       expect.objectContaining({ headers: expect.objectContaining({ 'X-Workspace-Id': 'team' }) }),
     );
-    // A null would let the client fall back to the login it was created with.
     const signedOut = goGatewayLogin(session('go-v1'), async () => null, 'laptop');
     await expect(signedOut.getToken!()).rejects.toThrow('No current login');
   });
