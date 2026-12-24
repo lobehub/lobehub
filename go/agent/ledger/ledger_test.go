@@ -288,7 +288,10 @@ func TestSignalsAreOrderedAndOnce(t *testing.T) {
 		t.Fatalf("seq %d", r.Seq)
 	}
 	one.Body = []byte("different")
-	f.signal(l, one, Conflict, "signal")
+	// What came first under this ID may be older than what was taken since.
+	if r := f.signal(l, one, Conflict, "signal"); r.Seq != 1 {
+		t.Fatalf("seq %d", r.Seq)
+	}
 	if err := c.Save(f.ctx, Change{Current: true}); !errors.Is(err, ErrAhead) {
 		t.Fatalf("decided without the signals: %v", err)
 	}

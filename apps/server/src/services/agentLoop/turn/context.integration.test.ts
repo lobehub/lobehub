@@ -24,6 +24,7 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import type { HostOperation } from '../host/operation';
 import { openAsk } from '../start/ask';
 import { acceptedTurn } from '../start/launch';
+import { renew } from '../start/renew';
 import { contextSummary, previewContext } from './context';
 import { switchModel } from './model';
 import { answer, type FakeTurn, fakeTurn } from './turn.testHelper';
@@ -201,6 +202,36 @@ describe('another model for a turn that runs', () => {
     );
     expect(go.signal).not.toHaveBeenCalled();
     expect(await chosen()).toBeUndefined();
+  });
+
+  it('stays the last one the engine took, whatever arrives again', async () => {
+    const third = { model: 'gpt-4o-mini', provider: 'openai' };
+    const ask = (commandId: string, to: object, status: SignalStatus, acceptedSeq: bigint) => {
+      const currentJson = status === SignalStatus.CONFLICT ? '{"conflict":"signal"}' : undefined;
+      go.signal.mockResolvedValueOnce(answer(status, { acceptedSeq, currentJson }));
+      return switchModel(go, caller, operationId, { commandId, ...first, ...to }, deployment);
+    };
+    await ask('a', other, SignalStatus.ACCEPTED, 3n);
+    expect(await chosen()).toMatchObject(other);
+    await ask('b', third, SignalStatus.ACCEPTED, 5n);
+    // Its credentials are sealed anew, so the engine sees another signal.
+    await ask('a', other, SignalStatus.CONFLICT, 3n);
+    expect(await chosen()).toMatchObject(third);
+    await ask('a', other, SignalStatus.DUPLICATE, 3n);
+    expect(await chosen()).toMatchObject(third);
+    // The answer to the last one was lost before it was kept.
+    await ask('c', other, SignalStatus.CONFLICT, 6n);
+    expect(await chosen()).toMatchObject(other);
+  });
+
+  it('is kept when a decision has the turn worked out meanwhile', async () => {
+    const renewal = await renew(db, deployment, await operationOf(), {
+      parentMessageId: acceptedTurn(await operationOf())!.assistantMessageId,
+    });
+    go.signal.mockResolvedValueOnce(answer(SignalStatus.ACCEPTED, { acceptedSeq: 2n }));
+    await change();
+    await renewal.keep();
+    expect(await chosen()).toMatchObject(other);
   });
 
   it('is refused when the engine cannot take it, and may be asked for again', async () => {

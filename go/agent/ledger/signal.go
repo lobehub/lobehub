@@ -59,7 +59,8 @@ const (
 
 type Receipt struct {
 	Status Status
-	Seq    uint64
+	// Seq is the place of the signal, or of the first one with its ID.
+	Seq uint64
 	// Detail names the conflict, or is the grant of a claimed tool.
 	Detail string
 }
@@ -83,6 +84,9 @@ func (l *Ledger) Signal(ctx context.Context, s Signal) (Receipt, error) {
 	switch r.Status {
 	case Conflict:
 		r.Detail = text(rest[0])
+		if len(rest) > 1 {
+			r.Seq = uint64(number(rest[1]))
+		}
 	case Accepted, Duplicate:
 		r.Seq = uint64(number(rest[0]))
 		if len(rest) > 1 {

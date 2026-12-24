@@ -9,7 +9,7 @@ import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { rethrowLoopAdmissionError } from '../admissionError';
 import { isEnded } from '../host/operation';
-import { keepAsk, openAsk, restoreSource } from '../start/ask';
+import { openAsk, restoreSource, updateAsk } from '../start/ask';
 import { buildRunState, collectContext } from '../start/collect';
 import { acceptedTurn } from '../start/launch';
 import { modelMaterials } from '../start/materials';
@@ -70,11 +70,16 @@ export async function switchModel(
   // Credentials are sealed anew, so the same command never looks the same twice.
   const isRepeated = answer?.status === SignalStatus.CONFLICT && conflictOf(answer) === 'signal';
   if (
-    !isRepeated &&
-    answer?.status !== SignalStatus.ACCEPTED &&
-    answer?.status !== SignalStatus.DUPLICATE
+    !answer ||
+    (!isRepeated &&
+      answer.status !== SignalStatus.ACCEPTED &&
+      answer.status !== SignalStatus.DUPLICATE)
   )
     throw conflict('The turn cannot change its model now');
-  // A decision has the turn worked out again, which must not bring the old model back.
-  await keepAsk(db, deployment, turnId, { ...asked, chosen: { model, provider } });
+  // A decision has the turn worked out again, which must not bring the old model
+  // back. Neither must a command that arrives again after a later one.
+  const seq = Number(answer.acceptedSeq);
+  await updateAsk(db, deployment, turnId, (ask) =>
+    seq > (ask.chosen?.seq ?? 0) ? { ...ask, chosen: { model, provider, seq } } : ask,
+  );
 }

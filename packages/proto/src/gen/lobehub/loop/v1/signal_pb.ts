@@ -117,6 +117,8 @@ export type SignalResponse = Message<"lobehub.loop.v1.SignalResponse"> & {
   status: SignalStatus;
 
   /**
+   * For a signal ID that was taken before, the number it got then.
+   *
    * @generated from field: uint64 accepted_seq = 2;
    */
   acceptedSeq: bigint;

@@ -10,7 +10,7 @@ import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import type { HostOperation } from '../host/operation';
-import { askOf, keepAsk, openAsk, type TurnAsk, turnDeps } from './ask';
+import { askOf, openAsk, type TurnAsk, turnDeps, updateAsk } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { acceptedTurn, storedHooks } from './launch';
@@ -155,14 +155,14 @@ export async function renew(
         ...(deviceId && { deviceId }),
       });
       const { turn, ...next } = askOf(source);
-      await keepAsk(db, deployment, operation.id, {
+      await updateAsk(db, deployment, operation.id, ({ chosen }) => ({
         ...next,
-        chosen: ask.chosen,
+        chosen,
         // The turn still begins with the message it answers.
         prompt: ask.prompt,
         requestTriggerMetadata: ask.requestTriggerMetadata,
         turn: { ...turn, userMessageId: ask.turn.userMessageId },
-      });
+      }));
     },
     plan,
   };

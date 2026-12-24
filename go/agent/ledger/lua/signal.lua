@@ -9,7 +9,7 @@ local function same(receipt) return string.match(receipt, "^%d+:(.*)$") == diges
 
 local prior = redis.call("HGET", inbox, "id:" .. signal)
 if prior then
-  if not same(prior) then return {"conflict", "signal"} end
+  if not same(prior) then return {"conflict", "signal", seqOf(prior)} end
   return {"duplicate", seqOf(prior)}
 end
 

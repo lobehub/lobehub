@@ -307,9 +307,10 @@ func (*SignalRequest_ToolInput) isSignalRequest_Kind() {}
 func (*SignalRequest_ClaimClientTool) isSignalRequest_Kind() {}
 
 type SignalResponse struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Status      SignalStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=lobehub.loop.v1.SignalStatus" json:"status,omitempty"`
-	AcceptedSeq uint64                 `protobuf:"varint,2,opt,name=accepted_seq,json=acceptedSeq,proto3" json:"accepted_seq,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status SignalStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=lobehub.loop.v1.SignalStatus" json:"status,omitempty"`
+	// For a signal ID that was taken before, the number it got then.
+	AcceptedSeq uint64 `protobuf:"varint,2,opt,name=accepted_seq,json=acceptedSeq,proto3" json:"accepted_seq,omitempty"`
 	// What a conflicting or ended signal found instead.
 	CurrentJson string `protobuf:"bytes,3,opt,name=current_json,json=currentJson,proto3" json:"current_json,omitempty"`
 	// Grant to execute a claimed client tool.

@@ -34,6 +34,7 @@ enum SignalStatus {
 
 message SignalResponse {
   SignalStatus status = 1;
+  // For a signal ID that was taken before, the number it got then.
   uint64 accepted_seq = 2;
   // What a conflicting or ended signal found instead.
   string current_json = 3;

@@ -91,8 +91,8 @@ export interface TurnAsk {
   /** Where the agent runs in this turn, which a project or a sandbox may change. */
   agencyConfig?: RunSource['agent']['agentConfig']['agencyConfig'];
   attachments: { fileIds?: string[]; warnings: string[] };
-  /** The model somebody chose for the rest of the turn. */
-  chosen?: { model: string; provider: string };
+  /** The model somebody chose for the rest of the turn, by the signal with this number. */
+  chosen?: { model: string; provider: string; seq: number };
   fileTypes?: (string | undefined)[];
   /** The turn may read the conversations of visitors. */
   includesVisitors: boolean;
@@ -149,21 +149,35 @@ export const sealAsk = async (deployment: LoopDeployment, turnId: string, ask: T
 export const openAsk = (deployment: LoopDeployment, turnId: string, sealed: string) =>
   open<TurnAsk>(context(deployment, turnId), Buffer.from(sealed, 'base64'));
 
-/** Puts what a later look at the turn starts from into its row. */
-export async function keepAsk(
+/**
+ * Puts what a later look at the turn starts from into its row. A decision and a
+ * choice of a model may do so at the same time, so each works on what is stored
+ * by then.
+ */
+export const updateAsk = (
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   turnId: string,
-  ask: TurnAsk,
-) {
-  const sealed = await sealAsk(deployment, turnId, ask);
-  await db
-    .update(agentOperations)
-    .set({
-      metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,ask}', to_jsonb(${sealed}::text))`,
-    })
-    .where(eq(agentOperations.id, turnId));
-}
+  change: (ask: TurnAsk) => TurnAsk,
+) =>
+  db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ sealed: sql<string | null>`${agentOperations.metadata} #>> '{loop,ask}'` })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId))
+      .for('update');
+    if (!row?.sealed) return;
+    const ask = await openAsk(deployment, turnId, row.sealed);
+    const next = change(ask);
+    if (next === ask) return;
+    const sealed = await sealAsk(deployment, turnId, next);
+    await tx
+      .update(agentOperations)
+      .set({
+        metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,ask}', to_jsonb(${sealed}::text))`,
+      })
+      .where(eq(agentOperations.id, turnId));
+  });
 
 /** Loaded late: this service reaches most of the server, this file included. */
 export async function turnDeps(
