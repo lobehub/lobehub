@@ -4,7 +4,9 @@ import {
   ordinaryFileAccessScope,
   type UIChatMessage,
 } from '@lobechat/types';
+import { eq, sql } from 'drizzle-orm';
 
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { ExecAgentTurnDeps } from '@/server/services/aiAgent/pipeline/execTurn';
@@ -89,6 +91,8 @@ export interface TurnAsk {
   /** Where the agent runs in this turn, which a project or a sandbox may change. */
   agencyConfig?: RunSource['agent']['agentConfig']['agencyConfig'];
   attachments: { fileIds?: string[]; warnings: string[] };
+  /** The model somebody chose for the rest of the turn. */
+  chosen?: { model: string; provider: string };
   fileTypes?: (string | undefined)[];
   /** The turn may read the conversations of visitors. */
   includesVisitors: boolean;
@@ -144,6 +148,22 @@ export const sealAsk = async (deployment: LoopDeployment, turnId: string, ask: T
 
 export const openAsk = (deployment: LoopDeployment, turnId: string, sealed: string) =>
   open<TurnAsk>(context(deployment, turnId), Buffer.from(sealed, 'base64'));
+
+/** Puts what a later look at the turn starts from into its row. */
+export async function keepAsk(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  ask: TurnAsk,
+) {
+  const sealed = await sealAsk(deployment, turnId, ask);
+  await db
+    .update(agentOperations)
+    .set({
+      metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,ask}', to_jsonb(${sealed}::text))`,
+    })
+    .where(eq(agentOperations.id, turnId));
+}
 
 /** Loaded late: this service reaches most of the server, this file included. */
 export async function turnDeps(

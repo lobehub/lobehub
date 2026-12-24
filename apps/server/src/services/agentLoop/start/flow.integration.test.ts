@@ -422,6 +422,101 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
         send: asking,
       }));
     });
+
+    type Change = Partial<typeof agents.$inferInsert>;
+    /** Approves the only call there is, after the agent changed. */
+    const approve = async (
+      { db, send, until, waitingCalls }: Stage,
+      change?: Change,
+      params: Partial<InternalExecAgentParams> = asking,
+    ) => {
+      await until(...waiting);
+      if (change) await db.update(agents).set(change).where(eq(agents.id, agentId));
+      const [{ messageId, toolCallId }] = await waitingCalls();
+      await send({
+        parentMessageId: messageId,
+        resumeApproval: { decision: 'approved', parentMessageId: messageId, toolCallId },
+        ...params,
+      });
+    };
+    const meanwhile: Record<string, Change> = {
+      'got another model': { model: 'gpt-4.1-mini' },
+      'was renamed and got another tool': { plugins: ['builtin-calculator'], title: 'Renamed' },
+      'was told something else': { systemRole: 'You answer in two sentences.' },
+    };
+    for (const [what, change] of Object.entries(meanwhile))
+      it(`approves after the agent ${what}`, async () => {
+        await compare(() => ({
+          act: (stage) => approve(stage, change),
+          replies: [{ calls: [look('call_1')] }, { text: 'I can write.' }],
+          send: asking,
+        }));
+      });
+
+    // The previous engine started a run that knew nothing of these.
+    const chosen: Record<string, Partial<InternalExecAgentParams>> = {
+      'a model': { model: 'gpt-4.1-mini', provider: 'openai' },
+      'instructions': { instructions: 'Mention the weather.' },
+      'tools': { additionalPluginIds: ['builtin-calculator'], selectedToolIds: ['lobe-creds'] },
+    };
+    for (const [what, first] of Object.entries(chosen))
+      it(`forgets ${what} the first message chose`, async () => {
+        await compare(() => ({
+          act: (stage) => approve(stage),
+          replies: [{ calls: [look('call_1')] }, { text: 'I can write.' }],
+          send: { ...asking, ...first },
+        }));
+      });
+
+    it('approves twice, and the agent changes each time', async () => {
+      await compare(() => ({
+        act: async (stage) => {
+          await approve(stage, { systemRole: 'You answer in two sentences.' });
+          await stage.vendorAsked(2);
+          await approve(stage, { model: 'gpt-4.1-mini', plugins: ['builtin-calculator'] });
+        },
+        replies: [
+          {
+            calls: [
+              {
+                args: { identifiers: ['lobe-creds'] },
+                id: 'call_1',
+                name: 'lobe-activator____activateTools',
+              },
+            ],
+          },
+          { calls: [look('call_2')] },
+          { text: 'I can write.' },
+        ],
+        send: asking,
+      }));
+    });
+
+    it('approves after a tool that was activated is turned off', async () => {
+      await compare(() => ({
+        act: async (stage) => {
+          await approve(stage);
+          await stage.vendorAsked(2);
+          await approve(stage, {
+            plugins: [{ identifier: 'lobe-creds', mode: 'disabled' }] as never,
+          });
+        },
+        replies: [
+          {
+            calls: [
+              {
+                args: { identifiers: ['lobe-creds'] },
+                id: 'call_1',
+                name: 'lobe-activator____activateTools',
+              },
+            ],
+          },
+          { calls: [look('call_2')] },
+          { text: 'I can write.' },
+        ],
+        send: asking,
+      }));
+    });
   });
 
   describe('questions', { timeout: 120_000 }, () => {
@@ -442,9 +537,13 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
     for (const outcome of ['submitted', 'skipped'] as const)
       it(outcome, async () => {
         await compare(() => ({
-          act: async ({ note, send, until, waitingCalls }) => {
+          act: async ({ db, note, send, until, waitingCalls }) => {
             await until(...waiting);
             await note();
+            await db
+              .update(agents)
+              .set({ plugins: ['builtin-calculator'], title: 'Renamed' })
+              .where(eq(agents.id, agentId));
             const [{ messageId, toolCallId }] = await waitingCalls();
             await send({
               parentMessageId: messageId,

@@ -83,7 +83,7 @@ const readTurn = async (db: LobeChatDatabase, turnId: string) => {
 const waitsForGo = (operation: HostOperation | undefined): operation is HostOperation =>
   !!operation && operation.status === 'running' && !acceptedTurn(operation)?.epoch;
 
-const storedHooks = ({ metadata }: HostOperation) =>
+export const storedHooks = ({ metadata }: HostOperation) =>
   ((metadata?._hooks as SerializedAgentHook[] | undefined) ?? []).map(({ type }) => type);
 
 type Client = Pick<ReturnType<typeof turnClient>, 'getView' | 'start'>;

@@ -18,6 +18,8 @@ import {
 } from '@/server/modules/AgentLoop/proto/turn_pb';
 import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
 
+import type { HostOperation } from '../host/operation';
+import type { Renewal, RenewalParams } from '../start/renew';
 import { insist, turnClient } from './client';
 
 export interface SignalInit {
@@ -32,6 +34,8 @@ export interface TurnServices {
   db: LobeChatDatabase;
   estimate: (request: EstimateContextRequest) => Promise<EstimateContextResponse>;
   purge: (turnId: string) => Promise<void>;
+  /** Works out what a turn goes on with after a decision. */
+  renew: (operation: HostOperation, request: RenewalParams) => Promise<Renewal>;
   /** Does what follows an event of a turn, as when Go sends it. */
   report: (event: TurnEvent) => Promise<unknown>;
   /** The same `signalId` always gets the first result. Undefined without a record of the turn. */
@@ -50,6 +54,10 @@ export function turnServices(
     estimate: (request) => client.estimateContext(request),
     purge: async (turnId) => {
       await insist(() => client.purge({ turnId }));
+    },
+    renew: async (operation, request) => {
+      const { renew } = await import('../start/renew');
+      return renew(db, deployment, operation, request);
     },
     report: async (event) => {
       // Loaded late: finishing a turn reaches most of the server, and this file with it.

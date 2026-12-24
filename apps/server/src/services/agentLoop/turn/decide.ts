@@ -1,4 +1,4 @@
-import type { ExecAgentResult } from '@lobechat/types';
+import { type ExecAgentResult, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { eq } from 'drizzle-orm';
 
@@ -17,17 +17,17 @@ import {
   validateToolResultResume,
 } from '@/server/services/aiAgent/pipeline/approvalResume';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';
-import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import type { HostOperation } from '../host/operation';
+import type { RenewalParams } from '../start/renew';
 import { turnNotFound, visitorOf } from './access';
-import { approvalAfterReview, approvalFor } from './approval';
+import { approvalAfterReview, approvalFor, interventionConfigOf } from './approval';
 import { carryOutResolution, sendDecisions } from './decisions';
 import { isTurn } from './identity';
 import type { TurnServices } from './services';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
-type Services = Pick<TurnServices, 'db' | 'report' | 'signal' | 'store'>;
+type Services = Pick<TurnServices, 'db' | 'renew' | 'report' | 'signal' | 'store'>;
 
 async function readOperation(
   { db }: Services,
@@ -86,7 +86,19 @@ async function continued(
 export async function dispatchTurnResolution(
   services: Services,
   resolution: ClaimedResolution,
-  { actorId, visitor }: { actorId: string; visitor: boolean },
+  {
+    accepts,
+    actorId,
+    visitor,
+  }: {
+    /** What the client that decided can show, when it goes on watching. */
+    accepts?: Pick<
+      RenewalParams,
+      'acceptsArtboardWorks' | 'acceptsFileWorks' | 'acceptsImageToolErrorCard'
+    >;
+    actorId: string;
+    visitor: boolean;
+  },
 ) {
   const { ownerUserId, runtimeAction: action, workspaceId } = resolution;
   const operation = await readOperation(services, action.operationId, {
@@ -94,31 +106,24 @@ export async function dispatchTurnResolution(
     workspaceId,
   });
   const goesOn = action.type === 'resume_approval' || action.type === 'resume_tool_result';
-  const status = await carryOutResolution(
-    services,
-    operation,
-    resolution,
-    actorId,
-    goesOn ? await approvalAfterReview(services, operation, visitor) : undefined,
-  );
+  const approval = goesOn ? await approvalAfterReview(services, operation, visitor) : undefined;
+  const status = await carryOutResolution(services, operation, resolution, actorId, {
+    approval,
+    renewal: goesOn
+      ? {
+          ...accepts,
+          appContext: action.appContext as RenewalParams['appContext'],
+          parentMessageId: action.parentMessageId,
+          trigger: visitor ? RequestTrigger.AgentShare : RequestTrigger.Chat,
+          userInterventionConfig: approval && interventionConfigOf(approval),
+        }
+      : undefined,
+  });
   return {
     execution: goesOn ? await continued(services, operation, action.parentMessageId) : undefined,
     status,
   };
 }
-
-type ResumeParams = Pick<
-  InternalExecAgentParams,
-  | 'appContext'
-  | 'approvalResolutionRequestId'
-  | 'approvalSourceOperationId'
-  | 'parentMessageId'
-  | 'resumeApproval'
-  | 'resumeApprovals'
-  | 'resumeToolResult'
-  | 'shareGate'
-  | 'userInterventionConfig'
->;
 
 /**
  * A decision sent as another run of the agent, which is how clients without the
@@ -137,7 +142,7 @@ export async function decideByRun(
     userId: string;
     workspaceId?: string;
   },
-  params: ResumeParams,
+  params: RenewalParams,
 ): Promise<ExecAgentResult | undefined> {
   const { resumeApproval, resumeApprovals, resumeToolResult, shareGate } = params;
   // Any other number of answers is refused by the run.
@@ -165,6 +170,9 @@ export async function decideByRun(
     : await validateApprovalDecisions(messageModel, input);
   const turn = services();
   const operation = await readOperation(turn, sourceOperationId!, { userId, workspaceId });
+  const userInterventionConfig = params.userInterventionConfig ?? {
+    approvalMode: shareGate ? ('manual' as const) : ('headless' as const),
+  };
   await sendDecisions(turn, {
     action: resumeToolResult
       ? { ...resumeToolResult, type: 'resume_tool_result' }
@@ -174,12 +182,9 @@ export async function decideByRun(
           type: 'resume_approval',
         },
     actorId: shareGate?.visitorUserId ?? userId,
-    approval: await approvalFor(
-      turn,
-      operation.id,
-      params.userInterventionConfig ?? { approvalMode: shareGate ? 'manual' : 'headless' },
-    ),
+    approval: await approvalFor(turn, operation.id, userInterventionConfig),
     operation,
+    renewal: { ...params, userInterventionConfig },
     resolutionId: params.approvalResolutionRequestId ?? `legacy_${nanoid()}`,
   });
   return continued(turn, operation, target.parentMessageId);

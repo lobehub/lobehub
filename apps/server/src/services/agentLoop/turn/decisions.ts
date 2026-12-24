@@ -1,5 +1,5 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import {
@@ -9,7 +9,7 @@ import {
   rollbackAgentInterventionResolution,
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
-import { agentOperations } from '@/database/schemas';
+import { agentOperations, messagePlugins } from '@/database/schemas';
 import type { Approval } from '@/server/modules/AgentLoop/proto/input_pb';
 import { type DecisionSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
@@ -18,13 +18,14 @@ import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';
 import { closeReviews } from '../host/approvals';
 import { type HostOperation, isEnded } from '../host/operation';
 import { controlResult } from '../host/resultControl';
+import type { RenewalParams } from '../start/renew';
 import type { SignalInit, TurnServices } from './services';
 import { stopTurn } from './stop';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 
-export type DecisionServices = Pick<TurnServices, 'db' | 'report' | 'signal'>;
+export type DecisionServices = Pick<TurnServices, 'db' | 'renew' | 'report' | 'signal'>;
 
 type SettledStatus = Exclude<AgentInterventionReviewStatus, 'pending' | 'unavailable'>;
 
@@ -63,6 +64,8 @@ export interface DecisionRequest {
   /** Settings for the later calls of the turn, as the previous continuation got them. */
   approval?: Approval;
   operation: HostOperation;
+  /** The run the previous engine would start for it. Only a stop starts none. */
+  renewal?: RenewalParams;
   /** The same ID always decides the same way. A repeated request changes nothing. Only a stop may lack one. */
   resolutionId?: string;
 }
@@ -174,11 +177,41 @@ export async function sendDecisions(services: DecisionServices, request: Decisio
     });
   }
   const decisions = await decisionsOf(model, request);
-  for (const decision of decisions)
+  const { keep, plan } = await services.renew(operation, request.renewal ?? {});
+  for (const [index, decision] of decisions.entries())
     await send(decision.toolMessageId!, {
       case: 'decision',
-      value: { ...decision, approval, batchSize: decisions.length, resolutionId },
+      value: {
+        ...decision,
+        approval,
+        batchSize: decisions.length,
+        plan: index === 0 ? plan : undefined,
+        resolutionId,
+      },
     });
+  // The turn goes on by now. Only a later look at it would start from old settings.
+  await keep().catch((error) => {
+    console.error('[AgentLoop] The request of a turn was not renewed', {
+      error,
+      turnId: operation.id,
+    });
+  });
+}
+
+const cardsOf = (action: DecidedAction) =>
+  action.type === 'resume_approval'
+    ? action.decisions.map(({ parentMessageId }) => parentMessageId)
+    : action.type === 'stop'
+      ? action.toolMessageIds
+      : [action.parentMessageId];
+
+/** Whether every card is as it was before anybody decided. */
+async function areOpen({ db }: DecisionServices, { userId }: HostOperation, action: DecidedAction) {
+  const rows = await db
+    .select({ intervention: messagePlugins.intervention })
+    .from(messagePlugins)
+    .where(and(eq(messagePlugins.userId, userId), inArray(messagePlugins.id, cardsOf(action))));
+  return rows.every(({ intervention }) => intervention?.status === 'pending');
 }
 
 /**
@@ -191,25 +224,35 @@ export async function carryOutResolution(
   operation: HostOperation,
   resolution: ClaimedResolution,
   actorId: string,
-  approval?: Approval,
+  next: Pick<DecisionRequest, 'approval' | 'renewal'> = {},
 ) {
   const { claimId, ownerUserId, resolutionRequestId, runtimeAction: action } = resolution;
   if (action.type === 'heterogeneous_response')
     throw new Error('An external agent does not run on the Go engine');
   const workspaceId = resolution.workspaceId ?? operation.workspaceId ?? undefined;
   const claim = { actorUserId: actorId, claimId, ownerUserId, resolutionRequestId, workspaceId };
+  let isSent = false;
+  const signal: DecisionServices['signal'] = (init) => {
+    isSent = true;
+    return services.signal(init);
+  };
   try {
-    await sendDecisions(services, {
-      action,
-      actorId,
-      approval,
-      operation,
-      resolutionId: resolutionRequestId,
-    });
+    await sendDecisions(
+      { ...services, signal },
+      {
+        ...next,
+        action,
+        actorId,
+        operation,
+        resolutionId: resolutionRequestId,
+      },
+    );
   } catch (error) {
     if (
       error instanceof HumanApprovalAlreadyResolvedError ||
-      error instanceof StopPendingApprovalRejectedError
+      error instanceof StopPendingApprovalRejectedError ||
+      // An earlier try of the same request may have reached the turn.
+      (!isSent && (await areOpen(services, operation, action)))
     ) {
       await rollbackAgentInterventionResolution(claim);
       // Too late for the `finished` event to close what is open again now.

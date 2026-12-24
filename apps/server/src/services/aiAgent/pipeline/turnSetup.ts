@@ -278,46 +278,36 @@ export class RequestedDeviceIgnoredError extends Error {
   }
 }
 
+/** What a turn runs as, before any of its messages are written. */
+export type TurnTarget = Omit<
+  TurnSetupResult,
+  | 'assistantMessageId'
+  | 'priorMessages'
+  | 'requestTriggerMetadata'
+  | 'runAttachments'
+  | 'selfMessageIds'
+  | 'userMessageId'
+>;
+
 /**
- * Stage 3 + the shared turn setup of {@link AiAgentService.execAgent}: topic
- * creation/reuse (with the topic-pinned model), device-access policy, hetero
- * detection, attachment ingestion, and persisting the user + assistant turn.
- *
- * Everything here runs for BOTH hetero and normal agents, so it lives before
- * the execution fork and both branches consume the same records. Keeping it in
- * one place is what guarantees the hetero path can't drift from the standard
- * path again (the bot-image bug came from the hetero branch re-implementing —
- * and skipping — this step).
+ * The topic of a turn, and the model and the device it runs on there. Writes
+ * nothing when the turn goes on in a topic (`resume`).
  */
-export const setupTurn = async (
+export const resolveTurnTarget = async (
   deps: TurnSetupDeps,
   input: TurnSetupInput,
-): Promise<TurnSetupResult> => {
+): Promise<TurnTarget> => {
   const {
     agentConfig,
-    agentSlug,
-    agentSender,
     appContext,
-    assistantAgentId,
-    attachedFileIds,
-    batchApprovalAnchorId,
     botContext,
-    botSender,
     clientIds,
-    continuationAssistantId,
-    conversationAgentId,
-    createdThreadId,
-    externalOrigin,
     cronJobId,
     webhookThread,
     openedByTopicId,
     extensions,
-    files,
-    hasMentionedAgents,
     modelOverride,
     operationTaskId,
-    parentMessageId,
-    persistedUserMessageId,
     prompt,
     providerOverride,
     requestedDeviceId,
@@ -326,17 +316,10 @@ export const setupTurn = async (
     resolvedAgentId,
     resume,
     reusedTopic,
-    runFromHistory,
-    selectedSkillIds,
-    selectedToolIds,
-    sentAt: sentAtPromise,
     shareGate,
-    sourceDeviceId,
-    steer,
     throwIfExecutionAborted,
     title,
     trigger,
-    userMessage,
   } = input;
 
   let topicId = appContext?.topicId;
@@ -806,6 +789,77 @@ export const setupTurn = async (
   const isHeteroAgent = !!heteroProviderType || isHeterogeneousAgentModelId(model);
   const heteroType = (heteroProviderType ?? model) as HeterogeneousAgentType;
 
+  return {
+    canUseDevice,
+    deviceAccessReason,
+    editingAgentId,
+    effectiveRequestedDeviceId,
+    heteroType,
+    heterogeneousProvider,
+    isFixedDeviceTarget,
+    isHeteroAgent,
+    model,
+    pinnedHeterogeneousTopicModel,
+    pinnedHeterogeneousTopicSources,
+    projectId: turnProjectId,
+    provider,
+    requestedDeviceId: resolvedRequestedDeviceId,
+    topicBoundDeviceId,
+    topicEditingGroupId,
+    topicId,
+  };
+};
+
+/**
+ * Stage 3 + the shared turn setup of {@link AiAgentService.execAgent}: topic
+ * creation/reuse (with the topic-pinned model), device-access policy, hetero
+ * detection, attachment ingestion, and persisting the user + assistant turn.
+ *
+ * Everything here runs for BOTH hetero and normal agents, so it lives before
+ * the execution fork and both branches consume the same records. Keeping it in
+ * one place is what guarantees the hetero path can't drift from the standard
+ * path again (the bot-image bug came from the hetero branch re-implementing —
+ * and skipping — this step).
+ */
+export const setupTurn = async (
+  deps: TurnSetupDeps,
+  input: TurnSetupInput,
+): Promise<TurnSetupResult> => {
+  const {
+    agentConfig,
+    agentSlug,
+    agentSender,
+    appContext,
+    assistantAgentId,
+    attachedFileIds,
+    batchApprovalAnchorId,
+    botContext,
+    botSender,
+    clientIds,
+    continuationAssistantId,
+    conversationAgentId,
+    createdThreadId,
+    externalOrigin,
+    files,
+    hasMentionedAgents,
+    parentMessageId,
+    persistedUserMessageId,
+    prompt,
+    resolvedAgentId,
+    runFromHistory,
+    selectedSkillIds,
+    selectedToolIds,
+    sentAt: sentAtPromise,
+    shareGate,
+    sourceDeviceId,
+    steer,
+    throwIfExecutionAborted,
+    trigger,
+    userMessage,
+  } = input;
+  const target = await resolveTurnTarget(deps, input);
+  const { editingAgentId, heteroType, isHeteroAgent, model, provider, topicId } = target;
+
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
   // Only a person's own send carries the device they typed on: a share visitor
   // acts on someone else's agent, and bot / agent turns have no such device.
@@ -1092,28 +1146,12 @@ export const setupTurn = async (
   }
 
   return {
+    ...target,
     assistantMessageId: assistantMessageRecord.id,
-    canUseDevice,
-    deviceAccessReason,
-    editingAgentId,
-    effectiveRequestedDeviceId,
-    heteroType,
-    heterogeneousProvider,
-    isFixedDeviceTarget,
-    isHeteroAgent,
-    model,
-    pinnedHeterogeneousTopicModel,
-    pinnedHeterogeneousTopicSources,
-    projectId: turnProjectId,
-    provider,
-    requestedDeviceId: resolvedRequestedDeviceId,
-    requestTriggerMetadata: persistedTurnMetadata,
     priorMessages,
+    requestTriggerMetadata: persistedTurnMetadata,
     runAttachments,
     selfMessageIds,
-    topicBoundDeviceId,
-    topicEditingGroupId,
-    topicId,
     userMessageId: userMessageRecord?.id ?? persistedUserMessageId,
   };
 };

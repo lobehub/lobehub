@@ -5,7 +5,7 @@ import type { Message } from '@bufbuild/protobuf';
 import type { GenEnum, GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { enumDesc, fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
 
-import type { Approval, ModelRoute, Tool } from './input_pb';
+import type { Approval, Compression, ModelRoute, Toolset } from './input_pb';
 import { file_lobehub_loop_v1_input } from './input_pb';
 
 /**
@@ -14,7 +14,7 @@ import { file_lobehub_loop_v1_input } from './input_pb';
 export const file_lobehub_loop_v1_signal: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chxsb2JlaHViL2xvb3AvdjEvc2lnbmFsLnByb3RvEg9sb2JlaHViLmxvb3AudjEi3wQKDVNpZ25hbFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIRCglzaWduYWxfaWQYAiABKAkSEAoIYWN0b3JfaWQYAyABKAkSEgoKc2VudF9hdF9tcxgEIAEoAxIlCgRzdG9wGAUgASgLMhUubG9iZWh1Yi5sb29wLnYxLlN0b3BIABI0Cgxzd2l0Y2hfbW9kZWwYBiABKAsyHC5sb2JlaHViLmxvb3AudjEuU3dpdGNoTW9kZWxIABInCgVzdGVlchgHIAEoCzIWLmxvYmVodWIubG9vcC52MS5TdGVlckgAEjgKDndpdGhkcmF3X3N0ZWVyGAggASgLMh4ubG9iZWh1Yi5sb29wLnYxLldpdGhkcmF3U3RlZXJIABI0CgxmaW5pc2hfZWFybHkYCSABKAsyHC5sb2JlaHViLmxvb3AudjEuRmluaXNoRWFybHlIABItCghkZWNpc2lvbhgKIAEoCzIZLmxvYmVodWIubG9vcC52MS5EZWNpc2lvbkgAEjIKC3Rvb2xfcmVzdWx0GAsgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xSZXN1bHRIABIwCgp0b29sX2lucHV0GAwgASgLMhoubG9iZWh1Yi5sb29wLnYxLlRvb2xJbnB1dEgAEj0KEWNsYWltX2NsaWVudF90b29sGA0gASgLMiAubG9iZWh1Yi5sb29wLnYxLkNsYWltQ2xpZW50VG9vbEgAEjIKC3BsYW5fdXBkYXRlGA4gASgLMhsubG9iZWh1Yi5sb29wLnYxLlBsYW5VcGRhdGVIAEIGCgRraW5kInoKDlNpZ25hbFJlc3BvbnNlEi0KBnN0YXR1cxgBIAEoDjIdLmxvYmVodWIubG9vcC52MS5TaWduYWxTdGF0dXMSFAoMYWNjZXB0ZWRfc2VxGAIgASgEEhQKDGN1cnJlbnRfanNvbhgDIAEoCRINCgVncmFudBgEIAEoCSIWCgRTdG9wEg4KBnJlYXNvbhgBIAEoCSJxCgtTd2l0Y2hNb2RlbBIqCgVyb3V0ZRgBIAEoCzIbLmxvYmVodWIubG9vcC52MS5Nb2RlbFJvdXRlEhwKFG1hdGVyaWFsc19wYXRjaF9qc29uGAIgASgJEhgKEGRlZmluaXRpb25zX2pzb24YAyABKAki1QEKBVN0ZWVyEgoKAmlkGAEgASgJEgwKBHRleHQYAiABKAkSEQoJc2VuZGVyX2lkGAMgASgJEhIKCnNlbnRfYXRfbXMYBCABKAMSEQoJdGltZV96b25lGAUgASgJEhIKCnJlbGF5X2hvcHMYBiABKA0SDgoGcXVldWVkGAcgASgNEhUKDW1ldGFkYXRhX2pzb24YCCABKAkSEAoIZmlsZV9pZHMYCSADKAkSEQoJam9pbl9vbmx5GAogASgIEhgKEGVkaXRvcl9kYXRhX2pzb24YCyABKAkiGwoNV2l0aGRyYXdTdGVlchIKCgJpZBgBIAEoCSIfCgtGaW5pc2hFYXJseRIQCghlbnRyeV9pZBgBIAEoCSKhAgoIRGVjaXNpb24SEQoJYWN0aW9uX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSDgoGcmVhc29uGAMgASgJEhsKDmFyZ3VtZW50c19qc29uGAQgASgJSACIAQESKwoGYW5zd2VyGAUgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xBbnN3ZXISKwoIYXBwcm92YWwYBiABKAsyGS5sb2JlaHViLmxvb3AudjEuQXBwcm92YWwSFQoNcmVzb2x1dGlvbl9pZBgHIAEoCRIWCg5vcmlnaW5fdHVybl9pZBgIIAEoCRIXCg90b29sX21lc3NhZ2VfaWQYCSABKAkSEgoKYmF0Y2hfc2l6ZRgKIAEoDUIRCg9fYXJndW1lbnRzX2pzb24iRQoKVG9vbEFuc3dlchIPCgdjb250ZW50GAEgASgJEhIKCnN0YXRlX2pzb24YAiABKAkSEgoKZXJyb3JfanNvbhgDIAEoCSI1CglUb29sSW5wdXQSEwoLZGlzcGF0Y2hfaWQYASABKAkSEwoLYW5zd2VyX2pzb24YAiABKAkiOQoPQ2xhaW1DbGllbnRUb29sEhMKC2Rpc3BhdGNoX2lkGAEgASgJEhEKCWNsaWVudF9pZBgCIAEoCSJqCgpQbGFuVXBkYXRlEhwKFG1hdGVyaWFsc19wYXRjaF9qc29uGAEgASgJEiQKBXRvb2xzGAIgAygLMhUubG9iZWh1Yi5sb29wLnYxLlRvb2wSGAoQcmVtb3ZlZF90b29sX2lkcxgDIAMoCSKDAgoKVG9vbFJlc3VsdBITCgtkaXNwYXRjaF9pZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhIKCnN0YXRlX2pzb24YAyABKAkSEgoKZXJyb3JfanNvbhgEIAEoCRIPCgdzdWNjZXNzGAUgASgIEhUKDXN0YXJ0ZWRfYXRfbXMYBiABKAMSFgoOZmluaXNoZWRfYXRfbXMYByABKAMSDAoEc3RvcBgIIAEoCBIcChRtYXRlcmlhbHNfcGF0Y2hfanNvbhgJIAEoCRIVCg1tZXRhZGF0YV9qc29uGAogASgJEg0KBWdyYW50GAsgASgJEhUKDW1lc3NhZ2VzX2pzb24YDCABKAkquAEKDFNpZ25hbFN0YXR1cxIdChlTSUdOQUxfU1RBVFVTX1VOU1BFQ0lGSUVEEAASGgoWU0lHTkFMX1NUQVRVU19BQ0NFUFRFRBABEhsKF1NJR05BTF9TVEFUVVNfRFVQTElDQVRFEAISGgoWU0lHTkFMX1NUQVRVU19DT05GTElDVBADEhYKElNJR05BTF9TVEFUVVNfRlVMTBAEEhwKGFNJR05BTF9TVEFUVVNfVFVSTl9FTkRFRBAFQjpaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViLWdvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxYgZwcm90bzM',
+    'Chxsb2JlaHViL2xvb3AvdjEvc2lnbmFsLnByb3RvEg9sb2JlaHViLmxvb3AudjEiqwQKDVNpZ25hbFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIRCglzaWduYWxfaWQYAiABKAkSEAoIYWN0b3JfaWQYAyABKAkSEgoKc2VudF9hdF9tcxgEIAEoAxIlCgRzdG9wGAUgASgLMhUubG9iZWh1Yi5sb29wLnYxLlN0b3BIABI0Cgxzd2l0Y2hfbW9kZWwYBiABKAsyHC5sb2JlaHViLmxvb3AudjEuU3dpdGNoTW9kZWxIABInCgVzdGVlchgHIAEoCzIWLmxvYmVodWIubG9vcC52MS5TdGVlckgAEjgKDndpdGhkcmF3X3N0ZWVyGAggASgLMh4ubG9iZWh1Yi5sb29wLnYxLldpdGhkcmF3U3RlZXJIABI0CgxmaW5pc2hfZWFybHkYCSABKAsyHC5sb2JlaHViLmxvb3AudjEuRmluaXNoRWFybHlIABItCghkZWNpc2lvbhgKIAEoCzIZLmxvYmVodWIubG9vcC52MS5EZWNpc2lvbkgAEjIKC3Rvb2xfcmVzdWx0GAsgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xSZXN1bHRIABIwCgp0b29sX2lucHV0GAwgASgLMhoubG9iZWh1Yi5sb29wLnYxLlRvb2xJbnB1dEgAEj0KEWNsYWltX2NsaWVudF90b29sGA0gASgLMiAubG9iZWh1Yi5sb29wLnYxLkNsYWltQ2xpZW50VG9vbEgAQgYKBGtpbmQiegoOU2lnbmFsUmVzcG9uc2USLQoGc3RhdHVzGAEgASgOMh0ubG9iZWh1Yi5sb29wLnYxLlNpZ25hbFN0YXR1cxIUCgxhY2NlcHRlZF9zZXEYAiABKAQSFAoMY3VycmVudF9qc29uGAMgASgJEg0KBWdyYW50GAQgASgJIhYKBFN0b3ASDgoGcmVhc29uGAEgASgJInEKC1N3aXRjaE1vZGVsEioKBXJvdXRlGAEgASgLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSHAoUbWF0ZXJpYWxzX3BhdGNoX2pzb24YAiABKAkSGAoQZGVmaW5pdGlvbnNfanNvbhgDIAEoCSLVAQoFU3RlZXISCgoCaWQYASABKAkSDAoEdGV4dBgCIAEoCRIRCglzZW5kZXJfaWQYAyABKAkSEgoKc2VudF9hdF9tcxgEIAEoAxIRCgl0aW1lX3pvbmUYBSABKAkSEgoKcmVsYXlfaG9wcxgGIAEoDRIOCgZxdWV1ZWQYByABKA0SFQoNbWV0YWRhdGFfanNvbhgIIAEoCRIQCghmaWxlX2lkcxgJIAMoCRIRCglqb2luX29ubHkYCiABKAgSGAoQZWRpdG9yX2RhdGFfanNvbhgLIAEoCSIbCg1XaXRoZHJhd1N0ZWVyEgoKAmlkGAEgASgJIh8KC0ZpbmlzaEVhcmx5EhAKCGVudHJ5X2lkGAEgASgJIsYCCghEZWNpc2lvbhIRCglhY3Rpb25faWQYASABKAkSDAoEa2luZBgCIAEoCRIOCgZyZWFzb24YAyABKAkSGwoOYXJndW1lbnRzX2pzb24YBCABKAlIAIgBARIrCgZhbnN3ZXIYBSABKAsyGy5sb2JlaHViLmxvb3AudjEuVG9vbEFuc3dlchIrCghhcHByb3ZhbBgGIAEoCzIZLmxvYmVodWIubG9vcC52MS5BcHByb3ZhbBIVCg1yZXNvbHV0aW9uX2lkGAcgASgJEhYKDm9yaWdpbl90dXJuX2lkGAggASgJEhcKD3Rvb2xfbWVzc2FnZV9pZBgJIAEoCRISCgpiYXRjaF9zaXplGAogASgNEiMKBHBsYW4YCyABKAsyFS5sb2JlaHViLmxvb3AudjEuUGxhbkIRCg9fYXJndW1lbnRzX2pzb24i1gEKBFBsYW4SFgoObWF0ZXJpYWxzX2pzb24YASABKAkSKQoHdG9vbHNldBgCIAEoCzIYLmxvYmVodWIubG9vcC52MS5Ub29sc2V0EioKBXJvdXRlGAMgASgLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSMQoLY29tcHJlc3Npb24YBCABKAsyHC5sb2JlaHViLmxvb3AudjEuQ29tcHJlc3Npb24SEQoJbWF4X3N0ZXBzGAUgASgNEhkKEXJlc3VsdF9tYXhfbGVuZ3RoGAYgASgNIkUKClRvb2xBbnN3ZXISDwoHY29udGVudBgBIAEoCRISCgpzdGF0ZV9qc29uGAIgASgJEhIKCmVycm9yX2pzb24YAyABKAkiNQoJVG9vbElucHV0EhMKC2Rpc3BhdGNoX2lkGAEgASgJEhMKC2Fuc3dlcl9qc29uGAIgASgJIjkKD0NsYWltQ2xpZW50VG9vbBITCgtkaXNwYXRjaF9pZBgBIAEoCRIRCgljbGllbnRfaWQYAiABKAkigwIKClRvb2xSZXN1bHQSEwoLZGlzcGF0Y2hfaWQYASABKAkSDwoHY29udGVudBgCIAEoCRISCgpzdGF0ZV9qc29uGAMgASgJEhIKCmVycm9yX2pzb24YBCABKAkSDwoHc3VjY2VzcxgFIAEoCBIVCg1zdGFydGVkX2F0X21zGAYgASgDEhYKDmZpbmlzaGVkX2F0X21zGAcgASgDEgwKBHN0b3AYCCABKAgSHAoUbWF0ZXJpYWxzX3BhdGNoX2pzb24YCSABKAkSFQoNbWV0YWRhdGFfanNvbhgKIAEoCRINCgVncmFudBgLIAEoCRIVCg1tZXNzYWdlc19qc29uGAwgASgJKrgBCgxTaWduYWxTdGF0dXMSHQoZU0lHTkFMX1NUQVRVU19VTlNQRUNJRklFRBAAEhoKFlNJR05BTF9TVEFUVVNfQUNDRVBURUQQARIbChdTSUdOQUxfU1RBVFVTX0RVUExJQ0FURRACEhoKFlNJR05BTF9TVEFUVVNfQ09ORkxJQ1QQAxIWChJTSUdOQUxfU1RBVFVTX0ZVTEwQBBIcChhTSUdOQUxfU1RBVFVTX1RVUk5fRU5ERUQQBUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
     [file_lobehub_loop_v1_input],
   );
 
@@ -110,13 +110,6 @@ export type SignalRequest = Message<'lobehub.loop.v1.SignalRequest'> & {
          */
         value: ClaimClientTool;
         case: 'claimClientTool';
-      }
-    | {
-        /**
-         * @generated from field: lobehub.loop.v1.PlanUpdate plan_update = 14;
-         */
-        value: PlanUpdate;
-        case: 'planUpdate';
       }
     | { case: undefined; value?: undefined };
 };
@@ -394,6 +387,14 @@ export type Decision = Message<'lobehub.loop.v1.Decision'> & {
    * @generated from field: uint32 batch_size = 10;
    */
   batchSize: number;
+
+  /**
+   * What the turn goes on with, as a run started now would get it. One decision
+   * of a batch carries it.
+   *
+   * @generated from field: lobehub.loop.v1.Plan plan = 11;
+   */
+  plan?: Plan | undefined;
 };
 
 /**
@@ -403,6 +404,57 @@ export type Decision = Message<'lobehub.loop.v1.Decision'> & {
 export const DecisionSchema: GenMessage<Decision> =
   /*@__PURE__*/
   messageDesc(file_lobehub_loop_v1_signal, 7);
+
+/**
+ * Plan replaces what the start said of the same. The conversation stays, and so
+ * do the limits that are not named here.
+ *
+ * @generated from message lobehub.loop.v1.Plan
+ */
+export type Plan = Message<'lobehub.loop.v1.Plan'> & {
+  /**
+   * TurnContext.materials_json without input.messages.
+   *
+   * @generated from field: string materials_json = 1;
+   */
+  materialsJson: string;
+
+  /**
+   * Its tools come with their manifests, because the engine may not know the
+   * catalog of this server yet.
+   *
+   * @generated from field: lobehub.loop.v1.Toolset toolset = 2;
+   */
+  toolset?: Toolset | undefined;
+
+  /**
+   * @generated from field: lobehub.loop.v1.ModelRoute route = 3;
+   */
+  route?: ModelRoute | undefined;
+
+  /**
+   * @generated from field: lobehub.loop.v1.Compression compression = 4;
+   */
+  compression?: Compression | undefined;
+
+  /**
+   * @generated from field: uint32 max_steps = 5;
+   */
+  maxSteps: number;
+
+  /**
+   * @generated from field: uint32 result_max_length = 6;
+   */
+  resultMaxLength: number;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.Plan.
+ * Use `create(PlanSchema)` to create a new message.
+ */
+export const PlanSchema: GenMessage<Plan> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_signal, 8);
 
 /**
  * @generated from message lobehub.loop.v1.ToolAnswer
@@ -432,7 +484,7 @@ export type ToolAnswer = Message<'lobehub.loop.v1.ToolAnswer'> & {
  */
 export const ToolAnswerSchema: GenMessage<ToolAnswer> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_signal, 8);
+  messageDesc(file_lobehub_loop_v1_signal, 9);
 
 /**
  * @generated from message lobehub.loop.v1.ToolInput
@@ -455,7 +507,7 @@ export type ToolInput = Message<'lobehub.loop.v1.ToolInput'> & {
  */
 export const ToolInputSchema: GenMessage<ToolInput> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_signal, 9);
+  messageDesc(file_lobehub_loop_v1_signal, 10);
 
 /**
  * @generated from message lobehub.loop.v1.ClaimClientTool
@@ -477,36 +529,6 @@ export type ClaimClientTool = Message<'lobehub.loop.v1.ClaimClientTool'> & {
  * Use `create(ClaimClientToolSchema)` to create a new message.
  */
 export const ClaimClientToolSchema: GenMessage<ClaimClientTool> =
-  /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_signal, 10);
-
-/**
- * @generated from message lobehub.loop.v1.PlanUpdate
- */
-export type PlanUpdate = Message<'lobehub.loop.v1.PlanUpdate'> & {
-  /**
-   * Replaces the named material values. Null removes one.
-   *
-   * @generated from field: string materials_patch_json = 1;
-   */
-  materialsPatchJson: string;
-
-  /**
-   * @generated from field: repeated lobehub.loop.v1.Tool tools = 2;
-   */
-  tools: Tool[];
-
-  /**
-   * @generated from field: repeated string removed_tool_ids = 3;
-   */
-  removedToolIds: string[];
-};
-
-/**
- * Describes the message lobehub.loop.v1.PlanUpdate.
- * Use `create(PlanUpdateSchema)` to create a new message.
- */
-export const PlanUpdateSchema: GenMessage<PlanUpdate> =
   /*@__PURE__*/
   messageDesc(file_lobehub_loop_v1_signal, 11);
 

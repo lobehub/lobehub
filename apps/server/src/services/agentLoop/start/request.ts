@@ -3,7 +3,12 @@ import { type AgentState, resolveRunRootAgentId } from '@lobechat/agent-runtime'
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { ApprovalSchema, DeviceSchema } from '@/server/modules/AgentLoop/proto/input_pb';
+import type {
+  ApprovalSchema,
+  CompressionSchema,
+  DeviceSchema,
+} from '@/server/modules/AgentLoop/proto/input_pb';
+import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/signal_pb';
 import {
   type CauseSchema,
   type EstimateContextRequest,
@@ -178,14 +183,11 @@ const billingOf = ({ operationId, origin, principal }: AgentState) => {
 export const routeOf = (db: LobeChatDatabase, state: AgentState, target: RouteTarget) =>
   buildModelRoute(ownerOf(db, state), target, billingOf(state));
 
-async function contextOf({
-  db,
-  deployment,
-  hookTypes,
-  run,
-  snapshots,
-}: Omit<RequestInput, 'cause' | 'limits' | 'place'>) {
-  const { built, state } = run;
+type ContextRequest = Omit<RequestInput, 'cause' | 'limits' | 'place'>;
+
+/** `TurnContext.materials_json`. */
+async function materialsOf({ db, deployment, hookTypes, run }: Omit<ContextRequest, 'snapshots'>) {
+  const { state } = run;
   const owner = ownerOf(db, state);
   const { provider } = state.modelRuntimeConfig!;
   const facts = toolRunFacts(state);
@@ -205,13 +207,64 @@ async function contextOf({
   });
   const live = liveFacts(run, materials.input, policy);
   return {
-    firstMessagesJson: JSON.stringify(built.processedMessages),
-    materialsJson: JSON.stringify({
-      ...materials,
-      toolRun: await sealToolRun(deployment, state.operationId, { ...facts, live }),
-    }),
-    snapshotsJson: snapshots,
+    ...materials,
+    toolRun: await sealToolRun(deployment, state.operationId, { ...facts, live }),
   };
+}
+
+const contextOf = async ({ snapshots, ...input }: ContextRequest) => ({
+  firstMessagesJson: JSON.stringify(input.run.built.processedMessages),
+  materialsJson: JSON.stringify(await materialsOf(input)),
+  snapshotsJson: snapshots,
+});
+
+const compressionOf = async (
+  db: LobeChatDatabase,
+  state: AgentState,
+): Promise<MessageInitShape<typeof CompressionSchema>> => {
+  const { userId, workspaceId } = ownerOf(db, state);
+  const summarizer = await new ServerCompressionTransport(db, userId, workspaceId).resolveModel();
+  return {
+    enabled: state.world?.agent?.chatConfig?.enableContextCompression ?? true,
+    summaryRoute: summarizer && (await routeOf(db, state, summarizer)),
+  };
+};
+
+/**
+ * What a turn goes on with after somebody decided, where the previous engine
+ * started another run. The conversation stays as the engine has it.
+ */
+export async function buildPlan({
+  db,
+  deployment,
+  hookTypes,
+  run,
+}: Omit<ContextRequest, 'snapshots'>): Promise<Plan> {
+  const { state } = run;
+  const [{ input, ...materials }, route, compression] = await Promise.all([
+    materialsOf({ db, deployment, hookTypes, run }),
+    routeOf(db, state, mainModel(run)),
+    compressionOf(db, state),
+  ]);
+  const { messages: _messages, ...facts } = input;
+  const toolset = toolsetOf(state);
+  return create(PlanSchema, {
+    compression,
+    materialsJson: JSON.stringify({ ...materials, input: facts }),
+    maxSteps: state.maxSteps ?? 0,
+    resultMaxLength: state.world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
+    route,
+    toolset: {
+      ...toolset,
+      catalogHash: '',
+      tools: toolset.tools.map((tool) => ({
+        ...tool,
+        manifestJson: JSON.stringify(
+          withoutConnection(state.operationToolSet!.manifestMap[tool.identifier]),
+        ),
+      })),
+    },
+  });
 }
 
 /** Everything the Go engine needs to run the turn by itself. */
@@ -219,21 +272,18 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
   const { cause, db, hookTypes, limits, place, run } = input;
   const { state } = run;
   const { maxSteps, operationId: turnId, origin, world } = state;
-  const { userId, workspaceId } = ownerOf(db, state);
-  const chatConfig = world?.agent?.chatConfig;
-  const summarizer = await new ServerCompressionTransport(db, userId, workspaceId).resolveModel();
 
-  const [context, route, summaryRoute] = await Promise.all([
+  const [context, route, compression] = await Promise.all([
     contextOf(input),
     routeOf(db, state, mainModel(run)),
-    summarizer && routeOf(db, state, summarizer),
+    compressionOf(db, state),
   ]);
 
   return create(StartRequestSchema, {
     approval: approvalOf(state),
     assistantMessageId: origin?.assistantMessageId,
     cause,
-    compression: { enabled: chatConfig?.enableContextCompression ?? true, summaryRoute },
+    compression,
     context,
     // The engine reads the live route from its gateway. This is what a gateway
     // of its own announces.
@@ -247,7 +297,7 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
     limits: {
       deadlineMs: milliseconds(limits?.deadlineMs),
       maxSteps: maxSteps ?? 0,
-      resultMaxLength: chatConfig?.toolResultMaxLength ?? 0,
+      resultMaxLength: world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
       stopMs: milliseconds(limits?.stopMs),
     },
     route,

@@ -8,7 +8,7 @@ import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { isEnded } from '../host/operation';
-import { openAsk, restoreSource } from '../start/ask';
+import { keepAsk, openAsk, restoreSource } from '../start/ask';
 import { buildRunState, collectContext } from '../start/collect';
 import { acceptedTurn } from '../start/launch';
 import { modelMaterials } from '../start/materials';
@@ -37,7 +37,8 @@ export async function switchModel(
   const operation = await openOwnTurn(db, turnId, caller);
   const ask = acceptedTurn(operation)?.ask;
   if (isEnded(operation) || !ask) throw conflict('The turn has ended');
-  const source = await restoreSource(db, operation, await openAsk(deployment, turnId, ask));
+  const asked = await openAsk(deployment, turnId, ask);
+  const source = await restoreSource(db, operation, asked);
   const state = await buildRunState({ ...source, turn: { ...source.turn, model, provider } });
   const run = await collectContext(source.deps, state, nothingAdded);
   const [apiMode, route] = await Promise.all([
@@ -65,8 +66,14 @@ export async function switchModel(
     signalId: `switch:${commandId}`,
     turnId,
   });
-  if (answer?.status === SignalStatus.ACCEPTED || answer?.status === SignalStatus.DUPLICATE) return;
   // Credentials are sealed anew, so the same command never looks the same twice.
-  if (answer?.status === SignalStatus.CONFLICT && conflictOf(answer) === 'signal') return;
-  throw conflict('The turn cannot change its model now');
+  const isRepeated = answer?.status === SignalStatus.CONFLICT && conflictOf(answer) === 'signal';
+  if (
+    !isRepeated &&
+    answer?.status !== SignalStatus.ACCEPTED &&
+    answer?.status !== SignalStatus.DUPLICATE
+  )
+    throw conflict('The turn cannot change its model now');
+  // A decision has the turn worked out again, which must not bring the old model back.
+  await keepAsk(db, deployment, turnId, { ...asked, chosen: { model, provider } });
 }

@@ -23,6 +23,17 @@ const keptApproval = async (store: HostStore, turnId: string) => {
   return kept === null ? undefined : fromJsonString(ApprovalSchema, kept);
 };
 
+/** The same settings as a run of the previous engine takes them. */
+export const interventionConfigOf = ({
+  allowList,
+  mode,
+  unattended,
+}: Approval): UserInterventionConfig => ({
+  allowList,
+  approvalMode: mode as UserInterventionConfig['approvalMode'],
+  unattended: unattended || undefined,
+});
+
 /** The settings for the later calls of a turn that goes on with `config`. */
 export async function approvalFor(
   { store }: Pick<TurnServices, 'store'>,
@@ -56,11 +67,7 @@ export async function approvalAfterReview(
           return undefined;
         }),
   ]);
-  const inherited: UserInterventionConfig | undefined = kept && {
-    allowList: kept.allowList,
-    approvalMode: kept.mode as UserInterventionConfig['approvalMode'],
-    unattended: kept.unattended || undefined,
-  };
+  const inherited = kept && interventionConfigOf(kept);
   const config = visitor
     ? (inherited ?? { approvalMode: 'manual' as const })
     : mergeContinuationUserInterventionConfig({

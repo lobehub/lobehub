@@ -11,6 +11,7 @@ import {
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
 import {
+  PlanSchema,
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
@@ -28,6 +29,7 @@ import {
   sendDecisions,
 } from './decisions';
 import type { SignalInit } from './services';
+import { fakeTurn } from './turn.testHelper';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
@@ -51,7 +53,7 @@ const decide = async (
 ) => {
   const operation = await loadOperation(db, ids.turn, scope as never);
   await sendDecisions(
-    { db, report: vi.fn(), signal },
+    { ...fakeTurn(db), signal },
     { action, actorId: 'actor', operation, resolutionId: 'resolution', ...values },
   );
   return signal;
@@ -125,6 +127,35 @@ describe('sendDecisions', () => {
       },
     ]);
     expect(signal.mock.calls[0][0]).toMatchObject({ actorId: 'actor', turnId: ids.turn });
+  });
+
+  it('says what the turn goes on with, once for a batch', async () => {
+    const services = fakeTurn(db);
+    const keep = vi.fn(async () => {});
+    const plan = create(PlanSchema, { materialsJson: '{"input":{}}', maxSteps: 7 });
+    services.renew.mockResolvedValue({ keep, plan });
+    const signal = vi.fn(async (_init: SignalInit) => {
+      expect(keep).not.toHaveBeenCalled();
+      return create(SignalResponseSchema, { status: SignalStatus.DUPLICATE });
+    });
+    const renewal = { parentMessageId: ids.tool, trigger: 'chat' };
+    const operation = await loadOperation(db, ids.turn, scope as never);
+    await sendDecisions(
+      { ...services, signal },
+      {
+        action: {
+          decisions: [approval(ids.tool, 'approved'), approval('host-tool-2', 'approved')],
+          type: 'resume_approval',
+        },
+        actorId: 'actor',
+        operation,
+        renewal,
+        resolutionId: 'resolution',
+      },
+    );
+    expect(sent(signal as never).map(({ plan }) => plan?.maxSteps)).toEqual([7, undefined]);
+    expect(services.renew).toHaveBeenCalledExactlyOnceWith(operation, renewal);
+    expect(keep).toHaveBeenCalledOnce();
   });
 
   it('starts a batch with the card the request came from', async () => {
@@ -215,9 +246,13 @@ describe('carryOutResolution', () => {
       runtimeAction: { decisions, type: 'resume_approval' },
       state: 'claimed',
     }) as never;
-  const carryOut = async (signal: ReturnType<typeof answered>, value = resolution()) =>
+  const carryOut = async (
+    signal: ReturnType<typeof answered>,
+    value = resolution(),
+    services: Partial<ReturnType<typeof fakeTurn>> = {},
+  ) =>
     carryOutResolution(
-      { db, report: vi.fn(), signal },
+      { ...fakeTurn(db), signal, ...services },
       await loadOperation(db, ids.turn, scope as never),
       value,
       'actor',
@@ -271,5 +306,25 @@ describe('carryOutResolution', () => {
     ).rejects.toThrow('connection lost');
     expect(rollbackAgentInterventionResolution).not.toHaveBeenCalled();
     expect(onAgentInterventionResolutionPublished).not.toHaveBeenCalled();
+  });
+
+  it('gives the claim back when nothing could be worked out to go on with', async () => {
+    const signal = answered();
+    const renew = vi.fn().mockRejectedValue(new Error('The agent is gone'));
+    const value = resolution(approval(ids.tool, 'approved'));
+    const card = (status: string) =>
+      db
+        .update(messagePlugins)
+        .set({ intervention: { batchId: 'batch', operationId: ids.turn, status } as never })
+        .where(eq(messagePlugins.id, ids.tool));
+    // An earlier try of the same request reached the turn.
+    await card('approved');
+    await expect(carryOut(signal, value, { renew })).rejects.toThrow('The agent is gone');
+    expect(rollbackAgentInterventionResolution).not.toHaveBeenCalled();
+
+    await card('pending');
+    await expect(carryOut(signal, value, { renew })).rejects.toThrow('The agent is gone');
+    expect(rollbackAgentInterventionResolution).toHaveBeenCalledWith(claim);
+    expect(signal).not.toHaveBeenCalled();
   });
 });

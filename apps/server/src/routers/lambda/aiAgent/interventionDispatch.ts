@@ -476,6 +476,7 @@ export const dispatchClaimedAgentIntervention = async (
   const { runtimeAction } = resolution;
   if (isTurn(runtimeAction.operationId))
     return dispatchTurnResolution(turnServices(ctx.serverDB), resolution, {
+      accepts: options,
       actorId: ctx.userId,
       visitor: !!ctx.shareGate,
     }).catch((error) => {

@@ -22,7 +22,6 @@ message SignalRequest {
     ToolResult tool_result = 11;
     ToolInput tool_input = 12;
     ClaimClientTool claim_client_tool = 13;
-    PlanUpdate plan_update = 14;
   }
 }
 
@@ -99,6 +98,23 @@ message Decision {
   // How many decisions share resolution_id. 0 and 1 mean a single one. A batch
   // takes effect once all of it arrived.
   uint32 batch_size = 10;
+  // What the turn goes on with, as a run started now would get it. One decision
+  // of a batch carries it.
+  Plan plan = 11;
+}
+
+// Plan replaces what the start said of the same. The conversation stays, and so
+// do the limits that are not named here.
+message Plan {
+  // TurnContext.materials_json without input.messages.
+  string materials_json = 1;
+  // Its tools come with their manifests, because the engine may not know the
+  // catalog of this server yet.
+  Toolset toolset = 2;
+  ModelRoute route = 3;
+  Compression compression = 4;
+  uint32 max_steps = 5;
+  uint32 result_max_length = 6;
 }
 
 message ToolAnswer {
@@ -116,13 +132,6 @@ message ToolInput {
 message ClaimClientTool {
   string dispatch_id = 1;
   string client_id = 2;
-}
-
-message PlanUpdate {
-  // Replaces the named material values. Null removes one.
-  string materials_patch_json = 1;
-  repeated Tool tools = 2;
-  repeated string removed_tool_ids = 3;
 }
 
 message ToolResult {

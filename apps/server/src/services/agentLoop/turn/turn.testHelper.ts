@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import {
+  PlanSchema,
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
@@ -28,6 +29,10 @@ export const fakeTurn = (db: LobeChatDatabase, status?: SignalStatus) => ({
   db,
   estimate: vi.fn<TurnServices['estimate']>(async () => create(EstimateContextResponseSchema, {})),
   purge: vi.fn(async () => {}),
+  renew: vi.fn<TurnServices['renew']>(async () => ({
+    keep: async () => {},
+    plan: create(PlanSchema, { materialsJson: '{"input":{}}', maxSteps: 7 }),
+  })),
   report: vi.fn<TurnServices['report']>(async () => {}),
   signal: vi.fn<TurnServices['signal']>(async () => answer(status)),
   store: memoryStore(),
