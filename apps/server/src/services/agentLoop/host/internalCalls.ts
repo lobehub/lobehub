@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { nanoid } from '@lobechat/utils';
 import { decodeJwt } from 'jose';
@@ -5,6 +6,7 @@ import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { revokedContextSources } from '@/server/services/contextReplay';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -16,21 +18,26 @@ import { uploadDeviceImageRead } from '@/server/services/toolExecution/serverRun
 import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serverRuntimes/resolveWorkspaceScope';
 
 import type { HostOperation } from './operation';
+import type { MergeMaterials } from './refresh';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
+import { SealError } from './seal';
 
 /** `ExecuteToolRequest.identifier` of calls Go makes for itself. */
 export const INTERNAL_IDENTIFIER = 'lobehub-internal';
 
 const CHECK_SOURCES = 'check_context_sources';
+const REFRESH_MATERIALS = 'refresh_materials';
 const SIGN_DEVICE_RUN = 'sign_device_run';
 
 /**
- * Answered anew each time, and never kept: one asks for the state of this very
- * moment, and the answer of the other is a secret.
+ * Answered anew each time, and never kept: two ask for the state of this very
+ * moment, and the answer of the third is a secret.
  */
 export const isUnkept = ({ apiName, identifier }: { apiName: string; identifier: string }) =>
-  identifier === INTERNAL_IDENTIFIER && [CHECK_SOURCES, SIGN_DEVICE_RUN].includes(apiName);
+  identifier === INTERNAL_IDENTIFIER &&
+  [CHECK_SOURCES, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(apiName);
 
+const patchArguments = z.object({ patches: z.array(z.record(z.string(), z.unknown())) });
 const sourceArguments = z.object({ ids: z.array(z.string()) });
 const archiveArguments = z.object({
   /** The device tool whose result is too long. */
@@ -88,8 +95,49 @@ async function signDeviceRun({ db, operation, request, run }: UnkeptCall) {
 
 type UnkeptCall = Omit<InternalCall, 'step'>;
 
-export const answerUnkept = (call: UnkeptCall) =>
-  call.request.apiName === SIGN_DEVICE_RUN ? signDeviceRun(call) : checkContextSources(call);
+export interface UnkeptServices {
+  db: LobeChatDatabase;
+  deployment: LoopDeployment;
+  mergeMaterials?: MergeMaterials;
+}
+
+/** The changes that calls of one batch made to the materials, as one. */
+async function refreshMaterials(
+  { deployment, mergeMaterials }: UnkeptServices,
+  { operation, request, run, step }: InternalCall,
+) {
+  // The engine asks again for as long as the answer is only delayed.
+  const refuse = (reason: unknown) =>
+    new ConnectError(`Cannot merge the changes: ${reason}`, Code.InvalidArgument);
+  if (!mergeMaterials) throw refuse('nobody does it');
+  let patches: Record<string, unknown>[];
+  try {
+    ({ patches } = patchArguments.parse(JSON.parse(request.argumentsJson)));
+  } catch (error) {
+    throw refuse(error);
+  }
+  try {
+    const materialsPatch = await mergeMaterials({ operation, patches, run, step }, deployment);
+    return { content: '', state: { materialsPatch }, success: true };
+  } catch (error) {
+    throw error instanceof SealError ? refuse(error) : error;
+  }
+}
+
+export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall, 'db'>) {
+  const call = { ...unkept, db: services.db };
+  switch (call.request.apiName) {
+    case REFRESH_MATERIALS: {
+      return refreshMaterials(services, call);
+    }
+    case SIGN_DEVICE_RUN: {
+      return signDeviceRun(call);
+    }
+    default: {
+      return checkContextSources(call);
+    }
+  }
+}
 
 /** The sources of the context that the turn may no longer read. */
 async function checkContextSources({ db, operation, request, run }: UnkeptCall) {
