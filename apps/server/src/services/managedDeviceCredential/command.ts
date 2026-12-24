@@ -73,6 +73,11 @@ export const findManagedCredentialOperation = async (
   return 'operation' in result ? result.operation : undefined;
 };
 
+/** The run may use the credential, but its computer is not connected. Carries no detail of its own. */
+export class ManagedComputerOfflineError extends Error {
+  override name = 'ManagedComputerOfflineError';
+}
+
 /** The run's operation while it may still use this credential on that device. */
 const authorizedOperation = async (input: ManagedCredentialCommandInput) => {
   const operation = await findManagedCredentialOperation(await getServerDB(), input);
@@ -82,10 +87,12 @@ const authorizedOperation = async (input: ManagedCredentialCommandInput) => {
   )
     return;
   const { deviceId, userId, workspaceId } = input;
-  const online = await deviceGateway.queryDeviceList(userId, workspaceId);
-  return online.some((device) => device.deviceId === deviceId && device.online)
-    ? operation
-    : undefined;
+  const connected = await deviceGateway.readDeviceList(userId, workspaceId);
+  // An unreadable list says nothing about the computer, so it must not be reported as offline.
+  if (!connected) return;
+  if (!connected.some((device) => device.deviceId === deviceId && device.online))
+    throw new ManagedComputerOfflineError('Managed credential command unavailable');
+  return operation;
 };
 
 /** Only called by the trusted tool executor. Issuance does not decrypt the credential. */
@@ -97,7 +104,8 @@ export const issueManagedCredentialCommand = async (
       const ticket = await redisService.managedCredentialCommand.issue(input);
       if (ticket) return ticket;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ManagedComputerOfflineError) throw error;
     // Redis/DB errors can include command arguments. Do not propagate their cause.
   }
   throw new Error('Managed credential command unavailable');

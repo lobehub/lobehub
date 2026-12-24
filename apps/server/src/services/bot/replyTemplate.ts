@@ -267,6 +267,7 @@ type SystemStrings = {
   errorModelRefusal: string;
   errorOutputLimitReached: string;
   errorHarnessInternal: string;
+  errorHarnessInternalWithoutId: string;
   errorFreePlanLimit: string;
   errorInsufficientCredits: string;
   errorInsufficientRunFee: string;
@@ -386,6 +387,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**The model declined to answer this request.**\nTry rephrasing it, or switch models in the agent settings and try again.',
     errorHarnessInternal:
       '**Something went wrong on our side.**\nThe agent run hit an internal error, which has been logged. Please try again — if it keeps happening, share the Operation ID below with support.',
+    errorHarnessInternalWithoutId:
+      '**Something went wrong on our side.**\nThe agent run could not start because of an internal error, which has been logged. Please try again — if it keeps happening, tell support when this message was sent.',
     errorFreePlanLimit:
       '**Free plan limit reached.**\nThe free-plan allowance this bot runs on is used up. Ask the bot owner to upgrade to a paid plan on the LobeHub website to keep going.',
     errorInsufficientCredits:
@@ -520,6 +523,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**模型拒绝回答该请求**\n请尝试调整表述，或在 Agent 设置中切换其他模型后重试。',
     errorHarnessInternal:
       '**我们这边出了点问题**\nAgent 执行遇到内部错误，已记录。请重试；如果持续出现，请把下方 Operation ID 提供给支持人员。',
+    errorHarnessInternalWithoutId:
+      '**我们这边出了点问题**\nAgent 因内部错误未能启动，已记录。请重试；如果持续出现，请把这条消息的发送时间提供给支持人员。',
     errorFreePlanLimit:
       '**免费计划额度已用尽**\n该机器人所使用的免费计划额度已经用完。请联系机器人所有者前往 LobeHub 网页端升级到付费计划后继续。',
     errorInsufficientCredits:
@@ -826,7 +831,13 @@ export function renderAgentError(
     friendlyKey ??
     (attribution ? FALLBACK_ERROR_BY_ATTRIBUTION[attribution] : undefined);
   if (stringKey) {
-    const value = strings[stringKey];
+    // A run that failed before it got an operation has no id to point the user to.
+    const value =
+      strings[
+        stringKey === 'errorHarnessInternal' && !operationId
+          ? 'errorHarnessInternalWithoutId'
+          : stringKey
+      ];
     if (typeof value === 'string') {
       return withReference(value);
     }
