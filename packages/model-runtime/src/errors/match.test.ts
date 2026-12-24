@@ -236,16 +236,19 @@ describe('numericId contract', () => {
     }
   });
 
-  it('classifies the Cloud-only ChatErrorType codes under the cloud tier', () => {
-    for (const code of [
-      ChatErrorType.FreePlanLimit,
-      ChatErrorType.InsufficientBudgetForModel,
-      ChatErrorType.LobeHubModelDeprecated,
-    ]) {
-      const spec = ERROR_CODE_SPECS[code];
-      expect(spec, code).toBeDefined();
-      expect(Math.floor(spec!.numericId / 100) % 10, code).toBe(CLOUD_TIER_DIGIT);
-    }
+  it('puts exactly the Cloud-only ChatErrorType codes under the cloud tier', () => {
+    // `ChatErrorType` also lists runtime codes the open-source build raises itself.
+    const ossCodes = new Set<string>(Object.values(AgentRuntimeErrorType));
+    for (const spec of specs)
+      expect(Math.floor(spec.numericId / 100) % 10 === CLOUD_TIER_DIGIT, spec.code).toBe(
+        !ossCodes.has(spec.code),
+      );
+
+    const shareCodes = Object.values(ChatErrorType).filter(
+      (code) => typeof code === 'string' && /^(?:Share|AgentShare|WorkspaceFrozen)/.test(code),
+    );
+    expect(shareCodes).toHaveLength(11);
+    for (const code of shareCodes) expect(formatErrorRef(String(code)), String(code)).toMatch(/^C/);
   });
 });
 
@@ -265,7 +268,22 @@ describe('formatErrorRef / parseErrorRef', () => {
     expect(formatErrorRef('NotARealCode')).toBeUndefined();
   });
 
+  it('shows Cloud-only codes with a C prefix', () => {
+    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForModel)).toBe('C2902');
+    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForAgentRunFee)).toBe('C2904');
+    // The leading 9 is the config category, not the cloud tier.
+    expect(formatErrorRef(AgentRuntimeErrorType.InvalidOllamaArgs)).toBe('E9001');
+  });
+
+  it('parseErrorRef finds a Cloud-only code by its C ref and by the E ref published before', () => {
+    expect(parseErrorRef('C2902')).toBe(ChatErrorType.InsufficientBudgetForModel);
+    expect(parseErrorRef('E2902')).toBe(ChatErrorType.InsufficientBudgetForModel);
+    expect(parseErrorRef('C1001')).toBeUndefined();
+  });
+
   it('parseErrorRef inverts formatErrorRef', () => {
+    for (const spec of Object.values(ERROR_CODE_SPECS))
+      expect(parseErrorRef(formatErrorRef(spec!.code))).toBe(spec!.code);
     expect(parseErrorRef('E1001')).toBe(AgentRuntimeErrorType.InvalidProviderAPIKey);
     expect(parseErrorRef('E3001')).toBe(AgentRuntimeErrorType.RateLimitExceeded);
   });

@@ -1,3 +1,4 @@
+import { ChatErrorType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { AgentRuntimeErrorType } from '../types/error';
@@ -18,6 +19,21 @@ describe('getRuntimeErrorI18nKey', () => {
     });
     expect(getRuntimeErrorI18nKey(AgentRuntimeErrorType.QuotaLimitReached)).toEqual({
       key: AgentRuntimeErrorType.RateLimitExceeded,
+      ns: 'modelRuntime',
+    });
+  });
+
+  it('keeps numbered Cloud-only codes where their copy is', () => {
+    expect(getRuntimeErrorI18nKey(ChatErrorType.WorkspaceFrozenByAdmin)).toEqual({
+      key: 'response.WorkspaceFrozenByAdmin',
+      ns: 'error',
+    });
+    expect(getRuntimeErrorI18nKey(ChatErrorType.InsufficientBudgetForModel)).toEqual({
+      key: 'response.InsufficientBudgetForModel',
+      ns: 'error',
+    });
+    expect(getRuntimeErrorI18nKey(ChatErrorType.WorkspaceModelRestricted)).toEqual({
+      key: 'WorkspaceModelRestricted',
       ns: 'modelRuntime',
     });
   });
