@@ -1,5 +1,5 @@
 import { LoroAwareness } from '@lobehub/editor/loro';
-import { decodeImportBlobMeta, LoroDoc } from 'loro-crdt';
+import { LoroDoc } from 'loro-crdt';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PageCollabProvider } from './provider';
@@ -27,8 +27,9 @@ const open = () => {
   const events = {
     onFailure: vi.fn(),
     onPendingChange: vi.fn(),
+    onBlocked: vi.fn(),
     onSize: vi.fn(),
-    onSizeRefused: vi.fn(),
+    onSizeBlocked: vi.fn(),
     onStatus: vi.fn(),
   };
   const doc = new LoroDoc();
@@ -38,7 +39,6 @@ const open = () => {
     new LoroAwareness(doc.peerIdStr),
     mux as any,
     events,
-    { decodeImportBlobMeta },
   );
   provider.connect();
   handler.onReady();
@@ -92,48 +92,39 @@ describe('PageCollabProvider and the page size limit', () => {
     });
   });
 
-  // The room refused an update that adds content; it was never applied, so
-  // nothing this client sent after it can apply either.
-  it('drops what the room refused for the size limit and asks for a rollback', () => {
+  // The room is read-only while the page is past its limit: the edit was never
+  // applied, and the page goes read-only instead of starting over.
+  it('reads a size refusal as the room turning read-only, not as a failure', () => {
     const { deliver, doc, events, provider } = open();
     commit(doc, provider, typeText);
-    expect(provider.pendingCount).toBe(1);
 
     deliver({ code: 'doc_size_blocked', documentId: 'doc_1', message: '', type: 'doc_error' });
 
-    expect(events.onSizeRefused).toHaveBeenCalledTimes(1);
-    expect(provider.pendingCount).toBe(0);
+    expect(events.onSizeBlocked).toHaveBeenCalledTimes(1);
     expect(events.onFailure).not.toHaveBeenCalled();
+    expect(events.onBlocked).not.toHaveBeenCalled();
     expect(events.onStatus).not.toHaveBeenCalledWith('error');
   });
 
-  it('keeps an edit that adds content to itself while the page is blocked', () => {
-    const { deliver, doc, events, provider, updates } = open();
-    deliver(size('blocked'));
-
-    commit(doc, provider, typeText);
-
-    expect(updates()).toHaveLength(0);
-    expect(events.onSizeRefused).toHaveBeenCalledTimes(1);
-  });
-
-  it('still sends deletions while the page is blocked', () => {
-    const { deliver, doc, events, provider, updates } = open();
+  // Only the room decides; a client-side filter of deletions refused real trims
+  // (merging paragraphs carries moves and inserts).
+  it('sends every edit and leaves refusing it to the room', () => {
+    const { deliver, doc, provider, updates } = open();
     deliver(size('blocked'));
 
     commit(doc, provider, deleteText);
-
-    expect(updates()).toHaveLength(1);
-    expect(events.onSizeRefused).not.toHaveBeenCalled();
-  });
-
-  it('sends edits again once the page is no longer blocked', () => {
-    const { deliver, doc, provider, updates } = open();
-    deliver(size('blocked'));
-    deliver(size('grace'));
-
     commit(doc, provider, typeText);
 
-    expect(updates()).toHaveLength(1);
+    expect(updates()).toHaveLength(2);
+  });
+
+  // The room was dropped so its members can trim the page alone.
+  it('reports the room dropping a blocked page as too large', () => {
+    const { deliver, events } = open();
+    deliver(size('blocked'));
+
+    deliver({ code: 'doc_too_large', documentId: 'doc_1', message: '', type: 'doc_error' });
+
+    expect(events.onBlocked).toHaveBeenCalledWith('too_large');
   });
 });

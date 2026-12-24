@@ -68,18 +68,20 @@ export const resolveSizeNotice = ({
  * - `saved`: past the grace, but the last save did not grow the page, so it was
  *   stored. Only growing the page is refused, and the banner must not say the
  *   edits were lost.
- * - `room`: a room page past the grace. The room takes deletions and rolls
- *   back edits that add content, so the way on is deleting inside the room.
+ * - `room`: a room page past the grace. The room takes no edit, so the way on
+ *   is leaving it to trim the page alone (`canLeaveRoom`), or upgrading.
+ * - `roomReadOnly`: the same, for a page that cannot leave its room (large
+ *   documents off): only the upgrade is offered.
  */
-export type SizeBannerVariant = 'grace' | 'refused' | 'room' | 'saved';
+export type SizeBannerVariant = 'grace' | 'refused' | 'room' | 'roomReadOnly' | 'saved';
 
 export const getSizeBannerVariant = (
   notice?: SizeNotice,
-  { room }: { room?: boolean } = {},
+  { canLeaveRoom, room }: { canLeaveRoom?: boolean; room?: boolean } = {},
 ): SizeBannerVariant | undefined => {
   if (!notice || notice.kind === 'warn') return;
   if (notice.kind === 'grace') return 'grace';
-  if (room) return 'room';
+  if (room) return canLeaveRoom ? 'room' : 'roomReadOnly';
   return notice.refused ? 'refused' : 'saved';
 };
 

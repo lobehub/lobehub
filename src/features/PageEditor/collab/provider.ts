@@ -7,7 +7,7 @@ import type {
 } from '@lobechat/agent-gateway-client';
 import type { DocumentSizeInfo } from '@lobechat/types';
 import type { LoroAwareness, LoroProvider, LoroProviderEvent } from '@lobehub/editor/loro';
-import type { decodeImportBlobMeta, LoroDoc } from 'loro-crdt';
+import type { LoroDoc } from 'loro-crdt';
 
 type Listener = (...args: any[]) => void;
 
@@ -45,18 +45,9 @@ export type PageCollabBlockedReason = 'deleted' | 'too_large';
 
 /**
  * `doc_error` code of an update the room refused because the page is past its
- * plan's size limit and the update adds content. Not acked, never applied.
+ * plan's size limit: the room takes no edit then. Not acked, never applied.
  */
 export const PAGE_ROOM_SIZE_BLOCKED_CODE = 'doc_size_blocked';
-
-export interface PageCollabProviderOptions {
-  /**
-   * Reads which ops a local update carries, so an update that adds content is
-   * kept from a blocked room. Passed in with Loro, which loads lazily; without
-   * it the room's refusal is the only check.
-   */
-  decodeImportBlobMeta?: typeof decodeImportBlobMeta;
-}
 
 const BLOCKED_REASON: Record<string, PageCollabBlockedReason> = {
   doc_deleted: 'deleted',
@@ -75,12 +66,11 @@ export interface PageCollabProviderEvents {
   /** The stored page's size against its plan's limit, as the room relays it. */
   onSize?: (size: DocumentSizeInfo) => void;
   /**
-   * An edit that adds content was refused because the page is past its size
-   * limit (by the room, or kept back here). The local doc holds ops the room
-   * will never take, so the page must start over from the room; this provider
-   * sends nothing more.
+   * The room refused an edit because the page is past its size limit: it is
+   * read-only until it says otherwise (`doc_size`). The edit is never applied;
+   * the page leaves the room to trim it (`document.leaveBlockedRoom`).
    */
-  onSizeRefused?: () => void;
+  onSizeBlocked?: () => void;
   onStatus?: (status: PageCollabStatus) => void;
 }
 
@@ -140,10 +130,6 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
   private subscribedAt = 0;
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
   private browserOffline = false;
-  // The room takes only deletions while the stored page is past its size limit.
-  private sizeBlocked = false;
-  // A growing edit was refused; the page starts over from the room.
-  private sizeRefused = false;
 
   constructor(
     private readonly documentId: string,
@@ -151,7 +137,6 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
     readonly awareness: LoroAwareness,
     private readonly mux: GatewayMuxClient,
     private readonly events: PageCollabProviderEvents = {},
-    private readonly options: PageCollabProviderOptions = {},
   ) {
     super();
   }
@@ -208,12 +193,6 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
 
   /** A Loro update this member committed; the plugin sends every local commit here. */
   sendUpdate(update: Uint8Array) {
-    // Everything after a refused edit builds on it, so the room would refuse it too.
-    if (this.sizeRefused) return;
-    if (this.sizeBlocked && this.addsContent(update)) {
-      this.refuseForSize();
-      return;
-    }
     if (this.acceptsEdits) this.events.onLocalEdit?.();
     const seq = ++this.seq;
     this.pending.set(seq, update);
@@ -234,33 +213,6 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
       state: toBase64(update),
       type: 'doc_awareness',
     });
-  }
-
-  // The room's own check: an update applies past the limit only if all its ops delete.
-  private addsContent(update: Uint8Array) {
-    const decode = this.options.decodeImportBlobMeta;
-    if (!decode) return false;
-    try {
-      const meta = decode(update, false);
-      const { changes } = this.doc.exportJsonUpdates(
-        meta.partialStartVersionVector,
-        meta.partialEndVersionVector,
-      );
-      return changes.some((change) => change.ops.some((op) => op.content.type !== 'delete'));
-    } catch (error) {
-      console.warn('[PageCollabProvider] could not read a local update', error);
-      return false;
-    }
-  }
-
-  private refuseForSize() {
-    if (this.sizeRefused) return;
-    this.sizeRefused = true;
-    this.pending.clear();
-    clearTimeout(this.resendTimer);
-    this.resendTimer = undefined;
-    this.events.onPendingChange?.(0);
-    this.events.onSizeRefused?.();
   }
 
   private fail(code: string, message?: string) {
@@ -442,16 +394,14 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
 
       case 'doc_size': {
         const { bodyBytes, limit, plan, state } = message;
-        this.sizeBlocked = state === 'blocked';
         this.events.onSize?.({ bodyBytes, limit, plan, state });
         return;
       }
 
       case 'doc_error': {
-        // Not a join failure: only this edit was refused, the room still syncs.
+        // Not a join failure: the room still syncs, it only takes no edit.
         if (message.code === PAGE_ROOM_SIZE_BLOCKED_CODE) {
-          this.sizeBlocked = true;
-          this.refuseForSize();
+          this.events.onSizeBlocked?.();
           return;
         }
         // Not a sync failure: retrying cannot help, the page stays read-only. Nor is

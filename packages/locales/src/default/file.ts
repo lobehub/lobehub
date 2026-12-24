@@ -633,10 +633,12 @@ export default {
     'Shorten the page or upgrade your plan to keep editing.',
   'pageEditor.sizeLimit.blocked.refusedTitle':
     "Changes not saved: this page is {{size}}, over your plan's {{limit}} per-page limit",
+  'pageEditor.sizeLimit.blocked.leaveRoom': 'Switch to solo editing to trim',
+  'pageEditor.sizeLimit.blocked.leaveRoomFailed': "Couldn't switch to solo editing. Try again.",
   'pageEditor.sizeLimit.blocked.roomDescription':
-    "Content you add won't be saved until the page is under the limit. Delete content here, or upgrade your plan.",
-  'pageEditor.sizeLimit.blocked.roomRefused':
-    "What you added wasn't saved: this page is over its size limit, so only deletions are kept.",
+    'Live collaboration is read-only while the page is over the limit. Switch to solo editing to trim it, or upgrade your plan.',
+  'pageEditor.sizeLimit.blocked.roomReadOnlyDescription':
+    'Live collaboration is read-only while the page is over the limit. Upgrade your plan to keep editing.',
   'pageEditor.sizeLimit.blocked.savedDescription':
     "Your changes are saved, but the page can't grow any further. Remove content or upgrade your plan to add more.",
   'pageEditor.sizeLimit.blocked.savedTitle':

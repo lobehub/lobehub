@@ -9,7 +9,6 @@ import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
-import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import PageMetaBar from '@/features/PageEditor/PageMetaBar';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useRegisterFilesHotkeys } from '@/hooks/useHotkeys';
@@ -21,6 +20,7 @@ import { StyleSheet } from '@/utils/styles';
 import { focusEditorAtBlankPoint } from './blankAreaClick';
 import CollabBlockedBanner from './collab/CollabBlockedBanner';
 import { useLoroCollab } from './collab/loroCollab';
+import RoomSizeLimitBanner from './collab/RoomSizeLimitBanner';
 import { usePageCollabEligible, usePageCollabEnabled } from './collab/usePageCollab';
 import DocumentComments from './DocumentComments';
 import BlockCommentMarker from './DocumentComments/BlockCommentMarker';
@@ -423,7 +423,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
                   compact status badge lives in the Header (EditingIndicator). */}
               <LockedAlert />
               {/* Plan page-size limit past the limit; below it the header shows usage. */}
-              <SizeLimitBanner sticky documentId={documentId} />
+              <RoomSizeLimitBanner documentId={documentId} />
               <CollabBlockedBanner />
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
               {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}

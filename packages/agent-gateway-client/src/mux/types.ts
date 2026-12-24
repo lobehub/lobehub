@@ -89,7 +89,7 @@ export type MuxDocServerMessage =
   /**
    * The stored page's size against its plan's limit, from its last projection;
    * also sent right after `doc_synced`. While `state` is `blocked` the room
-   * refuses updates that add content (`doc_error` `doc_size_blocked`).
+   * refuses every client update (`doc_error` `doc_size_blocked`).
    */
   | {
       bodyBytes: number;
