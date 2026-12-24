@@ -1,16 +1,19 @@
-import type { LoopReservation } from '@lobechat/types';
-import { and, eq, gt, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, or, type SQL, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import type { DeletionScope } from '@/database/utils/loopDeletion';
 import { attachedOperationSource } from '@/database/utils/operationSource';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
-import { cleanupDetached, stopDetached } from './cleanup';
-import { bindRuntime, records } from './execution';
-import { acknowledge, claim, peek, type Pending, retry, schedule } from './work';
+import type { TurnServices } from './services';
+import { endUnstarted } from './unstarted';
+
+const queue = 'deleted';
+const pageSize = 500;
+const drainSize = 64;
+/** Longer than a purge may take, which waits for the turn to end. */
+const leaseMs = 2 * 60_000;
 
 // Lock each layer of the cascade in a separate statement. After a wait on
 // a concurrent INSERT's FK lock, READ COMMITTED needs a new snapshot to see
@@ -68,99 +71,83 @@ async function owned(tx: Transaction, scope: DeletionScope) {
   );
 }
 
-export const deletionId = (turnId: string) => 'deleted:' + turnId;
-
-// The source and its operations are locked until DELETE has either committed
-// or rolled back. The queue carries no messages, object locations or tokens.
-export async function prepareDeletion(
+/**
+ * Notes the turns that lose their conversation, in the transaction that deletes
+ * it. They are locked until that has committed or rolled back, and the deletion
+ * fails when they cannot be noted, since nothing finds them afterwards.
+ *
+ * @returns whether there are any
+ */
+export async function noteDeleted(
   tx: Transaction,
   scope: DeletionScope,
-  deployment: LoopDeployment,
+  { deploymentId, store }: { deploymentId: string } & Pick<TurnServices, 'store'>,
 ) {
-  const db = tx as unknown as LobeChatDatabase;
-  const client = bindRuntime(db, deployment);
   const targets = await owned(tx, scope);
   let after: string | undefined;
   for (;;) {
-    const rows: { id: string; status: string }[] = await tx
-      .select({ id: op.id, status: op.status })
+    const rows: { id: string }[] = await tx
+      .select({ id: op.id })
       .from(op)
       .where(
         and(
           targets,
-          sql`${op.metadata} #>> '{loop,deploymentId}'=${deployment.LOOP_DEPLOYMENT_ID}`,
+          sql`${op.metadata} #>> '{loop,deploymentId}'=${deploymentId}`,
           after ? gt(op.id, after) : undefined,
         ),
       )
-      .orderBy(op.id)
-      .limit(128)
+      .orderBy(asc(op.id))
+      .limit(pageSize)
       .for('update');
-    await pMap(
-      rows,
-      async ({ id: turnId, status }) => {
-        const eventId = deletionId(turnId);
-        if (!(await peek(db, 'cleanup', turnId, eventId)))
-          await schedule(db, 'cleanup', {
-            turnId,
-            eventId,
-            kind: 'deleted',
-            occurredAt: Date.now(),
-          });
-        if (status === 'running' || status.startsWith('waiting_for_'))
-          await stopDetached(db, turnId, await client.dispatch.inspect({ turnId }));
-      },
-      { concurrency: 8 },
+    await store.enqueue(
+      queue,
+      rows.map(({ id }) => id),
     );
-    if (rows.length < 128) return;
+    if (rows.length < pageSize) return !!after || rows.length > 0;
     after = rows.at(-1)!.id;
   }
 }
 
-async function finishDeletion(db: LobeChatDatabase, deployment: LoopDeployment, item: Pending) {
-  const { turnId } = item;
-  await db.transaction(async (tx) => {
-    const inner = tx as unknown as LobeChatDatabase;
-    const client = bindRuntime(inner, deployment);
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${turnId},0))`);
-    // Lock before checking attachment. An MVCC snapshot taken while DELETE
-    // is still open must not turn that deletion into a false cancellation.
+/** Waits for a deletion that is still open, and then tells whether it took place. */
+const isDetached = (db: LobeChatDatabase, turnId: string) =>
+  db.transaction(async (tx) => {
     const [row] = await tx.select({ id: op.id }).from(op).where(eq(op.id, turnId)).for('update');
-    if (
-      row &&
-      (
-        await tx
-          .select({ id: op.id })
-          .from(op)
-          .where(and(eq(op.id, turnId), attachedOperationSource()))
-      )[0]
-    ) {
-      await acknowledge(inner, item);
-      return;
-    }
-    const runtime = await client.dispatch.inspect({ turnId });
-    const grant = await records(inner, turnId).get<LoopReservation>('handoff', 'reservation');
-    const admission = await peek(inner, 'admission', turnId, 'admit:' + turnId);
-    if (admission) {
-      if (!grant?.data.branch) throw new Error('Incomplete reservation evidence');
-      await cleanupDetached(inner, turnId, grant.data, runtime, item.occurredAt);
-    } else {
-      await stopDetached(inner, turnId, runtime);
-      await client.trace.retire({ operationId: turnId });
-    }
-    await client.execution.retire({ turnId, throughEpoch: runtime.epoch, deleted: true });
+    if (!row) return true;
+    const attached = await tx
+      .select({ id: op.id })
+      .from(op)
+      .where(and(eq(op.id, turnId), attachedOperationSource()));
+    return attached.length === 0;
   });
-}
 
-export async function drainDeletedTurns(db: LobeChatDatabase, deployment: LoopDeployment) {
-  bindRuntime(db, deployment);
-  const events = await claim(db, 'cleanup', 16, 120000);
-  for (const event of events) {
-    try {
-      await finishDeletion(db, deployment, event);
-    } catch {
-      await retry(db, event).catch(() => undefined);
-      console.warn('[AgentLoop] Source cleanup deferred', { turnId: event.turnId });
-    }
-  }
-  return events.length === 16;
+/**
+ * Stops the turns whose conversation was deleted, and removes what the engine
+ * keeps of them. Doing it twice changes nothing.
+ *
+ * @returns whether more may be waiting
+ */
+export async function drainDeleted({
+  db,
+  purge,
+  report,
+  store,
+}: Pick<TurnServices, 'db' | 'purge' | 'report' | 'store'>) {
+  const turns = await store.claim(queue, drainSize, leaseMs);
+  await pMap(
+    turns,
+    async (turnId) => {
+      try {
+        if (await isDetached(db, turnId)) {
+          // One the engine never got would wait for it forever.
+          await endUnstarted(db, turnId, report);
+          await purge(turnId);
+        }
+        await store.done(queue, turnId);
+      } catch (error) {
+        console.error(`[AgentLoop] Could not purge ${turnId} yet`, error);
+      }
+    },
+    { concurrency: 8 },
+  );
+  return turns.length === drainSize;
 }
