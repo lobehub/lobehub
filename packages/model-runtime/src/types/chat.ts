@@ -230,12 +230,6 @@ export interface ChatStreamPayload {
 }
 
 export interface ChatMethodOptions {
-  /** Optional caller policy, checked against the final native request before
-   * an OpenAI or Messages transport makes its SDK call. */
-  beforeProviderRequest?: (
-    mode: 'messages' | 'responses' | 'chat_completions',
-    body: unknown,
-  ) => void;
   callback?: ChatStreamCallbacks;
   /**
    * Request-scoped provider-boundary evidence retained by the caller.
@@ -409,13 +403,7 @@ export interface ChatStreamCallbacks {
    * `onFinal`: Called once when the stream is closed with the final completion message.
    **/
   onFinal?: (data: OnFinishData) => Promise<void> | void;
-  /** First nonempty provider stop reason. Usage and tool fragments may follow.
-   * This is not confirmation that the response completed. */
-  onFinishReason?: (reason: string) => Promise<void> | void;
   onGrounding?: (grounding: any) => Promise<void> | void;
-  /** A server-managed action was observed before normalizing the stream.
-   * Its outcome is separate from tools awaiting local execution. */
-  onProviderAction?: () => void;
   /**
    * `onReasoningPart`: Called for each reasoning/thinking part in multimodal output.
    * Used for models that return structured reasoning with mixed text and images.

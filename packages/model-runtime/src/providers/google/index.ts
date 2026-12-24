@@ -149,7 +149,6 @@ interface LobeGoogleAIParams extends ModelIdMappingOptions {
   fetch?: HttpOptions['fetch'];
   id?: string;
   isVertexAi?: boolean;
-  maxRetries?: number;
   /**
    * Optional Google HarmBlockThreshold override applied to the standard safety categories.
    * Unset keeps the OSS default (`BLOCK_NONE`, or `OFF` for legacy safety-off models).
@@ -184,7 +183,6 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     baseURL,
     client,
     isVertexAi,
-    maxRetries,
     id,
     defaultHeaders,
     fetch,
@@ -194,13 +192,8 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
     const httpOptions: HttpOptions | undefined =
-      baseURL || fetch || defaultHeaders || maxRetries === 0
-        ? {
-            ...(baseURL && { baseUrl: baseURL }),
-            headers: defaultHeaders,
-            ...(fetch && { fetch }),
-            ...(maxRetries === 0 && { retryOptions: { attempts: 1 } }),
-          }
+      baseURL || fetch || defaultHeaders
+        ? { ...(baseURL && { baseUrl: baseURL }), headers: defaultHeaders, ...(fetch && { fetch }) }
         : undefined;
 
     this.requestFetch = fetch;

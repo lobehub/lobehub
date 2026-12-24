@@ -8,8 +8,6 @@ import { z } from 'zod';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { getMCPConnectionErrorType } from '@/libs/mcp/utils';
 import { router } from '@/libs/trpc/lambda';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { getLoopAppState } from '@/server/services/agentLoop/toolSessions/appAccess';
 import {
   callConnectorToolById,
   ConnectorToolCallError,
@@ -41,8 +39,6 @@ const ROUTING_METADATA_KEYS = [
   MARKETPLACE_INSTALL_COMPLETED_KEY,
   'boundDeviceId',
   'connectVia',
-  'mcpProtocolVersion',
-  'mcpTransport',
 ];
 
 const pickRoutingMetadata = (metadata: Record<string, unknown> | null | undefined) =>
@@ -62,20 +58,6 @@ const pickRoutingMetadata = (metadata: Record<string, unknown> | null | undefine
  * conversations that may use it.
  */
 export const connectorRunRouter = router({
-  getLoopAppState: connectorProcedure
-    .input(
-      z
-        .object({
-          messageId: z.string().min(1).max(256),
-          toolCallId: z.string().min(1).max(1024),
-          identifier: z.string().min(1).max(256),
-          apiName: z.string().min(1).max(256),
-          agentId: z.string().min(1).max(256),
-        })
-        .strict(),
-    )
-    .query(({ ctx, input }) => getLoopAppState(ctx, readLoopDeployment(), input)),
-
   /**
    * The connector rows a conversation's run turns into tool sets, each with its
    * tool prefix (`toolIdentifier`): what a client-run chat offers the model and

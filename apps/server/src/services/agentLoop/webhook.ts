@@ -10,8 +10,8 @@ import { canPerformResourceAction, getResourceMeta } from '@/server/services/res
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { webhookRouteGrantKey } from '../inboundWebhook/routeGrant';
 import type { WebhookSignalClaim } from '../inboundWebhook/wakeClaim';
-import { canonical } from './sources';
-import { type LoopState, revoked, type Scope, sha256 } from './state';
+import { sha256 } from './host/seal';
+import { revoked, type Scope } from './scope';
 
 /**
  * Whether the webhook's owner may still run its agent, checked at every wake rather than once at
@@ -34,7 +34,15 @@ export const webhookOwnerMayRun = async (db: LobeChatDatabase, row: InboundWebho
   });
 };
 
-type Binding = NonNullable<LoopState['webhookWake']>;
+/** What the wake was granted by its webhook, as it was when the events were claimed. */
+interface Binding {
+  /** Its result is reported to a Channel. */
+  channel: boolean;
+  id: string;
+  revision: string;
+  /** One of its events ends the subscription. */
+  termination: boolean;
+}
 const issuer = Symbol('inbound webhook wake');
 type ScopeWithAgent = Scope & { agentId: string; topicId?: string | null };
 
@@ -53,7 +61,7 @@ export interface WebhookSource {
 }
 
 /** Only the claim holder issues this object. Neither signal bodies nor the
- * renewable lease token belong in a command, Plan, trace or operation. */
+ * renewable lease token belong in a command, trace or operation. */
 export function webhookSource(
   claim: WebhookSignalClaim,
   routed: boolean,
@@ -77,7 +85,7 @@ export function webhookSource(
     trigger: row.kind === 'mcp_events' ? RequestTrigger.McpEvent : RequestTrigger.Webhook,
     sourceId: sha256(JSON.stringify([row.kind, row.id, claim.batch.map((item) => item.id).sort()])),
     async accept(db, operationId, scope) {
-      if (!scope.topicId || !(await currentWebhook(db, scope, grant, 'admit'))) revoked();
+      if (!scope.topicId || !(await isCurrent(db, scope, grant))) revoked();
       await settle(db, operationId, scope.topicId);
     },
   };
@@ -102,6 +110,17 @@ export function requireWakeSource(source: WebhookSource, params: InternalExecAge
     revoked();
 }
 
+const canonical = (value: unknown) =>
+  JSON.stringify(value, (_, item) =>
+    !item || typeof item !== 'object' || Array.isArray(item)
+      ? item
+      : Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((key) => [key, item[key]]),
+        ),
+  );
+
 function revision(row: InboundWebhookView) {
   // Cursor advancement, wake counters and lease renewal are unrelated
   // writes. The target, installation and authorized task are not.
@@ -121,18 +140,13 @@ function revision(row: InboundWebhookView) {
   );
 }
 
-export async function currentWebhook(
-  db: LobeChatDatabase,
-  scope: ScopeWithAgent,
-  grant: Binding,
-  phase: 'admit' | 'execute' | 'report' = 'execute',
-) {
-  if (phase === 'admit')
-    await db
-      .select({ id: inboundWebhooks.id })
-      .from(inboundWebhooks)
-      .where(and(eq(inboundWebhooks.id, grant.id), eq(inboundWebhooks.userId, scope.userId)))
-      .for('share');
+/** Reads the webhook again, and holds it until the turn is written. */
+async function isCurrent(db: LobeChatDatabase, scope: ScopeWithAgent, grant: Binding) {
+  await db
+    .select({ id: inboundWebhooks.id })
+    .from(inboundWebhooks)
+    .where(and(eq(inboundWebhooks.id, grant.id), eq(inboundWebhooks.userId, scope.userId)))
+    .for('share');
   const item = await new InboundWebhookModel(
     db,
     scope.userId,
@@ -148,25 +162,22 @@ export async function currentWebhook(
       item.status === 'active' ||
       item.status === 'error' ||
       (grant.termination && item.status === 'terminated')
-    )
+    ) ||
+    !(await webhookOwnerMayRun(db, item))
   )
-    return;
-  // Execution already checks the user, group and Agent in assertStillAuthorized.
-  if (phase !== 'execute' && !(await webhookOwnerMayRun(db, item))) return;
-  if (item.kind === 'mcp_events') {
-    if (!item.connectorId || !item.topicId || item.topicId !== scope.topicId) return;
-    if (phase === 'admit')
-      await db
-        .select({ id: userConnectors.id })
-        .from(userConnectors)
-        .where(eq(userConnectors.id, item.connectorId))
-        .for('share');
-    const connector = await new ConnectorModel(
-      db,
-      scope.userId,
-      scope.workspaceId ?? undefined,
-    ).findPublicById(item.connectorId);
-    if (!connector?.isEnabled || connector.status === 'disconnected') return;
-  }
-  return item;
+    return false;
+  if (item.kind !== 'mcp_events') return true;
+
+  if (!item.connectorId || !item.topicId || item.topicId !== scope.topicId) return false;
+  await db
+    .select({ id: userConnectors.id })
+    .from(userConnectors)
+    .where(eq(userConnectors.id, item.connectorId))
+    .for('share');
+  const connector = await new ConnectorModel(
+    db,
+    scope.userId,
+    scope.workspaceId ?? undefined,
+  ).findPublicById(item.connectorId);
+  return !!connector?.isEnabled && connector.status !== 'disconnected';
 }

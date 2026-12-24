@@ -17,7 +17,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-it('pages all matching turns including equal timestamps and rejects foreign, revoked and detached anchors', async () => {
+it('pages all matching turns including equal timestamps and rejects foreign, visitor and detached anchors', async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(topics).values({ id: topicId, userId });
   await db.insert(messages).values({ id: messageId, userId, topicId, role: 'user', content: 'x' });
@@ -33,7 +33,7 @@ it('pages all matching turns including equal timestamps and rejects foreign, rev
       ...data,
       id: 'op_lookup_' + String(i).padStart(3, '0'),
     })),
-    { ...data, id: 'op_denied', metadata: { loop: { accessRevoked: true } } },
+    { ...data, id: 'op_denied', metadata: { loop: { agentShare: {} } } },
     { ...data, id: 'op_other_msg', appContext: { sourceMessageId: 'msg_other' } },
   ]);
   const page = await byMessage(scope, messageId);
@@ -50,4 +50,25 @@ it('pages all matching turns including equal timestamps and rejects foreign, rev
     expect(await byMessage(scope, messageId, topicId, cursor)).toEqual([]);
   await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, messageId));
   expect(await byMessage(scope, messageId)).toEqual([]);
+});
+
+it.each(['assistant', 'tool'])('finds the turn a later %s message belongs to', async (role) => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(topics).values({ id: topicId, userId });
+  await db.insert(messages).values({
+    content: 'x',
+    id: messageId,
+    metadata: { operationId: 'op_go_lookup' } as never,
+    role,
+    topicId,
+    userId,
+  });
+  const row = { metadata: { loop: { assistantMessageId: 'msg_first' } }, topicId, userId };
+  await db.insert(agentOperations).values([
+    { ...row, id: 'op_go_lookup', status: 'done' },
+    { ...row, id: 'op_go_other', status: 'done' },
+  ]);
+  expect((await byMessage(scope, messageId)).map((turn) => turn.operationId)).toEqual([
+    'op_go_lookup',
+  ]);
 });

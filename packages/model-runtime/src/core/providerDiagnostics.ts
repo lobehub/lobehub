@@ -155,30 +155,6 @@ export const recordProviderStringContent = (
   }
 };
 
-/** Record a transport rejection before the SDK error is mapped to an application
- * error. A stream that has already started can never become a failed dispatch. */
-export const recordProviderRejection = (
-  diagnostics: ProviderResponseDiagnostics | undefined,
-  error: { code?: unknown; requestID?: string | null; status?: number },
-) => {
-  const { status, code } = error;
-  if (
-    !diagnostics ||
-    diagnostics.status !== undefined ||
-    diagnostics.eventCount ||
-    typeof status !== 'number' ||
-    !Number.isInteger(status) ||
-    status < 400 ||
-    status > 599
-  )
-    return;
-  diagnostics.status = status;
-  diagnostics.requestId = error.requestID ?? undefined;
-  diagnostics.completedAt = Date.now();
-  diagnostics.responseReceivedAt = diagnostics.completedAt;
-  if (typeof code === 'string' && /^[\w.-]{1,96}$/.test(code)) diagnostics.error = { code };
-};
-
 export const recordProviderError = (
   diagnostics: ProviderResponseDiagnostics | undefined,
   error: unknown,

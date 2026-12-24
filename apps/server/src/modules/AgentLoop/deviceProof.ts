@@ -8,7 +8,6 @@ import type { LoopDeployment } from './configuration';
  * when a workspace grant authorizes a separately enrolled device. */
 export function deviceProof(
   config: LoopDeployment,
-  method: 'terminal-rpc' | 'file-version',
   actor: { userId: string; workspaceId?: string | null },
   target: { deviceId: string; deviceOwnerId?: string; deviceGrantRevision?: string },
   body: string,
@@ -24,7 +23,7 @@ export function deviceProof(
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(actor.userId)
     .setIssuer('urn:lobehub:loop')
-    .setAudience('urn:lobehub:loop:' + method)
+    .setAudience('urn:lobehub:loop:terminal-rpc')
     .setIssuedAt(now)
     .setExpirationTime(now + 30)
     .setJti(randomUUID())

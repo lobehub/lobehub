@@ -293,6 +293,16 @@ describe('ExecuteTool against the previous engine', () => {
     'a stop': [{ ...ok, stop: true }],
     'a registered work': [{ ...ok, workRegistration: work }],
     'a long result': [{ ...ok, content: 'x\n'.repeat(4000) }],
+    // Its view is opened from this state, by the same route for both engines.
+    'an MCP App': [
+      {
+        ...ok,
+        state: {
+          content: [],
+          mcpApp: { resourceUri: 'ui://view', server: 'id', toolName: 'show' },
+        },
+      },
+    ],
     'a mock': [ok, { content: 'mocked', state: { mocked: true }, success: true }],
   };
   it.each(Object.entries(cases))(

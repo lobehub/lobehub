@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatMethodOptions, ChatStreamCallbacks, OnFinishData } from '../../types';
-import { getChatAttemptObservation, observeChatAttempt } from './chatAttempt';
+import { observeChatAttempt } from './chatAttempt';
 
 describe('observeChatAttempt', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -17,27 +17,6 @@ describe('observeChatAttempt', () => {
     routerId: 'router-1',
     startedAt: 1000,
   };
-
-  it.each([true, false])('isolates a provisional finish reason (discard: %s)', async (discard) => {
-    const onFinishReason = vi.fn();
-    const response = await observeChatAttempt(
-      async ({ callback }) => {
-        await callback?.onFinishReason?.('stop');
-        return new Response('done');
-      },
-      { callback: { onFinishReason } },
-      attempt,
-      true,
-      vi.fn(),
-      { deferCallbacks: true },
-    );
-    await response.text();
-    expect(onFinishReason).not.toHaveBeenCalled();
-    const observation = getChatAttemptObservation(response)!;
-    if (discard) observation.discard();
-    await observation.commit();
-    expect(onFinishReason).toHaveBeenCalledTimes(discard ? 0 : 1);
-  });
 
   it('shares completion metrics with final callbacks without including callback work', async () => {
     let now = 1000;

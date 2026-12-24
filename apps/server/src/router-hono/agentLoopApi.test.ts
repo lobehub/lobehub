@@ -1,9 +1,7 @@
-import { TRPCError } from '@trpc/server';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerDB } from '@/database/core/db-adaptor';
-import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 
 import { deviceToolCompletion } from './agent/handlers/deviceToolCompletion';
 import { resolveOperationOwner } from './agent/handlers/resolveOperationOwner';
@@ -22,15 +20,9 @@ vi.mock('@/database/core/db-adaptor', () => ({
     select: () => ({ from: () => ({ where: async () => stored.turns }) }),
   })),
 }));
-const redeemForGateway = vi.fn();
-vi.mock('@/server/services/agentLoop/toolSessions/device', async (original) => ({
-  ...(await original<object>()),
-  redeemForGateway: (...args: unknown[]) => redeemForGateway(...args),
-}));
 vi.mock('@/server/services/aiAgent', () => ({ AiAgentService: class {} }));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
 vi.mock('@/server/services/agentLoop/api', () => ({ loopHttpApi: {}, ticket: {} }));
-vi.mock('@/server/services/agentLoop/transaction', () => ({ withLockedTurn: vi.fn() }));
 vi.mock('./agent/handlers/resolveOperationOwner', () => ({ resolveOperationOwner: vi.fn() }));
 
 const go = 'g'.repeat(32);
@@ -74,7 +66,6 @@ describe('device completion credentials on the shared callback', () => {
     }))
       vi.stubEnv(key, value);
     stored.turns = [];
-    vi.mocked(withLockedTurn).mockRejectedValue(new TRPCError({ code: 'NOT_FOUND' }));
   });
 
   it.each([
@@ -82,6 +73,8 @@ describe('device completion credentials on the shared callback', () => {
     ['POST', '/turns/op_go_local/commands'],
     ['POST', '/turns/op_go_local/steer'],
     ['POST', '/tickets/agent'],
+    ['POST', '/device/mcp'],
+    ['POST', '/internal/device-mcp'],
   ])('does not expose ordinary tRPC operations over %s %s', async (method, path) => {
     const result = await agentLoopApi.request(path, {
       method,
@@ -127,58 +120,20 @@ describe('device completion credentials on the shared callback', () => {
       expect.anything(),
       receipt.operationId,
     );
-    expect(withLockedTurn).not.toHaveBeenCalled();
   });
 
-  it('redeems an MCP call only for the device gateway', async () => {
-    const ticket = {
-      actionId: 'action',
-      deviceId: 'device',
-      dispatchId: 'dispatch',
-      expiresAtMs: 2,
-      proof: 'a'.repeat(64),
-      toolCallId: 'call',
-      turnId: 'op_go_local',
-      userId: 'owner',
-    };
-    const redeem = (token: string, body: object = ticket) =>
-      agentLoopApi.request('/internal/device-mcp', {
-        body: JSON.stringify(body),
-        headers: { 'authorization': 'Bearer ' + token, 'content-type': 'application/json' },
-        method: 'POST',
-      });
-    expect((await redeem(legacy)).status).toBe(403);
-    expect((await redeem(go, { ...ticket, userId: undefined })).status).toBe(400);
-    expect(redeemForGateway).not.toHaveBeenCalled();
-    const call = { apiName: 'ask', arguments: '{}', identifier: 'mcp', params: { type: 'http' } };
-    redeemForGateway.mockResolvedValueOnce(call);
-    const response = await redeem(go);
-    expect([response.status, await response.json()]).toEqual([200, call]);
-    expect(redeemForGateway).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
-      expect.objectContaining({ LOOP_DEPLOYMENT_ID: 'local' }),
-      ticket,
-    );
-    redeemForGateway.mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
-    expect((await redeem(go)).status).toBe(403);
-  });
-
-  it('accepts only a Go receipt when legacy callbacks are disabled', async () => {
-    stored.turns = [{ metadata: {} }];
+  it.each([
+    ['nothing knows', []],
+    ['was not accepted for it', [{ metadata: {} }]],
+  ])('takes no result with the credential of Go for a turn that %s', async (_, turns) => {
+    stored.turns = turns;
     vi.stubEnv('DEVICE_GATEWAY_SERVICE_TOKEN', undefined);
     expect((await post(go)).status).toBe(404);
-    expect(withLockedTurn).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
-      expect.objectContaining({ LOOP_DEPLOYMENT_ID: 'local' }),
-      receipt.operationId,
-      expect.any(Function),
-    );
     expect(resolveOperationOwner).not.toHaveBeenCalled();
   });
 
   it('routes old callbacks without an engine only through legacy ownership checks', async () => {
     expect((await post(legacy, { engine: undefined, operationId: 'op_old' })).status).toBe(404);
     expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'op_old');
-    expect(withLockedTurn).not.toHaveBeenCalled();
   });
 });

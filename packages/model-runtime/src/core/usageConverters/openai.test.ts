@@ -10,72 +10,6 @@ import {
 } from './openai';
 
 describe('convertUsage', () => {
-  it.each(['chat', 'responses'])(
-    'preserves explicit zero totals and cache writes in %s',
-    (mode) => {
-      const details = { cached_tokens: 0, cache_write_tokens: 0 };
-      const result =
-        mode === 'chat'
-          ? convertOpenAIUsage({
-              prompt_tokens: 0,
-              prompt_tokens_details: details,
-              completion_tokens: 0,
-              total_tokens: 0,
-            })
-          : convertOpenAIResponseUsage({
-              input_tokens: 0,
-              input_tokens_details: details,
-              output_tokens: 0,
-              output_tokens_details: { reasoning_tokens: 0 },
-              total_tokens: 0,
-            });
-      expect(result).toMatchObject({
-        inputCachedTokens: 0,
-        inputWriteCacheTokens: 0,
-        inputCacheMissTokens: 0,
-        totalInputTokens: 0,
-        totalOutputTokens: 0,
-        totalTokens: 0,
-      });
-    },
-  );
-  it.each(['chat', 'responses'])('does not infer missing usage from a cache read in %s', (mode) => {
-    const pricing: Pricing = {
-      units: [
-        { name: 'textInput', rate: 1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    };
-    // Compatible providers can return partial reports despite the SDK's required fields.
-    const result =
-      mode === 'chat'
-        ? convertOpenAIUsage(
-            {
-              prompt_tokens_details: { cached_tokens: 23 },
-              total_tokens: 101,
-            } as OpenAI.Completions.CompletionUsage,
-            { pricing },
-          )
-        : convertOpenAIResponseUsage(
-            {
-              input_tokens_details: { cached_tokens: 23 },
-              total_tokens: 101,
-            } as OpenAI.Responses.ResponseUsage,
-            { pricing },
-          );
-    expect(result).toMatchObject({ inputCachedTokens: 23, totalTokens: 101 });
-    expect(result.inputCacheMissTokens).toBeUndefined();
-    expect(result.totalInputTokens).toBeUndefined();
-    expect(result.totalOutputTokens).toBeUndefined();
-    expect(result.inputWriteCacheTokens).toBeUndefined();
-    // Existing pricing rounds to whole microdollars, charging only the reported reads.
-    expect(result.cost).toBe(0.000003);
-  });
-  it('keeps an empty provider report empty on both APIs', () => {
-    expect(convertOpenAIUsage({} as OpenAI.Completions.CompletionUsage)).toEqual({});
-    expect(convertOpenAIResponseUsage({} as OpenAI.Responses.ResponseUsage)).toEqual({});
-  });
-
   it('distinguishes an explicit zero cache read from missing cache usage', () => {
     const usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
     expect(convertOpenAIUsage(usage).inputCachedTokens).toBeUndefined();
@@ -624,7 +558,6 @@ describe('convertUsage', () => {
       inputTextTokens: 100,
       inputCacheMissTokens: 100, // 100 - 0
       inputCachedTokens: 0,
-      inputWriteCacheTokens: 0,
       totalInputTokens: 100,
       totalOutputTokens: 200,
       outputImageTokens: 60,

@@ -23,13 +23,6 @@ export const sourceBinding = (row: Source) => [
   row.threadId ?? null,
 ];
 
-export function matchesSource(row: Source & { appContext: unknown }) {
-  const context = row.appContext;
-  if (!context || typeof context !== 'object' || !('sourceBinding' in context))
-    return !!row.topicId;
-  return JSON.stringify(context.sourceBinding) === JSON.stringify(sourceBinding(row));
-}
-
 /** Old rows with no evidence of their original topic remain available for
  * accounting only. Never treat an FK cleared by deletion as an authorization. */
 export function attachedOperationSource() {
@@ -70,13 +63,9 @@ export const legacyOperation = () =>
 export const withoutLoopShare = () =>
   sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'loop', 'agentShare'), false)`;
 
-export const loopAccessNotRevoked = () =>
-  sql<boolean>`coalesce(${op.metadata}->'loop'->>'accessRevoked', '') <> 'true'`;
-
 /** Creator-facing reads never inherit visitor or Channel execution identities. */
 export function readableOperationSource() {
   return sql<boolean>`(${liveOperationSource()}
-    AND ${loopAccessNotRevoked()}
     AND ${withoutLoopShare()}
     AND NOT EXISTS (
       SELECT 1 FROM ${topics} WHERE ${topics.id} = ${op.topicId}

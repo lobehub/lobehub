@@ -200,27 +200,6 @@ describe('HeteroToolBridge', () => {
     );
   });
 
-  it('never reuses a durable approval for the same tool on another executor', async () => {
-    mocks.skillManifests.mockResolvedValue([manifest('github', 'list_issues')]);
-    const request = {
-      identifier: 'github',
-      api: 'list_issues',
-      dispatch: { signal: AbortSignal.timeout(3000) },
-    };
-    await expect(bridge().exec({ ...request, expectedSource: 'composio' })).rejects.toThrow(
-      'source changed',
-    );
-    await expect(bridge().exec({ ...request, expectedSource: 'mcp' })).rejects.toThrow(
-      'source changed',
-    );
-    expect(mocks.executeTool).not.toHaveBeenCalled();
-    expect(mocks.callConnectorToolById).not.toHaveBeenCalled();
-    await expect(
-      bridge().exec({ ...request, expectedSource: 'lobehubSkill' }),
-    ).resolves.toMatchObject({ success: true });
-    expect(mocks.executeTool).toHaveBeenCalledTimes(1);
-  });
-
   it('runs a Composio app through the builtin executor, not the MCP connector path', async () => {
     // A Composio connector has no MCP endpoint; the MCP path fails with "no MCP server URL".
     mocks.resolveToolSets.mockResolvedValue([

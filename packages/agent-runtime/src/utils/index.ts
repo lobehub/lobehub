@@ -1,4 +1,3 @@
-export * from './coldCacheCompression';
 export * from './compressionCache';
 export * from './compressionCutPoint';
 export * from './discoveredAgentFiles';
@@ -15,4 +14,4 @@ export * from './stateSlots';
 export * from './status';
 export * from './stepContextComputer';
 export * from './tokenCounter';
-export { resetToolCallRepeatGuardOnSteer, TOOL_CALL_BURST_LIMIT } from './toolCallRepeatGuard';
+export { resetToolCallRepeatGuardOnSteer } from './toolCallRepeatGuard';

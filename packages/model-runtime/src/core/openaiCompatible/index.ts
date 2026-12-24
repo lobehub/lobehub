@@ -1,6 +1,5 @@
 import debug from 'debug';
 import type OpenAI from 'openai';
-import { APIError } from 'openai/core/error';
 
 import type {
   ASROptions,
@@ -40,7 +39,6 @@ import type { LobeRuntimeAI } from '../BaseAI';
 import { normalizeToolsParameters } from '../contextBuilders/normalizeToolSchema';
 import { chatViaChatCompletions } from '../protocols/openaiChatCompletions/chat';
 import { chatViaResponses } from '../protocols/openaiResponses/chat';
-import { recordProviderRejection } from '../providerDiagnostics';
 import { anchorToolsInToolResults, readChannelToolResultAnchoring } from '../toolResultAnchoring';
 import { convertOpenAITranscriptionUsage, convertOpenAIUsage } from '../usageConverters/openai';
 import {
@@ -412,8 +410,6 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
           responseMode,
         });
       } catch (error) {
-        if (error instanceof APIError)
-          recordProviderRejection(options?.diagnostics?.providerResponse, error);
         throw this.handleError(error);
       }
     }

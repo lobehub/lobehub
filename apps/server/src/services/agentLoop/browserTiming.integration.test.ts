@@ -12,7 +12,7 @@ const db = await getTestDB();
 const owner = { userId: 'browser-timing-owner' };
 const id = 'op_go_718195b17155573cd9aab18342bc58be';
 const timing = { requestMs: 4, responseMs: 15, terminalMs: 800, appliedMs: 818 };
-const add = async (overrides: Record<string, unknown> = {}) => {
+const add = async (overrides: Record<string, unknown> = {}, status = 'done') => {
   await db.insert(users).values({ id: owner.userId });
   const [before] = await db
     .insert(agentOperations)
@@ -20,9 +20,10 @@ const add = async (overrides: Record<string, unknown> = {}) => {
       id,
       ...owner,
       appContext: { sourceBinding: sourceBinding(owner) },
-      status: 'done',
+      status: status as 'done',
       metadata: {
-        loop: { deploymentId: 'dev', phase: 'committed', ...overrides },
+        // What Go adds when it stores the end.
+        loop: { commitId: 'commit', deploymentId: 'dev', epoch: 1, ...overrides },
         unrelated: 'keep',
       },
     })
@@ -69,13 +70,22 @@ describe('browser timing annotations', () => {
     expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(true);
   });
 
-  it.each([
-    { phase: 'claimed' },
-    { agentShare: { shareId: 'share' } },
-    { agentShare: null },
-    { accessRevoked: true },
-  ])('skips in-flight, revoked and visitor operations (%j)', async (state) => {
-    await add(state);
+  it.each(['error', 'interrupted', 'abandoned'])('accepts a turn that is %s', async (status) => {
+    // The end of a turn whose conversation was deleted has no commit.
+    await add({ commitId: undefined }, status);
+    expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(true);
+  });
+
+  it.each(['running', 'waiting_for_human', 'idle'])('skips a turn that is %s', async (status) => {
+    await add({ commitId: undefined }, status);
     expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(false);
   });
+
+  it.each([{ agentShare: { shareId: 'share' } }, { agentShare: null }])(
+    'skips the turns of visitors (%j)',
+    async (state) => {
+      await add(state);
+      expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(false);
+    },
+  );
 });

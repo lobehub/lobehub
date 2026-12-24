@@ -12,7 +12,6 @@ export { StructuredOutputError } from './core/openaiCompatible/structuredOutput'
 export { cacheTTLToSeconds } from './core/protocols/anthropicMessages/resolveCacheTTL';
 export * from './core/RouterRuntime';
 export { createCallbacksTransformer } from './core/streams/protocol';
-export { renderDeclaredTools } from './core/toolResultAnchoring';
 export * from './core/usageConverters';
 export {
   CATEGORY_NUMERIC_PREFIX,

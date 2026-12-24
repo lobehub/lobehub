@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import { ThreadModel } from '@/database/models/thread';
 import { messages, threads } from '@/database/schemas';
@@ -7,9 +7,9 @@ import { notTrashed } from '@/database/utils/softDelete';
 
 import { resolveNewThread } from '../aiAgent/pipeline/newThread';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { revoked, type Scope } from './state';
+import { revoked, type Scope } from './scope';
 
-export function visibleThread(scope: Scope, topicId: string) {
+function visibleThread(scope: Scope, topicId: string) {
   return and(
     eq(threads.topicId, topicId),
     notTrashed(threads.isDeleted),
@@ -91,49 +91,4 @@ export function allowedParent(
     branch.source === parent.id &&
     branch.parent === parent.threadId
   );
-}
-
-/** A continuation can cross only at the recorded source of the selected
- * branch. A standalone source is terminal, even if it was a tool result.
- * The same query rechecks each parent thread, topic and actor. It also
- * handles old first rows which never persisted the implicit source link. */
-export function threadedSpine(
-  scope: Scope & { topicId: string },
-  threadId: string,
-  head: string,
-  headOnly = false,
-) {
-  const messageScope = and(
-    eq(messages.topicId, scope.topicId),
-    notTrashed(messages.isDeleted),
-    scope.workspaceId
-      ? eq(messages.workspaceId, scope.workspaceId)
-      : and(isNull(messages.workspaceId), eq(messages.userId, scope.userId)),
-  );
-  const threadJoin = sql`LEFT JOIN ${threads} ON ${threads.id}=${messages.threadId} AND ${visibleThread(scope, scope.topicId)}`;
-  const parent = sql`CASE
-  WHEN ${threads.type} IN ('standalone','continuation') THEN coalesce(${messages.parentId},${threads.sourceMessageId})
-  WHEN ${threads.type} IN ('isolation','eval') AND ${messages.parentId}=${threads.sourceMessageId} THEN NULL
-  ELSE ${messages.parentId} END`;
-  const edge = sql`${messages.threadId},${threads.type},${threads.sourceMessageId},${threads.parentThreadId}`;
-  const crossed = sql`${messages.threadId} IS DISTINCT FROM chain.thread_id`;
-  const start = sql`SELECT ${messages.id},${parent} AS parent_id,${edge}
-     FROM ${messages} ${threadJoin}
-     WHERE ${messageScope} AND ${messages.id}=${head} AND ${threads.id}=${threadId}`;
-  if (headOnly) return sql`SELECT id,parent_id FROM (${start}) AS head`;
-  // UNION ends a cycle. Carrying the visited path instead makes a topic of a
-  // few thousand messages take half a second.
-  return sql`WITH RECURSIVE chain(id,parent_id,thread_id,mode,source_id,source_thread) AS (
-   ${start}
-   UNION
-   SELECT ${messages.id},CASE WHEN chain.mode='standalone' AND ${crossed} THEN NULL ELSE ${parent} END,
-     ${edge}
-     FROM chain JOIN ${messages} ON ${messages.id}=chain.parent_id ${threadJoin}
-     WHERE ${messageScope}
-       AND (${messages.threadId} IS NULL OR ${threads.id} IS NOT NULL)
-       AND (NOT (${crossed}) OR (
-         chain.mode IN ('standalone','continuation') AND chain.source_id=${messages.id}
-         AND chain.source_thread IS NOT DISTINCT FROM ${messages.threadId}
-       ))
-   ) SELECT id,parent_id FROM chain`;
 }

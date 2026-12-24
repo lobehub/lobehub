@@ -335,7 +335,7 @@ class OperationSubscriptionImpl implements OperationSubscription {
  * (from the per-op `lastEventId`) before `resume_complete`, so subscriptions
  * emit in arrival order with no client-side resume buffering.
  *
- * Protocol reference: packages/agent-gateway-client/PROTOCOL_V2.md `4, `6.
+ * Protocol reference: packages/agent-gateway-client/PROTOCOL_V2.md §4, §6.
  */
 /**
  * Linear-time trailing-slash strip (a `/\/+$/` regex is flagged as polynomial

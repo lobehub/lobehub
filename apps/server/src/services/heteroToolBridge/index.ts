@@ -7,11 +7,7 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import {
-  type AgentShareVisitorContext,
-  getOptedInPluginIds,
-  RequestTrigger,
-} from '@lobechat/types';
+import { getOptedInPluginIds, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
 
@@ -23,7 +19,6 @@ import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { McpDispatch } from '@/libs/mcp/catalog';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
 import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
@@ -170,12 +165,7 @@ export class HeteroToolBridge {
   constructor(
     private readonly db: LobeChatDatabase,
     private readonly run: HeteroToolRun,
-    private readonly options: {
-      /** The call answers a visitor of the shared agent, with the creator's identity. */
-      agentShareVisitor?: AgentShareVisitorContext;
-      marketAccessToken?: string;
-      approvedConnector?: { identifier: string; api: string };
-    } = {},
+    private readonly options: { marketAccessToken?: string } = {},
   ) {}
 
   /**
@@ -311,18 +301,12 @@ export class HeteroToolBridge {
   };
 
   exec = async (input: {
-    dispatch?: McpDispatch;
-    /** Only bound by an approved server action, never a caller-supplied manifest. */
-    expectedSource?: Exclude<CatalogExecution, 'builtin'>;
     api: string;
     arguments?: Record<string, unknown>;
     identifier: string;
   }): Promise<HeteroToolExecResult> => {
-    input.dispatch?.signal.throwIfAborted();
     const args = input.arguments ?? {};
     const builtin = builtinTools.find((tool) => tool.identifier === input.identifier);
-    if (builtin && input.dispatch)
-      throw new HeteroToolBridgeError('A connector cannot execute a built-in tool.', 'FORBIDDEN');
     if (builtin) return this.execBuiltin(builtin.manifest as LobeToolManifest, input.api, args);
 
     const connectors = await this.loadConnectorCatalog();
@@ -333,12 +317,6 @@ export class HeteroToolBridge {
         'NOT_FOUND',
       );
     }
-    if (
-      input.dispatch &&
-      (connector.execution !== input.expectedSource ||
-        connectors.filter((entry) => entry.identifier === input.identifier).length !== 1)
-    )
-      throw new HeteroToolBridgeError('Connector source changed.', 'FORBIDDEN');
     if (!connector.tools.some((tool) => tool.name === input.api)) {
       throw new HeteroToolBridgeError(
         `"${input.identifier}" has no callable API "${input.api}". Use lobehub_search with category "${input.identifier}" to list its APIs.`,
@@ -348,19 +326,10 @@ export class HeteroToolBridge {
 
     // Apps connected without an MCP endpoint run where native runs send them.
     if (connector.execution !== 'mcp') {
-      if (input.dispatch?.device)
-        throw new HeteroToolBridgeError('Device connector changed.', 'FORBIDDEN');
-      return this.runThroughExecutor(
-        connector.manifest!,
-        input.api,
-        args,
-        connector.execution,
-        input.dispatch,
-      );
+      return this.runThroughExecutor(connector.manifest!, input.api, args, connector.execution);
     }
 
     const ctx = await this.connectorContext();
-    input.dispatch?.signal.throwIfAborted();
     try {
       const result = (await callConnectorToolById(
         {
@@ -368,19 +337,12 @@ export class HeteroToolBridge {
           args: JSON.stringify(args),
           identifier: input.identifier,
           toolName: input.api,
-          unattended: !this.hasConnectorDecision(input.identifier, input.api),
           topicId: this.run.topicId,
         },
-        {
-          ...ctx,
-          isShareVisitor: !!this.options.agentShareVisitor,
-          shareVisitorCanUseDevice: this.options.agentShareVisitor?.canUseDevice,
-          ...(input.dispatch && { dispatch: input.dispatch }),
-        },
+        ctx,
       )) as { content?: unknown; error?: { message?: string; type?: string }; success?: boolean };
       return toExecResult(result);
     } catch (error) {
-      if (input.dispatch) throw error;
       const message = (error as Error)?.message ?? String(error);
       return { content: message, error: { message }, success: false };
     }
@@ -424,7 +386,6 @@ export class HeteroToolBridge {
     apiName: string,
     args: Record<string, unknown>,
     source: Exclude<CatalogExecution, 'mcp'>,
-    dispatch?: McpDispatch,
   ): Promise<HeteroToolExecResult> => {
     const service = new ToolExecutionService({
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
@@ -434,7 +395,6 @@ export class HeteroToolBridge {
       this.getAgentVisibility(),
       this.getToolSettings(),
     ]);
-    dispatch?.signal.throwIfAborted();
     const result = await service.executeTool(
       {
         apiName,
@@ -445,10 +405,7 @@ export class HeteroToolBridge {
         type: 'builtin',
       } as any,
       {
-        // A dispatching run applies its agent's own limit and archives the rest.
-        ...(dispatch && { abortSignal: dispatch.signal, skipResultTruncation: true }),
         agentId: this.run.agentId,
-        agentShareVisitor: this.options.agentShareVisitor,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
         billingAgentId: this.run.billingAgentId,
@@ -557,7 +514,6 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
-      includeShareVisitor: !!this.options.agentShareVisitor,
       topicId: this.run.topicId,
       userId: this.run.userId,
       workspaceId: this.run.workspaceId,
@@ -610,13 +566,6 @@ export class HeteroToolBridge {
     return this.builtinCatalog;
   };
 
-  // Set only by the server after a durable approval and a successful claim.
-  // A manifest, MCP response or heterogeneous caller never supplies this grant.
-  private hasConnectorDecision(identifier: string, api: string) {
-    const decision = this.options.approvedConnector;
-    return decision?.identifier === identifier && decision.api === api;
-  }
-
   private connectorCatalog?: Promise<ConnectorCatalogEntry[]>;
 
   private loadConnectorCatalog = () => {
@@ -659,12 +608,8 @@ export class HeteroToolBridge {
             .filter(
               (tool) =>
                 tool.userConnectorId === row.id &&
-                ((tool.permission === ConnectorToolPermission.auto &&
-                  !hasMandatoryApproval(tool.metadata)) ||
-                  ([ConnectorToolPermission.auto, ConnectorToolPermission.needs_approval].some(
-                    (allowed) => allowed === tool.permission,
-                  ) &&
-                    this.hasConnectorDecision(row.toolIdentifier, tool.toolName))) &&
+                tool.permission === ConnectorToolPermission.auto &&
+                !hasMandatoryApproval(tool.metadata) &&
                 isSyncedMcpToolVisibleTo(tool, 'model', mcpApps),
             )
             .map((tool) => ({
@@ -696,8 +641,7 @@ export class HeteroToolBridge {
         tools: manifest.api
           .filter(
             (api) =>
-              (!builtinNeedsApproval(manifest, api.name) ||
-                this.hasConnectorDecision(manifest.identifier, api.name)) &&
+              !builtinNeedsApproval(manifest, api.name) &&
               permitted(manifest.identifier, api.name) &&
               allowed({ apiName: api.name, identifier: manifest.identifier, manifest }),
           )
@@ -739,12 +683,8 @@ export class HeteroToolBridge {
             .filter((tool) => tool.userConnectorId === row.id)
             .map((tool) => [
               tool.toolName,
-              (tool.permission === ConnectorToolPermission.auto &&
-                !hasMandatoryApproval(tool.metadata)) ||
-                ([ConnectorToolPermission.auto, ConnectorToolPermission.needs_approval].some(
-                  (allowed) => allowed === tool.permission,
-                ) &&
-                  this.hasConnectorDecision(row.identifier, tool.toolName)),
+              tool.permission === ConnectorToolPermission.auto &&
+                !hasMandatoryApproval(tool.metadata),
             ]),
         ),
       ]),

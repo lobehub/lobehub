@@ -1,15 +1,12 @@
 import type { LoopBrowserTiming } from '@lobechat/types';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import {
-  liveOperationSource,
-  loopAccessNotRevoked,
-  withoutLoopShare,
-} from '@/database/utils/operationSource';
+import { liveOperationSource, withoutLoopShare } from '@/database/utils/operationSource';
 
-import type { Scope } from './state';
+import { endedStatuses } from './host/operation';
+import type { Scope } from './scope';
 
 /**
  * Keep the client observation outside loop ownership and billing state. Only
@@ -38,9 +35,8 @@ export async function recordBrowserTiming(
         eq(op.userId, caller.userId),
         caller.workspaceId ? eq(op.workspaceId, caller.workspaceId) : isNull(op.workspaceId),
         sql`${op.metadata}->'loop'->>'deploymentId' = ${deploymentId}`,
-        sql`${op.metadata}->'loop'->>'phase' = 'committed'`,
+        inArray(op.status, [...endedStatuses]),
         withoutLoopShare(),
-        loopAccessNotRevoked(),
         liveOperationSource(),
         sql`not coalesce(jsonb_exists(${op.metadata}, 'loopBrowserTiming'), false)`,
       ),

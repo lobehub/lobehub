@@ -49,7 +49,6 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { ClientRelayUnavailable } from '../admissionError';
 import { verifyFiles } from '../attachments';
-import { planVerification } from '../completionEffects';
 import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
 import { requestFields } from '../operationFields';
@@ -57,6 +56,7 @@ import { allowedParent, createTurnThread, readThread } from '../threadScope';
 import { archiveRoot } from '../traceDestination';
 import { turnServices } from '../turn/services';
 import { endUnstarted } from '../turn/unstarted';
+import { planVerification } from '../verificationPlan';
 import { requireWakeSource } from '../webhook';
 import { askOf, sealAsk } from './ask';
 import { reserveBranch } from './branch';

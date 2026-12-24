@@ -305,13 +305,5 @@ export const selectRouteOptions = async (
     ? [pinned.option]
     : await applySortRouterOptions(deps, matchedRouter, model, eligibleRouterOptions, routeContext);
 
-  // The caller may own each provider dispatch as a durable attempt. Keep
-  // normal authorization, health and ordering, then pick just one channel.
-  return {
-    matchedRouter,
-    routerOptions:
-      method === 'chat' && deps.options.maxRetries === 0
-        ? routerOptions.slice(0, 1)
-        : routerOptions,
-  };
+  return { matchedRouter, routerOptions };
 };

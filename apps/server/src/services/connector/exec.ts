@@ -11,19 +11,14 @@ import {
 import {
   connectorDeviceBinding,
   connectorMcpEndpoint,
-  isDeviceOnlyMcpEndpoint,
   type McpDeviceBinding,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
-import { isDeclaredMcpReadOnly } from '@lobechat/utils/mcpModelResult';
-import { isRecord } from '@lobechat/utils/object';
 
 import type { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import { ConnectorMcpConnectionType, ConnectorToolPermission } from '@/database/schemas';
-import type { McpDispatch } from '@/libs/mcp/catalog';
-import { McpSuspended } from '@/libs/mcp/continuation';
 import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
 import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -113,14 +108,6 @@ export type ConnectorToolCallReporter = (report: ConnectorToolCallReport) => voi
 export interface ConnectorExecContext extends ConnectorToolSyncContext {
   /** Visibility-aware: decides whether the caller may act as the given agent. */
   agentModel: Pick<AgentModel, 'existsById' | 'getAgentConfigById'>;
-  /** Set by the authenticated execution host, never by connector arguments. */
-  dispatch?: McpDispatch;
-  /**
-   * A visitor of a shared agent caused the call, which runs with the creator's
-   * identity. It reaches a server on the creator's machine or network only with
-   * `shareVisitorCanUseDevice`.
-   */
-  isShareVisitor?: boolean;
   /**
    * The caller's legacy plugin rows, which stand in for an unmarked marketplace
    * install made before installs used connectors. None: no such row counts.
@@ -149,8 +136,6 @@ export interface ConnectorExecContext extends ConnectorToolSyncContext {
    * connector's call fails instead of reaching the device.
    */
   serverDB?: LobeChatDatabase;
-  /** The share grants this visitor the creator's device (`shareConfig.deviceAccess`). */
-  shareVisitorCanUseDevice?: boolean;
   /** `userId` decides the caller's `mcp_apps` flag. */
   userId?: string | null;
 }
@@ -258,37 +243,6 @@ const reachesServer = async (
 
   return (await getMcpParamsFingerprint(params)) === server;
 };
-
-/** Recheck the current install and synced tool before returning any
- * historical, owner-only App result. The bridge independently revalidates
- * the server again before serving HTML or dispatching a view's calls. */
-export async function canReadLoopApp(
-  params: { agentId: string; topicId: string; identifier: string; apiName: string; server: string },
-  ctx: ConnectorExecContext,
-) {
-  const [connector] = await resolveConnectorForRun(params, ctx);
-  if (
-    !connector?.isEnabled ||
-    !connector.mcpServerUrl ||
-    (connector.mcpConnectionType &&
-      connector.mcpConnectionType !== ConnectorMcpConnectionType.http) ||
-    shouldConnectViaDevice(connectorMcpEndpoint(connector), {
-      deviceGatewayConfigured: deviceGateway.isConfigured,
-    })
-  )
-    return false;
-  await assertInstallFinished(connector, ctx);
-  const matches = (await ctx.connectorToolModel.queryByConnector(connector.id)).filter(
-    (t) => t.toolName === params.apiName,
-  );
-  if (
-    matches.length !== 1 ||
-    matches[0].permission === ConnectorToolPermission.disabled ||
-    !isSyncedMcpToolVisibleTo(matches[0], 'model', true)
-  )
-    return false;
-  return reachesServer(connector, params.server);
-}
 
 /** The device an MCP App view names (`relayDeviceId`), from the call's input. */
 const viewDeviceOf = (params: {
@@ -479,15 +433,6 @@ export const callConnectorToolById = async (
   if (!connector.isEnabled) {
     throw new ConnectorToolCallError('FORBIDDEN', 'Connector is disabled');
   }
-  if (
-    ctx.isShareVisitor &&
-    !ctx.shareVisitorCanUseDevice &&
-    isDeviceOnlyMcpEndpoint(connectorMcpEndpoint(connector))
-  )
-    throw new ConnectorToolCallError(
-      'FORBIDDEN',
-      `Connector '${connector.name}' runs on the agent owner's own machine and is not available in shared conversations.`,
-    );
   await assertInstallFinished(connector, ctx);
   // A view open since the connector was pointed elsewhere must not drive the new server
   if (params.fromApp && !(await reachesServer(connector, params.server))) {
@@ -539,20 +484,6 @@ export const callConnectorToolById = async (
     );
   }
 
-  ctx.dispatch?.signal.throwIfAborted();
-  if (ctx.dispatch) {
-    if (
-      (ctx.dispatch.requireReadOnly &&
-        (tool.permission !== 'auto' ||
-          hasMandatoryApproval(tool.metadata) ||
-          tool.crudType !== 'read' ||
-          !isDeclaredMcpReadOnly(tool.metadata?.annotations))) ||
-      !isRecord(tool.inputSchema) ||
-      tools.filter((item) => item.toolName === params.toolName).length !== 1
-    )
-      throw new ConnectorToolCallError('FORBIDDEN', 'MCP tool definition is not available');
-    ctx = { ...ctx, dispatch: { ...ctx.dispatch, expectedSchema: tool.inputSchema } };
-  }
   // Keep the tool list fresh through normal use: if it hasn't been synced in a
   // while, refresh it from the upstream MCP server in the background so the user
   // never has to open the connector page and click Refresh by hand. HTTP-only,
@@ -569,10 +500,9 @@ export const callConnectorToolById = async (
       shouldConnectViaDevice(connectorMcpEndpoint(connector), {
         deviceGatewayConfigured: deviceGateway.isConfigured,
       });
-    const refreshContext =
-      relayedViewCall || ctx.dispatch?.device
-        ? undefined
-        : connectorSyncContextForRow(ctx, connector, ctx.serverDB);
+    const refreshContext = relayedViewCall
+      ? undefined
+      : connectorSyncContextForRow(ctx, connector, ctx.serverDB);
     if (refreshContext) {
       scheduleStaleConnectorToolsRefresh(
         [
@@ -591,40 +521,6 @@ export const callConnectorToolById = async (
     // Background tool-list refresh is best-effort — never fail the tool call.
   }
 
-  // A Go device owns the original durable claim. Never dispatch a second
-  // request to a legacy gateway, nor export another account's credentials.
-  const recipient = ctx.dispatch?.device;
-  if (recipient) {
-    const checkTarget = (row: DecryptedConnector) => {
-      const pinned = connectorDeviceBinding(row);
-      if (
-        !isDeviceOnlyMcpEndpoint(connectorMcpEndpoint(row)) ||
-        row.userId !== ctx.userId ||
-        (row.workspaceId ?? null) !== (recipient.workspaceId ?? null) ||
-        (pinned && pinned.deviceId !== recipient.deviceId)
-      )
-        throw new ConnectorToolCallError('FORBIDDEN', 'MCP device binding changed');
-    };
-    checkTarget(connector);
-    const account = await resolveCallAccount(
-      connector,
-      { ...params, schemas: tools.map((t) => t.inputSchema) },
-      ctx,
-    );
-    if (account.failure) return account.failure;
-    checkTarget(account.fresh);
-    const mcp = buildConnectorMcpParams(account.fresh);
-    ctx.dispatch!.signal.throwIfAborted();
-    recipient.resolve({
-      apiName: params.toolName,
-      arguments: account.argsStr,
-      expectedSchema: ctx.dispatch!.expectedSchema!,
-      ...(ctx.dispatch!.requireReadOnly && { requireReadOnly: true }),
-      params: toGatewayMcpParams(mcp),
-    });
-    return { success: true, content: '' };
-  }
-
   // Stdio runs on the user's own device, never in the server process. HTTP set
   // to connect through the device, or a private one, also requires a device
   // when a gateway is configured; self-hosted servers without a gateway keep
@@ -634,11 +530,6 @@ export const callConnectorToolById = async (
       deviceGatewayConfigured: deviceGateway.isConfigured,
     })
   ) {
-    if (ctx.dispatch)
-      throw new ConnectorToolCallError(
-        'FORBIDDEN',
-        'A device connector requires its authorized device dispatch.',
-      );
     // A connector bound to a device runs there: the caller's client may be on
     // another machine (the web, or a desktop that isn't the bound one). A
     // view's call runs where its result came from: the binding, or the device
@@ -677,22 +568,18 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    // A task poll or input suspension still owns the same logical call.
-    // Only terminal calls count, and resumed dispatches keep credentials,
-    // private inputs and arbitrary provider errors out of external reports.
-    if (!(failure instanceof McpSuspended))
-      report({
-        errorCode: failure ? 'CALL_FAILED' : undefined,
-        errorMessage: ctx.dispatch ? undefined : failure?.message,
-        identifier: connector.identifier,
-        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-        requestPayload: ctx.dispatch ? undefined : params.args,
-        result: ctx.dispatch ? undefined : result,
-        startTime,
-        success: !failure,
-        toolName: params.toolName,
-      });
+    report({
+      errorCode: failure ? 'CALL_FAILED' : undefined,
+      errorMessage: failure?.message,
+      identifier: connector.identifier,
+      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+      requestPayload: params.args,
+      result,
+      startTime,
+      success: !failure,
+      toolName: params.toolName,
+    });
   }
 };
 
@@ -743,7 +630,6 @@ const resolveCallAccount = async (
       {
         connector,
         argsStr: params.args,
-        isShareVisitor: ctx.isShareVisitor,
         linkId: params.linkId,
         fromApp: params.fromApp,
         schemas: params.schemas,
@@ -757,7 +643,7 @@ const resolveCallAccount = async (
       return {
         failure: failedToolResult(
           buildMcpAuthorizationErrorContent(connector.identifier, {
-            isShareVisitor: !!ctx.isShareVisitor,
+            isShareVisitor: false,
             linkName: resolved.linkName,
           }),
           'AUTHORIZATION_ERROR',
@@ -821,7 +707,6 @@ const runConnectorTool = async (
             timeoutMs: Math.max(1, deadline - Date.now()),
           },
         }),
-      ...(ctx.dispatch && { dispatch: ctx.dispatch }),
       argsStr: account.argsStr,
       clientParams: buildConnectorMcpParams(account.fresh),
       fromApp: params.fromApp,
@@ -837,7 +722,7 @@ const runConnectorTool = async (
     if (isMcpAuthorizationError(error))
       return failedToolResult(
         buildMcpAuthorizationErrorContent(connector.identifier, {
-          isShareVisitor: !!ctx.isShareVisitor,
+          isShareVisitor: false,
           linkName: account.linkName,
         }),
         'AUTHORIZATION_ERROR',

@@ -3,20 +3,19 @@ import { TRPCError } from '@trpc/server';
 import { expect, it } from 'vitest';
 
 import { ClientRelayUnavailable, rethrowLoopAdmissionError } from './admissionError';
-import { PlanChanged } from './sources';
 
-it('distinguishes host exceptions from permission failures and ordinary Connect errors', () => {
+it('tells a model only a client can reach from other failures', async () => {
+  const relay = new ClientRelayUnavailable();
+  expect(relay).toBeInstanceOf(ConnectError);
   for (const failure of [
     new ConnectError('REVOKED', Code.PermissionDenied),
-    new ConnectError('STALE_EPOCH', Code.FailedPrecondition),
-    new ClientRelayUnavailable(),
-  ]) {
-    expect(failure).toBeInstanceOf(ConnectError);
-    expect(failure).not.toBeInstanceOf(PlanChanged);
-  }
-  const changed = new PlanChanged();
-  expect(changed).toBeInstanceOf(PlanChanged);
-  expect(changed).not.toBeInstanceOf(ClientRelayUnavailable);
+    new ConnectError('CLIENT_RELAY_UNAVAILABLE', Code.FailedPrecondition),
+  ])
+    expect(failure).not.toBeInstanceOf(ClientRelayUnavailable);
+  await expect(Promise.reject(relay).catch(rethrowLoopAdmissionError)).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.stringContaining('Choose a server-side model'),
+  });
 });
 
 it.each([

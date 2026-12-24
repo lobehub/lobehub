@@ -1,12 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import type { LoopReservation } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { agentOperations } from '../schemas';
 import { threads, topics } from '../schemas/topic';
 import type { LobeChatDatabase } from '../type';
-import { attachedOperationSource, hasLoopState } from './operationSource';
 
 export type BranchOwner = { userId: string; workspaceId?: string | null };
 export type BranchHead = {
@@ -112,40 +109,4 @@ export async function writeBranch(
         .where(and(eq(topics.id, topicId), owns(topics, owner), matches))
         .returning({ id: topics.id });
   return !!changed;
-}
-
-/** A delayed cleanup belongs to the branch that admitted the missing turn.
- * Never release the main topic on behalf of a deleted thread, or clear a
- * newer turn's public running marker. */
-export async function detachMissingTurn(
-  db: LobeChatDatabase,
-  turnId: string,
-  receipt: LoopReservation,
-) {
-  const branch = receipt.branch;
-  if (!branch) return;
-  const { topicId, threadId, id, generation, workspaceId } = branch;
-  const table = threadId ? threads : topics;
-  const match = and(
-    owns(table, { workspaceId, userId: receipt.userId }),
-    sql`${table.metadata}->'loopBranch' @> ${JSON.stringify({ activeTurnId: turnId, id, generation })}::jsonb`,
-    sql`not exists(select 1 from ${agentOperations} where ${agentOperations.id}=${turnId}
-      and ${hasLoopState()} and ${attachedOperationSource()})`,
-  );
-  const released = sql`jsonb_set(${table.metadata},'{loopBranch,activeTurnId}','null'::jsonb)`;
-  if (threadId) {
-    await db
-      .update(threads)
-      .set({ metadata: released })
-      .where(and(eq(threads.id, threadId), eq(threads.topicId, topicId), match));
-    return;
-  }
-  const running = sql`${topics.metadata}->'runningOperation' @> ${JSON.stringify({ engine: 'go-v1', operationId: turnId, generation })}::jsonb`;
-  await db
-    .update(topics)
-    .set({
-      metadata: sql`case when ${running} then jsonb_set(${released},'{runningOperation}','null'::jsonb) else ${released} end`,
-      status: sql`case when ${running} and ${topics.status} in ('running','waitingForHuman') then 'active' else ${topics.status} end`,
-    })
-    .where(and(eq(topics.id, topicId), match));
 }

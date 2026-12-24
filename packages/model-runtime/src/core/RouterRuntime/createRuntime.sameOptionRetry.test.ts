@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChatMethodOptions, OnFinishData } from '../../types';
 import type { LobeRuntimeAI } from '../BaseAI';
-import { initializeProviderDiagnostics } from '../providerDiagnostics';
 import { createRouterRuntime } from './createRuntime';
 
 const encoder = new TextEncoder();
@@ -38,7 +37,6 @@ const malformedFinal: OnFinishData = {
 const createRuntimeWith = (
   chatImpl: (call: number, options?: ChatMethodOptions) => Response,
   overrides: Partial<Parameters<typeof createRouterRuntime>[0]> = {},
-  maxRetries?: number,
 ) => {
   const channels: string[] = [];
   let calls = 0;
@@ -72,51 +70,10 @@ const createRuntimeWith = (
     ...overrides,
   });
 
-  return {
-    calls: () => calls,
-    channels,
-    finished,
-    runtime: new Runtime({ userId: 'user-1', maxRetries }),
-  };
+  return { calls: () => calls, channels, finished, runtime: new Runtime({ userId: 'user-1' }) };
 };
 
 describe('RouterRuntime same-option chat retry', () => {
-  it('publishes the one rejected HTTP attempt when replay is owned by the caller', async () => {
-    const { calls, channels, runtime } = createRuntimeWith(
-      (_, options) => {
-        const diagnosis = initializeProviderDiagnostics({
-          diagnostics: options?.diagnostics,
-          apiMode: 'openai',
-          payload: {},
-          sentAt: Date.now(),
-        });
-        if (diagnosis) diagnosis.status = 400;
-        throw new Error('Rejected');
-      },
-      { shouldRetryChatAttempt: () => true, shouldFallbackChatAttempt: () => true },
-      0,
-    );
-    const diagnostics = {};
-    await expect(
-      runtime.chat({ messages: [], model: 'gemini' }, { diagnostics }),
-    ).rejects.toBeDefined();
-    expect(calls()).toBe(1);
-    expect(channels).toEqual(['channel-a']);
-    expect(diagnostics).toMatchObject({ providerResponse: { status: 400 } });
-  });
-
-  it('respects a caller-owned dispatch across same-channel and alternate-channel fallback', async () => {
-    const { calls, channels, runtime } = createRuntimeWith(
-      (_, options) => createChatResponse(options, { ...malformedFinal, usage: { cost: 0 } }),
-      { shouldRetryChatAttempt: () => true, shouldFallbackChatAttempt: () => true },
-      0,
-    );
-    const response = await runtime.chat({ messages: [], model: 'gemini' });
-    await expect(response.text()).rejects.toThrow(/empty completion/i);
-    expect(calls()).toBe(1);
-    expect(channels).toEqual(['channel-a']);
-  });
-
   it('replays a billed blank attempt on the same channel and reports the discarded attempt', async () => {
     const final = vi.fn();
     const onAttemptDiscarded = vi.fn();

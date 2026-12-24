@@ -90,37 +90,6 @@ describe('buildHttpAuthFromCredentials', () => {
 });
 
 describe('buildConnectorMcpParams', () => {
-  it.each([
-    ['http', 'legacy', 'sse'],
-    ['http', '2026-07-28', 'streamable'],
-    ['stdio', '2026-07-28', undefined],
-  ] as const)(
-    'keeps an explicit %s %s endpoint pinned during discovery and execution',
-    (type, protocolVersion, transport) => {
-      const connector = {
-        ...httpConnector(null, { mcpProtocolVersion: protocolVersion, mcpTransport: transport }),
-        mcpConnectionType: type,
-        ...(type === 'stdio' && { mcpStdioConfig: { command: 'local', args: [] } }),
-      };
-      const [manifest] = buildConnectorManifests(
-        [connector],
-        [{ toolName: 'do_thing', userConnectorId: 'c1' } as any],
-      );
-      expect(buildConnectorMcpParams(connector)).toMatchObject({
-        type,
-        protocolVersion,
-        ...(transport && { transport }),
-      });
-      expect(buildConnectorMcpParams(connector)).toEqual((manifest as any).mcpParams);
-    },
-  );
-  it.each([
-    { mcpProtocolVersion: 'future' },
-    { mcpTransport: 'other' },
-    { mcpProtocolVersion: '2026-07-28', mcpTransport: 'sse' },
-  ])('rejects an unsupported transport instead of probing a different one', (options) => {
-    expect(() => buildConnectorMcpParams(httpConnector(null, options))).toThrow('Incompatible');
-  });
   it('matches the params agent runs use for an OAuth connector too', () => {
     const connector = httpConnector({
       accessToken: 'access',
@@ -339,33 +308,6 @@ describe('a connector bound to a device', () => {
 });
 
 describe('syncConnectorToolsById', () => {
-  it('stores only a positive read hint without losing a mandatory decision or copying vendor annotations', async () => {
-    const list = [
-      { name: 'read', annotations: { readOnlyHint: true, title: 'private' } },
-      { name: 'get', annotations: { readOnlyHint: true, destructiveHint: true } },
-      { name: 'fetch', annotations: { readOnlyHint: true, destructiveHint: false } },
-    ];
-    vi.mocked(mcpService.listRawTools).mockResolvedValue(
-      list.map((tool) => ({ ...tool, inputSchema: { type: 'object' as const }, description: '' })),
-    );
-    const upsertMany = vi.fn();
-    await syncConnectorToolsById(
-      'c1',
-      {
-        connectorModel: { findById: async () => httpConnector(null), updateStatus: vi.fn() } as any,
-        connectorToolModel: { upsertMany } as any,
-        serverDB: undefined,
-      },
-      { humanInterventions: new Map([['read', 'always']]) },
-    );
-    expect(upsertMany.mock.calls[0][1].map((tool: { metadata: unknown }) => tool.metadata)).toEqual(
-      [
-        { annotations: { readOnlyHint: true }, mandatoryApproval: true },
-        null,
-        { annotations: { readOnlyHint: true } },
-      ],
-    );
-  });
   it('rejects a connector with no MCP server to list as a typed error, leaving its status', async () => {
     vi.mocked(mcpService.listRawTools).mockClear();
     const updateStatus = vi.fn();

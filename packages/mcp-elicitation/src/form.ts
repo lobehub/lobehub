@@ -31,23 +31,18 @@ export function getMcpFormOptions(field: PrimitiveSchemaDefinition): McpFormOpti
     }));
 }
 
-// Use the same parsed target for request validation and the final user click.
-// Invalid persisted requests must still let the user cancel the interaction.
-export function parseMcpElicitationUrl(value: string): URL | undefined {
-  if (!URL.canParse(value)) return;
-  const url = new URL(value);
-  if (url.username || url.password) return;
-  if (
-    url.protocol === 'https:' ||
-    (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
-  )
-    return url;
-}
-
 /** The protocol deliberately only permits flat, non-secret input. Reject unsupported schemas as a whole. */
 export function validateMcpElicitationRequest(request: ElicitRequestParams): void {
   if (request.mode === 'url') {
-    if (!parseMcpElicitationUrl(request.url)) {
+    const url = new URL(request.url);
+    if (
+      url.username ||
+      url.password ||
+      !(
+        url.protocol === 'https:' ||
+        (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+      )
+    ) {
       throw new Error('MCP elicitation requires an HTTPS URL (HTTP is allowed on localhost only)');
     }
     return;

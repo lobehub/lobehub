@@ -623,7 +623,6 @@ describe('managed credential command exchange', () => {
       'different space',
       'visitor',
       'share',
-      'revoked',
       'trashed',
       'purged',
     ])('rejects %s at redemption and does not issue a new ticket', async (reason) => {
@@ -662,13 +661,6 @@ describe('managed credential command exchange', () => {
           await db
             .update(agentOperations)
             .set({ metadata: { ...grants, loop: { agentShare: { visitorUserId: enroller } } } })
-            .where(op);
-          break;
-        }
-        case 'revoked': {
-          await db
-            .update(agentOperations)
-            .set({ metadata: { ...grants, loop: { accessRevoked: true } } })
             .where(op);
           break;
         }

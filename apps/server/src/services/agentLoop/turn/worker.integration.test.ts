@@ -220,7 +220,7 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
 
     const summary = await contextSummary(services(), caller, second);
     expect(summary.last).toMatchObject({ estimated: false, input: 10 });
-    expect(summary.attempts).toHaveLength(1);
+    expect(summary.llmCalls).toHaveLength(1);
   });
 
   const chosen = { commandId: 'switch-1', model: 'gpt-4.1-mini', provider: 'openai' };

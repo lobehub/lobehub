@@ -7,7 +7,7 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
-import type { LobeAgentChatConfig } from '@lobechat/types';
+import type { AgentHarness } from '@lobechat/types';
 import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
@@ -60,22 +60,20 @@ const EngineEditor = memo(() => {
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const showHarness = useHarnessSettings(agentId);
-  const [savingHarness, setSavingHarness] = useState<'newTopicHarness' | 'enableCodeMode'>();
-  const saveHarness = async (
-    chatConfig: Pick<LobeAgentChatConfig, 'newTopicHarness' | 'enableCodeMode'>,
-  ) => {
+  const [savingHarness, setSavingHarness] = useState(false);
+  const saveHarness = async (newTopicHarness: AgentHarness) => {
     if (!canEdit || savingHarness) return;
-    setSavingHarness(chatConfig.newTopicHarness ? 'newTopicHarness' : 'enableCodeMode');
+    setSavingHarness(true);
     try {
       await updateAgentConfigById(
         agentId,
-        { chatConfig },
+        { chatConfig: { newTopicHarness } },
         { rethrow: true, showErrorMessage: false },
       );
     } catch {
       toast.error(t('operationFailed', { ns: 'common' }));
     } finally {
-      setSavingHarness(undefined);
+      setSavingHarness(false);
     }
   };
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
@@ -86,35 +84,20 @@ const EngineEditor = memo(() => {
   // What is configured below depends on the driver above, so the section is named after it.
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
-  const harnessRows = showHarness && !isHeterogeneous && (
-    <>
-      <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-        <Flexbox gap={4}>
-          <Text weight={500}>{t('settingAgent.newTopicHarness.title')}</Text>
-          <Text type={'secondary'}>{t('settingAgent.newTopicHarness.desc')}</Text>
-        </Flexbox>
-        <Switch
-          aria-label={t('settingAgent.newTopicHarness.title')}
-          checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
-          disabled={!canEdit || !!savingHarness}
-          loading={savingHarness === 'newTopicHarness'}
-          onChange={(checked) => saveHarness({ newTopicHarness: checked ? 'go-v1' : 'legacy' })}
-        />
+  const harnessRow = showHarness && !isHeterogeneous && (
+    <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+      <Flexbox gap={4}>
+        <Text weight={500}>{t('settingAgent.newTopicHarness.title')}</Text>
+        <Text type={'secondary'}>{t('settingAgent.newTopicHarness.desc')}</Text>
       </Flexbox>
-      <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-        <Flexbox gap={4}>
-          <Text weight={500}>{t('settingAgent.codeMode.title')}</Text>
-          <Text type={'secondary'}>{t('settingAgent.codeMode.desc')}</Text>
-        </Flexbox>
-        <Switch
-          aria-label={t('settingAgent.codeMode.title')}
-          checked={config?.chatConfig?.enableCodeMode === true}
-          disabled={!canEdit || !!savingHarness}
-          loading={savingHarness === 'enableCodeMode'}
-          onChange={(checked) => saveHarness({ enableCodeMode: checked })}
-        />
-      </Flexbox>
-    </>
+      <Switch
+        aria-label={t('settingAgent.newTopicHarness.title')}
+        checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
+        disabled={!canEdit || savingHarness}
+        loading={savingHarness}
+        onChange={(checked) => saveHarness(checked ? 'go-v1' : 'legacy')}
+      />
+    </Flexbox>
   );
 
   const authRows = useHeteroAuthRows(agentId, canEdit);
@@ -305,7 +288,7 @@ const EngineEditor = memo(() => {
       </Flexbox>
       <Flexbox gap={16}>
         <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
-        {harnessRows}
+        {harnessRow}
       </Flexbox>
       {isHeterogeneous ? (
         authRows.length > 0 || hasHeteroDefaults || showLaunchSource ? (

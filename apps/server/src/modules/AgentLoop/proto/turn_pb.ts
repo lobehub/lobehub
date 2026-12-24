@@ -16,8 +16,6 @@ import type {
   TurnScope,
 } from './input_pb';
 import { file_lobehub_loop_v1_input } from './input_pb';
-import type { ContextEstimate, GatewayRoute } from './plan_pb';
-import { file_lobehub_loop_v1_plan } from './plan_pb';
 import type { Decision, SignalRequestSchema, SignalResponseSchema, Steer } from './signal_pb';
 import { file_lobehub_loop_v1_signal } from './signal_pb';
 
@@ -27,8 +25,8 @@ import { file_lobehub_loop_v1_signal } from './signal_pb';
 export const file_lobehub_loop_v1_turn: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chpsb2JlaHViL2xvb3AvdjEvdHVybi5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIu8ECgxTdGFydFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIpCgVzY29wZRgCIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSFwoPdXNlcl9tZXNzYWdlX2lkGAMgASgJEhwKFGFzc2lzdGFudF9tZXNzYWdlX2lkGAQgASgJEi0KB2NvbnRleHQYBSABKAsyHC5sb2JlaHViLmxvb3AudjEuVHVybkNvbnRleHQSKQoHdG9vbHNldBgGIAEoCzIYLmxvYmVodWIubG9vcC52MS5Ub29sc2V0EisKCGFwcHJvdmFsGAcgASgLMhkubG9iZWh1Yi5sb29wLnYxLkFwcHJvdmFsEioKBXJvdXRlGAggASgLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSLgoJZmFsbGJhY2tzGAkgAygLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSMQoLY29tcHJlc3Npb24YCiABKAsyHC5sb2JlaHViLmxvb3AudjEuQ29tcHJlc3Npb24SKwoGbGltaXRzGAsgASgLMhsubG9iZWh1Yi5sb29wLnYxLlR1cm5MaW1pdHMSKwoFdHJhY2UYDCABKAsyHC5sb2JlaHViLmxvb3AudjEuVHJhY2VQb2xpY3kSJQoFY2F1c2UYDSABKAsyFi5sb2JlaHViLmxvb3AudjEuQ2F1c2USLgoHZ2F0ZXdheRgOIAEoCzIdLmxvYmVodWIubG9vcC52MS5HYXRld2F5Um91dGUSEAoIZmVhdHVyZXMYDyADKAkSEwoLc3RlcF9ldmVudHMYECABKAgiOAoNU3RhcnRSZXNwb25zZRIRCglkdXBsaWNhdGUYASABKAgSFAoMbmVlZF9jYXRhbG9nGAIgASgIIngKBUNhdXNlEhEKCWFjdGlvbl9pZBgBIAEoCRIWCg5vcmlnaW5fdHVybl9pZBgCIAEoCRIXCg90b29sX21lc3NhZ2VfaWQYAyABKAkSKwoIZGVjaXNpb24YBCABKAsyGS5sb2JlaHViLmxvb3AudjEuRGVjaXNpb24inQEKDkdldFZpZXdSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSEgoKdmlzaWJpbGl0eRgCIAEoCRIWCg5hZnRlcl92aWV3X3NlcRgDIAEoBBIUCgxzbmFwc2hvdF9pZHMYBCADKAkSGAoQc25hcHNob3RfdXNlcl9pZBgFIAEoCRIeChZwcmVwYXJlX3RyYWNlX3NuYXBzaG90GAYgASgIIsYCCg9HZXRWaWV3UmVzcG9uc2USDQoFZm91bmQYASABKAgSDQoFcGhhc2UYAiABKAkSDQoFZXBvY2gYAyABKAQSEAoIdmlld19zZXEYBCABKAQSEQoJdmlld19qc29uGAUgASgJEiYKBnN0ZWVycxgGIAMoCzIWLmxvYmVodWIubG9vcC52MS5TdGVlchIxCgpkaXNwYXRjaGVzGAcgAygLMh0ubG9iZWh1Yi5sb29wLnYxLk9wZW5EaXNwYXRjaBIzCglzbmFwc2hvdHMYCCADKAsyIC5sb2JlaHViLmxvb3AudjEuQ29udGV4dFNuYXBzaG90Eh4KFnJlbWFpbmluZ19zbmFwc2hvdF9pZHMYCSADKAkSMQoJbGxtX2NhbGxzGAogAygLMh4ubG9iZWh1Yi5sb29wLnYxLkxsbUNhbGxUaW1pbmciXQoMT3BlbkRpc3BhdGNoEhMKC2Rpc3BhdGNoX2lkGAEgASgJEhAKCGV4ZWN1dG9yGAIgASgJEg0KBXN0YXRlGAMgASgJEhcKD3Rvb2xfbWVzc2FnZV9pZBgEIAEoCSJGCg9Db250ZXh0U25hcHNob3QSHAoUYXNzaXN0YW50X21lc3NhZ2VfaWQYASABKAkSFQoNc25hcHNob3RfanNvbhgCIAEoCSKTAQoNTGxtQ2FsbFRpbWluZxITCgtsbG1fY2FsbF9pZBgBIAEoCRIUCgxpdGVyYXRpb25fbm8YAiABKA0SDQoFc3RhdGUYAyABKAkSFQoNc3RhcnRlZF9hdF9tcxgEIAEoAxIZChFmaXJzdF90b2tlbl9hdF9tcxgFIAEoAxIWCg5maW5pc2hlZF9hdF9tcxgGIAEoAyLiAQoWRXN0aW1hdGVDb250ZXh0UmVxdWVzdBIpCgVzY29wZRgBIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSLQoHY29udGV4dBgCIAEoCzIcLmxvYmVodWIubG9vcC52MS5UdXJuQ29udGV4dBIpCgd0b29sc2V0GAMgASgLMhgubG9iZWh1Yi5sb29wLnYxLlRvb2xzZXQSKgoFcm91dGUYBCABKAsyGy5sb2JlaHViLmxvb3AudjEuTW9kZWxSb3V0ZRIXCg9wZW5kaW5nX2FjdGlvbnMYBSABKA0iYwoXRXN0aW1hdGVDb250ZXh0UmVzcG9uc2USMgoIZXN0aW1hdGUYASABKAsyIC5sb2JlaHViLmxvb3AudjEuQ29udGV4dEVzdGltYXRlEhQKDG5lZWRfY2F0YWxvZxgCIAEoCCJMChJBdHRhY2hUcmFjZVJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIQCghldmVudF9pZBgCIAEoCRITCgtyZXN1bHRfanNvbhgDIAEoCSIVChNBdHRhY2hUcmFjZVJlc3BvbnNlIh8KDFB1cmdlUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJIg8KDVB1cmdlUmVzcG9uc2Uy9gMKC1R1cm5TZXJ2aWNlEkYKBVN0YXJ0Eh0ubG9iZWh1Yi5sb29wLnYxLlN0YXJ0UmVxdWVzdBoeLmxvYmVodWIubG9vcC52MS5TdGFydFJlc3BvbnNlEkkKBlNpZ25hbBIeLmxvYmVodWIubG9vcC52MS5TaWduYWxSZXF1ZXN0Gh8ubG9iZWh1Yi5sb29wLnYxLlNpZ25hbFJlc3BvbnNlEkwKB0dldFZpZXcSHy5sb2JlaHViLmxvb3AudjEuR2V0Vmlld1JlcXVlc3QaIC5sb2JlaHViLmxvb3AudjEuR2V0Vmlld1Jlc3BvbnNlEmQKD0VzdGltYXRlQ29udGV4dBInLmxvYmVodWIubG9vcC52MS5Fc3RpbWF0ZUNvbnRleHRSZXF1ZXN0GigubG9iZWh1Yi5sb29wLnYxLkVzdGltYXRlQ29udGV4dFJlc3BvbnNlElgKC0F0dGFjaFRyYWNlEiMubG9iZWh1Yi5sb29wLnYxLkF0dGFjaFRyYWNlUmVxdWVzdBokLmxvYmVodWIubG9vcC52MS5BdHRhY2hUcmFjZVJlc3BvbnNlEkYKBVB1cmdlEh0ubG9iZWh1Yi5sb29wLnYxLlB1cmdlUmVxdWVzdBoeLmxvYmVodWIubG9vcC52MS5QdXJnZVJlc3BvbnNlQjpaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViLWdvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxYgZwcm90bzM',
-    [file_lobehub_loop_v1_input, file_lobehub_loop_v1_plan, file_lobehub_loop_v1_signal],
+    'Chpsb2JlaHViL2xvb3AvdjEvdHVybi5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIu8ECgxTdGFydFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIpCgVzY29wZRgCIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSFwoPdXNlcl9tZXNzYWdlX2lkGAMgASgJEhwKFGFzc2lzdGFudF9tZXNzYWdlX2lkGAQgASgJEi0KB2NvbnRleHQYBSABKAsyHC5sb2JlaHViLmxvb3AudjEuVHVybkNvbnRleHQSKQoHdG9vbHNldBgGIAEoCzIYLmxvYmVodWIubG9vcC52MS5Ub29sc2V0EisKCGFwcHJvdmFsGAcgASgLMhkubG9iZWh1Yi5sb29wLnYxLkFwcHJvdmFsEioKBXJvdXRlGAggASgLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSLgoJZmFsbGJhY2tzGAkgAygLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSMQoLY29tcHJlc3Npb24YCiABKAsyHC5sb2JlaHViLmxvb3AudjEuQ29tcHJlc3Npb24SKwoGbGltaXRzGAsgASgLMhsubG9iZWh1Yi5sb29wLnYxLlR1cm5MaW1pdHMSKwoFdHJhY2UYDCABKAsyHC5sb2JlaHViLmxvb3AudjEuVHJhY2VQb2xpY3kSJQoFY2F1c2UYDSABKAsyFi5sb2JlaHViLmxvb3AudjEuQ2F1c2USLgoHZ2F0ZXdheRgOIAEoCzIdLmxvYmVodWIubG9vcC52MS5HYXRld2F5Um91dGUSEAoIZmVhdHVyZXMYDyADKAkSEwoLc3RlcF9ldmVudHMYECABKAgimgEKDEdhdGV3YXlSb3V0ZRIOCgZlbmdpbmUYASABKAkSDAoEbW9kZRgCIAEoCRIXCg9hZ2VudF9hdXRob3JpdHkYAyABKAkSGAoQZGV2aWNlX2F1dGhvcml0eRgEIAEoCRIbChNhZ2VudF9yb3V0ZV92ZXJzaW9uGAUgASgEEhwKFGRldmljZV9yb3V0ZV92ZXJzaW9uGAYgASgEIjgKDVN0YXJ0UmVzcG9uc2USEQoJZHVwbGljYXRlGAEgASgIEhQKDG5lZWRfY2F0YWxvZxgCIAEoCCJ4CgVDYXVzZRIRCglhY3Rpb25faWQYASABKAkSFgoOb3JpZ2luX3R1cm5faWQYAiABKAkSFwoPdG9vbF9tZXNzYWdlX2lkGAMgASgJEisKCGRlY2lzaW9uGAQgASgLMhkubG9iZWh1Yi5sb29wLnYxLkRlY2lzaW9uIp0BCg5HZXRWaWV3UmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEhIKCnZpc2liaWxpdHkYAiABKAkSFgoOYWZ0ZXJfdmlld19zZXEYAyABKAQSFAoMc25hcHNob3RfaWRzGAQgAygJEhgKEHNuYXBzaG90X3VzZXJfaWQYBSABKAkSHgoWcHJlcGFyZV90cmFjZV9zbmFwc2hvdBgGIAEoCCLGAgoPR2V0Vmlld1Jlc3BvbnNlEg0KBWZvdW5kGAEgASgIEg0KBXBoYXNlGAIgASgJEg0KBWVwb2NoGAMgASgEEhAKCHZpZXdfc2VxGAQgASgEEhEKCXZpZXdfanNvbhgFIAEoCRImCgZzdGVlcnMYBiADKAsyFi5sb2JlaHViLmxvb3AudjEuU3RlZXISMQoKZGlzcGF0Y2hlcxgHIAMoCzIdLmxvYmVodWIubG9vcC52MS5PcGVuRGlzcGF0Y2gSMwoJc25hcHNob3RzGAggAygLMiAubG9iZWh1Yi5sb29wLnYxLkNvbnRleHRTbmFwc2hvdBIeChZyZW1haW5pbmdfc25hcHNob3RfaWRzGAkgAygJEjEKCWxsbV9jYWxscxgKIAMoCzIeLmxvYmVodWIubG9vcC52MS5MbG1DYWxsVGltaW5nIl0KDE9wZW5EaXNwYXRjaBITCgtkaXNwYXRjaF9pZBgBIAEoCRIQCghleGVjdXRvchgCIAEoCRINCgVzdGF0ZRgDIAEoCRIXCg90b29sX21lc3NhZ2VfaWQYBCABKAkiRgoPQ29udGV4dFNuYXBzaG90EhwKFGFzc2lzdGFudF9tZXNzYWdlX2lkGAEgASgJEhUKDXNuYXBzaG90X2pzb24YAiABKAkikwEKDUxsbUNhbGxUaW1pbmcSEwoLbGxtX2NhbGxfaWQYASABKAkSFAoMaXRlcmF0aW9uX25vGAIgASgNEg0KBXN0YXRlGAMgASgJEhUKDXN0YXJ0ZWRfYXRfbXMYBCABKAMSGQoRZmlyc3RfdG9rZW5fYXRfbXMYBSABKAMSFgoOZmluaXNoZWRfYXRfbXMYBiABKAMi4gEKFkVzdGltYXRlQ29udGV4dFJlcXVlc3QSKQoFc2NvcGUYASABKAsyGi5sb2JlaHViLmxvb3AudjEuVHVyblNjb3BlEi0KB2NvbnRleHQYAiABKAsyHC5sb2JlaHViLmxvb3AudjEuVHVybkNvbnRleHQSKQoHdG9vbHNldBgDIAEoCzIYLmxvYmVodWIubG9vcC52MS5Ub29sc2V0EioKBXJvdXRlGAQgASgLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSFwoPcGVuZGluZ19hY3Rpb25zGAUgASgNImMKF0VzdGltYXRlQ29udGV4dFJlc3BvbnNlEjIKCGVzdGltYXRlGAEgASgLMiAubG9iZWh1Yi5sb29wLnYxLkNvbnRleHRFc3RpbWF0ZRIUCgxuZWVkX2NhdGFsb2cYAiABKAgiTgoOQ29udGV4dFNlY3Rpb24SCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSDgoGdG9rZW5zGAMgASgEEhEKCWVzdGltYXRlZBgEIAEoCCLMAgoPQ29udGV4dEVzdGltYXRlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRITCgtoaXN0b3J5X3JldhgCIAEoBBISCgpnZW5lcmF0aW9uGAMgASgEEg0KBW1vZGVsGAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEg4KBndpbmRvdxgGIAEoBBIQCghyZXNlcnZlZBgHIAEoBBINCgVpbnB1dBgIIAEoBBIOCgZidWRnZXQYCSABKAQSDQoFbWVkaWEYCiABKAQSDwoHdW5rbm93bhgLIAMoCRIxCghzZWN0aW9ucxgMIAMoCzIfLmxvYmVodWIubG9vcC52MS5Db250ZXh0U2VjdGlvbhIRCgllc3RpbWF0b3IYDSABKAkSEwoLY29tcHJlc3Npb24YDiABKAkSFwoPcGVuZGluZ19hY3Rpb25zGA8gASgNSgQIEBARIkwKEkF0dGFjaFRyYWNlUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEhAKCGV2ZW50X2lkGAIgASgJEhMKC3Jlc3VsdF9qc29uGAMgASgJIhUKE0F0dGFjaFRyYWNlUmVzcG9uc2UiHwoMUHVyZ2VSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkiDwoNUHVyZ2VSZXNwb25zZTL2AwoLVHVyblNlcnZpY2USRgoFU3RhcnQSHS5sb2JlaHViLmxvb3AudjEuU3RhcnRSZXF1ZXN0Gh4ubG9iZWh1Yi5sb29wLnYxLlN0YXJ0UmVzcG9uc2USSQoGU2lnbmFsEh4ubG9iZWh1Yi5sb29wLnYxLlNpZ25hbFJlcXVlc3QaHy5sb2JlaHViLmxvb3AudjEuU2lnbmFsUmVzcG9uc2USTAoHR2V0VmlldxIfLmxvYmVodWIubG9vcC52MS5HZXRWaWV3UmVxdWVzdBogLmxvYmVodWIubG9vcC52MS5HZXRWaWV3UmVzcG9uc2USZAoPRXN0aW1hdGVDb250ZXh0EicubG9iZWh1Yi5sb29wLnYxLkVzdGltYXRlQ29udGV4dFJlcXVlc3QaKC5sb2JlaHViLmxvb3AudjEuRXN0aW1hdGVDb250ZXh0UmVzcG9uc2USWAoLQXR0YWNoVHJhY2USIy5sb2JlaHViLmxvb3AudjEuQXR0YWNoVHJhY2VSZXF1ZXN0GiQubG9iZWh1Yi5sb29wLnYxLkF0dGFjaFRyYWNlUmVzcG9uc2USRgoFUHVyZ2USHS5sb2JlaHViLmxvb3AudjEuUHVyZ2VSZXF1ZXN0Gh4ubG9iZWh1Yi5sb29wLnYxLlB1cmdlUmVzcG9uc2VCOlo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWItZ28vZ2VuL2xvYmVodWIvbG9vcC92MTtsb29wdjFiBnByb3RvMw',
+    [file_lobehub_loop_v1_input, file_lobehub_loop_v1_signal],
   );
 
 /**
@@ -132,6 +130,49 @@ export const StartRequestSchema: GenMessage<StartRequest> =
   messageDesc(file_lobehub_loop_v1_turn, 0);
 
 /**
+ * @generated from message lobehub.loop.v1.GatewayRoute
+ */
+export type GatewayRoute = Message<'lobehub.loop.v1.GatewayRoute'> & {
+  /**
+   * @generated from field: string engine = 1;
+   */
+  engine: string;
+
+  /**
+   * @generated from field: string mode = 2;
+   */
+  mode: string;
+
+  /**
+   * @generated from field: string agent_authority = 3;
+   */
+  agentAuthority: string;
+
+  /**
+   * @generated from field: string device_authority = 4;
+   */
+  deviceAuthority: string;
+
+  /**
+   * @generated from field: uint64 agent_route_version = 5;
+   */
+  agentRouteVersion: bigint;
+
+  /**
+   * @generated from field: uint64 device_route_version = 6;
+   */
+  deviceRouteVersion: bigint;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.GatewayRoute.
+ * Use `create(GatewayRouteSchema)` to create a new message.
+ */
+export const GatewayRouteSchema: GenMessage<GatewayRoute> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_turn, 1);
+
+/**
  * @generated from message lobehub.loop.v1.StartResponse
  */
 export type StartResponse = Message<'lobehub.loop.v1.StartResponse'> & {
@@ -155,7 +196,7 @@ export type StartResponse = Message<'lobehub.loop.v1.StartResponse'> & {
  */
 export const StartResponseSchema: GenMessage<StartResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 1);
+  messageDesc(file_lobehub_loop_v1_turn, 2);
 
 /**
  * @generated from message lobehub.loop.v1.Cause
@@ -188,7 +229,7 @@ export type Cause = Message<'lobehub.loop.v1.Cause'> & {
  */
 export const CauseSchema: GenMessage<Cause> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 2);
+  messageDesc(file_lobehub_loop_v1_turn, 3);
 
 /**
  * @generated from message lobehub.loop.v1.GetViewRequest
@@ -235,7 +276,7 @@ export type GetViewRequest = Message<'lobehub.loop.v1.GetViewRequest'> & {
  */
 export const GetViewRequestSchema: GenMessage<GetViewRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 3);
+  messageDesc(file_lobehub_loop_v1_turn, 4);
 
 /**
  * @generated from message lobehub.loop.v1.GetViewResponse
@@ -302,7 +343,7 @@ export type GetViewResponse = Message<'lobehub.loop.v1.GetViewResponse'> & {
  */
 export const GetViewResponseSchema: GenMessage<GetViewResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 4);
+  messageDesc(file_lobehub_loop_v1_turn, 5);
 
 /**
  * @generated from message lobehub.loop.v1.OpenDispatch
@@ -337,7 +378,7 @@ export type OpenDispatch = Message<'lobehub.loop.v1.OpenDispatch'> & {
  */
 export const OpenDispatchSchema: GenMessage<OpenDispatch> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 5);
+  messageDesc(file_lobehub_loop_v1_turn, 6);
 
 /**
  * @generated from message lobehub.loop.v1.ContextSnapshot
@@ -362,7 +403,7 @@ export type ContextSnapshot = Message<'lobehub.loop.v1.ContextSnapshot'> & {
  */
 export const ContextSnapshotSchema: GenMessage<ContextSnapshot> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 6);
+  messageDesc(file_lobehub_loop_v1_turn, 7);
 
 /**
  * @generated from message lobehub.loop.v1.LlmCallTiming
@@ -405,7 +446,7 @@ export type LlmCallTiming = Message<'lobehub.loop.v1.LlmCallTiming'> & {
  */
 export const LlmCallTimingSchema: GenMessage<LlmCallTiming> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 7);
+  messageDesc(file_lobehub_loop_v1_turn, 8);
 
 /**
  * @generated from message lobehub.loop.v1.EstimateContextRequest
@@ -443,7 +484,7 @@ export type EstimateContextRequest = Message<'lobehub.loop.v1.EstimateContextReq
  */
 export const EstimateContextRequestSchema: GenMessage<EstimateContextRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 8);
+  messageDesc(file_lobehub_loop_v1_turn, 9);
 
 /**
  * @generated from message lobehub.loop.v1.EstimateContextResponse
@@ -466,7 +507,128 @@ export type EstimateContextResponse = Message<'lobehub.loop.v1.EstimateContextRe
  */
 export const EstimateContextResponseSchema: GenMessage<EstimateContextResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 9);
+  messageDesc(file_lobehub_loop_v1_turn, 10);
+
+/**
+ * @generated from message lobehub.loop.v1.ContextSection
+ */
+export type ContextSection = Message<'lobehub.loop.v1.ContextSection'> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * @generated from field: uint64 tokens = 3;
+   */
+  tokens: bigint;
+
+  /**
+   * @generated from field: bool estimated = 4;
+   */
+  estimated: boolean;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.ContextSection.
+ * Use `create(ContextSectionSchema)` to create a new message.
+ */
+export const ContextSectionSchema: GenMessage<ContextSection> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_turn, 11);
+
+/**
+ * @generated from message lobehub.loop.v1.ContextEstimate
+ */
+export type ContextEstimate = Message<'lobehub.loop.v1.ContextEstimate'> & {
+  /**
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * @generated from field: uint64 history_rev = 2;
+   */
+  historyRev: bigint;
+
+  /**
+   * @generated from field: uint64 generation = 3;
+   */
+  generation: bigint;
+
+  /**
+   * @generated from field: string model = 4;
+   */
+  model: string;
+
+  /**
+   * @generated from field: string provider = 5;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: uint64 window = 6;
+   */
+  window: bigint;
+
+  /**
+   * @generated from field: uint64 reserved = 7;
+   */
+  reserved: bigint;
+
+  /**
+   * @generated from field: uint64 input = 8;
+   */
+  input: bigint;
+
+  /**
+   * @generated from field: uint64 budget = 9;
+   */
+  budget: bigint;
+
+  /**
+   * @generated from field: uint64 media = 10;
+   */
+  media: bigint;
+
+  /**
+   * @generated from field: repeated string unknown = 11;
+   */
+  unknown: string[];
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.ContextSection sections = 12;
+   */
+  sections: ContextSection[];
+
+  /**
+   * @generated from field: string estimator = 13;
+   */
+  estimator: string;
+
+  /**
+   * @generated from field: string compression = 14;
+   */
+  compression: string;
+
+  /**
+   * @generated from field: uint32 pending_actions = 15;
+   */
+  pendingActions: number;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.ContextEstimate.
+ * Use `create(ContextEstimateSchema)` to create a new message.
+ */
+export const ContextEstimateSchema: GenMessage<ContextEstimate> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_turn, 12);
 
 /**
  * @generated from message lobehub.loop.v1.AttachTraceRequest
@@ -494,7 +656,7 @@ export type AttachTraceRequest = Message<'lobehub.loop.v1.AttachTraceRequest'> &
  */
 export const AttachTraceRequestSchema: GenMessage<AttachTraceRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 10);
+  messageDesc(file_lobehub_loop_v1_turn, 13);
 
 /**
  * @generated from message lobehub.loop.v1.AttachTraceResponse
@@ -507,7 +669,7 @@ export type AttachTraceResponse = Message<'lobehub.loop.v1.AttachTraceResponse'>
  */
 export const AttachTraceResponseSchema: GenMessage<AttachTraceResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 11);
+  messageDesc(file_lobehub_loop_v1_turn, 14);
 
 /**
  * @generated from message lobehub.loop.v1.PurgeRequest
@@ -525,7 +687,7 @@ export type PurgeRequest = Message<'lobehub.loop.v1.PurgeRequest'> & {
  */
 export const PurgeRequestSchema: GenMessage<PurgeRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 12);
+  messageDesc(file_lobehub_loop_v1_turn, 15);
 
 /**
  * @generated from message lobehub.loop.v1.PurgeResponse
@@ -538,7 +700,7 @@ export type PurgeResponse = Message<'lobehub.loop.v1.PurgeResponse'> & {};
  */
 export const PurgeResponseSchema: GenMessage<PurgeResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_turn, 13);
+  messageDesc(file_lobehub_loop_v1_turn, 16);
 
 /**
  * LobeHub Server -> Go. Go owns a turn from Start until it is finished: it

@@ -26,7 +26,6 @@ export const transformAnthropicStream = (
   chunk: Anthropic.MessageStreamEvent,
   context: StreamContext,
   payload?: ChatPayloadForTransformStream,
-  onProviderAction?: ChatStreamCallbacks['onProviderAction'],
 ): StreamProtocolChunk | StreamProtocolChunk[] => {
   /**
    * `convertIterableToStream` turns an SDK iterator failure (e.g. `TypeError: terminated` when
@@ -101,12 +100,6 @@ export const transformAnthropicStream = (
       return { data: chunk.message, id: chunk.message.id, type: 'data' };
     }
     case 'content_block_start': {
-      if (
-        onProviderAction &&
-        (chunk.content_block.type === 'server_tool_use' ||
-          chunk.content_block.type?.endsWith('_tool_result'))
-      )
-        onProviderAction();
       switch (chunk.content_block.type) {
         case 'redacted_thinking': {
           return {
@@ -333,7 +326,7 @@ export const AnthropicStream = (
 
   const transformWithPayload: typeof transformAnthropicStream = (chunk, ctx) => {
     recordProviderReportedCost(streamStack, chunk);
-    return transformAnthropicStream(chunk, ctx, payload, callbacks?.onProviderAction);
+    return transformAnthropicStream(chunk, ctx, payload);
   };
 
   return readableStream.pipeThrough(

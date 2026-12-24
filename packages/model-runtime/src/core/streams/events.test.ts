@@ -28,33 +28,6 @@ const streamOf = (chunks: ModelStreamEvent[]) =>
   });
 
 describe('model stream event pipeline', () => {
-  it('reports the first nonempty finish reason before trailing usage and final callbacks', async () => {
-    const events: string[] = [];
-    await readBytes(
-      streamOf([
-        { data: '', id: '1', type: 'stop' },
-        { data: 'end_turn', id: '2', type: 'stop' },
-        { data: 'message_stop', id: '3', type: 'stop' },
-        { data: { totalTokens: 7 }, id: '4', type: 'usage' },
-      ])
-        .pipeThrough(
-          createEventCallbacksTransformer({
-            onFinishReason: (reason) => {
-              events.push(reason);
-            },
-            onUsage: () => {
-              events.push('usage');
-            },
-            onCompletion: ({ finishReason }) => {
-              events.push('final:' + finishReason);
-            },
-          }),
-        )
-        .pipeThrough(createSSEEncoder()),
-    );
-    expect(events).toEqual(['end_turn', 'usage', 'final:end_turn']);
-  });
-
   it('encodes each event as id, event and data SSE lines', async () => {
     const output = await readBytes(
       streamOf([{ data: 'hello', id: '1', type: 'text' }])

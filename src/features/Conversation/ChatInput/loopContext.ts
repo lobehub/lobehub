@@ -1,26 +1,24 @@
-import type { LoopContext, LoopContextAttempt } from '@lobechat/types';
+import type { LoopContext, LoopContextLlmCall } from '@lobechat/types';
 
 import { type LoopClient, type LoopPreviewQuery, LoopRequestError } from '@/services/agentLoop';
 
 export interface LoopBudgetDetails {
-  attempts?: LoopContextAttempt[];
   generation?: number;
   historyRev?: number;
   last?: LoopContext;
-  moreAttempts?: boolean;
+  llmCalls?: LoopContextLlmCall[];
+  moreLlmCalls?: boolean;
   preview: LoopContext;
 }
 
-/** The live projection can be preparing its next call. That does not erase the
- * previous confirmed dispatch. Callers scope the previous value to one owner,
- * workspace, topic, branch and operation; authorization errors clear it. */
+/** A turn that has no answer yet keeps showing the last request of the same
+ * conversation. Callers scope the previous value to one owner, workspace, topic,
+ * branch and operation; authorization errors clear it. */
 export const confirmedBudget = (
   value: LoopBudgetDetails,
   previous?: LoopBudgetDetails,
 ): LoopBudgetDetails => {
-  const disposition = value.last?.disposition;
-  if (value.last && (!disposition || disposition === 'sent' || disposition === 'rejected'))
-    return value;
+  if (value.last) return value;
   return { ...value, last: value.generation === previous?.generation ? previous?.last : undefined };
 };
 export const isContextCommand = (text: string) => text.trim() === '/context';

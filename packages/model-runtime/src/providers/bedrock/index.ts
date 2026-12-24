@@ -102,7 +102,6 @@ export interface LobeBedrockAIParams {
    */
   configureClient?: (client: BedrockRuntimeClient) => void;
   id?: string;
-  maxRetries?: number;
   modelIdMapping?: Record<string, string>;
   region?: string;
   sessionToken?: string;
@@ -132,7 +131,6 @@ export class LobeBedrockAI implements LobeRuntimeAI {
 
     if (apiKey) {
       this.client = new BedrockRuntimeClient({
-        ...(options.maxRetries === 0 && { maxAttempts: 1 }),
         authSchemePreference: ['httpBearerAuth'],
         region: this.region,
         token: { token: apiKey },
@@ -145,7 +143,6 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidBedrockCredentials);
 
     this.client = new BedrockRuntimeClient({
-      ...(options.maxRetries === 0 && { maxAttempts: 1 }),
       credentials: {
         accessKeyId,
         secretAccessKey: accessKeySecret,

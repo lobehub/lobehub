@@ -4,8 +4,6 @@ import { type ChatPluginPayload } from '@lobechat/types';
 import { Flexbox, Skeleton } from '@lobehub/ui';
 import { memo } from 'react';
 
-import { useLoopMcpApp } from '@/features/MCPApp/useLoopMcpApp';
-import { mcpAppAgentIdSelector } from '@/features/MCPApp/viewAgent';
 import { useToolResultPayload } from '@/hooks/useToolResultPayload';
 import { canServeMcpAppHere, getMcpAppFromState, unwrapMcpToolState } from '@/libs/mcp/mcpApp';
 import dynamic from '@/libs/next/dynamic';
@@ -54,15 +52,7 @@ const ToolRender = memo<ToolRenderProps>(
     const resolvedState = payload?.pluginState ?? pluginState;
 
     // MCP Apps: the tool declared an interactive `ui://` view for its result
-    const appState = useLoopMcpApp(resolvedState, {
-      agentId: useConversationStore(mcpAppAgentIdSelector(messageId)),
-      apiName: plugin?.apiName,
-      identifier: plugin?.identifier,
-      messageId,
-      toolCallId,
-      enabled: !!showCustomToolRender && !hasCustomRender,
-    });
-    const mcpApp = enableMcpApps ? getMcpAppFromState(appState) : undefined;
+    const mcpApp = enableMcpApps ? getMcpAppFromState(resolvedState) : undefined;
     // A view from a desktop's local MCP process: learn whether this is that desktop
     useFetchGatewayStableDeviceId(isDesktop && !!mcpApp?.deviceId);
 
@@ -112,7 +102,7 @@ const ToolRender = memo<ToolRenderProps>(
           relayDeviceId={mcpApp.relayDeviceId}
           relayWorkspaceId={mcpApp.relayWorkspaceId}
           resourceUri={mcpApp.resourceUri}
-          result={{ content: resolvedContent, state: unwrapMcpToolState(appState) }}
+          result={{ content: resolvedContent, state: unwrapMcpToolState(resolvedState) }}
           server={mcpApp.server}
           toolCallId={toolCallId}
           onThisDevice={!!mcpApp.deviceId}

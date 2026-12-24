@@ -164,7 +164,4 @@ export interface RuntimeExecutorContext {
 export type RuntimePromptContext = Omit<
   RuntimeExecutorContext,
   'streamManager' | 'toolExecutionService'
-> & {
-  /** A channel or share visitor topic whose sender was checked at admission. */
-  senderTopic?: boolean;
-};
+>;

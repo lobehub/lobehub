@@ -221,7 +221,6 @@ export const createStreamCallbackDispatcher = (
         // clobbered by the trailing sentinel.
         if (typeof data === 'string' && data && !finishReason) {
           finishReason = data;
-          await callbacks.onFinishReason?.(data);
         }
         break;
       }

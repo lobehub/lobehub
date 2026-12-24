@@ -1,7 +1,8 @@
 import type { AgentShareVisitorIds } from '@lobechat/types';
 
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { type Scope, scopeKey, sha256 } from './state';
+import { sha256 } from './host/seal';
+import { type Scope, scopeKey } from './scope';
 
 export type HostSource = Pick<
   NonNullable<InternalExecAgentParams['loopSource']>,

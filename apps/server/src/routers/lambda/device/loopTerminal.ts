@@ -95,7 +95,7 @@ export async function relayLoopTerminal<M extends Method>(
   }
 
   const body = JSON.stringify({ method, params: params.data, client: input.client });
-  const token = await deviceProof(config, 'terminal-rpc', ctx, { deviceId, ...grant }, body);
+  const token = await deviceProof(config, ctx, { deviceId, ...grant }, body);
 
   try {
     // Deployment URLs are validated HTTP(S) service roots, never caller input.

@@ -56,8 +56,6 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    * undefined = use global setting
    */
   enableAutoScrollOnStreaming?: boolean;
-  /** Allow the Go host to offer an isolated script over the agent's authorized tools. */
-  enableCodeMode?: boolean;
   /**
    * Enable history message compression threshold
    * @deprecated Use enableContextCompression instead
@@ -249,7 +247,6 @@ export const AgentChatConfigSchema = z
     imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
     newTopicHarness: z.enum(['legacy', 'go-v1']).optional(),
-    enableCodeMode: z.boolean().optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),

@@ -36,7 +36,7 @@ export interface ResolveToolTimeoutInput {
    */
   args?: Record<string, unknown> | null;
   /** Manifest for the tool being dispatched, looked up by identifier. */
-  manifest?: { api: Pick<LobeToolManifest['api'][number], 'defaultTimeoutMs' | 'name'>[] };
+  manifest?: LobeToolManifest;
 }
 
 /**

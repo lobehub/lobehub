@@ -175,11 +175,7 @@ export const createRouterRuntime = ({
               if (routeTasks) routeTasks.track(Promise.resolve(task));
               else return task;
             },
-            {
-              deferCallbacks: true,
-              holdReasoning,
-              publishFailureDiagnostics: this._options.maxRetries === 0,
-            },
+            { deferCallbacks: true, holdReasoning },
           );
           const durationMs = Date.now() - attempt.startedAt;
           run.reportAttempt(attempt, { completionPending: true, durationMs, success: true });
@@ -217,8 +213,7 @@ export const createRouterRuntime = ({
 
       try {
         const onAttemptDiscarded = options?.callback?.onAttemptDiscarded;
-        const shouldRetryChatAttempt =
-          this._options.maxRetries === 0 ? undefined : params.shouldRetryChatAttempt;
+        const shouldRetryChatAttempt = params.shouldRetryChatAttempt;
         return await createChatStreamFallbackResponse({
           onDiscarded: onAttemptDiscarded
             ? (result) => {

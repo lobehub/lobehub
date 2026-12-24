@@ -1,5 +1,5 @@
 import { parse } from '@lobechat/conversation-flow';
-import { type LoopContext, loopContextSchema, type UIChatMessage } from '@lobechat/types';
+import type { LoopContext, UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LoopRequestError } from '@/services/agentLoop';
@@ -37,42 +37,13 @@ const summary = {
 };
 
 describe('read-only Loop context', () => {
-  it.each(['prepared', 'unknown', 'not_sent'])(
-    'does not replace the last confirmed request with %s',
-    (disposition) => {
-      const prior = { ...summary, last: { ...last, disposition: 'sent' } };
-      const next = { ...summary, last: { ...last, model: 'next', disposition } };
-      expect(confirmedBudget(next, prior).last).toEqual(prior.last);
-      expect(confirmedBudget({ ...next, generation: 2 }, prior).last).toBeUndefined();
-      expect(
-        confirmedBudget({ ...next, last: { ...next.last, disposition: 'rejected' } }, prior).last
-          ?.model,
-      ).toBe('next');
-      expect(confirmedBudget(next).last).toBeUndefined();
-    },
-  );
-  it('preserves a genuine zero timing and distinguishes estimates and partial throughput', () => {
-    const speed = {
-      firstTokenMs: 0,
-      firstKind: 'reasoning',
-      visibleMs: 650,
-      partial: true,
-      overallTokensPerSecond: 43.33,
-      tokensPerSecond: 50,
-      source: 'estimated',
-    };
-    expect(loopContextSchema.parse({ ...last, speed }).speed).toEqual(speed);
-    for (const invalid of [
-      { firstKind: 'heartbeat' },
-      { visibleMs: -1 },
-      { visibleMs: 0.1 },
-      { overallTokensPerSecond: -2 },
-      { partial: 1 },
-    ]) {
-      expect(
-        loopContextSchema.safeParse({ ...last, speed: { ...speed, ...invalid } }).success,
-      ).toBe(false);
-    }
+  it('keeps the last request until the turn has one, within the same conversation', () => {
+    const next = { ...summary, last: undefined };
+    expect(confirmedBudget(next, summary).last).toEqual(last);
+    expect(confirmedBudget({ ...next, generation: 2 }, summary).last).toBeUndefined();
+    expect(confirmedBudget(next).last).toBeUndefined();
+    const newer = { ...last, model: 'next' };
+    expect(confirmedBudget({ ...summary, last: newer }, summary).last).toEqual(newer);
   });
   it('keeps the selected grouped reply and its operation when a newer branch exists', () => {
     const row = { topicId: 'topic', content: 'text', createdAt: 1, updatedAt: 1 };

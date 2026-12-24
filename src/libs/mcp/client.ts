@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+
 import { BRANDING_NAME } from '@lobechat/business-const';
 import type { McpUiToolMeta } from '@lobechat/const/mcpApp';
 import {
@@ -26,8 +28,6 @@ import {
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import debug from 'debug';
 
-import { collectCatalog, maxCatalogPages } from './catalog';
-import { type McpInteraction, McpSuspended } from './continuation';
 import { getEventsCapability } from './events/capability';
 import { createMcpEventError } from './events/errors';
 import { nameHeaderFetch } from './events/nameHeaderFetch';
@@ -44,15 +44,12 @@ import {
   McpUnsubscribeEventParamsSchema,
   McpUnsubscribeEventResultSchema,
 } from './events/schema';
-import { legacySse } from './legacySse';
 import { getToolUiResourceUri, isToolVisibleToApp, MCP_APPS_CLIENT_CAPABILITIES } from './mcpApp';
-import { inspectMcp, type McpInspection } from './protocol';
 import { createMCPSSRFBlockedError, isMCPSSRFBlockedError, mcpSsrfSafeFetch } from './ssrf';
-import { captureStdioDiagnostics } from './stdioDiagnostics';
-import { callWithTasks, mcpTasksExtension } from './tasks';
 import { getMcpToolTimeoutMs } from './timeout';
 import {
   type MCPClientParams,
+  type MCPError,
   type McpPrompt,
   type McpResource,
   type McpTool,
@@ -76,6 +73,138 @@ const throwIfSSRFBlocked = (e: unknown) => {
   if (isMCPSSRFBlockedError(e)) throw createMCPSSRFBlockedError(e);
 };
 
+/**
+ * Pre-check stdio command to capture detailed error information
+ */
+async function preCheckStdioCommand(params: {
+  args: string[];
+  command: string;
+  env?: Record<string, string>;
+}): Promise<{
+  error?: MCPError;
+  success: boolean;
+}> {
+  return new Promise((resolve) => {
+    log('Pre-checking stdio command');
+
+    // Do NOT spread the full process.env here: it would leak server-side secrets
+    // (DATABASE_URL, KEY_VAULTS_SECRET, provider API keys, OAuth/JWT secrets, ...)
+    // into the spawned MCP subprocess. Match the main StdioClientTransport below,
+    // which only exposes the safe default environment plus user-configured vars.
+    // The cast is required because this repo augments NodeJS.ProcessEnv with
+    // required app keys that a restricted env intentionally omits.
+    const env = {
+      ...getDefaultEnvironment(),
+      ...params.env,
+    } as NodeJS.ProcessEnv;
+
+    const child = spawn(params.command, params.args, {
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    let stderr = '';
+    let resolved = false;
+
+    // Set timeout (5 seconds)
+    const timeout = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        child.kill('SIGTERM');
+        resolve({
+          error: createMCPError('INITIALIZATION_TIMEOUT', 'MCP service initialization timeout', {
+            errorLog: stderr || 'No stderr output',
+            params: {
+              args: params.args,
+              command: params.command,
+            },
+            step: 'precheck_timeout',
+          }),
+          success: false,
+        });
+      }
+    }, 5000);
+
+    child.stdout?.resume();
+
+    // Collect stderr - this is the critical part
+    child.stderr?.on('data', (data) => {
+      stderr += data.toString();
+      log('Captured stdio stderr output');
+    });
+
+    child.on('error', (error) => {
+      if (!resolved) {
+        resolved = true;
+        clearTimeout(timeout);
+        console.error('MCP pre-check process spawn failed:', getMCPErrorLogMetadata(error));
+        resolve({
+          error: createMCPError('PROCESS_SPAWN_ERROR', 'Failed to start MCP service process', {
+            originalError: error.message,
+            params: {
+              args: params.args,
+              command: params.command,
+            },
+            step: 'process_spawn',
+          }),
+          success: false,
+        });
+      }
+    });
+
+    child.on('exit', (code, signal) => {
+      if (!resolved) {
+        resolved = true;
+        clearTimeout(timeout);
+
+        if (code === 0) {
+          log('MCP pre-check completed successfully');
+          resolve({ success: true });
+        } else {
+          console.error('MCP pre-check process exited:', {
+            exitCode: code,
+            signal,
+          });
+          resolve({
+            error: createMCPError('CONNECTION_FAILED', 'MCP service startup failed', {
+              errorLog: stderr,
+              params: {
+                args: params.args,
+                command: params.command,
+              },
+              process: {
+                exitCode: code || undefined,
+                signal: signal || undefined,
+              },
+              step: 'process_exit',
+            }),
+            success: false,
+          });
+        }
+      }
+    });
+
+    // Send a simple JSON-RPC initialization message to test the connection
+    try {
+      const initMessage =
+        JSON.stringify({
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            clientInfo: { name: 'lobe-mcp-precheck', version: '1.0.0' },
+            protocolVersion: '2024-11-05',
+          },
+        }) + '\n';
+
+      child.stdin?.write(initMessage);
+      child.stdin?.end();
+    } catch (writeError) {
+      console.error('Failed to write MCP pre-check request:', getMCPErrorLogMetadata(writeError));
+    }
+  });
+}
+
 export interface MCPClientOptions {
   elicitationEnabled?: boolean;
   /**
@@ -86,7 +215,6 @@ export interface MCPClientOptions {
   mcpApps?: boolean;
   /** Advertise SEP-3415 and enable webhook subscription requests. */
   mcpEvents?: boolean;
-  tasksEnabled?: boolean;
 }
 
 export class MCPClient {
@@ -96,8 +224,6 @@ export class MCPClient {
   private params: MCPClientParams;
   private mcpEvents: boolean;
   private rawDiscoverCapabilities?: unknown;
-  private readonly durableTasks: boolean;
-  private readonly elicitationEnabled: boolean;
   /** tool name → `ui://` resource URI, filled from the last successful `listTools` */
   private uiResourceUris?: Map<string, string>;
   private readonly mcpApps: boolean;
@@ -111,34 +237,22 @@ export class MCPClient {
   private modelHiddenTools?: Set<string>;
   /** When the last `getToolUiResourceUri` listing failed, while no listing has succeeded */
   private uiResourceListFailedAt?: number;
-  private catalogGeneration = 0;
 
   constructor(
     params: MCPClientParams,
-    {
-      mcpApps = false,
-      mcpEvents = false,
-      elicitationEnabled = false,
-      tasksEnabled = false,
-    }: MCPClientOptions = {},
+    { mcpApps = false, mcpEvents = false, elicitationEnabled = false }: MCPClientOptions = {},
   ) {
-    const sse = params.type === 'http' && params.transport === 'sse';
-    if (sse && params.protocolVersion && params.protocolVersion !== 'legacy')
-      throw createMCPError('VALIDATION_ERROR', 'SSE requires the legacy MCP protocol.');
-    this.durableTasks = tasksEnabled;
-    this.elicitationEnabled = elicitationEnabled;
     this.mcpApps = mcpApps;
     this.params = params;
     this.mcpEvents = mcpEvents;
     this.mcp = new McpProtocolClient(
       { name: 'lobehub-mcp-client', version: '1.0.0' },
       {
-        ...(mcpApps || mcpEvents || tasksEnabled
+        ...(mcpApps || mcpEvents
           ? {
               capabilities: {
                 extensions: {
                   ...(mcpApps ? MCP_APPS_CLIENT_CAPABILITIES.extensions : {}),
-                  ...(tasksEnabled ? { [mcpTasksExtension]: {} } : {}),
                   ...(mcpEvents ? { [MCP_EVENTS_EXTENSION_ID]: {} } : {}),
                 },
               },
@@ -146,16 +260,9 @@ export class MCPClient {
           : {}),
         // Stdio stays legacy: auto would spawn a sibling probe process and can
         // wait the entire probe timeout on servers that ignore unknown requests.
-        versionNegotiation: {
-          mode: sse
-            ? 'legacy'
-            : params.protocolVersion === '2026-07-28'
-              ? { pin: params.protocolVersion }
-              : (params.protocolVersion ?? (params.type === 'http' ? 'auto' : 'legacy')),
-        },
+        versionNegotiation: { mode: params.type === 'http' ? 'auto' : 'legacy' },
         // Elicitation is hosted explicitly; sampling and roots remain disabled.
         inputRequired: { autoFulfill: false },
-        listMaxPages: maxCatalogPages,
       },
     );
     // A server whose tools changed (a view's visibility, its `ui://` resource)
@@ -206,16 +313,14 @@ export class MCPClient {
         // fetch: this client runs on the server, never on the user's device.
         // MCP Events wraps that same fetch to add the Mcp-Name header, so it never
         // trades the SSRF guard for the header.
-        this.transport = sse
-          ? legacySse(new URL(params.url), headers)
-          : new StreamableHTTPClientTransport(new URL(params.url), {
-              fetch: mcpEvents
-                ? nameHeaderFetch(mcpSsrfSafeFetch, (capabilities) => {
-                    this.rawDiscoverCapabilities = capabilities;
-                  })
-                : mcpSsrfSafeFetch,
-              requestInit: { headers },
-            });
+        this.transport = new StreamableHTTPClientTransport(new URL(params.url), {
+          fetch: mcpEvents
+            ? nameHeaderFetch(mcpSsrfSafeFetch, (capabilities) => {
+                this.rawDiscoverCapabilities = capabilities;
+              })
+            : mcpSsrfSafeFetch,
+          requestInit: { headers },
+        });
 
         log('HTTP transport created with %d header(s)', Object.keys(headers).length);
 
@@ -232,7 +337,6 @@ export class MCPClient {
             ...getDefaultEnvironment(),
             ...params.env,
           },
-          stderr: 'pipe',
         });
         break;
       }
@@ -251,20 +355,11 @@ export class MCPClient {
     }
   }
 
-  async initialize(
-    options: { onProgress?: (progress: Progress) => void; signal?: AbortSignal } = {},
-  ) {
+  async initialize(options: { onProgress?: (progress: Progress) => void } = {}) {
     log('Initializing MCP connection...');
-    const diagnostics =
-      this.params.type === 'stdio' && this.transport instanceof StdioClientTransport
-        ? captureStdioDiagnostics(this.transport, this.params.env)
-        : undefined;
 
     try {
-      await this.mcp.connect(this.transport, {
-        onprogress: options.onProgress,
-        ...(options.signal && { signal: options.signal }),
-      });
+      await this.mcp.connect(this.transport, { onprogress: options.onProgress });
       log('MCP connection initialized.');
     } catch (e) {
       console.error('MCP connection failed:', getMCPErrorLogMetadata(e));
@@ -298,44 +393,58 @@ export class MCPClient {
         throw e;
       }
 
-      const metadata = {
-        errorLog: diagnostics?.read(),
-        originalError: (e as Error).message,
-        params: { type: this.params.type },
-        step: 'mcp_connect',
-      };
+      // For stdio connection failure, attempt to pre-check command to get detailed error information
+      if (this.params.type === 'stdio') {
+        log('Attempting to pre-check stdio command for detailed error information...');
+
+        const preCheckResult = await preCheckStdioCommand({
+          args: this.params.args,
+          command: this.params.command,
+          env: this.params.env,
+        });
+
+        if (!preCheckResult.success && preCheckResult.error) {
+          console.error(
+            'MCP stdio pre-check failed:',
+            getMCPErrorLogMetadata(preCheckResult.error),
+          );
+          throw preCheckResult.error;
+        }
+      }
+
+      // For other connection types or when pre-check doesn't provide more information
       if (SdkError.isInstance(e) && e.code === SdkErrorCode.ConnectionClosed) {
         throw createMCPError(
           'CONNECTION_FAILED',
           'Failed to connect to MCP server, please check your configuration',
-          metadata,
+          {
+            originalError: (e as Error).message,
+            params: {
+              args: this.params.args,
+              command: this.params.command,
+              type: this.params.type,
+            },
+            step: 'mcp_connect',
+          },
         );
       }
 
-      throw createMCPError('UNKNOWN_ERROR', (e as Error).message, metadata);
-    } finally {
-      diagnostics?.release();
+      // Wrap other unknown errors
+      throw createMCPError('UNKNOWN_ERROR', (e as Error).message, {
+        originalError: (e as Error).message,
+        params: {
+          args: this.params.args,
+          command: this.params.command,
+          type: this.params.type,
+        },
+        step: 'mcp_connect',
+      });
     }
   }
 
   async disconnect() {
     await this.elicitation.closeWhenIdle();
     log('MCP connection disconnected.');
-  }
-
-  inspect(query: McpInspection, signal: AbortSignal) {
-    return inspectMcp(
-      this.mcp,
-      this.params,
-      {
-        apps: this.mcpApps,
-        events: this.getEventsCapability().supported,
-        elicitation: this.elicitationEnabled,
-        tasks: this.durableTasks,
-      },
-      query,
-      signal,
-    );
   }
 
   getProtocolEra() {
@@ -433,29 +542,12 @@ export class MCPClient {
     );
   }
 
-  /**
-   * `pinned` serves a caller that validates a call against this exact listing:
-   * it is bounded and refused when the server changes its tools meanwhile.
-   * Syncs and manifest reads keep whatever the server answered.
-   */
-  async listTools({ pinned = false, refreshCatalog = false } = {}) {
+  async listTools({ refreshCatalog = false } = {}) {
     try {
       log('Listing tools...');
-      const listPage = (cursor?: string) =>
-        cursor
-          ? this.mcp.listTools({ cursor })
-          : refreshCatalog
-            ? this.mcp.listTools(undefined, { cacheMode: 'refresh' })
-            : this.mcp.listTools();
-      const generation = this.catalogGeneration;
-      const tools = pinned
-        ? await collectCatalog(async (cursor) => {
-            const page = await listPage(cursor);
-            return { items: page.tools, nextCursor: page.nextCursor };
-          })
-        : (await listPage()).tools;
-      if (pinned && this.catalogGeneration !== generation)
-        throw new Error('MCP catalog changed during discovery');
+      const { tools } = refreshCatalog
+        ? await this.mcp.listTools(undefined, { cacheMode: 'refresh' })
+        : await this.mcp.listTools();
       this.toolUiMeta = this.mcpApps
         ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))
         : undefined;
@@ -500,12 +592,7 @@ export class MCPClient {
   async listResources() {
     try {
       log('Listing resources...');
-      const resources = await collectCatalog(async (cursor) => {
-        const page = cursor
-          ? await this.mcp.listResources({ cursor })
-          : await this.mcp.listResources();
-        return { items: page.resources, nextCursor: page.nextCursor };
-      });
+      const { resources } = await this.mcp.listResources();
       log('Listed %d MCP resource(s)', resources.length);
       return resources as McpResource[];
     } catch (e) {
@@ -524,10 +611,7 @@ export class MCPClient {
   async listPrompts() {
     try {
       log('Listing prompts...');
-      const prompts = await collectCatalog(async (cursor) => {
-        const page = cursor ? await this.mcp.listPrompts({ cursor }) : await this.mcp.listPrompts();
-        return { items: page.prompts, nextCursor: page.nextCursor };
-      });
+      const { prompts } = await this.mcp.listPrompts();
       log('Listed %d MCP prompt(s)', prompts.length);
       return prompts as McpPrompt[];
     } catch (e) {
@@ -611,7 +695,6 @@ export class MCPClient {
   }
 
   private forgetToolListing() {
-    this.catalogGeneration++;
     this.uiResourceUris = undefined;
     this.toolUiMeta = undefined;
     this.appVisibleTools = undefined;
@@ -660,49 +743,14 @@ export class MCPClient {
     toolName: string,
     args: any,
     options: {
-      binding?: string;
-      interaction?: McpInteraction;
       host?: McpElicitationHost;
       continuation?: McpElicitationContinuation;
       signal?: AbortSignal;
-      onProgress?: (progress: Progress) => void;
       interactive?: boolean;
       timeoutMs?: number;
     } = {},
   ): Promise<ToolCallResult> {
     log('Calling MCP tool: %O', { timeout: MCP_TOOL_TIMEOUT, toolName });
-    const { interaction, binding, signal } = options;
-    if (interaction && binding && signal) {
-      const { resume } = interaction;
-      if (resume && resume.binding !== binding) throw new Error('MCP session binding changed');
-      if (
-        this.mcp.getProtocolEra() === 'modern' &&
-        this.mcp.getServerCapabilities()?.extensions?.[mcpTasksExtension]
-      )
-        return callWithTasks(
-          this.mcp,
-          this.transport,
-          binding,
-          { interaction, signal, onProgress: options.onProgress },
-          toolName,
-          args,
-        );
-      if (resume?.remote || resume?.cancel) throw new Error('MCP task capability unavailable');
-      if (
-        resume?.continuation?.legacyUrl &&
-        Object.values(resume.continuation.inputResponses).some(
-          (answer) => !('action' in answer) || answer.action !== 'accept',
-        )
-      )
-        return { content: [], isError: true };
-      options = {
-        ...options,
-        continuation: resume?.continuation,
-        host: {
-          request: (params, context) => interaction.requestLegacy(binding, params, context.signal),
-        },
-      };
-    }
     try {
       const invoke =
         options.interactive && options.host
@@ -718,7 +766,6 @@ export class MCPClient {
                 {
                   timeout: options.timeoutMs ?? MCP_TOOL_TIMEOUT,
                   signal: options.signal,
-                  ...(options.onProgress && { onprogress: options.onProgress }),
                 },
                 options.host,
                 options.continuation,
@@ -736,10 +783,6 @@ export class MCPClient {
       // with a fresh session is safe (no double side effects).
       if (this.isNoValidSessionError(e)) {
         throw new Error('NoValidSessionId', { cause: e });
-      }
-      if (interaction && binding && e instanceof McpInputRequiredError) {
-        await interaction.suspend({ binding, checkpoint: e.checkpoint });
-        throw new McpSuspended();
       }
       if (
         !options.host &&

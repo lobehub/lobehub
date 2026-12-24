@@ -43,10 +43,7 @@ export const routeModuleLoaders = Object.assign(
 
 export const routeTemplates = [
   '/health',
-  '/lobehub.loop.v1.ActionService/[...route]',
-  '/lobehub.loop.v1.TraceService/[...route]',
-  '/lobehub.loop.v1.LeaseService/[...route]',
-  '/lobehub.loop.v1.AdapterService/[...route]',
+  '/lobehub.loop.v1.HostService/[...route]',
   '/internal/llm/[protocol]',
   '/api/loop/v1/[...route]',
   '/api/agent/[[...route]]',
@@ -75,10 +72,7 @@ app.get('/health', (c) =>
   }),
 );
 
-app.post('/lobehub.loop.v1.ActionService/*', agentLoop);
-app.post('/lobehub.loop.v1.TraceService/*', agentLoop);
-app.post('/lobehub.loop.v1.LeaseService/*', agentLoop);
-app.post('/lobehub.loop.v1.AdapterService/*', agentLoop);
+app.post('/lobehub.loop.v1.HostService/*', agentLoop);
 app.post('/internal/llm/:protocol', loopModelGateway);
 
 // File routes come before the mounted apps so the hosted build can claim paths under them.

@@ -1946,8 +1946,6 @@
   "settingAgent.avatar.title": "Avatar",
   "settingAgent.avatar.uploadFailed": "Couldn't upload the image. Check your network and choose it again.",
   "settingAgent.backgroundColor.title": "Background color",
-  "settingAgent.codeMode.desc": "Allow the new harness to combine tools in isolated scripts. Each tool keeps its own permissions and approval rules.",
-  "settingAgent.codeMode.title": "Enable Code Mode",
   "settingAgent.description.desc": "A brief introduction to your agent, not for character setting",
   "settingAgent.description.hint": "Other agents read this when they look up who to hand work to.",
   "settingAgent.description.inputPlaceholder": "What it handles and when to use it, e.g. Reviews pull requests and runs the test suite",

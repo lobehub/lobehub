@@ -3,7 +3,6 @@ syntax = "proto3";
 package lobehub.loop.v1;
 
 import "lobehub/loop/v1/input.proto";
-import "lobehub/loop/v1/plan.proto";
 import "lobehub/loop/v1/signal.proto";
 
 option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
@@ -46,6 +45,15 @@ message StartRequest {
   repeated string features = 15;
   // Some hook of the run wants to hear about every step.
   bool step_events = 16;
+}
+
+message GatewayRoute {
+  string engine = 1;
+  string mode = 2;
+  string agent_authority = 3;
+  string device_authority = 4;
+  uint64 agent_route_version = 5;
+  uint64 device_route_version = 6;
 }
 
 message StartResponse {
@@ -122,6 +130,32 @@ message EstimateContextRequest {
 message EstimateContextResponse {
   ContextEstimate estimate = 1;
   bool need_catalog = 2;
+}
+
+message ContextSection {
+  string id = 1;
+  string label = 2;
+  uint64 tokens = 3;
+  bool estimated = 4;
+}
+
+message ContextEstimate {
+  string operation_id = 1;
+  uint64 history_rev = 2;
+  uint64 generation = 3;
+  string model = 4;
+  string provider = 5;
+  uint64 window = 6;
+  uint64 reserved = 7;
+  uint64 input = 8;
+  uint64 budget = 9;
+  uint64 media = 10;
+  repeated string unknown = 11;
+  repeated ContextSection sections = 12;
+  string estimator = 13;
+  string compression = 14;
+  uint32 pending_actions = 15;
+  reserved 16;
 }
 
 message AttachTraceRequest {

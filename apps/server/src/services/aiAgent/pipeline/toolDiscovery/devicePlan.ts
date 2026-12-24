@@ -103,7 +103,7 @@ export const resolveDevicePlan = async (
   // A bound managed cloud device that is offline is woken instead of leaving
   // the run unrouted. Only the ids the resolver can bind are candidates.
   const wakeableDevices =
-    !deps.deviceDiscovery && gatewayConfigured && canUseDevice
+    gatewayConfigured && canUseDevice
       ? await findWakeableManagedDevices(
           { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
           [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
@@ -140,8 +140,7 @@ export const resolveDevicePlan = async (
     // Start the device after the response, without holding the request: the
     // first step is an LLM call, and device tools wait for it (or answer
     // `DEVICE_WAKING`) until it is online.
-    const schedule = deps.afterAdmission ?? afterUnscoped;
-    schedule(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
+    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
     log('execAgent: waking managed device %s for this run', wakingDevice.deviceId);
   }
   // Persist a visible assistant error and fail the RPC before tool/runtime
@@ -154,17 +153,14 @@ export const resolveDevicePlan = async (
       scope: deps.workspaceId ? 'workspace' : 'personal',
       ...(deps.workspaceId ? { workspaceId: deps.workspaceId } : {}),
     };
-    // An optimistic ID can already belong to another message. Admission
-    // propagates the error without touching that row, even for a collision.
-    if (!deps.afterAdmission)
-      await deps.messageModel.update(assistantMessageId, {
-        content: '',
-        error: {
-          body: { detail, ...errorData },
-          message,
-          type: 'ServerAgentRuntimeError',
-        },
-      });
+    await deps.messageModel.update(assistantMessageId, {
+      content: '',
+      error: {
+        body: { detail, ...errorData },
+        message,
+        type: 'ServerAgentRuntimeError',
+      },
+    });
     throw new TRPCError({
       cause: { data: errorData },
       code: 'PRECONDITION_FAILED',
@@ -256,16 +252,13 @@ export const resolveDevicePlan = async (
   // Opt-in capability from the existing system-info RPC. Older desktop and CLI
   // clients omit it, so they must never receive the new Computer Use manifest.
   const systemInfoDeviceId = canUseDevice && !disableLocalSystem ? activeDeviceId : undefined;
-  // The independent discovery path never probes a legacy socket. Device
-  // capabilities requiring an explicit opt-in remain disabled when absent.
-  const supportedDeviceTools =
-    systemInfoDeviceId && !deps.deviceDiscovery
-      ? (
-          await traceDiscoveryStage('device_system_info', () =>
-            ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
-          )
-        )?.supportedTools
-      : undefined;
+  const supportedDeviceTools = systemInfoDeviceId
+    ? (
+        await traceDiscoveryStage('device_system_info', () =>
+          ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
+        )
+      )?.supportedTools
+    : undefined;
 
   return {
     activeDeviceId,

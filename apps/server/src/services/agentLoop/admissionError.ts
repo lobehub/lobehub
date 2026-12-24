@@ -1,33 +1,20 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 
-// ConnectError recognizes every Connect error (including errors from another
-// copy of the library). Its subclasses must not inherit that broad match:
-// a denied dispatch must never become a retryable plan change.
-export abstract class LoopHostError extends ConnectError {
+/** The model of the run can only be reached through the client of its user. */
+export class ClientRelayUnavailable extends ConnectError {
+  constructor() {
+    super('CLIENT_RELAY_UNAVAILABLE', Code.FailedPrecondition);
+  }
+
+  // `ConnectError` recognizes every Connect error, also those of another copy of
+  // the library. This class must not inherit that.
   static override [Symbol.hasInstance](value: unknown): boolean {
     return Function.prototype[Symbol.hasInstance].call(this, value);
   }
 }
 
-export class ClientRelayUnavailable extends LoopHostError {
-  constructor() {
-    super('CLIENT_RELAY_UNAVAILABLE', Code.FailedPrecondition);
-  }
-}
-
-/** Another member's run owns the conversation. Its message is safe to show. */
-export class ConversationBusy extends LoopHostError {
-  constructor() {
-    super(
-      'Another member is running this conversation; wait until their turn finishes.',
-      Code.FailedPrecondition,
-    );
-  }
-}
-
-/** The same admission path serves an RPC worker and user-facing tRPC.
- * Keep internal RPC details, file IDs and provider messages on the server. */
+/** Keeps internal RPC details, file IDs and provider messages on the server. */
 export function rethrowLoopAdmissionError(error: unknown): never {
   if (!(error instanceof ConnectError)) throw error;
   if (error instanceof ClientRelayUnavailable)

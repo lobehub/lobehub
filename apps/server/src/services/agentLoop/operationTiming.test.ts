@@ -25,8 +25,9 @@ const open = (state?: string) => {
   return {
     operation: {
       ...operation,
+      humanWaitingTimeMs: 4,
       metadata: {
-        loop: { claimedAtMs: 200, privateField: 'never-return', waitDurationMs: 4 },
+        loop: { privateField: 'never-return' },
         loopBrowserTiming: browser,
       },
       startedAt: new Date(100),
@@ -46,7 +47,6 @@ describe('the times of an operation', () => {
     expect(timing).toMatchObject({
       acceptedAtMs: 100,
       browser,
-      claimedAtMs: 200,
       engine: 'go-v1',
       waitMs: 4,
     });

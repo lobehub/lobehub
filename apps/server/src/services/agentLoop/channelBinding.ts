@@ -6,7 +6,7 @@ import { topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 
-import { revoked, type Scope } from './state';
+import { revoked, type Scope } from './scope';
 
 const binding = z.object({
   kind: z.enum(['connected', 'sponsored']),

@@ -38,20 +38,6 @@ export const grantedToolIdsOf = (
   );
 };
 
-// Only media flags belong in the lasting operation record. The full
-// model facts are admission-local inputs to the context builder.
-export function operationMediaCapabilities({
-  audio,
-  video,
-  vision,
-}: ToolDiscoveryResult['modelMediaCapabilities']) {
-  return {
-    ...(typeof audio === 'boolean' && { audio }),
-    ...(typeof video === 'boolean' && { video }),
-    ...(typeof vision === 'boolean' && { vision }),
-  };
-}
-
 export const resolveOperationInitSlots = async ({
   discovery,
   initialContext,
@@ -61,6 +47,8 @@ export const resolveOperationInitSlots = async ({
   initialContext: OperationPrepResult['initialContext'];
   prep: OperationPrepResult;
 }): Promise<OperationInitSlots> => {
+  const { audio, video, vision } = discovery.modelMediaCapabilities;
+
   const { executionPlan } = discovery;
 
   return {
@@ -82,7 +70,11 @@ export const resolveOperationInitSlots = async ({
     initialContext,
     initialMessages: prep.allMessages,
     modelCapabilities: {
-      mediaCapabilities: operationMediaCapabilities(discovery.modelMediaCapabilities),
+      mediaCapabilities: {
+        ...(typeof audio === 'boolean' && { audio }),
+        ...(typeof video === 'boolean' && { video }),
+        ...(typeof vision === 'boolean' && { vision }),
+      },
       // Read once during discovery: every LLM attempt of this run resolves its
       // parameters from here, so no step re-reads the bank, the user's model
       // row or the reasoning config — and none of them can change mid-run.

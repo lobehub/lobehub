@@ -4,20 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceRouter } from '../device';
 
 const mocks = vi.hoisted(() => ({
-  goServesDevices: vi.fn(),
-  registryPresence: vi.fn(),
   markSeen: vi.fn(),
   queryDeviceList: vi.fn(),
   queryPersonal: vi.fn(),
   querySharedWorkspaceDevices: vi.fn(),
   queryWorkspaceDevices: vi.fn(),
-}));
-vi.mock('@/server/modules/AgentLoop/configuration', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  goServesDevices: mocks.goServesDevices,
-}));
-vi.mock('@/server/services/agentLoop/deviceRegistry', () => ({
-  loopRegistryPresence: mocks.registryPresence,
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
@@ -70,29 +61,6 @@ const live = (deviceId: string) => ({
 });
 
 describe('device.listDevices last seen', () => {
-  it('asks the Go gateway when it is the only one of the deployment', async () => {
-    mocks.goServesDevices.mockReturnValueOnce('https://go.test');
-    const own = [row('device')],
-      group = [row('device', 'workspace')];
-    mocks.queryPersonal.mockResolvedValue(own);
-    mocks.queryWorkspaceDevices.mockResolvedValue(group);
-    mocks.registryPresence.mockResolvedValue([[live('device')], []]);
-    const result = await deviceRouter
-      .createCaller({ userId: 'user', workspaceId: 'workspace', workspaceRole: 'member' } as never)
-      .listDevices();
-    expect(mocks.registryPresence).toHaveBeenCalledWith('user', 'workspace', own, group);
-    expect(mocks.queryDeviceList).not.toHaveBeenCalled();
-    expect(result).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          scope: 'personal',
-          online: true,
-          channels: [expect.objectContaining({ channel: 'desktop' })],
-        }),
-        expect.objectContaining({ scope: 'workspace', online: false }),
-      ]),
-    );
-  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.markSeen.mockResolvedValue(undefined);

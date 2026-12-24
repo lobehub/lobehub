@@ -9,53 +9,21 @@ import {
 } from './loop';
 
 describe('loop v1 input validation', () => {
-  it('preserves measured zeros and missing totals separately from calibrated estimates', () => {
+  it('keeps counts of zero, and refuses impossible ones', () => {
     const context = {
       estimated: false,
       input: 300,
-      provider: 'p',
       model: 'm',
-      reserved: 100,
+      provider: 'p',
       remaining: 600,
-      window: 1000,
+      reserved: 100,
       sections: [],
-      calibration: {
-        source: 'estimated',
-        estimator: 'utf8',
-        rawInput: 200,
-        prediction: 290,
-        samples: 4,
-        confidence: 'calibrated',
-        factor: 1.45,
-        signedMedian: -0.04,
-        p95RelativeError: 0.3,
-      },
-      usageSummary: {
-        requests: 2,
-        inputReports: 1,
-        inputTokens: 300,
-        estimatedInputTokens: 400,
-        readReports: 1,
-        readTokens: 0,
-        readInputTokens: 300,
-        unpairedReadReports: 1,
-        unpairedReadTokens: 4,
-        outputReports: 1,
-        outputTokens: 0,
-        estimatedOutputReports: 1,
-        estimatedOutputTokens: 3,
-        hitRate: 0,
-        writeReports: 0,
-        costReports: 1,
-        costMicros: 0,
-      },
+      usage: { inputCachedTokens: 0, totalInputTokens: 300 },
+      window: 1000,
     };
     expect(loopContextSchema.parse(context)).toEqual(context);
     expect(
-      loopContextSchema.safeParse({
-        ...context,
-        usageSummary: { ...context.usageSummary, hitRate: 1.01 },
-      }).success,
+      loopContextSchema.safeParse({ ...context, usage: { totalOutputTokens: -1 } }).success,
     ).toBe(false);
   });
   it('only allows setting a topic harness in the forward direction', () => {

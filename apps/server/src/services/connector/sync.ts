@@ -18,7 +18,6 @@ import {
   connectorMcpEndpoint,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
-import { isDeclaredMcpReadOnly } from '@lobechat/utils/mcpModelResult';
 
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import type { ConnectorLinkModel, DecryptedConnectorLink } from '@/database/models/connectorLink';
@@ -26,7 +25,6 @@ import type { ConnectorToolModel, SyncToolInput } from '@/database/models/connec
 import type { ConnectorCredentials } from '@/database/schemas';
 import { ConnectorMcpConnectionType, ConnectorStatus } from '@/database/schemas';
 import type { AuthConfig, McpTool } from '@/libs/mcp';
-import { connectorMcpSettings } from '@/libs/mcp/sessionSettings';
 import { createMCPError } from '@/libs/mcp/types';
 import { inferCrudType } from '@/libs/mcp/utils';
 import { resolveConnectorToolPermission } from '@/server/routers/lambda/_helpers/connectorToolPermission';
@@ -92,7 +90,6 @@ export const buildConnectorMcpParams = (
   if (connector.mcpConnectionType === ConnectorMcpConnectionType.stdio) {
     if (!connector.mcpStdioConfig) throw new Error('Missing stdio config');
     return {
-      ...connectorMcpSettings(connector.metadata, 'stdio'),
       args: connector.mcpStdioConfig.args ?? [],
       ...(boundDevice && { boundDevice }),
       command: connector.mcpStdioConfig.command,
@@ -125,7 +122,6 @@ export const buildConnectorMcpParams = (
     ...(boundDevice && { boundDevice }),
     // Only set when chosen, as `buildConnectorManifests` does
     ...(connectorConnectVia(connector.metadata) === 'device' && { connectVia: 'device' as const }),
-    ...connectorMcpSettings(connector.metadata, 'http'),
     headers: mergedHeaders,
     name: connector.identifier,
     type: 'http',
@@ -392,7 +388,7 @@ export const listConnectorToolSyncInputs = async (
     );
     // Kept even for view-only tools: a view's call must find the tool synced,
     // while the manifest build leaves it out of the model's tool list.
-    const baseMetadata = withMandatoryApprovalMark(
+    const metadata = withMandatoryApprovalMark(
       buildMcpToolMetadata(
         resolveMcpUiToolMeta(t._meta, false).visibility,
         mcpApps
@@ -405,11 +401,6 @@ export const listConnectorToolSyncInputs = async (
       ),
       humanIntervention,
     );
-    // Keep only the positive, non-destructive hint. Never persist an
-    // untrusted annotations object, including titles or vendor metadata.
-    const metadata = isDeclaredMcpReadOnly(t.annotations)
-      ? { ...baseMetadata, annotations: { readOnlyHint: true } }
-      : baseMetadata;
     return {
       crudType: inferCrudType(t.name),
       defaultPermission: resolveConnectorToolPermission(humanIntervention),

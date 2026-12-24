@@ -10,6 +10,7 @@ import {
 import { holdAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
 import { finishAgentRunMeter, startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { getTestDB } from '@/database/core/getTestDB';
+import { TaskModel } from '@/database/models/task';
 import {
   agentOperations,
   agents,
@@ -18,6 +19,7 @@ import {
   threads,
   topics,
   users,
+  verifyRuns,
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
@@ -347,6 +349,24 @@ describe('an accepted turn', () => {
       userId,
     });
     errors.mockRestore();
+  });
+
+  it('has the plan its task is accepted by before the engine gets it', async () => {
+    const task = await new TaskModel(db, userId).create({
+      assigneeAgentId: agentId,
+      config: { verify: { enabled: true } },
+      instruction: 'Build it',
+      name: 'Build',
+    } as never);
+    const plans = (operationId: string) =>
+      db.select().from(verifyRuns).where(eq(verifyRuns.operationId, operationId));
+    let planned: Awaited<ReturnType<typeof plans>> = [];
+    vi.mocked(launch).mockImplementationOnce(async (_db, _deployment, { id }) => {
+      planned = await plans(id);
+    });
+    await send({ taskId: task.id, trigger: RequestTrigger.Task });
+    await settle();
+    expect(planned).toMatchObject([{ planConfirmedAt: expect.any(Date) }]);
   });
 
   it.each([
