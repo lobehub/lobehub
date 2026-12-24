@@ -51,6 +51,8 @@ export interface SaveExecutionOptions {
 export interface RemoteDocumentRow extends DocumentFormatFields {
   content?: string | null;
   editorData?: unknown;
+  /** The stored body's size, as the server measured it for this read. */
+  size?: DocumentSizeInfo;
   updatedAt: Date | string;
 }
 
@@ -640,6 +642,8 @@ export class EditorActionImpl {
       contentFormat === 'skillMarkdown'
         ? parseSkillMarkdownFrontmatter(content).frontmatter
         : undefined;
+    // Another writer's save: the size notice follows what the server measured.
+    const size = row.size ? { size: row.size } : {};
 
     if (sameBody) {
       internal_dispatchDocument(
@@ -648,6 +652,7 @@ export class EditorActionImpl {
           type: 'updateDocument',
           value: {
             lastUpdatedTime: updatedAt,
+            ...size,
             ...(formatChanged ? { contentFormat, skillFrontmatter } : {}),
           },
         },
@@ -672,6 +677,7 @@ export class EditorActionImpl {
           lastUpdatedTime: updatedAt,
           // The editor reloads the adopted body and records it again.
           loadedBody: undefined,
+          ...size,
           // The refused body was replaced by the remote one.
           sizeLimitError: undefined,
           saveBlockedByLock: false,

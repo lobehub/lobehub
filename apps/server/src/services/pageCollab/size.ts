@@ -41,3 +41,21 @@ export const getStoredPageSize = async (
   if (!row) return;
   return storedPageSizeOf(row, meta);
 };
+
+/**
+ * A read row with its stored page's size ({@link storedPageSizeOf}), so a reader
+ * shows the size notice the server measured, like a save does. When the size
+ * cannot be measured (the plan cannot be read), the row answers without it.
+ */
+export const withStoredPageSize = async <
+  T extends StoredPageForSize & { userId: string; workspaceId?: string | null },
+>(
+  row: T,
+): Promise<T & { size?: DocumentSizeInfo }> => {
+  try {
+    return { ...row, size: await storedPageSizeOf(row, row) };
+  } catch (error) {
+    console.error('[DocumentSize] measuring a stored page for a read failed:', error);
+    return row;
+  }
+};
