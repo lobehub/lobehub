@@ -1,18 +1,22 @@
 // @vitest-environment node
-import { inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { agentOperations } from '@/database/schemas';
+import { agentOperations, workspaces } from '@/database/schemas';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { scanTurns, workingTurns } from './scan';
 import { fakeTurn } from './turn.testHelper';
 
-const meter = vi.hoisted(() => ({ renew: vi.fn(), signal: vi.fn() }));
+const meter = vi.hoisted(() => ({ renew: vi.fn(), renewWorkspace: vi.fn(), signal: vi.fn() }));
 vi.mock('@/business/server/agent-run/runConcurrency', async (original) => ({
   ...(await original<object>()),
   renewAgentRunSlot: meter.renew,
+}));
+vi.mock('@/business/server/agent-run/workspaceRunConcurrency', async (original) => ({
+  ...(await original<object>()),
+  renewWorkspaceAgentRunSlot: meter.renewWorkspace,
 }));
 vi.mock('../../agentRuntime/runMeterReport', async (original) => ({
   ...(await original<object>()),
@@ -90,6 +94,21 @@ describe('running turns', () => {
     await setup().scan();
     expect(new Set(meter.renew.mock.calls.map(([, id]) => id)).size).toBe(501);
     expect(meter.renew).toHaveBeenCalledTimes(501);
+  });
+
+  it('keeps the place in the Workspace of the turn', async () => {
+    const workspaceId = 'ws_scan';
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Test', primaryOwnerId: ids.user, slug: workspaceId });
+    try {
+      await add('shared', 10, working, { workspaceId });
+      await setup().scan();
+      expect(meter.renewWorkspace).toHaveBeenCalledWith(workspaceId, 'op_go_shared', undefined);
+      expect(meter.renew).not.toHaveBeenCalled();
+    } finally {
+      await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    }
   });
 
   it('does the rest when a renewal fails', async () => {

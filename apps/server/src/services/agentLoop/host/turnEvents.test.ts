@@ -12,6 +12,10 @@ import {
 } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { finishAgentRunMeter, signalAgentRunMeter } from '@/business/server/agent-run/runMeter';
+import {
+  acquireWorkspaceAgentRunSlot,
+  releaseWorkspaceAgentRunSlot,
+} from '@/business/server/agent-run/workspaceRunConcurrency';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import {
@@ -21,6 +25,7 @@ import {
   messages,
   threads,
   topics,
+  workspaces,
 } from '@/database/schemas';
 import { TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
 import {
@@ -53,6 +58,7 @@ import { type EventServices, type FollowUps, TurnEvents } from './turnEvents';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/business/server/agent-run/runConcurrency', { spy: true });
+vi.mock('@/business/server/agent-run/workspaceRunConcurrency', { spy: true });
 vi.mock('@/business/server/agent-run/runFee', { spy: true });
 vi.mock('@/business/server/agent-run/runMeter', { spy: true });
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
@@ -121,7 +127,8 @@ const finished = (value: object = {}, values: object = {}) =>
     },
     values,
   );
-const parked = (status: string) => event({ case: 'parked', value: { parkId: 'p', status } });
+const parked = (status: string, values?: object) =>
+  event({ case: 'parked', value: { parkId: 'p', status } }, values);
 
 /** The turn as Go commits it: an answer with a tool call, then the last answer. */
 async function seedTurn(operation: Partial<typeof agentOperations.$inferInsert> = {}) {
@@ -553,6 +560,40 @@ describe('parked and resumed', () => {
       await resume();
       expect(await topic()).toEqual(before);
     });
+  });
+
+  it('counts toward the cap of the Workspace it runs in', async () => {
+    const workspaceId = 'ws_turn_events';
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Test', primaryOwnerId: ids.user, slug: workspaceId });
+    try {
+      await db.update(agentOperations).set({
+        parentOperationId: null,
+        status: 'waiting_for_human',
+        trigger: 'chat',
+        workspaceId,
+      });
+      await new TurnEvents(services()).handle(
+        parked('waiting_for_human', { scope: { ...scope, workspaceId } }),
+      );
+      expect(releaseWorkspaceAgentRunSlot).toHaveBeenCalledWith(workspaceId, ids.turn);
+
+      await db.update(agentOperations).set({ status: 'running' });
+      await new TurnEvents(services()).handle(
+        event({ case: 'resumed', value: { parkId: 'p' } }, { scope: { ...scope, workspaceId } }),
+      );
+      expect(acquireWorkspaceAgentRunSlot).toHaveBeenCalledWith({
+        enforce: false,
+        holderId: ids.turn,
+        userId: ids.user,
+        workspaceId,
+      });
+      expect(releaseAgentRunSlot).not.toHaveBeenCalled();
+      expect(acquireAgentRunSlot).not.toHaveBeenCalled();
+    } finally {
+      await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    }
   });
 
   it('takes no slot for a turn that is over, or for one that never held it', async () => {

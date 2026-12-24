@@ -327,9 +327,11 @@ export const execAgentTurn = async (
   }
 
   // Before the turn writes any row: a refused send leaves nothing behind.
+  const slotOwner = { userId: deps.userId, workspaceId: deps.workspaceId };
   await claimRunSlot(runSlot, {
+    heldBy: params.runSlotHolderId,
+    owner: slotOwner,
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: deps.workspaceId }),
-    userId: deps.userId,
   });
   // The fee is judged on the model this turn runs on, which a reused topic may pin
   // over the agent's default; turn setup reuses the topic read here.
@@ -674,10 +676,11 @@ export const execAgentTurn = async (
           memberDeviceOverride,
           oauthClientId,
           operationTaskId,
-          // The hetero run settles its fee on `heteroFinish` under this id, so the
-          // fee moves to it as soon as the durable operation row exists.
+          // The hetero run settles its fee and frees its slot on `heteroFinish` under
+          // this id, so both move to it as soon as the durable operation row exists.
           markTopicRunning: params.markTopicRunning,
           onOperationCreated: async (operationId) => {
+            await bindRunSlot(runSlot, slotOwner, operationId);
             await bindRunFee(runFee, deps.userId, operationId);
             await onOperationCreated(operationId);
           },
@@ -699,8 +702,9 @@ export const execAgentTurn = async (
     );
     // A returned dispatch is the run's from here: `heteroFinish` settles a
     // started run and a refused dispatch settles its error through the same
-    // completion, so neither gives the fee back here. A dispatch that throws
-    // leaves it unstarted, and `execAgent` releases the fee.
+    // completion, so neither gives the fee or the slot back here. A dispatch that
+    // throws leaves it unstarted, and `execAgent` releases both.
+    runSlot.handedOff = true;
     runFee.handedOff = true;
     return heteroResult;
   }
@@ -728,7 +732,7 @@ export const execAgentTurn = async (
     params.reservedOperationId ??
     continuationOperationId ??
     `op_${Date.now()}_${resolvedAgentId}_${topicId}_${nanoid(8)}`;
-  await bindRunSlot(runSlot, deps.userId, operationId);
+  await bindRunSlot(runSlot, slotOwner, operationId);
   await bindRunFee(runFee, deps.userId, operationId);
 
   // A plain chat send returns here and leaves the init to the step-0 worker.

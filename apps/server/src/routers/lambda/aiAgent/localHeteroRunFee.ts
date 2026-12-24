@@ -1,5 +1,6 @@
-import { RequestTrigger } from '@lobechat/types';
+import { ChatErrorType, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { holdAgentRunFee, settleAgentRunFee } from '@/business/server/agent-run/runFee';
@@ -10,6 +11,11 @@ import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { endRunMeter, signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
+import {
+  endExternalRunSlot,
+  signalExternalRunSlot,
+} from '@/server/services/agentRuntime/runSlotReport';
+import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import { resolveHeteroTopicWorkspace } from './guards';
@@ -107,7 +113,32 @@ const startLocalRunMeter = (
 };
 
 /**
- * Run fee and run time of an external agent (Claude Code, Codex, …) Desktop
+ * Takes a slot under the Workspace's concurrency cap for a run about to spawn
+ * its CLI. Like the server's own admission, a fresh send past the cap is
+ * refused and a continuation is only counted. A personal run takes none: the
+ * personal cap leaves external agents out.
+ */
+const takeLocalRunSlot = async (
+  ctx: LocalRunContext,
+  run: { enforce: boolean; operationId: string; workspaceId?: string | null },
+) => {
+  // Later reports name the Workspace by the request, so a run without it there could not free
+  // its slot.
+  if (!run.workspaceId || !ctx.workspaceId) return;
+  const { acquired } = await acquireAgentRunSlot({
+    enforce: run.enforce,
+    holderId: run.operationId,
+    owner: { userId: ctx.userId, workspaceId: run.workspaceId },
+  });
+  if (acquired) return;
+  throw new TRPCError({
+    code: 'TOO_MANY_REQUESTS',
+    message: ChatErrorType.AgentConcurrencyLimitExceeded,
+  });
+};
+
+/**
+ * Run fee, run time and concurrency slot of an external agent (Claude Code, Codex, …) Desktop
  * spawns on the user's own machine. That run never passes through `execAgent`, so Desktop
  * reports it here: `begin` before spawning the CLI (`measure` when it continues
  * a run that already held a fee), `heartbeat` while it runs, `finish` once it ends.
@@ -116,14 +147,14 @@ const startLocalRunMeter = (
  * `shouldHoldRunFee`: continuations and sub-agents do not). A Workspace run is
  * exempt from the fee here, resolved from the topic rather than taken from the
  * client, but its time is measured like any other.
- * A client that never calls `finish` leaves the hold to expire on its own.
+ * A client that never calls `finish` leaves the hold and the slot to expire on their own.
  */
 export const localHeteroRunFeeRouter = router({
   /**
-   * Holds the fee. A deployment that refuses an unfunded fee throws, and
-   * Desktop then does not start the CLI. A run that carries no fee gets an id
-   * too: settling an id that holds nothing is a no-op, and the id is what its
-   * time is measured under.
+   * Holds the fee and takes the slot. A deployment that refuses an unfunded fee
+   * or a run past its Workspace's cap throws, and Desktop then does not start
+   * the CLI. A run that carries no fee gets an id too: settling an id that holds
+   * nothing is a no-op, and the id is what its time is measured under.
    */
   beginLocalHeteroRunFee: localRunStartProcedure
     .input(localRunInput)
@@ -131,6 +162,7 @@ export const localHeteroRunFeeRouter = router({
       const workspaceId = await resolveLocalRunWorkspace(ctx, input);
       const feeId = mintLocalHeteroRunFeeId();
       if (!workspaceId) await holdAgentRunFee({ holderId: feeId, userId: ctx.userId });
+      await takeLocalRunSlot(ctx, { enforce: true, operationId: feeId, workspaceId });
       startLocalRunMeter(ctx, input, { operationId: feeId, workspaceId });
       return { feeId };
     }),
@@ -145,6 +177,7 @@ export const localHeteroRunFeeRouter = router({
     .mutation(async ({ input, ctx }) => {
       const workspaceId = await resolveLocalRunWorkspace(ctx, input);
       const feeId = mintLocalHeteroRunFeeId();
+      await takeLocalRunSlot(ctx, { enforce: false, operationId: feeId, workspaceId });
       startLocalRunMeter(ctx, input, { operationId: feeId, workspaceId });
       return { feeId };
     }),
@@ -162,11 +195,15 @@ export const localHeteroRunFeeRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      await signalRunMeter({
+      const signal = {
         operationId: input.feeId,
-        state: input.waiting ? 'waiting' : 'working',
+        state: input.waiting ? ('waiting' as const) : ('working' as const),
         userId: ctx.userId,
-      });
+      };
+      await Promise.all([
+        signalRunMeter(signal),
+        signalExternalRunSlot({ ...signal, workspaceId: ctx.workspaceId }),
+      ]);
       return { success: true as const };
     }),
 
@@ -198,6 +235,11 @@ export const localHeteroRunFeeRouter = router({
           userId: ctx.userId,
         }),
       );
+      await endExternalRunSlot({
+        operationId: input.feeId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       await settleAgentRunFee({
         durationMs,
         operationId: input.feeId,

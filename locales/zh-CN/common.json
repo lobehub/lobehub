@@ -15,6 +15,7 @@
   "agentViewAll.groupBy.author": "作者",
   "agentViewAll.groupBy.folder": "分组",
   "agentViewAll.groupBy.label": "标签",
+  "agentViewAll.groupBy.leftMembers": "已离开的成员",
   "agentViewAll.groupBy.noFolder": "未归入分组",
   "agentViewAll.groupBy.noLabel": "无标签",
   "agentViewAll.groupBy.none": "不分组",

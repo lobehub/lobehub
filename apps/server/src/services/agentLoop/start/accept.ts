@@ -284,8 +284,9 @@ export async function acceptTurn(
   const { topic } = await readStart();
   // Before the turn writes any row: a refused send leaves nothing behind.
   await claimRunSlot(runSlot, {
+    heldBy: params.runSlotHolderId,
+    owner: { userId, workspaceId },
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
-    userId,
   });
   const visitor = agent.shareGate && {
     agentId: agent.shareGate.agentId,
@@ -674,7 +675,7 @@ const write = async (
     if (loopSource?.kind === 'webhook')
       await loopSource.accept(db, turnId, { ...owner, agentId: resolvedAgentId, topicId });
 
-    await bindRunSlot(runSlot, userId, turnId);
+    await bindRunSlot(runSlot, { userId, workspaceId }, turnId);
     await bindRunFee(runFee, userId, turnId);
     return { createdThreadId, operation: operation as HostOperation, source };
   });

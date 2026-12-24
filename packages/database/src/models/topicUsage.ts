@@ -66,6 +66,7 @@ const USAGE_FIELDS = [
   'inputCachedTokens',
   'inputCacheMissTokens',
   'inputWriteCacheTokens',
+  'inputWriteCacheTokens1h',
   'inputCachedTextTokens',
   'inputCachedImageTokens',
   'inputCachedAudioTokens',

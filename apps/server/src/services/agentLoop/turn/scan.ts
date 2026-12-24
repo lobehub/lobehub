@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
-import { renewAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -13,6 +12,7 @@ import {
   scheduleOpportunisticVerifySweep,
 } from '../../agentRuntime/opportunisticSweep';
 import { signalRunMeter } from '../../agentRuntime/runMeterReport';
+import { renewAgentRunSlot } from '../../agentRuntime/runSlots';
 import { scheduleInboundWebhookSweep } from '../../inboundWebhook/sweep';
 import { startQueuePoll } from '../cleanupSchedule';
 import { restart, restartAfterMs } from '../start/launch';
@@ -52,6 +52,7 @@ export const workingTurns = (db: LobeChatDatabase, deploymentId: string, after?:
       id: op.id,
       parentId: op.parentOperationId,
       userId: op.userId,
+      workspaceId: op.workspaceId,
     })
     .from(op)
     .where(
@@ -130,9 +131,9 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
       deploymentId,
       after,
     );
-    await inParallel(page, 16, ({ id, parentId, userId }) =>
+    await inParallel(page, 16, ({ id, parentId, userId, workspaceId }) =>
       Promise.allSettled([
-        renewAgentRunSlot(userId, parentId ?? id),
+        renewAgentRunSlot({ userId, workspaceId }, parentId ?? id),
         signalRunMeter({ operationId: id, state: 'working', userId }),
       ]),
     );

@@ -12,17 +12,26 @@ export interface ChatInputEditor {
   setDocument: (type: string, content: any, options?: Record<string, unknown>) => void;
   setExpand: (expand: boolean) => void;
   setJSONState: (content: any) => void;
+  setTemplate: (template: string) => void;
 }
 export const useChatInputEditor = () => {
-  const [editor, getMarkdownContent, getJSONState, setExpand, setJSONState, setDocument] =
-    useChatInputStore((s) => [
-      s.editor,
-      s.getMarkdownContent,
-      s.getJSONState,
-      s.setExpand,
-      s.setJSONState,
-      s.setDocument,
-    ]);
+  const [
+    editor,
+    getMarkdownContent,
+    getJSONState,
+    setExpand,
+    setJSONState,
+    setDocument,
+    setTemplate,
+  ] = useChatInputStore((s) => [
+    s.editor,
+    s.getMarkdownContent,
+    s.getJSONState,
+    s.setExpand,
+    s.setJSONState,
+    s.setDocument,
+    s.setTemplate,
+  ]);
 
   return useMemo<ChatInputEditor>(
     () => ({
@@ -38,6 +47,7 @@ export const useChatInputEditor = () => {
       setDocument,
       setExpand,
       setJSONState,
+      setTemplate,
     }),
     [editor],
   );

@@ -48,7 +48,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             type: 'string',
           },
           openingQuestions: {
-            description: 'Suggested questions to help users start the conversation',
+            description:
+              'Suggested questions to help users start the conversation. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
             items: { type: 'string' },
             type: 'array',
           },
@@ -97,7 +98,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
                 type: 'string',
               },
               openingQuestions: {
-                description: 'Suggested opening questions',
+                description:
+                  'Suggested opening questions. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
                 items: { type: 'string' },
                 type: 'array',
               },

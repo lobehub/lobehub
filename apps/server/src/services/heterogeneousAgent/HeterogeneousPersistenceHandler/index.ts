@@ -14,7 +14,7 @@ import {
   collaborationModeReportPatch,
   isCollaborationModeReport,
 } from '@lobechat/heterogeneous-agents/codexPlanMode';
-import { isEchoedErrorText } from '@lobechat/heterogeneous-agents/errors';
+import { isEchoedErrorText, toHeterogeneousRunError } from '@lobechat/heterogeneous-agents/errors';
 import { isHeteroStatusGuideErrorData } from '@lobechat/heterogeneous-agents/processFailure';
 import type { HeteroResyncChannel } from '@lobechat/heterogeneous-agents/textSnapshot';
 import { ThreadType } from '@lobechat/types';
@@ -643,7 +643,9 @@ export class HeterogeneousPersistenceHandler {
     const overwritesGuideError =
       !isHeteroStatusGuideErrorData(error.body) &&
       isHeteroStatusGuideErrorData(persisted?.error?.body);
-    if (!overwritesGuideError) updateValue.error = formatErrorForState(error);
+    if (!overwritesGuideError) {
+      updateValue.error = toHeterogeneousRunError(formatErrorForState(error));
+    }
 
     if (Object.keys(updateValue).length > 0) {
       await this.deps.messageModel.update(state.main.currentAssistantId, updateValue);

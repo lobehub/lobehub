@@ -160,6 +160,11 @@ export interface ModelTokensUsage {
    */
   inputVideoTokens?: number;
   inputWriteCacheTokens?: number;
+  /**
+   * The part of `inputWriteCacheTokens` written with a 1-hour TTL, which costs more than the
+   * default 5-minute one. Absent when the request wrote no 1-hour entry.
+   */
+  inputWriteCacheTokens1h?: number;
   outputAudioTokens?: number;
   outputImageTokens?: number;
   outputReasoningTokens?: number;
@@ -184,6 +189,7 @@ export const ModelUsageSchema = z.object({
   inputCachedTokens: z.number().optional(),
   inputCacheMissTokens: z.number().optional(),
   inputWriteCacheTokens: z.number().optional(),
+  inputWriteCacheTokens1h: z.number().optional(),
   inputCachedTextTokens: z.number().optional(),
   inputCachedImageTokens: z.number().optional(),
   inputCachedAudioTokens: z.number().optional(),

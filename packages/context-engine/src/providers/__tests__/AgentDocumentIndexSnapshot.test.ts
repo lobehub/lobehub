@@ -7,6 +7,7 @@ import type { AgentContextDocument, AgentDocumentIndexSnapshot } from '../AgentD
 import {
   agentDocumentChangesByMessage,
   agentDocumentsFromSnapshot,
+  combineDocuments,
   diffAgentDocumentIndex,
   formatAgentDocumentChanges,
   noteAgentDocumentChanges,
@@ -385,5 +386,42 @@ describe('diffAgentDocumentIndex', () => {
       created  Launch plan (in Plans)  9c1f0d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f  2.3k  2026-11-14
       deleted  Weekly notes            32e12975-7db2-4818-8415-9b5c3d383f05  —     —"
     `);
+  });
+});
+
+describe('index size', () => {
+  const many = (count: number, offset = 0) =>
+    Array.from({ length: count }, (_, i) =>
+      progressiveDoc({
+        contentCharCount: 1000,
+        id: `doc-${offset + i}`,
+        title: `Report ${offset + i}`,
+        updatedAt: new Date(Date.UTC(2026, 0, 1) - (offset + i) * 60_000).toISOString(),
+      }),
+    );
+
+  it('lists the newest documents only, and says how many it left out', () => {
+    const index = combineDocuments(many(608).reverse(), {});
+
+    expect(index).toContain('doc-0 ');
+    expect(index).toContain('doc-99 ');
+    expect(index).not.toContain('doc-100 ');
+    expect(index).toContain('508 older docs are not');
+  });
+
+  it('says nothing about omissions when everything is listed', () => {
+    expect(combineDocuments(many(100), {})).not.toContain('most recently updated');
+  });
+
+  it('caps a note about a bulk import without dropping deletions', () => {
+    const rows = takeAgentDocumentIndexSnapshot([report()], { takenAt: new Date() }).rows;
+    const changes = diffAgentDocumentIndex(rows, many(500));
+    expect(changes).toHaveLength(501);
+
+    const note = formatAgentDocumentChanges(changes);
+
+    expect(note).toContain(REPORT_ID);
+    expect(note).toContain('451 more changed');
+    expect(note.split('\n').filter((line) => /^(?:created|deleted) /.test(line))).toHaveLength(50);
   });
 });

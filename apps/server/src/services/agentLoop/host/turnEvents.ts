@@ -4,7 +4,6 @@ import type { AgentState } from '@lobechat/agent-runtime';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import type { RunningOperation } from '@/database/models/topic/types';
 import { topicWriteTime } from '@/database/models/topic/writeTime';
@@ -21,6 +20,7 @@ import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLi
 import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/completionReason';
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
+import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import {
@@ -70,14 +70,15 @@ const endedKey = (turnId: string) => `ended:${turnId}`;
 
 type Step = (name: string, work: () => Promise<unknown>) => Promise<void>;
 
-/** Whether the turn counts toward its user's running turns, by `resolveRunSlotPolicy`. */
+/** Whether the turn takes a slot of its Workspace or user, by `resolveRunSlotPolicy`. */
 export const holdsSlot = (operation: HostOperation, scope: TurnScope) =>
-  !operation.workspaceId &&
   !scope.visitor &&
   !operation.parentOperationId &&
   isForegroundOperationTrigger(operation.trigger) &&
-  !isHeterogeneousAgentModelId(operation.model) &&
-  !('heterogeneousRuntimeConfig' in (operation.metadata ?? {}));
+  // The personal cap leaves out external agents, a Workspace's counts them.
+  (!!operation.workspaceId ||
+    (!isHeterogeneousAgentModelId(operation.model) &&
+      !('heterogeneousRuntimeConfig' in (operation.metadata ?? {}))));
 
 /**
  * A client that sees a turn wait for its user takes the running mark off the
@@ -254,7 +255,7 @@ export class TurnEvents {
       await acquireAgentRunSlot({
         enforce: false,
         holderId: operation.id,
-        userId: operation.userId,
+        owner: { userId: operation.userId, workspaceId: operation.workspaceId },
       });
     await signalRunMeter({ operationId: operation.id, state: 'working', userId: operation.userId });
   }

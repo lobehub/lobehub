@@ -387,17 +387,16 @@ export async function listKnowledgeBaseMemberIds(
     .selectDistinct({ id: documents.id })
     .from(documents)
     .leftJoin(knowledgeBaseFiles, eq(documents.fileId, knowledgeBaseFiles.fileId))
-    .leftJoin(knowledgeBases, eq(documents.knowledgeBaseId, knowledgeBases.id))
-    .where(
-      and(
-        documentOwnership(ctx),
-        inArray(documents.id, ids),
-        or(
-          and(isNotNull(documents.knowledgeBaseId), isUserKnowledgeBase()),
-          isNotNull(knowledgeBaseFiles.fileId),
-        ),
+    // Either way in: filed directly, or through the file the document is backed by. A page
+    // created in a library has both, so each has to be a user library to count.
+    .innerJoin(
+      knowledgeBases,
+      or(
+        eq(documents.knowledgeBaseId, knowledgeBases.id),
+        eq(knowledgeBaseFiles.knowledgeBaseId, knowledgeBases.id),
       ),
-    );
+    )
+    .where(and(documentOwnership(ctx), inArray(documents.id, ids), isUserKnowledgeBase()));
 
   return rows.map((row) => row.id);
 }
