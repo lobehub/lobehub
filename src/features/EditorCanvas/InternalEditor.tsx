@@ -125,6 +125,15 @@ export interface InternalEditorProps extends EditorCanvasProps {
   contentChangeLockRef?: RefObject<boolean>;
 
   /**
+   * Report every update that touched nodes, without exporting the document to
+   * compare it with the previous one. Exporting a long page costs hundreds of
+   * milliseconds per keystroke; the caller decides later whether anything
+   * changed (the document store does at its deferred read), so an update that
+   * leaves the tree as it was is reported too.
+   */
+  deferContentCompare?: boolean;
+
+  /**
    * Editor instance (required)
    */
   editor: IEditor;
@@ -140,6 +149,7 @@ const InternalEditor = memo<InternalEditorProps>(
     className,
     contentChangeLockRef,
     contentStyle,
+    deferContentCompare = false,
     disabled,
     editable = true,
     editor,
@@ -420,11 +430,17 @@ const InternalEditor = memo<InternalEditorProps>(
       if (!lexicalEditor) return;
 
       // Initialize snapshot before registering listener
-      previousDocumentSnapshotRef.current = editor.getDocument('json');
+      if (!deferContentCompare) previousDocumentSnapshotRef.current = editor.getDocument('json');
 
       const unregister = lexicalEditor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
         // Skip selection-only / caret-movement updates — no content was mutated.
         if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+
+        if (deferContentCompare) {
+          if (contentChangeLockRef?.current || disabled) return;
+          onContentChangeRef.current?.();
+          return;
+        }
 
         const currentDocumentSnapshot = editor.getDocument('json');
 
@@ -443,7 +459,7 @@ const InternalEditor = memo<InternalEditorProps>(
       return () => {
         unregister();
       };
-    }, [contentChangeLockRef, disabled, editor]); // Only depend on stable refs and editor
+    }, [contentChangeLockRef, deferContentCompare, disabled, editor]); // Only depend on stable refs and editor
 
     return (
       <>
