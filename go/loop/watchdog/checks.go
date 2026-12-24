@@ -234,7 +234,7 @@ func checkRecords(statuses ...string) func(context.Context, *Watchdog) error {
 		for _, status := range statuses {
 			after := store.Unfinished{}
 			for {
-				page, err := w.Store.Unfinished(ctx, status, before, after, recordPage)
+				page, err := w.Store.Unfinished(ctx, w.Ledger.Deployment(), status, before, after, recordPage)
 				if err != nil {
 					return err
 				}

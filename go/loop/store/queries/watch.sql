@@ -1,12 +1,15 @@
 -- name: UnfinishedOperations :many
 -- The turns of this engine that the database believes to be running or waiting.
 -- Their IDs tell the engine. Pages follow the order of the index on status and
--- creation time.
+-- creation time. Deployments can share a database, and each has its own
+-- execution state. LobeHub writes the deployment with every turn; a record
+-- without one belongs to none, here as in its own scan (turn/scan.ts).
 SELECT id, created_at, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch
 FROM agent_operations
 WHERE status = @status::text
   AND starts_with(id, 'op_go_')
   AND topic_id IS NOT NULL
+  AND metadata #>> '{loop,deploymentId}' = @deployment::text
   AND created_at < @before AND created_at >= @after_time
   AND (created_at > @after_time OR id > @after_id)
 ORDER BY created_at, id

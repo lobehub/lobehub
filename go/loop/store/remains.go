@@ -20,11 +20,11 @@ type Unfinished struct {
 	Epoch int64
 }
 
-// Unfinished lists the turns of this engine with a status that were created
+// Unfinished lists the turns of a deployment with a status that were created
 // before a time, a page after the given one.
-func (s *Store) Unfinished(ctx context.Context, status string, before time.Time, after Unfinished, page int) ([]Unfinished, error) {
+func (s *Store) Unfinished(ctx context.Context, deployment, status string, before time.Time, after Unfinished, page int) ([]Unfinished, error) {
 	rows, err := db.New(s.pool).UnfinishedOperations(ctx, db.UnfinishedOperationsParams{
-		Status: status, Before: before, AfterTime: after.CreatedAt, AfterID: after.ID, Page: int32(page),
+		Deployment: deployment, Status: status, Before: before, AfterTime: after.CreatedAt, AfterID: after.ID, Page: int32(page),
 	})
 	out := make([]Unfinished, len(rows))
 	for i, row := range rows {

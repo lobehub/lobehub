@@ -89,6 +89,9 @@ func New(db *redis.Client, cfg Config) *Ledger {
 	return &Ledger{db: db, cfg: cfg}
 }
 
+// Deployment names whose turns these are.
+func (l *Ledger) Deployment() string { return l.cfg.Deployment }
+
 // Report tells the scheduler that this worker lives. Leave takes it off the
 // list.
 func (l *Ledger) Report(ctx context.Context, state fleet.State, free int) error {

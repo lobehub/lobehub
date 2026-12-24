@@ -192,18 +192,20 @@ FROM agent_operations
 WHERE status = $1::text
   AND starts_with(id, 'op_go_')
   AND topic_id IS NOT NULL
-  AND created_at < $2 AND created_at >= $3
-  AND (created_at > $3 OR id > $4)
+  AND metadata #>> '{loop,deploymentId}' = $2::text
+  AND created_at < $3 AND created_at >= $4
+  AND (created_at > $4 OR id > $5)
 ORDER BY created_at, id
-LIMIT $5
+LIMIT $6
 `
 
 type UnfinishedOperationsParams struct {
-	Status    string
-	Before    time.Time
-	AfterTime time.Time
-	AfterID   string
-	Page      int32
+	Status     string
+	Deployment string
+	Before     time.Time
+	AfterTime  time.Time
+	AfterID    string
+	Page       int32
 }
 
 type UnfinishedOperationsRow struct {
@@ -214,10 +216,13 @@ type UnfinishedOperationsRow struct {
 
 // The turns of this engine that the database believes to be running or waiting.
 // Their IDs tell the engine. Pages follow the order of the index on status and
-// creation time.
+// creation time. Deployments can share a database, and each has its own
+// execution state. LobeHub writes the deployment with every turn; a record
+// without one belongs to none, here as in its own scan (turn/scan.ts).
 func (q *Queries) UnfinishedOperations(ctx context.Context, arg UnfinishedOperationsParams) ([]UnfinishedOperationsRow, error) {
 	rows, err := q.db.Query(ctx, unfinishedOperations,
 		arg.Status,
+		arg.Deployment,
 		arg.Before,
 		arg.AfterTime,
 		arg.AfterID,

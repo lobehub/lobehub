@@ -157,7 +157,7 @@ func newLobehub(t *testing.T) *lobehub {
 	l.exec(`INSERT INTO topics (id, user_id, agent_id, status, metadata) VALUES ('tpc', 'u', 'agt', 'running',
 		'{"runningOperation":{"operationId":"op_go_1"},"loopBranch":{"id":"b","activeTurnId":"op_go_1","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
 	l.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	l.exec(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_go_1', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1}}')`)
+	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_go_1', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
 	// Count the statements that write each table. One statement that writes
 	// two tables counts twice.
 	l.exec(`CREATE TABLE writes (place text, kind text);

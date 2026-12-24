@@ -104,7 +104,7 @@ func (w *world) turn(id, status, loop string, started bool) {
 	w.t.Helper()
 	w.exec(`INSERT INTO topics (id, user_id, status, metadata) VALUES ($1, 'u', 'running', jsonb_build_object('runningOperation', jsonb_build_object('operationId', $2::text)))`, "tpc_"+id, id)
 	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, created_at, step_count, llm_calls, total_cost, usage, metadata)
-		VALUES ($1, 'u', $2, $3, now(), now() - interval '10 minutes', 4, 2, 0.5, '{"llm":{"apiCalls":2}}', jsonb_build_object('loop', $4::jsonb))`, id, "tpc_"+id, status, loop)
+		VALUES ($1, 'u', $2, $3, now(), now() - interval '10 minutes', 4, 2, 0.5, '{"llm":{"apiCalls":2}}', jsonb_build_object('loop', jsonb_build_object('deploymentId', $5::text) || $4::jsonb))`, id, "tpc_"+id, status, loop, w.dep)
 	if started {
 		w.start(id)
 	}
@@ -278,6 +278,21 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 				t.Fatal("it ended twice", alerts)
 			}
 		})
+	}
+}
+
+// Its state is in another Redis, or under other keys of this one.
+func TestATurnOfAnotherDeploymentIsNotLost(t *testing.T) {
+	w := newWorld(t)
+	w.turn("op_go_other", "running", `{"epoch":3,"deploymentId":"other"}`, false)
+	w.turn("op_go_asks", "waiting_for_human", `{"epoch":3,"deploymentId":"other"}`, false)
+	w.turn("op_go_new", "running", `{"deploymentId":"other"}`, false)
+	w.turn("op_go_nobody", "running", `{"epoch":3,"deploymentId":null}`, false)
+	if alerts := scan(w.watchdog()); alerts != "" {
+		t.Fatal(alerts)
+	}
+	if got := w.read(`SELECT string_agg(status || (metadata #>> '{loop,epoch}'), ' ' ORDER BY id) FROM agent_operations WHERE id <> 'op_go_new'`); got != "waiting_for_human3 running3 running3" {
+		t.Fatal(got)
 	}
 }
 
