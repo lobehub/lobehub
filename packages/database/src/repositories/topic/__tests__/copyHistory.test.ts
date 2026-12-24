@@ -430,6 +430,43 @@ describe('copying history for the Go engine', () => {
       await db.select().from(messages).where(eq(messages.topicId, copy.topic.id)),
     ).toHaveLength(8);
   });
+  it('copies a thread that runs without the run that owns it', async () => {
+    await seed(true, false);
+    const loopBranch = {
+      activeTurnId: 'op_go_live',
+      generation: 3,
+      historyRev: 5,
+      id: 'branch',
+      tailMessageId: 'q',
+    };
+    const thread = { ...access, topicId, type: 'isolation' as const };
+    await db.insert(threads).values([
+      {
+        ...thread,
+        id: 'running',
+        metadata: { loopBranch, model: 'gpt-4o', operationId: 'op_go_live' },
+        status: 'processing',
+      },
+      {
+        ...thread,
+        id: 'finished',
+        metadata: { loopBranch, operationId: 'op_go_past' },
+        status: 'completed',
+      },
+    ]);
+
+    const copy = await repo.duplicate(topicId);
+
+    const copies = await db.query.threads.findMany({ where: eq(threads.topicId, copy.topic.id) });
+    expect(copies.map(({ metadata, status }) => ({ metadata, status }))).toEqual(
+      expect.arrayContaining([
+        { metadata: { model: 'gpt-4o' }, status: 'cancel' },
+        { metadata: { operationId: 'op_go_past' }, status: 'completed' },
+      ]),
+    );
+    const source = await db.query.threads.findFirst({ where: eq(threads.id, 'running') });
+    expect(source?.metadata?.loopBranch).toEqual(loopBranch);
+  });
   it('does not copy visitor conversations or cross a workspace boundary', async () => {
     await db
       .insert(workspaces)

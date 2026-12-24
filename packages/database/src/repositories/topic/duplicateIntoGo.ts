@@ -1,4 +1,4 @@
-import type { DBMessageItem } from '@lobechat/types';
+import { type DBMessageItem, ThreadStatus } from '@lobechat/types';
 import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { messages, threads, topics } from '../../schemas';
@@ -7,10 +7,24 @@ import { insertInBatches, splitCrossBatchSelfReferences } from '../../utils/batc
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
+import { withoutBranch } from '../../utils/loopBranch';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { type CopySource, pruneCopiedGroups, readCopyRows, selectPrefix } from './copyScope';
 import { parentsFirst } from './parentsFirst';
 import type { TopicRepositoryScope } from './scope';
+
+/**
+ * A copied thread starts free: the turn that owns the branch of the original
+ * stays there. So does a run that is still going. Its operation id would let a
+ * stop in the copy reach the original.
+ */
+const copiedThreadState = ({ metadata, status }: typeof threads.$inferSelect) => {
+  const free = withoutBranch(metadata);
+  if (status !== ThreadStatus.Processing) return { metadata: free, status };
+  if (!free) return { metadata: free, status: ThreadStatus.Cancel };
+  const { operationId: _running, ...kept } = free;
+  return { metadata: kept, status: ThreadStatus.Cancel };
+};
 
 /** Copy the complete topic or one visible prefix into a topic of the Go engine. A fork flattens the
  * selected chain onto its new main branch. A full copy preserves subtopics
@@ -72,6 +86,7 @@ export const duplicateIntoGoTopic = async (
     const { rows: copies, fixups } = splitCrossBatchSelfReferences(
       originalThreads.map((thread) => ({
         ...thread,
+        ...copiedThreadState(thread),
         clientId: null,
         id: threadMap.get(thread.id)!,
         topicId: topic.id,
