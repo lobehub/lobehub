@@ -118,6 +118,11 @@ func (r *request) closeSession() error {
 // saveSession stores the session. The browser keeps its cookie without cookie.
 func (r *request) saveSession(cookie bool) error {
 	s, ctx := r.session, r.r.Context()
+	if s.AccountID == "" && r.signedIn == "" {
+		// Every session belongs to a user. The main service signs a browser in
+		// before it passes a request on, so this is not from a page of LobeHub.
+		return invalidRequest("nobody is signed in")
+	}
 	s.Expires = now() + int64(sessionTTL/time.Second)
 	if err := r.store.SaveSession(ctx, s.Session, s.replaced, r.signedIn); err != nil {
 		return err

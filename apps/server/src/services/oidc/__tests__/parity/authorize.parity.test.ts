@@ -1,6 +1,8 @@
 // @vitest-environment node
+import type { Pool } from 'pg';
 import { expect } from 'vitest';
 
+import type { Browser } from './browser';
 import {
   answerPages,
   authorizeUrl,
@@ -36,6 +38,23 @@ const REFUSED: Record<string, Record<string, string | undefined>> = {
   'a request object': { request: 'x' },
   'a request address': { request_uri: 'https://evil.test/' },
 };
+
+/** The user opens the page of an authorization that has ended meanwhile. */
+const gone =
+  (happen: (b: Browser, pool: Pool) => Promise<unknown>): Scenario =>
+  async ({ browser, pool }) => {
+    const b = browser('user_a');
+    await signIn(b, { prompt: 'consent' });
+    const uid = interactionOf(await b.send(authorizeUrl({ prompt: 'consent' })))!;
+    expect(await b.send(`/oidc/interaction/${uid}`)).toMatchObject({ status: 200 });
+    await happen(b, pool);
+    expect(await b.send(`/oidc/interaction/${uid}`)).toMatchObject({
+      body: { error: 'session_invalid' },
+      status: 400,
+    });
+    const answered = await b.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    expect(answered).toMatchObject({ body: { error: 'invalid_request' }, status: 400 });
+  };
 
 const scenarios: Record<string, Scenario> = {
   'a first sign-in with its tokens': async ({ browser, pool }) => {
@@ -126,6 +145,18 @@ const scenarios: Record<string, Scenario> = {
       status: 200,
     });
   },
+  'another account in the session': gone((_, pool) =>
+    pool.query(
+      `UPDATE oidc_sessions SET data = jsonb_set(data, '{accountId}', '"user_b"'), user_id = 'user_b'`,
+    ),
+  ),
+  'an authorization without its cookie': gone(async (b) => b.cookies.delete('_interaction')),
+  'an authorization without its session': gone((_, pool) =>
+    pool.query('DELETE FROM oidc_sessions'),
+  ),
+  'an authorization that is too old': gone((_, pool) =>
+    pool.query("UPDATE oidc_interactions SET expires_at = now() - interval '1 minute'"),
+  ),
   'a page that was already answered': async ({ browser }) => {
     const b = browser('user_a');
     const uid = interactionOf(await b.send(authorizeUrl()))!;

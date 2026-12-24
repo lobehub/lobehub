@@ -17,7 +17,7 @@ import {
   type Tokens,
   tokensOf,
 } from './flows';
-import { startServices } from './services';
+import { SERVICE_TOKEN, startServices } from './services';
 
 const serverUrl = process.env.OIDC_PARITY_DATABASE_URL;
 
@@ -172,6 +172,47 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     expect(await revoke()).toMatchObject({ status: 200 });
     expect(await left()).toHaveLength(before - 1);
     tokens = tokensOf(await redeem(browser, codeOf(await signIn(browser, { prompt: 'consent' }))));
+  });
+
+  /** What the Go service has logged meanwhile. */
+  const logged = async (run: () => Promise<void>) => {
+    const from = running.go.logs.length;
+    await run();
+    return running.go.logs.slice(from).join('');
+  };
+
+  it('and the log does not repeat what could not be stored', async () => {
+    const { pool } = running.database;
+    // PostgreSQL describes the whole row in the details of such an error.
+    await pool.query('ALTER TABLE oidc_sessions ADD CONSTRAINT refuse CHECK (false) NOT VALID');
+    const known = browser.cookies.get('_session')!.value;
+    const log = await logged(async () => {
+      try {
+        expect((await browser.send('/oidc/device')).status).toBe(503);
+      } finally {
+        await pool.query('ALTER TABLE oidc_sessions DROP CONSTRAINT refuse');
+      }
+    });
+    expect(log).toContain('23514');
+    expect(log).not.toContain(known);
+    expect(log).not.toMatch(/secret|Failing row/);
+  });
+
+  // The main service signs a browser in before it passes this on. A device posts here, too, and
+  // is not signed in, so the path alone does not tell.
+  it('and a session that would belong to nobody is no failure', async () => {
+    const count = async () =>
+      (await running.database.pool.query('SELECT id FROM oidc_sessions')).rows.length;
+    const before = await count();
+    const log = await logged(async () => {
+      const response = await fetch(`${running.go.url}/oidc/device/auth`, {
+        headers: { 'x-lobe-oidc-credential': SERVICE_TOKEN },
+        redirect: 'manual',
+      });
+      expect(response.status).toBe(400);
+    });
+    expect(log).not.toContain('ERROR');
+    expect(await count()).toBe(before);
   });
 
   it('when the service is gone', async () => {
