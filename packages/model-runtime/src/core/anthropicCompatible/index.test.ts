@@ -834,6 +834,34 @@ describe('createAnthropicCompatibleRuntime', () => {
     );
   });
 
+  it.each([
+    ['claude-opus-4-8', { display: 'summarized', type: 'adaptive' }],
+    ['claude-opus-4-5', { budget_tokens: 2048, type: 'enabled' }],
+  ])('should send a thinking config that the mapped model %s accepts', async (mapped, thinking) => {
+    // Opus 4.6 takes a manual budget, but Opus 4.7 and later reject it with a 400.
+    const messagesCreate = vi.fn().mockResolvedValue({ content: [] });
+    const Runtime = createAnthropicCompatibleRuntime({
+      chatCompletion: { handlePayload: buildDefaultAnthropicPayload },
+      customClient: createCustomClientConfig(messagesCreate),
+      provider: 'test-provider',
+    });
+    const runtime = new Runtime({
+      apiKey: 'test-key',
+      modelIdMapping: { 'claude-opus-4-6': mapped },
+    });
+
+    await runtime.chat({
+      max_tokens: 8192,
+      messages: [{ content: 'hi', role: 'user' }],
+      model: 'claude-opus-4-6',
+      responseMode: 'json',
+      stream: false,
+      thinking: { budget_tokens: 2048, type: 'enabled' },
+    } as any);
+
+    expect(messagesCreate.mock.calls[0][0]).toMatchObject({ model: mapped, thinking });
+  });
+
   it('should omit disabled thinking when the mapped model always thinks', async () => {
     // handlePayload resolves thinking by the logical id: Sonnet 5 accepts `disabled`, but a
     // channel redirect to Sonnet 5.5 rejects it with a 400, so chat() must re-check the sent model.

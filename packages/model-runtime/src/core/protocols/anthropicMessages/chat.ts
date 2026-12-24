@@ -3,7 +3,10 @@ import type { Stream } from '@anthropic-ai/sdk/streaming';
 import debug from 'debug';
 
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
-import { isAlwaysThinkingClaudeModel } from '../../../providers/anthropic/modelId';
+import {
+  isAlwaysThinkingClaudeModel,
+  rejectsManualThinkingBudget,
+} from '../../../providers/anthropic/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugStream } from '../../../utils/debugStream';
@@ -25,6 +28,7 @@ import {
 } from './diagnostics';
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
+import { resolveClaudeThinkingConfig } from './resolveThinkingConfig';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
 import { withAcceptedToolUseIds } from './toolUseId';
 
@@ -83,15 +87,23 @@ export const chatViaMessages = async (
     );
   }
 
-  // Same for disabled thinking: handlePayload resolved it by the logical id, but the
-  // mapped request model may be an always-thinking Claude that rejects `disabled` with a
-  // 400. Omitting the config is the documented fallback (see resolveClaudeThinkingConfig).
+  // Same for thinking: handlePayload resolved it by the logical id, but the mapped request
+  // model may be a Claude that rejects `disabled` or a manual budget with a 400. Resolving it
+  // again drops the one and makes the other adaptive (see resolveClaudeThinkingConfig).
+  const thinkingPayload = requestPayload as Pick<ChatStreamPayload, 'thinking'>;
+  const thinkingType = thinkingPayload.thinking?.type;
   if (
     requestPayload.model &&
-    (requestPayload as { thinking?: { type?: string } }).thinking?.type === 'disabled' &&
-    isAlwaysThinkingClaudeModel(requestPayload.model)
+    ((thinkingType === 'disabled' && isAlwaysThinkingClaudeModel(requestPayload.model)) ||
+      (thinkingType === 'enabled' && rejectsManualThinkingBudget(requestPayload.model)))
   ) {
-    delete (requestPayload as { thinking?: unknown }).thinking;
+    const thinking = resolveClaudeThinkingConfig({
+      maxTokens: requestPayload.max_tokens,
+      model: requestPayload.model,
+      thinking: thinkingPayload.thinking,
+    });
+    if (thinking) Object.assign(requestPayload, { thinking });
+    else delete thinkingPayload.thinking;
   }
 
   const shouldDebugChatCompletion = factory.debug?.chatCompletion?.() ?? false;
