@@ -472,6 +472,59 @@ describe('InternalEditor', () => {
     });
   });
 
+  describe('deferContentCompare', () => {
+    const mountDeferred = async (props: Partial<TestWrapperProps> = {}) => {
+      let editorInstance: IEditor | undefined;
+      render(
+        <MinimalTestWrapper
+          deferContentCompare
+          onEditorReady={(e) => {
+            editorInstance = e;
+          }}
+          {...props}
+        />,
+      );
+      await act(async () => {
+        await moment();
+      });
+      await waitFor(() => expect(editorInstance).toBeDefined());
+      return editorInstance!;
+    };
+
+    it('reports an edit without exporting the document', async () => {
+      const onContentChange = vi.fn();
+      const editor = await mountDeferred({ onContentChange });
+      const getDocument = vi.spyOn(editor, 'getDocument');
+
+      await act(async () => {
+        editor.setDocument('text', 'Hello World');
+        await moment();
+      });
+
+      await waitFor(() => expect(onContentChange).toHaveBeenCalled(), { timeout: 2000 });
+      expect(getDocument).not.toHaveBeenCalled();
+    });
+
+    it('still skips a load under the content-change lock', async () => {
+      const onContentChange = vi.fn();
+      const contentChangeLockRef = { current: true };
+      const editor = await mountDeferred({ contentChangeLockRef, onContentChange });
+
+      await act(async () => {
+        editor.setDocument('text', 'Loaded body');
+        await moment();
+      });
+      expect(onContentChange).not.toHaveBeenCalled();
+
+      contentChangeLockRef.current = false;
+      await act(async () => {
+        editor.setDocument('text', 'Loaded body, edited');
+        await moment();
+      });
+      await waitFor(() => expect(onContentChange).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    });
+  });
+
   describe('editor content methods', () => {
     it('should allow getting document as markdown', async () => {
       let editorInstance: IEditor | undefined;
