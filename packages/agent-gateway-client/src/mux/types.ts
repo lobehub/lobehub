@@ -86,25 +86,10 @@ export type MuxDocServerMessage =
   | { documentId: string; type: 'doc_update'; update: string }
   | { capacity: MuxDocCapacity; documentId: string; type: 'doc_capacity' }
   | { documentId: string; seq: number; type: 'doc_ack' }
-  /** The room's page is stored again after a `char_limit_exceeded` refusal. */
-  | { documentId: string; type: 'doc_char_limit_cleared' }
   | ({ documentId: string; type: 'doc_awareness' } & MuxDocAwarenessEntry)
   /** Presence in a Loro room: an EphemeralStore update, base64. */
   | { documentId: string; state: string; type: 'doc_awareness' }
-  | {
-      /**
-       * Length the room's page would have, with `code: 'char_limit_exceeded'`:
-       * the server refused to store it for the plan's per-page limit.
-       */
-      actual?: number;
-      code: string;
-      documentId: string;
-      /** Per-page character limit, with `code: 'char_limit_exceeded'`. */
-      limit?: number;
-      message: string;
-      plan?: string;
-      type: 'doc_error';
-    };
+  | { code: string; documentId: string; message: string; type: 'doc_error' };
 
 export interface DocumentChannelHandler {
   onMessage: (message: MuxDocServerMessage) => void;

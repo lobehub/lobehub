@@ -467,16 +467,6 @@ export default {
   'pageEditor.agentUnavailable.viewDocs': 'View docs',
   'pageEditor.artifactTag': 'Artifact',
   'pageEditor.autoSaveMessage': 'Your page is saved automatically. No need to save manually.',
-  'pageEditor.charLimit.blockedDescription':
-    'Changes are not saved. Shorten the page or upgrade your plan to keep editing.',
-  'pageEditor.charLimit.blockedTitle':
-    'This page has {{actual}} characters, over the {{limit}}-character limit per page on your plan.',
-  'pageEditor.charLimit.nearDescription':
-    'Saving will be refused once the page goes over the limit.',
-  'pageEditor.charLimit.nearTitle':
-    'This page has {{actual}} of {{limit}} characters allowed per page on your plan.',
-  'pageEditor.charLimit.overDescription':
-    'Changes cannot be saved while the page is over the limit. Shorten the page or upgrade your plan.',
   'pageEditor.chooseIcon': 'Choose icon',
   'pageEditor.collab.deleted.description':
     'It was deleted or moved out of this workspace. Return to the page list to keep working.',
@@ -636,6 +626,27 @@ export default {
   'pageEditor.noAccess.title': 'You don’t have access to this page',
   'pageEditor.saveFailed': 'Failed to save the page, please try again later',
   'pageEditor.saving': 'Saving...',
+  'pageEditor.sizeLimit.blocked.refusedDescription':
+    'Shorten the page or upgrade your plan to keep editing.',
+  'pageEditor.sizeLimit.blocked.refusedTitle':
+    "Changes not saved: this page is {{size}}, over your plan's {{limit}} per-page limit",
+  'pageEditor.sizeLimit.blocked.savedDescription':
+    "Your changes are saved, but the page can't grow any further. Remove content or upgrade your plan to add more.",
+  'pageEditor.sizeLimit.blocked.savedTitle':
+    "This page is {{size}}, over your plan's {{limit}} per-page limit",
+  'pageEditor.sizeLimit.grace.description':
+    'Changes still save for now. Once that room runs out, saving stops.',
+  'pageEditor.sizeLimit.grace.title':
+    'Over the {{limit}} per-page limit. About {{remaining}} left to write',
+  'pageEditor.sizeLimit.popover.plan': 'Plan: {{plan}}',
+  'pageEditor.sizeLimit.popover.title': 'Page size',
+  'pageEditor.sizeLimit.shrink.action': 'How to reduce',
+  'pageEditor.sizeLimit.shrink.attachLarge':
+    'Turn large tables and charts into attachments or links',
+  'pageEditor.sizeLimit.shrink.removeOld': 'Delete content you no longer need',
+  'pageEditor.sizeLimit.shrink.splitPages': 'Move long appendices into subpages',
+  'pageEditor.sizeLimit.shrink.title': 'Ways to make this page smaller',
+  'pageEditor.sizeLimit.usage': '{{percent}}% used',
   'pageEditor.titlePlaceholder': 'Untitled',
   'pageEditor.toc.title': 'Contents',
   'pageEditor.wordCount': '{{wordCount}} words',

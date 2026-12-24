@@ -48,12 +48,14 @@ const createValidMockEditor = () => ({
   setDocument: vi.fn(),
 });
 
-describe('DocumentStore - Editor Actions (plan character limit)', () => {
+const refusal = { bodyBytes: 600_000, limit: 524_288, plan: 'free' };
+
+describe('DocumentStore - Editor Actions (plan size limit)', () => {
   const limitError = () =>
     Object.assign(new Error('Over the limit'), {
       data: {
         code: 'BAD_REQUEST',
-        errorData: { actual: 120, code: 'DocumentCharLimitExceeded', limit: 100, plan: 'free' },
+        errorData: { ...refusal, code: 'DocumentSizeLimitExceeded' },
       },
     });
 
@@ -98,7 +100,66 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
     expect(debounced).not.toHaveBeenCalled();
     expect(doc.saveStatus).toBe('failed');
     expect(doc.isDirty).toBe(true);
-    expect(doc.charLimitError).toEqual({ actual: 120, limit: 100, plan: 'free' });
+    expect(doc.sizeLimitError).toEqual(refusal);
+  });
+
+  it('records the size a save reports', async () => {
+    const { result } = renderHook(() => useDocumentStore());
+    initDirtyDoc(result);
+    const size = { bodyBytes: 430_000, limit: 524_288, plan: 'free', state: 'warn' as const };
+    vi.mocked(documentService.updateDocument).mockResolvedValueOnce({
+      historyAppended: false,
+      id: 'doc-1',
+      size,
+      updatedAt: '2030-01-01T00:00:00.000Z',
+    });
+
+    await act(async () => {
+      await result.current.performSave('doc-1');
+    });
+
+    expect(result.current.documents['doc-1'].size).toEqual(size);
+  });
+
+  // A save over 110% that did not grow the page is stored: blocked, not refused.
+  it('keeps a stored but blocked page saved', async () => {
+    const { result } = renderHook(() => useDocumentStore());
+    initDirtyDoc(result);
+    const size = { bodyBytes: 600_000, limit: 524_288, state: 'blocked' as const };
+    vi.mocked(documentService.updateDocument).mockResolvedValueOnce({
+      historyAppended: false,
+      id: 'doc-1',
+      size,
+      updatedAt: '2030-01-01T00:00:00.000Z',
+    });
+
+    await act(async () => {
+      await result.current.performSave('doc-1');
+    });
+
+    const doc = result.current.documents['doc-1'];
+    expect(doc.saveStatus).toBe('saved');
+    expect(doc.size).toEqual(size);
+    expect(doc.sizeLimitError).toBeUndefined();
+  });
+
+  it('no longer reads the retired character limit refusal', async () => {
+    const { result } = renderHook(() => useDocumentStore());
+    initDirtyDoc(result);
+    vi.mocked(documentService.updateDocument).mockRejectedValueOnce(
+      Object.assign(new Error('Over the limit'), {
+        data: {
+          code: 'BAD_REQUEST',
+          errorData: { actual: 120, code: 'DocumentCharLimitExceeded', limit: 100 },
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.performSave('doc-1');
+    });
+
+    expect(result.current.documents['doc-1'].sizeLimitError).toBeUndefined();
   });
 
   it('clears the refusal once a later save succeeds', async () => {
@@ -108,7 +169,7 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
     await act(async () => {
       await result.current.performSave('doc-1');
     });
-    expect(result.current.documents['doc-1'].charLimitError).toBeDefined();
+    expect(result.current.documents['doc-1'].sizeLimitError).toBeDefined();
 
     vi.mocked(documentService.updateDocument).mockResolvedValueOnce({
       id: 'doc-1',
@@ -120,7 +181,7 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
 
     const doc = result.current.documents['doc-1'];
     expect(doc.saveStatus).toBe('saved');
-    expect(doc.charLimitError).toBeUndefined();
+    expect(doc.sizeLimitError).toBeUndefined();
     expect(doc.isDirty).toBe(false);
   });
 
@@ -142,7 +203,7 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
 
     const doc = result.current.documents['doc-1'];
     expect(doc.saveStatus).toBe('failed');
-    expect(doc.charLimitError).toEqual({ actual: 120, limit: 100, plan: 'free' });
+    expect(doc.sizeLimitError).toEqual(refusal);
   });
 
   it('stays quiet on a refused autosave', async () => {
@@ -167,17 +228,13 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
     });
 
     expect(toast.error).toHaveBeenCalledTimes(1);
-    expect(result.current.documents['doc-1'].charLimitError).toEqual({
-      actual: 120,
-      limit: 100,
-      plan: 'free',
-    });
+    expect(result.current.documents['doc-1'].sizeLimitError).toEqual(refusal);
   });
 
   // A room page's body never goes through performSave, so the room relays the
   // server's refusal and the page shows it the same way.
   describe('room pages', () => {
-    const roomRefusal = { actual: 501_502, limit: 500_000, plan: 'plus' };
+    const roomRefusal = { bodyBytes: 6_000_000, limit: 5_242_880, plan: 'plus' };
 
     const initRoomDoc = (result: { current: ReturnType<typeof useDocumentStore.getState> }) => {
       act(() => {
@@ -195,34 +252,25 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
       const { result } = renderHook(() => useDocumentStore());
       initRoomDoc(result);
 
-      act(() => result.current.setCharLimitRefusal('doc-1', roomRefusal));
+      act(() => result.current.setSizeLimitRefusal('doc-1', roomRefusal));
 
       const doc = result.current.documents['doc-1'];
       expect(doc.saveStatus).toBe('failed');
-      expect(doc.charLimitError).toEqual(roomRefusal);
+      expect(doc.sizeLimitError).toEqual(roomRefusal);
       expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it('clears the refusal once the page is back within the limit', () => {
+    // The client cannot measure the room's page without serializing it: only
+    // the server's word (a stored version, the room's size) clears a refusal.
+    it('keeps the refusal while the room page changes', () => {
       const { result } = renderHook(() => useDocumentStore());
       initRoomDoc(result);
-      act(() => result.current.setCharLimitRefusal('doc-1', roomRefusal));
-
-      act(() => result.current.handleContentChange());
-
-      const doc = result.current.documents['doc-1'];
-      expect(doc.charLimitError).toBeUndefined();
-      expect(doc.saveStatus).toBe('idle');
-    });
-
-    it('keeps the refusal while the page is still over the limit', () => {
-      const { result } = renderHook(() => useDocumentStore());
-      initRoomDoc(result);
-      act(() => result.current.setCharLimitRefusal('doc-1', { actual: 6, limit: 3 }));
+      act(() => result.current.setSizeLimitRefusal('doc-1', { bodyBytes: 6, limit: 3 }));
 
       act(() => result.current.handleContentChange());
 
       expect(result.current.documents['doc-1'].saveStatus).toBe('failed');
+      expect(result.current.documents['doc-1'].sizeLimitError).toBeDefined();
     });
 
     // A page already over the limit is stored once it stops growing, while it
@@ -230,20 +278,20 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
     it('clears the refusal when the server stores the still over-limit page', () => {
       const { result } = renderHook(() => useDocumentStore());
       initRoomDoc(result);
-      act(() => result.current.setCharLimitRefusal('doc-1', { actual: 6, limit: 3 }));
+      act(() => result.current.setSizeLimitRefusal('doc-1', { bodyBytes: 6, limit: 3 }));
       act(() => result.current.handleContentChange());
 
-      act(() => result.current.clearCharLimitRefusal('doc-1'));
+      act(() => result.current.clearSizeLimitRefusal('doc-1'));
 
       const doc = result.current.documents['doc-1'];
-      expect(doc.charLimitError).toBeUndefined();
+      expect(doc.sizeLimitError).toBeUndefined();
       expect(doc.saveStatus).toBe('saved');
     });
 
     it('clears the refusal when a manual version of the over-limit page is stored', async () => {
       const { result } = renderHook(() => useDocumentStore());
       initRoomDoc(result);
-      act(() => result.current.setCharLimitRefusal('doc-1', { actual: 6, limit: 3 }));
+      act(() => result.current.setSizeLimitRefusal('doc-1', { bodyBytes: 6, limit: 3 }));
       vi.mocked(documentService.snapshotPageVersion).mockResolvedValueOnce(undefined as any);
 
       await act(async () => {
@@ -251,7 +299,7 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
       });
 
       const doc = result.current.documents['doc-1'];
-      expect(doc.charLimitError).toBeUndefined();
+      expect(doc.sizeLimitError).toBeUndefined();
       expect(doc.saveStatus).toBe('saved');
     });
 
@@ -265,11 +313,7 @@ describe('DocumentStore - Editor Actions (plan character limit)', () => {
       });
 
       expect(toast.error).toHaveBeenCalledTimes(1);
-      expect(result.current.documents['doc-1'].charLimitError).toEqual({
-        actual: 120,
-        limit: 100,
-        plan: 'free',
-      });
+      expect(result.current.documents['doc-1'].sizeLimitError).toEqual(refusal);
     });
   });
 });

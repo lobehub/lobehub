@@ -75,9 +75,9 @@ vi.mock('./EditorCanvas', () => ({
   default: () => <div data-testid="editor-canvas" />,
 }));
 
-vi.mock('@/features/EditorCanvas/CharLimitBanner', () => ({
+vi.mock('@/features/EditorCanvas/SizeLimitBanner', () => ({
   default: ({ documentId }: { documentId?: string }) => (
-    <div data-document-id={documentId} data-testid="char-limit-banner" />
+    <div data-document-id={documentId} data-testid="size-limit-banner" />
   ),
 }));
 
@@ -185,7 +185,7 @@ describe('DocumentBody', () => {
     /** @example Neither editor mounts. */
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
-    expect(screen.queryByTestId('char-limit-banner')).toBeNull();
+    expect(screen.queryByTestId('size-limit-banner')).toBeNull();
   });
 
   beforeEach(() => {
@@ -217,7 +217,7 @@ describe('DocumentBody', () => {
 
     expect(screen.getByTestId('highlight-editor')).toHaveValue('raw log content');
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
-    expect(screen.getByTestId('char-limit-banner')).toBeDefined();
+    expect(screen.getByTestId('size-limit-banner')).toBeDefined();
   });
 
   it('renders the markdown editor with an outline wired to the portal scroll host', () => {
@@ -227,7 +227,7 @@ describe('DocumentBody', () => {
 
     expect(screen.getByTestId('editor-canvas')).toBeDefined();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
-    expect(screen.getByTestId('char-limit-banner').dataset.documentId).toBe('document-1');
+    expect(screen.getByTestId('size-limit-banner').dataset.documentId).toBe('document-1');
     expect(screen.getByTestId('table-of-contents')).toBeDefined();
     const canvas = screen.getByTestId('editor-canvas');
     expect(mockTocProps.current?.contentRef.current).toContainElement(canvas);
@@ -260,7 +260,7 @@ describe('DocumentBody', () => {
     expect(frame.getAttribute('srcdoc')).toContain('<h1>Goal report</h1>');
     expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
-    expect(screen.queryByTestId('char-limit-banner')).toBeNull();
+    expect(screen.queryByTestId('size-limit-banner')).toBeNull();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
   });
 

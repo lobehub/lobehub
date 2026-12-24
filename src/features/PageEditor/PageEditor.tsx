@@ -8,8 +8,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
+import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import PageMetaBar from '@/features/PageEditor/PageMetaBar';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useRegisterFilesHotkeys } from '@/hooks/useHotkeys';
@@ -422,8 +422,8 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
               {/* Prominent in-body notice when another member holds the lock; the
                   compact status badge lives in the Header (EditingIndicator). */}
               <LockedAlert />
-              {/* Plan page-size limit: refused-save notice and near-limit warning. */}
-              <CharLimitBanner sticky documentId={documentId} />
+              {/* Plan page-size limit past the limit; below it the header shows usage. */}
+              <SizeLimitBanner sticky documentId={documentId} />
               <CollabBlockedBanner />
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
               {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}

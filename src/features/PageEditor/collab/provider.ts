@@ -32,13 +32,6 @@ export const PAGE_ROOM_SYNC_TIMEOUT_MS = 10_000;
 // queued right behind it.
 const SYNC_TIMER_STALL_MS = 1000;
 
-/** The server refused to store the room's page for the plan's per-page character limit. */
-export interface PageCollabCharLimitRefusal {
-  actual: number;
-  limit: number;
-  plan?: string;
-}
-
 /** This client cannot read the room's state (another CRDT, version, or a corrupt room). */
 export const PAGE_ROOM_UNREADABLE_CODE = 'room_unreadable';
 
@@ -46,9 +39,6 @@ export const PAGE_ROOM_UNREADABLE_CODE = 'room_unreadable';
 // client keeps it and sends what is unacked again, in order, a little later.
 const INVALID_RESEND_DELAY_MS = 500;
 const MAX_INVALID_RESENDS = 3;
-
-/** `doc_error` code the room sends when the server refuses its page for its length. */
-export const PAGE_ROOM_CHAR_LIMIT_CODE = 'char_limit_exceeded';
 
 export type PageCollabBlockedReason = 'deleted' | 'too_large';
 
@@ -61,16 +51,6 @@ export interface PageCollabProviderEvents {
   onAccess?: (access: PageCollabAccess) => void;
   onBlocked?: (reason: PageCollabBlockedReason) => void;
   onCapacity?: (capacity: MuxDocCapacity) => void;
-  /**
-   * The server stored the room's page again after refusing it. A page already
-   * over the limit is stored when it does not grow, so only the server knows.
-   */
-  onCharLimitCleared?: () => void;
-  /**
-   * The page grew past the plan's per-page limit: the room keeps the edits, but
-   * the stored page stays at its last accepted version until it is shortened.
-   */
-  onCharLimitExceeded?: (refusal: PageCollabCharLimitRefusal) => void;
   onFailure?: (failure: PageCollabFailure) => void;
   /** This member changed the page, as opposed to the editor syncing it. */
   onLocalEdit?: () => void;
@@ -392,30 +372,12 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
         return;
       }
 
-      case 'doc_char_limit_cleared': {
-        this.events.onCharLimitCleared?.();
-        return;
-      }
-
       case 'doc_capacity': {
         this.reportCapacity(message.capacity);
         return;
       }
 
       case 'doc_error': {
-        // Not a join failure: the room still syncs, only storing the page is refused.
-        if (message.code === PAGE_ROOM_CHAR_LIMIT_CODE) {
-          if (typeof message.limit === 'number') {
-            this.events.onCharLimitExceeded?.({
-              actual: message.actual ?? 0,
-              limit: message.limit,
-              plan: message.plan,
-            });
-          } else {
-            console.warn('[PageCollabProvider] char limit refusal without a limit', message);
-          }
-          return;
-        }
         // Not a sync failure: retrying cannot help, the page stays read-only. Nor is
         // the room's silence after it.
         const blocked = BLOCKED_REASON[message.code];
