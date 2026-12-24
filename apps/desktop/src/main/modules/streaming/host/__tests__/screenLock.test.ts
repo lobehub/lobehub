@@ -5,10 +5,11 @@ import { ScreenLockGuard, type ScreenLockSystem } from '../screenLock';
 const RETURN_KEY = 36;
 
 const createSystem = (locked: boolean) => {
-  const state = { locked };
+  const state = { asleep: false, locked };
   const typed: string[] = [];
   const system = {
     declareUserActivity: vi.fn(),
+    isDisplayAsleep: vi.fn(() => state.asleep),
     isLocked: vi.fn(() => state.locked),
     lock: vi.fn(() => {
       state.locked = true;
@@ -22,6 +23,43 @@ const createSystem = (locked: boolean) => {
 describe('ScreenLockGuard', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it.each([false, true])(
+    'waits for the sleeping display before capture (locked=%s)',
+    async (locked) => {
+      const { state, system } = createSystem(locked);
+      state.asleep = true;
+      const guard = new ScreenLockGuard(system, vi.fn());
+      const capture = vi.fn();
+      const ready = guard.wakeForCapture(new AbortController().signal).then(capture);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(system.declareUserActivity).toHaveBeenCalledOnce();
+      expect(capture).not.toHaveBeenCalled();
+      state.asleep = false;
+      await vi.advanceTimersByTimeAsync(500);
+      await ready;
+      expect(capture).toHaveBeenCalledOnce();
+      expect(system.tapKey).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not declare activity for an awake display', async () => {
+    const { system } = createSystem(false);
+    await new ScreenLockGuard(system, vi.fn()).wakeForCapture(new AbortController().signal);
+    expect(system.declareUserActivity).not.toHaveBeenCalled();
+  });
+
+  it('abandons a pending wake when another source is selected', async () => {
+    const { state, system } = createSystem(false);
+    state.asleep = true;
+    const selection = new AbortController();
+    const ready = new ScreenLockGuard(system, vi.fn()).wakeForCapture(selection.signal);
+    selection.abort();
+    const cancelled = expect(ready).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(500);
+    await cancelled;
+  });
 
   it('tells the viewer when the Mac locks and wakes it to its password field', async () => {
     const { state, system } = createSystem(false);
