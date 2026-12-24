@@ -635,6 +635,60 @@ func TestTimeout(t *testing.T) {
 	w.sent(1)
 }
 
+// behind is a gateway that learns only at the deadline what the device did.
+type behind struct {
+	Gateway
+	until time.Time
+}
+
+func (g behind) Dispatch(ctx context.Context, request device.Request) (device.Result, error) {
+	_, err := g.Gateway.Dispatch(ctx, request)
+	return device.Result{Status: "pending"}, err
+}
+
+func (g behind) Probe(ctx context.Context, request device.Request) (device.Result, error) {
+	if time.Now().Before(g.until) {
+		return device.Result{Status: "pending"}, nil
+	}
+	return g.Gateway.Probe(ctx, request)
+}
+
+// The device can finish while nobody asks: after the last question, or before
+// another worker takes over. What it did counts, not when somebody looks.
+func TestResultRightBeforeTheTimeout(t *testing.T) {
+	w := newWorld(t)
+	l := w.connect()
+	call := request(localSystem, "writeFile", `{"path":"a","content":"b"}`)
+	call.DeadlineMs = time.Now().Add(time.Second).UnixMilli()
+	until := time.UnixMilli(call.DeadlineMs)
+	run := func(gateway Gateway) (got reply) {
+		r := w.runner()
+		r.Gateway = gateway
+		got.err = r.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+		return got
+	}
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		var call frame
+		if err := wsjson.Read(t.Context(), l.ws, &call); err != nil {
+			t.Error(err)
+			return
+		}
+		l.answer(call.RequestID, `{"content":"written","success":true}`)
+	}()
+	expect(t, run(behind{w.client, until}), "written", true, "")
+	<-answered
+
+	call.DeadlineMs = time.Now().Add(-time.Second).UnixMilli()
+	gateway := &shaky{Gateway: w.client}
+	expect(t, run(gateway), "written", true, "")
+	if gateway.probed != 3 || gateway.dispatched != 0 {
+		t.Errorf("asked %d times and sent %d times", gateway.probed, gateway.dispatched)
+	}
+	w.sent(1)
+}
+
 // Every device gets at least five seconds, as it did from the old gateway.
 func TestLeastTime(t *testing.T) {
 	w := newWorld(t)

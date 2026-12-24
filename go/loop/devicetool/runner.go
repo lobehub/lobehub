@@ -28,6 +28,8 @@ const (
 	leastTime = 5000
 	// connectTime is how long a gateway may be out of reach.
 	connectTime = 5 * time.Second
+	// lastTime is how long the result of a call is looked for after its deadline.
+	lastTime = 5 * time.Second
 	// stopTime is how long it may take to tell a device to stop.
 	stopTime = 5 * time.Second
 	// hostTime bounds a call to LobeHub that belongs to a finished one.
@@ -326,6 +328,12 @@ func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object
 		case ctx.Err() != nil:
 			return nil, c.stopped(ctx, name, sent || c.inherited)
 		case late && (sent || c.inherited):
+			if answer := c.lastLook(ctx, name); answer != nil {
+				return answer, nil
+			}
+			if ctx.Err() != nil {
+				return nil, c.stopped(ctx, name, true)
+			}
 			return timedOut(c.allowed), nil
 		case late || !sent && !c.inherited && time.Now().After(patience):
 			return nil, errAway
@@ -340,6 +348,25 @@ func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object
 		select {
 		case <-ctx.Done():
 		case <-time.After(min(wait, time.Until(c.until))):
+		}
+	}
+}
+
+// lastLook reads what the device did by the end of its time. It can have
+// finished since the last question, or before this worker took over.
+func (c *call) lastLook(ctx context.Context, name device.Request) *js.Object {
+	ctx, cancel := context.WithTimeout(ctx, lastTime)
+	defer cancel()
+	for {
+		result, err := c.Gateway.Probe(ctx, name)
+		var refused *device.Refusal
+		if err == nil || errors.As(err, &refused) {
+			return c.answered(result)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(leastWait):
 		}
 	}
 }
