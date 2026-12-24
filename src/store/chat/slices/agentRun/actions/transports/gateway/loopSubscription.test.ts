@@ -368,6 +368,43 @@ describe('loop subscription', () => {
     });
   });
 
+  it('shows the model of the request that runs', async () => {
+    const { client, sub } = create();
+    const listener = vi.fn();
+    sub.subscribe(listener);
+    client.view.mockResolvedValue({
+      ...base,
+      attemptId: 'b',
+      model: 'old',
+      provider: 'p',
+      text: 'x',
+    });
+    sub.connected();
+    await Promise.resolve();
+    listener.mockClear();
+    const begin = (attemptId: string, model: string) =>
+      sub.accept(
+        event(
+          { assistantMessage: { id: 'm' }, attemptId, model, provider: 'other' },
+          'stream_start',
+        ),
+      );
+    begin('a', 'replayed');
+    expect(sub.getSnapshot()).toMatchObject({ model: 'old', provider: 'p' });
+    expect(listener).not.toHaveBeenCalled();
+    begin('b', 'old');
+    sub.replayed();
+
+    begin('c', 'new');
+    expect(sub.getSnapshot()).toMatchObject({ model: 'new', provider: 'other' });
+    expect(listener).toHaveBeenCalled();
+    // A read that began before the request does not bring the old one back.
+    sub.refresh();
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ model: 'new', provider: 'other' });
+    sub.dispose();
+  });
+
   it('does not poll an idle or abandoned view', async () => {
     vi.useFakeTimers();
     const { client, sub } = create();

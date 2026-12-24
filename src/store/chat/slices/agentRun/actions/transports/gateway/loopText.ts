@@ -19,6 +19,15 @@ export class LoopText {
     this.#attempts = new LoopAttempts(isReplaying);
   }
 
+  /** The request that is shown. */
+  get attempt(): string | undefined {
+    return this.#attempts.current;
+  }
+
+  isPast(attemptId: string): boolean {
+    return this.#attempts.isPast(attemptId);
+  }
+
   /** Returns false for a missing prefix. A fresh snapshot must fill the gap. */
   forward(event: AgentStreamEvent, emit: (event: AgentStreamEvent) => void): boolean {
     const { attemptId, chunkType, content, textOffset } = event.data ?? {};

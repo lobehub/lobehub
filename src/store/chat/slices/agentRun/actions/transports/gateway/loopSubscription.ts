@@ -11,6 +11,13 @@ import { LoopText } from './loopText';
 
 const maxPending = 128;
 
+/** What a model request started with. */
+interface Requested {
+  attemptId: string;
+  model: string;
+  provider: string;
+}
+
 type Pending = { frame: LoopViewEvent } | { chunk: AgentStreamEvent };
 
 const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
@@ -39,6 +46,7 @@ export class LoopSubscription {
   /** Until the gateway said that it replayed what it kept. */
   #replaying = true;
   #text = this.#newText();
+  #requested?: Requested;
   #pending: Pending[] = [];
   #fetching = false;
   #retry?: ReturnType<typeof setTimeout>;
@@ -127,7 +135,25 @@ export class LoopSubscription {
       return;
     }
     if (!this.#text.forward(event, this.emit)) this.#queue({ chunk: event });
+    else if (event.type === 'stream_start') this.#started(event);
   };
+
+  /** A turn can change its model between two requests, and no frame of the view tells so. */
+  #started({ data }: AgentStreamEvent) {
+    const { attemptId, model, provider } = data ?? {};
+    if (!attemptId || attemptId !== this.#text.attempt || !model || !provider) return;
+    this.#requested = { attemptId, model, provider };
+    if (this.#showRequested()) this.#notify();
+  }
+
+  #showRequested(): boolean {
+    const view = this.#projection?.view;
+    if (!this.#requested || view?.scope !== 'owner') return false;
+    const { model, provider } = this.#requested;
+    if (view.model === model && view.provider === provider) return false;
+    this.#projection!.view = { ...view, model, provider };
+    return true;
+  }
 
   #newText() {
     return new LoopText(() => this.#replaying);
@@ -165,6 +191,8 @@ export class LoopSubscription {
       for (const id of this.#projection?.unknownCalls ?? []) this.#sought.add(id);
       this.#projection = new LoopProjection(snapshot);
       this.#text.seed(this.#projection.view, this.emit);
+      // The read may have begun before the request that is shown.
+      if (snapshot.attemptId && this.#text.isPast(snapshot.attemptId)) this.#showRequested();
       const pending = this.#pending;
       this.#pending = [];
       for (const item of pending) {
