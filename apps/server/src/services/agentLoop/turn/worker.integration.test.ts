@@ -427,5 +427,14 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     expect(vendor.requests).toHaveLength(1);
     expect(await kept(turnId)).toEqual([]);
     expect(await store.claim('deleted', 10, 1)).toEqual([]);
+    const [operation] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    expect(operation).toMatchObject({
+      completedAt: expect.any(Date),
+      status: 'interrupted',
+      topicId: null,
+    });
   });
 });
