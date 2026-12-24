@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -360,4 +362,26 @@ func TestRead(t *testing.T) {
 		t.Fatalf("%v", left)
 	}
 	h.Show("op", engine.Update{Kind: "left"})
+}
+
+// A view is written out while the turn goes on.
+func TestReadTimesDoNotChange(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m")})
+	view := h.Read("op", "owner", 0)
+	var others sync.WaitGroup
+	others.Go(func() {
+		h.Show("op", piece("text", "hello"))
+		h.Show("op", engine.Update{Kind: "stream_end", Answer: "a1", Call: "c1", Data: js.Obj()})
+	})
+	if _, err := proto.Marshal(view); err != nil {
+		t.Fatal(err)
+	}
+	others.Wait()
+	if call := view.GetLlmCalls()[0]; call.GetState() != "sent" || call.GetFirstTokenAtMs() != 0 || call.GetFinishedAtMs() != 0 {
+		t.Fatal("a view that was read before has", call)
+	}
 }

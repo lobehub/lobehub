@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/redact"
 	"github.com/lobehub/lobehub/go/gateway"
@@ -346,7 +348,10 @@ func (h *Hub) Read(turn, visibility string, after uint64) *loopv1.GetViewRespons
 	}
 	view := &loopv1.GetViewResponse{Found: true, Epoch: l.epoch, ViewSeq: seq}
 	if visibility == "owner" {
-		view.LlmCalls = append(view.LlmCalls, l.calls...)
+		// The view is written out after the lock is gone.
+		for _, call := range l.calls {
+			view.LlmCalls = append(view.LlmCalls, proto.CloneOf(call))
+		}
 	}
 	if after > 0 && after == seq {
 		return view
