@@ -78,6 +78,7 @@ func TestTokenService(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := []business.Usage{
+		{Kind: "internal-token", TokenType: "device-exec", Count: 1},
 		{Kind: "token-check", Verifier: "trpc", ClientID: "lobehub-cli", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:chat", Count: 3},
 		{Kind: "token-check", Verifier: "trpc", Purpose: "cli-sandbox", Problem: "issuer-missing", Count: 2},
 	}; !slices.Equal(usages, want) {

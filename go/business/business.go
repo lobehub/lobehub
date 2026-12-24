@@ -135,16 +135,24 @@ type TokenType struct {
 	// Callers may ask for the type. They are the names of the credentials.
 	Callers []string
 	Keys    *keys.Set
+	// Next replaces Keys while UseNext says so. Tokens of both are accepted all
+	// the time, so a deployment can move a type and take that back. It may be
+	// nil.
+	Next    *keys.Set
+	UseNext func() bool
 }
 
 // Usage is something that a stricter rule would affect.
 type Usage struct {
-	// Kind is what was counted: "refresh" for a renewed login, or "token-check"
-	// for tokens that a service has accepted.
-	Kind     string
-	ClientID string
-	Issuer   string
-	// Host is the domain of a renewal.
+	// Kind is what was counted: "login" for a new one, "refresh" for a renewed
+	// one, "internal-token" for an issued internal token, or "token-check" for
+	// tokens that a service has accepted.
+	Kind string
+	// TokenType is the kind of internal token.
+	TokenType string
+	ClientID  string
+	Issuer    string
+	// Host is the domain of a login or a renewal.
 	Host string
 	// Verifier is the code that accepted a token.
 	Verifier string

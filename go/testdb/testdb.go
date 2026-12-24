@@ -42,8 +42,16 @@ func (d DB) Service(t testing.TB) *pgxpool.Pool {
 	return connect(t, d.URL)
 }
 
-// Open creates a database. The grants file names the role that is granted.
+// Open creates a copy of LobeHub's database. The grants file names the role
+// that is granted.
 func Open(t testing.TB, grants, role string) DB {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	return OpenFrom(t, filepath.Join(filepath.Dir(file), "../../packages/database/migrations"), grants, role)
+}
+
+// OpenFrom does the same with the Drizzle migrations of another database.
+func OpenFrom(t testing.TB, migrations, grants, role string) DB {
 	t.Helper()
 	address := os.Getenv(Env)
 	if address == "" {
@@ -60,7 +68,7 @@ func Open(t testing.TB, grants, role string) DB {
 		_, _ = admin.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
 		_ = admin.Close(ctx)
 	})
-	prepare(t, admin, address, name, role)
+	prepare(t, admin, address, name, role, read(t, migrations))
 
 	owner := connect(t, with(t, address, name, ""))
 	sql, err := os.ReadFile(grants)
@@ -72,7 +80,7 @@ func Open(t testing.TB, grants, role string) DB {
 
 // prepare creates the role and the database under the lock. The template is
 // built once per state of the migrations.
-func prepare(t testing.TB, admin *pgx.Conn, address, name, role string) {
+func prepare(t testing.TB, admin *pgx.Conn, address, name, role string, migrations []string) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := admin.Exec(ctx, "SELECT pg_advisory_lock($1)", lockID)
@@ -88,7 +96,6 @@ func prepare(t testing.TB, admin *pgx.Conn, address, name, role string) {
 		_, err = admin.Exec(ctx, "CREATE ROLE "+pgx.Identifier{role}.Sanitize())
 		check(t, err)
 	}
-	migrations := read(t)
 	digest := sha256.Sum256([]byte(strings.Join(migrations, "\x00")))
 	template := "lobehub_" + hex.EncodeToString(digest[:8])
 	if !exists("SELECT FROM pg_database WHERE datname = $1", template) {
@@ -110,10 +117,8 @@ func prepare(t testing.TB, admin *pgx.Conn, address, name, role string) {
 }
 
 // read returns the migrations in the order of Drizzle's journal.
-func read(t testing.TB) []string {
+func read(t testing.TB, dir string) []string {
 	t.Helper()
-	_, file, _, _ := runtime.Caller(0)
-	dir := filepath.Join(filepath.Dir(file), "../../packages/database/migrations")
 	raw, err := os.ReadFile(filepath.Join(dir, "meta/_journal.json"))
 	check(t, err)
 	var journal struct{ Entries []struct{ Tag string } }

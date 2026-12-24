@@ -4,7 +4,10 @@ import { OAuthError, OAuthErrorCode, type OAuthTokens } from '@modelcontextproto
 import debug from 'debug';
 import pMap from 'p-map';
 
-import { onConnectorTokenRenewed } from '@/business/server/connectorTokenRenewed';
+import {
+  type ConnectorTokenRenewal,
+  onConnectorTokenRenewed,
+} from '@/business/server/connectorTokenRenewed';
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import {
   type DecryptedConnectorLink,
@@ -184,6 +187,15 @@ const claimRefresh = (
     return { attemptId, deadline, kind: 'send', slot };
   });
 
+/** The provider has already rotated the token, so nothing may keep it from being saved. */
+const countRenewal = (renewal: ConnectorTokenRenewal) => {
+  try {
+    onConnectorTokenRenewed(renewal);
+  } catch (error) {
+    console.error('[Connector] Cannot count a token renewal:', error);
+  }
+};
+
 const fetchRefresh = async (slot: RefreshSlot, attemptId: string, signal: AbortSignal) => {
   const { connector, credentials } = slot;
   const oidc = connector.oidcConfig;
@@ -201,11 +213,7 @@ const fetchRefresh = async (slot: RefreshSlot, attemptId: string, signal: AbortS
       resource: connector.mcpServerUrl ?? undefined,
       signal,
     });
-    onConnectorTokenRenewed({
-      clientId: oidc.clientId,
-      connectorId: connector.id,
-      issuer: oidc.issuer,
-    });
+    countRenewal({ clientId: oidc.clientId, connectorId: connector.id, issuer: oidc.issuer });
     return {
       authMethod,
       credentials: {

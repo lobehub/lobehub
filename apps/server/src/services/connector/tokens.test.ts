@@ -128,6 +128,19 @@ describe('OAuth refresh coordination', () => {
     });
   });
 
+  it('keeps the new token when the deployment fails to count it', async () => {
+    vi.spyOn(extension, 'onConnectorTokenRenewed').mockImplementation(() => {
+      throw new Error('no counter');
+    });
+    const db = store();
+    await ensureFreshConnectorToken(db.read(), db.instance());
+
+    expect(db.read()).toMatchObject({
+      credentials: { accessToken: 'fresh', refreshToken: 'next' },
+      status: 'connected',
+    });
+  });
+
   it('makes one request across two instances and both ways of reading a legacy account', async () => {
     const db = store();
     const stale = db.read();

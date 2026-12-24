@@ -145,9 +145,43 @@ func TestADeploymentMovesATypeToItsOwnKey(t *testing.T) {
 	}
 }
 
+func TestATypeMovesToAnotherKeyAndBack(t *testing.T) {
+	next, moved := newKeys(t, "next"), false
+	r, err := registry(t, func(all types) {
+		it := all["device-exec"]
+		it.Next, it.UseNext = next, func() bool { return moved }
+		all["device-exec"] = it
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public := r.Keys(); len(public.Keys) != 2 {
+		t.Errorf("services have to know both keys before the move, got %d", len(public.Keys))
+	}
+	var issued []string
+	for _, moved = range []bool{false, true, false} {
+		token, _, err := r.Issue(tokens.Request{
+			Caller: "lobehub", Type: "device-exec", Subject: "user_a", Claims: map[string]any{"device_id": "d"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := keys.Verify(next.Public(), token); (err == nil) != moved {
+			t.Errorf("moved %t: %v", moved, err)
+		}
+		issued = append(issued, token)
+	}
+	for i, token := range issued {
+		if _, err := r.Check("device-exec", token); err != nil {
+			t.Errorf("token %d: %v", i, err)
+		}
+	}
+}
+
 func TestAWrongRegistrationStopsTheStart(t *testing.T) {
 	for want, change := range map[string]func(*business.TokenType){
 		"no keys":            func(it *business.TokenType) { it.Keys = nil },
+		"belong together":    func(it *business.TokenType) { it.Next = it.Keys },
 		"nobody":             func(it *business.TokenType) { it.Callers = nil },
 		"lifetime":           func(it *business.TokenType) { it.MaxTTL = time.Second },
 		"sub is set by":      func(it *business.TokenType) { it.Optional = []string{"sub"} },

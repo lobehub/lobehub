@@ -44,6 +44,7 @@ func (s *tokenService) IssueToken(ctx context.Context, q *oidcv1.IssueTokenReque
 	case err != nil:
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	s.usage(ctx, business.Usage{Kind: "internal-token", TokenType: q.GetType(), Count: 1})
 	return &oidcv1.IssueTokenResponse{Token: token, ExpiresAt: timestamppb.New(expires)}, nil
 }
 

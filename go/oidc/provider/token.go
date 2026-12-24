@@ -329,6 +329,7 @@ func (r *request) issue(code *store.Token, grantType, label, key string) error {
 	if answer.IDToken, err = r.idToken(code, code.Scopes()); err != nil {
 		return err
 	}
+	r.count(ctx, "login")
 	return r.json(200, answer)
 }
 
@@ -398,8 +399,12 @@ func (r *request) refresh() error {
 	if answer.IDToken, err = r.idToken(&next, scopes); err != nil {
 		return err
 	}
-	r.slots.Usage(ctx, business.Usage{Kind: "refresh", ClientID: r.client.ID, Issuer: r.issuer(), Host: r.entry.Host, Count: 1})
+	r.count(ctx, "refresh")
 	return r.json(200, answer)
+}
+
+func (r *request) count(ctx context.Context, kind string) {
+	r.slots.Usage(ctx, business.Usage{Kind: kind, ClientID: r.client.ID, Issuer: r.issuer(), Host: r.entry.Host, Count: 1})
 }
 
 // sessionAlive tells whether the session that a token depends on still has the
@@ -564,6 +569,7 @@ func (r *request) clientCredentials() error {
 	if err != nil {
 		return err
 	}
+	r.count(r.r.Context(), "login")
 	return r.json(200, answerWith(access, signed, false))
 }
 

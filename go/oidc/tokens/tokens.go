@@ -15,6 +15,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/verify"
 )
 
@@ -44,7 +45,7 @@ func New(deployment business.Deployment, change func(business.Deployment, map[st
 		if err := check(it); err != nil {
 			return nil, fmt.Errorf("token type %s: %w", name, err)
 		}
-		for _, key := range it.Keys.Public().Keys {
+		for _, key := range public(it).Keys {
 			if len(r.keys.Key(key.KeyID)) == 0 {
 				r.keys.Keys = append(r.keys.Keys, key)
 			}
@@ -53,12 +54,23 @@ func New(deployment business.Deployment, change func(business.Deployment, map[st
 	return r, nil
 }
 
+// public returns the keys that tokens of a type can have.
+func public(it business.TokenType) jose.JSONWebKeySet {
+	set := it.Keys.Public()
+	if it.Next != nil {
+		set.Keys = slices.Concat(set.Keys, it.Next.Public().Keys)
+	}
+	return set
+}
+
 // check finds a mistake in a registration at the start instead of in a token.
 func check(it business.TokenType) error {
 	named := it.Audiences != nil
 	switch {
 	case it.Keys == nil:
 		return errors.New("it has no keys")
+	case (it.Next == nil) != (it.UseNext == nil):
+		return errors.New("Next and UseNext belong together")
 	case len(it.Callers) == 0:
 		return errors.New("nobody may ask for it")
 	case it.TTL <= 0 || it.TTL > it.MaxTTL:
@@ -127,7 +139,11 @@ func (r *Registry) Issue(q Request) (token string, expires time.Time, err error)
 		claims["jti"] = rand.Text()
 	}
 	claims["iat"], claims["exp"] = now.Unix(), expires.Unix()
-	token, err = it.Keys.Sign(it.Header, claims)
+	signer := it.Keys
+	if it.Next != nil && it.UseNext() {
+		signer = it.Next
+	}
+	token, err = signer.Sign(it.Header, claims)
 	return token, expires, err
 }
 
@@ -174,7 +190,7 @@ func (r *Registry) Check(name, token string) (verify.Claims, error) {
 		var named struct {
 			Audience string `json:"aud"`
 		}
-		if _, raw, err := it.Keys.Verify(token); err == nil {
+		if _, raw, err := keys.Verify(public(it), token); err == nil {
 			_ = json.Unmarshal(raw, &named)
 		}
 		expect.Audience = named.Audience
@@ -182,7 +198,7 @@ func (r *Registry) Check(name, token string) (verify.Claims, error) {
 			return nil, fmt.Errorf("%w: aud is another one", verify.ErrInvalid)
 		}
 	}
-	claims, err := verify.Token(it.Keys.Public(), token, r.now(), expect)
+	claims, err := verify.Token(public(it), token, r.now(), expect)
 	if err != nil {
 		return nil, err
 	}
