@@ -98,7 +98,13 @@ vi.mock('@/store/tool/slices/connector', () => ({
 
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (state: unknown) => unknown) =>
-    selector({ runQuestionSubmission: vi.fn() }),
+    selector({
+      runQuestionSubmission: vi.fn(),
+    }),
+}));
+
+vi.mock('./useStagedArguments', () => ({
+  useStagedArguments: () => ({ getStagedArguments: vi.fn(), stageArguments: vi.fn() }),
 }));
 
 vi.mock('@/store/user', () => ({
@@ -123,7 +129,6 @@ vi.mock('../../../../../store', () => ({
       skipToolInteraction: ReturnType<typeof vi.fn>;
       submitHeteroIntervention: typeof submitHeteroIntervention;
       submitToolInteraction: ReturnType<typeof vi.fn>;
-      updatePluginArguments: ReturnType<typeof vi.fn>;
     }) => unknown,
   ) =>
     selector({
@@ -133,7 +138,6 @@ vi.mock('../../../../../store', () => ({
       skipToolInteraction: vi.fn(),
       submitHeteroIntervention,
       submitToolInteraction: vi.fn(),
-      updatePluginArguments: vi.fn(),
     }),
 }));
 

@@ -73,6 +73,22 @@ export interface GeneralAgentCallToolResultPayload {
   toolCallId: string;
 }
 
+/** Payload of the `human_approved_tool` phase: run what the user approved, then go on. */
+export interface HumanApprovedToolPayload {
+  approvedToolCall?: ChatToolPayload;
+  /**
+   * Batch approval — every tool the user approved in ONE action.
+   * Present instead of `approvedToolCall` when the client resolved the
+   * whole pending batch at once.
+   */
+  approvedToolCalls?: ChatToolPayload[];
+  assistantMessageId?: string;
+  parentMessageId: string;
+  skipCreateToolMessage?: boolean;
+  /** `tool_call_id → pending tool message id`, batch path only. */
+  toolMessageIds?: Record<string, string>;
+}
+
 export interface GeneralAgentCallToolsBatchInstructionPayload {
   parentMessageId: string;
   toolsCalling: ChatToolPayload[];
