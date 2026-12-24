@@ -24,19 +24,6 @@ export const MODEL_GENERATION_KEYS = [
   'top_p',
 ] as const;
 
-/** What the previous engine keeps of them in its runtime context. */
-const RUNTIME_GENERATION_KEYS = [
-  'frequency_penalty',
-  'max_tokens',
-  'presence_penalty',
-  'reasoning',
-  'reasoning_effort',
-  'stop',
-  'temperature',
-  'top_k',
-  'top_p',
-] as const;
-
 type ModelPayload = {
   /** Definitions actually present on this step, before legacy inheritance. */
   currentTools?: unknown[];
@@ -54,7 +41,7 @@ const record = (value: unknown): Record<string, unknown> =>
     : {};
 
 /** Go records the complete model request (minus messages) as CE input.
- * The previous engine keeps a partial request on context.payload and may
+ * Older runtime traces keep a partial request on context.payload and may
  * record an unchanged toolset once. Resolve refs once per immutable snapshot,
  * including when inspecting all calls of a long trajectory. */
 export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number): ModelPayload {
@@ -68,12 +55,12 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
       tools = undefined;
       continue;
     }
-    const input = step.loop ? record(engines.get(step)?.input) : {};
+    const input = record(engines.get(step)?.input);
     const runtime = record(step.context?.payload);
     const complete =
       !!step.loop && step.stepType === 'call_llm' && engines.get(step)?.input !== undefined;
     const params: Record<string, unknown> = {};
-    for (const key of step.loop ? MODEL_GENERATION_KEYS : RUNTIME_GENERATION_KEYS) {
+    for (const key of MODEL_GENERATION_KEYS) {
       const source = complete || runtime[key] === undefined ? input : runtime;
       if (source[key] !== undefined) params[key] = source[key];
     }
@@ -92,16 +79,10 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
   return payloads.get(stepIndex) ?? {};
 }
 
-/** The tools a step shows. A step of the previous engine shows only its own record. */
-export const shownTools = (step: StepSnapshot, steps: readonly StepSnapshot[]) =>
-  step.loop
-    ? modelPayloadAt(steps, step.stepIndex).tools
-    : (step.context?.payload as { tools?: unknown[] } | undefined)?.tools;
-
 /** A detached step has no preceding pool. Materialize its model parameters
  * without expanding or editing the archived snapshot. */
 export function resolvedContext(step: StepSnapshot, steps: readonly StepSnapshot[]) {
-  if (!step.loop || step.stepType !== 'call_llm') return step.context;
+  if (step.stepType !== 'call_llm') return step.context;
   const { params, tools } = modelPayloadAt(steps, step.stepIndex);
   if (!params && !tools) return step.context;
   return {

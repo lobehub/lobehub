@@ -111,7 +111,6 @@ describe('selectFrozenCall', () => {
     const original = JSON.stringify(snap);
     const call = selectFrozenCall(snap)!;
     expect(call).toEqual({
-      loop: true,
       tools,
       messages: [first, next],
       stepIndex: 2,
@@ -151,7 +150,6 @@ describe('selectFrozenCall', () => {
     ]);
     expect(selectFrozenCall(snap, 0)).toMatchObject({ tools, params: { temperature: 1 } });
     expect(selectFrozenCall(snap, 1)).toEqual({
-      loop: true,
       tools: [],
       params: undefined,
       messages: [{ role: 'user', content: 'msg2' }],

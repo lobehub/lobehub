@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { StepSnapshot } from '../types';
 import { renderSnapshot } from './index';
 
-function step(usage?: Record<string, unknown>, loop: StepSnapshot['loop'] = {}): StepSnapshot {
+function step(usage?: Record<string, unknown>, loop?: StepSnapshot['loop']): StepSnapshot {
   return {
     startedAt: 0,
     completedAt: 1,
@@ -34,7 +34,7 @@ function render(steps: StepSnapshot[]) {
 }
 
 describe('cache reporting coverage', () => {
-  it('weights cache reads by complete reported input, including explicit zero, for either usage shape of a Go archive', () => {
+  it('weights cache reads by complete reported input, including explicit zero, for old and new archives', () => {
     const text = render([
       step({
         totalInputTokens: 90,

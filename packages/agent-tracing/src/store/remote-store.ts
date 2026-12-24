@@ -144,11 +144,9 @@ export class RemoteSnapshotStore {
     // Download. New uploads are zstd-compressed (`.json.zst`) but objects from
     // before the rollout remain at the legacy `.json` key, so try the primary
     // URL first and fall back to the legacy sibling on any non-OK response.
-    const go = operationId.startsWith('op_go_');
-    // The address of a Go trace is a credential.
-    console.error(`↓ Downloading: ${go ? operationId : url}`);
+    console.error(`↓ Downloading: ${operationId}`);
     let res = await fetch(url);
-    if (!res.ok && !go && url.endsWith(ZSTD_SUFFIX)) {
+    if (!res.ok && !operationId.startsWith('op_go_') && url.endsWith(ZSTD_SUFFIX)) {
       const legacyUrl = url.slice(0, -ZSTD_SUFFIX.length) + LEGACY_SUFFIX;
       console.error(`↻ Trying legacy key: ${legacyUrl}`);
       const legacyRes = await fetch(legacyUrl);
@@ -156,9 +154,7 @@ export class RemoteSnapshotStore {
     }
     if (!res.ok) {
       throw new Error(
-        go
-          ? `Failed to fetch snapshot for ${operationId}: ${res.status} ${res.statusText}`
-          : `Failed to fetch snapshot: ${res.status} ${res.statusText}\n  URL: ${url}`,
+        `Failed to fetch snapshot for ${operationId}: ${res.status} ${res.statusText}`,
       );
     }
     // Sniff the zstd frame magic so the body is decoded by content, not URL
@@ -167,7 +163,7 @@ export class RemoteSnapshotStore {
     const decoded = isZstdFrame(body) ? await decompressZstd(body) : body;
     const snapshot = JSON.parse(decoded.toString('utf8')) as ExecutionSnapshot;
 
-    if (go) {
+    if (operationId.startsWith('op_go_')) {
       if (snapshot.operationId !== operationId)
         throw new Error('Downloaded trace belongs to a different operation');
       return snapshot;

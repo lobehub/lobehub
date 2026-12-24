@@ -7,8 +7,6 @@ type CallSteps = Pick<ExecutionSnapshot, 'steps'>;
 
 /** One `call_llm` step frozen out of a snapshot, ready to be re-issued. */
 export interface FrozenCall {
-  /** Recorded by the Go engine, with everything the request held. */
-  loop?: true;
   messages: unknown[];
   /** Recorded sampling and reasoning controls, when available. */
   params?: Record<string, unknown>;
@@ -55,9 +53,7 @@ export const selectFrozenCall = (
       : payloads.find((payload) => payload.stepIndex === stepIndex);
   if (!picked) return undefined;
 
-  const { loop } = snapshot.steps.find((step) => step.stepIndex === picked.stepIndex)!;
   return {
-    ...(loop && { loop: true }),
     messages: picked.messages,
     params: resolveStepParams(snapshot, picked.stepIndex),
     stepIndex: picked.stepIndex,
@@ -166,7 +162,7 @@ export const buildReplayRequest = ({
     if (!includeTools && (key === 'tool_choice' || key === 'parallel_tool_calls')) continue;
     if (call.params?.[key] !== undefined) request[key] = call.params[key];
   }
-  if (includeTools) request.tools = call.loop ? call.tools?.map(replayTool) : call.tools;
+  if (includeTools) request.tools = call.tools?.map(replayTool);
   if (temperature !== undefined) request.temperature = temperature;
   if (maxTokens !== undefined) {
     if (request.max_completion_tokens !== undefined) {
