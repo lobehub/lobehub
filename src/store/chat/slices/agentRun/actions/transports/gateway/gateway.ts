@@ -34,6 +34,7 @@ import {
 } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
+import { followRuns } from '@/libs/realtime';
 import { RUN_SETTLE_DELAY_MS } from '@/libs/realtime/hub';
 import { aiAgentService } from '@/services/aiAgent';
 import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/llmRelay';
@@ -780,7 +781,8 @@ export class GatewayActionImpl {
 
     const mux = this.resolveGatewayMux(identity);
     this.#attachGatewayFeed(mux);
-    if (engine !== 'go-v1') this.#attachMuxFallback(mux, identity);
+    if (engine === 'go-v1') followRuns(mux);
+    else this.#attachMuxFallback(mux, identity);
     mux.connect().catch(() => {
       // The mux keeps retrying with backoff; failures surface on its own
       // `error` / `reconnecting` listeners.

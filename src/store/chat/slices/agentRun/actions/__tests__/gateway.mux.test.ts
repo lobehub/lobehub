@@ -2,6 +2,7 @@ import type { GatewayMuxClient, OperationClient } from '@lobechat/agent-gateway-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ConstVersion from '@/const/version';
+import { realtimeHub } from '@/libs/realtime';
 import { aiAgentService } from '@/services/aiAgent';
 import { messageService } from '@/services/message';
 import * as serverConfigStore from '@/store/serverConfig';
@@ -651,6 +652,25 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         type: 'op_lifecycle',
       });
       expect(Object.keys(state.gatewayFeed)).toEqual(['op_go_elsewhere']);
+    });
+
+    it('tells the views that follow a run elsewhere', () => {
+      withGo({ goAgentGatewayUrl: GATEWAY_URL });
+      const { action, mux } = createTestAction();
+      const read = vi.fn();
+      const stop = realtimeHub.subscribe({ kind: 'operation', topicId: 'topic-1' }, read);
+
+      action.warmupGatewayMux('go-v1');
+      mux.emit('lifecycle', {
+        at: 1,
+        meta: { topicId: 'topic-1' },
+        operationId: 'op_go_watched',
+        status: 'running',
+        type: 'op_lifecycle',
+      });
+      stop();
+
+      expect(read).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'op_go_watched' }));
     });
 
     it('is a no-op where Go is not deployed', () => {

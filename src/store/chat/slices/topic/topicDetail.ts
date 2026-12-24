@@ -148,7 +148,7 @@ export const useTopicDetailSync = (
   topicId: string | null | undefined,
   watch?: RunWatch,
 ): ReplicaSyncResult => {
-  const realtime = useRealtimeStatus();
+  const realtime = useRealtimeStatus('operation');
   const sync = slice.useSync(topicId || null, {
     dedupingInterval: 1000,
     focusThrottleInterval: 5000,

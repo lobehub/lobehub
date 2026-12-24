@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -41,7 +42,15 @@ func testNotice(t *testing.T, writer, reader *testServer) {
 	write(t, other, request{Type: "heartbeat"})
 	read(t, other, "heartbeat_ack")
 	// A publisher that comes back says nothing new.
-	writer.publisher(t, init)
+	p := writer.publisher(t, init)
 	write(t, owner, request{Type: "heartbeat"})
 	read(t, owner, "heartbeat_ack")
+	// The end of the run reaches a window that never subscribed to it, too.
+	if err := p.End(t.Context(), "end", json.RawMessage(`{"type":"agent_runtime_end","data":{"reason":"done"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	got = read(t, owner, "op_lifecycle")
+	if got["operationId"] != init.OperationID || got["status"] != "completed" || !reflect.DeepEqual(got["meta"], want) {
+		t.Fatal(got)
+	}
 }

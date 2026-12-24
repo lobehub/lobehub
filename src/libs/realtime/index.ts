@@ -1,3 +1,4 @@
+import type { GatewayMuxClient } from '@lobechat/agent-gateway-client';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { getGatewayServerConfig } from '@/helpers/gatewayMode';
@@ -50,15 +51,24 @@ export const realtimeHub = new RealtimeHub({
  * first use, not at import, so importing a store never touches the registry.
  */
 let watchingReset = false;
+const watchReset = () => {
+  if (watchingReset) return;
+  watchingReset = true;
+  onGatewayMuxRegistryReset(() => realtimeHub.reset());
+};
 const attach = () => {
-  if (!watchingReset) {
-    watchingReset = true;
-    onGatewayMuxRegistryReset(() => realtimeHub.reset());
-  }
+  watchReset();
   realtimeHub.ensure();
 };
 
+/** Hear the runs of an engine that announces them on its own gateway. */
+export const followRuns = (mux: GatewayMuxClient): void => {
+  watchReset();
+  realtimeHub.follow(mux);
+};
+
 const getStatus = () => realtimeHub.status;
+const getRunStatus = () => realtimeHub.runStatus;
 const subscribeStatus = (listener: () => void) => {
   attach();
   return realtimeHub.subscribeStatus(listener);
@@ -75,10 +85,17 @@ const useAttach = () => {
   useEffect(attach, [signedIn]);
 };
 
-/** Whether push is live; re-renders when it changes. Attaches the hub on first use. */
-export const useRealtimeStatus = (): RealtimeStatus => {
+/**
+ * Whether push is live; re-renders when it changes. Attaches the hub on first use. A view that
+ * follows Agent runs asks for `operation`, which also covers engines with their own gateway.
+ */
+export const useRealtimeStatus = (kind?: 'operation'): RealtimeStatus => {
   useAttach();
-  return useSyncExternalStore(subscribeStatus, getStatus, () => 'off');
+  return useSyncExternalStore(
+    subscribeStatus,
+    kind === 'operation' ? getRunStatus : getStatus,
+    () => 'off',
+  );
 };
 
 /**

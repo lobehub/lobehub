@@ -54,7 +54,7 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
     ),
   );
 
-  const realtime = useRealtimeStatus();
+  const realtime = useRealtimeStatus('operation');
   const watching = !!topicId && scheduledRunAt !== undefined;
 
   const { mutate } = useSWR(
