@@ -121,7 +121,7 @@ const comparable = (bodies: string[]) => {
   return bodies.map((body) =>
     body
       .replaceAll(
-        /\b(?:(op(?:_go)?|msg|thd|tpc)_(?:[\w-]{8,}|\w{6}(?=\.image_))|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/g,
+        /\b(?:(op(?:_go)?|msg|thd|tpc)_(?:[\w-]{8,}|\w{1,6}(?=\.image_))|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/g,
         (id, kind = 'uuid') => {
           if (!known.has(id)) known.set(id, `${kind.slice(0, 2)}#${known.size}`);
           return known.get(id)!;
