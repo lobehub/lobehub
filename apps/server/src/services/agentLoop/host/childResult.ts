@@ -49,6 +49,22 @@ import type { MemberAnchor } from './toolRow';
 import { includesVisitor, operationState } from './turnState';
 
 type BridgeDeps = GroupMemberDeps & SubAgentBridgeDeps;
+/**
+ * What the bridges only use on a parent of the previous engine, on a child that
+ * has not ended, or on a final state without messages. Whatever else they come
+ * to need has to be given here too.
+ */
+type Unused =
+  | 'baseURL'
+  | 'completeGroupActionMember'
+  | 'completeSubAgentBridge'
+  | 'countFulfilledMemberAnchors'
+  | 'interruptOperation'
+  | 'maybeScheduleAsyncToolVerify'
+  | 'queueService'
+  | 'resolveLastAssistantMessageFromDB'
+  | 'serverDB'
+  | 'streamManager';
 type BackfillValue = Parameters<MessageModel['updateToolMessage']>[1];
 
 export interface ChildResultServices extends RefreshServices {
@@ -104,7 +120,7 @@ function bridge(
       return { applied: true, success: true };
     }) as MessageModel['updateToolMessage'],
   });
-  const deps: BridgeDeps = {
+  const deps: Omit<BridgeDeps, Unused> = {
     agentOperationModel: new AgentOperationModel(db, userId, workspaceId),
     completeGroupMemberBarrier: async () => false,
     controlCompletedToolResult: (input) =>
@@ -127,16 +143,17 @@ function bridge(
       deliverBackgroundSubAgentResults: ({ topicId }: { topicId: string }) =>
         deliverBackgroundResults?.(parent, topicId),
     } as never,
-    isCallSubAgentToolMessage: (id, threadId) => isCallSubAgentToolMessage(deps, id, threadId),
+    isCallSubAgentToolMessage: (id, threadId) =>
+      isCallSubAgentToolMessage(deps as BridgeDeps, id, threadId),
     messageModel,
     queryMessagesFromDB: (state) =>
       queryMessagesFromDB({ messageModel: model, serverDB: db, userId } as never, state),
     resolveLastAssistantContentFromThread: (threadId) =>
       resolveLastAssistantContentFromThread({ messageModel: model } as never, threadId),
     tryResumeParentFromAsyncTool: async () => true,
-  } satisfies Partial<BridgeDeps> as never;
+  };
 
-  return { deps, filled: () => row, model };
+  return { deps: deps as BridgeDeps, filled: () => row, model };
 }
 
 type Bridge = ReturnType<typeof bridge>;
