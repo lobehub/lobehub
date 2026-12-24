@@ -52,8 +52,8 @@ jobs:
       - name: Install deps
         run: pnpm i
 
-      - name: Record and compare
-        id: compare
+      - name: Record
+        id: record
         continue-on-error: true
         working-directory: go
         run: |
@@ -61,13 +61,34 @@ jobs:
           loop/scripts/record-contexts.sh
           loop/scripts/record-rules.sh
           loop/scripts/record-turns.sh "$RUNNER_TEMP/turns"
-          LOOP_TURNS_DIR="$RUNNER_TEMP/turns" go test -count=1 ./loop/contextengine ./loop/offline ./loop/provider ./loop/replay ./loop/rules ./loop/upstream
         env:
           REDIS_URL: redis://localhost:6379/9
 
+      # The scripts also write data that is built into the Go services, such as
+      # the model catalog. Only the committed one ships, so that one is compared.
+      - name: Check the built-in data
+        if: steps.record.outcome == 'success'
+        working-directory: go
+        run: |
+          git diff --name-only --relative -- loop ':(exclude)loop/*/testdata/*' > "$RUNNER_TEMP/outdated"
+          while read -r file; do
+            echo "::warning file=go/$file,title=Go agent loop::go/$file is out of date. Run the scripts in go/loop/scripts that write it, and commit the result."
+            git diff --unified=0 -- "$file" | cut -c 1-1000 | head -n 100
+            git checkout -- "$file"
+          done < "$RUNNER_TEMP/outdated"
+
+      - name: Compare
+        id: compare
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        working-directory: go
+        run: go test -count=1 ./loop/contextengine ./loop/offline ./loop/provider ./loop/replay ./loop/rules ./loop/upstream
+        env:
+          LOOP_TURNS_DIR: ${{ runner.temp }}/turns
+
       - name: Report
-        if: steps.compare.outcome == 'failure'
-        run: echo '::warning title=Go agent loop::It no longer matches the TypeScript runtime. See the step "Record and compare".'
+        if: steps.record.outcome == 'failure' || steps.compare.outcome == 'failure'
+        run: echo '::warning title=Go agent loop::It no longer matches the TypeScript runtime. See the steps "Record" and "Compare".'
 
   conversations:
     name: Compare Conversations (Advisory)
