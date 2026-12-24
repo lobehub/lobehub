@@ -21,6 +21,7 @@ import { turnServices } from '../turn/services';
 import { endUnstarted, type StartFailure } from '../turn/unstarted';
 import { openAsk, restoreSource } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
+import { noteDevice } from './followUpDevice';
 import { buildStartRequest, type TurnTrace } from './request';
 import { snapshotReader } from './snapshots';
 
@@ -117,6 +118,8 @@ async function collect(
       );
       throw error;
     }
+  const deviceId = state.binding?.device?.id;
+  if (deviceId) await noteDevice(deps.db, operation.id, deviceId);
   const { previous, read } = snapshotReader(client);
   const run = await collectContext(deps, state, read);
   return buildStartRequest({

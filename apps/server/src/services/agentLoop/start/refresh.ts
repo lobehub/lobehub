@@ -7,6 +7,7 @@ import {
   GroupAgentBuilderIdentifier,
 } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import { RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
 import { gatherContextFacts } from '@lobechat/mecha';
 import type { UIChatMessage } from '@lobechat/types';
 
@@ -29,6 +30,7 @@ import { sha256 } from '../host/seal';
 import { toolState } from '../host/toolRun';
 import type { CollectedRun } from './collect';
 import { readConversation } from './conversation';
+import { noteDevice } from './followUpDevice';
 import { type ContextInput, contextInput, type Materials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 
@@ -276,8 +278,12 @@ async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveF
 export const materialsRefresher =
   (db: LobeChatDatabase): RefreshMaterials =>
   async (call, deployment) => {
-    const { late, operation, request, run } = call;
+    const { late, operation, request, result, run } = call;
     if (!run.live) return;
+    if (request.identifier === RemoteDeviceIdentifier && result.success) {
+      const { metadata } = (result.state ?? {}) as { metadata?: { activeDeviceId?: string } };
+      if (metadata?.activeDeviceId) await noteDevice(db, operation.id, metadata.activeDeviceId);
+    }
     const facts: LiveFacts = {
       ...run.live,
       // From here on the list is read where it is kept.
