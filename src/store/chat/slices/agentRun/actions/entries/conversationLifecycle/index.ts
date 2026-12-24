@@ -341,10 +341,10 @@ export class ConversationLifecycleActionImpl {
     // A single explicit @Agent is an execution route, not a supervisor turn.
     // Keep the current conversation as the owner, but resolve runtime/config
     // from the mentioned agent so Lobe AI is never invoked for this message.
-    // During a live run an @mention belongs to the queued composer request.
-    // Re-routing it now would bypass the conversation's own queue.
+    // During a live Go run it waits in the conversation's queue like any other message.
     const hasBlockingRun =
       !!context.topicId &&
+      resolveSendHarness(this.#get, context).go &&
       operationSelectors.getRunningQueueBlockingOperationIds(context)(this.#get()).length > 0;
     const directMentionRoute =
       !context.groupId && !hasBlockingRun
@@ -390,7 +390,66 @@ export class ConversationLifecycleActionImpl {
           { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
         )
       : undefined;
-    // /newTopic changes the owner before runtime selection.
+    const pendingDirectory = this.#get().pendingNewTopicDirectory;
+    /** Where this send runs, and in which directory. Nothing when its device refused it. */
+    const resolveRun = async (context: ConversationContext) => {
+      const { boundTopic, go, unavailable } = resolveSendHarness(this.#get, context, agentId);
+      // Runtime selection uses the switcher's per-user device override (a private
+      // workspace-local pick is safe to run in-process on this member's desktop);
+      // an existing conversation then stays on the machine it already ran on.
+      const { agencyConfig: boundConfig, workspaceScoped } = applyTopicDeviceBinding(
+        {
+          agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
+            canManage,
+            visibility: agent?.visibility,
+            workspaceId: agent?.workspaceId,
+          }),
+          workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
+        },
+        getTopicBoundDeviceId(boundTopic, agentId),
+        getElectronStoreState().gatewayDeviceInfo?.deviceId,
+      );
+      const isGatewayMode = shouldUseGateway(this.#get, context, go, agentId);
+      const projectRun = await resolveSendProjectRun({
+        agencyConfig: boundConfig,
+        boundTopic,
+        context,
+        directMentionRoute:
+          !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
+        isGatewayMode,
+        ownerAgentId,
+        pendingDirectory,
+        sourceTopic,
+      });
+      if (!projectRun) return;
+      const { agencyConfig, inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } =
+        projectRun;
+      if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
+      return {
+        ...resolveComposerRuntime({
+          agencyConfig,
+          forceRuntime,
+          isGatewayMode,
+          isWorkspaceAgent: !!agent?.workspaceId,
+          model: agentConfig?.model,
+          workspaceScoped,
+        }),
+        agencyConfig,
+        go,
+        inheritedTopic,
+        isGatewayMode,
+        newTopicProject,
+        stagedDirectory,
+        stagedProjectId,
+        unavailable,
+        workspaceScoped,
+      };
+    };
+    const startsOnGo = resolveSendHarness(this.#get, context, agentId).go;
+    let run = startsOnGo ? undefined : await resolveRun(context);
+    if (!run && !startsOnGo) return void onPreflightFailure?.(); // own device refused it (toasted)
+
+    // ── Command Bus: extract and process built-in commands from editorData ──
     const commandOverrides: CommandSendOverrides = processCommands({
       message,
       editorData,
@@ -435,46 +494,26 @@ export class ConversationLifecycleActionImpl {
       context = { ...context, topicId: undefined };
     }
 
-    const { boundTopic, go, unavailable } = await resolveSendHarness(this.#get, context, agentId);
-    const topicBinding = applyTopicDeviceBinding(
-      {
-        agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        }),
-        workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
-      },
-      getTopicBoundDeviceId(boundTopic, agentId),
-      getElectronStoreState().gatewayDeviceInfo?.deviceId,
-    );
-    const { workspaceScoped } = topicBinding;
-    let { agencyConfig } = topicBinding;
-    const isGatewayMode = shouldUseGateway(this.#get, context, go, agentId);
-    const pendingDirectory = this.#get().pendingNewTopicDirectory;
-    const projectRun = await resolveSendProjectRun({
+    // The commands of a Go topic come first, and /newTopic can move the send to Go.
+    if (
+      !run ||
+      (commandOverrides.forceNewTopic && resolveSendHarness(this.#get, context, agentId).go)
+    )
+      run = await resolveRun(context);
+    if (!run) return void onPreflightFailure?.();
+    const {
       agencyConfig,
-      boundTopic,
-      context,
-      directMentionRoute: !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
+      go,
+      heterogeneousProvider,
+      inheritedTopic,
       isGatewayMode,
-      ownerAgentId,
-      pendingDirectory,
-      sourceTopic,
-    });
-    if (!projectRun) return void onPreflightFailure?.(); // own device refused it (toasted)
-    ({ agencyConfig } = projectRun);
-    const { inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
-    if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
-
-    const { heterogeneousProvider, runtimeType } = resolveComposerRuntime({
-      agencyConfig,
-      forceRuntime,
-      isGatewayMode,
-      isWorkspaceAgent: !!agent?.workspaceId,
-      model: agentConfig?.model,
+      newTopicProject,
+      runtimeType,
+      stagedDirectory,
+      stagedProjectId,
+      unavailable,
       workspaceScoped,
-    });
+    } = run;
 
     if (unavailable || (go && (runtimeType !== 'gateway' || onlyAddUserMessage))) {
       const key = unavailable ? 'runHarness.unavailable' : 'runHarness.unsupported';
@@ -717,10 +756,17 @@ export class ConversationLifecycleActionImpl {
       return;
     }
 
-    // Keep the clicked branch stable across preflight awaits and a gateway handoff.
-    const messages = forceNewTopicFromExisting
-      ? []
-      : originDisplay.filter((item) => !isLocalOnlyMessage(item));
+    // Use provided messages or query from store
+    // For /newTopic from existing topic, start with empty message list (fresh topic)
+    // A Go turn checks the branch it was sent from, so there it is the one seen on Enter.
+    const messages = (
+      forceNewTopicFromExisting
+        ? []
+        : go
+          ? originDisplay
+          : (inputMessages ??
+            displayMessageSelectors.getDisplayMessagesByKey(messageMapKey(context))(this.#get()))
+    ).filter((item) => !isLocalOnlyMessage(item));
     const lastMessage = renderedTail(messages) ?? messages.at(-1);
 
     useUserMemoryStore.getState().setActiveMemoryContext({
@@ -730,9 +776,13 @@ export class ConversationLifecycleActionImpl {
       sendingMessage: message,
     });
 
-    const parentId = forceNewTopicFromExisting
-      ? undefined
-      : (inputParentId ?? displayMessageSelectors.renderedParentId(lastMessage));
+    // Use provided parentId or calculate from messages
+    let parentId: string | undefined = forceNewTopicFromExisting ? undefined : inputParentId;
+    if (!parentId && lastMessage) {
+      parentId = go
+        ? displayMessageSelectors.renderedParentId(lastMessage)
+        : displayMessageSelectors.findLastMessageId(lastMessage.id)(this.#get());
+    }
 
     // Mint the ids this turn will live under, up front. These are the FINAL
     // ids: the server honours them verbatim (`newUserMessage.id` /
@@ -980,7 +1030,10 @@ export class ConversationLifecycleActionImpl {
     const existingTopic = await resolveExistingTopicForRun({
       fetchTopicDetail: (id) => topicService.getTopicDetail(id),
       isHetero: !!heterogeneousProvider,
-      storeTopic: boundTopic,
+      storeTopic:
+        operationContext.topicId && !willCreateNewTopic
+          ? topicSelectors.getTopicById(operationContext.topicId)(this.#get())
+          : undefined,
       topicId: willCreateNewTopic ? undefined : operationContext.topicId,
     });
     const currentDeviceId = await getElectronStoreState().resolveGatewayDeviceId();

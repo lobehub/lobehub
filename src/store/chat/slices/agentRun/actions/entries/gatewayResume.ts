@@ -23,7 +23,7 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { selectRuntimeType } from '../dispatch/agentDispatcher';
-import { resolveSendHarness } from './conversationLifecycle/sendHarness';
+import { findUnlistedGoTopic, resolveSendHarness } from './conversationLifecycle/sendHarness';
 
 /** A persisted server source survives reloads and changes to the agent's execution target. */
 export const shouldUseGatewayResume = async (
@@ -46,8 +46,7 @@ export const shouldUseGatewayResume = async (
   ) {
     // A completed legacy run may have left a client intervention marker. It
     // does not authorize a new local execution after a topic was upgraded.
-    const target = await resolveSendHarness(get, context);
-    return target.go || target.unavailable;
+    return resolveSendHarness(get, context).go || !!(await findUnlistedGoTopic(get, context));
   }
 
   return shouldUseConfiguredGatewayResume(context, get);
@@ -65,8 +64,8 @@ export const shouldUseConfiguredGatewayResume = async (
   const agentId = context.agentId;
   if (!agentId) return false;
 
-  const target = await resolveSendHarness(get, context);
-  if (target.go || target.unavailable) return true;
+  const target = resolveSendHarness(get, context);
+  if (target.go) return true;
   const agentState = getAgentStoreState();
   const agentConfig = agentSelectors.getAgentConfigById(agentId)(agentState);
   const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
@@ -112,14 +111,16 @@ export const shouldUseConfiguredGatewayResume = async (
       ? { type: agentConfig.model }
       : undefined);
 
+  const runtimeType = selectRuntimeType({
+    boundDeviceId: agencyConfig?.boundDeviceId,
+    executionTarget: agencyConfig?.executionTarget,
+    heterogeneousProvider,
+    isGatewayMode,
+    isWorkspaceAgent: !!agent?.workspaceId,
+    workspaceScoped,
+  });
   return (
-    selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider,
-      isGatewayMode,
-      isWorkspaceAgent: !!agent?.workspaceId,
-      workspaceScoped,
-    }) === 'gateway'
+    runtimeType === 'gateway' ||
+    (runtimeType === 'client' && !!(await findUnlistedGoTopic(get, context)))
   );
 };

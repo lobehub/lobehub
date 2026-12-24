@@ -4,7 +4,7 @@ import { isHeterogeneousAgentStatusGuideError } from '@/features/Conversation/Er
 import { useChatStore } from '@/store/chat';
 
 import { type Store as ConversationStore } from '../../action';
-import { generationTarget } from './generationTarget';
+import { canGenerate, generationTarget } from './generationTarget';
 import {
   resolveHeteroRunContext,
   runHeterogeneousFromExistingMessage,
@@ -32,9 +32,8 @@ export const continueHeteroAfterError = async (
   // tool/provider error on a grouped reply is not resumable this way.
   if (!isHeterogeneousAgentStatusGuideError(erroredStep.error?.body)) return;
 
-  const target = await generationTarget(context);
-  if (!target) return;
-  const { heterogeneousProvider, runtimeType, topic } = target;
+  if (!canGenerate(context)) return;
+  const { heterogeneousProvider, runtimeType, topic } = await generationTarget(context);
   const agentId = context.agentId;
 
   // In-process runs resolve the resumable session against this desktop's cwd.
