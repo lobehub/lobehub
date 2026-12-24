@@ -122,6 +122,21 @@ export class PageRoomClient {
     return { pending: body?.pending === true };
   }
 
+  /**
+   * Drops a page's size-blocked Loro room (`reason=too_large`): its members are
+   * told `doc_too_large` and its unprojected edits are discarded. Resolves
+   * `not_blocked` when the room is no longer blocked: it stays, edits and all.
+   */
+  async leaveBlockedRoom(documentId: string): Promise<'dropped' | 'not_blocked'> {
+    const url = new URL('/api/documents/room', this.baseUrl);
+    url.searchParams.set('documentId', documentId);
+    url.searchParams.set('reason', 'too_large');
+    const res = await fetch(url, { headers: this.headers('loro'), method: 'DELETE' });
+    if (res.ok) return 'dropped';
+    if (res.status === 409 && (await errorCodeOf(res)) === 'ROOM_NOT_BLOCKED') return 'not_blocked';
+    throw new Error(`Page room drop failed: ${res.status}`);
+  }
+
   private headers(crdt: PageCollabCrdt = 'yjs') {
     return {
       Authorization: `Bearer ${this.serviceToken}`,

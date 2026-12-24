@@ -186,6 +186,29 @@ export const assertDocumentWriteWithinSizeLimit = async ({
 };
 
 /**
+ * Where a stored body stands against its plan's per-document limit, without a
+ * write to judge: a body past 110% reads `blocked`, the state that refuses growth.
+ */
+export const measureDocumentSize = async ({
+  bodyBytes,
+  userId,
+  workspaceId,
+}: {
+  bodyBytes: number;
+  userId: string;
+  workspaceId?: string | null;
+}): Promise<DocumentSizeInfo> => {
+  const { limit, plan } = await checkDocumentSizeLimit({
+    bodyBytes,
+    previousBytes: bodyBytes,
+    source: 'user',
+    userId,
+    workspaceId,
+  });
+  return { bodyBytes, limit, plan, state: documentSizeStateOf(bodyBytes, limit) };
+};
+
+/**
  * Refuses creating new authored documents when the caller has already reached
  * (or the batch would exceed) their total document count limit. Existing
  * documents over the limit stay readable and editable.

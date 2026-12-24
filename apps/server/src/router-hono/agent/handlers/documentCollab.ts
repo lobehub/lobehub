@@ -13,7 +13,8 @@ import {
   PageRoomNotAllowedError,
 } from '@/server/services/pageCollab/persist';
 import { fromBase64 } from '@/server/services/pageCollab/roomClient';
-import { buildPageSeed, getPageRoomStatus } from '@/server/services/pageCollab/seed';
+import { buildPageSeed, getPageRoomStatus, type PageSeed } from '@/server/services/pageCollab/seed';
+import { getStoredPageSize } from '@/server/services/pageCollab/size';
 
 const log = debug('lobe-server:agent:document-collab');
 
@@ -43,13 +44,7 @@ export async function documentSeed(c: Context): Promise<Response> {
   }
   if (seed.status === 'too_large') {
     // The code the room already reads as "too large to collaborate" (gateway #41).
-    return c.json(
-      {
-        code: 'DOC_TOO_LARGE',
-        error: `The page would take about ${seed.estimatedRoomBytes} bytes, over the room's ${seed.roomCapBytes}`,
-      },
-      413,
-    );
+    return c.json({ code: 'DOC_TOO_LARGE', error: seedRefusalMessage(seed) }, 413);
   }
   if (seed.status === 'busy') {
     // The room reads anything but not-found and not-allowed as "try again later".
@@ -64,6 +59,33 @@ export async function documentSeed(c: Context): Promise<Response> {
   return new Response(Buffer.from(seed.update), {
     headers: { 'Content-Type': 'application/octet-stream', 'X-Workspace-Id': seed.workspaceId },
   });
+}
+
+const seedRefusalMessage = (seed: Extract<PageSeed, { status: 'too_large' }>) => {
+  switch (seed.reason) {
+    case 'room_cap': {
+      return `The page would take about ${seed.estimatedRoomBytes} bytes, over the room's ${seed.roomCapBytes}`;
+    }
+    case 'size_blocked': {
+      return "The page is past its plan's size limit; it is edited without a room";
+    }
+    case 'single_writer': {
+      return 'The page is being edited without a room after leaving its blocked room';
+    }
+  }
+};
+
+/**
+ * The stored page's size against its plan. A clean room blocked by the size
+ * limit has nothing to project, so it asks here to learn of a plan upgrade.
+ */
+export async function documentSize(c: Context): Promise<Response> {
+  const documentId = c.req.query('documentId');
+  if (!documentId) return c.json({ code: 'INVALID', error: 'documentId is required' }, 400);
+
+  const size = await getStoredPageSize(await getServerDB(), documentId);
+  if (!size) return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
+  return c.json({ size });
 }
 
 /** The cap of the room asking for a seed, in bytes; `undefined` when it sent none or no size. */
