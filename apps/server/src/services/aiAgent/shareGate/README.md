@@ -46,10 +46,10 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   model args with no check against `context.agentId`; the messenger APIs act
   on the creator's whole personal messenger account.
 
-- `lobe-skill-store`: the `importFrom*` family fetches attacker-chosen
+- `builtin-skill-store`: the `importFrom*` family fetches attacker-chosen
   remote code/zip content and persists it into the creator's skill catalog.
 
-- `lobe-agent-builder`: `updateConfig`/`updatePrompt` overwrite the shared
+- `builtin-agent-builder`: `updateConfig`/`updatePrompt` overwrite the shared
   agent's own `systemRole`/config wholesale — a visitor rewriting the
   creator's live agent. `installPlugin` installs an arbitrary market MCP
   plugin onto it as the creator, with no consent step.
@@ -58,7 +58,7 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   `BriefModel.create` under `context.userId` (the creator) from
   model-supplied content, with no intervention marker to gate it.
 
-- `lobe-group-agent-builder` / `lobe-group-management`: group-orchestration
+- `builtin-group-agent-builder` / `builtin-group-management`: group-orchestration
   tools operating on the creator's group-agent collection and membership,
   with no share-run scoping designed in — same risk class as
   `lobe-agent-management`.
@@ -98,7 +98,7 @@ tool does not ship):
   `agent-signal-feedback-intent`: hidden, system-only self-iteration tools
   whose write paths were never audited for share safety.
 
-- `lobe-page-agent`: not unsafe — genuinely unreachable for a share
+- `builtin-page-agent`: not unsafe — genuinely unreachable for a share
   visitor's run (`execAgent` strips it whenever `appContext?.scope !==
 'page'`, and the share visitor path never sets `scope`), so allowlisting
   it would only let the owner-facing tool picker confirm a grant no visitor
@@ -149,7 +149,7 @@ absence of a known exploit.
   historical activations as already enabled (`shareGate/toolSet.ts:166`). A
   kept activator gets the share-visitor `systemRole`
   (`getSystemPromptForShareVisitor`), which omits the default prompt's push
-  to activate `lobe-skill-store` first and keeps its `activateSkill` lines
+  to activate `builtin-skill-store` first and keeps its `activateSkill` lines
   only when `builtin-skills` itself survived the gate. Credential discovery
   lives in the `lobe-creds` manifest, which the gate excludes.
 
@@ -217,7 +217,7 @@ absence of a known exploit.
   the premise of Agent Share, not a hole in it. The gate's job is to execute
   the grant exactly, not to second-guess which skills a creator should share.
 
-- `lobe-work`: the one builtin a visitor run gets WITHOUT a creator grant
+- `builtin-work`: the one builtin a visitor run gets WITHOUT a creator grant
   (`AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS`): `resolveEffectiveShareToolGrants`
   implies it, `getShareGrantActivatedPluginIds` enables it, and
   `filterPluginsByShareGate` keeps it, so the owner's picker shows no toggle

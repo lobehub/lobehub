@@ -331,7 +331,7 @@ describe('resolveAgentConfig without a host', () => {
 });
 
 describe('resolveAgentConfig page agent injection', () => {
-  const pageAgent = 'lobe-page-agent';
+  const pageAgent = 'builtin-page-agent';
 
   it('injects the page agent in page scope', () => {
     const resolved = resolveAgentConfig({ agentId: 'agt_1', scope: 'page' }, snapshot());

@@ -41,10 +41,10 @@ vi.mock('@lobechat/builtin-tools', () => ({
       },
     })),
     {
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
       manifest: {
         api: [{ description: 'Search knowledge', name: 'search', parameters: {} }],
-        identifier: 'lobe-knowledge-base',
+        identifier: 'builtin-knowledge-base',
         meta: { title: 'Knowledge Base' },
       },
       title: 'Knowledge Base',
@@ -176,11 +176,11 @@ describe('HeteroToolBridge', () => {
     await bridge().exec({
       api: 'search',
       arguments: { q: 'x' },
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
     });
 
     expect(mocks.executeTool).toHaveBeenCalledWith(
-      expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+      expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       expect.objectContaining({ agentId: 'agt_1', agentVisibility: 'public' }),
     );
   });
@@ -191,7 +191,7 @@ describe('HeteroToolBridge', () => {
     await new HeteroToolBridge({} as any, { ...run, billingAgentId: 'agt_root' }).exec({
       api: 'search',
       arguments: { q: 'x' },
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
     });
 
     expect(mocks.executeTool).toHaveBeenCalledWith(
@@ -326,7 +326,7 @@ describe('HeteroToolBridge', () => {
       categories: expect.arrayContaining([
         expect.objectContaining({ identifier: 'gmail', source: 'connector' }),
         expect.objectContaining({ identifier: 'github', source: 'connector' }),
-        expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+        expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       ]),
       kind: 'categories',
     });

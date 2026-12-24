@@ -65,7 +65,7 @@ describe('first-call core tools', () => {
     expect(
       functions.some(
         (name) =>
-          name.startsWith('lobe-knowledge-base____') || name.startsWith('lobe-user-memory____'),
+          name.startsWith('builtin-knowledge-base____') || name.startsWith('lobe-user-memory____'),
       ),
     ).toBe(false);
     expect(functions).not.toContain('lobe-cloud-sandbox____executeCode');

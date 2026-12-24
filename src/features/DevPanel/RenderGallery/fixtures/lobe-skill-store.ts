@@ -3,7 +3,7 @@
 import { defineFixtures, single } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-skill-store',
+  identifier: 'builtin-skill-store',
   fixtures: {
     importFromMarket: single({
       content: 'preview-builder',
