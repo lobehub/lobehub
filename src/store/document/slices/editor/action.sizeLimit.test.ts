@@ -248,6 +248,16 @@ describe('DocumentStore - Editor Actions (plan size limit)', () => {
       });
     };
 
+    it('records the size the room relays', () => {
+      const { result } = renderHook(() => useDocumentStore());
+      initRoomDoc(result);
+      const size = { bodyBytes: 6_000_000, limit: 5_242_880, state: 'blocked' as const };
+
+      act(() => result.current.setDocumentSize('doc-1', size));
+
+      expect(result.current.documents['doc-1'].size).toEqual(size);
+    });
+
     it('fails the save status and stores the refusal the room relayed', () => {
       const { result } = renderHook(() => useDocumentStore());
       initRoomDoc(result);

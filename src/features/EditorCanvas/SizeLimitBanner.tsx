@@ -5,6 +5,7 @@ import { type CSSProperties, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NoticeAlert } from '@/components/NoticeAlert';
+import { useDocumentStore } from '@/store/document';
 
 import ShrinkTips from './ShrinkTips';
 import { getSizeBannerVariant, type SizeBannerVariant } from './sizeNotice';
@@ -31,12 +32,14 @@ const STICKY_BANNER_STYLE: CSSProperties = {
 const TITLE_KEY = {
   grace: 'pageEditor.sizeLimit.grace.title',
   refused: 'pageEditor.sizeLimit.blocked.refusedTitle',
+  room: 'pageEditor.sizeLimit.blocked.savedTitle',
   saved: 'pageEditor.sizeLimit.blocked.savedTitle',
 } as const satisfies Record<SizeBannerVariant, string>;
 
 const DESCRIPTION_KEY = {
   grace: 'pageEditor.sizeLimit.grace.description',
   refused: 'pageEditor.sizeLimit.blocked.refusedDescription',
+  room: 'pageEditor.sizeLimit.blocked.roomDescription',
   saved: 'pageEditor.sizeLimit.blocked.savedDescription',
 } as const satisfies Record<SizeBannerVariant, string>;
 
@@ -48,7 +51,8 @@ const DESCRIPTION_KEY = {
 const SizeLimitBanner = memo<SizeLimitBannerProps>(({ documentId, sticky }) => {
   const { t } = useTranslation('file');
   const size = useDocumentSizeNotice(documentId);
-  const variant = getSizeBannerVariant(size?.notice);
+  const room = useDocumentStore((s) => (documentId ? !!s.documents[documentId]?.collab : false));
+  const variant = getSizeBannerVariant(size?.notice, { room });
   if (!size || !variant) return null;
 
   const { action, values } = size;

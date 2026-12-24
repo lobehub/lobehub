@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { DocumentWriteSource } from '@lobechat/types';
+import type { DocumentSizeInfo, DocumentWriteSource } from '@lobechat/types';
 import debug from 'debug';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -55,7 +55,9 @@ export class PageRoomNotAllowedError extends Error {
 /**
  * Writes a room state to the stored page, the one place a collaborative page's
  * body reaches the `documents` row. The saved version is recorded under
- * `saveSource`, attributed to `history`.
+ * `saveSource`, attributed to `history`. Resolves the stored page's size
+ * against its limit, which the room relays to the people editing it, or
+ * `undefined` when the page no longer exists.
  */
 export const persistPageState = async (
   db: LobeChatDatabase,
@@ -73,13 +75,13 @@ export const persistPageState = async (
      */
     writeSource?: DocumentWriteSource;
   },
-): Promise<boolean> => {
+): Promise<{ size: DocumentSizeInfo } | undefined> => {
   const meta = await getResourceMeta(db, 'document', documentId);
-  if (!meta) return false;
+  if (!meta) return;
 
   const service = new DocumentService(db, meta.userId, meta.workspaceId ?? undefined);
   const row = await service.getDocumentById(documentId);
-  if (!row) return false;
+  if (!row) return;
 
   // A page lives in one room. A Yjs room an older client reopened after the page
   // moved to Loro holds a stale copy; storing it would overwrite the Loro room's.
@@ -126,7 +128,7 @@ export const persistPageState = async (
     await service.trySaveCurrentDocumentHistory(documentId, 'system');
   }
 
-  await service.updateDocument(documentId, {
+  const { size } = await service.updateDocument(documentId, {
     content: toStoredMarkdown(row, markdown),
     editorData: editorData as unknown as Record<string, unknown>,
     history: options.history,
@@ -140,5 +142,5 @@ export const persistPageState = async (
   await redisService.pageCollab.rememberProjectedBody(documentId, bodyDigest(editorData));
   // A conditional write accepts the room only while it is still at this state.
   await redisService.pageCollab.rememberPersistedRoomState(documentId, version);
-  return true;
+  return { size };
 };

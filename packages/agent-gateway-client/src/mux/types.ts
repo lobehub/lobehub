@@ -86,6 +86,19 @@ export type MuxDocServerMessage =
   | { documentId: string; type: 'doc_update'; update: string }
   | { capacity: MuxDocCapacity; documentId: string; type: 'doc_capacity' }
   | { documentId: string; seq: number; type: 'doc_ack' }
+  /**
+   * The stored page's size against its plan's limit, from its last projection;
+   * also sent right after `doc_synced`. While `state` is `blocked` the room
+   * refuses updates that add content (`doc_error` `doc_size_blocked`).
+   */
+  | {
+      bodyBytes: number;
+      documentId: string;
+      limit: number | null;
+      plan?: string;
+      state: 'blocked' | 'grace' | 'ok' | 'warn';
+      type: 'doc_size';
+    }
   | ({ documentId: string; type: 'doc_awareness' } & MuxDocAwarenessEntry)
   /** Presence in a Loro room: an EphemeralStore update, base64. */
   | { documentId: string; state: string; type: 'doc_awareness' }

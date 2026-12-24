@@ -105,10 +105,12 @@ describe('documentAccess', () => {
   });
 });
 
+const SIZE = { bodyBytes: 430_000, limit: 524_288, plan: 'free', state: 'warn' };
+
 describe('documentProjection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistPageState.mockResolvedValue(true);
+    persistPageState.mockResolvedValue({ size: SIZE });
   });
 
   const project = (body: unknown) => documentProjection(buildContext({ body }));
@@ -130,6 +132,14 @@ describe('documentProjection', () => {
       history: { editorIds: ['u1', 'u2'] },
       saveSource: 'autosave',
     });
+  });
+
+  // The room relays the stored page's size to the people editing it.
+  it('answers the size of the stored page', async () => {
+    const res = await project({ documentId: 'doc_1', update: '' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, size: SIZE });
   });
 
   it('persists the state of a Loro room as Loro', async () => {
@@ -159,7 +169,7 @@ describe('documentProjection', () => {
   });
 
   it('answers 404 DOCUMENT_NOT_FOUND for a page that no longer exists', async () => {
-    persistPageState.mockResolvedValue(false);
+    persistPageState.mockResolvedValue(undefined);
 
     const res = await project({ documentId: 'doc_1', update: '' });
 
