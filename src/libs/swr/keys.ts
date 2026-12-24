@@ -651,16 +651,6 @@ export const openInAppKeys = {
 export const gatewayKeys = {
   clientLlmWaits: def('gateway:clientLlmWaits', () => ['gateway:clientLlmWaits']),
   reconnect: def('gateway:reconnect', (operationId: string) => ['gateway:reconnect', operationId]),
-  threadRun: def(
-    'gateway:threadRun',
-    (workspaceId: string | null, topicId: string, threadId: string, changedAt: number) => [
-      'gateway:threadRun',
-      workspaceId,
-      topicId,
-      threadId,
-      changedAt,
-    ],
-  ),
 };
 export const userKeys = {
   checkTrace: def('user:checkTrace', () => ['user:checkTrace']),
