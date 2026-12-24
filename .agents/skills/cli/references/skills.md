@@ -1,4 +1,4 @@
-# Skill & Plugin Commands
+# Skill Commands
 
 ## Skill Management (`lh skill`)
 
@@ -108,25 +108,3 @@ lh skill read-resource <id> <path>
 ```
 
 **Output**: File content or JSON metadata.
-
----
-
-## Legacy Plugin Management (`lh legacy-plugin`)
-
-List, search and uninstall legacy 1.0 plugins stored in `user_installed_plugins`. Legacy plugins are read-only: they cannot be created or edited here. Add an MCP server with `lh connector add --url <url>`, and re-sync an existing connection with `lh connector refresh <idOrIdentifier>`.
-
-**Source**: `apps/cli/src/commands/plugin.ts`
-
-### `lh legacy-plugin list`
-
-```bash
-lh legacy-plugin list [--json [fields]]
-```
-
-**Table columns**: ID, IDENTIFIER, TYPE, TITLE
-
-### `lh legacy-plugin uninstall <id>`
-
-```bash
-lh legacy-plugin uninstall <id> [--yes]
-```

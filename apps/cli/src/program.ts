@@ -38,7 +38,6 @@ import { registerMigrateCommand } from './commands/migrate';
 import { registerModelCommand } from './commands/model';
 import { registerNotificationCommand } from './commands/notification';
 import { registerNotifyCommand } from './commands/notify';
-import { registerLegacyPluginCommand } from './commands/plugin';
 import { registerProjectCommand } from './commands/project';
 import { registerProviderCommand } from './commands/provider';
 import { registerQuotaCommand } from './commands/quota';
@@ -134,7 +133,6 @@ export function createProgram() {
   registerProjectCommand(program);
   registerDashboardCommand(program);
   registerWidgetCommand(program);
-  registerLegacyPluginCommand(program);
   registerConnectorCommand(program);
   registerMarketCommand(program);
   registerVaultCommand(program);
