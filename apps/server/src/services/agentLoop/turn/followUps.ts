@@ -70,7 +70,7 @@ export class TurnFollowUps {
     }
     const { editorData } = request.userMessage ?? {};
     const settings = await new UserModel(db, operation.userId).getUserSettings().catch(() => null);
-    await keepSteer(store, { entry, turnId: operation.id });
+    await keepSteer(store, operation, { entry, turnId: operation.id });
     const response = await signal({
       actorId: entry.userId,
       kind: {
@@ -105,18 +105,20 @@ export class TurnFollowUps {
       if (conflictOf(response) === 'signal') return 'accepted';
       return 'withdrawn';
     }
-    await forgetSteer(store, entry.id);
+    await forgetSteer(store, operation, entry.id);
     return status === SignalStatus.FULL ? 'full' : 'ended';
   }
 
   /** A topic without a Go turn never depends on the Go store. */
-  private async givenIn({ topicId }: SteerQueueScope, id: string) {
+  private async givenIn(scope: SteerQueueScope, id: string) {
     const [turn] = await this.services.db
       .select({ id: agentOperations.id })
       .from(agentOperations)
-      .where(and(eq(agentOperations.topicId, topicId), like(agentOperations.id, `${turnPrefix}%`)))
+      .where(
+        and(eq(agentOperations.topicId, scope.topicId), like(agentOperations.id, `${turnPrefix}%`)),
+      )
       .limit(1);
-    return turn && givenSteer(this.services.store, id);
+    return turn && givenSteer(this.services.store, scope, id);
   }
 
   /**
@@ -148,7 +150,7 @@ export class TurnFollowUps {
       const operation = await findTurn(this.services.db, turnId);
       const { delivering, waiting } = await redisService.steerQueue.snapshot(scope);
       const queued = waiting.length + delivering.length;
-      const before = await givenSteer(this.services.store, entry.id);
+      const before = await givenSteer(this.services.store, scope, entry.id);
       const ahead = (
         await this.waiting(scope, turnId, await this.endedRuns(operation, scope))
       ).some(({ id }) => id !== entry.id);

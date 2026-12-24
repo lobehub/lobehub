@@ -10,7 +10,11 @@ import { confirmJoined, unwrittenFollowUps } from '../../aiAgent/steerQueue/writ
 import type { HostOperation } from './operation';
 
 const keepMs = 7 * 24 * 60 * 60_000;
-const key = (id: string) => `steer:${id}`;
+
+/** Clients name their messages, so a name is only one message in one conversation of one user. */
+type Conversation = Pick<HostOperation, 'topicId' | 'userId'> & { threadId?: string | null };
+const key = ({ threadId, topicId, userId }: Conversation, id: string) =>
+  `steer:${JSON.stringify([userId, topicId, threadId || null, id])}`;
 
 export interface GivenSteer {
   entry: QueuedFollowUp;
@@ -21,15 +25,20 @@ export interface GivenSteer {
  * Called before a steer goes to Go. Go only takes its text. Should the turn end
  * without it, it is queued again with everything the composer sent.
  */
-export const keepSteer = (store: HostStore, given: GivenSteer) =>
-  store.set(key(given.entry.id), JSON.stringify(given), keepMs);
+export const keepSteer = (store: HostStore, conversation: Conversation, given: GivenSteer) =>
+  store.set(key(conversation, given.entry.id), JSON.stringify(given), keepMs);
 
-export async function givenSteer(store: HostStore, id: string): Promise<GivenSteer | undefined> {
-  const kept = await store.get(key(id));
+export async function givenSteer(
+  store: HostStore,
+  conversation: Conversation,
+  id: string,
+): Promise<GivenSteer | undefined> {
+  const kept = await store.get(key(conversation, id));
   return kept ? JSON.parse(kept) : undefined;
 }
 
-export const forgetSteer = (store: HostStore, id: string) => store.delete(key(id));
+export const forgetSteer = (store: HostStore, conversation: Conversation, id: string) =>
+  store.delete(key(conversation, id));
 
 /** A steer is only given to a turn with the same settings, so this is what was sent. */
 export function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
@@ -61,7 +70,7 @@ export function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowU
 
 /** The follow-up a steer was made of. */
 export const followUpOf = async (store: HostStore, operation: HostOperation, steer: Steer) =>
-  (await givenSteer(store, steer.id))?.entry ?? fromSteer(operation, steer);
+  (await givenSteer(store, operation, steer.id))?.entry ?? fromSteer(operation, steer);
 
 /**
  * Puts the steers a turn did not use back into the public queue, first in line.

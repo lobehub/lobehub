@@ -6,7 +6,7 @@ import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { agentOperations, messages, users } from '@/database/schemas';
+import { agentOperations, messages, topics, users } from '@/database/schemas';
 import { redisService } from '@/server/services/redis';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -16,7 +16,7 @@ import { headEntryFollowUpMode } from '../../aiAgent/steerQueue/entryFollowUpMod
 import { listFollowUps, queueFollowUp, withdrawFollowUp } from '../../aiAgent/steerQueue/followUps';
 import { injectQueuedFollowUp } from '../../aiAgent/steerQueue/inject';
 import { clean, ids, seed } from '../host/host.testHelper';
-import { returnSteers } from '../host/steers';
+import { givenSteer, keepSteer, returnSteers } from '../host/steers';
 import { TurnFollowUps } from './followUps';
 import type { SignalInit } from './services';
 import { answer, type FakeTurn, fakeTurn, signals, turnId } from './turn.testHelper';
@@ -162,6 +162,45 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     });
   });
 
+  it('keeps the messages of two conversations apart, whatever their clients call them', async () => {
+    const [topicId, otherTurn] = ['host-topic-2', turnId.replace(/.$/, 'e')];
+    await db.insert(topics).values({ agentId: ids.agent, id: topicId, userId: ids.user });
+    await db.insert(agentOperations).values({
+      agentId: ids.agent,
+      id: otherTurn,
+      metadata: { loop: { epoch: 1, followUpSettings: settings } } as never,
+      status: 'running',
+      topicId,
+      userId: ids.user,
+    });
+    const there = { ...scope, topicId };
+    await send('1');
+    services.signal.mockClear();
+
+    expect(
+      await queueFollowUp(ctx, {
+        followUpMode: 'steer',
+        id: '1',
+        request: { ...request, appContext: { topicId }, prompt: 'Something else' },
+        scope: there,
+      }),
+    ).toMatchObject({ queued: true, state: 'queued' });
+    expect(signals(services)).toMatchObject([{ text: 'Something else', turnId: otherTurn }]);
+
+    // Each is taken back from the turn that has it.
+    services.signal.mockClear();
+    const followUps = new TurnFollowUps(services);
+    await followUps.takeBack(scope, '1');
+    await followUps.takeBack(there, '1');
+    expect(signals(services)).toMatchObject([
+      { case: 'withdrawSteer', turnId },
+      { case: 'withdrawSteer', turnId: otherTurn },
+    ]);
+    await followUps.takeBack({ ...there, threadId: 'thread' }, '1');
+    await followUps.takeBack({ ...there, userId: 'other' }, '1');
+    expect(services.signal).toHaveBeenCalledTimes(2);
+  });
+
   it('S06: never lets a message pass one that waits', async () => {
     await send('order-1');
     await send('order-2', { followUpMode: 'queue' });
@@ -262,11 +301,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(await inQueue()).toEqual(['left-1']);
 
     // Written by the turn, and forgotten by Go.
-    await services.store.set(
-      'steer:left-2',
-      JSON.stringify({ entry: entry('left-2'), turnId }),
-      1000,
-    );
+    await keepSteer(services.store, scope, { entry: entry('left-2'), turnId });
     await db
       .update(messages)
       .set({ metadata: { loopLink: { queuedEntryIds: ['left-2'] } } as never, role: 'user' })
@@ -279,7 +314,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(await send('idle-1')).toEqual({ queued: false, reason: 'idle' });
     expect(await inQueue()).toEqual([]);
     // Nothing remembers it, so the same ID can be sent to the next turn.
-    expect(await services.store.get('steer:idle-1')).toBeFalsy();
+    expect(await givenSteer(services.store, scope, 'idle-1')).toBeFalsy();
     ended = false;
     expect(await send('idle-1')).toMatchObject({ queued: true });
   });

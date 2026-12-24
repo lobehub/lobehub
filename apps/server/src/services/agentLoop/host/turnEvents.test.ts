@@ -386,7 +386,8 @@ describe('steers', () => {
       .mockImplementation(async () => {
         order.push('hooks');
       });
-    await keepSteer(values.store, {
+    const conversation = { topicId: ids.topic, userId: ids.user };
+    await keepSteer(values.store, conversation, {
       entry: {
         createdAt: 7,
         id: 's1',
