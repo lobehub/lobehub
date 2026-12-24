@@ -1,0 +1,53 @@
+# PR-time guard for the auth micro app (apps/auth), which serves lobehub.com's
+# sign-in pages. Its deploy runs in the overlay repository after merge, so
+# without this build an import that only breaks the prerender pass goes
+# unnoticed here and blocks every later deploy. Builds with the open-source
+# business stubs and uploads nothing.
+name: Verify Auth
+
+on:
+  pull_request:
+    # The sign-in pages import from all over src/ and packages/.
+    paths:
+      - .github/workflows/verify-auth.yml
+      - apps/auth/**
+      - locales/**
+      - package.json
+      - packages/**
+      - plugins/vite/**
+      - pnpm-workspace.yaml
+      - src/**
+      - tsconfig.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-auth-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Install deps
+        run: pnpm install
+
+      - name: Build auth
+        env:
+          AUTH_BUILD_DEFAULT_LOCALE_ONLY: '1'
+          NODE_ENV: production
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: bun run build
+        working-directory: apps/auth
+
+      - name: Validate worker bundle
+        run: node_modules/.bin/wrangler deploy --dry-run
+        working-directory: apps/auth
