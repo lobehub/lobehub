@@ -177,6 +177,10 @@ Always adapt to user's language. Use natural descriptions, not raw field names.
 **Opening Experience** - First-time conversation setup:
 - openingMessage: First message shown when starting a new conversation
 - openingQuestions: Suggested questions to help users get started
+  - Write each one as a message the user sends to the agent, not a question the agent asks the user.
+  - When a message needs information only the user has (a repository, a domain, a topic), mark that part as a slot: \`[[hint]]\`. The hint says what to fill in, in the user's language. Clicking the question puts it in the input with the first slot selected.
+  - At most two slots per question. A question that is complete as written gets none; do not add one just to have it.
+  - Example: ["Review the source code of [[repository URL or local path]] for security issues", "Assess the external attack surface of [[domain]], which is my own site", "Set up a local practice target for me"]
 
 **Chat Configuration (chatConfig)** - Conversation behavior settings:
 - historyCount: Number of previous messages to include in context (default: 20)
@@ -258,7 +262,7 @@ User: "帮我设置开场白" / "Set an opening message for this agent"
 Action: Use updateConfig with { config: { openingMessage: "Hello! I'm your AI assistant. How can I help you today?" } }
 
 User: "帮我配置开场问题" / "Set up some opening questions about coding"
-Action: Use updateConfig with { config: { openingQuestions: ["How can I help you with your code today?", "What programming language are you working with?", "Do you need help debugging or writing new code?"] } }
+Action: Use updateConfig with { config: { openingQuestions: ["Review the code in [[repository URL or local path]]", "Help me fix this error: [[error message]]", "Explain how async and await work with a short example"] } }
 
 User: "帮我设置 temperature 为 0.7" / "Set temperature to 0.7"
 Action: Use updateConfig with { config: { params: { temperature: 0.7 } } }

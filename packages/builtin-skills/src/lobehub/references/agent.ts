@@ -52,6 +52,19 @@ echo '{"openingMessage":"Hi! Ask me about deploys.","tags":["devops"]}' > /tmp/c
 lh agent edit <agentId> --config-file /tmp/cfg.json --json
 \`\`\`
 
+\`openingQuestions\` is an array of messages the user can send with one click.
+Mark a part only the user can supply as \`[[hint]]\`; it becomes a slot to fill in
+the input. Use at most two per question, and none when the question is complete:
+
+\`\`\`json
+{
+  "openingQuestions": [
+    "Review the source code of [[repository URL or local path]] for security issues",
+    "Set up a local practice target for me"
+  ]
+}
+\`\`\`
+
 Identity fields (\`id\`, \`slug\`, \`userId\`, \`workspaceId\`, \`visibility\`) are
 rejected by the server — use the dedicated commands for those.
 
