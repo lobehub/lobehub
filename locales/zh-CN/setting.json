@@ -1946,8 +1946,6 @@
   "settingAgent.avatar.title": "助理头像",
   "settingAgent.avatar.uploadFailed": "图片上传失败，请检查网络后重新选择图片。",
   "settingAgent.backgroundColor.title": "头像背景色",
-  "settingAgent.codeMode.desc": "允许新版引擎在隔离脚本中组合调用工具。每个工具仍遵循各自的权限与审批规则。",
-  "settingAgent.codeMode.title": "启用代码模式",
   "settingAgent.description.desc": "简单介绍你的助理，不作为角色设定",
   "settingAgent.description.hint": "其他助理查找协作对象时会读取这段描述。",
   "settingAgent.description.inputPlaceholder": "它负责什么、什么时候找它，例如：审查 PR 并运行测试",

@@ -899,11 +899,9 @@ export class AgentSliceActionImpl {
     const mergedData = this.#mergeLatestAgencyConfigPatch(id, data, replaceWorkingDirDeviceIds);
     const scope = getCacheScope();
 
-    // Switching the next topic's engine or enabling script execution must
-    // wait for authorization. Other form edits retain their optimistic UI.
-    const requiresConfirmation =
-      data.chatConfig?.newTopicHarness !== undefined ||
-      data.chatConfig?.enableCodeMode !== undefined;
+    // Switching the next topic's engine must wait for authorization. Other
+    // form edits retain their optimistic UI.
+    const requiresConfirmation = data.chatConfig?.newTopicHarness !== undefined;
     if (!requiresConfirmation)
       internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
     updateSaveStatus('saving');
