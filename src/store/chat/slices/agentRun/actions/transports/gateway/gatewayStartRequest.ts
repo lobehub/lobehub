@@ -8,10 +8,6 @@ import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
-import { branchPrecondition } from '@/store/chat/utils/loopBranch';
-import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-
-import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
 
 /** Existing topics can be upgraded by another tab or a workspace editor.
  * Persist the confirmed binding across sidebar and detail caches. A late
@@ -31,21 +27,6 @@ export function rememberAdmittedHarness(
     type: 'updateTopic',
     value: { metadata: { ...topic.metadata, harness: 'go-v1' } },
   });
-}
-
-/** Keep the submit-time snapshot even when the transport is retried. */
-export function gatewayBranchPrecondition(
-  state: Pick<ChatStore, 'dbMessagesMap'>,
-  { clientIds, context, historyPrecondition, messageContext = context }: ExecuteGatewayAgentParams,
-) {
-  return (
-    historyPrecondition ??
-    branchPrecondition(
-      state.dbMessagesMap?.[messageMapKey(messageContext)],
-      context,
-      clientIds?.userMessageParentId,
-    )
-  );
 }
 
 export const requireOperationGateway = (

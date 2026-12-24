@@ -97,8 +97,8 @@ describe('sanitizeVisitorError', () => {
 });
 
 describe('toVisitorMessage', () => {
-  it('keeps visitor history cursors without disclosing the creator model route', () => {
-    const metadata = { loopHistoryRev: 7, loopRoute: 'private-route', operationId: 'turn' };
+  it('does not disclose the creator model route', () => {
+    const metadata = { loopRoute: 'private-route', operationId: 'turn' };
     const visitor = toVisitorMessage(
       message({
         metadata,
@@ -112,7 +112,7 @@ describe('toVisitorMessage', () => {
         },
       }),
     );
-    expect(visitor.metadata).toEqual({ loopHistoryRev: 7, operationId: 'turn' });
+    expect(visitor.metadata).toEqual({ operationId: 'turn' });
     expect(visitor.pluginState).toEqual({
       result: { costMicros: 91, usageSummary: {}, value: 3 },
     });

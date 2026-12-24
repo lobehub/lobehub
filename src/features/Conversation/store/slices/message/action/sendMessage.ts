@@ -18,7 +18,7 @@ const throwIfAborted = (signal?: AbortSignal) => {
 
 export interface ConversationSendMessageParams extends SendMessageParams {
   /** The branch seen when a send to a Go topic was submitted, before the composer's checks. */
-  branchAtSend?: Pick<ConversationStore, 'context' | 'dbMessages' | 'displayMessages'>;
+  branchAtSend?: Pick<ConversationStore, 'context' | 'displayMessages'>;
   /** Monotonic composer submission time, kept only in this tab. */
   browserSubmittedAt?: number;
   /**
@@ -133,7 +133,6 @@ export const sendMessage = (
         // conversation took over meanwhile.
         inputEditor: preserveComposer || ownsComposer ? editor : null,
         ...(messages ? { messages } : undefined),
-        ...(branch && messages && { historyAtSend: branch.dbMessages }),
         onTopicCreated: hooks.onTopicCreated,
       })
       .catch((error) => {

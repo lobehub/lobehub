@@ -141,7 +141,6 @@ describe('Creation-time topic harness', () => {
               metadata: {
                 agentSender: { agentId: 'sender' },
                 operationId: 'op_foreign',
-                loopHistoryRev: 90,
                 loopRoute: { model: 'external' },
                 displayModel: 'preserved',
               },
@@ -200,7 +199,11 @@ describe('Creation-time topic harness', () => {
             clientId: 'prompt-' + id,
             content: 'Imported',
             createdAt: '2026-10-01T12:00:00Z',
-            metadata: { heteroSessionId: id, loopHistoryRev: 87, operationId: 'op_foreign' },
+            metadata: {
+              heteroSessionId: id,
+              loopLink: { from: 'foreign' },
+              operationId: 'op_foreign',
+            },
             role: 'user' as const,
           },
         ],

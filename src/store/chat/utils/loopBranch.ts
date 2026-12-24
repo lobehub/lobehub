@@ -1,6 +1,6 @@
 import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 
-import { isLocalOnlyMessage, LOCAL_MESSAGE_SCOPE } from './localMessages';
+import { isLocalOnlyMessage } from './localMessages';
 
 type BranchScope = Pick<ConversationContext, 'topicId' | 'threadId' | 'isNew'>;
 type Row = Pick<UIChatMessage, 'id' | 'metadata' | 'parentId' | 'role' | 'topicId' | 'threadId'>;
@@ -60,70 +60,4 @@ export function visibleLoopBranch(
   // hidden sibling's live stream must not overwrite the selected preview.
   const live = liveOperation && (!liveInHistory || visibleLive) ? liveOperation : undefined;
   return { operationId: live ?? operationId };
-}
-
-const temporary = (row: Row) =>
-  !row.id || row.id.startsWith('tmp_') || row.metadata?.scope === LOCAL_MESSAGE_SCOPE;
-
-const revisionOf = (row: Row) => {
-  if (row.role !== 'assistant' || row.metadata?.copied || temporary(row)) return;
-  const rev = row.metadata?.loopHistoryRev;
-  if (typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0) return rev;
-};
-
-/** The revision covers the topic/thread, not one regenerated answer. Only an
- * explicit persisted branch selection in this same snapshot proves a newer
- * revision is from a different answer. An unseen descendant stays a conflict. */
-export function branchPrecondition(
-  messages: readonly Row[] | undefined,
-  context: BranchScope,
-  parentId?: string,
-): { historyRev?: number } {
-  if (!context.topicId || context.isNew || !parentId || !messages) return {};
-  const parent = messages.findLast((row) => row.id === parentId);
-  if (!parent || !sameBranch(parent, context)) return {};
-  const revision = revisionOf(parent);
-  if (revision === undefined) return {};
-  const newer = messages.filter(
-    (row) => sameBranch(row, context) && (revisionOf(row) ?? -1) > revision,
-  );
-  if (!newer.length) return { historyRev: revision };
-
-  const byId = new Map<string, Row>();
-  const children = new Map<string, string[]>();
-  for (const row of messages) {
-    if (!sameBranch(row, context) || temporary(row)) continue;
-    byId.set(row.id, row);
-    if (!row.parentId || row.role === 'tool') continue;
-    const siblings = children.get(row.parentId) ?? [];
-    siblings.push(row.id);
-    children.set(row.parentId, siblings);
-  }
-  const excluded = new Set<string>();
-  const selected = new Set<string>();
-  let child: Row | undefined = parent;
-  while (child?.parentId && !selected.has(child.id)) {
-    selected.add(child.id);
-    const ancestor = byId.get(child.parentId);
-    const index = ancestor?.metadata?.activeBranchIndex;
-    const siblings = children.get(child.parentId);
-    if (typeof index === 'number' && siblings?.[index] === child.id) {
-      for (const id of siblings) if (id !== child.id) excluded.add(id);
-    }
-    child = ancestor;
-  }
-  if (child && selected.has(child.id)) return { historyRev: revision };
-  let current = revision;
-  for (const row of newer) {
-    const path = new Set<string>();
-    let id: string | null | undefined = row.id;
-    while (id && !excluded.has(id) && !path.has(id) && !selected.has(id)) {
-      path.add(id);
-      id = byId.get(id)?.parentId;
-    }
-    if (!id || !excluded.has(id)) return { historyRev: revision };
-    for (const item of path) excluded.add(item);
-    current = Math.max(current, revisionOf(row)!);
-  }
-  return { historyRev: current };
 }

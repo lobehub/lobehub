@@ -527,7 +527,6 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   isMultimodal: z.boolean().optional(),
   isSupervisor: z.boolean().optional(),
   localSystemToolSnapshots: z.array(LocalSystemToolSnapshotSchema).optional(),
-  loopHistoryRev: z.number().int().nonnegative().optional(),
   // User message an MCP App view posted; its bubble names that view.
   mcpAppSource: MessageMcpAppSourceSchema.optional(),
   // Creation provenance (agent operation that produced this message). Listed
@@ -808,8 +807,6 @@ export interface MessageMetadata {
    * Local-system tool snapshots materialized when the user sent @file mentions.
    */
   localSystemToolSnapshots?: LocalSystemToolSnapshot[];
-  /** Committed branch revision of this assistant message, assigned by the Go turn store. */
-  loopHistoryRev?: number;
 
   /**
    * Present on a user message an MCP App view posted into the conversation

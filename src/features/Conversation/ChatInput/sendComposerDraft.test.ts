@@ -89,16 +89,15 @@ describe('sendComposerDraft while project preflight is pending (#20824)', () => 
       id: 'original',
       role: 'assistant',
       topicId: topicA.topicId,
-      metadata: { loopHistoryRev: 1 },
     };
-    const other = { ...original, id: 'other', metadata: { loopHistoryRev: 2 } };
-    Object.assign(state, { dbMessages: [original], displayMessages: [original] });
+    const other = { ...original, id: 'other' };
+    Object.assign(state, { displayMessages: [original] });
     const sending = sendComposerDraft(createEditor('reply', {}).handlers, deps as any);
-    Object.assign(state, { dbMessages: [original, other], displayMessages: [other] });
+    Object.assign(state, { displayMessages: [other] });
     release();
     await sending;
     expect(sendMessage.mock.calls[0][0]).toMatchObject({
-      branchAtSend: { context: topicA, dbMessages: [original], displayMessages: [original] },
+      branchAtSend: { context: topicA, displayMessages: [original] },
     });
   });
 

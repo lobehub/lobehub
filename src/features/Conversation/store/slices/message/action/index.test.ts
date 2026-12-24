@@ -142,16 +142,14 @@ describe('sendMessage composer ownership', () => {
     const original = {
       id: 'original',
       role: 'assistant',
-      metadata: { loopHistoryRev: 1 },
     } as UIChatMessage;
-    const other = { ...original, id: 'other', metadata: { loopHistoryRev: 2 } };
+    const other = { ...original, id: 'other' };
     const context = { ...store.getState().context, topicId: 'topic-a' };
-    const branchAtSend = { context, dbMessages: [original], displayMessages: [original] };
+    const branchAtSend = { context, displayMessages: [original] };
     store.setState({ context, dbMessages: [original, other], displayMessages: [other] });
     await store.getState().sendMessage({ message: 'same', branchAtSend });
     expect(send.mock.calls[0][0]).toMatchObject({
       messages: [original],
-      historyAtSend: [original],
     });
     expect(send.mock.calls[0][0]).not.toHaveProperty('branchAtSend');
     await store.getState().sendMessage({
@@ -160,7 +158,6 @@ describe('sendMessage composer ownership', () => {
       branchAtSend,
     });
     expect(send.mock.calls[1][0]).not.toHaveProperty('messages');
-    expect(send.mock.calls[1][0]).not.toHaveProperty('historyAtSend');
   });
 
   it('sends the messages on screen after the composer checks on the previous engine', async () => {
@@ -174,7 +171,7 @@ describe('sendMessage composer ownership', () => {
     const { context } = store.getState();
     const submitted = { id: 'submitted', role: 'assistant' } as UIChatMessage;
     const latest = { id: 'latest', role: 'assistant' } as UIChatMessage;
-    const branchAtSend = { context, dbMessages: [submitted], displayMessages: [submitted] };
+    const branchAtSend = { context, displayMessages: [submitted] };
     store.setState({ dbMessages: [submitted, latest], displayMessages: [submitted, latest] });
 
     await store.getState().sendMessage({ branchAtSend, message: 'same' });
@@ -205,7 +202,6 @@ describe('sendMessage composer ownership', () => {
     const first = {
       id: 'original',
       role: 'assistant',
-      metadata: { loopHistoryRev: 2 },
     } as UIChatMessage;
     store.setState({
       editor,
@@ -234,7 +230,6 @@ describe('sendMessage composer ownership', () => {
         context: origin,
         inputEditor: null,
         messages: [first],
-        historyAtSend: [first],
       }),
     );
   });

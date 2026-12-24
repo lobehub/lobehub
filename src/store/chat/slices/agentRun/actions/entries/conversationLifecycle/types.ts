@@ -1,4 +1,4 @@
-import type { ConversationContext, SendMessageParams, UIChatMessage } from '@lobechat/types';
+import type { ConversationContext, SendMessageParams } from '@lobechat/types';
 
 import type { ChatInputEditor } from '@/features/ChatInput';
 
@@ -14,8 +14,6 @@ export interface SendMessageWithContextParams extends SendMessageParams {
    * Contains sessionId, topicId, and threadId
    */
   context: ConversationContext;
-  /** Raw counterpart of the display snapshot shown when the composer submitted. */
-  historyAtSend?: UIChatMessage[];
   /**
    * Editor owned by the calling ConversationProvider. Embedded conversations
    * must not fall back to ChatStore's global editor, which may belong to a

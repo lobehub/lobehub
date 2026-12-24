@@ -166,8 +166,6 @@ export interface ExecAgentTaskParams {
   existingMessageIds?: string[];
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds?: string[];
-  /** Revision stamped on the visible branch tail from which this command was sent. */
-  historyRev?: number;
   localDeviceId?: string;
   /**
    * Agents the user @-mentioned in this message (multi-mention). The server

@@ -36,7 +36,7 @@ export interface ComposerSendDeps {
   storeApi: {
     getState: () => Pick<
       ConversationStore,
-      'commitScheduledSend' | 'context' | 'scheduledSendAt' | 'displayMessages' | 'dbMessages'
+      'commitScheduledSend' | 'context' | 'scheduledSendAt' | 'displayMessages'
     >;
   };
 }
@@ -104,15 +104,10 @@ export const sendComposerDraft = async (
     // stays live meanwhile: the editor, the armed schedule and the open
     // conversation may all belong to a newer draft by the time this resumes.
     const editorData = getEditorData();
-    const {
-      context: sendContext,
-      scheduledSendAt,
-      dbMessages,
-      displayMessages,
-    } = storeApi.getState();
+    const { context: sendContext, scheduledSendAt, displayMessages } = storeApi.getState();
     const branchAtSend =
       sendContext.topicId && !sendContext.isNew && displayMessages?.length
-        ? { context: sendContext, dbMessages, displayMessages }
+        ? { context: sendContext, displayMessages }
         : undefined;
     const sendKey = messageMapKey(sendContext);
 

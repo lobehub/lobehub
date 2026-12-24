@@ -96,7 +96,7 @@ import {
 } from '@/store/chat/utils/activeTopicDocumentContext';
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
-import { branchPrecondition, renderedTail } from '@/store/chat/utils/loopBranch';
+import { renderedTail } from '@/store/chat/utils/loopBranch';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
@@ -236,7 +236,6 @@ export class ConversationLifecycleActionImpl {
     contextSelections,
     inputEditor,
     messages: inputMessages,
-    historyAtSend,
     firstSendWorktree,
     newTopicWorkingDirectory,
     optimisticUserMessageId,
@@ -265,7 +264,6 @@ export class ConversationLifecycleActionImpl {
     // `activeTopicId === null`. The workspace scopes the agent CLI run it may start.
     const sendOriginWorkspaceId = getActiveWorkspaceId();
     const contextKey = messageMapKey(context);
-    const originRows = historyAtSend ?? this.#get().dbMessagesMap[contextKey];
     const originDisplay =
       inputMessages ?? displayMessageSelectors.getDisplayMessagesByKey(contextKey)(this.#get());
     const sendOriginActiveTopicId = this.#get().activeTopicId || null;
@@ -1574,7 +1572,6 @@ export class ConversationLifecycleActionImpl {
         // Keep the send operation alive until admission; a later Stop interrupts the persisted turn.
         const result = await this.#get().executeGatewayAgent({
           browserSubmittedAt,
-          historyPrecondition: branchPrecondition(originRows, context, parentId),
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.
           clientIds: {

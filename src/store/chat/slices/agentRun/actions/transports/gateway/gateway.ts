@@ -75,7 +75,6 @@ import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
 import {
-  gatewayBranchPrecondition,
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   rememberAdmittedHarness,
@@ -863,7 +862,6 @@ export class GatewayActionImpl {
       ? this.#get().getOperationAbortSignal(parentOperationId)
       : undefined;
 
-    const revision = gatewayBranchPrecondition(this.#get(), params);
     const desktopDeviceHints = await resolveDesktopDeviceHints(
       executionContext.agentId,
       executionContext.topicId
@@ -882,7 +880,6 @@ export class GatewayActionImpl {
       ? undefined
       : agentShareId
         ? shareChatService.execAgentTask({
-            ...revision,
             clientCapabilities: ['go-v1'],
             commandId: clientIds?.userMessageId ?? nanoid(),
             clientIds,
@@ -907,7 +904,6 @@ export class GatewayActionImpl {
               newTopicProject: isCreateNewTopic ? { projectId, projectWorkingDirectoryId } : {},
             }),
             ...desktopDeviceHints,
-            ...revision,
             clientOperations,
             fileIds,
             replacesOperationId,

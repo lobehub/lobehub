@@ -35,23 +35,6 @@ describe('executeGatewayAgent: the composer-authored user message', () => {
     vi.clearAllMocks();
   });
 
-  it('sends the exact composer revision on a retry without re-reading the current cache', async () => {
-    const action = new GatewayActionImpl(vi.fn(), () => ({ topicDataMap: {} }) as any, undefined);
-    const request = {
-      context: { agentId: 'agent-1', topicId: 'topic-1' },
-      message: 'continue the selected branch',
-      clientIds: { userMessageId: 'new-user', userMessageParentId: 'selected' },
-      historyPrecondition: { historyRev: 4 },
-    };
-    for (let index = 0; index < 2; index++) {
-      await expect(action.executeGatewayAgent(request)).rejects.toThrow('stop');
-      expect(vi.mocked(aiAgentService.execAgentTask).mock.calls[index][0]).toMatchObject({
-        clientIds: request.clientIds,
-        historyRev: 4,
-      });
-    }
-  });
-
   // The server persists the user row on this path and replaces the optimistic
   // one with it, so whatever the start request leaves out vanishes from the
   // bubble and never reaches the agent.

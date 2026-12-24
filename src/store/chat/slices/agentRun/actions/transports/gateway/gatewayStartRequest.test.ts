@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import type { ChatStore } from '@/store/chat/store';
-import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
-import { branchPrecondition } from '@/store/chat/utils/loopBranch';
 
 import {
   interruptGatewayTaskOrThrow,
@@ -73,71 +71,6 @@ describe('admitted topic binding', () => {
     Object.assign(topic.metadata, { harness: 'go-v1' });
     rememberAdmittedHarness(state, { topicId: 'a' }, result);
     expect(update).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('branch history precondition', () => {
-  const context = { topicId: 'topic', threadId: 'thread' };
-  const parent = {
-    ...context,
-    id: 'm1',
-    role: 'assistant' as const,
-    metadata: { loopHistoryRev: 7 },
-  };
-  it('uses only the selected visible parent, including revision zero', () => {
-    const newer = { ...parent, id: 'm2', metadata: { loopHistoryRev: 8 } };
-    expect(branchPrecondition([parent, newer], context, 'm1')).toEqual({ historyRev: 7 });
-    expect(
-      branchPrecondition([{ ...parent, metadata: { loopHistoryRev: 0 } }], context, 'm1'),
-    ).toEqual({ historyRev: 0 });
-  });
-  it('accounts for a newer sibling only when this snapshot proves the selected path', () => {
-    const user = { ...context, id: 'u', role: 'user' as const, metadata: { activeBranchIndex: 0 } };
-    const selected = { ...parent, parentId: user.id };
-    const sibling = { ...parent, id: 'm2', parentId: user.id, metadata: { loopHistoryRev: 8 } };
-    const later = { ...parent, id: 'm3', parentId: 'm2', metadata: { loopHistoryRev: 10 } };
-    const snapshot = [user, selected, sibling, later];
-    expect(branchPrecondition(snapshot, context, selected.id)).toEqual({ historyRev: 10 });
-    for (const rows of [
-      [selected, sibling],
-      [user, selected, { ...sibling, id: 'tmp_optimistic' }],
-      [
-        user,
-        selected,
-        { ...sibling, metadata: { ...sibling.metadata, scope: LOCAL_MESSAGE_SCOPE } },
-      ],
-      [{ ...user, parentId: selected.id }, selected, sibling],
-      [{ ...user, metadata: { activeBranchIndex: 1 } }, selected, sibling],
-      [user, selected, { ...sibling, threadId: 'other' }],
-      [user, selected, { ...sibling, metadata: { ...sibling.metadata, copied: true } }],
-      [user, selected, { ...sibling, parentId: selected.id }],
-      [
-        ...snapshot,
-        { ...later, id: 'unseen', parentId: selected.id, metadata: { loopHistoryRev: 9 } },
-      ],
-    ])
-      expect(branchPrecondition(rows, context, selected.id)).toEqual({ historyRev: 7 });
-  });
-
-  it('omits revisions for other topics, new branches, legacy rows or missing parents', () => {
-    for (const target of [
-      { ...context, isNew: true },
-      { ...context, threadId: 'other' },
-      { topicId: 'other' },
-      {},
-    ]) {
-      expect(branchPrecondition([parent], target, 'm1')).toEqual({});
-    }
-    const copy = { ...parent, metadata: { ...parent.metadata, copied: true } };
-    expect(branchPrecondition([copy], context, copy.id)).toEqual({});
-    expect(branchPrecondition([parent], context, 'other')).toEqual({});
-    expect(branchPrecondition([parent], context)).toEqual({});
-    expect(branchPrecondition([{ ...parent, role: 'user' }], context, 'm1')).toEqual({});
-    for (const value of [undefined, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-      expect(
-        branchPrecondition([{ ...parent, metadata: { loopHistoryRev: value } }], context, 'm1'),
-      ).toEqual({});
-    }
   });
 });
 

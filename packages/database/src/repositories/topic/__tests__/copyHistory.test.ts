@@ -69,7 +69,7 @@ async function seed(isBound: boolean, defaultGo: boolean) {
       traceId: 'old',
       observationId: 'old-observation',
       content: 'answer',
-      metadata: { operationId: 'source', loopHistoryRev: 9, usage: { totalTokens: 17 } },
+      metadata: { operationId: 'source', usage: { totalTokens: 17 } },
     },
     { ...row, id: 'next', role: 'user', parentId: 'answer', content: 'again' },
     { ...row, id: 'sibling', role: 'assistant', parentId: 'q', content: 'from another branch' },

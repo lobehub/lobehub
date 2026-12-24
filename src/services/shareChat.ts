@@ -27,8 +27,6 @@ export interface ShareChatExecParams {
    * ids of anyone else's files are rejected rather than leaked.
    */
   fileIds?: string[];
-  /** Committed revision of the visitor’s own visible parent. */
-  historyRev?: number;
   /** Resumes only: the pending tool message (or assistant) the resume continues from. */
   parentMessageId?: string;
   prompt: string;
