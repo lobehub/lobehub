@@ -18,6 +18,7 @@ import { loroServiceOf } from './loroService';
 import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offlineEdits';
 import { getPresenceColor, type PresenceAwarenessData } from './presence';
 import { PAGE_ROOM_UNREADABLE_CODE, PageCollabProvider } from './provider';
+import { reopenOnStoredBody } from './reopenOnStoredBody';
 import { restoreOfflineEditsToStoredBody } from './restoreToStoredBody';
 import {
   markRoomTooLarge,
@@ -125,6 +126,7 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
             // Leaving the room tears this session down; the page reopens on its
             // stored body, which saves under the edit lock.
             leaveRoom: () => markRoomTooLarge(documentId!),
+            reopenOnStoredBody: () => void reopenOnStoredBody(documentId!),
             setCollab,
           }),
         onCapacity: (capacity) => setCollab({ capacity }),

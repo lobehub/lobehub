@@ -60,12 +60,18 @@ export interface RoomRefusalTarget extends Pick<RoomStatusTarget, 'getCollab' | 
   largeDocument: boolean;
   /** Leaves the room for the session: the page reopens on its stored body. */
   leaveRoom: () => void;
+  /**
+   * Leaves a dropped size-blocked room for the session, discarding the room's
+   * body for the one the server stored ({@link reopenOnStoredBody}).
+   */
+  reopenOnStoredBody: () => void;
 }
 
 /**
  * Applies a room's refusal ({@link resolveRoomRefusal}). A page that leaves the
  * room keeps the edits the room never took (typed offline, before it rejoined),
- * except a size-blocked room's: those are the ones the size limit refused.
+ * except a size-blocked room's: those are the ones the size limit refused, so
+ * it reopens on the body the server stored instead of the room's.
  */
 export const applyRoomRefusal = (reason: PageCollabBlockedReason, target: RoomRefusalTarget) => {
   const collab = target.getCollab();
@@ -80,6 +86,10 @@ export const applyRoomRefusal = (reason: PageCollabBlockedReason, target: RoomRe
     target.setCollab({ blocked: reason });
     return;
   }
-  if (!sizeBlocked) target.keepOfflineEdits();
+  if (sizeBlocked) {
+    target.reopenOnStoredBody();
+    return;
+  }
+  target.keepOfflineEdits();
   target.leaveRoom();
 };
