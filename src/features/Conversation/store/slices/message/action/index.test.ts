@@ -131,10 +131,14 @@ describe('sendMessage composer ownership', () => {
     expect(store.getState().inputMessage).toBe('keep this draft');
   });
 
-  it('forwards one submission snapshot, ignoring it after a media transaction migrates', async () => {
+  it('forwards the submission snapshot of a Go topic, ignoring it after a media transaction migrates', async () => {
     const store = createTestStore();
     const send = vi.fn().mockResolvedValue(undefined);
-    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage: send } as any);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({
+      sendMessage: send,
+      topicDataMap: {},
+      topicDetailMap: { 'topic-a': { id: 'topic-a', metadata: { harness: 'go-v1' } } },
+    } as any);
     const original = {
       id: 'original',
       role: 'assistant',
@@ -157,6 +161,30 @@ describe('sendMessage composer ownership', () => {
     });
     expect(send.mock.calls[1][0]).not.toHaveProperty('messages');
     expect(send.mock.calls[1][0]).not.toHaveProperty('historyAtSend');
+  });
+
+  it('sends the messages on screen after the composer checks on the previous engine', async () => {
+    const store = createTestStore();
+    const send = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({
+      sendMessage: send,
+      topicDataMap: {},
+      topicDetailMap: { 'topic-1': { id: 'topic-1', metadata: {} } },
+    } as any);
+    const { context } = store.getState();
+    const submitted = { id: 'submitted', role: 'assistant' } as UIChatMessage;
+    const latest = { id: 'latest', role: 'assistant' } as UIChatMessage;
+    const branchAtSend = { context, dbMessages: [submitted], displayMessages: [submitted] };
+    store.setState({ dbMessages: [submitted, latest], displayMessages: [submitted, latest] });
+
+    await store.getState().sendMessage({ branchAtSend, message: 'same' });
+    expect(send.mock.calls[0][0].messages).toEqual([submitted, latest]);
+
+    store.setState({ context: { ...context, topicId: 'topic-2' } });
+    await store
+      .getState()
+      .sendMessage({ branchAtSend, conversationContext: context, message: 'switched' });
+    expect(send.mock.calls[1][0]).not.toHaveProperty('messages');
   });
 
   /**
