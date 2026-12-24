@@ -11,7 +11,7 @@ const lineageOf = (parentOperationId: string | null, lineage: object) =>
     parentOperationId,
     status: 'running',
     userId: 'user',
-  } as HostOperation).origin?.lineage;
+  } as unknown as HostOperation).origin?.lineage;
 
 // The rounds that repair or verify a result have a parent too, but they are
 // runs of their own: they may start sub-agents, and their end is announced.
