@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 // The grant types.
@@ -111,9 +113,19 @@ func (c *Client) AllowsOrigin(origin string) bool {
 	})
 }
 
+// hostNames converts a host as browsers do: it takes what they take, such as an
+// underscore.
+var hostNames = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.StrictDomainName(false), idna.CheckHyphens(false))
+
 // Origin is the origin of a URL as browsers write it.
 func Origin(u *url.URL) string {
 	scheme, host := strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+	if name, err := hostNames.ToASCII(u.Hostname()); err == nil && !strings.Contains(name, ":") {
+		host = name
+		if port := u.Port(); port != "" {
+			host += ":" + port
+		}
+	}
 	switch scheme {
 	case "http":
 		host = strings.TrimSuffix(host, ":80")

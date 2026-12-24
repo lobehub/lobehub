@@ -8,6 +8,7 @@ import {
   authorizeUrl,
   codeOf,
   confirmDevice,
+  DESKTOP_REDIRECT,
   insertApp,
   interactionOf,
   redeem,
@@ -331,11 +332,28 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(decodeJwt(access_token).sub).toBe('user_b');
   });
 
-  it('sends a signed-out user to sign in first', async () => {
-    const page = await openBrowser().authorize();
+  it.each([
+    ['a web app', {}, '/oidc/session-sign-in/'],
+    ['a web app that names the user', { prompt: 'login' }, '/oidc/confirm-sign-in/'],
+    [
+      'the desktop app',
+      { client_id: 'lobehub-desktop', redirect_uri: DESKTOP_REDIRECT },
+      '/oidc/confirm-sign-in/',
+    ],
+  ])('sends a signed-out user of %s to sign in first', async (_, changes, next) => {
+    const person = openBrowser();
+    const page = await person.authorize(changes);
     const { pathname, searchParams } = new URL(page.headers.location, APP_URL);
     expect(pathname).toBe('/signin');
-    expect(searchParams.get('callbackUrl')).toMatch('/oidc/session-sign-in/');
+    const callback = searchParams.get('callbackUrl')!;
+    expect(callback).toMatch(`${APP_URL}${next}`);
+
+    person.web.userId = 'user_a';
+    const back = await person.goOn(await person.web.send(callback.slice(APP_URL.length)));
+    expect(interactionOf(back)).toBeDefined();
+    // The authorization is still good for the answer.
+    const answered = await person.answer(back);
+    expect(answered.headers.location).not.toMatch('/signin');
   });
 
   it('tells the client what the user or the request does not allow', async () => {

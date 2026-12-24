@@ -45,6 +45,8 @@ func TestAnAnswerKeepsHowTheClientReachedTheService(t *testing.T) {
 
 // The automatic page signs the user in without them. A client that wants to
 // know when the user signed in must not get the time of that.
+// The page for that does not send somebody who is signed out to sign in, but the
+// address below /oidc does.
 func TestTheUserIsAskedWhenTheClientWantsTheTime(t *testing.T) {
 	app, _ := url.Parse("https://lobehub.test")
 	for _, it := range []struct {
@@ -53,9 +55,9 @@ func TestTheUserIsAskedWhenTheClientWantsTheTime(t *testing.T) {
 		page   string
 	}{
 		{page: "/oidc/session-sign-in/"},
-		{client: clients.Client{RequireAuthTime: true}, page: "/oauth/consent/"},
-		{params: Params{"max_age": "60"}, page: "/oauth/consent/"},
-		{params: Params{"prompt": "login"}, page: "/oauth/consent/"},
+		{client: clients.Client{RequireAuthTime: true}, page: "/oidc/confirm-sign-in/"},
+		{params: Params{"max_age": "60"}, page: "/oidc/confirm-sign-in/"},
+		{params: Params{"prompt": "login"}, page: "/oidc/confirm-sign-in/"},
 	} {
 		it.client.ID, it.client.ApplicationType = "app", "web"
 		r := &request{
