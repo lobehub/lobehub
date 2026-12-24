@@ -75,9 +75,9 @@ type ownPictures struct {
 	list []*Picture
 }
 
-func (o *ownPictures) Asset(url string, use provider.Use) (provider.Asset, bool) {
+func (o *ownPictures) Asset(url string, need provider.Need) (provider.Asset, bool) {
 	asset, found := o.load(url)
-	if use != provider.Picture || !found {
+	if need.Use != provider.Picture || !found {
 		return asset, found
 	}
 	legacy := asset.Sent

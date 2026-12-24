@@ -93,7 +93,7 @@ func pictures(ctx context.Context, m *media, addresses ...string) []provider.Ass
 	for {
 		out := make([]provider.Asset, len(addresses))
 		for i, address := range addresses {
-			out[i], _ = f.Asset(address, provider.Picture)
+			out[i], _ = f.Asset(address, provider.Need{Use: provider.Picture, Limit: provider.DownloadLimit})
 		}
 		if !f.fetch() {
 			return out
@@ -139,6 +139,7 @@ func TestANewPictureInTwoRequestsIsMadeOnce(t *testing.T) {
 		_, _ = out.Write(large)
 	})
 	times := counted(u.media)
+	key := keyOf("https://files/new", provider.Need{Use: provider.Picture, Limit: provider.DownloadLimit})
 	gone, leave := context.WithCancel(t.Context())
 	var all sync.WaitGroup
 	all.Go(func() { pictures(gone, u.media, "https://files/new") })
@@ -147,10 +148,10 @@ func TestANewPictureInTwoRequestsIsMadeOnce(t *testing.T) {
 	for i := range got {
 		all.Go(func() { got[i] = pictures(t.Context(), u.media, "https://files/new") })
 	}
-	waitFor(t, func() bool { return u.media.loads.waiting("picture https://files/new") == 4 })
+	waitFor(t, func() bool { return u.media.loads.waiting(key) == 4 })
 	// The one who asked first gives up. The others still get the file.
 	leave()
-	waitFor(t, func() bool { return u.media.loads.waiting("picture https://files/new") == 3 })
+	waitFor(t, func() bool { return u.media.loads.waiting(key) == 3 })
 	close(both)
 	all.Wait()
 	if len(shelf.said) != 1 || times.Load() != 1 {
@@ -264,18 +265,18 @@ func TestVideosAreChecked(t *testing.T) {
 		out.Header().Set("Content-Type", kind)
 		out.WriteHeader(status)
 	})
-	if err := u.media.file(t.Context(), "https://files/1", true).Err; err != nil {
+	if err := u.media.file(t.Context(), "https://files/1", provider.Need{Use: provider.Video, Limit: 100}).Err; err != nil {
 		t.Error(err)
 	}
 	kind = "text/html"
-	if err := u.media.file(t.Context(), "https://files/2", true).Err; err == nil {
+	if err := u.media.file(t.Context(), "https://files/2", provider.Need{Use: provider.Video, Limit: 100}).Err; err == nil {
 		t.Error("a page is no video")
 	}
-	if err := u.media.file(t.Context(), "https://files/2", false).Err; err != nil {
+	if err := u.media.file(t.Context(), "https://files/2", provider.Need{Limit: 100}).Err; err != nil {
 		t.Error(err)
 	}
 	kind, status = "video/mp4", 404
-	if err := u.media.file(t.Context(), "https://files/3", true).Err; err == nil {
+	if err := u.media.file(t.Context(), "https://files/3", provider.Need{Use: provider.Video, Limit: 100}).Err; err == nil {
 		t.Error("a missing video was taken")
 	}
 }

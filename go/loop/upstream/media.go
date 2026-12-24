@@ -9,10 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
@@ -23,8 +21,6 @@ const (
 	// Of a picture over the limits only what is sent counts.
 	mediaKept = 256 << 20
 	headsKept = 10_000
-	// videoTime is the limit of videoToBase64.ts.
-	videoTime = 30 * time.Second
 	// loading and encoding are how many files at once.
 	loading  = 8
 	encoding = 2
@@ -62,12 +58,12 @@ func (m *media) open(ctx context.Context) *files {
 }
 
 // Asset implements provider.Assets.
-func (f *files) Asset(address string, use provider.Use) (provider.Asset, bool) {
-	key := strconv.Itoa(int(use)) + " " + address
+func (f *files) Asset(address string, need provider.Need) (provider.Asset, bool) {
+	key := keyOf(address, need)
 	if asset, ok := f.got[key]; ok {
 		return asset, true
 	}
-	if use == provider.Headers {
+	if need.Use == provider.Headers {
 		if head, ok := f.heads.get(address); ok {
 			return provider.Asset{Head: head}, true
 		}
@@ -75,12 +71,17 @@ func (f *files) Asset(address string, use provider.Use) (provider.Asset, bool) {
 		return provider.Asset{}, false
 	}
 	f.want[key] = func() provider.Asset {
-		if use == provider.Picture {
-			return f.picture(f.ctx, address)
+		if need.Use == provider.Picture {
+			return f.picture(f.ctx, address, need)
 		}
-		return f.file(f.ctx, address, use == provider.Video)
+		return f.file(f.ctx, address, need)
 	}
 	return provider.Asset{}, false
+}
+
+// keyOf tells needs apart. What is too much for one is not for another.
+func keyOf(address string, need provider.Need) string {
+	return fmt.Sprintf("%d %d %d %s", need.Use, need.Limit, need.Within, address)
 }
 
 // Inline implements provider.Assets.
@@ -128,7 +129,7 @@ func contentKey(m provider.Media) string {
 
 // picture loads a file to be sent as base64. The original of a large one is not
 // remembered: a few of them would push out what other conversations need.
-func (m *media) picture(ctx context.Context, address string) provider.Asset {
+func (m *media) picture(ctx context.Context, address string, need provider.Need) provider.Asset {
 	if content, ok := m.made.get(address); ok {
 		if kept, ok := m.files.get(content); ok {
 			return provider.Asset{Sent: kept}
@@ -137,8 +138,8 @@ func (m *media) picture(ctx context.Context, address string) provider.Asset {
 	if kept, ok := m.files.get("file " + address); ok {
 		return m.asSent(ctx, address, kept)
 	}
-	asset, err := m.loads.do(ctx, "picture "+address, func(ctx context.Context) (provider.Asset, error) {
-		source, err := m.download(ctx, address, false)
+	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (provider.Asset, error) {
+		source, err := m.download(ctx, address, need)
 		if err != nil {
 			return provider.Asset{}, err
 		}
@@ -193,16 +194,19 @@ func (m *media) fitted(ctx context.Context, source provider.Media) *provider.Med
 }
 
 // file loads a file to be sent as it is.
-func (m *media) file(ctx context.Context, address string, video bool) provider.Asset {
+func (m *media) file(ctx context.Context, address string, need provider.Need) provider.Asset {
 	key := "file " + address
-	if video {
+	if need.Use == provider.Video {
 		key = "video " + address
 	}
 	if kept, ok := m.files.get(key); ok {
+		if len(kept.Data) > need.Limit {
+			return provider.Asset{Err: provider.ErrTooLarge}
+		}
 		return provider.Asset{Source: kept}
 	}
-	asset, err := m.loads.do(ctx, key, func(ctx context.Context) (provider.Asset, error) {
-		source, err := m.download(ctx, address, video)
+	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (provider.Asset, error) {
+		source, err := m.download(ctx, address, need)
 		if err == nil {
 			m.files.put(key, source, len(source.Data))
 		}
@@ -212,34 +216,44 @@ func (m *media) file(ctx context.Context, address string, video bool) provider.A
 	return asset
 }
 
+// errTooSlow has the words of node-fetch for a download that ran out of time.
+var errTooSlow = errors.New("Fetch failed: The operation was aborted.")
+
 // download gets a file. Like TypeScript it asks for a good status and a type
 // only of a video.
-func (m *media) download(ctx context.Context, address string, video bool) (*provider.Media, error) {
-	if video {
-		limited, cancel := context.WithTimeout(ctx, videoTime)
+func (m *media) download(ctx context.Context, address string, need provider.Need) (*provider.Media, error) {
+	failed := func(err error) error { return fetchFailed(address, err) }
+	if need.Within > 0 {
+		limited, cancel := context.WithTimeoutCause(ctx, need.Within, errTooSlow)
 		defer cancel()
 		ctx = limited
+		failed = func(err error) error {
+			if context.Cause(limited) == errTooSlow {
+				return errTooSlow
+			}
+			return fetchFailed(address, err)
+		}
 	}
 	answer, err := m.ask(ctx, http.MethodGet, address, m.web.media, m.agent)
 	if err != nil {
-		return nil, fetchFailed(address, err)
+		return nil, failed(err)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	kind := answer.Header.Get("Content-Type")
+	video, kind := need.Use == provider.Video, answer.Header.Get("Content-Type")
 	if video && (answer.StatusCode < 200 || answer.StatusCode > 299) {
 		return nil, fmt.Errorf("Failed to fetch video: %s", answer.Status)
 	}
 	if video && !strings.HasPrefix(kind, "video/") {
 		return nil, errors.New("URL does not point to a valid video file")
 	}
-	if answer.ContentLength > provider.DownloadLimit {
+	if answer.ContentLength > int64(need.Limit) {
 		return nil, provider.ErrTooLarge
 	}
-	data, err := io.ReadAll(io.LimitReader(answer.Body, provider.DownloadLimit+1))
+	data, err := io.ReadAll(io.LimitReader(answer.Body, int64(need.Limit)+1))
 	if err != nil {
-		return nil, fetchFailed(address, err)
+		return nil, failed(err)
 	}
-	if len(data) > provider.DownloadLimit {
+	if len(data) > need.Limit {
 		return nil, provider.ErrTooLarge
 	}
 	return &provider.Media{MIME: kind, Data: data}, nil

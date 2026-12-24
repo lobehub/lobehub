@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 )
@@ -480,11 +481,11 @@ func (c *conversion) completionPart(runtime openAIRuntime, part *js.Object) (*js
 				return part, nil
 			}
 		}
-		use := Content
+		need := wholeFile
 		if kind == "video_url" {
-			use = Video
+			need = Need{Use: Video, Limit: DownloadLimit, Within: videoTime}
 		}
-		source, err := c.download(uri, use, DownloadLimit)
+		source, err := c.download(uri, need)
 		if source == nil {
 			if kind == "video_url" {
 				err = nil // logged by the TypeScript runtime, which then sends the URL
@@ -506,12 +507,22 @@ func dataURI(mime string, data []byte) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
+// videoTime is how long the TypeScript runtime waits for a video.
+const videoTime = 30 * time.Second
+
+// wholeFile is what most conversions need.
+var wholeFile = Need{Use: Content, Limit: DownloadLimit}
+
 // download returns nil without an error after noting the file as a missing input.
-func (c *conversion) download(uri string, use Use, limit int) (*Media, error) {
+func (c *conversion) download(uri string, need Need) (*Media, error) {
+	limit := need.Limit
 	switch scheme := urlScheme(uri); scheme {
 	case "http", "https":
 	case "data":
 		if source, ok := readDataURL(uri); ok {
+			if len(source.Data) > limit {
+				return nil, tooLarge(limit)
+			}
 			return source, nil
 		}
 		return nil, undownloaded(errors.New("Fetch failed: malformed data: URI"), limit, "AgentRuntimeError")
@@ -525,7 +536,7 @@ func (c *conversion) download(uri string, use Use, limit int) (*Media, error) {
 		return nil, nil
 	}
 	if c.Assets != nil {
-		asset, ok := c.Assets.Asset(uri, use)
+		asset, ok := c.Assets.Asset(uri, need)
 		switch {
 		case asset.Err != nil:
 			return nil, undownloaded(asset.Err, limit, "AgentRuntimeError")
@@ -551,7 +562,7 @@ func (c *conversion) inputAudio(runtime openAIRuntime, part *js.Object) (*js.Obj
 		if !isURL(uri) {
 			return nil, badInput("Invalid audio URL: " + uri)
 		}
-		source, err := c.download(uri, Content, audioLimit)
+		source, err := c.download(uri, Need{Use: Content, Limit: audioLimit})
 		if source == nil {
 			return part, err
 		}

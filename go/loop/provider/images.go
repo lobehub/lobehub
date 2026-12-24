@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "golang.org/x/image/webp"
 
@@ -27,7 +28,7 @@ type Asset struct {
 	// Head is the answer to the HEAD request that decides whether Gemini gets
 	// the link or the content.
 	Head *Head
-	// Err is why the file could not be downloaded, ErrTooLarge when it exceeds DownloadLimit.
+	// Err is why the file could not be downloaded, ErrTooLarge when it exceeds the limit.
 	Err error
 }
 
@@ -71,10 +72,20 @@ const (
 	Headers
 )
 
+// Need is a file as a conversion asks for it.
+type Need struct {
+	Use Use
+	// Limit is the most bytes the file may have. Of a larger one there is only
+	// ErrTooLarge: it must not get into memory.
+	Limit int
+	// Within is how long the download may take, 0 for as long as it needs.
+	Within time.Duration
+}
+
 // Assets finds media by the URL in the message. A file it does not have is a
 // missing input of the conversion.
 type Assets interface {
-	Asset(url string, use Use) (Asset, bool)
+	Asset(url string, need Need) (Asset, bool)
 	// Inline finds the encoded form of an image over the limits that arrived as a data URI.
 	Inline(mime string, data []byte) (Asset, bool)
 }
@@ -132,7 +143,7 @@ func (c *conversion) resolveImage(uri string) (*inlineImage, error) {
 			return nil, undownloaded(errors.New("Fetch failed: Invalid URL"), DownloadLimit, "ProviderBizError")
 		}
 		if c.Assets != nil {
-			asset, found = c.Assets.Asset(uri, Picture)
+			asset, found = c.Assets.Asset(uri, Need{Use: Picture, Limit: DownloadLimit})
 		}
 		if asset.Err != nil {
 			return nil, undownloaded(asset.Err, DownloadLimit, "ProviderBizError")
@@ -169,8 +180,10 @@ func undownloaded(err error, limit int, kind string) error {
 	return &RefusedError{Type: kind, Message: message}
 }
 
+const inputTooLarge = "InputFileTooLarge"
+
 func tooLarge(limit int) error {
-	return &RefusedError{Type: "InputFileTooLarge", Message: "Remote binary exceeds the " + strconv.Itoa(limit) + "-byte download limit"}
+	return &RefusedError{Type: inputTooLarge, Message: "Remote binary exceeds the " + strconv.Itoa(limit) + "-byte download limit"}
 }
 
 // inlineImages is inlineImagesWithinBudget.

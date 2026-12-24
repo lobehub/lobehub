@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"math"
 	"regexp"
 	"slices"
@@ -155,6 +156,8 @@ func moonshotPayload(_ *conversion, payload *js.Object) (*js.Object, error) {
 const kimiVideoLimit = 100 * megabyte
 
 // inlineVideos downloads remote videos, which Kimi's Messages endpoint refuses.
+// Each may have what those before it left of the limit. So a conversion asks for
+// one at a time, and stops at the first that it does not have yet.
 func (c *conversion) inlineVideos(messages []any) ([]any, error) {
 	left := kimiVideoLimit
 	out := slices.Clone(messages)
@@ -171,15 +174,15 @@ func (c *conversion) inlineVideos(messages []any) ([]any, error) {
 			if left <= 0 {
 				return nil, tooLarge(kimiVideoLimit)
 			}
-			source, err := c.download(uri, Content, DownloadLimit)
-			if err != nil {
-				return nil, err
-			}
-			if source == nil {
-				continue
-			}
-			if len(source.Data) > left {
+			source, err := c.download(uri, Need{Use: Content, Limit: left, Within: videoTime})
+			var refused *RefusedError
+			switch {
+			case errors.As(err, &refused) && refused.Type == inputTooLarge:
 				return nil, tooLarge(kimiVideoLimit)
+			case err != nil:
+				return nil, err
+			case source == nil:
+				return nil, &MissingError{Inputs: c.missing}
 			}
 			encoded := dataURI(FileType(source.MIME, source.Data), source.Data)
 			left -= (len(source.Data) + 2) / 3 * 4 * 3 / 4

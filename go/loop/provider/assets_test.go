@@ -15,8 +15,12 @@ import (
 
 type heldAssets map[Use]Asset
 
-func (h heldAssets) Asset(_ string, use Use) (Asset, bool) { asset, ok := h[use]; return asset, ok }
-func (h heldAssets) Inline(string, []byte) (Asset, bool)   { return Asset{}, false }
+func (h heldAssets) Asset(_ string, need Need) (Asset, bool) {
+	asset, ok := h[need.Use]
+	return asset, ok
+}
+
+func (h heldAssets) Inline(string, []byte) (Asset, bool) { return Asset{}, false }
 
 func mediaCall(apiType, model, kind string, assets Assets) *Call {
 	part := js.Obj("type", kind, kind, js.Obj("url", "https://files.example/a"))

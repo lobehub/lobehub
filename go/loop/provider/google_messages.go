@@ -175,7 +175,7 @@ func (c *conversion) googlePart(sent googleModel, part *js.Object) (*js.Object, 
 			return external, err
 		}
 	}
-	source, err := c.download(uri, Content, DownloadLimit)
+	source, err := c.download(uri, wholeFile)
 	if source == nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (c *conversion) googlePart(sent googleModel, part *js.Object) (*js.Object, 
 func (c *conversion) externalFile(uri string) (external *js.Object, inline bool, err error) {
 	var head *Head
 	if c.Assets != nil {
-		if asset, ok := c.Assets.Asset(uri, Headers); ok {
+		if asset, ok := c.Assets.Asset(uri, Need{Use: Headers}); ok {
 			head = asset.Head
 		}
 	}

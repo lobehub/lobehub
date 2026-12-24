@@ -222,7 +222,7 @@ func (a *assets) load(key string) (provider.Asset, bool) {
 	return asset, true
 }
 
-func (a *assets) Asset(url string, _ provider.Use) (provider.Asset, bool) {
+func (a *assets) Asset(url string, _ provider.Need) (provider.Asset, bool) {
 	return a.load(url)
 }
 
