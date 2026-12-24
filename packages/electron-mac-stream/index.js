@@ -72,6 +72,7 @@ const pasteboardReadsSilently = (name) => requireBinding().pasteboardReadsSilent
 
 const screenLocked = () => requireBinding().screenLocked();
 
+const displayAsleep = () => requireBinding().displayAsleep();
 const declareUserActivity = () => requireBinding().declareUserActivity();
 
 const typeText = (text) => requireBinding().typeText(text);
@@ -134,6 +135,7 @@ module.exports = {
   readSyncablePasteboard,
   currentCursor,
   declareUserActivity,
+  displayAsleep,
   lockScreen,
   screenLocked,
   tapKey,
