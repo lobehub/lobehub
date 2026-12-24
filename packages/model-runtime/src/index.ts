@@ -45,6 +45,7 @@ export {
 } from './errors';
 export * from './helpers';
 export { LobeAkashChatAI } from './providers/akashchat';
+export { LobeAinestraAI } from './providers/ainestra';
 export { LobeAntGroupAI } from './providers/antgroup';
 export { LobeAnthropicAI } from './providers/anthropic';
 export * from './providers/anthropic/modelId';
