@@ -8,7 +8,11 @@ import ToolTitle from './ToolTitle';
 // runCommand label to a fixed echo so assertions can match on it verbatim.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => (key.startsWith('builtins.') ? (key.split('.').at(-1) ?? key) : key),
+    t: (key: string) => {
+      // A tool without its own copy.
+      if (key.startsWith('builtins.some-database.')) return '';
+      return key.startsWith('builtins.') ? (key.split('.').at(-1) ?? key) : key;
+    },
   }),
 }));
 
@@ -88,6 +92,16 @@ describe('ToolTitle', () => {
     render(<ToolTitle apiName={'create_issue'} args={args} identifier={'linear'} />);
 
     expect(screen.getByText('create_issue')).toBeInTheDocument();
+  });
+
+  it('titles a running call as running, and a settled one as done', () => {
+    const { rerender } = render(
+      <ToolTitle isLoading apiName={'execute'} identifier={'some-database'} />,
+    );
+    expect(screen.getByText('Running an operation')).toBeInTheDocument();
+
+    rerender(<ToolTitle apiName={'execute'} identifier={'some-database'} />);
+    expect(screen.getByText('Ran an operation')).toBeInTheDocument();
   });
 
   describe('model-written description rendering', () => {

@@ -1,3 +1,4 @@
+import { CalculatorApiName, CalculatorIdentifier } from '@lobechat/builtin-tool-calculator';
 import {
   formatBrowserMcpShortLabel,
   formatLinearMcpShortLabel,
@@ -12,11 +13,13 @@ import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
 
 import {
+  CALCULATOR_EXECUTE_DISPLAY_NAME,
   TIME_MS_PER_SECOND,
   TOOL_API_DISPLAY_NAMES,
   TOOL_HEADLINE_DETAIL_MAX_CHARS,
   TOOL_HEADLINE_DETAIL_TRUNCATE_LEN,
   TOOL_HEADLINE_TRUNCATION_SUFFIX,
+  toRunningDisplayNameKey,
   WORKFLOW_MARKDOWN_HEADING_MAX_LEVEL,
   WORKFLOW_PROSE_HEADLINE_MAX_CHARS,
   WORKFLOW_PROSE_LIST_MARKER_MAX_TAIL_WORD_CHARS,
@@ -44,22 +47,41 @@ const toTitleCase = (apiName: string): string => {
     .trim();
 };
 
-export const getToolDisplayName = (apiName: string): string => {
+interface ToolLabelOptions {
+  /** The tool the api belongs to; api names such as `execute` repeat across tools. */
+  identifier?: string;
+  /** Still running: "Running a command" instead of the settled "Ran a command". */
+  isRunning?: boolean;
+}
+
+const getDisplayNameKey = (apiName: string, identifier?: string): string | undefined =>
+  apiName === CalculatorApiName.execute &&
+  identifier &&
+  normalizeBuiltinToolIdentifier(identifier) === CalculatorIdentifier
+    ? CALCULATOR_EXECUTE_DISPLAY_NAME
+    : TOOL_API_DISPLAY_NAMES[apiName];
+
+export const getToolDisplayName = (
+  apiName: string,
+  { identifier, isRunning = false }: ToolLabelOptions = {},
+): string => {
   const linearLabel = formatLinearMcpShortLabel(apiName);
   if (linearLabel) return linearLabel;
 
   // MCP wire names title-case into gibberish ("Mcp  lobe cc  browser navigate"),
   // so the browser tools resolve to their own labels before the fallback.
-  const browserLabel = formatBrowserMcpShortLabel(apiName, (key, defaultValue) =>
-    t(key, { defaultValue, ns: 'chat' }),
+  const browserLabel = formatBrowserMcpShortLabel(
+    apiName,
+    (key, defaultValue) => t(key, { defaultValue, ns: 'chat' }),
+    isRunning,
   );
   if (browserLabel) return browserLabel;
 
   const defaultValue = toTitleCase(apiName);
-  const key = TOOL_API_DISPLAY_NAMES[apiName];
+  const key = getDisplayNameKey(apiName, identifier);
   if (!key) return defaultValue;
 
-  return t(key, { defaultValue, ns: 'chat' });
+  return t(isRunning ? toRunningDisplayNameKey(key) : key, { defaultValue, ns: 'chat' });
 };
 
 export const getToolSummaryText = (tools: ChatToolPayloadWithResult[]): string => {
@@ -103,19 +125,51 @@ export const getWorkflowCompletionStatus = (
   return 'partial';
 };
 
+/** No settled result yet, and nobody stopped or declined the call. */
+const isToolRunning = (tool: ChatToolPayloadWithResult): boolean => {
+  const status = tool.intervention?.status;
+  if (status === 'aborted' || status === 'rejected') return false;
+  return (
+    tool.result == null ||
+    tool.result.content === LOADING_FLAT ||
+    isPendingMcpToolResult(tool.result)
+  );
+};
+
+/**
+ * A builtin tool's own per-API copy. Most of it is tense-neutral ("Run command")
+ * and serves both phases; copy that reads as done ("Opened page") has an
+ * in-progress twin under `apiNameRunning`.
+ */
+export const getBuiltinApiLabel = (
+  translate: (key: string) => string,
+  identifier: string,
+  apiName: string,
+  isRunning?: boolean,
+): string => {
+  const prefix = `builtins.${normalizeBuiltinToolIdentifier(identifier)}`;
+  const running = isRunning ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
+  return running || translate(`${prefix}.apiName.${apiName}`);
+};
+
 /**
  * Identifier-aware action label ("Run command" / 执行命令) — the same builtin
  * per-API copy the collapsed inspector rows use; workflow display name (or
  * title-cased apiName) otherwise.
  */
 const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
+  const isRunning = isToolRunning(tool);
   const builtinLabel = tool.identifier
-    ? t(`builtins.${normalizeBuiltinToolIdentifier(tool.identifier)}.apiName.${tool.apiName}`, {
-        defaultValue: '',
-        ns: 'plugin',
-      })
+    ? getBuiltinApiLabel(
+        (key) => t(key, { defaultValue: '', ns: 'plugin' }),
+        tool.identifier,
+        tool.apiName,
+        isRunning,
+      )
     : '';
-  return builtinLabel || getToolDisplayName(tool.apiName);
+  return (
+    builtinLabel || getToolDisplayName(tool.apiName, { identifier: tool.identifier, isRunning })
+  );
 };
 
 const parseToolArgs = (tool: ChatToolPayloadWithResult): Record<string, unknown> | undefined => {

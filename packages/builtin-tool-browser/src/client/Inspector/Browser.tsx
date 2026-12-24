@@ -128,13 +128,16 @@ export const BrowserInspector = memo<BuiltinInspectorProps<BrowserArgs>>(
   ({ apiName, args, partialArgs, isArgumentsStreaming, isLoading }) => {
     const { t } = useTranslation('plugin');
     const browserApiName = apiName as BrowserApiNameType;
-    const label = t(`builtins.lobe-browser.apiName.${browserApiName}` as any);
+    const isRunning = isArgumentsStreaming || isLoading;
+    const label = t(
+      `builtins.lobe-browser.${isRunning ? 'apiNameRunning' : 'apiName'}.${browserApiName}` as any,
+    );
     const value = getChipValue(browserApiName, args || partialArgs || {});
     const Icon = API_ICONS[browserApiName];
 
     return (
       <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
+        <span className={cx(isRunning && shinyTextStyles.shinyText)}>
           {value ? `${label}:` : label}
         </span>
         {value && Icon && (
