@@ -7,17 +7,14 @@ import { getResourceMeta } from '@/server/services/resourcePermission';
 import { type PageCollabCrdt, pageCrdtOf, roomCrdtOf } from './crdt';
 import { editorDataFromRow, type SerializedEditor } from './editorData';
 import { movePageToLoro, PageMoveBusyError } from './migrate';
+import { ROOM_BYTES_PER_BODY_BYTE } from './roomBytes';
 
 export type PageSeed =
   | { status: 'ok'; update: Uint8Array; workspaceId: string }
   | { estimatedRoomBytes: number; roomCapBytes: number; status: 'too_large' }
   | { status: 'busy' | 'not_allowed' | 'not_found' };
 
-/**
- * Room bytes a Loro room holds per byte of the page's editor JSON (measured
- * 0.59–0.63 on real pages, locally and on the platform).
- */
-export const ROOM_BYTES_PER_BODY_BYTE = 0.62;
+export { ROOM_BYTES_PER_BODY_BYTE } from './roomBytes';
 
 /**
  * The Loro room cap assumed when the room does not send its own
@@ -107,7 +104,9 @@ export const buildPageSeed = async (
   }
 
   const editorData = await withHeadlessEditorLock(() => editorDataFromRow(stored));
-  const update = await roomCrdtOf(crdt).buildSeed(editorData ?? emptyEditorData(), stored.title);
+  const update = await roomCrdtOf(crdt).buildSeed(editorData ?? emptyEditorData(), stored.title, {
+    bodyBytes: stored.bodyBytes ?? documentBodyBytes(stored),
+  });
   return { status: 'ok', update, workspaceId };
 };
 

@@ -55,7 +55,11 @@ export interface PageRoomCrdt {
    * A room's first state, from the stored body and title. Loro builds it on a
    * disposable worker thread, so the memory it takes leaves with the thread.
    */
-  buildSeed: (editorData: SerializedEditor, title?: string | null) => Promise<Uint8Array>;
+  buildSeed: (
+    editorData: SerializedEditor,
+    title?: string | null,
+    options?: { bodyBytes?: number },
+  ) => Promise<Uint8Array>;
   readonly kind: PageCollabCrdt;
   openFork: (
     state: Uint8Array | undefined,
@@ -126,9 +130,9 @@ const loadLoroRunner = () => import('./loroRoomWorker');
 
 const loroRoomCrdt: PageRoomCrdt = {
   bodyWriteMaxBytes: 7 * 1024 * 1024,
-  buildSeed: async (editorData, title) => {
+  buildSeed: async (editorData, title, options) => {
     const { runLoroRoomJob } = await loadLoroRunner();
-    return (await runLoroRoomJob({ editorData, kind: 'loroSeed', title })).update;
+    return (await runLoroRoomJob({ editorData, kind: 'loroSeed', title }, options)).update;
   },
   kind: 'loro',
   openFork: async (state, bootstrapFrom, options) =>

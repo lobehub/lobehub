@@ -111,18 +111,27 @@ describe('Loro room jobs on disposable worker threads', () => {
     async () => {
       loaded = await loadRunner(workerPath);
 
+      // Short pages run on the request thread; sized as long ones, they take the threads.
+      const long = { bodyBytes: loaded.LORO_ROOM_IN_PROCESS_MAX_BODY_BYTES };
       const results = await Promise.all(
         ['one', 'two', 'three'].map((word) =>
-          loaded!.runLoroRoomJob({
-            editorData: editorDataOf(`# ${word}\n\nbody ${word}\n`),
-            kind: 'loroSeed',
-            title: word,
-          }),
+          loaded!.runLoroRoomJob(
+            {
+              editorData: editorDataOf(`# ${word}\n\nbody ${word}\n`),
+              kind: 'loroSeed',
+              title: word,
+            },
+            long,
+          ),
         ),
       );
       const projections = await Promise.all(
-        results.map((seed) => loaded!.runLoroRoomJob({ kind: 'loroProject', state: seed.update })),
+        results.map((seed) =>
+          loaded!.runLoroRoomJob({ kind: 'loroProject', state: seed.update }, long),
+        ),
       );
+
+      expect(results.every((seed) => seed.threadId > 0)).toBe(true);
 
       expect(projections.map((projection) => projection.title)).toEqual(['one', 'two', 'three']);
       expect(projections.map((projection) => projection.markdown)).toEqual([
