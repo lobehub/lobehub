@@ -42,6 +42,14 @@ describe('createGoClient', () => {
     });
   });
 
+  it('refuses a credential that no header can carry without repeating it', () => {
+    const create = () =>
+      createGoClient(HelloService, { baseUrl: 'http://127.0.0.1', token: 'first\nsecond' });
+
+    expect(create).toThrow('visible ASCII');
+    expect(create).not.toThrow(/first|second/);
+  });
+
   it('gives up on a service that does not answer', async () => {
     const baseUrl = await listen(() => new Promise(() => {}));
     const client = createGoClient(HelloService, { baseUrl, timeoutMs: 50, token: 'secret' });

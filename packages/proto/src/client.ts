@@ -18,6 +18,10 @@ export const createGoClient = <T extends DescService>(
   service: T,
   { baseUrl, timeoutMs = DEFAULT_TIMEOUT_MS, token }: GoClientOptions,
 ): Client<T> => {
+  // `Headers` would name the whole credential in its error.
+  if (!/^[!-~]+$/.test(token))
+    throw new Error('The token for a Go service may only contain visible ASCII characters');
+
   const authorize: Interceptor = (next) => (request) => {
     request.header.set('Authorization', `Bearer ${token}`);
     return next(request);

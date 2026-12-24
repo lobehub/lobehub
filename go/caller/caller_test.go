@@ -27,6 +27,10 @@ func TestParseCredentialsRefusesWhatCannotTellCallersApart(t *testing.T) {
 		"short token":  "server=short",
 		"bad name":     "Server 1=" + first,
 		"shared token": "server=" + first + ",gateway=" + first,
+		// No HTTP client can send these, and some name the whole value when they fail.
+		"line break":   "server=" + first + "\n" + first,
+		"space":        "server=" + first + " " + first,
+		"not in ASCII": "server=" + first + "é",
 	} {
 		_, err := ParseCredentials(value)
 		if err == nil {
