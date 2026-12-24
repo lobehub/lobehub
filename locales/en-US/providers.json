@@ -50,6 +50,7 @@
   "moonshot.description": "Moonshot, from Moonshot AI (Beijing Moonshot Technology), offers multiple NLP models for use cases like content creation, research, recommendations, and medical analysis, with strong long-context and complex generation support.",
   "nebius.description": "Nebius provides high-performance infrastructure for global AI innovators via large-scale GPU clusters and a vertically integrated cloud platform.",
   "newapi.description": "An open-source aggregation and routing platform for multiple AI services.",
+  "nexroute.description": "NexRoute is a commercial OpenAI-compatible API gateway with its own billing and usage limits, offering chat, embeddings, image generation and speech models under one API key.",
   "novita.description": "Novita AI offers flexible, reliable, cost-effective APIs for LLMs and image generation. It supports models like Llama 3 and Mistral and provides scalable, developer-friendly APIs for generative AI startups.",
   "nvidia.description": "NVIDIA NIM provides containers for self-hosted, GPU-accelerated inference microservices across cloud, data centers, RTX AI PCs, and workstations for pre-trained and custom models.",
   "ollama.description": "Ollama offers models across code generation, math, multilingual processing, and chat, supporting both enterprise and local deployments.",
