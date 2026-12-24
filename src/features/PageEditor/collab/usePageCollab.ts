@@ -19,6 +19,7 @@ import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offli
 import { getPresenceColor, type PresenceAwarenessData } from './presence';
 import { PAGE_ROOM_UNREADABLE_CODE, PageCollabProvider } from './provider';
 import { markRoomUnreadable, noteRoomReset, useRoomUnreadable } from './roomFallback';
+import { applyRoomStatus } from './roomStatus';
 import { usePresenceColor } from './usePresenceColor';
 import { useTabAway } from './useTabAway';
 import { whenBodyFilled } from './whenBodyFilled';
@@ -129,26 +130,18 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
           // Rejoining cannot help: the page reopens on its stored body.
           if (code === PAGE_ROOM_UNREADABLE_CODE) markRoomUnreadable(documentId!);
         },
-        // Until the first sync the page reads "connecting"; a drop only shows
-        // once the page was live, while a failure always does.
-        onStatus: (status) => {
-          const current = storeApi.getState().collab?.status;
-          if (
-            status === 'synced' ||
-            status === 'error' ||
-            current === 'synced' ||
-            current === 'error'
-          ) {
-            setCollab({ status });
-          }
-          if (status === 'synced' && !stopBodyWait) {
-            stopBodyWait = whenBodyFilled(
-              storeApi.getState().editor?.getLexicalEditor(),
-              BODY_FILL_TIMEOUT_MS,
-              () => setCollab({ bodyReady: true }),
-            );
-          }
-        },
+        onStatus: (status) =>
+          applyRoomStatus(status, {
+            getCollab: () => storeApi.getState().collab,
+            setCollab,
+            waitForBody: () => {
+              stopBodyWait ??= whenBodyFilled(
+                storeApi.getState().editor?.getLexicalEditor(),
+                BODY_FILL_TIMEOUT_MS,
+                () => setCollab({ bodyReady: true }),
+              );
+            },
+          }),
       },
     );
     // The previous page's session state is still in the store at this point.
