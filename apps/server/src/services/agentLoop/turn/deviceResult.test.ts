@@ -225,6 +225,16 @@ describe('a command a device kept running', () => {
     expect(await toolRow(db)).toMatchObject({ content: 'built', state: { status: 'completed' } });
   });
 
+  it('is the only result that is shown after a stop', async () => {
+    await park({ card: false, status: 'interrupted' });
+    await setContent(ABORTED_TOOL_CONTENT);
+    const before = await toolRow(db);
+    const fake = fakeTurn(db);
+    fake.signal.mockResolvedValue(answer(SignalStatus.TURN_ENDED));
+    expect(await takeResult(fake, turnId, done)).toBe(true);
+    expect(await toolRow(db)).toEqual(before);
+  });
+
   it('changes no card that has its result', async () => {
     await park({ status: 'interrupted' });
     await setContent('timed out');

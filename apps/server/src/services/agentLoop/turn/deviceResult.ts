@@ -69,6 +69,7 @@ async function findCard(
 /**
  * Hands over the result of a call that ended outside of this server. A turn that
  * is over takes none, so its card is changed here if nothing else answered it.
+ * Of a turn that was stopped that is only done for commands left to the device.
  *
  * @returns false when the call has no card any more
  */
@@ -77,7 +78,7 @@ async function handOver(
   operation: HostOperation,
   toolMessageId: string,
   { content, error, executionTime, state, success }: ToolRunResult,
-  claim?: ClientClaim,
+  { claim, leftToDevice }: { claim?: ClientClaim; leftToDevice?: boolean },
 ): Promise<boolean> {
   const card = await findCard(db, operation, toolMessageId);
   if (!card?.dispatchId) return false;
@@ -104,9 +105,10 @@ async function handOver(
   if (answer?.status === SignalStatus.CONFLICT && conflictOf(answer) === 'grant') return false;
   if (answer && answer.status !== SignalStatus.TURN_ENDED) return true;
 
-  const ended = isEnded(await findTurn(db, operation.id));
+  const turn = await findTurn(db, operation.id);
   // The engine knows every turn that runs, so its answer is about to change.
-  if (!ended) throw new Error(`Turn ${operation.id} cannot take a result yet`);
+  if (!isEnded(turn)) throw new Error(`Turn ${operation.id} cannot take a result yet`);
+  if (turn.status === 'interrupted' && !leftToDevice) return true;
   const left = answer?.currentJson ? JSON.parse(answer.currentJson).content : undefined;
   const now = await findCard(db, operation, toolMessageId);
   if (!now) return false;
@@ -157,13 +159,19 @@ export async function completeShell(
     findMessagePlugin: model.findMessagePlugin,
     findMessagePluginByToolCallId: model.findMessagePluginByToolCallId,
     updateToolMessage: async (id, { content, pluginError, pluginState }) => {
-      const taken = await handOver(services, operation, id, {
-        content: content ?? '',
-        error: pluginError ?? undefined,
-        executionTime: result.executionTimeMs,
-        state: pluginState,
-        success,
-      });
+      const taken = await handOver(
+        services,
+        operation,
+        id,
+        {
+          content: content ?? '',
+          error: pluginError ?? undefined,
+          executionTime: result.executionTimeMs,
+          state: pluginState,
+          success,
+        },
+        { leftToDevice: true },
+      );
       return { applied: taken, notFound: !taken, success: true };
     },
   };
@@ -266,5 +274,5 @@ export async function takeResult(
           workspaceId,
         })
       : { content: result.content };
-  return handOver(services, operation, row.id, { ...result, content: shown.content }, claim);
+  return handOver(services, operation, row.id, { ...result, content: shown.content }, { claim });
 }

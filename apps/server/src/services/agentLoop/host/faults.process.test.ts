@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { connectNodeAdapter, createConnectTransport } from '@connectrpc/connect-node';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import Redis from 'ioredis';
 import { Pool } from 'pg';
@@ -22,17 +23,31 @@ import {
   type ExecuteToolEvent,
   type ExecuteToolRequest,
   HostService,
+  type TurnEvent,
+  TurnEventSchema,
 } from '@/server/modules/AgentLoop/proto/host_pb';
 import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
 } from '@/server/modules/AgentLoop/proto/signal_pb';
-import { TurnService } from '@/server/modules/AgentLoop/proto/turn_pb';
+import {
+  GetViewResponseSchema,
+  type StartRequest,
+  StartResponseSchema,
+  TurnService,
+} from '@/server/modules/AgentLoop/proto/turn_pb';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { redisService } from '@/server/services/redis';
 
-import { deployment as base, ids, parse, request, seed } from './host.testHelper';
+import { deployment as base, ids, parse, request, scope, seed } from './host.testHelper';
 import { toolRunFacts } from './runtime';
+
+vi.hoisted(() => {
+  // The queue the test fills is the one the servers read.
+  if (process.env.HOST_FAULTS_REDIS_URL) process.env.REDIS_URL = process.env.HOST_FAULTS_REDIS_URL;
+});
 
 /**
  * Real server processes that are stopped and killed. The database is named in
@@ -57,6 +72,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
   let worker: Server | undefined;
   let workerPort = 0;
   let signals: SignalRequest[] = [];
+  let starts: StartRequest[] = [];
 
   const admin = async (statement: string) => {
     const url = new URL(databaseUrl!);
@@ -99,6 +115,11 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       connectNodeAdapter({
         routes: (router) =>
           router.service(TurnService, {
+            getView: () => create(GetViewResponseSchema, { found: false }),
+            start: (message) => {
+              starts.push(message);
+              return create(StartResponseSchema, {});
+            },
             signal: (message) => {
               signals.push(message);
               return create(SignalResponseSchema, { status: SignalStatus.ACCEPTED });
@@ -120,6 +141,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
   beforeEach(async () => {
     folder = mkdtempSync(path.join(tmpdir(), 'host-faults-'));
     signals = [];
+    starts = [];
     await startWorker();
     await seed(db);
     const keys = await redis.keys(`loop:host:${deploymentId}:*`);
@@ -154,6 +176,10 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       NODE_ENV: 'production',
       REDIS_URL: redisUrl,
       RELEASE: path.join(folder, 'release'),
+      S3_ACCESS_KEY_ID: 'faults',
+      S3_BUCKET: 'faults',
+      S3_ENDPOINT: 'http://127.0.0.1:9',
+      S3_SECRET_ACCESS_KEY: 'faults',
     } as unknown as NodeJS.ProcessEnv;
     delete env.VITEST;
     const child = fork(
@@ -345,5 +371,149 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     const reply = await send(second, await message({ answerJson, continuation })).reply;
     expect(reply).toMatchObject({ content: 'hello Ann', success: true });
     expect(effects()).toEqual(['asked', 'continued']);
+  });
+
+  describe('N107: the end of a turn', () => {
+    const next = 'What comes next?';
+    const turnId = 'op_go_faults';
+    let notices: string[];
+    let notified: Server;
+    let answerNotice: Promise<unknown> | undefined;
+    let event: TurnEvent;
+
+    beforeEach(async () => {
+      notices = [];
+      answerNotice = undefined;
+      notified = createServer(async (message, response) => {
+        let body = '';
+        for await (const part of message) body += part;
+        notices.push(body);
+        await answerNotice;
+        response.end();
+      }).listen(0, '127.0.0.1');
+      await once(notified, 'listening');
+      const { port } = notified.address() as AddressInfo;
+
+      const at = new Date(Date.now() - 5000);
+      await seed(db, {
+        operation: {
+          completedAt: new Date(),
+          completionReason: 'done',
+          id: turnId,
+          metadata: {
+            _hooks: [
+              { id: 'told', type: 'onComplete', webhook: { url: `http://127.0.0.1:${port}` } },
+            ],
+          } as never,
+          model: 'gpt-4o',
+          provider: 'openai',
+          startedAt: at,
+          status: 'done',
+        },
+      });
+      await db
+        .update(schema.agents)
+        .set({ model: 'gpt-4o', provider: 'openai' })
+        .where(eq(schema.agents.id, ids.agent));
+      await db
+        .update(schema.topics)
+        .set({ metadata: { harness: 'go-v1' } })
+        .where(eq(schema.topics.id, ids.topic));
+      const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+      await db.insert(schema.aiProviders).values({
+        enabled: true,
+        id: 'openai',
+        keyVaults: await vault.encrypt(JSON.stringify({ apiKey: 'sk-test' })),
+        settings: {},
+        source: 'builtin',
+        userId: ids.user,
+      });
+      const eventId = `finished-${Date.now()}`;
+      const queued = await redisService.steerQueue.append(
+        { threadId: null, topicId: ids.topic, userId: ids.user },
+        {
+          createdAt: Date.now(),
+          followUpMode: 'queue',
+          id: `follow-${eventId}`,
+          request: { agentId: ids.agent, appContext: { topicId: ids.topic }, prompt: next },
+          userId: ids.user,
+        } as never,
+        turnId,
+      );
+      expect(queued).toBe(1);
+      event = create(TurnEventSchema, {
+        epoch: 1n,
+        eventId,
+        kind: {
+          case: 'finished',
+          value: {
+            elapsedMs: 5000n,
+            finalMessageId: ids.assistant,
+            reason: 'done',
+            status: 'done',
+          },
+        },
+        occurredAtMs: BigInt(Date.now()),
+        scope,
+        turnId,
+      });
+    });
+    afterEach(async () => {
+      notified.close();
+      notified.closeAllConnections();
+      // The turns that were started belong to the user of the next test as well.
+      await db.delete(schema.agentOperations).where(eq(schema.agentOperations.userId, ids.user));
+    });
+
+    const deliver = ({ client }: Replica) =>
+      client.onTurnEvent(event).then(
+        () => 'confirmed',
+        (error) => ConnectError.from(error).code,
+      );
+    /** The next turns, and the messages they answer. */
+    const followed = async () => {
+      const runs = await db.select().from(schema.agentOperations);
+      const rows = await db.select().from(schema.messages).where(eq(schema.messages.content, next));
+      return { messages: rows.length, turns: runs.filter(({ id }) => id !== turnId).length };
+    };
+
+    for (const moment of ['tells others', 'starts the next turn'] as const)
+      it(`is worked on once when the server is killed while it ${moment}`, async () => {
+        const [first, second] = await Promise.all([startReplica(), startReplica()]);
+        const writer = await pool.connect();
+        try {
+          if (moment === 'tells others') answerNotice = new Promise(() => {});
+          // Keeps the message of the next turn from being written.
+          else await writer.query('BEGIN; LOCK TABLE messages IN EXCLUSIVE MODE');
+          const lost = deliver(first);
+          await vi.waitFor(
+            async () => {
+              expect(notices).toHaveLength(1);
+              const { rows } = await writer.query(
+                `SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'messages'::regclass`,
+              );
+              expect(rows).toHaveLength(moment === 'tells others' ? 0 : 1);
+            },
+            { timeout: 20_000 },
+          );
+          first.child.kill('SIGKILL');
+          expect(await lost).toBe(Code.Unavailable);
+        } finally {
+          await writer.query('ROLLBACK');
+          writer.release();
+        }
+        answerNotice = undefined;
+        expect(await followed()).toEqual({ messages: 0, turns: 0 });
+
+        // Nobody can tell yet that the first server is gone.
+        expect(await deliver(second)).toBe(Code.Unavailable);
+        await redis.del(`loop:host:${deploymentId}:event:${event.eventId}:lease`);
+        for (let time = 0; time < 3; time++) expect(await deliver(second)).toBe('confirmed');
+        await vi.waitFor(() => expect(starts).toHaveLength(1), 10_000);
+        expect(await followed()).toEqual({ messages: 1, turns: 1 });
+        // One that was never answered is sent again, and says the same.
+        expect(notices).toHaveLength(moment === 'tells others' ? 2 : 1);
+        expect(new Set(notices).size).toBe(1);
+      });
   });
 });

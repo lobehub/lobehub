@@ -23,6 +23,7 @@ const read = <T>(json: string): T | undefined => (json ? (JSON.parse(json) as T)
 /**
  * Hands a result back after its connection was lost. Repeats until Go has it,
  * or until the turn turns out to be over, when only the card is left to update.
+ * The card of a turn that was stopped says so already, and keeps saying it.
  */
 export async function returnResult(
   { db, signal }: Pick<HostServices, 'db' | 'signal'>,
@@ -47,25 +48,28 @@ export async function returnResult(
           return;
         }
         case SignalStatus.TURN_ENDED: {
-          return await updateCard(db, operation, request, result, currentJson);
+          return (await statusOf(db, operation.id)) === 'interrupted'
+            ? undefined
+            : await updateCard(db, operation, request, result, currentJson);
         }
       }
     } catch (error) {
       console.error('[AgentLoop] Cannot hand a tool result back yet', error);
       // Go may have dropped the turn already. The database then knows.
-      const ended = await hasEnded(db, operation.id).catch(() => false);
-      if (ended) return updateCard(db, operation, request, result);
+      const status = await statusOf(db, operation.id).catch(() => 'running' as const);
+      if (status === 'interrupted') return;
+      if (!status || isEnded({ status })) return updateCard(db, operation, request, result);
     }
     await wait(delayMs);
   }
 }
 
-async function hasEnded(db: LobeChatDatabase, turnId: string) {
+async function statusOf(db: LobeChatDatabase, turnId: string) {
   const [row] = await db
     .select({ status: agentOperations.status })
     .from(agentOperations)
     .where(eq(agentOperations.id, turnId));
-  return !row || isEnded(row);
+  return row?.status;
 }
 
 /**

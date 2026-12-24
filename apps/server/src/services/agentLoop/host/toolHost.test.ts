@@ -346,6 +346,27 @@ describe('a lost connection', () => {
     },
   );
 
+  // The previous engine did not wait for the tool either.
+  it('leaves the card of a stopped turn as it is', async () => {
+    const turn = (value: 'interrupted' | 'running') =>
+      db.update(agentOperations).set({ status: value }).where(eq(agentOperations.id, ids.turn));
+    for (const answer of [
+      async () => status(SignalStatus.TURN_ENDED),
+      () => Promise.reject(new ConnectError('gone', Code.NotFound)),
+    ]) {
+      await turn('running');
+      const { tool } = await start(answer);
+      await db
+        .update(messages)
+        .set({ content: ABORTED_TOOL_CONTENT })
+        .where(eq(messages.id, ids.tool));
+      await turn('interrupted');
+      tool.finish(ok);
+      await drainAfterTasks();
+      expect(await toolRow(db)).toMatchObject({ content: ABORTED_TOOL_CONTENT, state: null });
+    }
+  });
+
   it('does not bring a deleted card back, and stops when the turn is gone', async () => {
     const { tool } = await start(() => Promise.reject(new ConnectError('gone', Code.NotFound)));
     await db.delete(messages).where(eq(messages.id, ids.tool));

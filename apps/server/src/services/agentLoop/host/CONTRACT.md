@@ -225,6 +225,10 @@ only replaced while it is still what the turn left there: `Tool execution was
 aborted by user.` or `current_json.content` of the response, which Go sets when
 it left anything else.
 
+A turn that was stopped (`interrupted`) keeps its cards, as with the previous
+engine: neither Go nor this server uses what a tool still returns after the
+stop. Only a command that was left to a device reports on its card later.
+
 ## Decisions
 
 `TurnService.Signal`, sent by this server when a user decides:

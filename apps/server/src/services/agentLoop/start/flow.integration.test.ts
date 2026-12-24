@@ -30,12 +30,14 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { MessageService } from '@/server/services/message';
 import { redisService } from '@/server/services/redis';
+import type * as SkillAuthoring from '@/server/services/skillRegistry/skillAuthoring';
 
 import { openVendor, type Reply } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
-const { database } = vi.hoisted(() => {
+const { atWork, database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
@@ -45,7 +47,29 @@ const { database } = vi.hoisted(() => {
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
-  return { database: { current: undefined as unknown } };
+  return {
+    /** Waits in the middle of the tool that lists the skills. */
+    atWork: { current: undefined as (() => Promise<void>) | undefined },
+    database: { current: undefined as unknown },
+  };
+});
+vi.mock('@/server/services/skillRegistry/skillAuthoring', async (original) => {
+  const module = await original<typeof SkillAuthoring>();
+  return {
+    ...module,
+    createSkillAuthoringService: (
+      ...args: Parameters<typeof module.createSkillAuthoringService>
+    ) => {
+      const service = module.createSkillAuthoringService(...args);
+      return {
+        ...service,
+        listSkills: async (params: Parameters<typeof service.listSkills>[0]) => {
+          await atWork.current?.();
+          return service.listSkills(params);
+        },
+      };
+    },
+  };
 });
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: async () => database.current,
@@ -696,6 +720,34 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
       }));
     });
 
+    it('goes on after the user compacted the conversation', async () => {
+      await compare(() => ({
+        act: async ({ db, engine, send, until }) => {
+          await until('done');
+          const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
+          const service = new MessageService(db, userId);
+          const { messageGroupId } = await service.createCompressionGroup(
+            topicId,
+            rows.map(({ id }) => id),
+            { agentId, requireIdleBranch: engine === 'go-v1', topicId },
+          );
+          await service.finalizeCompression(messageGroupId, 'They talked about skills.', {
+            agentId,
+            topicId,
+          });
+          await send({
+            clientIds: {
+              assistantMessageId: `msg_answer_${++played}`,
+              userMessageId: `msg_question_${played}`,
+            },
+            prompt: 'And now?',
+            userInterventionConfig: { approvalMode: 'headless' },
+          });
+        },
+        replies: [{ calls: [look('call_1')] }, { text: 'I can write.' }, { text: 'Nothing.' }],
+      }));
+    });
+
     it('summarizes a long conversation', async () => {
       await compare(() => ({
         prepare: async (db) => {
@@ -867,6 +919,28 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
           },
           end: 'interrupted',
           replies: [{ hold: promise, text: 'I can write.' }],
+        };
+      });
+    });
+
+    it('stops a tool at work', async () => {
+      await compare(() => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        const begun = Promise.withResolvers<void>();
+        atWork.current = async () => {
+          begun.resolve();
+          await promise;
+        };
+        return {
+          act: async ({ operationId, service, until }) => {
+            await begun.promise;
+            await service.interruptTask({ operationId, topicId });
+            await until('interrupted');
+            resolve();
+            atWork.current = undefined;
+          },
+          end: 'interrupted',
+          replies: [{ calls: [look('call_1')], text: 'Let me look.' }],
         };
       });
     });
