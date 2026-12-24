@@ -111,10 +111,10 @@ func New(config Config, state *store.Store, host Host, slots business.Slots) (*P
 // Issuers returns every issuer whose logins are still accepted.
 func (p *Provider) Issuers() []business.Rules { return p.rules.Issuers() }
 
-// Audiences returns the values of "aud" in access tokens for LobeHub's API and
-// for the resources of the deployment.
+// Audiences returns the values of "aud" in access tokens. Those that name one
+// acceptance or site are without its id.
 func (p *Provider) Audiences() []string {
-	out := []string{APIAudience}
+	out := []string{APIAudience, extensionResource, "urn:lobehub:acceptance", "urn:lobehub:site"}
 	for _, it := range p.resources {
 		out = append(out, it.Audience)
 	}

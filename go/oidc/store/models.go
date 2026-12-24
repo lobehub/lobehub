@@ -151,17 +151,16 @@ func (s *Session) GrantOf(client string) string {
 type Interaction struct {
 	Meta
 	// AccountID is the user of the web app who started it. Node records it.
-	AccountID  string              `json:"accountId,omitempty"`
-	ReturnTo   string              `json:"returnTo,omitempty"`
-	Prompt     Prompt              `json:"prompt"`
-	Params     map[string]any      `json:"params"`
-	Session    *InteractionSession `json:"session,omitempty"`
-	GrantID    string              `json:"grantId,omitempty"`
-	CID        string              `json:"cid,omitempty"`
-	DeviceCode string              `json:"deviceCode,omitempty"`
-	// DeviceClaim is the claim of the code that the answer is for. Node never
-	// writes it.
-	DeviceClaim    string          `json:"lobeClaim,omitempty"`
+	AccountID string              `json:"accountId,omitempty"`
+	ReturnTo  string              `json:"returnTo,omitempty"`
+	Prompt    Prompt              `json:"prompt"`
+	Params    map[string]any      `json:"params"`
+	Session   *InteractionSession `json:"session,omitempty"`
+	GrantID   string              `json:"grantId,omitempty"`
+	// CID stays the same for every question of one authorization. For a device
+	// it is the claim of the code.
+	CID            string          `json:"cid,omitempty"`
+	DeviceCode     string          `json:"deviceCode,omitempty"`
 	LastSubmission *Result         `json:"lastSubmission,omitempty"`
 	Result         *Result         `json:"result,omitempty"`
 	Trusted        json.RawMessage `json:"trusted,omitempty"`

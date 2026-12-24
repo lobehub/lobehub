@@ -15,9 +15,9 @@ ON CONFLICT (id) DO UPDATE SET
   grant_id = coalesce(excluded.grant_id, oidc_refresh_tokens.grant_id),
   updated_at = now();
 
--- name: ConsumeRefreshToken :exec
+-- name: ConsumeRefreshToken :execrows
 -- Only the first use counts: a later one must not restart the grace period.
-UPDATE oidc_refresh_tokens SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL;
+UPDATE oidc_refresh_tokens SET consumed_at = coalesce(consumed_at, now()), updated_at = now() WHERE id = $1;
 
 -- name: DeleteRefreshTokensOfUser :exec
 DELETE FROM oidc_refresh_tokens WHERE user_id = $1;

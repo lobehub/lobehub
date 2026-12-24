@@ -39,13 +39,23 @@ func TestAnAnswerIsOnlyForItsOwnClaimOfACode(t *testing.T) {
 	if err := state.SaveToken(t.Context(), code, ""); err != nil {
 		t.Fatal(err)
 	}
-	for claim, ok := range map[string]bool{"first": false, "": false, "second": true} {
+	// Node keeps no claim when it saves a code.
+	saved := &store.Token{Meta: meta(store.DeviceCode, "by Node", shortTTL), ClientID: "c", InFlight: pointer(true)}
+	if err := state.SaveToken(t.Context(), saved, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []struct {
+		code, claim string
+		ok          bool
+	}{
+		{code.ID, "first", false}, {code.ID, "", false}, {code.ID, "second", true}, {saved.ID, "any", true},
+	} {
 		r := &request{
 			Provider: &Provider{store: state}, r: httptest.NewRequest("GET", "/device/uid", nil),
-			interaction: &store.Interaction{DeviceCode: code.ID, DeviceClaim: claim},
+			interaction: &store.Interaction{DeviceCode: it.code, CID: it.claim},
 		}
-		if got, err := r.interactionCode(); err != nil || (got != nil) != ok {
-			t.Errorf("claim %q: got %+v, %v", claim, got, err)
+		if got, err := r.interactionCode(); err != nil || (got != nil) != it.ok {
+			t.Errorf("%+v: got %+v, %v", it, got, err)
 		}
 	}
 }

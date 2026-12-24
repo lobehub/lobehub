@@ -10,14 +10,17 @@ import (
 	"time"
 )
 
-const consumeRefreshToken = `-- name: ConsumeRefreshToken :exec
-UPDATE oidc_refresh_tokens SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL
+const consumeRefreshToken = `-- name: ConsumeRefreshToken :execrows
+UPDATE oidc_refresh_tokens SET consumed_at = coalesce(consumed_at, now()), updated_at = now() WHERE id = $1
 `
 
 // Only the first use counts: a later one must not restart the grace period.
-func (q *Queries) ConsumeRefreshToken(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, consumeRefreshToken, id)
-	return err
+func (q *Queries) ConsumeRefreshToken(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, consumeRefreshToken, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteRefreshToken = `-- name: DeleteRefreshToken :exec

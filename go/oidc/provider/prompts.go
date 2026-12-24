@@ -162,7 +162,11 @@ func (r *request) ask(open *openPrompt) error {
 		it.GrantID = r.grant.ID
 	}
 	if r.deviceCode != nil {
-		it.DeviceCode, it.DeviceClaim = r.deviceCode.ID, r.deviceCode.Claim
+		it.DeviceCode = r.deviceCode.ID
+		if r.deviceCode.Claim != "" {
+			// Node drops fields that it does not know, but keeps this one.
+			it.CID = r.deviceCode.Claim
+		}
 	}
 	it.Direct, it.Host = !r.entry.Forwarded, r.entry.Host
 	if r.session.temporary {

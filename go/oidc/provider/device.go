@@ -251,13 +251,14 @@ func (r *request) resumeCode() error {
 }
 
 // interactionCode returns the code that the user is answering for, or nil when
-// another browser has claimed it since the question.
+// another browser has claimed it since the question. Node claims a code without
+// saying so.
 func (r *request) interactionCode() (*store.Token, error) {
 	if r.interaction == nil || r.interaction.DeviceCode == "" {
 		return nil, nil
 	}
 	code, err := r.store.Token(r.r.Context(), store.DeviceCode, r.interaction.DeviceCode)
-	if err != nil || code == nil || code.Claim != r.interaction.DeviceClaim {
+	if err != nil || code == nil || code.Claim != "" && code.Claim != r.interaction.CID {
 		return nil, err
 	}
 	return code, nil

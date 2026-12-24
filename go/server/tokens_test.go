@@ -79,6 +79,9 @@ func TestTokenService(t *testing.T) {
 		{Verifier: "trpc", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:chat"}, ClientId: "lobehub-cli", Count: 3},
 		{Verifier: "trpc", Purpose: "cli-sandbox", Count: 2},
 		{Verifier: "trpc"},
+		{Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:acceptance"}, Count: 1},
+		{Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:site"}, Count: 1},
+		{Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:acceptance-extension"}, Count: 1},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +89,9 @@ func TestTokenService(t *testing.T) {
 		{Kind: "internal-token", TokenType: "device-exec", Count: 1},
 		{Kind: "token-check", Verifier: "trpc", ClientID: "lobehub-cli", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:chat", Count: 3},
 		{Kind: "token-check", Verifier: "trpc", Purpose: "cli-sandbox", Problem: "issuer-missing", Count: 2},
+		{Kind: "token-check", Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:acceptance", Count: 1},
+		{Kind: "token-check", Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:site", Count: 1},
+		{Kind: "token-check", Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:acceptance-extension", Count: 1},
 	}; !slices.Equal(usages, want) {
 		t.Errorf("got %+v", usages)
 	}

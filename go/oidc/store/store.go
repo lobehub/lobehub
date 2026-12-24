@@ -166,14 +166,17 @@ func (s *Store) SaveToken(ctx context.Context, t *Token, signedIn string) error 
 }
 
 // Rotate saves the next refresh token and starts the grace period of the old
-// one, unless that has already begun. When it fails, the old one stays good.
-func (s *Store) Rotate(ctx context.Context, old string, next *Token) error {
-	return s.Transaction(ctx, func(q *db.Queries) error {
-		if err := q.ConsumeRefreshToken(ctx, old); err != nil {
+// one, unless that has already begun. When it fails, the old one stays good. It
+// returns false, and saves nothing, when the old one has been revoked meanwhile.
+func (s *Store) Rotate(ctx context.Context, old string, next *Token) (rotated bool, err error) {
+	err = s.Transaction(ctx, func(q *db.Queries) error {
+		found, err := q.ConsumeRefreshToken(ctx, old)
+		if rotated = found == 1; err != nil || !rotated {
 			return err
 		}
 		return (&Store{q: q}).SaveToken(ctx, next, "")
 	})
+	return rotated && err == nil, err
 }
 
 // AnswerDeviceCode saves what the user has answered to a device code. It returns

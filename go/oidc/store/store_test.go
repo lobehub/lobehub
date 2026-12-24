@@ -174,6 +174,50 @@ func TestACodeStaysGoodWhenItsTokenCannotBeSaved(t *testing.T) {
 	}
 }
 
+// The user can revoke a grant while its client is refreshing.
+func TestARevokedRefreshTokenHasNoSuccessor(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	for _, sql := range []string{
+		"INSERT INTO users (id) VALUES ('user_a')",
+		"INSERT INTO oidc_clients (id, name, redirect_uris, grants, response_types, scopes) VALUES ('c', 'c', '{}', '{}', '{}', '{}')",
+	} {
+		if _, err := db.Owner.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := store.New(db.Service(t))
+	now := time.Now().Unix()
+	token := func(id string) *store.Token {
+		return &store.Token{
+			Meta:      store.Meta{ID: id, Kind: store.RefreshToken, IssuedAt: now, Expires: now + 60},
+			AccountID: "user_a", ClientID: "c",
+		}
+	}
+	if err := s.SaveToken(t.Context(), token("old"), ""); err != nil {
+		t.Fatal(err)
+	}
+	// It is good for more than one use during the grace period.
+	var first, second time.Time
+	for next, consumed := range map[string]*time.Time{"next": &first, "another": &second} {
+		if rotated, err := s.Rotate(t.Context(), "old", token(next)); err != nil || !rotated {
+			t.Fatalf("got %v, %v", rotated, err)
+		}
+		if err := db.Owner.QueryRow(t.Context(), "SELECT consumed_at FROM oidc_refresh_tokens WHERE id = 'old'").Scan(consumed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !first.Equal(second) {
+		t.Errorf("the grace period moved from %s to %s", first, second)
+	}
+
+	if rotated, err := s.Rotate(t.Context(), "revoked", token("late")); err != nil || rotated {
+		t.Errorf("got %v, %v", rotated, err)
+	}
+	if late, err := s.Token(t.Context(), store.RefreshToken, "late"); err != nil || late != nil {
+		t.Errorf("got %+v, %v", late, err)
+	}
+}
+
 // The user has to create a new token when the first one is lost.
 func TestARegistrationTokenStaysGoodWhenTheAppCannotBeSaved(t *testing.T) {
 	db := testdb.Open(t, "grants.sql", "lobehub_oidc")

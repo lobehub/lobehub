@@ -398,8 +398,10 @@ func (r *request) refresh() error {
 	}
 	// Last, so that the old token stays good when something before this could
 	// not answer.
-	if err := r.store.Rotate(ctx, old.ID, &next); err != nil {
+	if rotated, err := r.store.Rotate(ctx, old.ID, &next); err != nil {
 		return err
+	} else if !rotated {
+		return invalidGrant("refresh token not found")
 	}
 	r.count(ctx, "refresh")
 	return r.json(200, answer)

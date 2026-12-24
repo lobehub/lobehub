@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { Browser, Exchange } from './browser';
-import { answerPages, goOn, refresh, tokensOf } from './flows';
+import { answerPages, goOn, interactionOf, refresh, tokensOf } from './flows';
 import { describeParity, type Scenario } from './parity';
 
 const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -59,6 +59,20 @@ const scenarios: Record<string, Scenario> = {
     await answerPages(b, await goOn(b, await confirm(b, userCodeOf(second))));
     await poll(cli, second);
     await confirm(b, userCodeOf(second));
+  },
+  // One service asks and goes on, while the other one takes the answers.
+  'every question is opened twice': async ({ browser }) => {
+    const cli = browser();
+    const b = browser('user_a');
+    const started = await start(cli);
+    let current = await goOn(b, await confirm(b, userCodeOf(started)));
+    for (let uid = interactionOf(current); uid; uid = interactionOf(current)) {
+      await b.send(`/oidc/interaction/${uid}`);
+      await b.send(`/oidc/interaction/${uid}`);
+      const answered = await b.send('/oidc/consent', { form: { consent: 'accept', uid } });
+      current = await goOn(b, answered);
+    }
+    tokensOf(await poll(cli, started));
   },
   'a pairing code from the web app': async ({ browser, call }) => {
     const cli = browser();
