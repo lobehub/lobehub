@@ -14,6 +14,7 @@ import {
   emitAnthropicGenerateObjectUsage,
   parseAnthropicGenerateObjectResponse,
 } from '../../core/protocols/anthropicMessages/generateObject';
+import { withLongStepCacheTTL } from '../../core/protocols/anthropicMessages/longStepCacheTTL';
 import {
   buildAnthropicMessages,
   buildAnthropicTools,
@@ -51,7 +52,11 @@ import { StreamingResponse } from '../../utils/response';
 import { systemPromptText as joinSystemPrompts } from '../../utils/systemPromptText';
 import { stripUnsupportedClaudeAssistantPrefill } from '../anthropic/claudePrefill';
 import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
-import { rejectsDisabledThinkingAtEffort, resolveAnthropicEffort } from '../anthropic/modelId';
+import {
+  parseClaudeModelId,
+  rejectsDisabledThinkingAtEffort,
+  resolveAnthropicEffort,
+} from '../anthropic/modelId';
 import { recordBedrockResponseEvent } from './providerDiagnostics';
 
 /**
@@ -380,6 +385,12 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       };
     }
 
+    // Every Claude version that takes effort `xhigh` / `max` is on Bedrock's 1h TTL list:
+    // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+    if (parseClaudeModelId(this.resolveModelId(model))) {
+      anthropicPayload = withLongStepCacheTTL(anthropicPayload);
+    }
+
     const command = new InvokeModelWithResponseStreamCommand({
       accept: 'application/json',
       body: JSON.stringify(anthropicPayload),
@@ -417,7 +428,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       }
 
       const pricing = await getModelPricing(payload.model, this.id, options?.pricingContext);
-      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicBase, {
+      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicPayload, {
         anthropicCache: true,
       });
       const pricingOptions = cacheTTL ? { lookupParams: { ttl: cacheTTL } } : undefined;

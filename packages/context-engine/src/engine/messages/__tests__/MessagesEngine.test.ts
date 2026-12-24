@@ -814,7 +814,7 @@ describe('MessagesEngine', () => {
 
       it('names readAttachment when the final tool set carries it', async () => {
         const text = await userText(
-          oversizedParams({ toolsConfig: { tools: ['lobe-attachments'] } }),
+          oversizedParams({ toolsConfig: { tools: ['builtin-attachments'] } }),
         );
 
         expect(text).toContain('call readAttachment with fileId="big-file" and offset=401');
@@ -835,7 +835,7 @@ describe('MessagesEngine', () => {
         const text = await userText(
           oversizedParams({
             capabilities: { isCanUseFC: () => false },
-            toolsConfig: { tools: ['lobe-attachments'] },
+            toolsConfig: { tools: ['builtin-attachments'] },
           }),
         );
 

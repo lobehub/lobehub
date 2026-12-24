@@ -27,6 +27,7 @@ import {
   type ChatStreamPayload,
   consumeStreamUntilDone,
   ModelEmptyError,
+  ModelOutputLimitError,
   type ModelRuntime,
 } from '@lobechat/model-runtime';
 import {
@@ -396,18 +397,22 @@ export class ServerLLMTransport implements LLMTransport {
     const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
       enforceInvocationDeadline: true,
     });
-    if (!execution.ok && isLlmStepTimeoutError(execution.error)) {
-      await this.keepPartialOnStepTimeout(input, execution);
+    if (
+      !execution.ok &&
+      (isLlmStepTimeoutError(execution.error) || execution.error instanceof ModelOutputLimitError)
+    ) {
+      await this.keepPartialOnCutOff(input, execution);
     }
     return execution;
   }
 
   /**
-   * A call stopped at the invocation deadline already streamed its reasoning
-   * and text to the user. Keep it on the message,
-   * marked as cut short, instead of replacing it with only the error.
+   * A call stopped at the invocation deadline, or by its output limit while
+   * still thinking, already streamed its reasoning and text to the user. Keep
+   * it on the message, marked as cut short, instead of replacing it with only
+   * the error.
    */
-  private async keepPartialOnStepTimeout(
+  private async keepPartialOnCutOff(
     input: LLMAttemptInput,
     execution: Extract<LLMAttemptExecution, { ok: false }>,
   ) {
@@ -423,7 +428,7 @@ export class ServerLLMTransport implements LLMTransport {
       });
     } catch (error) {
       console.error(
-        '[ServerLLMTransport] Failed to keep partial output after step timeout:',
+        '[ServerLLMTransport] Failed to keep the partial output of a cut-off call:',
         error,
       );
     }
@@ -709,7 +714,8 @@ export class ServerLLMTransport implements LLMTransport {
   ) {
     const { error } = execution;
     const messageId = input.assistantMessageId;
-    if (!messageId || !isClientLlmRelayError(error)) return;
+    if (!messageId) return;
+    if (!isClientLlmRelayError(error) && !(error instanceof ModelOutputLimitError)) return;
 
     let output: Pick<LLMAttemptExecution['output'], 'content' | 'thinkingContent'> =
       execution.output;
@@ -836,6 +842,7 @@ export class ServerLLMTransport implements LLMTransport {
       cards: input.state.modelRuntimeConfig?.modelFacts?.cards,
       model: input.model,
       provider: input.provider,
+      reasoningEffort: modelParameters?.reasoning_effort,
       requested: modelParameters?.max_tokens,
     });
     return {

@@ -1,5 +1,6 @@
 import type { ShareVisibility } from '../topic';
 import type { CollectionWorkVersionMetadata, WorkItem } from '../work';
+import { normalizeBuiltinToolIdentifier } from './pluginConfig';
 
 /**
  * An Agent share's reach. `private` pauses it for everyone but the owner. `card` admits only the
@@ -194,3 +195,29 @@ export interface AgentShareToolGrant {
   apis?: string[];
   identifier: string;
 }
+
+/**
+ * Tool grants under each tool's current identifier. A grant saved before a
+ * rename and one saved after it are the same grant, so they merge; without
+ * that, revoking the tool would leave the legacy entry behind.
+ */
+export const normalizeShareToolGrants = (
+  toolGrants: readonly AgentShareToolGrant[],
+): AgentShareToolGrant[] => {
+  const merged = new Map<string, AgentShareToolGrant>();
+  for (const grant of toolGrants) {
+    const identifier = normalizeBuiltinToolIdentifier(grant.identifier);
+    const existing = merged.get(identifier);
+    if (!existing) {
+      merged.set(identifier, { ...grant, identifier });
+      continue;
+    }
+    merged.set(
+      identifier,
+      existing.apis && grant.apis
+        ? { apis: [...new Set([...existing.apis, ...grant.apis])], identifier }
+        : { identifier },
+    );
+  }
+  return [...merged.values()];
+};

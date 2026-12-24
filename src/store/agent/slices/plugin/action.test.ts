@@ -219,20 +219,20 @@ describe('PluginSlice Actions', () => {
           activeAgentId: 'agent-1',
           agentMap: {
             'agent-1': {
-              plugins: [{ identifier: 'lobe-calculator', mode: 'disabled' }],
+              plugins: [{ identifier: 'builtin-calculator', mode: 'disabled' }],
             } as any,
           },
         });
       });
 
       await act(async () => {
-        await result.current.togglePlugin('lobe-calculator', true);
+        await result.current.togglePlugin('builtin-calculator', true);
       });
 
       expect(agentService.updateAgentConfig).toHaveBeenCalledWith(
         'agent-1',
         expect.objectContaining({
-          plugins: [{ builtinOverride: true, identifier: 'lobe-calculator', mode: 'auto' }],
+          plugins: [{ builtinOverride: true, identifier: 'builtin-calculator', mode: 'auto' }],
         }),
         expect.any(AbortSignal),
         undefined,

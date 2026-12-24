@@ -104,14 +104,14 @@ vi.mock('@/server/services/message', () => ({
 // @lobechat/model-runtime resolves to @cloud/business-model-runtime which has
 // cloud-specific dependencies that are unavailable in the test environment
 vi.mock('@lobechat/model-runtime', async () => {
-  // Completion errors + isEmptyModelCompletion are pure (they only depend on
-  // @lobechat/types), so import the real implementations directly from source —
-  // bypassing this cloud-package mock — so the executor's empty-completion
-  // retry path and these tests share a single class identity for instanceof.
-  const { isEmptyModelCompletion, ModelEmptyError } =
+  // Completion errors and their checks are pure (they only depend on
+  // @lobechat/types), so use the real modules instead of this cloud-package
+  // mock: the executor and these tests then share one class for instanceof.
+  const emptyCompletion =
     await import('../../../../../../packages/model-runtime/src/errors/modelEmptyCompletion');
-  const { isModelRefusalFinishReason, ModelRefusalError } =
-    await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
+  const outputLimit =
+    await import('../../../../../../packages/model-runtime/src/errors/modelOutputLimit');
+  const refusal = await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
   // Same treatment: the reasoning-config merge is pure, and the replay gate
   // reads its output (e.g. the DeepSeek V4 thinking opt-out), so use the real
   // implementation instead of a drifting stub.
@@ -128,6 +128,9 @@ vi.mock('@lobechat/model-runtime', async () => {
   };
 
   return {
+    ...emptyCompletion,
+    ...outputLimit,
+    ...refusal,
     // The executor resolves extend params via this helper; an empty result keeps
     // the runtime payload unchanged, matching this suite's pre-existing behavior.
     applyModelExtendParams: vi.fn(function () {
@@ -148,12 +151,8 @@ vi.mock('@lobechat/model-runtime', async () => {
         model.toLowerCase().includes('deepseek-v4')),
     isDeepSeekV4FamilyModel: (model: string) =>
       typeof model === 'string' && model.toLowerCase().includes('deepseek-v4'),
-    isEmptyModelCompletion,
-    isModelRefusalFinishReason,
     isKimiAlwaysPreserveThinkingModel: (model: string) =>
       /^kimi-k2\.(?:[7-9]|\d{2,})-code(?:$|-)/.test(model),
-    ModelEmptyError,
-    ModelRefusalError,
     refineErrorCode: () => undefined,
   };
 });

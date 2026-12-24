@@ -3929,7 +3929,7 @@ describe('ConversationControl actions', () => {
           plugin: {
             apiName: 'calculate',
             arguments: `{"expression":"${index}"}`,
-            identifier: 'lobe-calculator',
+            identifier: 'builtin-calculator',
             type: 'default',
           },
           role: 'tool',

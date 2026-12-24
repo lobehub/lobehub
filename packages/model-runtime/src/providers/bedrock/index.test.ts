@@ -159,6 +159,32 @@ describe('LobeBedrockAI', () => {
     });
 
     describe('Claude model', () => {
+      it.each([
+        ['global.anthropic.claude-opus-5-6', 'max', '1h'],
+        ['global.anthropic.claude-opus-5-6', 'high', undefined],
+        // An id that does not name its Claude version cannot be checked against Bedrock's 1h list.
+        ['anthropic.claude-mythos-preview', 'max', undefined],
+      ] as const)('caches %s agent steps at effort %s for %s', async (model, effort, ttl) => {
+        await instance.chat({
+          messages: [
+            { content: 'You are an agent.', role: 'system' },
+            { content: 'Hello', role: 'user' },
+          ],
+          model,
+          reasoning_effort: effort,
+          tools: [{ function: { name: 'search', parameters: {} }, type: 'function' }],
+        });
+
+        const { body } = (InvokeModelWithResponseStreamCommand as unknown as Mock).mock.calls.at(
+          -1,
+        )![0];
+        const { messages, system, tools } = JSON.parse(body);
+        const cacheControl = { type: 'ephemeral', ...(ttl && { ttl }) };
+        expect(tools[0].cache_control).toEqual(cacheControl);
+        expect(system[0].cache_control).toEqual(cacheControl);
+        expect(messages[0].content[0].cache_control).toEqual(cacheControl);
+      });
+
       it('should return a Response on successful API call', async () => {
         const result = await instance.chat({
           messages: [{ content: 'Hello', role: 'user' }],

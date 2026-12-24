@@ -46,6 +46,8 @@ const log = debug('lobe-server:hetero-tool-bridge');
  * anchored to a native run's messages). They stay out of the bridge.
  */
 const EXCLUDED_BUILTIN_IDS = new Set([
+  // A CLI agent drives artboards with `lh artboard`.
+  'builtin-artboard',
   'claude-code',
   'lobe-activator',
   'lobe-agent',

@@ -34,7 +34,7 @@ describe('applyShareAutoAgentGrants', () => {
     );
 
     expect(toolGrants).toEqual(
-      expect.arrayContaining([{ identifier: 'mcp-pinned' }, { identifier: 'lobe-calculator' }]),
+      expect.arrayContaining([{ identifier: 'mcp-pinned' }, { identifier: 'builtin-calculator' }]),
     );
     expect(toolGrants?.map((grant) => grant.identifier)).not.toContain('skill-a');
     expect(skillGrants).toEqual(['skill-a', 'skill-b']);
@@ -167,7 +167,7 @@ describe('resolveShareAutoAgentGrants', () => {
       agent: {
         ...runAgent,
         autoSkillIds: ['mcp-auto', 'skill-auto'],
-        disabledPluginIds: ['lobe-calculator', 'skill-off'],
+        disabledPluginIds: ['builtin-calculator', 'skill-off'],
       },
       db: {} as any,
       userId: 'owner',
@@ -175,7 +175,7 @@ describe('resolveShareAutoAgentGrants', () => {
 
     const toolIds = resolved.shareConfig.toolGrants?.map((grant) => grant.identifier);
     expect(toolIds).toContain('mcp-auto');
-    expect(toolIds).not.toContain('lobe-calculator');
+    expect(toolIds).not.toContain('builtin-calculator');
     expect(listShareGrantableSkills.mock.calls[0][0].agentConfig.plugins).toEqual(
       expect.arrayContaining([
         { identifier: 'skill-auto', mode: 'auto' },
@@ -238,7 +238,7 @@ describe('resolveShareAutoAgentGrants', () => {
       expect(toolIds).toContain('mcp-pinned');
       expect(toolIds).toContain('lobe-web-browsing');
       expect(toolIds).not.toContain('mcp-connected');
-      expect(toolIds).not.toContain('lobe-calculator');
+      expect(toolIds).not.toContain('builtin-calculator');
       expect(toolIds).not.toContain('lobe-image-generation');
     }
   });

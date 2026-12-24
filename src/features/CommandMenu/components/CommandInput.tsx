@@ -2,7 +2,7 @@ import { agentDisplayName } from '@lobechat/types';
 import { Tag } from '@lobehub/ui';
 import { Command } from 'cmdk';
 import { ArrowLeft, X } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -25,6 +25,8 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
 
   const { handleBack } = useCommandMenu();
   const {
+    activeAgentId,
+    clearAgentScope,
     menuContext,
     pages,
     page,
@@ -34,8 +36,8 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
     setTypeFilter,
     selectedAgent,
     setSelectedAgent,
-    activeAgentId,
   } = useCommandMenuContext();
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const activeAgentMeta = useAgentStore((s) =>
     activeAgentId ? agentSelectors.getAgentMetaById(activeAgentId)(s) : undefined,
@@ -44,6 +46,7 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
   const hasPages = pages.length > 0;
   const hasSelectedAgent = !!selectedAgent;
   const hasActiveAgent = !!activeAgentId && menuContext === 'agent';
+  const showContextTag = hasActiveAgent || (menuContext !== 'general' && menuContext !== 'agent');
 
   // Get localized context name
   const contextName = t(`cmdk.context.${menuContext}`, { defaultValue: menuContext });
@@ -64,10 +67,11 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
 
   return (
     <>
-      {(menuContext !== 'general' || typeFilter) && !hasPages && !hasSelectedAgent && (
+      {(showContextTag || typeFilter) && !hasPages && !hasSelectedAgent && (
         <div className={styles.contextWrapper}>
           {hasActiveAgent ? (
             <Tag
+              closable
               className={styles.contextTag}
               icon={
                 <AgentAvatar
@@ -79,11 +83,16 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
                   size={14}
                 />
               }
+              onClose={() => {
+                onTypeFilterChange();
+                clearAgentScope();
+                inputRef.current?.focus();
+              }}
             >
               {agentDisplayName(activeAgentMeta, t('defaultAgent'))}
             </Tag>
           ) : (
-            menuContext !== 'general' && <Tag className={styles.contextTag}>{contextName}</Tag>
+            showContextTag && <Tag className={styles.contextTag}>{contextName}</Tag>
           )}
           {typeFilter && (
             <Tag
@@ -92,6 +101,7 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
               onClick={() => {
                 onTypeFilterChange();
                 setTypeFilter(undefined);
+                inputRef.current?.focus();
               }}
             >
               {getTypeLabel(typeFilter)}
@@ -128,6 +138,7 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
           autoFocus
           maxLength={500}
           placeholder={getPlaceholder()}
+          ref={inputRef}
           value={search}
           onValueChange={(value) => {
             onInputChange(value);

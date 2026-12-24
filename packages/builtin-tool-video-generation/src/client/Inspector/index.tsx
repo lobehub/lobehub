@@ -92,7 +92,7 @@ const VideoGenerationInspector = memo<BuiltinInspectorProps<VideoGenerationInspe
     const prompt = stringValue(currentArgs.prompt);
     const generationId = stringValue(currentArgs.generationId);
     const meta = apiMeta[apiName as VideoGenerationApiName] ?? apiMeta.generateVideo;
-    const label = t(`builtins.lobe-video-generation.apiName.${apiName}`, {
+    const label = t(`builtins.builtin-video-generation.apiName.${apiName}`, {
       defaultValue: meta.defaultLabel,
     });
     const Icon = meta.Icon;

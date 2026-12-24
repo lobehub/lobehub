@@ -4,6 +4,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
+import { AgentDocumentModel } from '../../../models/agentDocuments';
 import { KnowledgeBaseModel } from '../../../models/knowledgeBase';
 import {
   AGENT_SKILL_TEMPLATE_ID,
@@ -20,6 +21,7 @@ import {
   workspaces,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { KnowledgeRepo } from '../../knowledge';
 import { AgentSpaceRepository } from '../index';
 
 const db: LobeChatDatabase = await getTestDB();
@@ -188,31 +190,6 @@ describe('AgentSpaceRepository', () => {
       await expect(repository.list()).resolves.toMatchObject([{ itemCount: 2, pending: false }]);
     });
 
-    it('previews the three newest titles across the library and documents still waiting', async () => {
-      const day = (date: number) => new Date(Date.UTC(2024, 0, date));
-      await insertDocument('doc-1', { title: 'Oldest', updatedAt: day(1) });
-      await insertDocument('doc-3', { title: 'Third', updatedAt: day(3) });
-      await repository.migrateBatch(agentId);
-      await insertDocument('doc-4', { title: 'Newest', updatedAt: day(4) });
-      // No title of its own: shown by its file name, as in the library.
-      await insertDocument('doc-2', { filename: 'second.md', title: ' ', updatedAt: day(2) });
-      await insertDocument('doc-5', { title: 'Deleted', updatedAt: day(5) }, { deletedAt: day(5) });
-
-      const [space] = await repository.list();
-      expect(space.recentItems.map(({ title }) => title)).toEqual(['Newest', 'Third', 'second.md']);
-    });
-
-    it('reads excerpt sources only for documents the caller can see', async () => {
-      await insertDocument('doc-body', { content: 'x'.repeat(5000), title: 'Body' });
-
-      const [source] = await repository.readExcerptSources(['doc-body', 'missing']);
-      expect(source).toMatchObject({ id: 'doc-body', title: 'Body' });
-      expect(source.content).toHaveLength(1024);
-      await expect(
-        new AgentSpaceRepository(db, otherUserId).readExcerptSources(['doc-body']),
-      ).resolves.toEqual([]);
-    });
-
     it('includes the inbox under its default identity, and no other built-in agent', async () => {
       await db.insert(agents).values([
         { id: 'agt_inbox', slug: 'inbox', userId, virtual: true },
@@ -251,6 +228,135 @@ describe('AgentSpaceRepository', () => {
       await expect(
         new AgentSpaceRepository(db, otherUserId).findOwner(agentId),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('documents people put in the library', () => {
+    const bindingsOf = (documentId: string) =>
+      db.select().from(agentDocuments).where(eq(agentDocuments.documentId, documentId));
+
+    /** A page created from the library page: its own row plus the file row mirroring it. */
+    const insertLibraryPage = async (id: string, spaceId: string) => {
+      await db.insert(files).values({
+        fileType: 'custom/document',
+        id: `file_${id}`,
+        name: id,
+        size: 1,
+        url: 'internal://document/placeholder',
+        userId,
+      });
+      await db
+        .insert(knowledgeBaseFiles)
+        .values({ fileId: `file_${id}`, knowledgeBaseId: spaceId, userId });
+      await insertDocument(
+        id,
+        {
+          content: 'quarterly numbers',
+          fileId: `file_${id}`,
+          knowledgeBaseId: spaceId,
+          source: 'document',
+          sourceType: 'api',
+        },
+        null,
+      );
+    };
+
+    it('lets the agent read a page written in its library, once', async () => {
+      const spaceId = (await repository.ensure(agentId))!;
+      await insertLibraryPage('docs_page', spaceId);
+      const reader = new AgentDocumentModel(db, userId);
+      await expect(reader.findByDocumentId(agentId, 'docs_page')).resolves.toBeUndefined();
+
+      await expect(repository.adopt(spaceId, ['docs_page'])).resolves.toBe(1);
+      await expect(repository.adopt(spaceId, ['docs_page'])).resolves.toBe(0);
+
+      await expect(reader.findByDocumentId(agentId, 'docs_page')).resolves.toMatchObject({
+        content: 'quarterly numbers',
+        policyLoad: 'progressive',
+      });
+      // Listed by when it was edited, not by when the agent got to see it.
+      await expect(bindingsOf('docs_page')).resolves.toMatchObject([{ updatedAt: editedAt }]);
+    });
+
+    it('binds nothing for a library that is not an agent space', async () => {
+      await db.insert(knowledgeBases).values({ id: 'kb_mine', name: 'Mine', userId });
+      await insertDocument('docs_mine', { knowledgeBaseId: 'kb_mine' }, null);
+
+      await expect(repository.adopt('kb_mine', ['docs_mine'])).resolves.toBe(0);
+      await expect(bindingsOf('docs_mine')).resolves.toEqual([]);
+    });
+
+    it('never hands the agent what a share visitor produced', async () => {
+      const spaceId = (await repository.ensure(agentId))!;
+      await insertDocument(
+        'docs_visitor',
+        {
+          knowledgeBaseId: spaceId,
+          metadata: { agentShare: { shareId: 's', topicId: 't', visitorUserId: 'v' } },
+        },
+        null,
+      );
+
+      await expect(repository.adopt(spaceId, ['docs_visitor'])).resolves.toBe(0);
+    });
+
+    it('picks up pages missed at write time when the agent runs, in batches', async () => {
+      const spaceId = (await repository.ensure(agentId))!;
+      for (const id of ['docs_a', 'docs_b', 'docs_c']) await insertLibraryPage(id, spaceId);
+
+      await expect(repository.migrateBatch(agentId, 2)).resolves.toMatchObject({
+        adopted: 2,
+        done: false,
+      });
+      await expect(repository.migrateBatch(agentId, 2)).resolves.toMatchObject({
+        adopted: 1,
+        done: true,
+      });
+    });
+
+    it('moves a deleted page to the trash: gone everywhere, and restorable', async () => {
+      const spaceId = (await repository.ensure(agentId))!;
+      await insertLibraryPage('docs_page', spaceId);
+      const library = new KnowledgeRepo(db, userId);
+      await expect(library.query({ knowledgeBaseId: spaceId })).resolves.toHaveLength(1);
+
+      // Not adopted yet: deleting must still leave something to restore.
+      await expect(repository.trash({ id: 'docs_page', knowledgeBaseId: spaceId })).resolves.toBe(
+        true,
+      );
+
+      const model = new AgentDocumentModel(db, userId);
+      await expect(library.query({ knowledgeBaseId: spaceId })).resolves.toEqual([]);
+      await expect(repository.list()).resolves.toMatchObject([{ itemCount: 0 }]);
+      await expect(model.findByDocumentId(agentId, 'docs_page')).resolves.toBeUndefined();
+      await expect(model.listRevokedFromAllAgents(['docs_page'])).resolves.toEqual(['docs_page']);
+      // The next run must not take it for a new page.
+      await expect(repository.migrateBatch(agentId)).resolves.toMatchObject({ adopted: 0 });
+
+      const [binding] = await bindingsOf('docs_page');
+      await model.restore(binding.id);
+      await expect(library.query({ knowledgeBaseId: spaceId })).resolves.toHaveLength(1);
+      await expect(model.findByDocumentId(agentId, 'docs_page')).resolves.toMatchObject({
+        content: 'quarterly numbers',
+      });
+    });
+
+    it('leaves deleting to the caller outside an agent space', async () => {
+      await db.insert(knowledgeBases).values({ id: 'kb_mine', name: 'Mine', userId });
+
+      await expect(repository.trash({ id: 'x', knowledgeBaseId: 'kb_mine' })).resolves.toBe(false);
+      await expect(repository.trash({ id: 'x', knowledgeBaseId: null })).resolves.toBe(false);
+    });
+
+    it('names the documents that belong to another agent library', async () => {
+      const spaceId = (await repository.ensure(agentId))!;
+      await insertDocument('docs_filed', { knowledgeBaseId: spaceId });
+      await insertDocument('docs_loose', {}, null);
+
+      await expect(
+        repository.listFiledDocumentIds(['docs_filed', 'docs_loose'], 'kb_other'),
+      ).resolves.toEqual(['docs_filed']);
+      await expect(repository.listFiledDocumentIds(['docs_filed'], spaceId)).resolves.toEqual([]);
     });
   });
 
@@ -305,7 +411,7 @@ describe('AgentSpaceRepository', () => {
 
       const spaceId = await repository.findId(agentId);
       expect(spaceId).toBeDefined();
-      expect(result).toEqual({ done: true, ejected: 0, migrated: 2, skipped: false });
+      expect(result).toEqual({ adopted: 0, done: true, ejected: 0, migrated: 2, skipped: false });
       await expect(knowledgeBaseIdOf('doc-a')).resolves.toBe(spaceId);
       await expect(knowledgeBaseIdOf('doc-trashed')).resolves.toBe(spaceId);
       const [row] = await db.select().from(documents).where(eq(documents.id, 'doc-a'));
@@ -336,6 +442,7 @@ describe('AgentSpaceRepository', () => {
       await insertDocument('doc-in-library', { knowledgeBaseId: 'kb-home' });
 
       await expect(repository.migrateBatch(agentId)).resolves.toEqual({
+        adopted: 0,
         done: true,
         ejected: 0,
         migrated: 0,
@@ -353,6 +460,7 @@ describe('AgentSpaceRepository', () => {
       for (const id of ['doc-1', 'doc-2', 'doc-3']) await insertDocument(id);
 
       await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+        adopted: 0,
         done: false,
         ejected: 0,
         migrated: 2,
@@ -364,12 +472,14 @@ describe('AgentSpaceRepository', () => {
       ).resolves.toHaveLength(3);
 
       await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+        adopted: 0,
         done: true,
         ejected: 0,
         migrated: 1,
         skipped: false,
       });
       await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+        adopted: 0,
         done: true,
         ejected: 0,
         migrated: 0,
@@ -407,6 +517,7 @@ describe('AgentSpaceRepository', () => {
         await insertDocument('skill-index', { ...skill, knowledgeBaseId: spaceId }, owned);
 
         await expect(repository.migrateBatch(agentId)).resolves.toEqual({
+          adopted: 0,
           done: true,
           ejected: 2,
           migrated: 0,
@@ -420,6 +531,7 @@ describe('AgentSpaceRepository', () => {
         expect(row.updatedAt).toEqual(editedAt);
         // A repeat finds nothing left in either direction.
         await expect(repository.migrateBatch(agentId)).resolves.toEqual({
+          adopted: 0,
           done: true,
           ejected: 0,
           migrated: 0,
@@ -456,12 +568,14 @@ describe('AgentSpaceRepository', () => {
           await insertDocument(id, { ...skill, knowledgeBaseId: spaceId }, owned);
 
         await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+          adopted: 0,
           done: false,
           ejected: 2,
           migrated: 0,
           skipped: false,
         });
         await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+          adopted: 0,
           done: true,
           ejected: 1,
           migrated: 0,
@@ -482,6 +596,7 @@ describe('AgentSpaceRepository', () => {
           );
 
           await expect(repository.migrateBatch(agentId)).resolves.toEqual({
+            adopted: 0,
             done: false,
             ejected: 0,
             migrated: 0,

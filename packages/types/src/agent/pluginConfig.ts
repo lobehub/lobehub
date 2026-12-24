@@ -47,13 +47,25 @@ export const AgentPluginEntrySchema: z.ZodType<AgentPluginEntry> = z.union([
 /**
  * Builtin tool identifiers that were renamed after agents had saved them, by
  * their legacy id. Literal copies of each tool package's `Legacy…Identifier`
- * (this package cannot depend on the tool packages); the tool packages keep
- * their renders, executors and runtimes registered under both ids for
- * message history. Only the skills tool for now: the goal and dashboard
- * renames keep their own handling.
+ * (this package cannot depend on the tool packages); render, executor and
+ * runtime lookups resolve a legacy id through this map as well, for
+ * message history. The goal and dashboard renames keep their own handling.
  */
 const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
+  ['lobe-acceptance-evidence', 'builtin-acceptance-evidence'],
+  ['lobe-attachments', 'builtin-attachments'],
+  ['lobe-brief', 'builtin-brief'],
+  ['lobe-calculator', 'builtin-calculator'],
+  ['lobe-goal-report', 'builtin-goal-report'],
+  ['lobe-goal-supervisor', 'builtin-goal-supervisor'],
+  ['lobe-mcp-events', 'builtin-mcp-events'],
+  ['lobe-self-feedback-intent', 'builtin-self-feedback-intent'],
+  ['lobe-skill-maintainer', 'builtin-skill-maintainer'],
   ['lobe-skills', 'builtin-skills'],
+  ['lobe-verify', 'builtin-verify'],
+  ['lobe-video-generation', 'builtin-video-generation'],
+  ['lobe-webhook', 'builtin-webhook'],
+  ['lobe-webhook-delivery', 'builtin-webhook-delivery'],
 ]);
 
 /**
@@ -63,6 +75,31 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
  */
 export const normalizeBuiltinToolIdentifier = (identifier: string): string =>
   RENAMED_BUILTIN_TOOL_IDENTIFIERS.get(identifier) ?? identifier;
+
+/**
+ * Every id a builtin tool's stored rows may carry, current first: a connector
+ * row, which holds the user's per-tool permissions, keeps the id it was made under.
+ */
+export const builtinToolIdentifierCandidates = (identifier: string): string[] => {
+  const current = normalizeBuiltinToolIdentifier(identifier);
+  const legacy = [...RENAMED_BUILTIN_TOOL_IDENTIFIERS].filter(([, id]) => id === current);
+  return [current, ...legacy.map(([id]) => id)];
+};
+
+/** {@link normalizeBuiltinToolIdentifier} over a stored id list, without duplicates. */
+export const normalizeBuiltinToolIdentifiers = (identifiers: readonly string[]): string[] => [
+  ...new Set(identifiers.map(normalizeBuiltinToolIdentifier)),
+];
+
+/**
+ * An `identifier/apiName` key (the "always allow" list) under the tool's
+ * current identifier, so an approval remembered before a rename still counts.
+ */
+export const normalizeBuiltinToolKey = (toolKey: string): string => {
+  const separator = toolKey.indexOf('/');
+  if (separator === -1) return toolKey;
+  return normalizeBuiltinToolIdentifier(toolKey.slice(0, separator)) + toolKey.slice(separator);
+};
 
 /**
  * Normalizes a single entry: legacy strings and mode-less objects both

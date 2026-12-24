@@ -17,7 +17,12 @@ import {
 } from '../../../utils/fileVisibility';
 import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
-import { searchableMessageText } from '../../../utils/searchableMessage';
+import {
+  notAutomatedPromptMessageRef,
+  notHiddenSystemTopic,
+  notHiddenSystemTopicRef,
+  searchableMessageText,
+} from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
@@ -179,6 +184,7 @@ export async function searchTopics(
         // the creator's command-menu search.
         notShareVisitorTopic(),
         notChannelTopic(),
+        notHiddenSystemTopic(),
         agentId && !context.liftsAgentFilter ? eq(topics.agentId, agentId) : undefined,
         timeRangeWhere(topics, timeRange),
         dialect.match(TOPIC_FIELDS, preparedQuery),
@@ -300,6 +306,8 @@ export async function searchMessages(
         // userId and are only identifiable through their parent topic.
         notShareVisitorMessage(),
         notChannelTopicRef(messages.topicId),
+        notHiddenSystemTopicRef(messages.topicId),
+        notAutomatedPromptMessageRef(messages.role, messages.topicId),
         agentId && !context.liftsAgentFilter ? eq(messages.agentId, agentId) : undefined,
         timeRangeWhere(messages, timeRange),
         dialect.match(MESSAGE_FIELDS, preparedQuery),

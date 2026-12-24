@@ -39,7 +39,7 @@ export const getToolError = (
 
 /** `plugin` namespace key of the readable title for a failure. */
 export const toolErrorTitleKey = (code: WebhookToolErrorCode) =>
-  `builtins.lobe-webhook.error.${code}` as const;
+  `builtins.builtin-webhook.error.${code}` as const;
 
 /** What "Show details" reveals: the server's own words, then the code support needs. */
 export const toolErrorDetails = ({ code, message }: WebhookToolError) =>

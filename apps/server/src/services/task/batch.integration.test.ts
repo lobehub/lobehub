@@ -406,7 +406,7 @@ describe('TaskBatchService (real PostgreSQL)', () => {
         changeType: 'created',
         projectId,
         title: artboard.title,
-        toolIdentifier: 'lobe-artboard',
+        toolIdentifier: 'builtin-artboard',
         toolName: 'createArtboard',
       });
       await workModel.recordArtboardPublish(artboard.id, {
@@ -459,7 +459,7 @@ describe('TaskBatchService (real PostgreSQL)', () => {
         changeType: 'created',
         projectId,
         title: artboard.title,
-        toolIdentifier: 'lobe-artboard',
+        toolIdentifier: 'builtin-artboard',
         toolName: 'createArtboard',
       });
       await teammateWorks.recordArtboardPublish(artboard.id, {

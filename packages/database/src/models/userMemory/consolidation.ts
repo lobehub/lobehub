@@ -315,12 +315,15 @@ export class UserMemoryConsolidationModel {
   };
 
   /** Evidence queued by `runId` and not yet filed, with its queue key (domain or context). */
-  listQueued = async (runId: string): Promise<{ capturedAt: Date; id: string; key: string }[]> => {
+  listQueued = async (
+    runId: string,
+  ): Promise<{ capturedAt: Date; id: string; key: string; title: string | null }[]> => {
     const rows = await this.db
       .select({
         capturedAt: userMemoriesContexts.capturedAt,
         id: userMemoriesContexts.id,
         key: sql<string>`${userMemories.metadata} -> 'consolidationQueue' ->> 'key'`,
+        title: userMemoriesContexts.title,
       })
       .from(userMemoriesContexts)
       .innerJoin(userMemories, legacyParentJoin)

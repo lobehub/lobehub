@@ -7,7 +7,9 @@ import type { ChatStore } from '@/store/chat/store';
 import { readClientRunInputs } from './ensureFullHistoryForClientRun';
 
 vi.mock('@/store/tool', () => ({
-  getToolStoreState: () => ({ getUninstalledBuiltinToolsForRun: async () => ['lobe-calculator'] }),
+  getToolStoreState: () => ({
+    getUninstalledBuiltinToolsForRun: async () => ['builtin-calculator'],
+  }),
 }));
 
 vi.mock('@/services/message/roundCursorPage', () => ({ isPartialHeadWindow: vi.fn() }));
@@ -45,7 +47,7 @@ describe('readClientRunInputs', () => {
       'main_agt_1_tpc_1',
     );
 
-    expect(uninstalledBuiltinTools).toEqual(['lobe-calculator']);
+    expect(uninstalledBuiltinTools).toEqual(['builtin-calculator']);
     expect(store.refreshMessages).toHaveBeenCalledWith(context);
     expect(messages.map((message) => message.id)).toEqual(['msg_oldest', 'msg_newest']);
     expect(displayMessageSelectors.getDisplayMessagesByKey).toHaveBeenCalledWith(
@@ -63,7 +65,7 @@ describe('readClientRunInputs', () => {
       'main_agt_1_tpc_1',
     );
 
-    expect(uninstalledBuiltinTools).toEqual(['lobe-calculator']);
+    expect(uninstalledBuiltinTools).toEqual(['builtin-calculator']);
     expect(store.refreshMessages).not.toHaveBeenCalled();
     expect(messages.map((message) => message.id)).toEqual(['msg_newest']);
   });

@@ -374,6 +374,23 @@ export const searchElasticsearchCandidates = async (
   let shouldContinue = true;
   let total = 0;
 
+  // Product topic/message search renders results strictly by recency
+  // (`updatedAt DESC` / `createdAt DESC`). Sorting bounded candidate pages by
+  // BM25 `_score` caused newer matches with slightly lower BM25 scores to miss
+  // small untyped pools (`limit=3`/`6`) and only appear under "Search more"
+  // (`limit=50`). Keep candidate-only mode on `_score` for relevance-ranked callers.
+  const recencySortField =
+    request.mode !== 'candidates'
+      ? entity === 'messages'
+        ? 'created_at'
+        : entity === 'topics'
+          ? 'updated_at'
+          : undefined
+      : undefined;
+  const sort = recencySortField
+    ? [{ [recencySortField]: 'desc' }, { id: 'asc' }]
+    : [{ _score: 'desc' }, { id: 'asc' }];
+
   /**
    * Unbounded legacy APIs require exhaustive hydration, and a bounded pool can be larger than one
    * request may return; search_after pages past the result window for both.
@@ -404,7 +421,8 @@ export const searchElasticsearchCandidates = async (
         },
         ...(searchAfter ? { search_after: searchAfter } : {}),
         size,
-        sort: [{ _score: 'desc' }, { id: 'asc' }],
+        sort,
+        ...(recencySortField ? { track_scores: true } : {}),
         ...(trackTotalHits && isFirstPage ? { track_total_hits: true } : {}),
       },
       entity,

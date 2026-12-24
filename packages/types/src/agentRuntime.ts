@@ -235,6 +235,12 @@ export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
 export const AgentRuntimeErrorType = {
   AgentRuntimeError: 'AgentRuntimeError', // Agent Runtime module runtime error
   /**
+   * A run of an external agent CLI (Claude Code, Codex, …) failed. What went wrong is the kind in
+   * `HETERO_ERROR_SPECS` and its `H` number, so this code has no entry in `ERROR_CODE_SPECS`.
+   * Records written before this code existed carry `AgentRuntimeError` instead.
+   */
+  HeteroAgentRuntimeError: 'HeteroAgentRuntimeError',
+  /**
    * The `parent_id` referenced by an assistant / tool message no longer exists
    * in the database — usually because the user deleted the topic / parent
    * message during operation execution. The conversation chain is broken, so
@@ -392,6 +398,13 @@ export const AgentRuntimeErrorType = {
    * tokens, no text, and no tool calls.
    */
   ModelEmptyCompletion: 'ModelEmptyCompletion',
+  /**
+   * The output-token limit ended the turn before the model wrote any answer,
+   * usually because thinking used up the whole limit. Separate from
+   * ModelEmptyCompletion because the user can act on it (lower the reasoning
+   * effort, raise the limit), while an unchanged retry burns the same tokens.
+   */
+  ModelOutputLimitReached: 'ModelOutputLimitReached',
   /**
    * The model explicitly refused an otherwise empty completion. This stays
    * separate from ModelEmptyCompletion so users receive an actionable refusal

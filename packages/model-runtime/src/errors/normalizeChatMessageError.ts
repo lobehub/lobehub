@@ -198,8 +198,12 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
   const spec = getErrorCodeSpec(String(type));
   if (!spec) return classifyForbidden(formatted) ?? formatted;
 
+  // A reference stamped for the type this error no longer has would name another failure.
+  const { errorRef, ...rest } = formatted;
+
   return {
-    ...formatted,
+    ...rest,
+    ...(errorRef && type === formatted.type ? { errorRef } : {}),
     attribution: spec.attribution,
     category: spec.category,
     countAsFailure: spec.countAsFailure,

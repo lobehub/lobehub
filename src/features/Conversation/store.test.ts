@@ -237,6 +237,22 @@ describe('ConversationStore', () => {
       });
     });
 
+    describe('fillInputTemplate', () => {
+      it('should hand the template to the editor and focus it', () => {
+        const editor = { focus: vi.fn(), setDocument: vi.fn(), setTemplate: vi.fn() };
+        const store = createStore({ context: newConversationContext() });
+
+        act(() => {
+          store.getState().setEditor(editor);
+          store.getState().fillInputTemplate('Review [[repository URL]]');
+        });
+
+        expect(store.getState().inputMessage).toBe('Review [[repository URL]]');
+        expect(editor.setTemplate).toHaveBeenCalledWith('Review [[repository URL]]');
+        expect(editor.focus).toHaveBeenCalledOnce();
+      });
+    });
+
     describe('updateInputMessage', () => {
       it('should update input message', () => {
         const context: ConversationContext = newConversationContext();
