@@ -5,7 +5,6 @@ import (
 	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lobehub/lobehub/go/business"
 )
@@ -44,8 +43,8 @@ func TestStopDoesNotWaitForTheDatabase(t *testing.T) {
 	defer stop()
 	stopped := make(chan error, 1)
 	go func() { stopped <- run(ctx, business.Default()) }()
-	defer func() { _ = receive(t, "connection", connected).Close() }()
-	time.Sleep(100 * time.Millisecond) // until the port is open
+	conn := receive(t, "connection", connected)
+	defer func() { _ = conn.Close() }()
 	stop()
 	if err := receive(t, "stop", stopped); err != nil {
 		t.Error(err)
