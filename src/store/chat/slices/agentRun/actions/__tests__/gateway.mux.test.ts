@@ -618,6 +618,48 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
     });
   });
 
+  describe('warmupGatewayMux on the Go gateway', () => {
+    const withGo = (serverConfig: Record<string, unknown>) => {
+      (globalThis as any).window = {
+        global_serverConfigStore: { getState: () => ({ serverConfig }) },
+      };
+    };
+
+    it('dials the socket that later runs subscribe on, and feeds lifecycle notices', () => {
+      // Neither the legacy gateway mode nor its protocol version says anything about Go.
+      withGo({ agentGatewayProtocol: 1, goAgentGatewayUrl: GATEWAY_URL });
+      const { action, mux, state } = createTestAction();
+
+      action.warmupGatewayMux('go-v1');
+      action.connectToGateway({
+        engine: 'go-v1',
+        gatewayUrl: GATEWAY_URL,
+        operationId: 'op-1',
+        token: '',
+      });
+
+      expect(mux.connect).toHaveBeenCalledOnce();
+      const [warmed, connected] = vi.mocked(action.resolveGatewayMux).mock.calls;
+      expect(warmed[0]).toEqual({ engine: 'go-v1', gatewayUrl: GATEWAY_URL });
+      expect(connected[0]).toEqual(warmed[0]);
+
+      mux.emit('lifecycle', {
+        at: 1,
+        operationId: 'op_go_elsewhere',
+        status: 'running',
+        type: 'op_lifecycle',
+      });
+      expect(Object.keys(state.gatewayFeed)).toEqual(['op_go_elsewhere']);
+    });
+
+    it('is a no-op where Go is not deployed', () => {
+      withGo({ agentGatewayProtocol: 2, agentGatewayUrl: GATEWAY_URL, enableGatewayMode: true });
+      const { action, mux } = createTestAction();
+      action.warmupGatewayMux('go-v1');
+      expect(mux.connect).not.toHaveBeenCalled();
+    });
+  });
+
   describe('executor ownership', () => {
     const execResult = {
       agentId: 'agent-1',

@@ -81,6 +81,7 @@ import {
   requireOperationGateway,
   waitForGatewayConnected,
 } from './gatewayStartRequest';
+import { warmupIdentity } from './gatewayWarmup';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
 import { createLoopSession, measureLoopStart } from './loopSession';
 import { createVisitorLoop } from './loopVisitor';
@@ -402,16 +403,17 @@ export class GatewayActionImpl {
     let superseded = false;
 
     const { engine } = params;
+    const go = engine === 'go-v1';
+    const observes = params.observer || (agentShareId && go);
     const muxIdentity: GatewayMuxIdentity = {
       agentShareId,
       engine,
       gatewayUrl,
-      ...(engine === 'go-v1' && { workspaceId: getActiveWorkspaceId() }),
-      ...((params.observer || (agentShareId && engine === 'go-v1')) && {
+      ...(observes && {
         observedOperationId: operationId,
+        ...(go && { workspaceId: getActiveWorkspaceId() }),
       }),
     };
-    const go = engine === 'go-v1';
     const useGatewayMux =
       go || (canUseGatewayProtocolV2() && !isGatewayMuxUnavailable(muxIdentity));
     let muxClient: OperationClient | undefined;
@@ -770,21 +772,15 @@ export class GatewayActionImpl {
    * Dial the page-wide mux as soon as the user is in the app, so the session's
    * first run never pays the WebSocket handshake on its critical path —
    * `connectToGateway` then only sends a `subscribe` frame on the already-open
-   * socket. No-op when gateway mode is off or this client may not use the
-   * multiplexed transport (see `canUseGatewayProtocolV2`); safe to call repeatedly
-   * (`connect` is idempotent).
+   * socket. Safe to call repeatedly (`connect` is idempotent).
    */
-  warmupGatewayMux = (): void => {
-    if (!canUseGatewayProtocolV2()) return;
-    const serverConfig = getGatewayServerConfig();
-    if (!serverConfig?.agentGatewayUrl || !serverConfig.enableGatewayMode) return;
-
-    const identity: GatewayMuxIdentity = { gatewayUrl: serverConfig.agentGatewayUrl };
-    if (isGatewayMuxUnavailable(identity)) return;
+  warmupGatewayMux = (engine?: AgentHarness): void => {
+    const identity = warmupIdentity(engine);
+    if (!identity) return;
 
     const mux = this.resolveGatewayMux(identity);
     this.#attachGatewayFeed(mux);
-    this.#attachMuxFallback(mux, identity);
+    if (engine !== 'go-v1') this.#attachMuxFallback(mux, identity);
     mux.connect().catch(() => {
       // The mux keeps retrying with backoff; failures surface on its own
       // `error` / `reconnecting` listeners.

@@ -17,6 +17,7 @@ export interface GatewayMuxIdentity {
   gatewayUrl: string;
   /** Workspace observers receive a ticket restricted to this operation. */
   observedOperationId?: string;
+  /** Where to ask for an observer's ticket. The ticket of an owner covers every workspace. */
   workspaceId?: string | null;
 }
 
@@ -85,9 +86,10 @@ const buildGetToken =
   };
 
 /**
- * A mux is shared by operations on one engine, gateway and identity. Only the
- * legacy realtime feed is page-scoped. Go dials on the first subscription and
- * closes on idle after the last one leaves.
+ * A mux is shared by operations on one engine, gateway and identity. It stays
+ * up for the lifecycle notices of runs started elsewhere, except on Go with a
+ * ticket for one operation: that socket carries no notices, so it closes after
+ * its last subscription leaves.
  */
 export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient => {
   const key = identityKey(identity);
@@ -99,7 +101,7 @@ export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient =>
       ...(!identity.agentShareId && { clientId: getLlmRelayClientId() }),
       gatewayUrl: identity.gatewayUrl,
       getToken: buildGetToken(identity),
-      keepAlive: identity.engine !== 'go-v1',
+      keepAlive: identity.engine !== 'go-v1' || !identity.observedOperationId,
     });
     registry.set(key, mux);
   }

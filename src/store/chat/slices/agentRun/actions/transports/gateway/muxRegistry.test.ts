@@ -93,6 +93,42 @@ describe('muxRegistry', () => {
     expect(InertWebSocket.dial).toHaveBeenCalledWith(expect.stringContaining('token=go-owner-jwt'));
   });
 
+  it('keeps a user socket up for lifecycle notices, but not one opened to watch a run', async () => {
+    class OpenWebSocket extends InertWebSocket {
+      onopen: any = null;
+      onmessage: any = null;
+      constructor(url: string) {
+        super(url);
+        setTimeout(() => {
+          this.readyState = InertWebSocket.OPEN;
+          this.onopen?.({});
+          this.onmessage?.({
+            data: JSON.stringify({ connectionId: 'c', protocol: 2, type: 'ready', userId: 'u' }),
+          });
+        }, 0);
+      }
+    }
+    vi.stubGlobal('WebSocket', OpenWebSocket);
+    vi.mocked(aiAgentService.issueGatewayUserToken).mockResolvedValue({
+      engine: 'go-v1',
+      gatewayUrl: GATEWAY_URL,
+      token: 'go-jwt',
+    });
+    const identity = { engine: 'go-v1' as const, gatewayUrl: GATEWAY_URL };
+    const statuses = [];
+    for (const mux of [
+      getGatewayMux(identity),
+      getGatewayMux({ ...identity, observedOperationId: 'op1', workspaceId: 'w' }),
+    ]) {
+      await mux.connect();
+      const subscription = mux.subscribe('op1');
+      subscription.unsubscribe();
+      await flushMicrotasks();
+      statuses.push(mux.status);
+    }
+    expect(statuses).toEqual(['connected', 'disconnected']);
+  });
+
   it.each([undefined, 'op1'])(
     'blocks a downgraded or rerouted ticket before dialing (%s)',
     async (observedOperationId) => {

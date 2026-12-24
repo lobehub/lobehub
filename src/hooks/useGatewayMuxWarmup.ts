@@ -11,14 +11,20 @@ import { useUserStore } from '@/store/user';
  * re-runs when the gateway protocol arrives with the server config.
  *
  * `warmupGatewayMux` re-checks the deployment capability itself — this only
- * decides when to ask.
+ * decides when to ask. A user with agents on Go needs both gateways; any other
+ * user dials Go only with a topic that runs there (see `useTopicRunEvents`).
  */
 export const useGatewayMuxWarmup = (): void => {
   const isReady = useUserStore((s) => s.isUserStateInit && !!s.isSignedIn);
   const enabled = useServerConfigStore((s) => s.serverConfig.agentGatewayProtocol === 2);
+  const usesGo = useServerConfigStore((s) => !!s.serverConfig.goAgentGatewayAgentIds?.length);
   const warmupGatewayMux = useChatStore((s) => s.warmupGatewayMux);
 
   useEffect(() => {
     if (isReady && enabled) warmupGatewayMux();
   }, [isReady, enabled, warmupGatewayMux]);
+
+  useEffect(() => {
+    if (isReady && usesGo) warmupGatewayMux('go-v1');
+  }, [isReady, usesGo, warmupGatewayMux]);
 };
