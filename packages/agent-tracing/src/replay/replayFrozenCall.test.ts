@@ -7,7 +7,12 @@ const tool = {
   type: 'function',
   function: { name: 'readFile', description: 'Read a fixture', parameters: { type: 'object' } },
 };
-const call = { messages: [{ role: 'user', content: 'example' }], stepIndex: 2, tools: [tool] };
+const call = {
+  loop: true as const,
+  messages: [{ role: 'user', content: 'example' }],
+  stepIndex: 2,
+  tools: [tool],
+};
 const connection = (fetcher: typeof fetch) => ({
   fetch: fetcher,
   headers: { 'X-Test': 'fixture' },

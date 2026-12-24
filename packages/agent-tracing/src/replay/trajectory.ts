@@ -26,6 +26,7 @@ export const listFrozenCalls = (snapshot: ExecutionSnapshot): FrozenCall[] => {
   // Validate the entire selection before the first billable model request.
   for (const step of snapshot.steps) requireFrozenRequest(step);
   return resolvePayloads(snapshot).payloads.map(({ messages, stepIndex }) => ({
+    ...(snapshot.steps.find((step) => step.stepIndex === stepIndex)?.loop && { loop: true }),
     messages,
     params: resolveStepParams(snapshot, stepIndex),
     stepIndex,

@@ -1,5 +1,5 @@
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
-import { modelPayloadAt, resolvedContext } from '../utils/modelPayload';
+import { resolvedContext, shownTools } from '../utils/modelPayload';
 import {
   analyzeAgentSignal,
   renderAgentSignal,
@@ -85,12 +85,12 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
     return opts.json ? json(analyzeAgentSignal(snapshot)) : renderAgentSignal(snapshot);
   }
 
-  const selection = inspectStepQuery(opts);
+  const selection = inspectStepQuery(opts, snapshot.loop ? stepIndexOf : Number.parseInt);
   if (!selection) return opts.json ? json(snapshot) : renderSnapshot(snapshot);
   return inspectSteps(snapshot.steps, opts, selection);
 }
 
-function index(value: string) {
+function stepIndexOf(value: string) {
   const parsed = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed > 2_147_483_647)
     throw new InspectError('Expected a non-negative step index.');
@@ -98,7 +98,10 @@ function index(value: string) {
 }
 
 /** A single-step view needs only these steps of a single publication. */
-export function inspectStepQuery(opts: InspectOptions) {
+export function inspectStepQuery(
+  opts: InspectOptions,
+  indexOf: (value: string) => number = stepIndexOf,
+) {
   if (opts.agentSignal) return;
   if (opts.diff !== undefined && !opts.systemRole && !opts.env) {
     throw new InspectError('--diff requires -r or --env.');
@@ -110,8 +113,8 @@ export function inspectStepQuery(opts: InspectOptions) {
       : undefined);
   if (step === undefined) return;
   return {
-    stepIndex: index(step),
-    compareTo: opts.diff === undefined ? undefined : index(opts.diff),
+    stepIndex: indexOf(step),
+    compareTo: opts.diff === undefined ? undefined : indexOf(opts.diff),
   };
 }
 
@@ -151,7 +154,7 @@ export function inspectSteps(
     if (opts.json) {
       const ceEvent = resolveCeSnapshot(step, steps) as any;
       return json({
-        payloadTools: modelPayloadAt(steps, step.stepIndex).tools,
+        payloadTools: shownTools(step, steps),
         toolsConfig: ceEvent?.input?.toolsConfig,
       });
     }

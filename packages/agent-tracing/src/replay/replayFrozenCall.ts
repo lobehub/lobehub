@@ -57,11 +57,14 @@ export const replayFrozenCall = async ({
   const fetchImpl = connection.fetch ?? fetch;
   try {
     const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
-    const res = await fetchImpl(replayChatUrl(connection.serverUrl, target.provider), {
+    const url = call.loop
+      ? replayChatUrl(connection.serverUrl, target.provider)
+      : `${connection.serverUrl}/webapi/chat/${target.provider}`;
+    const res = await fetchImpl(url, {
       body: JSON.stringify(request),
       headers: connection.headers,
       method: 'POST',
-      redirect: 'error',
+      ...(call.loop && { redirect: 'error' }),
     });
 
     if (!res.ok) {
@@ -75,7 +78,7 @@ export const replayFrozenCall = async ({
     }
 
     const body = (await res.json()) as {
-      usage?: unknown;
+      usage?: { completion_tokens?: number; prompt_tokens?: number };
     };
 
     return {
@@ -83,7 +86,12 @@ export const replayFrozenCall = async ({
       durationMs: Date.now() - startedAt,
       model: target.label,
       toolCalls: extractToolCalls(body),
-      usage: replayUsage(body?.usage),
+      usage: call.loop
+        ? replayUsage(body?.usage)
+        : {
+            completionTokens: body?.usage?.completion_tokens,
+            promptTokens: body?.usage?.prompt_tokens,
+          },
     };
   } catch (error) {
     return {
