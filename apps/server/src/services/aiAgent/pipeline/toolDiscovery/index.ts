@@ -48,6 +48,7 @@ import debug from 'debug';
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
+import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
 import type { ServerAgentToolsContext } from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import {
@@ -325,12 +326,17 @@ export const discoverTools = async (
   // this round trip overlaps them instead of gating them.
   const modelMetadataTask = startModelMetadataRead(deps, model, provider);
 
+  // Only a turn that the Go engine runs reaches a device that is connected to the Go gateway.
+  const deviceGatewayConfigured =
+    deviceGateway.isConfigured || (!!ctx.runByGo && !!goServesDevices());
+
   // Every other read this send needs, started together; see `startToolReads`.
   const toolReads = disableTools
     ? undefined
     : startToolReads(deps, {
         agentConfig,
         attachedFileIds,
+        deviceGatewayConfigured,
         // The builtins a share run always gets are never connectors; leaving
         // them out keeps an ungranted share from reading connector rows.
         candidateIds: injectedConnectorCandidateIds.filter(
@@ -524,7 +530,7 @@ export const discoverTools = async (
     log('execAgent: isBotConversation=%s', isBotConversation);
 
     // Device context for the ToolsEngine enableChecker, read in the wave above.
-    const gatewayConfigured = deviceGateway.isConfigured;
+    const gatewayConfigured = deviceGatewayConfigured;
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
     let soleOwnDeviceId: string | undefined;
