@@ -58,7 +58,9 @@ Code that a deployment needs must not be in an `internal` package.
 
 The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
 
-The main server signs internal tokens itself. `OIDC_SERVICE_TOKEN_TYPES` there lists the types that this service signs instead, such as `device-exec,tunnel-access`, so that they can move one at a time. The names are in [`oidc/tokens/types.go`](oidc/tokens/types.go). Taking a name out of the list goes back at once, since the keys and the claims are the same.
+The main server signs internal tokens itself. `OIDC_SERVICE_TOKEN_TYPES` there lists the types that this service signs instead, such as `device-exec,tunnel-access`, so that they can move one at a time. The names are in [`oidc/tokens/types.go`](oidc/tokens/types.go). Taking a name out of the list goes back at once, since the keys and the claims are the same. Move `lobe-internal-call` only when `INTERNAL_JWT_EXPIRATION` there is at most a day: the service refuses to issue a longer one.
+
+To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for ten minutes, so that whoever checks tokens has it. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 

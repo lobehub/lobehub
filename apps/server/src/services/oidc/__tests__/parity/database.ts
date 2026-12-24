@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -8,10 +9,12 @@ import { Client, Pool } from 'pg';
 import * as schema from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-const MIGRATIONS = new URL('../../../../../../../packages/database/migrations', import.meta.url)
-  .pathname;
-
-const GRANTS = new URL('../../../../../../../go/oidc/store/grants.sql', import.meta.url).pathname;
+const MIGRATIONS = fileURLToPath(
+  new URL('../../../../../../../packages/database/migrations', import.meta.url),
+);
+const GRANTS = fileURLToPath(
+  new URL('../../../../../../../go/oidc/store/grants.sql', import.meta.url),
+);
 const ROLE = 'lobehub_oidc';
 
 const TABLES = [

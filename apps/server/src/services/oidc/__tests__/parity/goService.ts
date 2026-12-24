@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The build of the service that is tested. A deployment with a build of its own replaces this and
@@ -11,7 +12,7 @@ import path from 'node:path';
 export const goBuild = {
   /** Settings that only this build has. */
   env: async (): Promise<Record<string, string>> => ({}),
-  module: new URL('../../../../../../../go', import.meta.url).pathname,
+  module: fileURLToPath(new URL('../../../../../../../go', import.meta.url)),
 };
 
 const buildGoService = (folder: string) => {
