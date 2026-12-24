@@ -1,50 +1,26 @@
 import type { DBMessageItem } from '@lobechat/types';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { withoutTopicCredentials } from '@lobechat/types';
+import { and, eq, inArray } from 'drizzle-orm';
 
-import { messages, threads, topics } from '../../schemas';
-import { insertInBatches, splitCrossBatchSelfReferences } from '../../utils/batchInsert';
+import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
+
+import { messagePlugins, messages, topics } from '../../schemas';
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
-import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
+import { markCopiedMessageMetadata } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
-import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
-import { pruneCopiedGroups, readCopyRows, readCopySource, selectPrefix } from './copyScope';
-import type { TopicRepositoryScope } from './scope';
+import { buildWorkspacePayload } from '../../utils/workspace';
+import { readCopySource } from './copyScope';
+import { duplicateIntoGoTopic } from './duplicateIntoGo';
+import { parentsFirst } from './parentsFirst';
+import { messageOwnership, type TopicRepositoryScope } from './scope';
 
 /**
- * Order messages so every parent precedes its replies, keeping `createdAt`
- * order otherwise. Copies are inserted one by one against the parent foreign
- * key, and time alone does not guarantee it: rows written by one insert share a
- * timestamp, and imported or clock-skewed rows can run backwards.
+ * Copy a topic into a new one.
+ *
+ * `options.upToMessageId` narrows the copy to the ancestor chain ending at
+ * that message (first message → that message) — the "fork from here" path.
+ * Without it the whole topic is copied, matching the duplicate action.
  */
-type Linked = { id: string; parentId?: string | null };
-
-const parentsFirst = <T extends Linked>(rows: T[]): T[] => {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const placed = new Set<string>();
-  const ordered: T[] = [];
-  for (const row of rows) {
-    // Walk up to the first ancestor already placed (or the root), then place
-    // the chain from the top down. A cycle stops the walk where it repeats.
-    const chain: T[] = [];
-    const seen = new Set<string>();
-    let cursor: T | undefined = row;
-    while (cursor && !placed.has(cursor.id) && !seen.has(cursor.id)) {
-      const { id, parentId }: Linked = cursor;
-      seen.add(id);
-      chain.push(cursor);
-      cursor = parentId ? byId.get(parentId) : undefined;
-    }
-    for (const item of chain.reverse()) {
-      placed.add(item.id);
-      ordered.push(item);
-    }
-  }
-  return ordered;
-};
-
-/** Copy the complete topic or one visible prefix. A fork flattens the
- * selected chain onto its new main branch. A full copy preserves subtopics
- * with independent identifiers so deleting either side cannot cascade. */
 export const duplicateTopic = async (
   scope: TopicRepositoryScope,
   topicId: string,
@@ -52,11 +28,25 @@ export const duplicateTopic = async (
   options?: { upToMessageId?: string },
 ) => {
   return scope.db.transaction(async (tx) => {
+    // find original topic
     const source = await readCopySource(tx, scope, topicId);
-    if (!source) throw new Error(`Topic with id ${topicId} not found`);
-    const { topic: originalTopic, metadata } = source;
+
+    if (!source) {
+      throw new Error(`Topic with id ${topicId} not found`);
+    }
+    if (source.metadata.harness === 'go-v1')
+      return duplicateIntoGoTopic(tx, scope, source, newTitle, options);
+    const originalTopic = source.topic;
+
+    // A copy is a brand-new topic: stamp its own timestamps instead of
+    // inheriting the source's. The sidebar sorts and groups by the latest
+    // activity time (`topicActivityAt`, i.e. the newest message), so a copy
+    // that kept the source's date would re-file itself under the source's
+    // original day instead of showing up as what it is — activity now.
     const copiedAt = new Date();
-    const [topic] = await tx
+
+    // copy topic
+    const [duplicatedTopic] = await tx
       .insert(topics)
       .values(
         buildWorkspacePayload(
@@ -64,85 +54,135 @@ export const duplicateTopic = async (
           {
             ...originalTopic,
             ...COPIED_TOPIC_USAGE_RESET,
-            metadata,
+            // Credential cards and the keys allowed on them belong to the source conversation.
+            metadata: withoutTopicCredentials(originalTopic.metadata),
             clientId: null,
-            completedAt: null,
-            historySummary: null,
-            status: 'active' as const,
             createdAt: copiedAt,
             id: idGenerator('topics'),
-            title: newTitle || originalTopic.title,
+            title: newTitle || originalTopic?.title,
             updatedAt: copiedAt,
           },
         ),
       )
       .returning();
 
-    const anchor = options?.upToMessageId;
-    const rows = await readCopyRows(tx, scope, topicId, !!anchor);
-    const keep = anchor ? selectPrefix(rows, anchor) : undefined;
-    if (keep && !keep.size)
-      throw new Error(`Message with id ${anchor} not found in topic ${topicId}`);
-
-    const originalThreads = anchor
-      ? []
-      : await tx.query.threads.findMany({
-          where: and(eq(threads.topicId, topicId), buildWorkspaceWhere(scope, threads)),
-        });
-    const threadMap = new Map(
-      originalThreads.map((thread) => [thread.id, idGenerator('threads', 16)]),
-    );
-    const selected = rows.filter((row) =>
-      keep ? keep.has(row.id) : !row.threadId || threadMap.has(row.threadId),
-    );
-    const messageIdPairs: IdPair[] = parentsFirst(selected).map((row) => [
-      row.id,
-      idGenerator('messages'),
-    ]);
-    const messageMap = new Map(messageIdPairs);
-    if (originalThreads.length) {
-      const { rows: copies, fixups } = splitCrossBatchSelfReferences(
-        originalThreads.map((thread) => ({
-          ...thread,
-          clientId: null,
-          id: threadMap.get(thread.id)!,
-          topicId: topic.id,
-          userId: scope.userId,
-          workspaceId: scope.workspaceId ?? null,
-          parentThreadId: thread.parentThreadId
-            ? (threadMap.get(thread.parentThreadId) ?? null)
-            : null,
-          sourceMessageId: thread.sourceMessageId
-            ? (messageMap.get(thread.sourceMessageId) ?? null)
-            : null,
-        })),
-        ['parentThreadId'],
-      );
-      await insertInBatches(copies, (batch) => tx.insert(threads).values(batch));
-      for (const patch of fixups)
-        await tx.update(threads).set(patch.patch).where(eq(threads.id, patch.id));
-    }
-
-    await copyMessagesInDatabase({
-      agentIdExpr: sql`${messages.agentId}`,
-      childScope: (table) => buildWorkspaceWhere(scope, table),
-      executor: tx,
-      groupId: originalTopic.groupId,
-      messageIdPairs,
-      targetIdExpr: sql`${messages.targetId}`,
-      targetUserId: scope.userId,
-      targetWorkspaceId: scope.workspaceId ?? null,
-      threadIdPairs: [...threadMap.entries()],
-      topicIdPairs: [[topicId, topic.id]],
-      topicCopy: { copiedAt, sessionId: topic.sessionId },
-    });
-    if (keep) await pruneCopiedGroups(tx, topic.id);
-
-    const copied = await tx
+    // Find messages associated with the original topic, ordered by createdAt
+    const topicMessages = await tx
       .select()
       .from(messages)
-      .where(eq(messages.topicId, topic.id))
-      .orderBy(asc(messages.createdAt));
-    return { messages: copied as DBMessageItem[], topic };
+      .where(and(eq(messages.topicId, topicId), messageOwnership(scope)))
+      .orderBy(messages.createdAt);
+
+    // A fork copies only the selected prefix of the conversation (first
+    // message → `upToMessageId`), so sibling branches left behind by
+    // regenerate stay in the source topic; a duplicate copies the whole topic.
+    let originalMessages = parentsFirst(topicMessages);
+    if (options?.upToMessageId) {
+      const byId = new Map(topicMessages.map((message) => [message.id, message]));
+      const selected = byId.get(options.upToMessageId);
+      if (!selected) {
+        throw new Error(`Message with id ${options.upToMessageId} not found in topic ${topicId}`);
+      }
+
+      // Walk up to the root, then reverse back to root → selected so parents
+      // are inserted before their children.
+      const chain: typeof topicMessages = [];
+      const visited = new Set<string>();
+      let cursor: (typeof topicMessages)[number] | undefined = selected;
+      while (cursor && !visited.has(cursor.id)) {
+        visited.add(cursor.id);
+        chain.push(cursor);
+        cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+      }
+
+      originalMessages = chain.reverse();
+    }
+
+    // Find all messagePlugins for this topic
+    const messageIds = originalMessages.map((m) => m.id);
+    const originalPlugins =
+      messageIds.length > 0
+        ? await tx.select().from(messagePlugins).where(inArray(messagePlugins.id, messageIds))
+        : [];
+
+    // Build oldId -> newId mapping for messages
+    const idMap = new Map<string, string>();
+    originalMessages.forEach((message) => {
+      idMap.set(message.id, idGenerator('messages'));
+    });
+
+    // Build oldToolId -> newToolId mapping for tools
+    const toolIdMap = new Map<string, string>();
+    originalMessages.forEach((message) => {
+      if (message.tools && Array.isArray(message.tools)) {
+        (message.tools as any[]).forEach((tool: any) => {
+          if (tool.id) {
+            toolIdMap.set(tool.id, `toolu_${idGenerator('messages')}`);
+          }
+        });
+      }
+    });
+
+    // copy messages sequentially to respect foreign key constraints
+    const duplicatedMessages: DBMessageItem[] = [];
+    for (const [index, message] of originalMessages.entries()) {
+      const newId = idMap.get(message.id)!;
+      const newParentId = message.parentId ? idMap.get(message.parentId) || null : null;
+
+      // Retime the copy to the copy moment while preserving its internal
+      // order (monotonic, 1ms apart, ending at `copiedAt`). The sidebar's
+      // activity key is the newest message time, so carrying the source's
+      // timestamps would keep the new topic in the source's date group.
+      const messageAt = new Date(copiedAt.getTime() - (originalMessages.length - 1 - index));
+
+      // Update tool IDs in tools array
+      let newTools = message.tools;
+      if (newTools && Array.isArray(newTools)) {
+        newTools = (newTools as any[]).map((tool: any) => ({
+          ...tool,
+          id: tool.id ? toolIdMap.get(tool.id) || tool.id : tool.id,
+        }));
+      }
+
+      const result = (await tx
+        .insert(messages)
+        .values({
+          ...message,
+          clientId: null,
+          createdAt: messageAt,
+          id: newId,
+          // A duplicate consumed no tokens: mark it so usage reports do not
+          // count the source's generation twice (the figures themselves stay
+          // — they are what the transcript records).
+          metadata: markCopiedMessageMetadata(message.metadata),
+          parentId: newParentId,
+          tools: newTools,
+          topicId: duplicatedTopic.id,
+          updatedAt: messageAt,
+        })
+        .returning()) as DBMessageItem[];
+
+      duplicatedMessages.push(result[0]);
+
+      // Copy messagePlugins if exists for this message
+      const plugin = originalPlugins.find((p) => p.id === message.id);
+      if (plugin) {
+        const newToolCallId = plugin.toolCallId ? toolIdMap.get(plugin.toolCallId) || null : null;
+
+        await tx.insert(messagePlugins).values({
+          ...plugin,
+          apiName: clampToolIdentifier(plugin.apiName),
+          clientId: null,
+          id: newId,
+          identifier: clampToolIdentifier(plugin.identifier),
+          toolCallId: newToolCallId,
+        });
+      }
+    }
+
+    return {
+      messages: duplicatedMessages,
+      topic: duplicatedTopic,
+    };
   });
 };

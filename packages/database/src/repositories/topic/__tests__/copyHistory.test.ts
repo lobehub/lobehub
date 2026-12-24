@@ -105,7 +105,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, stranger));
 });
 
-describe('copying mixed-generation topic history', () => {
+describe('copying history for the Go engine', () => {
   it.each(['clone', 'fork', 'edit'] as const)(
     'starts %s with the bound engine and independent references',
     async (method) => {
@@ -339,7 +339,7 @@ describe('copying mixed-generation topic history', () => {
 
   it('maps repeated call IDs to their own exchanges across a long chain', async () => {
     const rounds = Array.from({ length: 64 }, (_, n) => n);
-    await db.insert(topics).values({ id: topicId, ...access });
+    await db.insert(topics).values({ id: topicId, metadata: { harness: 'go-v1' }, ...access });
     const common = { topicId, ...access };
     await db.insert(messages).values(
       rounds.flatMap((n) => [

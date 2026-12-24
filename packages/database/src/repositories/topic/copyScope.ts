@@ -50,8 +50,12 @@ export async function readCopySource(
     ]),
   ) as ChatTopicMetadata;
   if (topic.metadata?.harness === 'go-v1' || row.bindsToGo) metadata.harness = 'go-v1';
+  // Only a copy for the Go engine knows whether its device was picked by hand.
+  else delete metadata.deviceBindingPinned;
   return { metadata, topic };
 }
+
+export type CopySource = NonNullable<Awaited<ReturnType<typeof readCopySource>>>;
 
 export async function pruneCopiedGroups(tx: Pick<LobeChatDatabase, 'execute'>, topicId: string) {
   // Keep referenced groups and their ancestor closure. Deleting an empty
@@ -136,6 +140,26 @@ function completeLegacyExchange(assistant: CopyRow, retained: CopyRow[], results
     ids.add(call.id);
   }
   return results.every((row) => row.parentId === assistant.id && !row.hasPlugin);
+}
+
+/** The ancestors of a message and every result below one of them, as the
+ * previous engine branches a conversation. */
+export function selectAncestors(rows: readonly CopyRow[], messageId: string) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const keep = new Set<string>();
+  let id: string | null | undefined = messageId;
+  while (id && !keep.has(id)) {
+    // Only IDs resolved inside the authorized source topic may reach the
+    // copy map: a raw parent ID can refer to a different topic or owner.
+    const ancestor = byId.get(id);
+    if (!ancestor) break;
+    keep.add(ancestor.id);
+    id = ancestor.parentId;
+  }
+  for (const row of rows) {
+    if (row.role === 'tool' && row.parentId && keep.has(row.parentId)) keep.add(row.id);
+  }
+  return keep;
 }
 
 /** Complete earlier exchanges with parallel results outside the parent chain.

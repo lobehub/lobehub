@@ -1,3 +1,4 @@
+import type { MessageMetadata } from '@lobechat/types';
 import { getTableColumns, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
@@ -13,11 +14,32 @@ import {
   messagesFiles,
   messageTranslates,
   messageTTS,
+  topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { loopFieldNames } from './loopMessageMetadata';
 
 export type IdPair = [sourceId: string, newId: string];
+
+/**
+ * JS counterpart of the `metadata` rewrite this module applies in SQL, for
+ * duplication paths that build their rows in memory (`TopicModel.duplicate`).
+ * Keep in sync with `metadataExpr` below.
+ *
+ * The row keeps its token/cost figures: they are facts about the generation
+ * the transcript records, and the chat UI, subagent chips and the context
+ * engine's token accounting all read them. Only the `copied` marker is added,
+ * and usage REPORTS filter on it — see `notCopiedTranscript` in
+ * `./copiedTranscript`. Marking, not erasing, is what keeps a copy honest without
+ * degrading it.
+ */
+export const markCopiedMessageMetadata = (metadata: unknown): MessageMetadata => {
+  const next: Record<string, unknown> =
+    metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+      ? { ...(metadata as Record<string, unknown>) }
+      : {};
+  return { ...next, copied: true } as MessageMetadata;
+};
 
 /** Message child table carrying the denormalized ownership snapshot columns. */
 export type ScopedMessageChildTable = PgTable & {
@@ -65,6 +87,8 @@ export interface CopyMessagesInDatabaseParams {
   targetUserId: string;
   targetWorkspaceId: null | string;
   threadIdPairs: IdPair[];
+  /** The copy is a topic of the Go engine whatever its source is. */
+  toGo?: boolean;
   /** New sidebar activity time for a direct copy in the same session. */
   topicCopy?: { copiedAt: Date; sessionId: string | null };
   topicIdPairs: IdPair[];
@@ -142,6 +166,7 @@ export const copyMessagesInDatabase = async ({
   targetWorkspaceId,
   threadIdPairs,
   topicIdPairs,
+  toGo,
   topicCopy,
 }: CopyMessagesInDatabaseParams) => {
   if (messageIdPairs.length === 0) return;
@@ -150,6 +175,18 @@ export const copyMessagesInDatabase = async ({
   await seedIdMapTable(executor, '_copy_topic_id_map', topicIdPairs);
   await seedIdMapTable(executor, '_copy_thread_id_map', threadIdPairs);
   if (agentIdPairs) await seedIdMapTable(executor, '_copy_agent_id_map', agentIdPairs);
+
+  // The Go engine keeps the identity of a call across a chain of results, and a
+  // copy of its history cannot refer to a run or an approval of the source.
+  await executor.execute(sql`drop table if exists _copy_go_topic`);
+  await executor.execute(sql`
+    create temp table _copy_go_topic on commit drop as
+    select ${topics.id} as id from ${topics}
+    join _copy_topic_id_map on _copy_topic_id_map.source_id = ${topics.id}
+    where ${toGo ? sql`true` : sql`${topics.metadata} ->> 'harness' = 'go-v1'`}
+  `);
+  const inGoTopic = (topicId: SQL) => sql`${topicId} in (select id from _copy_go_topic)`;
+  const isGo = inGoTopic(sql`${messages.topicId}`);
 
   const newMessageId = sql.raw('_copy_msg_id_map.new_id');
 
@@ -195,7 +232,7 @@ export const copyMessagesInDatabase = async ({
         case
           when jsonb_typeof(_tool.elem) = 'object' and jsonb_typeof(_tool.elem -> 'id') = 'string'
             then jsonb_set(_tool.elem, '{id}', to_jsonb(${remappedToolId(newMessageId, sql`(_tool.elem ->> 'id')`)}))
-              || case when _tool.elem ? 'intervention'
+              || case when ${isGo} and _tool.elem ? 'intervention'
                 then jsonb_build_object('intervention', ${copiedIntervention(sql`_tool.elem -> 'intervention'`)})
                 else '{}'::jsonb end
               || case when _tool.elem ? 'result_msg_id'
@@ -218,7 +255,10 @@ export const copyMessagesInDatabase = async ({
   // token/cost chips and push the context engine onto heuristic estimation.
   const metadataExpr = sql`case
     when jsonb_typeof(${messages.metadata}) = 'object'
-      then jsonb_set(${messages.metadata} - 'operationId' - ${loopFieldNames}, '{copied}', 'true'::jsonb)
+      then jsonb_set(
+        case when ${isGo} then ${messages.metadata} - 'operationId' - ${loopFieldNames}
+          else ${messages.metadata} end,
+        '{copied}', 'true'::jsonb)
     else '{"copied": true}'::jsonb
   end`;
 
@@ -237,8 +277,8 @@ export const copyMessagesInDatabase = async ({
     id: newMessageId,
     messageGroupId: sql.raw('_gmap.new_id'),
     metadata: metadataExpr,
-    traceId: sql`null`,
-    observationId: sql`null`,
+    traceId: sql`case when ${isGo} then null else ${messages.traceId} end`,
+    observationId: sql`case when ${isGo} then null else ${messages.observationId} end`,
     parentId: sql.raw('_pmap.new_id'),
     quotaId: sql.raw('_qmap.new_id'),
     sessionId: topicCopy ? sql`${topicCopy.sessionId}` : sql`null`,
@@ -303,22 +343,32 @@ export const copyMessagesInDatabase = async ({
     apiName: sql`left(${messagePlugins.apiName}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
     id: newMessageId,
     identifier: sql`left(${messagePlugins.identifier}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
-    intervention: copiedIntervention(sql`${messagePlugins.intervention}`),
+    intervention: sql`case when ${inGoTopic(sql`_result.topic_id`)}
+      then ${copiedIntervention(sql`${messagePlugins.intervention}`)}
+      else ${messagePlugins.intervention} end`,
     toolCallId: sql`case
       when ${messagePlugins.toolCallId} is null then null
       else ${remappedToolId(
-        // A legacy same-row plugin keeps its own call, even when its parent
-        // happens to declare a call with the same ID.
-        sql`case when _result.role = 'tool'
-          and _owner.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
-          and not coalesce(_result.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
-          then _exchange.new_owner_id else ${newMessageId} end`,
+        // A separate result borrows its parent's seed only when that parent owns the call.
+        // Legacy same-row calls/plugins retain their own seed, regardless of parent role.
+        sql`case when ${inGoTopic(sql`_result.topic_id`)}
+          then case when _result.role = 'tool'
+            and _owner.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
+            and not coalesce(_result.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
+            then _exchange.new_owner_id else ${newMessageId} end
+          else coalesce((
+            select _assistant.new_id from ${messages} _row
+            join _copy_msg_id_map _assistant on _assistant.source_id = _row.parent_id
+            join ${messages} _call on _call.id = _assistant.source_id
+            where _row.id = ${messagePlugins.id} and _row.role = 'tool'
+              and _call.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
+              and not coalesce(_row.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
+          ), ${newMessageId}) end`,
         sql`${messagePlugins.toolCallId}`,
       )}
     end`,
   });
-  // A result can be either a direct child of the call or a child of a
-  // preceding result. Walk only selected edges within the original thread
+  // In the Go engine a result is a child of the call or of a preceding result. Walk only selected edges within the original thread
   // before flattening a fork. Each result has exactly one parent, so a
   // detached cycle cannot be reached from any assistant root.
   await executor.execute(sql`
@@ -327,6 +377,7 @@ export const copyMessagesInDatabase = async ({
       from _copy_msg_id_map _map
       join ${messages} _root on _root.id = _map.source_id
       where _root.role = 'assistant' and _root.tools is not null
+        and ${inGoTopic(sql`_root.topic_id`)}
       union all
       select _child.id, _parent.owner_id, _parent.new_owner_id, _parent.topic_id, _parent.thread_id
       from _exchange _parent
