@@ -82,7 +82,14 @@ services:
       - './data:/var/lib/postgresql/data'
     # Keep the image's default preload list: its first-start bootstrap creates the pg_cron
     # extension and aborts initialization when pg_cron is missing from this list.
-    command: ['postgres', '-c', 'shared_preload_libraries=pg_search,pg_cron,pg_stat_statements']
+    # jit=off: these queries read few rows but have many conditions, so compiling them to machine
+    # code can take seconds while running them takes milliseconds.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_search,pg_cron,pg_stat_statements
+      - -c
+      - jit=off
     environment:
       - 'POSTGRES_DB=${LOBE_DB_NAME}'
       - 'POSTGRES_PASSWORD=${POSTGRES_PASSWORD}'

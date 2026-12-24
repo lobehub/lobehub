@@ -218,6 +218,32 @@ describe('AgentSkillRegistryModel', () => {
     expect(await registry.promoteToLibrary(agentA, skill.id, 'public')).toBeUndefined();
   });
 
+  it('deletes an owned skill with its versions, and only the named agent’s', async () => {
+    const skill = await registry.createOwned(owned(agentA, 'bom'));
+    const other = await new AgentSkillRegistryModel(serverDB, otherUserId).createOwned(
+      owned(agentA, 'theirs'),
+    );
+    const [librarySkill] = await serverDB
+      .insert(agentSkills)
+      .values(library('lib-skill'))
+      .returning();
+
+    // Wrong agent, another user's row, a library skill: nothing is removed.
+    expect(await registry.deleteOwned(agentB, skill.id)).toBeUndefined();
+    expect(await registry.deleteOwned(agentA, other.id)).toBeUndefined();
+    expect(await registry.deleteOwned(agentA, librarySkill.id)).toBeUndefined();
+
+    expect(await registry.deleteOwned(agentA, skill.id)).toMatchObject({ id: skill.id });
+    expect(await registry.listOwned(agentA)).toEqual([]);
+    expect(
+      await serverDB
+        .select()
+        .from(agentSkillVersions)
+        .where(eq(agentSkillVersions.skillId, skill.id)),
+    ).toEqual([]);
+    expect(await registry.deleteOwned(agentA, skill.id)).toBeUndefined();
+  });
+
   it('binds with a version policy and updates it in place', async () => {
     const [lib] = await serverDB.insert(agentSkills).values(library('lib')).returning();
 

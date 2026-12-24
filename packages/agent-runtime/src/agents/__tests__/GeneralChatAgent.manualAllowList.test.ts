@@ -64,7 +64,12 @@ describe('GeneralChatAgent — remembered tools in manual mode', () => {
     async (approvalMode) => {
       const tools = [
         { ...bash, apiName: 'renderUI', id: 'a2ui', identifier: 'lobe-a2ui' },
-        { ...bash, apiName: 'deliverToRoute', id: 'delivery', identifier: 'lobe-webhook-delivery' },
+        {
+          ...bash,
+          apiName: 'deliverToRoute',
+          id: 'delivery',
+          identifier: 'builtin-webhook-delivery',
+        },
         { ...bash, id: 'remembered', identifier: 'remembered' },
         bash,
         { ...bash, id: 'always', identifier: 'always' },
@@ -74,9 +79,9 @@ describe('GeneralChatAgent — remembered tools in manual mode', () => {
           'always': { humanIntervention: 'always', identifier: 'always' },
           'bash': { humanIntervention: 'required', identifier: 'bash' },
           'lobe-a2ui': { humanIntervention: 'never', identifier: 'lobe-a2ui' },
-          'lobe-webhook-delivery': {
+          'builtin-webhook-delivery': {
             humanIntervention: 'never',
-            identifier: 'lobe-webhook-delivery',
+            identifier: 'builtin-webhook-delivery',
           },
           'remembered': { humanIntervention: 'required', identifier: 'remembered' },
         },
@@ -86,7 +91,7 @@ describe('GeneralChatAgent — remembered tools in manual mode', () => {
               allowList: [
                 'remembered/bash',
                 'lobe-a2ui/renderUI',
-                'lobe-webhook-delivery/deliverToRoute',
+                'builtin-webhook-delivery/deliverToRoute',
               ],
               approvalMode,
               unattended: true,
@@ -177,6 +182,23 @@ describe('GeneralChatAgent — remembered tools in manual mode', () => {
         reason: 'human_intervention_required',
         type: 'request_human_approve',
       },
+    ]);
+  });
+
+  it('honors an approval remembered before the tool was renamed', async () => {
+    const createWebhook = { ...bash, apiName: 'createWebhook', identifier: 'builtin-webhook' };
+    const state = createState({
+      toolManifestMap: {
+        'builtin-webhook': { humanIntervention: 'required', identifier: 'builtin-webhook' },
+      },
+      userInterventionConfig: {
+        allowList: ['lobe-webhook/createWebhook'],
+        approvalMode: 'manual',
+      },
+    });
+
+    expect(await createAgent().runner(createContext([createWebhook]), state)).toEqual([
+      { payload: { parentMessageId: 'msg-1', toolCalling: createWebhook }, type: 'call_tool' },
     ]);
   });
 });

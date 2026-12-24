@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "現在のモデルは別のプロバイダーを使用しています。LobeHubが提供するモデルを選択し、共有を有効にしてください。",
   "share.settings.link.modelDisabledTitle": "共有を有効にするにはモデルプロバイダーを切り替えてください",
   "share.settings.link.offHint": "共有はオフです。リンクを配布するにはオンにしてください — 再度オフにすると一時停止され、再度オンにすると同じリンクが再開されます。",
-  "share.settings.link.publishDisabled": "あなたのアカウントではまだ共有が利用できません。すでに公開した共有をオフにすることはできます。",
   "share.settings.link.slugError.invalid": "小文字の英字、数字、ハイフンのみを使用してください。また、ハイフンで始めたり終わったりしないでください。",
   "share.settings.link.slugError.reserved": "この単語は予約されています。別の単語を選んでください。",
   "share.settings.link.slugError.taken": "このカスタムリンクはすでに使用されています。",

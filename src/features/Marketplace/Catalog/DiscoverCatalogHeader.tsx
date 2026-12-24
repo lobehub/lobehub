@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, Flexbox, SearchBar, Text, Tooltip } from '@lobehub/ui';
+import { Button, DropdownMenu, Flexbox, Icon, SearchBar, Text, Tooltip } from '@lobehub/ui';
+import { McpIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useDebounceFn } from 'ahooks';
-import { ChevronLeft, Plus } from 'lucide-react';
+import { ChevronDown, ChevronLeft, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router';
@@ -51,20 +52,36 @@ const ConnectorAddAction = () => {
   const { t: td } = useTranslation('discover');
   const [open, setOpen] = useState(false);
   const { canManage, isPending } = useConnectorManageable();
+  const disabled = !canManage || isPending;
+
+  const trigger = (
+    <Button disabled={disabled} icon={ChevronDown} iconPosition={'end'} variant={'primary'}>
+      {td('apps.add')}
+    </Button>
+  );
 
   return (
     <>
       <Tooltip
         title={!canManage && !isPending ? t('tools.connectorFeedback.manageOnly') : undefined}
       >
-        <Button
-          disabled={!canManage || isPending}
-          icon={Plus}
-          variant={'primary'}
-          onClick={() => setOpen(true)}
-        >
-          {td('apps.addMcp')}
-        </Button>
+        {disabled ? (
+          trigger
+        ) : (
+          <DropdownMenu
+            placement={'bottomRight'}
+            items={[
+              {
+                icon: <Icon icon={McpIcon} />,
+                key: 'mcp',
+                label: td('apps.addMcpServer'),
+                onClick: () => setOpen(true),
+              },
+            ]}
+          >
+            {trigger}
+          </DropdownMenu>
+        )}
       </Tooltip>
       {open && <CustomConnectorModal open onClose={() => setOpen(false)} />}
     </>
@@ -194,9 +211,9 @@ const DiscoverCatalogHeader = ({
         />
         {action !== undefined ? (
           action
-        ) : group || isAgent || isApp ? (
+        ) : group || isAgent ? (
           sortControl
-        ) : isMcp ? (
+        ) : isApp || isMcp ? (
           <ConnectorAddAction />
         ) : (
           <SkillImportAction />

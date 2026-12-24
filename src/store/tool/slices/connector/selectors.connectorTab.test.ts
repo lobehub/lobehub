@@ -274,3 +274,19 @@ describe('pickRunToolSets', () => {
     ).toEqual(['shared-row']);
   });
 });
+
+describe('connectorByIdentifier for a renamed builtin tool', () => {
+  const find = (...connectors: ConnectorWithTools[]) =>
+    connectorSelectors.connectorByIdentifier('builtin-calculator')({ connectors } as ToolStore)?.id;
+  const legacy = connector({ id: 'legacy', identifier: 'lobe-calculator' });
+
+  it('finds the row saved under the old id', () => {
+    expect(find(sharedRow, legacy)).toBe('legacy');
+  });
+
+  it('prefers a row under the current id', () => {
+    expect(find(legacy, connector({ id: 'current', identifier: 'builtin-calculator' }))).toBe(
+      'current',
+    );
+  });
+});

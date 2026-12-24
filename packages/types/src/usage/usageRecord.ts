@@ -156,17 +156,18 @@ export interface AgentProfileStatsDay {
  * up the sub-runs it spawned, so counting children again would double them.
  */
 export interface AgentProfileStats {
-  /**
-   * Mean wall-clock time of a delivered task, minus the time it sat waiting for a
-   * person. `null` when no delivered task has both timestamps.
-   */
-  avgDurationMs: number | null;
   /** Mean tokens of a delivered task whose usage was measured; `null` when none was. */
   avgTokens: number | null;
   /** Token totals per day over the last year; days without usage are left out. */
   daily: AgentProfileStatsDay[];
   /** Root runs that finished with `done`. */
   deliveredTasks: number;
+  /**
+   * Median wall-clock time of a delivered task, minus the time it sat waiting for a
+   * person. The median keeps a few multi-hour runs from inflating the typical task
+   * time. `null` when no delivered task has both timestamps.
+   */
+  medianDurationMs: number | null;
   /** Tokens of every root run, whatever it ended with. */
   totalTokens: number;
 }

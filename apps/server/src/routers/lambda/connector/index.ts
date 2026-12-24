@@ -2,7 +2,11 @@ import { builtinTools } from '@lobechat/builtin-tools';
 import { getComposioAppByIdentifier, hasCallableMcpEndpoint } from '@lobechat/const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
 import type { ConnectorVisibility } from '@lobechat/types';
-import { CONNECTOR_VISIBILITIES, upsertPluginMode } from '@lobechat/types';
+import {
+  CONNECTOR_VISIBILITIES,
+  normalizeBuiltinToolIdentifier,
+  upsertPluginMode,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 import { z } from 'zod';
@@ -605,6 +609,23 @@ const connectorCoreRouter = router({
           ),
         };
       }
+      if (
+        changesUrl &&
+        target.oidcConfig?.scheme === 'pre_registration' &&
+        patch.oidcConfig !== null
+      ) {
+        // The authorization server saved with a pre-registered client was found
+        // through the old URL. The new URL discovers its own, unless one is given.
+        const next = patch.oidcConfig ?? target.oidcConfig;
+        if (next.issuer && !input.patch.oidcConfig?.issuer)
+          patch.oidcConfig = {
+            ...next,
+            authorizationEndpoint: undefined,
+            issuer: undefined,
+            registrationEndpoint: undefined,
+            tokenEndpoint: undefined,
+          };
+      }
       // Checked against who will run the connector after this write
       await assertConnectorDeviceBindingAllowed(ctx, {
         connector: { userId: target.userId, visibility: visibility ?? target.visibility },
@@ -932,7 +953,8 @@ const connectorCoreRouter = router({
   syncBuiltinTool: connectorProcedure
     .input(z.object({ identifier: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
-      const tool = builtinTools.find((t) => t.identifier === input.identifier);
+      const identifier = normalizeBuiltinToolIdentifier(input.identifier);
+      const tool = builtinTools.find((t) => t.identifier === identifier);
 
       if (!tool) {
         throw new TRPCError({
@@ -944,8 +966,8 @@ const connectorCoreRouter = router({
       const { connectorId, writable } = await upsertConnectorEntry(ctx, {
         avatar: tool.manifest.meta?.avatar,
         description: tool.manifest.meta?.description,
-        identifier: input.identifier,
-        name: tool.manifest.meta?.title || input.identifier,
+        identifier,
+        name: tool.manifest.meta?.title || identifier,
         sourceType: ConnectorSourceType.builtin,
       });
       if (!writable) return { connectorId, toolCount: 0 };

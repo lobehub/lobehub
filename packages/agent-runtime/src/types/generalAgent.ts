@@ -46,10 +46,11 @@ export interface GeneralAgentCallLLMResultPayload {
   hasToolsCalling: boolean;
   /**
    * The calls in `toolsCalling` that exceed their API's
-   * `maxCallsPerOperation`, with the limit they hit. The agent answers them
-   * with a rejected tool result instead of dispatching them.
+   * `maxCallsPerOperation`, with the limit they hit, or (`kind: 'stale'`)
+   * that keep returning the same result with nothing new in between. The
+   * agent answers them with a rejected tool result instead of dispatching them.
    */
-  overBudgetToolCalls?: Array<{ id: string; limit: number }>;
+  overBudgetToolCalls?: Array<{ id: string; kind?: 'stale'; limit: number }>;
   parentMessageId: string;
   result: { content: string; tool_calls: MessageToolCall[] };
   toolsCalling: ChatToolPayload[];
@@ -160,6 +161,12 @@ export interface GeneralAgentCompressionRequiredPayload {
   currentTokenCount: number;
   existingSummary?: string;
   messages: any[];
+  /**
+   * Assistant that produced the turn being continued. Carried through so a
+   * skipped compression still anchors the next assistant onto it instead of
+   * persisting the next step with a NULL parent.
+   */
+  parentMessageId?: string;
   /** The interrupted request, present only while the cache is warm. */
   prefix?: CompressionPrefixSource;
 }

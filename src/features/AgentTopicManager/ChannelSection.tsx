@@ -1,6 +1,6 @@
 'use client';
 
-import { AGENT_CHANNEL_RUN_TOPIC_URL } from '@lobechat/const';
+import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { ChannelRunTopic } from '@lobechat/types';
 import { formatPrice, formatTokenNumber } from '@lobechat/utils/format';
 import { Block, Flexbox, Icon, Text } from '@lobehub/ui';
@@ -86,7 +86,7 @@ const ChannelRunTopicCard = memo<{ agentId: string; topic: ChannelRunTopic }>(
     const navigate = useWorkspaceAwareNavigate();
     const { compact, tokens } = useDensity();
     const activity = useActivityTime(topic.updatedAt ?? topic.createdAt);
-    const open = () => navigate(AGENT_CHANNEL_RUN_TOPIC_URL(agentId, topic.id));
+    const open = () => navigate(AGENT_CHAT_TOPIC_URL(agentId, topic.id));
     const requesterName = topic.requester?.name || t('channelRunTopics.unknownRequester');
     const title = channelRunTopicTitle(topic) || t('channelRunTopics.untitled');
     // The request is the title when the run has none; show it below only when it adds something.

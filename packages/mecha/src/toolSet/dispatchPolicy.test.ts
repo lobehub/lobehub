@@ -1,6 +1,50 @@
+import type { LobeToolManifest } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
-import { assertToolDispatchPolicy, ToolDispatchRefusedError } from './dispatchPolicy';
+import {
+  assertToolDispatchPolicy,
+  getToolCredentialKeys,
+  ToolDispatchRefusedError,
+} from './dispatchPolicy';
+
+describe('per-agent vault access', () => {
+  it.each([
+    ['lobe-creds', 'injectCredsToSandbox', { keys: ['allowed', 'private'] }],
+    ['lobe-creds', 'requestCredsInput', { key: 'private' }],
+    ['lobe-creds', 'checkDeviceCredential', { key: 'private' }],
+    ['lobe-creds', 'authorizeDeviceCredential', { key: 'private' }],
+    ['lobe-local-system', 'runCommand', { command: 'echo ok', credentialKey: 'private' }],
+  ] as const)('checks the live policy for %s.%s', (identifier, apiName, args) => {
+    const credentialKeys = getToolCredentialKeys({
+      apiName,
+      arguments: JSON.stringify(args),
+      identifier,
+    });
+    const dispatch = (disabledCredentialKeys?: string[]) =>
+      assertToolDispatchPolicy({
+        apiName,
+        chatConfig: { disabledCredentialKeys },
+        credentialKeys,
+        identifier,
+      });
+    expect(() => dispatch(['private'])).toThrow('credential is disabled');
+    expect(() => dispatch(['other'])).not.toThrow();
+    expect(() => dispatch()).not.toThrow();
+  });
+
+  it('ignores unrelated key arguments and leaves malformed JSON for argument validation', () => {
+    expect(
+      getToolCredentialKeys({ identifier: 'external', apiName: 'read', arguments: '{"key":"x"}' }),
+    ).toBeUndefined();
+    expect(
+      getToolCredentialKeys({
+        identifier: 'lobe-creds',
+        apiName: 'injectCredsToSandbox',
+        arguments: '{"keys":',
+      }),
+    ).toBeUndefined();
+  });
+});
 
 it('dispatches an opted-in auto tool in a custom tool set', () => {
   expect(() =>
@@ -13,7 +57,7 @@ it('dispatches an opted-in auto tool in a custom tool set', () => {
   ).not.toThrow();
 });
 
-it('rejects a disabled tool after an earlier declaration and keeps chat mode authoritative', () => {
+it('rejects a disabled tool after an earlier declaration and normalizes legacy chat conversationMode to agent', () => {
   expect(() =>
     assertToolDispatchPolicy({
       identifier: 'search',
@@ -29,13 +73,14 @@ it('rejects a disabled tool after an earlier declaration and keeps chat mode aut
       chatConfig: { enableAgentMode: true },
       conversationMode: 'chat',
     }),
-  ).toThrow();
+  ).not.toThrow();
 });
 it('rejects a removed API and permits an eligible current API', () => {
-  const manifest = {
+  const manifest: LobeToolManifest = {
     identifier: 'test',
     api: [{ name: 'current', description: '', parameters: {} }],
-    type: 'builtin' as const,
+    meta: {},
+    type: 'builtin',
   };
   expect(() => assertToolDispatchPolicy({ identifier: 'test', apiName: 'old', manifest })).toThrow(
     /API/i,
@@ -45,16 +90,16 @@ it('rejects a removed API and permits an eligible current API', () => {
   ).not.toThrow();
 });
 it('dispatches a tool the run granted beyond a custom tool set, and still refuses a removed plugin', () => {
-  // A pinned verifier in custom mode gets `lobe-verify` injected for the run only.
+  // A pinned verifier in custom mode gets `builtin-verify` injected for the run only.
   const input = {
     apiName: 'submitVerdict',
     chatConfig: { toolMode: 'custom' as const },
-    grantedToolIds: ['lobe-verify'],
+    grantedToolIds: ['builtin-verify'],
     plugins: [{ identifier: 'lobe-web-browsing', mode: 'auto' as const }],
   };
-  expect(() => assertToolDispatchPolicy({ ...input, identifier: 'lobe-verify' })).not.toThrow();
+  expect(() => assertToolDispatchPolicy({ ...input, identifier: 'builtin-verify' })).not.toThrow();
   expect(() =>
-    assertToolDispatchPolicy({ ...input, grantedToolIds: undefined, identifier: 'lobe-verify' }),
+    assertToolDispatchPolicy({ ...input, grantedToolIds: undefined, identifier: 'builtin-verify' }),
   ).toThrow(/custom tool set/);
   expect(() => assertToolDispatchPolicy({ ...input, identifier: 'removed-plugin' })).toThrow(
     /custom tool set/,
@@ -291,10 +336,36 @@ describe('device and execution-environment revalidation', () => {
       refusal(() =>
         assertToolDispatchPolicy({
           ...local,
-          chatConfig: { enableAgentMode: true },
-          conversationMode: 'chat',
+          chatConfig: { toolMode: 'custom' },
+          plugins: [],
         }),
       ).reason,
-    ).toBe('conversation_mode');
+    ).toBe('custom_tool_set');
+  });
+});
+
+describe('a run that started before its tool was renamed', () => {
+  const dispatch = (input: Partial<Parameters<typeof assertToolDispatchPolicy>[0]>) =>
+    assertToolDispatchPolicy({
+      apiName: 'calculate',
+      chatConfig: { toolMode: 'custom' },
+      identifier: 'lobe-calculator',
+      ...input,
+    });
+
+  it('still matches the plugin or grant that turned the tool on', () => {
+    expect(() => dispatch({ plugins: ['lobe-calculator'] })).not.toThrow();
+    expect(() => dispatch({ plugins: ['builtin-calculator'] })).not.toThrow();
+    expect(() => dispatch({ grantedToolIds: ['lobe-calculator'] })).not.toThrow();
+    expect(() => dispatch({ plugins: ['lobe-task'] })).toThrow('outside the custom tool set');
+  });
+
+  it('is refused once the tool is disabled under its current id', () => {
+    expect(() =>
+      dispatch({
+        chatConfig: { toolMode: 'agent' },
+        plugins: [{ identifier: 'builtin-calculator', mode: 'disabled' }],
+      }),
+    ).toThrow('no longer enabled');
   });
 });

@@ -11,6 +11,7 @@ import type {
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
+  allowsAgentWorkingDirectory,
   ordinaryFileAccessScope,
   resolveHeterogeneousModelOverride,
   resolveHeterogeneousProviderTopicModel,
@@ -18,6 +19,7 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
+import { pickReasoningConfig } from 'model-bank/aiModel';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
@@ -28,18 +30,21 @@ import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import { isDirectUserTurn } from '@/server/services/agentSignal/directUserTurn';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { DeviceAccessReason } from '../deviceAccessPolicy';
 import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
+import type { RunFacts } from '../runFacts';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
 import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
+import type { ConversationMessage } from './resolveUserMessageParentId';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
 import { resolveRunAttachments, type RunAttachments } from './runAttachments';
 import { createStageTracer, openStageMark } from './sendTracing';
@@ -58,6 +63,8 @@ const openTurnStage = openStageMark('turn_setup');
 export interface TurnSetupDeps {
   db: LobeChatDatabase;
   messageModel: MessageModel;
+  /** The turn's shared facts; the signal enqueue reuses its preference read. */
+  runFacts?: RunFacts;
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
@@ -100,7 +107,7 @@ const resolveTopicReasoningSnapshot = async ({
     if (!modelHasReasoningControls) return undefined;
 
     const reasoningConfig = await aiModelModel.getModelReasoningConfig(model, provider);
-    return { reasoningConfig: reasoningConfig ?? {} };
+    return { reasoningConfig: pickReasoningConfig(reasoningConfig) };
   } catch (error) {
     log('execAgent: failed to snapshot topic reasoning config for %s: %O', model, error);
     return undefined;
@@ -223,6 +230,9 @@ export interface TurnSetupResult {
   pinnedHeterogeneousTopicModel?: HeterogeneousTopicPin;
   /** Which layer supplied each pin, for the dispatched configuration receipt. */
   pinnedHeterogeneousTopicSources?: HeterogeneousRuntimePinSources;
+  /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
+  /** The conversation before this turn, when anchoring the turn already read it. */
+  priorMessages?: ConversationMessage[];
   /** Project the turn runs in — see `resolveTurnProjectId`. */
   projectId?: string;
   provider: string;
@@ -231,7 +241,6 @@ export interface TurnSetupResult {
    * is bound to. Use this instead of the raw request value downstream.
    */
   requestedDeviceId?: string;
-  /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
   requestTriggerMetadata: ReturnType<typeof buildUserTurnMetadata>;
   runAttachments: RunAttachments;
   /** Rows THIS turn persisted — the history loader must exclude them. */
@@ -425,12 +434,14 @@ export const setupTurn = async (
       throw new Error('Project directory access denied');
   };
   /** Pin the run to the device a project directory lives on — only it can honour the run. */
-  const routeToProjectDirectory = async (directory: { deviceId: string | null }) => {
+  const routeToProjectDirectory = async (directory: { deviceId: string | null; path: string }) => {
     if (
       agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
       agentConfig.agencyConfig.boundDeviceId !== directory.deviceId
     )
       throw new Error('Agent is fixed to another execution target');
+    if (!allowsAgentWorkingDirectory(agentConfig.agencyConfig, directory))
+      throw new Error('Agent is fixed to another working directory');
     // Reject an unavailable device *here*, before the user/assistant rows are
     // persisted: the client treats a rejected send as never accepted, keeps the
     // draft and rolls back its optimistic pair, so a later rejection would leave
@@ -826,9 +837,8 @@ export const setupTurn = async (
   // Persist the user turn. `selfMessageIds` lets the normal-path history loader
   // exclude this freshly-created turn — history must be the PRIOR turns only,
   // otherwise the new prompt is double-counted in the LLM context.
-  const { assistantMessageRecord, selfMessageIds, userMessageRecord } = await traceTurnStage(
-    'messages',
-    async () => {
+  const { assistantMessageRecord, priorMessages, selfMessageIds, userMessageRecord } =
+    await traceTurnStage('messages', async () => {
       const selfMessageIds = new Set<string>();
       // Anchor the new user turn on the selected branch's tail (see
       // `createUserTurnAnchor` for why it is never left undefined).
@@ -972,9 +982,13 @@ export const setupTurn = async (
         ));
       selfMessageIds.add(assistantMessageRecord.id);
       log('execAgent: created assistant message %s', assistantMessageRecord.id);
-      return { assistantMessageRecord, selfMessageIds, userMessageRecord };
-    },
-  );
+      return {
+        assistantMessageRecord,
+        priorMessages: anchor.getPriorMessages(),
+        selfMessageIds,
+        userMessageRecord,
+      };
+    });
 
   // Agent Signal is a governance side-channel (feedback / self-iteration). It
   // only applies to the server-side LLM pipeline, so it is intentionally NOT
@@ -992,12 +1006,16 @@ export const setupTurn = async (
   // never be conditional on it: any share configuration would otherwise let a
   // link visitor mutate the creator's account via this out-of-band channel.
   //
+  // The same holds for any prompt the user did not write (a Channel run, a task, a schedule, a
+  // sub-agent, a stranger messaging the bot): see `isDirectUserTurn`.
+  //
   // There is no per-agent gate: every agent feeds this channel, and the user's
   // Labs → Self-evolving switch is checked inside the enqueue.
   if (
     userMessageRecord &&
     !isHeteroAgent &&
     !shareGate &&
+    isDirectUserTurn({ agentSender, appContext, botContext, trigger }) &&
     !shouldSuppressSignal({ appContext, slug: agentSlug ?? undefined })
   ) {
     void enqueueAgentSignalSourceEvent(
@@ -1021,9 +1039,25 @@ export const setupTurn = async (
       {
         agentId: resolvedAgentId,
         userId: deps.userId,
+        // The scope this turn runs in. Without it a workspace agent is looked up in the
+        // caller's personal scope, is not found, and the event is lost.
+        workspaceId: deps.workspaceId,
+      },
+      {
+        // The agent row this turn already loaded, and the preference read it
+        // already shares: the enqueue re-checks both against them instead
+        // of reading the rows again.
+        knownAgent: {
+          id: resolvedAgentId,
+          userId: agentConfig.userId,
+          visibility: agentConfig.visibility,
+          workspaceId: agentConfig.workspaceId,
+        },
+        userPreference: deps.runFacts?.userPreference(),
       },
     ).catch((error) => {
-      log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
+      // Never fails the turn, but the event is gone for good, so it must show in production logs.
+      console.error('[AgentSignal] Failed to enqueue the user message source event:', error);
     });
   }
 
@@ -1044,6 +1078,7 @@ export const setupTurn = async (
     provider,
     requestedDeviceId: resolvedRequestedDeviceId,
     requestTriggerMetadata: persistedTurnMetadata,
+    priorMessages,
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,

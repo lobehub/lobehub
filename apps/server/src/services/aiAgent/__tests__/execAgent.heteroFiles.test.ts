@@ -98,6 +98,7 @@ vi.mock('@/database/models/message', () => ({
       getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
       query: mockMessageQuery,
       update: mockMessageUpdate,
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
     };
   }),
 }));
@@ -478,9 +479,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -516,9 +517,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
     expect(args).not.toContain('gpt-4o-mini');
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 

@@ -9,6 +9,7 @@ import type { RouteSkeletonProps } from '@/spa/router/routeMeta';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useDensity, useDensityTokens } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import SkeletonBar from './Bar';
 
@@ -126,12 +127,14 @@ export const AgentViewAllRowsSkeleton = ({ rows = 8 }: { rows?: number }) => {
 
 /**
  * Route-level skeleton for `/agents` (`features/AgentViewAll/AgentViewAllPage.tsx`):
- * the 44px header (title left, list-config icon right), then the full-width column
- * with the "In sidebar" block and the toolbar (240px-max search left, split
- * create button right) over list-view rows (also the loading state of the card view).
+ * the 44px header (title left; search, split create button and list-config icon
+ * right), then the full-width column with the "In sidebar" block over list-view
+ * rows (also the loading state of the card view). On a phone the search and the
+ * create button sit in a row above the list instead.
  */
 const AgentViewAllSkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => {
   const { controlHeight, headerActionSmallSize, headerHeight } = useDensityTokens();
+  const mobile = isMobileSurface();
 
   return (
     <Flexbox aria-busy flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
@@ -147,18 +150,28 @@ const AgentViewAllSkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => {
           <Flexbox style={{ paddingInlineStart: 4 }}>
             <SkeletonBar height={14} width={48} />
           </Flexbox>
-          <SkeletonBar
-            height={headerActionSmallSize.blockSize}
-            width={headerActionSmallSize.blockSize}
-          />
+          <Flexbox horizontal align={'center'} gap={8}>
+            {!mobile && (
+              <>
+                <SkeletonBar height={24} width={200} />
+                <SkeletonBar height={24} width={48} />
+              </>
+            )}
+            <SkeletonBar
+              height={headerActionSmallSize.blockSize}
+              width={headerActionSmallSize.blockSize}
+            />
+          </Flexbox>
         </Flexbox>
       )}
       <WideScreenContainer fullWidth gap={16} paddingBlock={16} paddingInline={16}>
         <AgentViewAllSidebarSectionSkeleton />
-        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-          <SkeletonBar height={controlHeight} width={206} />
-          <SkeletonBar height={controlHeight} width={64} />
-        </Flexbox>
+        {mobile && (
+          <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+            <SkeletonBar height={controlHeight} width={206} />
+            <SkeletonBar height={controlHeight} width={64} />
+          </Flexbox>
+        )}
         <AgentViewAllRowsSkeleton />
       </WideScreenContainer>
     </Flexbox>

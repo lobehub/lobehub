@@ -17,12 +17,15 @@ import { useUserStore } from '@/store/user';
 import { authSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import AvatarRow from './features/AvatarRow';
+import BioRow from './features/BioRow';
 import ComposioAuthorizationList from './features/ComposioAuthorizationList';
 import EmailRow from './features/EmailRow';
 import FullNameRow from './features/FullNameRow';
 import InterestsRow from './features/InterestsRow';
 import PasswordRow from './features/PasswordRow';
 import ProfileRow from './features/ProfileRow';
+import SessionList from './features/SessionList';
+import SignOutAllDevicesButton from './features/SignOutAllDevicesButton';
 import SSOProvidersList from './features/SSOProvidersList';
 import UsernameRow from './features/UsernameRow';
 
@@ -91,6 +94,10 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
 
           <Divider style={{ margin: 0 }} />
 
+          <BioRow />
+
+          <Divider style={{ margin: 0 }} />
+
           <InterestsRow />
 
           {!isDesktop && isLogin && !disableEmailPassword && (
@@ -135,6 +142,16 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
           )}
         </Flexbox>
       </Form.Group>
+      {isLogin && !isDesktop && (
+        <Form.Group
+          collapsible={false}
+          extra={<SignOutAllDevicesButton />}
+          title={t('profile.sessions.title')}
+          variant={'filled'}
+        >
+          <SessionList />
+        </Form.Group>
+      )}
     </>
   );
 };

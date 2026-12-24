@@ -22,12 +22,14 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  LobeAgentChatConfig,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
 import type { SearchDecision } from 'model-bank';
 
+import type { MessageRowCache } from '@/database/models/message';
 import type { ExecutionPlan } from '@/helpers/executionTarget';
 import type {
   EvalContext,
@@ -81,7 +83,7 @@ export interface StepPresentationData {
   /** true = next step is LLM thinking; false = next step is tool execution */
   thinking: boolean;
   /** Tools the LLM decided to call (undefined if no tool calls) */
-  toolsCalling?: Array<{ apiName: string; arguments?: string; identifier: string }>;
+  toolsCalling?: Array<{ apiName: string; arguments?: string; id?: string; identifier: string }>;
   /** Results from tool execution (only for call_tool steps) */
   toolsResult?: Array<{
     apiName: string;
@@ -145,6 +147,7 @@ export type StepCompletionReason =
   | 'max_steps'
   | 'cost_limit'
   | 'tool_call_repeat_limit'
+  | 'tool_name_unresolved'
   | 'waiting_for_human'
   | 'waiting_for_async_tool'
   | 'waiting_for_client';
@@ -220,7 +223,19 @@ export interface AgentExecutionParams {
    * (treated as attempt 0) on the original delivery.
    */
   lockRetryAttempt?: number;
+  /**
+   * Message bodies kept between the steps of one invocation, so a step downloads
+   * only what the previous one changed. Passed by the inline step loop, which
+   * owns it.
+   */
+  messageRowCache?: MessageRowCache;
   operationId: string;
+  /**
+   * This invocation ran the previous step and still holds the operation lock
+   * (`retainStepLock`), so the entry may refresh the operation lease before
+   * claiming: a refreshed lease also proves the durable row is still running.
+   */
+  ownsStepLock?: boolean;
   /**
    * Whether a rejection should resume execution by treating the rejected tool
    * content as user input (maps to client `rejectAndContinueToolCalling`).
@@ -496,6 +511,13 @@ export interface OperationCreationParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client starting this run renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   * Stored on `state.host.acceptsImageToolErrorCard`; a group member run
+   * inherits its supervisor's declaration when it declares none.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The client starting this run handles `member_runtime_end` (declared via
    * `aiAgent.execAgent`'s `streamFeatures`). Persisted on the op's metadata so
    * the Gateway stream notifier renames the group member terminals it mirrors
@@ -613,6 +635,11 @@ export interface OperationCreationParams {
    */
   connectorOwnershipNote?: string;
   /**
+   * The parked operation this one carries on after a person approved, rejected
+   * or answered. Only links the two as one run for measuring its time.
+   */
+  continuesOperationId?: string;
+  /**
    * Device-access policy decision computed once per turn by
    * `resolveDeviceAccessPolicy`. Forwarded into `state.principal.policy.deviceAccess`
    * so the dispatch site can include `reason` in the audit entry without
@@ -710,6 +737,8 @@ export interface OperationCreationParams {
   runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
+  /** Unnormalized stored `chatConfig` for shared-agent auto-grant resolution. */
+  shareGrantChatConfig?: LobeAgentChatConfig;
   /** Abort startup before the first step is scheduled */
   signal?: AbortSignal;
   /**

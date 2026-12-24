@@ -77,7 +77,6 @@ const TraySkeleton = () => (
     justify={'space-between'}
   >
     <Flexbox horizontal align={'center'} gap={4} height={TRAY_ROW_HEIGHT}>
-      <SkeletonBar height={24} radius={12} width={76} />
       <SkeletonBar height={24} radius={12} width={148} />
     </Flexbox>
     <SkeletonBar height={24} radius={12} width={96} />

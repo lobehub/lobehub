@@ -1,7 +1,6 @@
 import type {
   UserMemoryActivityInsert,
   UserMemoryContextInsert,
-  UserMemoryExperienceInsert,
   UserMemoryIdentityInsert,
   UserMemoryInsert,
   UserMemoryPreferenceInsert,
@@ -12,7 +11,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -20,7 +18,6 @@ import type { UserMemoryModelContext } from './context';
 import type {
   CreateUserMemoryParams,
   UpdateContextVectorsParams,
-  UpdateExperienceVectorsParams,
   UpdateIdentityVectorsParams,
   UpdatePreferenceVectorsParams,
   UpdateUserMemoryVectorsParams,
@@ -129,35 +126,6 @@ export const updateIdentityVectors = async (
       updatedAt: new Date(),
     })
     .where(and(eq(userMemoriesIdentities.id, id), ctx.memoryWhere(userMemoriesIdentities)));
-};
-
-export const updateExperienceVectors = async (
-  ctx: UserMemoryModelContext,
-  id: string,
-  vectors: UpdateExperienceVectorsParams,
-): Promise<void> => {
-  const vectorUpdates: Partial<UserMemoryExperienceInsert> = {};
-  if (vectors.actionVector !== undefined) {
-    vectorUpdates.actionVector = vectors.actionVector;
-  }
-  if (vectors.keyLearningVector !== undefined) {
-    vectorUpdates.keyLearningVector = vectors.keyLearningVector;
-  }
-  if (vectors.situationVector !== undefined) {
-    vectorUpdates.situationVector = vectors.situationVector;
-  }
-
-  if (Object.keys(vectorUpdates).length === 0) {
-    return;
-  }
-
-  await ctx.db
-    .update(userMemoriesExperiences)
-    .set({
-      ...vectorUpdates,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(userMemoriesExperiences.id, id), ctx.memoryWhere(userMemoriesExperiences)));
 };
 
 export const updateActivityVectors = async (

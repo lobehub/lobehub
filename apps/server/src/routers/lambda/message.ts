@@ -148,6 +148,7 @@ export const messageRouter = router({
         topicId: z.string().optional(),
         identifier: z.string(),
         apiName: z.string(),
+        credentialKeys: z.array(z.string()).optional(),
         expectedDeviceId: z.string().optional(),
         assistantMessageId: z.string().optional(),
       }),
@@ -290,21 +291,6 @@ export const messageRouter = router({
         }
         throw error;
       }
-    }),
-
-  listAll: messageProcedure
-    .input(
-      messageAnalyticsSchema
-        .extend({
-          current: z.number().optional(),
-          pageSize: z.number().optional(),
-        })
-        .optional(),
-    )
-    .query(async ({ ctx, input }) => {
-      await assertCanViewMessageFilters(guardCtx(ctx), input);
-      // Unfiltered, the page spans every member's conversations.
-      return filterViewableMessageRows(guardCtx(ctx), await ctx.messageModel.queryAll(input));
     }),
 
   count: messageProcedure

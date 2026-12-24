@@ -32,6 +32,7 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
 import { agentService } from '@/services/agent';
 import { aiAgentService, MAX_CLIENT_OPERATION_SNAPSHOT } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
@@ -84,7 +85,7 @@ import {
 import { findUntrackedHeteroMarker } from '@/store/chat/slices/agentRun/actions/transports/gateway/untrackedHeteroRun';
 import {
   getNativeHeteroSessionBindingKey,
-  resolveHeteroResume,
+  resolveHeteroResumeWithCarryover,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
 import { type QueuedMessage, snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
@@ -409,12 +410,10 @@ export class ConversationLifecycleActionImpl {
     });
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-    // Only a private workspace agent's owner has a personal device pick; a
-    // public workspace agent's target is the one shared row.
     const deviceOverride = agent?.workspaceId
       ? applicableAgentDeviceOverride(
           getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
-          agent,
+          { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
         )
       : undefined;
     // Runtime selection uses the switcher's per-user device override (a private
@@ -1491,30 +1490,26 @@ export class ConversationLifecycleActionImpl {
           ? pageSelections
           : persistedMetadata?.pageSelections;
 
-        // Read heterogeneous-agent session id from topic metadata for multi-turn
-        // resume. `resolveHeteroResume` drops the sessionId when the saved cwd
-        // doesn't match the current one, so CC doesn't emit
-        // "No conversation found with session ID". Pre-binding native rows
-        // retain the old cwd-only behavior, independent of the Labs flag.
-        // Store lookup first (freshest optimistic edits), but fall back to the
-        // server row resolved above — the paginated store misses deep-linked
-        // older topics, and a miss here silently dropped `--resume` even when
-        // the cwd resolution already used the topic's bound workingDirectory.
+        // Resume the topic's session for this cwd, or one it left in another
+        // directory or on another machine. Store lookup first (freshest edits),
+        // then the server row above: the paginated store misses deep-linked
+        // older topics, and a miss here silently dropped `--resume`.
         const topic =
           (heteroContext.topicId
             ? topicSelectors.getTopicById(heteroContext.topicId)(this.#get())
             : undefined) ?? existingTopic;
         const providerBinding = heterogeneousProvider.authMode === 'api';
-        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } = resolveHeteroResume(
-          topic?.metadata,
-          workingDirectory,
-          {
+        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
+          resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
+            agentType: heterogeneousProvider.type,
+            latestSessionId: getLatestHeteroSessionId(
+              this.#get().dbMessagesMap[messageMapKey(heteroExecutionContext)],
+            ),
             currentBindingKey: providerBinding
               ? undefined
               : getNativeHeteroSessionBindingKey(heterogeneousProvider.type),
             providerBinding,
-          },
-        );
+          });
         if (cwdChanged) {
           toast.info(t('heteroAgent.resumeReset.cwdChanged', { ns: 'chat' }));
         } else if (reason === 'binding_changed') {

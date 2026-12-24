@@ -54,7 +54,12 @@ import { assertCanUseAgentRunConversation } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentWriteProcedure } from './procedures';
-import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import {
+  acceptsArtboardWorksOf,
+  acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
+  acceptsMemberRuntimeEndOf,
+} from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -114,6 +119,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
   options: {
     acceptsArtboardWorks?: boolean;
     acceptsFileWorks?: boolean;
+    acceptsImageToolErrorCard?: boolean;
     acceptsMemberRuntimeEnd?: boolean;
   } = {},
 ): Promise<ExecAgentResult | undefined> => {
@@ -301,6 +307,7 @@ export const execRouter = router({
         {
           acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
         },
       );
@@ -321,6 +328,7 @@ export const execRouter = router({
           ...request,
           acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
           // A non-superseding start waits on the surface like a server-started
           // follow-up, so a thread's live run is refused as well.
@@ -587,6 +595,7 @@ export const execRouter = router({
         const result = await ctx.aiAgentService.execAgent({
           acceptsArtboardWorks: acceptsArtboardWorksOf(task.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(task.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(task.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(task.streamFeatures),
           clientProtocol: task.clientProtocol,
           includeFinalState: task.includeFinalState,

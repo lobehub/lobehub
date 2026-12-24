@@ -1,13 +1,11 @@
-import type {
-  AccountPoolUnavailableErrorData,
-  DeviceUnavailableErrorData,
-  ErrorType,
-  ExecAgentResult,
-} from '@lobechat/types';
+import type { DeviceUnavailableErrorData, ErrorType, ExecAgentResult } from '@lobechat/types';
+import debug from 'debug';
 
 import type { DeviceDispatchRoute } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
 import type { HeteroDispatchDeps, HeteroRun } from './types';
+
+const log = debug('lobe-server:ai-agent-service');
 
 /** The terminal error result a dispatch returns instead of starting the run. */
 export const heteroErrorResult = (
@@ -42,7 +40,7 @@ export const failHeteroDispatch = async (
   finalize: {
     detail: string;
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
+    errorData?: DeviceUnavailableErrorData;
     errorType?: ErrorType;
     message: string;
   },
@@ -56,6 +54,20 @@ export const failHeteroDispatch = async (
     topicId: run.topicId,
   });
   return heteroErrorResult(run, { ...result, terminalReported });
+};
+
+/**
+ * Mark the reply placeholder of an agent that reports through `agentNotify` as the run's own, as
+ * a Claude Code run's messages are, so whatever reads the run's turns by `metadata.operationId`
+ * finds the reply written on it.
+ */
+export const markRunPlaceholder = async (
+  { messageModel }: Pick<HeteroDispatchDeps, 'messageModel'>,
+  { assistantMessageId, operationId }: Pick<HeteroRun, 'assistantMessageId' | 'operationId'>,
+): Promise<void> => {
+  await messageModel
+    .updateMetadata(assistantMessageId, { operationId })
+    .catch((error) => log('execAgent: failed to mark the run placeholder: %O', error));
 };
 
 /**

@@ -266,6 +266,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         // Only the first plugin is granted; the connector-backed one is not.
         shareConfig: { toolGrants: [{ identifier: 'granted-plugin' }] },
         shareId: 'share-1',
@@ -296,6 +297,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: {
           toolGrants: [{ identifier: 'granted-plugin' }, { identifier: 'ungranted-connector' }],
         },
@@ -317,6 +319,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Create a document',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [{ identifier: AgentDocumentsIdentifier }] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
@@ -343,6 +346,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Create a document',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
@@ -365,6 +369,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Describe the image',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
@@ -400,6 +405,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
         prompt: 'Hello',
         shareGate: {
           agentId: 'agent-1',
+          canUseDevice: false,
           shareConfig: { toolGrants },
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
@@ -435,6 +441,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
         prompt: 'Hello',
         shareGate: {
           agentId: 'agent-1',
+          canUseDevice: false,
           shareConfig: { toolGrants },
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
@@ -448,7 +455,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
     });
 
     it('lists LobeHub Skill tools only for granted providers', async () => {
-      await visitorTurn([{ identifier: 'lobe-calculator' }, { identifier: 'linear' }]);
+      await visitorTurn([{ identifier: 'builtin-calculator' }, { identifier: 'linear' }]);
 
       expect(mockGetLobehubSkillManifests).toHaveBeenCalledWith(
         expect.objectContaining({ providerIds: ['linear'] }),
@@ -456,7 +463,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
     });
 
     it('does not ask the Market about the creator connections without an extension grant', async () => {
-      await visitorTurn([{ identifier: 'lobe-calculator' }]);
+      await visitorTurn([{ identifier: 'builtin-calculator' }]);
 
       expect(mockGetLobehubSkillManifests).not.toHaveBeenCalled();
       expect(mockGetComposioManifests).not.toHaveBeenCalled();
@@ -465,10 +472,12 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
     it('reads only granted Composio connections into the activatable pool', async () => {
       mockGetComposioManifests.mockResolvedValue([manifestOf('gmail')]);
 
-      await visitorTurn([{ identifier: 'gmail' }, { identifier: 'lobe-calculator' }]);
+      await visitorTurn([{ identifier: 'gmail' }, { identifier: 'builtin-calculator' }]);
 
       expect(mockGetComposioManifests).toHaveBeenCalledWith(expect.anything(), {
+        connectors: undefined,
         identifiers: ['gmail'],
+        installedPlugins: expect.anything(),
       });
       const { manifestMap, sourceMap } = mockCreateOperation.mock.calls[0][0].toolSet;
       expect(manifestMap.gmail).toBeDefined();
@@ -488,7 +497,9 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       await visitorTurn([{ identifier: 'gmail' }, { identifier: 'linear' }]);
 
       expect(mockGetComposioManifests).toHaveBeenCalledWith(expect.anything(), {
+        connectors: undefined,
         identifiers: ['linear'],
+        installedPlugins: expect.anything(),
       });
       expect(mockGetLobehubSkillManifests).toHaveBeenCalledWith(
         expect.objectContaining({ providerIds: ['linear'] }),

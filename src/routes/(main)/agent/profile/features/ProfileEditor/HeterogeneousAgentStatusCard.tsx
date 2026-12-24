@@ -2,11 +2,7 @@
 
 import { isDesktop } from '@lobechat/const';
 import { type BinaryStatus, type ClaudeAuthStatus } from '@lobechat/electron-client-ipc';
-import type {
-  HeterogeneousApiConfig,
-  HeterogeneousAuthMode,
-  HeterogeneousProviderConfig,
-} from '@lobechat/types';
+import type { HeterogeneousProviderConfig } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
@@ -14,35 +10,23 @@ import {
   Flexbox,
   Icon,
   Input,
-  Segmented,
-  Select,
   Spin,
   Tag,
   Text,
   Tooltip,
-  TooltipGroup,
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckCircle2, KeyRound, PencilLine, RefreshCw, XCircle } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProviderItemRender } from '@/components/ModelSelect';
 import HeterogeneousAgentStatusGuide from '@/features/Electron/HeterogeneousAgent/StatusGuide';
-import { supportsHeterogeneousApiMode } from '@/features/HeterogeneousAgent/apiMode';
 import {
   getHeterogeneousAgentClientConfig,
   isExternalAgentType,
   isLocalRuntimeHeterogeneousType,
 } from '@/features/HeterogeneousAgent/clientConfig';
-import { useProviderBindingCompatibleProviders } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
-import {
-  buildServerDefaultModelOptions,
-  MODEL_PICKER_STYLE,
-  modelPickerStyles,
-} from '@/features/HeterogeneousAgent/modelPicker';
-import ModelSelect from '@/features/ModelSelect';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { binaryService } from '@/services/electron/binary';
@@ -53,8 +37,6 @@ import { densityTokens } from '@/styles/density.stylex';
 import { commandFieldMarker } from './markers.stylex';
 
 const COMMAND_LINE_HEIGHT = 28;
-const SERVER_DEFAULT_PROVIDER_VALUE = 'server-default';
-const USER_PROVIDER_VALUE_PREFIX = 'provider:';
 
 const styles = stylex.create({
   card: {
@@ -121,17 +103,11 @@ const styles = stylex.create({
     borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
     borderBlockStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
   },
-  detailRowTop: {
-    alignItems: 'flex-start',
-  },
   detailLabel: {
     flexShrink: 0,
     width: '96px',
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
-  },
-  detailLabelTop: {
-    paddingBlockStart: '14px',
   },
   detailContent: {
     display: 'flex',
@@ -198,40 +174,15 @@ const styles = stylex.create({
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
   },
-  link: {
-    cursor: 'pointer',
-    textDecoration: 'underline',
-  },
   unavailableText: {
     fontSize: '13px',
     color: cssVar.colorTextSecondary,
   },
 });
 
-interface ServerDefaultModel {
-  model: string;
-}
-
 interface HeterogeneousAgentStatusCardProps {
-  apiModeAvailable?: boolean;
-  /**
-   * Provider binding is blocked because the agent is workspace-scoped: the
-   * binding UI would offer workspace providers while Desktop main resolves
-   * the reference in the personal scope only.
-   */
-  apiModeWorkspaceBlocked?: boolean;
-  onApiConfigChange?: (apiConfig: HeterogeneousApiConfig | undefined) => Promise<void> | void;
-  onAuthModeChange?: (
-    authMode: HeterogeneousAuthMode,
-    apiConfig?: HeterogeneousApiConfig,
-  ) => Promise<void> | void;
   onCommandChange?: (command: string) => Promise<void> | void;
-  onServerDefaultRetry?: () => void;
   provider: HeterogeneousProviderConfig;
-  serverDefaultAvailable?: boolean;
-  serverDefaultLoading?: boolean;
-  serverDefaultModels?: ServerDefaultModel[];
-  serverDefaultUnavailableReason?: string;
 }
 
 const LocalRuntimeStatusCard = memo<{ provider: HeterogeneousProviderConfig }>(({ provider }) => {
@@ -288,19 +239,7 @@ const LocalRuntimeStatusCard = memo<{ provider: HeterogeneousProviderConfig }>((
 });
 
 const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
-  ({
-    apiModeAvailable = false,
-    apiModeWorkspaceBlocked = false,
-    provider,
-    serverDefaultAvailable = false,
-    serverDefaultLoading = false,
-    serverDefaultModels = [],
-    serverDefaultUnavailableReason,
-    onApiConfigChange,
-    onAuthModeChange,
-    onCommandChange,
-    onServerDefaultRetry,
-  }) => {
+  ({ provider, onCommandChange }) => {
     const { t } = useTranslation('setting');
     const navigate = useWorkspaceAwareNavigate();
     const { allowed: canEdit } = usePermission('edit_own_content');
@@ -317,63 +256,6 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
     const [savingCommand, setSavingCommand] = useState(false);
     const commandInputRef = useRef<HTMLInputElement | null>(null);
     const authMode = provider.authMode ?? 'subscription';
-    const serverDefaultSelected = provider.apiConfig?.source === 'server-default';
-    const providerApiConfig =
-      provider.apiConfig?.source !== 'server-default' ? provider.apiConfig : undefined;
-    const builtinAiModelList = useAiInfraStore((s) => s.builtinAiModelList);
-    const serverDefaultModelOptions = useMemo(
-      () => buildServerDefaultModelOptions(serverDefaultModels, builtinAiModelList),
-      [builtinAiModelList, serverDefaultModels],
-    );
-    const firstServerDefaultModel = serverDefaultModels[0];
-    const selectedServerDefaultModel =
-      serverDefaultModels.find(({ model }) => model === provider.apiConfig?.model) ??
-      firstServerDefaultModel;
-    const apiModeSupported = supportsHeterogeneousApiMode(provider.type);
-    const { modelsByProvider, providers: compatibleProviders } =
-      useProviderBindingCompatibleProviders(provider.type);
-    const providerOptions = useMemo(
-      () => [
-        {
-          disabled: !serverDefaultAvailable,
-          label: (
-            <ProviderItemRender
-              name={t('heterogeneousStatus.apiMode.defaultProvider')}
-              provider="lobehub"
-            />
-          ),
-          value: SERVER_DEFAULT_PROVIDER_VALUE,
-        },
-        ...compatibleProviders.map(({ id, logo, name, source }) => ({
-          disabled: !apiModeAvailable,
-          label: <ProviderItemRender logo={logo} name={name || id} provider={id} source={source} />,
-          value: `${USER_PROVIDER_VALUE_PREFIX}${id}`,
-        })),
-      ],
-      [apiModeAvailable, compatibleProviders, serverDefaultAvailable, t],
-    );
-
-    useEffect(() => {
-      if (
-        authMode !== 'api' ||
-        !serverDefaultSelected ||
-        !selectedServerDefaultModel ||
-        selectedServerDefaultModel.model === provider.apiConfig?.model
-      )
-        return;
-
-      void onApiConfigChange?.({
-        model: selectedServerDefaultModel.model,
-        source: 'server-default',
-      });
-    }, [
-      authMode,
-      onApiConfigChange,
-      provider.apiConfig?.model,
-      selectedServerDefaultModel,
-      serverDefaultSelected,
-    ]);
-
     const displayName = providerConfig?.title || provider.type;
     const AgentIcon = providerConfig?.icon;
     const showCliInstallGuide =
@@ -393,84 +275,6 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
       !detecting &&
       !status?.available &&
       !isUsingCustomCommand;
-
-    const handleAuthModeChange = useCallback(
-      async (nextAuthMode: HeterogeneousAuthMode) => {
-        if (!canEdit || nextAuthMode === authMode) return;
-        const localProviderApiAvailable = apiModeAvailable;
-        if (nextAuthMode === 'api' && !serverDefaultAvailable && !localProviderApiAvailable) return;
-
-        const firstProvider = compatibleProviders[0];
-        const firstApiModel = firstProvider && modelsByProvider[firstProvider.id]?.[0];
-        const nextApiConfig =
-          nextAuthMode === 'api' && !provider.apiConfig
-            ? firstServerDefaultModel
-              ? { model: firstServerDefaultModel.model, source: 'server-default' as const }
-              : firstProvider && firstApiModel
-                ? { model: firstApiModel.id, providerId: firstProvider.id }
-                : undefined
-            : provider.apiConfig;
-        await onAuthModeChange?.(nextAuthMode, nextApiConfig);
-      },
-      [
-        apiModeAvailable,
-        authMode,
-        canEdit,
-        compatibleProviders,
-        modelsByProvider,
-        onAuthModeChange,
-        provider.apiConfig,
-        firstServerDefaultModel,
-        serverDefaultAvailable,
-      ],
-    );
-
-    const handleApiProviderChange = useCallback(
-      async (value: string) => {
-        if (!canEdit) return;
-        if (value === SERVER_DEFAULT_PROVIDER_VALUE && firstServerDefaultModel) {
-          await onApiConfigChange?.({
-            model: firstServerDefaultModel.model,
-            source: 'server-default',
-          });
-          return;
-        }
-
-        if (!value.startsWith(USER_PROVIDER_VALUE_PREFIX)) return;
-        const providerId = value.slice(USER_PROVIDER_VALUE_PREFIX.length);
-        const model = modelsByProvider[providerId]?.[0];
-        if (model) await onApiConfigChange?.({ model: model.id, providerId, source: 'provider' });
-      },
-      [canEdit, firstServerDefaultModel, modelsByProvider, onApiConfigChange],
-    );
-
-    const handleServerDefaultModelChange = useCallback(
-      async (model: string) => {
-        if (!canEdit) return;
-        await onApiConfigChange?.({ model, source: 'server-default' });
-      },
-      [canEdit, onApiConfigChange],
-    );
-
-    const handlePrimaryModelChange = useCallback(
-      async ({ model, provider: providerId }: { model: string; provider: string }) => {
-        if (!canEdit) return;
-        const smallFastModel =
-          providerApiConfig?.providerId === providerId
-            ? providerApiConfig.smallFastModel
-            : undefined;
-        await onApiConfigChange?.({ model, providerId, smallFastModel });
-      },
-      [canEdit, onApiConfigChange, providerApiConfig],
-    );
-
-    const handleSmallFastModelChange = useCallback(
-      async (smallFastModel: string | null) => {
-        if (!canEdit || !providerApiConfig) return;
-        await onApiConfigChange?.({ ...providerApiConfig, smallFastModel });
-      },
-      [canEdit, onApiConfigChange, providerApiConfig],
-    );
 
     const detect = useCallback(async () => {
       // Remote platform agents (openclaw, hermes, …) have no local CLI to detect.
@@ -704,66 +508,6 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
       );
     };
 
-    const renderAuthMode = () => {
-      if (!apiModeSupported || detecting || !status?.available) return null;
-      const localProviderApiAvailable = apiModeAvailable;
-      const runnableApiAvailable = serverDefaultAvailable || localProviderApiAvailable;
-      const showLocalProviderUnavailable =
-        (!serverDefaultAvailable && !serverDefaultLoading && !localProviderApiAvailable) ||
-        (authMode === 'api' && !!providerApiConfig && !localProviderApiAvailable);
-
-      return (
-        <div {...stylex.props(styles.detailRow)}>
-          <Text {...stylex.props(styles.detailLabel)}>{t('heterogeneousStatus.auth.label')}</Text>
-          <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-            <Segmented
-              disabled={!canEdit}
-              size="small"
-              value={authMode}
-              options={[
-                {
-                  label: t('heterogeneousStatus.auth.subscription'),
-                  value: 'subscription',
-                },
-                {
-                  disabled: !runnableApiAvailable && authMode !== 'api',
-                  label: t('heterogeneousStatus.auth.api'),
-                  value: 'api',
-                },
-              ]}
-              onChange={(value) => {
-                void handleAuthModeChange(value as HeterogeneousAuthMode);
-              }}
-            />
-            {!runnableApiAvailable && serverDefaultLoading ? (
-              <Text {...stylex.props(styles.unavailableText)}>
-                {t('heterogeneousStatus.apiMode.serverDefault.checking')}
-              </Text>
-            ) : !runnableApiAvailable && serverDefaultUnavailableReason ? (
-              <>
-                <Text {...stylex.props(styles.unavailableText)}>
-                  {serverDefaultUnavailableReason}
-                </Text>
-                {onServerDefaultRetry && (
-                  <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
-                    {t('heterogeneousStatus.apiMode.serverDefault.retry')}
-                  </Button>
-                )}
-              </>
-            ) : showLocalProviderUnavailable && !apiModeAvailable ? (
-              <Text {...stylex.props(styles.unavailableText)}>
-                {t(
-                  apiModeWorkspaceBlocked
-                    ? 'heterogeneousStatus.apiMode.workspaceUnsupported'
-                    : 'heterogeneousStatus.apiMode.localOnly',
-                )}
-              </Text>
-            ) : null}
-          </Flexbox>
-        </div>
-      );
-    };
-
     const renderSubscriptionAccount = () => {
       if (
         provider.type !== 'claude-code' ||
@@ -804,153 +548,6 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
       );
     };
 
-    const renderApiConfig = () => {
-      if (!apiModeSupported || authMode !== 'api' || detecting || !status?.available) return null;
-
-      const selectedProviderValue = serverDefaultSelected
-        ? SERVER_DEFAULT_PROVIDER_VALUE
-        : providerApiConfig
-          ? `${USER_PROVIDER_VALUE_PREFIX}${providerApiConfig.providerId}`
-          : undefined;
-
-      return (
-        <>
-          <div {...stylex.props(styles.detailRow)}>
-            <Text {...stylex.props(styles.detailLabel)}>
-              {t('heterogeneousStatus.apiMode.provider')}
-            </Text>
-            <TooltipGroup>
-              <Select
-                popupMatchSelectWidth
-                className={modelPickerStyles.picker}
-                disabled={!canEdit}
-                options={providerOptions}
-                placeholder={t('heterogeneousStatus.apiMode.providerPlaceholder')}
-                style={MODEL_PICKER_STYLE}
-                value={selectedProviderValue}
-                onChange={(value) => {
-                  if (typeof value === 'string') void handleApiProviderChange(value);
-                }}
-              />
-            </TooltipGroup>
-          </div>
-          {serverDefaultSelected ? (
-            <div {...stylex.props(styles.detailRow)}>
-              <Text {...stylex.props(styles.detailLabel)}>
-                {t('heterogeneousStatus.apiMode.model')}
-              </Text>
-              {serverDefaultLoading ? (
-                <Text {...stylex.props(styles.unavailableText)}>
-                  {t('heterogeneousStatus.apiMode.serverDefault.checking')}
-                </Text>
-              ) : selectedServerDefaultModel ? (
-                <TooltipGroup>
-                  <Select
-                    popupMatchSelectWidth
-                    className={modelPickerStyles.picker}
-                    disabled={!canEdit}
-                    options={serverDefaultModelOptions}
-                    style={MODEL_PICKER_STYLE}
-                    value={selectedServerDefaultModel.model}
-                    onChange={(value) => {
-                      if (typeof value === 'string') void handleServerDefaultModelChange(value);
-                    }}
-                  />
-                </TooltipGroup>
-              ) : (
-                <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-                  <Text {...stylex.props(styles.unavailableText)}>
-                    {serverDefaultUnavailableReason ||
-                      t('heterogeneousStatus.apiMode.serverDefault.noModels')}
-                  </Text>
-                  {onServerDefaultRetry && (
-                    <Button size="small" variant="ghost" onClick={onServerDefaultRetry}>
-                      {t('heterogeneousStatus.apiMode.serverDefault.retry')}
-                    </Button>
-                  )}
-                </Flexbox>
-              )}
-            </div>
-          ) : providerApiConfig ? (
-            <div {...stylex.props(styles.detailRow)}>
-              <Text {...stylex.props(styles.detailLabel)}>
-                {t('heterogeneousStatus.apiMode.model')}
-              </Text>
-              <ModelSelect
-                initialWidth
-                disabled={!canEdit || !apiModeAvailable}
-                placeholder={t('heterogeneousStatus.apiMode.modelPlaceholder')}
-                popupWidth={360}
-                providerIds={[providerApiConfig.providerId]}
-                value={{
-                  model: providerApiConfig.model,
-                  provider: providerApiConfig.providerId,
-                }}
-                onChange={(value) => {
-                  void handlePrimaryModelChange(value);
-                }}
-              />
-            </div>
-          ) : (
-            <div {...stylex.props(styles.detailRow)}>
-              <Text {...stylex.props(styles.detailLabel)}>
-                {t('heterogeneousStatus.apiMode.model')}
-              </Text>
-              <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-                <Text {...stylex.props(styles.unavailableText)}>
-                  {t(
-                    provider.type === 'codex'
-                      ? 'heterogeneousStatus.apiMode.noResponsesProviders'
-                      : 'heterogeneousStatus.apiMode.noProviders',
-                  )}
-                </Text>
-                <Text
-                  {...stylex.props(styles.metaText, styles.link)}
-                  onClick={() => navigate('/settings/provider')}
-                >
-                  {t('heterogeneousStatus.apiMode.configureProvider')}
-                </Text>
-              </Flexbox>
-            </div>
-          )}
-          {provider.type === 'claude-code' && providerApiConfig && (
-            <div {...stylex.props(styles.detailRow, styles.detailRowTop)}>
-              <Text {...stylex.props(styles.detailLabel, styles.detailLabelTop)}>
-                {t('heterogeneousStatus.apiMode.smallFastModel')}
-              </Text>
-              <Flexbox gap={4} style={{ flex: 1, minWidth: 0 }}>
-                <ModelSelect
-                  allowClear
-                  initialWidth
-                  disabled={!canEdit}
-                  placeholder={t('heterogeneousStatus.apiMode.smallFastModelPlaceholder')}
-                  popupWidth={360}
-                  providerIds={[providerApiConfig.providerId]}
-                  value={
-                    providerApiConfig.smallFastModel
-                      ? {
-                          model: providerApiConfig.smallFastModel,
-                          provider: providerApiConfig.providerId,
-                        }
-                      : undefined
-                  }
-                  onChange={({ model }) => {
-                    void handleSmallFastModelChange(model);
-                  }}
-                  onClear={() => {
-                    void handleSmallFastModelChange(null);
-                  }}
-                />
-                <Text {...stylex.props(styles.metaText)}>
-                  {t('heterogeneousStatus.apiMode.smallFastModelDesc')}
-                </Text>
-              </Flexbox>
-            </div>
-          )}
-        </>
-      );
-    };
-
     return (
       <Flexbox {...stylex.props(styles.card)} gap={12}>
         <div {...stylex.props(styles.cardHeader)}>
@@ -977,9 +574,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
         </div>
         <div {...stylex.props(styles.detailList)}>
           {renderCommandEditor()}
-          {renderAuthMode()}
           {renderSubscriptionAccount()}
-          {renderApiConfig()}
         </div>
         {showCliInstallGuide && (
           <HeterogeneousAgentStatusGuide

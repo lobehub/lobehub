@@ -54,7 +54,7 @@ const topicState = vi.hoisted(() => ({
       }
     | undefined,
 }));
-const chatSelectors = vi.hoisted(() => [] as ((s: { activeTopicId: string }) => unknown)[]);
+const chatSelectors = vi.hoisted(() => [] as ((s: typeof topicState) => unknown)[]);
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: typeof topicState) => unknown) => {
     chatSelectors.push(selector);

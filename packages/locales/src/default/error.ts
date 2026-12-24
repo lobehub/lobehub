@@ -138,6 +138,8 @@ export default {
     'The model service is currently under heavy load. Please try again later or switch to another model.',
   'response.FreePlanLimit':
     'Your free allowance is used up. Top up or upgrade your plan to continue, or use a model on your own API key.',
+  'response.AgentConcurrencyLimitExceeded':
+    'Too many agent tasks are running at once. Try again when one finishes.',
   'response.InsufficientBudgetForAgentRunFee':
     'Not enough credits for the agent run fee. Running agents in LobeHub’s cloud carries a run fee per task, including when you use your own API key or CLI account. Top up or upgrade your plan, then try again.',
   'response.InsufficientBudgetForModel':
@@ -223,8 +225,6 @@ export default {
     "This agent's cloud device was deleted because its service period ended.",
   'response.ManagedDeviceFrozen':
     "This agent's cloud device is paused because its service period ended.",
-  'response.AccountPoolUnavailable':
-    'No account in the account pool can take this run right now. Check the pool, then try again.',
   'response.DeviceRejected': 'The device declined to start this run.',
   'response.DeviceResponseTimeout':
     "The device didn't respond in time. It may be offline or asleep, or it may still be starting this run. Check that the device is connected and whether this run is already in progress, then try again.",

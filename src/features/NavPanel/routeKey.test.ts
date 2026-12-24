@@ -13,6 +13,10 @@ describe('resolveNavPanelKey', () => {
     ['/agent/agent-1/docs', null, 'agent-docs'],
     ['/agent/agent-1/docs/docs-1', null, 'agent-docs'],
     ['/lobe-team/agent/agent-1/docs/docs-1', 'lobe-team', 'agent-docs'],
+    // An own skill's page shares the docs sidebar; the profile Skills tab does not.
+    ['/agent/agent-1/skills/skl-1', null, 'agent-docs'],
+    ['/lobe-team/agent/agent-1/skills/skl-1', 'lobe-team', 'agent-docs'],
+    ['/agent/agent-1/skills', null, 'agent'],
     ['/group/group-1', null, 'group'],
     ['/settings/profile', null, 'settings'],
     ['/lobe-team/settings/general', 'lobe-team', 'workspace-settings'],

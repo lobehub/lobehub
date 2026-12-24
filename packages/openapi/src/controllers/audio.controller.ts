@@ -198,12 +198,12 @@ export class AudioController extends BaseController {
       const scopes = c.get('apiKeyScopes') as string[] | null | undefined;
       if (
         fields.data.fileId &&
-        c.get('authType') === 'apikey' &&
+        scopes !== undefined &&
         !isFullAccessApiKey(scopes) &&
         !hasApiKeyScope(scopes, 'file:read')
       ) {
         throw new HTTPException(403, {
-          message: "insufficient_scope: this API key is missing required scope 'file:read'",
+          message: `insufficient_scope: ${c.get('authType') === 'apikey' ? 'this API key' : 'this access token'} is missing required scope 'file:read'`,
         });
       }
 

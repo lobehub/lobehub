@@ -54,6 +54,7 @@ export type HeteroOperationCapability =
    * who made the Agent without reaching anyone else.
    */
   | 'channel:owner'
+  | 'channel:post'
   | 'channel:read'
   | 'goal:manage'
   | 'hetero:finish'
@@ -62,6 +63,11 @@ export type HeteroOperationCapability =
   | 'model:invoke'
   | 'model:relay'
   | 'tools:exec'
+  /**
+   * Post a credential card in the run's own conversation (`vault.requestCredential`, a normal
+   * topic's `lh vault request`). The keys reach the agent's next run there, never this token.
+   */
+  | 'vault:request'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
@@ -192,10 +198,14 @@ export const signInternalJWT = async (): Promise<string> => {
 export const signUserJWT = async (
   userId: string,
   expiration: string | number = '5m',
+  options?: { channelPostOperationId: string },
 ): Promise<string> => {
   const { key, kid } = await getSigningKey();
 
-  return new SignJWT({ purpose: 'cli-sandbox' })
+  return new SignJWT({
+    purpose: 'cli-sandbox',
+    ...(options && { channel_post_operation_id: options.channelPostOperationId }),
+  })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setSubject(userId)
     .setIssuedAt()
@@ -276,6 +286,7 @@ export const validateHeteroOperationClaims = (
         'agent:notify',
         'caller:act',
         'channel:message',
+        'channel:post',
         'channel:read',
         'goal:manage',
         'model:invoke',
@@ -284,6 +295,7 @@ export const validateHeteroOperationClaims = (
         'hetero:finish',
         'hetero:intervention:read',
         'tools:exec',
+        'vault:request',
         'work:write',
       ].includes(capability as string),
     ) ||

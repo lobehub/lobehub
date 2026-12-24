@@ -38,7 +38,7 @@ const PARSED_TREE = {
 const createLoadingEditor = (onLoad: () => void) => {
   let loaded = false;
   return {
-    getDocument: vi.fn((type: string) => {
+    getDocument: vi.fn((type: string): unknown => {
       if (!loaded) return type === 'markdown' ? '' : null;
       return type === 'markdown' ? '# Title\n' : PARSED_TREE;
     }),

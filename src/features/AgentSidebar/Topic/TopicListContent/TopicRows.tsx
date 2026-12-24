@@ -31,8 +31,7 @@ interface TopicRowsProps {
 
 /**
  * Sidebar topic rows. A Channel run names its Channel on the row, since it sits among the
- * Agent's own topics; opening one switches the sidebar to the Channel run list, so it is never
- * the active row here.
+ * Agent's own topics, and opens at the same topic URL as they do.
  */
 const TopicRows = memo<TopicRowsProps>(({ rows, topics }) => {
   const agentId = useChatStore((s) => s.activeAgentId);

@@ -321,6 +321,9 @@ export default {
     "This setting enables the model's image generation capability only. The actual performance depends entirely on the model itself. Please test the model to determine if it supports image generation.",
   'providerModels.item.modelConfig.imageOutput.title': 'Supports image generation',
   'providerModels.item.modelConfig.modalTitle': 'Custom model configuration',
+  'providerModels.item.modelConfig.preserveThinking.extra':
+    'Send earlier reasoning back to the model as context. May use more tokens. Applies to all your agents and topics that use this model.',
+  'providerModels.item.modelConfig.preserveThinking.title': 'Preserve historical thinking',
   'providerModels.item.modelConfig.reasoning.extra':
     "This configuration will enable the model's deep thinking capabilities, and the specific effects depend entirely on the model itself. Please test whether this model has usable deep thinking abilities.",
   'providerModels.item.modelConfig.reasoning.title': 'Support deep thinking',

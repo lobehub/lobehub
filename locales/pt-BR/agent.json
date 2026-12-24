@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Seu modelo atual usa outro provedor. Escolha um modelo fornecido pelo LobeHub e, em seguida, ative o compartilhamento.",
   "share.settings.link.modelDisabledTitle": "Mude de provedor de modelo para ativar o compartilhamento",
   "share.settings.link.offHint": "O compartilhamento está desativado. Ative-o para obter um link que você pode distribuir — desativá-lo novamente apenas o pausa, e o mesmo link será retomado sempre que você ativá-lo novamente.",
-  "share.settings.link.publishDisabled": "O compartilhamento ainda não está disponível na sua conta. Você ainda pode desativar um compartilhamento que já publicou.",
   "share.settings.link.slugError.invalid": "Use apenas letras minúsculas, números e hífens, e não comece ou termine com um hífen.",
   "share.settings.link.slugError.reserved": "Esta palavra está reservada. Por favor, escolha outra.",
   "share.settings.link.slugError.taken": "Este link personalizado já está em uso.",

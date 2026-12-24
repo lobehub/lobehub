@@ -29,7 +29,7 @@ describe('listShareActivatableExtensionIds', () => {
     ]);
     mocks.queryPlugins.mockResolvedValue([
       { identifier: 'plugin-installed' },
-      { identifier: 'lobe-calculator' },
+      { identifier: 'builtin-calculator' },
     ]);
   });
 

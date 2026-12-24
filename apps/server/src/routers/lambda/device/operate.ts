@@ -2,6 +2,7 @@ import { TUNNEL_TOKEN_PARAM } from '@lobechat/device-gateway-client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -13,7 +14,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
-import { assertDeviceOperable } from './guards';
+import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 /** Exposing a port is at least as sensitive as reading the filesystem. */
@@ -169,6 +170,16 @@ export const operateRouter = router({
     .mutation(async ({ ctx, input }) => {
       await assertDeviceOperable(ctx, input.deviceId, 'update the app');
       return deviceGateway.installAppUpdate({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+    }),
+  restartApp: deviceProcedure
+    .input(z.object({ deviceId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'restart the app');
+      return deviceGateway.restartApp({
         deviceId: input.deviceId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -361,6 +372,22 @@ export const operateRouter = router({
       return { success: true };
     }),
   /**
+   * Forward human presence on a conversation or file surface to the device's
+   * activity reporter so a managed cloud machine does not suspend mid-review or
+   * mid-edit. Best-effort: answers `{ active: false }` once the device sleeps.
+   */
+  touchDeviceActivity: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'use this device');
+      const active = await deviceGateway.touchDeviceActivity({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { active, success: true };
+    }),
+  /**
    * Mint the ticket `lh device exec --workspace` presents to the device
    * gateway's `POST /api/exec/open`. A remote command is a shell on the
    * device, so it is gated exactly like a terminal: a private workspace device
@@ -382,6 +409,10 @@ export const operateRouter = router({
         });
       }
       await assertDeviceOperable(ctx, input.deviceId, 'run a command');
+      const { grantId } = await assertDeviceExecAllowed(ctx, input.deviceId);
+      if (grantId) {
+        await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
+      }
 
       const { expiresAt, token } = await signDeviceExecToken({
         deviceId: input.deviceId,

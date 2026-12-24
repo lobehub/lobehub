@@ -9,8 +9,8 @@ export interface HeteroQuotaDeviceFooterProps {
 }
 
 /**
- * A row at the foot of a coding agent's quota panel for runs on a bound device, such as which
- * account those runs use. Nothing in the open-source build.
+ * A compact control at the top-right of a coding agent's quota panel (on its title row) for runs
+ * on a bound device, such as which account those runs use. Nothing in the open-source build.
  */
 const HeteroQuotaDeviceFooter = memo<HeteroQuotaDeviceFooterProps>(() => null);
 

@@ -199,6 +199,8 @@ export default {
     'Provide help in direct and group chats—ideal for customer service, communities, and official accounts.',
   'channel.platform.qq.description':
     'Serve users in private, group, and guild chats—ideal for Chinese communities, support, and fan groups.',
+  'channel.platform.webhook.description':
+    "Connect any chat platform you run: it POSTs signed messages in, and the agent's replies are POSTed to your callback URL—ideal for in-house IM, custom apps and platforms without a built-in channel.",
   'channel.platform.wecom.description':
     'Answer colleagues in WeCom direct chats and in internal group chats when they @-mention the bot—ideal for teams that already work in WeCom.',
   'channel.platform.slack.description':
@@ -362,6 +364,27 @@ export default {
   'channel.qq.webhookMigrationTitle': 'Consider migrating to WebSocket mode',
   'channel.qq.webhookMigrationDesc':
     'WebSocket mode provides real-time event delivery and automatic reconnection without needing a callback URL. To migrate, create a new bot on QQ Open Platform without configuring a callback URL, then switch the Connection Mode to WebSocket under Connection options on the Connect tab.',
+  'channel.webhook.botId': 'Bot ID',
+  'channel.webhook.botIdHint':
+    'A name for this bot, unique across LobeHub. It is part of the inbound URL and is sent back as `botId` in every callback.',
+  'channel.webhook.botIdPlaceholder': 'e.g. support-bot',
+  'channel.webhook.botIdInvalid':
+    'Use 3–64 letters, digits, "-" or "_", starting with a letter or digit (not a UUID).',
+  'channel.webhook.callbackUrl': 'Callback URL',
+  'channel.webhook.callbackUrlHint':
+    "Where LobeHub POSTs the agent's replies. It must be publicly reachable; private and internal addresses are refused.",
+  'channel.webhook.callbackUrlInvalid': 'Enter an http:// or https:// URL.',
+  'channel.webhook.signingSecret': 'Signing Secret',
+  'channel.webhook.signingSecretHint':
+    'Shared by both directions: sign inbound requests with it, and verify the X-LobeHub-Signature on callbacks. At least 32 characters; stored encrypted.',
+  'channel.webhook.signingSecretInvalid':
+    'The secret must be at least 32 characters with no spaces.',
+  'channel.webhook.generateSecret': 'Generate secret',
+  'channel.webhook.generateSecretSuccess':
+    'Secret generated. Copy it to your platform before saving.',
+  'channel.webhook.inboundUrl': 'Inbound URL',
+  'channel.webhook.inboundUrlHint':
+    'Have your platform POST each message to this URL, signed with the signing secret. See the setup guide for the message format.',
   'channel.wecom.botId': 'BotID',
   'channel.wecom.botIdHint': 'The BotID of your WeCom AI bot (API mode).',
   'channel.wecom.secret': 'Secret',
@@ -420,7 +443,8 @@ export default {
   'channel.updateFailed': 'Failed to update status',
   'channel.validationError': 'Please fill in Application ID and Token',
   'channel.verificationToken': 'Verification Token',
-  'channel.verificationTokenHint': 'Optional. Used to verify webhook event source.',
+  'channel.verificationTokenHint':
+    'Required in Webhook mode, optional in WebSocket mode. Copy it from Encryption Strategy on the event subscription page; events without it are rejected.',
   'channel.verificationTokenPlaceholder': 'Paste your verification token here',
 
   'channel.appSecretHint':
@@ -1013,6 +1037,8 @@ export default {
     'Visitor runs stop once this month’s spend on this agent reaches the cap. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitTipsHint':
     'Caps what you pay for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
+  'share.settings.limits.monthlySpendLimitWorkspaceTipsHint':
+    'Caps what the workspace pays for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitUnit': 'USD',
   'share.settings.limits.saved': 'Limits saved',
   'share.settings.limits.title': 'Limits',
@@ -1028,8 +1054,6 @@ export default {
   'share.settings.link.disableConfirmTitle': 'Turn off sharing?',
   'share.settings.link.offHint':
     'Sharing is off. Turn it on to get a link you can hand out — turning it off again only pauses it, and the same link resumes whenever you turn it back on.',
-  'share.settings.link.publishDisabled':
-    'Sharing is not available on your account yet. You can still turn off a share you already published.',
   'share.settings.link.modelDisabledTitle': 'Switch model providers to enable sharing',
   'share.settings.link.changeModel': 'Change model',
   'share.settings.modelRestriction.title':
@@ -1163,6 +1187,8 @@ export default {
   'share.settings.tips.styleHint':
     'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
   'share.settings.tips.title': 'Visitor tips',
+  'share.settings.tips.workspaceDesc':
+    'Visitors can tip this agent. Tips pay for visitor runs before the workspace budget. They can’t be withdrawn, expire 6 months after they’re given, and are lost if the agent is permanently deleted.',
   'share.settings.title': 'Share agent',
   'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
   'share.settings.usage.conversations': 'Topics',
@@ -1191,6 +1217,9 @@ export default {
   'share.settings.usage.tips.monthSpend': 'Paid by tips this month',
   'share.settings.usage.tips.monthSpendHint': 'Not counted toward your monthly spend cap.',
   'share.settings.usage.tips.title': 'Tips',
+  'share.settings.usage.tips.workspaceBalanceHint':
+    'Spent on visitor runs before the workspace budget.',
+  'share.settings.usage.tips.workspaceMonthSpendHint': 'Not counted toward the monthly spend cap.',
   'share.settings.usage.views': 'Page views',
   'share.settings.usage.viewsHint': 'Repeat views included. Your own previews are excluded.',
   'share.settings.usage.visitors': 'Users',
@@ -1472,6 +1501,7 @@ export default {
   'share.visitor.profile.works.type.collection': 'Gallery',
   'share.visitor.profile.works.viewImages': 'View images',
   'share.visitor.profile.works.type.external': 'Linked work',
+  'share.visitor.profile.works.type.live_report': 'Live report',
   'share.settings.profile.title': 'Public profile',
   'share.settings.profile.desc':
     'Choose what visitors see before starting a topic. Changes are published when you save.',

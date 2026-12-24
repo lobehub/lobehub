@@ -15,6 +15,13 @@ const getKnowledgeBaseById = (id: string) => (s: KnowledgeBaseStoreState) =>
 const getKnowledgeBaseNameById = (id: string) => (s: KnowledgeBaseStoreState) =>
   getKnowledgeBaseById(id)(s)?.name;
 
+/**
+ * Whether a library is dedicated to one agent. Its documents belong to that agent, so
+ * they cannot be moved out of it; the server refuses it too.
+ */
+const isAgentLibrary = (id?: string) => (s: KnowledgeBaseStoreState) =>
+  !!id && getKnowledgeBaseById(id)(s)?.type === 'agent';
+
 /** One KB list surface (`all` / `private` / `public`) — backed by the `knowledgeBaseList` replica. */
 const getKnowledgeBaseList =
   (visibility?: KnowledgeBaseVisibility) => (s: KnowledgeBaseStoreState) =>
@@ -34,5 +41,6 @@ export const knowledgeBaseSelectors = {
   getKnowledgeBaseById,
   getKnowledgeBaseList,
   getKnowledgeBaseNameById,
+  isAgentLibrary,
   isKnowledgeBaseListInit,
 };

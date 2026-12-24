@@ -5,6 +5,7 @@ import {
   type ExtendedHumanInterventionConfig,
   type HumanInterventionConfig,
   type HumanInterventionPolicy,
+  normalizeBuiltinToolKey,
 } from '@lobechat/types';
 
 import { createDefaultGlobalAudits, DEFAULT_SECURITY_BLACKLIST } from '../audit';
@@ -40,7 +41,11 @@ import {
   selectRunTools,
 } from '../utils/operationToolSet';
 import { selectSecurityBlacklist, selectUserInterventionConfig } from '../utils/stateSlots';
-import { buildToolCallBudgetContent, TOOL_CALL_BUDGET_REASON } from '../utils/toolCallRepeatGuard';
+import {
+  buildStaleToolCallContent,
+  buildToolCallBudgetContent,
+  TOOL_CALL_BUDGET_REASON,
+} from '../utils/toolCallRepeatGuard';
 import {
   findExistingSummary,
   getCompressionBudgetPayload,
@@ -214,14 +219,16 @@ export class GeneralChatAgent implements Agent {
 
     // Get user config (default to 'manual' mode)
     const userConfig = selectUserInterventionConfig(state) || { approvalMode: 'manual' };
-    const { approvalMode, allowList = [] } = userConfig;
+    const { approvalMode } = userConfig;
+    // Approvals remembered before a tool was renamed are stored under its legacy id.
+    const allowList = (userConfig.allowList ?? []).map(normalizeBuiltinToolKey);
 
     // Global audits: default to security blacklist audit if not provided
     const globalResolvers = this.config.globalInterventionAudits ?? createDefaultGlobalAudits();
 
     for (const toolCalling of toolsCalling) {
       const { identifier, apiName } = toolCalling;
-      const toolKey = `${identifier}/${apiName}`;
+      const toolKey = normalizeBuiltinToolKey(`${identifier}/${apiName}`);
 
       // Parse arguments for intervention checking
       let toolArgs: Record<string, any> = {};
@@ -676,7 +683,7 @@ export class GeneralChatAgent implements Agent {
           // batch still runs. The finalizer counted the turn and stops the run
           // if the model keeps asking anyway (see `updateToolCallBudget`).
           const budgetLimitByCallId = new Map(
-            (overBudgetToolCalls ?? []).map(({ id, limit }) => [id, limit]),
+            (overBudgetToolCalls ?? []).map((rejected) => [rejected.id, rejected]),
           );
           const overBudgetCalls = executableCalls.filter((call) =>
             budgetLimitByCallId.has(call.id),
@@ -689,10 +696,15 @@ export class GeneralChatAgent implements Agent {
             instructions.push({
               payload: {
                 blockedContentByCallId: Object.fromEntries(
-                  overBudgetCalls.map((call) => [
-                    call.id,
-                    buildToolCallBudgetContent(call, budgetLimitByCallId.get(call.id)!),
-                  ]),
+                  overBudgetCalls.map((call) => {
+                    const { kind, limit } = budgetLimitByCallId.get(call.id)!;
+                    return [
+                      call.id,
+                      kind === 'stale'
+                        ? buildStaleToolCallContent(call, limit)
+                        : buildToolCallBudgetContent(call, limit),
+                    ];
+                  }),
                 ),
                 blockedReason: TOOL_CALL_BUDGET_REASON,
                 parentMessageId,

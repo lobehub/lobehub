@@ -1,7 +1,9 @@
+import { resolveToolMode } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentShareConfig } from '@/database/schemas';
 
+import { resolveRunAgentConfig } from '../pipeline/resolveRunAgentConfig';
 import { applyShareAutoAgentGrants, resolveShareAutoAgentGrants } from './autoGrants';
 import type { AgentShareGate } from './types';
 
@@ -26,20 +28,20 @@ describe('applyShareAutoAgentGrants', () => {
   });
 
   it('grants every tool and skill the Agent turns on', () => {
-    const { skillGrants, toolGrants } = applyShareAutoAgentGrants(
+    const { skillGrants, toolGrants } = applyShareAutoAgentGrants<AgentShareConfig>(
       { autoGrantAgentTools: true },
       agent,
     );
 
     expect(toolGrants).toEqual(
-      expect.arrayContaining([{ identifier: 'mcp-pinned' }, { identifier: 'lobe-calculator' }]),
+      expect.arrayContaining([{ identifier: 'mcp-pinned' }, { identifier: 'builtin-calculator' }]),
     );
     expect(toolGrants?.map((grant) => grant.identifier)).not.toContain('skill-a');
     expect(skillGrants).toEqual(['skill-a', 'skill-b']);
   });
 
   it('keeps declined identifiers closed', () => {
-    const { skillGrants, toolGrants } = applyShareAutoAgentGrants(
+    const { skillGrants, toolGrants } = applyShareAutoAgentGrants<AgentShareConfig>(
       { autoGrantAgentTools: true, declinedGrantIds: ['mcp-pinned', 'skill-b'] },
       agent,
     );
@@ -63,7 +65,7 @@ describe('applyShareAutoAgentGrants', () => {
   });
 
   it('drops a tool once the Agent turns it off', () => {
-    const { toolGrants } = applyShareAutoAgentGrants(
+    const { toolGrants } = applyShareAutoAgentGrants<AgentShareConfig>(
       { autoGrantAgentTools: true },
       { ...agent, plugins: [{ identifier: 'mcp-pinned', mode: 'disabled' }] },
     );
@@ -165,7 +167,7 @@ describe('resolveShareAutoAgentGrants', () => {
       agent: {
         ...runAgent,
         autoSkillIds: ['mcp-auto', 'skill-auto'],
-        disabledPluginIds: ['lobe-calculator', 'skill-off'],
+        disabledPluginIds: ['builtin-calculator', 'skill-off'],
       },
       db: {} as any,
       userId: 'owner',
@@ -173,12 +175,71 @@ describe('resolveShareAutoAgentGrants', () => {
 
     const toolIds = resolved.shareConfig.toolGrants?.map((grant) => grant.identifier);
     expect(toolIds).toContain('mcp-auto');
-    expect(toolIds).not.toContain('lobe-calculator');
+    expect(toolIds).not.toContain('builtin-calculator');
     expect(listShareGrantableSkills.mock.calls[0][0].agentConfig.plugins).toEqual(
       expect.arrayContaining([
         { identifier: 'skill-auto', mode: 'auto' },
         { identifier: 'skill-off', mode: 'disabled' },
       ]),
     );
+  });
+
+  it('does not silently widen autoGrantAgentTools on legacy Chat-mode shares after resolveRunAgentConfig upgrades execution to Agent mode', async () => {
+    listShareActivatableExtensionIds.mockResolvedValue(['mcp-connected']);
+
+    for (const storedChatConfig of [
+      { enableAgentMode: false, searchMode: 'auto' as const },
+      { searchMode: 'auto' as const, toolMode: 'chat' as const },
+    ]) {
+      const { agentConfig, autoSkillIds, disabledPluginIds, shareGrantChatConfig } =
+        await resolveRunAgentConfig(
+          {
+            db: {} as any,
+            resolveAgentConfigOrThrow: async () =>
+              ({
+                chatConfig: storedChatConfig,
+                id: 'agent-1',
+                model: 'gpt-5',
+                plugins: ['mcp-pinned'],
+                provider: 'openai',
+                slug: null,
+                systemRole: '',
+                userId: 'owner',
+                visibility: 'private',
+              }) as any,
+            userId: 'owner',
+          },
+          {
+            identifier: 'agent-1',
+            shareVisitorUserId: 'visitor-1',
+            throwIfExecutionAborted: async () => {},
+          },
+        );
+
+      // Execution itself runs in Agent mode.
+      expect(agentConfig.chatConfig?.enableAgentMode).not.toBe(false);
+      expect(resolveToolMode(agentConfig.chatConfig)).toBe('agent');
+
+      // Share auto-grant resolution uses `shareGrantChatConfig`, keeping on-demand
+      // builtins and creator extensions closed while preserving pinned/runtime tools.
+      const resolved = await resolveShareAutoAgentGrants(gate({ autoGrantAgentTools: true }), {
+        agent: {
+          autoSkillIds,
+          chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
+          createdAt: agentConfig.createdAt,
+          disabledPluginIds,
+          plugins: agentConfig.plugins,
+        },
+        db: {} as any,
+        userId: 'owner',
+      });
+
+      const toolIds = resolved.shareConfig.toolGrants?.map((grant) => grant.identifier) ?? [];
+      expect(toolIds).toContain('mcp-pinned');
+      expect(toolIds).toContain('lobe-web-browsing');
+      expect(toolIds).not.toContain('mcp-connected');
+      expect(toolIds).not.toContain('builtin-calculator');
+      expect(toolIds).not.toContain('lobe-image-generation');
+    }
   });
 });

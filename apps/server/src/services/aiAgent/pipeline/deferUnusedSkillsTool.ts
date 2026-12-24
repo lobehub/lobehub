@@ -51,7 +51,7 @@ const isExplicitlyAllowedByEval = (evalAllowedTools?: readonly string[]): boolea
  * The sandbox shell, `exportFile` and the authoring APIs stay enabled: they do
  * not depend on the run having a skill. Only `activateSkill` / `readReference` /
  * `execScript` leave, and the full manifest moves to `deferredManifestMap` so
- * installing a skill mid-run (`lobe-skill-store`) restores them on the next
+ * installing a skill mid-run (`builtin-skill-store`) restores them on the next
  * step. Remote device runs retain file export without the sandbox shell.
  * Share runs cannot install skills, so there the tool is dropped outright.
  *

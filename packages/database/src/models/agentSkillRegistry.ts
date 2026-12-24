@@ -16,6 +16,7 @@ import {
   agentSkillVersions,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /** One published package: what a version snapshots and the skill row mirrors. */
@@ -31,6 +32,11 @@ export interface SkillPackage {
 }
 
 export interface PublishVersionInput extends SkillPackage {
+  /**
+   * Collects the package hashes of the versions this write drops, for the
+   * caller to release once it has committed (see `pruneSkillVersions`).
+   */
+  droppedZips?: string[];
   note?: string;
   origin?: SkillVersionOrigin;
 }
@@ -347,6 +353,7 @@ export class AgentSkillRegistryModel {
       .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)));
   };
 
+  /** Writes a new version, and drops the versions past the retention limit. */
   private insertVersion = async (
     tx: Transaction,
     skillId: string,
@@ -365,6 +372,8 @@ export class AgentSkillRegistryModel {
         zipFileHash: input.zipFileHash ?? null,
       }),
     );
+    const dropped = await pruneSkillVersions(tx, skillId, version);
+    input.droppedZips?.push(...dropped);
   };
 
   /**
@@ -390,7 +399,26 @@ export class AgentSkillRegistryModel {
       return row;
     });
 
-  /** Keeps an agent's own skills at the agent's visibility. */
+  /**
+   * Deletes one of an agent's own skills; its versions go with it (FK
+   * cascade). Scoped by ownership, not the read scope, like
+   * {@link syncOwnedVisibility}: the caller must already be allowed to manage
+   * the agent, and may remove a skill another member's run wrote.
+   */
+  deleteOwned = async (agentId: string, skillId: string): Promise<RegistrySkill | undefined> => {
+    const [row] = await this.db
+      .delete(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.id, skillId),
+          eq(agentSkills.ownerAgentId, agentId),
+          this.ownershipScope(agentSkills),
+        ),
+      )
+      .returning(skillColumns);
+    return row;
+  };
+
   /**
    * Keeps an agent's own skills at the agent's visibility. Every owned skill
    * of the agent follows, whoever wrote it and whatever its current
@@ -413,7 +441,7 @@ export class AgentSkillRegistryModel {
 
   // ========== Versions ==========
 
-  /** Every version of a skill in scope, newest first. */
+  /** Every version a skill in scope still keeps, newest first. */
   listVersions = async (skillId: string): Promise<SkillVersionSummary[]> =>
     this.db
       .select({

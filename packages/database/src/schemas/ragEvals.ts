@@ -31,6 +31,7 @@ export const evalDatasets = pgTable(
   (t) => [
     index('rag_eval_datasets_user_id_idx').on(t.userId),
     index('rag_eval_datasets_workspace_id_idx').on(t.workspaceId),
+    index('rag_eval_datasets_knowledge_base_id_idx').on(t.knowledgeBaseId),
   ],
 );
 
@@ -61,6 +62,7 @@ export const evalDatasetRecords = pgTable(
   (t) => [
     index('rag_eval_dataset_records_user_id_idx').on(t.userId),
     index('rag_eval_dataset_records_workspace_id_idx').on(t.workspaceId),
+    index('rag_eval_dataset_records_dataset_id_idx').on(t.datasetId),
   ],
 );
 
@@ -98,6 +100,8 @@ export const evalEvaluation = pgTable(
   (t) => [
     index('rag_eval_evaluations_user_id_idx').on(t.userId),
     index('rag_eval_evaluations_workspace_id_idx').on(t.workspaceId),
+    index('rag_eval_evaluations_dataset_id_idx').on(t.datasetId),
+    index('rag_eval_evaluations_knowledge_base_id_idx').on(t.knowledgeBaseId),
   ],
 );
 

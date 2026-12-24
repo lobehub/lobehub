@@ -54,6 +54,16 @@ class DeviceService {
     return client.device.wakeManagedDevice.mutate({ deviceId });
   }
 
+  /** Forward throttled human interaction so an online cloud machine stays awake while in use. */
+  touchDeviceActivity({ deviceId, scope }: { deviceId: string; scope?: DeviceScope }) {
+    return terminalClient(scope).device.touchDeviceActivity.mutate({ deviceId });
+  }
+
+  /** Fixed workspace agents pinning a workspace device (blocks remove / make private). */
+  getFixedAgentBindings(deviceId: string) {
+    return lambdaClient.device.getFixedAgentBindings.query({ deviceId });
+  }
+
   /** Update user-editable fields of a workspace-enrolled device (workspace-scoped write). */
   updateWorkspaceDevice(input: Parameters<DeviceClient['updateWorkspaceDevice']['mutate']>[0]) {
     return lambdaClient.device.updateWorkspaceDevice.mutate(input);
@@ -134,6 +144,13 @@ class DeviceService {
   }
 
   /** Running-topic count and the members behind it, for every device in the list. */
+  /** Own devices in the active pool against the plan limit; `limit: null` = no limit. */
+  getOwnDeviceQuota(
+    scope?: 'personal' | 'workspace',
+  ): Promise<{ count: number; limit: number | null }> {
+    return lambdaClient.device.getOwnDeviceQuota.query(scope ? { scope } : undefined);
+  }
+
   getRunningSummary(): Promise<DeviceRunningSummary[]> {
     return lambdaClient.device.getRunningSummary.query();
   }
@@ -184,6 +201,10 @@ class DeviceService {
   /** Restart the device's desktop app into its downloaded update. */
   installAppUpdate(input: Parameters<DeviceClient['installAppUpdate']['mutate']>[0]) {
     return lambdaClient.device.installAppUpdate.mutate(input);
+  }
+
+  restartApp(input: Parameters<DeviceClient['restartApp']['mutate']>[0]) {
+    return lambdaClient.device.restartApp.mutate(input);
   }
 
   /** Read CLI maintenance state without checking the release registry. */
@@ -270,6 +291,26 @@ class DeviceService {
   }
 
   /** Revoke a link. */
+  /** Members other than the device's managers allowed to run commands on a workspace device. */
+  listExecGrants(deviceId: string) {
+    return lambdaClient.device.listDeviceExecGrants.query({ deviceId });
+  }
+
+  /** Allow a workspace member to run commands on a device; granting again replaces the old grant. */
+  grantExec(input: Parameters<DeviceClient['grantDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.grantDeviceExec.mutate(input);
+  }
+
+  /** Withdraw a member's permission to run commands on a device. */
+  revokeExec(input: Parameters<DeviceClient['revokeDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.revokeDeviceExec.mutate(input);
+  }
+
+  /** Approve or reject a member's pending request to run commands on a device. */
+  decideExec(input: Parameters<DeviceClient['decideDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.decideDeviceExec.mutate(input);
+  }
+
   revokeTunnel(input: Parameters<DeviceClient['revokeTunnel']['mutate']>[0]) {
     return lambdaClient.device.revokeTunnel.mutate(input);
   }

@@ -18,9 +18,7 @@ const load = async () => {
 describe('starting MCP recovery with the Agent runtime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     vi.stubEnv('DATABASE_URL', 'postgres://local');
-    vi.stubEnv('VERCEL_ENV', '');
     vi.stubEnv('AGENT_RUNTIME_MODE', '');
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -36,10 +34,8 @@ describe('starting MCP recovery with the Agent runtime', () => {
   });
 
   it.each([
-    ['on Vercel', { VERCEL_ENV: 'production' }],
     ['in queue mode', { AGENT_RUNTIME_MODE: 'queue' }],
     ['without a database', { DATABASE_URL: '' }],
-    ['outside the Node runtime', { NEXT_RUNTIME: '' }],
   ])('leaves recovery to the queue %s', async (_, env) => {
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     const ensure = await load();

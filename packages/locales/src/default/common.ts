@@ -21,6 +21,7 @@ export default {
   'agentViewAll.author.left': '{{name}} (left)',
   'agentViewAll.groupBy.author': 'Author',
   'agentViewAll.groupBy.label': 'Label',
+  'agentViewAll.groupBy.leftMembers': 'Members who left',
   'agentViewAll.groupBy.noLabel': 'No label',
   'agentViewAll.groupBy.none': 'No grouping',
   'agentViewAll.groupBy.unknownAuthor': 'Unknown author',
@@ -121,7 +122,7 @@ export default {
 
   'cmdk.keywords.image': 'image picture photo',
 
-  'cmdk.keywords.memory': 'identities contexts preferences experiences',
+  'cmdk.keywords.memory': 'identities contexts preferences',
 
   'cmdk.keywords.pages': 'documents write notes',
 
@@ -467,6 +468,7 @@ export default {
   'navPanel.moveDown': 'Move down',
   'navPanel.moveToMore': 'Move to More',
   'navPanel.pinned': 'Pinned',
+  'navPanel.pinnedTooltip': 'Pinned',
   'navPanel.privateAgents': 'Private',
   'navPanel.publicAgents': 'Workspace',
   'navPanel.moveUp': 'Move up',
@@ -643,6 +645,7 @@ export default {
   'tab.resource': 'Library',
   'tab.search': 'Search',
   'tab.setting': 'Settings',
+  'tab.skills': 'Skills',
   'tab.tasks': 'Tasks',
   'tab.video': 'Video',
   'taskDock.activeOf': '{{active}} running · {{total}} total',

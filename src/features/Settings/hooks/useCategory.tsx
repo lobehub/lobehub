@@ -60,6 +60,7 @@ export enum SettingsGroupKey {
   Agent = 'agent',
   Connection = 'connection',
   Data = 'data',
+  Memory = 'memory',
   Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
@@ -138,11 +139,6 @@ export const useCategory = () => {
         icon: BellIcon,
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
-      },
-      {
-        icon: BrainCircuit,
-        key: SettingsTabs.Memory,
-        label: t('tab.memory'),
       },
       enableBusinessFeatures && {
         icon: Gift,
@@ -226,6 +222,17 @@ export const useCategory = () => {
       key: SettingsGroupKey.Agent,
       scope: 'space',
       title: t('group.aiConfig'),
+    });
+
+    // Memory group — what agents remember about the user, right under the Agent
+    // group that uses it. The sidebar lists the memory pages themselves here
+    // (overview, rules, identities, …), so it reads as a section, not a setting.
+    // The data follows the account in every space.
+    groups.push({
+      items: [{ icon: BrainCircuit, key: SettingsTabs.Memory, label: t('tab.memory') }],
+      key: SettingsGroupKey.Memory,
+      scope: 'account',
+      title: t('tab.memory'),
     });
 
     // Resource group — where agents run, right after the Agent group that uses it.

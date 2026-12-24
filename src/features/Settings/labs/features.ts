@@ -20,10 +20,11 @@ type LabFeatureI18nKey =
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
+  | 'deviceStreaming'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'heteroSessionImport'
   | 'imessage'
+  | 'nightlyReview'
   | 'oauthApps'
   | 'pageCollab'
   | 'projects'
@@ -31,7 +32,7 @@ type LabFeatureI18nKey =
   | 'topicBugReport';
 
 /** Locale key stems that also carry a `features.${stem}.note` line */
-type LabFeatureNoteI18nKey = 'selfLearning';
+type LabFeatureNoteI18nKey = 'nightlyReview' | 'selfLearning';
 
 export interface LabFeatureItem {
   /**
@@ -84,6 +85,15 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
       'verifier',
     ],
     stage: 'alpha',
+  },
+  {
+    // Needs the nightly cron, which only the cloud deployment runs.
+    businessOnly: true,
+    flag: 'enableNightlyReview',
+    i18nKey: 'nightlyReview',
+    noteI18nKey: 'nightlyReview',
+    searchKeywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    stage: 'beta',
   },
   {
     flag: 'enableEvalCapture',
@@ -139,6 +149,13 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
   },
   {
     desktopOnly: true,
+    flag: 'enableDeviceStreaming',
+    i18nKey: 'deviceStreaming',
+    searchKeywords: ['remote view', 'screen sharing', 'simulator', 'streaming', 'remote desktop'],
+    stage: 'alpha',
+  },
+  {
+    desktopOnly: true,
     flag: 'enableImessage',
     i18nKey: 'imessage',
     searchKeywords: ['imessage', 'bluebubbles'],
@@ -156,15 +173,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'codexAppServer',
     searchKeywords: ['codex', 'app server'],
     stage: 'alpha',
-  },
-  // rides on the Claude Code hetero-agent stack: scans local CLI transcripts
-  // via the Electron main process — desktop only
-  {
-    desktopOnly: true,
-    flag: 'enableHeteroSessionImport',
-    i18nKey: 'heteroSessionImport',
-    searchKeywords: ['import session', 'claude code', 'codex'],
-    stage: 'beta',
   },
 ];
 

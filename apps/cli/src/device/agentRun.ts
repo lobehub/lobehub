@@ -18,6 +18,7 @@ import {
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
+  sanitizeDeviceAgentEnv,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 import type {
@@ -28,6 +29,8 @@ import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDir
 import type {
   AgentRunCredential,
   CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -43,11 +46,15 @@ import {
 import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
+  /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
   assistantMessageId?: string;
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
   claudeCodeEntrypoint?: string;
@@ -76,6 +83,8 @@ export interface SpawnHeteroAgentRunParams {
    * its env alone, and is never logged or saved to the task registry.
    */
   runCredential?: AgentRunCredential;
+  /** See `AgentRunRequestMessage.runtimePrompt`. */
+  runtimePrompt?: 'none';
   serverUrl: string;
   systemContext?: string;
   /**
@@ -179,7 +188,7 @@ function startHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   accountEnv: Record<string, string>,
   logger?: SpawnHeteroAgentRunLogger,
-  /** Inherited env keys that would outrank `accountEnv`'s credential. */
+  /** Inherited or agent-configured env keys that would outrank `accountEnv`'s credential. */
   unsetEnv: readonly string[] = [],
 ): Promise<AgentRunAckResult> {
   const {
@@ -231,6 +240,8 @@ function startHeteroAgentRun(
   // the desktop path. `lh hetero exec` coerces both shapes via
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
+    builtinTools: params.builtinTools,
+    callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,
     denyToolPermissions: params.denyToolPermissions,
     imageList,
@@ -238,6 +249,7 @@ function startHeteroAgentRun(
     permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext,
+    runtimePrompt: params.runtimePrompt,
     systemContext,
     systemPrompt: params.systemPrompt,
   });
@@ -265,6 +277,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
+        ...sanitizeDeviceAgentEnv(params.agentEnv, unsetEnv),
         ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),

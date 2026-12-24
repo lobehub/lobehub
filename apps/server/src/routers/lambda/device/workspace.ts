@@ -11,6 +11,7 @@ import {
   wsProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { DeviceModel, WorkspaceDevicePrivateConflictError } from '@/database/models/device';
+import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { signWorkspaceDeviceToken } from '@/libs/trpc/utils/internalJwt';
@@ -26,6 +27,7 @@ import {
   toRegistrationError,
 } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { assertOwnDeviceSlot, withOwnDeviceSlot } from './ownDeviceLimit';
 
 /**
  * Fixed workspace agents promise every member the same execution device. Keep
@@ -54,6 +56,20 @@ const assertDeviceNotBoundToFixedAgent = async (
 const wsWritableProcedure = wsProcedure.use(requireWorkspaceRole('member'));
 
 export const workspaceRouter = router({
+  /**
+   * The fixed workspace agents pinning this device, so the remove / make-private
+   * dialogs can name them up front instead of failing on confirm. Any member
+   * may read it; a teammate's private agent is only counted, never described
+   * (see `DeviceModel.listFixedAgentBindings`).
+   */
+  getFixedAgentBindings: wsProcedure
+    .use(serverDatabase)
+    .input(z.object({ deviceId: z.string() }))
+    .query(async ({ ctx, input }) =>
+      new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId).listFixedAgentBindings(
+        input.deviceId,
+      ),
+    ),
   /**
    * Mint a short-lived connect token for enrolling a WORKSPACE-owned device.
    * Workspace members (and owners) can call — enrolling a machine into the
@@ -100,9 +116,11 @@ export const workspaceRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
+      const scope = { userId: ctx.userId, workspaceId: ctx.workspaceId };
       try {
-        return await model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId });
+        return await withOwnDeviceSlot(ctx.serverDB, input.deviceId, scope, (model) =>
+          model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId }),
+        );
       } catch (error) {
         throw toRegistrationError(error);
       }
@@ -182,6 +200,13 @@ export const workspaceRouter = router({
         throw error;
       }
 
+      // A machine new to the workspace takes one of its plan's device slots;
+      // refuse it here, before the machine opens a share connection.
+      await assertOwnDeviceSlot(model, probe.identity.deviceId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
       // Caller-invisible rows (another member's private enrollment) were
       // rejected above, so an undefined here really means "no row yet".
       const existing = await model.findWorkspaceDeviceById(probe.identity.deviceId);
@@ -245,15 +270,24 @@ export const workspaceRouter = router({
 
       let row;
       try {
-        row = await model.registerWorkspaceDevice({
-          deviceId: result.identity.deviceId,
-          hostname: personal.hostname,
-          identitySource: parseReportedIdentitySource(result.identity.identitySource),
-          platform: personal.platform,
-          sharedFromDeviceId: personal.deviceId,
-          visibility: input.visibility,
-          workspaceId: ctx.workspaceId,
-        });
+        // Re-checked under the pool lock: another machine may have taken the
+        // last slot during the gateway round trip.
+        const { identity } = result;
+        row = await withOwnDeviceSlot(
+          ctx.serverDB,
+          identity.deviceId,
+          { userId: ctx.userId, workspaceId: ctx.workspaceId },
+          (slot) =>
+            slot.registerWorkspaceDevice({
+              deviceId: identity.deviceId,
+              hostname: personal.hostname,
+              identitySource: parseReportedIdentitySource(identity.identitySource),
+              platform: personal.platform,
+              sharedFromDeviceId: personal.deviceId,
+              visibility: input.visibility,
+              workspaceId: ctx.workspaceId,
+            }),
+        );
       } catch (error) {
         // The machine has already opened and persisted a share connection
         // above, and this (private-by-default) row is what hides it from other
@@ -433,7 +467,11 @@ export const workspaceRouter = router({
           }
         }
       }
-      const removed = await model.deleteWorkspaceDevice(input.deviceId);
+      const removed = await new DeviceDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId,
+      ).deleteWorkspaceDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
       const record = {
         deviceId: input.deviceId,

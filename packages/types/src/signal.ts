@@ -157,6 +157,8 @@ export const SIGNAL_DECISION_LABELS = [
   'bad_reply',
   'missed_wake',
   'correct',
+  // A self-evolution routing decision sent the candidate to the wrong asset.
+  'misrouted',
   'cleared',
 ] as const;
 export type SignalDecisionLabel = (typeof SIGNAL_DECISION_LABELS)[number];

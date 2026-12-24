@@ -14,7 +14,9 @@ import {
   consumeStreamUntilDone,
   isEmptyModelCompletion,
   isModelRefusalFinishReason,
+  isOutputLimitReachedWithoutAnswer,
   ModelEmptyError,
+  ModelOutputLimitError,
   ModelRefusalError,
   resolveImplicitCacheTTLSeconds,
 } from '@lobechat/model-runtime';
@@ -102,6 +104,8 @@ interface CreateServerCallLlmAttemptInput {
    */
   enforceInvocationDeadline?: boolean;
   events: AgentEvent[];
+  /** Concrete target model id when the request uses an alias or virtual model. */
+  executionModel?: string;
   getToolActivationContext?: ChatMethodOptions['getToolActivationContext'];
   maxAttempts: number;
   messageCount: number;
@@ -129,6 +133,7 @@ export class ServerCallLlmAttempt {
   private completion?: OnFinishData;
   private readonly contentPartEvents: ContentPartData[] = [];
   private readonly ctx: RuntimeExecutorContext;
+  private readonly executionModel?: string;
   private readonly getToolActivationContext?: ChatMethodOptions['getToolActivationContext'];
   private finishReason?: string;
   private grounding: GroundingSearch | null = null;
@@ -168,6 +173,7 @@ export class ServerCallLlmAttempt {
     ctx,
     enforceInvocationDeadline,
     events,
+    executionModel,
     maxAttempts,
     messageCount,
     model,
@@ -185,6 +191,7 @@ export class ServerCallLlmAttempt {
     this.getToolActivationContext = getToolActivationContext;
     this.ctx = ctx;
     this.enforceInvocationDeadline = !!enforceInvocationDeadline;
+    this.executionModel = executionModel;
     this.maxAttempts = maxAttempts;
     this.messageCount = messageCount;
     this.model = model;
@@ -282,7 +289,7 @@ export class ServerCallLlmAttempt {
           const ttlSeconds =
             cacheTTLToSeconds(data.pricingOptions?.lookupParams?.ttl) ??
             (data.usage?.inputCachedTokens
-              ? resolveImplicitCacheTTLSeconds(this.model)
+              ? resolveImplicitCacheTTLSeconds(this.executionModel ?? this.model)
               : undefined);
           this.promptCache = ttlSeconds ? { requestStartedAt, ttlSeconds } : undefined;
           if (data.speed) this.speed = data.speed;
@@ -448,6 +455,7 @@ export class ServerCallLlmAttempt {
 
   private async assertNonEmptyCompletion() {
     const imageCount = this.getOutputImageCount();
+    const toolCallCount = this.toolsCalling.length + this.toolCalls.length;
     const isRefusal = isModelRefusalFinishReason(this.finishReason);
     /**
      * A refusal needs ordinary response output to count as a successful
@@ -461,10 +469,18 @@ export class ServerCallLlmAttempt {
       imageCount,
       outputTokens: this.usage?.totalOutputTokens,
       reasoning: visibleReasoning,
-      toolCallCount: this.toolsCalling.length + this.toolCalls.length,
+      toolCallCount,
+    });
+    // Also holds when the thinking was shown: without an answer the turn must
+    // not end as a silent success.
+    const isOutputLimitReached = isOutputLimitReachedWithoutAnswer({
+      content: this.streamSink.content,
+      finishReason: this.finishReason,
+      imageCount,
+      toolCallCount,
     });
 
-    if (!isEmpty || (await isOperationInterrupted(this.ctx))) return;
+    if ((!isEmpty && !isOutputLimitReached) || (await isOperationInterrupted(this.ctx))) return;
 
     const diagnostics = {
       attempt: this.attempt,
@@ -477,7 +493,7 @@ export class ServerCallLlmAttempt {
       outputTokens: this.usage?.totalOutputTokens,
       provider: this.provider,
       reasoningLength: this.streamSink.thinkingContent.length,
-      toolCallCount: this.toolsCalling.length + this.toolCalls.length,
+      toolCallCount,
     };
 
     await this.recordCompletionFailure(isRefusal ? 'refusal' : 'empty_completion');
@@ -490,6 +506,17 @@ export class ServerCallLlmAttempt {
         this.maxAttempts,
       );
       throw new ModelRefusalError(undefined, diagnostics);
+    }
+
+    if (isOutputLimitReached) {
+      log(
+        '[%s] Output limit reached before any answer (attempt %d/%d, output tokens: %d) — throwing terminal ModelOutputLimitError',
+        this.operationLogId,
+        this.attempt,
+        this.maxAttempts,
+        this.usage?.totalOutputTokens,
+      );
+      throw new ModelOutputLimitError(undefined, diagnostics);
     }
 
     log(

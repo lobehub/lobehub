@@ -58,6 +58,20 @@ describe('builtin tool registry', () => {
     registerBuiltinToolSurfaces();
   });
 
+  it('draws calls persisted before a tool was renamed with the current surfaces', () => {
+    const inspector = getBuiltinInspector('builtin-video-generation', 'generateVideo');
+    expect(inspector).toBeDefined();
+    expect(getBuiltinInspector('lobe-video-generation', 'generateVideo')).toBe(inspector);
+
+    const videoRender = getBuiltinRender('builtin-video-generation', 'generateVideo');
+    expect(videoRender).toBeDefined();
+    expect(getBuiltinRender('lobe-video-generation', 'generateVideo')).toBe(videoRender);
+
+    const intervention = getBuiltinIntervention('builtin-webhook', 'createWebhook');
+    expect(intervention).toBeDefined();
+    expect(getBuiltinIntervention('lobe-webhook', 'createWebhook')).toBe(intervention);
+  });
+
   it('includes skill store in builtin identifiers', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
   });
@@ -308,6 +322,7 @@ describe('builtin tool registry', () => {
         identifier: AuvIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-capture',
         toolCallId: 'computer-use-capture',
       }),
     );
@@ -323,6 +338,7 @@ describe('builtin tool registry', () => {
         identifier: LocalSystemIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-image',
         toolCallId: 'computer-use-image',
       }),
     );
@@ -340,6 +356,7 @@ describe('builtin tool registry', () => {
         arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
         identifier: 'lobe-auv',
         isExpanded: false,
+        messageId: 'msg-historical-auv',
         result: { content: null, error: { message: 'Input failed' } },
         toolCallId: 'historical-auv',
       }),

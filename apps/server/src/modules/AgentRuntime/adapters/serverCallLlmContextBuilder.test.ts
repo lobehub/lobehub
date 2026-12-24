@@ -18,6 +18,8 @@ const runContextGetMock = vi.hoisted(() => vi.fn());
 const resolveSandboxSessionConfigMock = vi.hoisted(() => vi.fn());
 const sandboxContextGetMock = vi.hoisted(() => vi.fn());
 const loadContextReplaysMock = vi.hoisted(() => vi.fn());
+const topicFindByIdMock = vi.hoisted(() => vi.fn());
+const getCurrentExecutionBindingMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -36,6 +38,16 @@ vi.mock('@/database/models/workspace', () => ({
   WorkspaceModel: class {
     findById = workspaceFindByIdMock;
   },
+}));
+
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    findById = topicFindByIdMock;
+  },
+}));
+
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  getCurrentExecutionBinding: getCurrentExecutionBindingMock,
 }));
 
 vi.mock('@/envs/app', () => ({
@@ -112,6 +124,10 @@ const tooling = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  topicFindByIdMock.mockReset();
+  getCurrentExecutionBindingMock
+    .mockReset()
+    .mockResolvedValue({ agentDeviceId: null, topicDeviceId: null });
   queryAgentsMock.mockResolvedValue([{ id: 'other-agent', name: 'Coder', title: 'Coding helper' }]);
 
   getInfoForAIGenerationMock.mockResolvedValue({
@@ -627,6 +643,58 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
 
     expect(engineInput().additionalContexts).toBeUndefined();
     expect(engineInput().sandboxChanges).toBeUndefined();
+  });
+});
+
+describe('buildServerCallLlmContext - shared run topic read', () => {
+  beforeEach(() => {
+    loadContextReplaysMock.mockResolvedValue({
+      invalidatedBy: [],
+      snapshots: {},
+      storeFailed: false,
+    });
+  });
+
+  const buildForTopic = (overrides: Partial<RuntimeExecutorContext> = {}) =>
+    buildServerCallLlmContext({
+      contextReplay: { invocationId: 'inv-1' },
+      ctx: createCtx({ topicId: 'topic-1', ...overrides }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({ origin: { agentId: 'agent-1', topicId: 'topic-1' } }),
+      tooling,
+    });
+
+  it('shares one run topic read with execution binding resolution', async () => {
+    topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
+
+    await buildForTopic();
+
+    expect(topicFindByIdMock).toHaveBeenCalledTimes(1);
+    const bindingInput = getCurrentExecutionBindingMock.mock.calls[0][0];
+    expect(bindingInput.topic).toEqual(expect.any(Function));
+    await bindingInput.topic();
+    expect(topicFindByIdMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the run topic again for a second request', async () => {
+    topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
+
+    await buildForTopic();
+    await buildForTopic();
+
+    expect(topicFindByIdMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not share the topic with execution binding resolution for a share visitor', async () => {
+    topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
+
+    await buildForTopic({
+      agentShareVisitor: { agentId: 'agent-1', shareId: 'share-1', visitorUserId: 'visitor-1' },
+    });
+
+    expect(getCurrentExecutionBindingMock.mock.calls[0][0].topic).toBeUndefined();
   });
 });
 

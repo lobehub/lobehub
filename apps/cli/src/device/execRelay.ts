@@ -17,6 +17,8 @@ import {
 import WebSocket from 'ws';
 import { z } from 'zod';
 
+import { cliFetch } from '../api/fetch';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
 import {
@@ -105,7 +107,7 @@ export const buildExecRelayWebSocketOptions = (
   return {
     ...(agent ? { agent } : {}),
     handshakeTimeout: timeoutMs,
-    headers: { Authorization: `Bearer ${bearerToken}` },
+    headers: { ...cliClientHeaders, Authorization: `Bearer ${bearerToken}` },
   };
 };
 
@@ -305,7 +307,14 @@ export function handleExecSessionOpen(
   );
 
   return new Promise<void>((resolve) => {
-    ws.once('close', () => resolve());
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    ws.once('close', done);
+    ws.once('error', done);
   });
 }
 
@@ -333,9 +342,10 @@ export interface OpenExecRelayOptions {
   /**
    * Bearer for `POST /api/exec/open`, or a function that returns a fresh one
    * per session (a workspace exec token expires in minutes, while a bridge
-   * opens sessions for as long as it runs).
+   * opens sessions for as long as it runs). The function gets the session's
+   * abort signal, so a token still waiting for approval stops with it.
    */
-  token: string | (() => Promise<string>);
+  token: string | ((signal?: AbortSignal) => Promise<string>);
   workspaceId?: string;
 }
 
@@ -346,10 +356,11 @@ export interface OpenExecRelayOptions {
  */
 export async function openExecRelayConnection(
   options: OpenExecRelayOptions,
+  signal?: AbortSignal,
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
-  const token = typeof options.token === 'string' ? options.token : await options.token();
-  const openRes = await fetch(openUrl, {
+  const token = typeof options.token === 'string' ? options.token : await options.token(signal);
+  const openRes = await cliFetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,
       workspaceId: options.workspaceId,
@@ -364,6 +375,28 @@ export async function openExecRelayConnection(
 
   if (!openRes.ok) {
     const detail = await openRes.text().catch(() => '');
+    if (openRes.status === 426 && detail) {
+      try {
+        const parsed = JSON.parse(detail) as {
+          error?: unknown;
+          minimumVersion?: unknown;
+          upgradeCommand?: unknown;
+        };
+        if (typeof parsed.error === 'string' && parsed.error) {
+          const cmd =
+            typeof parsed.upgradeCommand === 'string' &&
+            parsed.upgradeCommand &&
+            !parsed.error.includes(parsed.upgradeCommand)
+              ? ` Run: ${parsed.upgradeCommand}`
+              : '';
+          throw new Error(`Upgrade required (426): ${parsed.error}${cmd}`);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Upgrade required (426):')) {
+          throw error;
+        }
+      }
+    }
     throw new Error(
       `Failed to open remote exec session (${openRes.status}): ${detail || openRes.statusText}`,
     );

@@ -17,11 +17,15 @@ const RateLimitState = ({
   onHandoff,
   schedule,
   switchAccountAction,
+  upgradeAction,
   variant,
 }: HeterogeneousAgentGuideStateProps) => {
   const { t, i18n } = useTranslation('chat');
   const [collapsed, setCollapsed] = useState(false);
-  const quotaContext = readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: error });
+  const quotaContext = readHeterogeneousErrorContext({
+    type: 'HeteroAgentRuntimeError',
+    body: error,
+  });
   const dateLocale = i18n.resolvedLanguage || i18n.language || undefined;
   // Prefer the persisted scheduled reset time so the "已安排" copy stays stable
   // even if the live error payload is missing it on reload.
@@ -95,6 +99,7 @@ const RateLimitState = ({
     if (schedule.isScheduled) {
       return (
         <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
+          {upgradeAction}
           <Button size="small" onClick={schedule.onCancel}>
             {t('cliRateLimitGuide.schedule.cancel')}
           </Button>
@@ -105,6 +110,7 @@ const RateLimitState = ({
 
     return (
       <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
+        {upgradeAction}
         {onRetry && (
           <Button icon={<RotateCcw size="1em" />} size="small" variant="ghost" onClick={onRetry}>
             {t('cliRateLimitGuide.schedule.retryNow')}
@@ -118,7 +124,7 @@ const RateLimitState = ({
         {continueAction}
       </Flexbox>
     );
-  }, [continueAction, onRetry, relativeDuration, schedule, t]);
+  }, [continueAction, onRetry, relativeDuration, schedule, t, upgradeAction]);
 
   const isScheduled = Boolean(schedule?.isScheduled);
   const title = isScheduled
@@ -129,7 +135,7 @@ const RateLimitState = ({
         })
       : t('cliRateLimitGuide.schedule.titleAfterReset', { name: config.title })
     : t('cliRateLimitGuide.title', { name: config.title });
-  const recoveryActions = scheduleActions ?? (
+  const guideActions = (
     <GuideActions
       openSystemToolsLabel={onRetry ? undefined : t('cliRateLimitGuide.actions.openSystemTools')}
       retryLabel={t('cliRateLimitGuide.actions.retry')}
@@ -137,6 +143,16 @@ const RateLimitState = ({
       onRetry={onRetry}
     />
   );
+  const recoveryActions =
+    scheduleActions ??
+    (upgradeAction ? (
+      <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
+        {upgradeAction}
+        {guideActions}
+      </Flexbox>
+    ) : (
+      guideActions
+    ));
 
   return (
     <GuideShell

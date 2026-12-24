@@ -78,16 +78,10 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
 
     const activities = pluginState?.activities || [];
     const contexts = pluginState?.contexts || [];
-    const experiences = pluginState?.experiences || [];
     const identities = pluginState?.identities || [];
     const preferences = pluginState?.preferences || [];
 
-    const totalCount =
-      activities.length +
-      contexts.length +
-      experiences.length +
-      identities.length +
-      preferences.length;
+    const totalCount = activities.length + contexts.length + identities.length + preferences.length;
 
     if (totalCount === 0) {
       return (
@@ -102,7 +96,6 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
     const defaultActiveKeys = [
       ...(activities.length > 0 ? ['activities'] : []),
       ...(contexts.length > 0 ? ['contexts'] : []),
-      ...(experiences.length > 0 ? ['experiences'] : []),
       ...(identities.length > 0 ? ['identities'] : []),
       ...(preferences.length > 0 ? ['preferences'] : []),
     ];
@@ -154,31 +147,6 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
             <Text as={'span'} type={'secondary'}>
               {' '}
               ({contexts.length})
-            </Text>
-          </Text>
-        ),
-      },
-      experiences.length > 0 && {
-        children: (
-          <Flexbox>
-            {experiences.map((item) => (
-              <MemoryItem
-                content={item.situation}
-                key={item.id}
-                subContent={item.keyLearning}
-                tags={item.tags}
-                title={item.action}
-              />
-            ))}
-          </Flexbox>
-        ),
-        key: 'experiences',
-        title: (
-          <Text className={stylex.props(styles.sectionHeader).className}>
-            <span>{t('builtins.lobe-user-memory.render.experiences')}</span>
-            <Text as={'span'} type={'secondary'}>
-              {' '}
-              ({experiences.length})
             </Text>
           </Text>
         ),

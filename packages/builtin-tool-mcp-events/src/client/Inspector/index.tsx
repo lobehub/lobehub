@@ -40,8 +40,8 @@ const McpEventsInspector = memo<BuiltinInspectorProps<InspectorArgs, InspectorSt
 
     const title =
       apiName === McpEventsApiName.listSubscriptions && params.scope === 'agent'
-        ? t('builtins.lobe-mcp-events.inspector.listAgentSubscriptions')
-        : t(`builtins.lobe-mcp-events.apiName.${apiName}` as any);
+        ? t('builtins.builtin-mcp-events.inspector.listAgentSubscriptions')
+        : t(`builtins.builtin-mcp-events.apiName.${apiName}` as any);
     // The subscription a rename, check or removal acted on, by the name people know it by.
     const acted = pluginState?.subscription ?? pluginState;
     const subject =
@@ -87,7 +87,7 @@ const McpEventsInspector = memo<BuiltinInspectorProps<InspectorArgs, InspectorSt
             fontSize={12}
             style={{ marginInlineStart: 6 }}
           >
-            {t('builtins.lobe-mcp-events.inspector.failed')}
+            {t('builtins.builtin-mcp-events.inspector.failed')}
           </Text>
         )}
       </div>

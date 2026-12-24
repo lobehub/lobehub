@@ -609,13 +609,6 @@ export type AgentTopicSharePolicy = 'member' | 'restricted';
  */
 export interface LobeAgentAgencyConfig {
   /**
-   * Subscription account pool the agent runs on (`agent_account_pools.id`).
-   * When set, a Claude Code run no longer uses `boundDeviceId`: each run picks
-   * the pool account with the most headroom, then an online device signed in to
-   * it. `null` clears the binding through a partial config update.
-   */
-  accountPoolId?: string | null;
-  /**
    * Device ID of the machine connected via `lh connect`.
    * Required when `executionTarget === 'device'`.
    */
@@ -731,6 +724,16 @@ export interface LobeAgentAgencyConfig {
    */
   verifyRubricId?: string;
   /**
+   * Workspace working-directory selection policy. `fixed` makes every member's
+   * run use the agent's own directory on its fixed device
+   * (`workingDirByDevice[boundDeviceId]`), ignoring the directory a member
+   * picked for a topic or a project folder they started in. Only takes effect
+   * together with a `fixed` device target — see
+   * {@link isWorkingDirectorySelectionFixed}. Missing values resolve to
+   * `member`.
+   */
+  workingDirectorySelectionPolicy?: ExecutionTargetSelectionPolicy;
+  /**
    * Per-device working directory source chosen for this agent. Key = `deviceId`
    * (the local machine uses its own gateway deviceId, so local and remote share
    * one model). This is the **agent-level** source in the resolution precedence:
@@ -767,6 +770,7 @@ export const AGENT_PERMISSION_POLICY_KEYS = [
   'executionTargetSelectionPolicy',
   'modelSelectionPolicy',
   'topicSharePolicy',
+  'workingDirectorySelectionPolicy',
 ] as const satisfies readonly (keyof LobeAgentAgencyConfig)[];
 
 /**
@@ -774,7 +778,9 @@ export const AGENT_PERMISSION_POLICY_KEYS = [
  *
  * Members may choose their own model and execution environment, and may share
  * the agent's topics, by default. Legacy public Workspace rows without these
- * policies resolve to the same `member` defaults at runtime.
+ * policies resolve to the same `member` defaults at runtime. The
+ * working-directory policy is left out on purpose: a missing value is `member`,
+ * and it only means something once an author fixes the device.
  */
 export const DEFAULT_WORKSPACE_AGENT_SELECTION_POLICIES = {
   executionTargetSelectionPolicy: 'member',
@@ -784,6 +790,89 @@ export const DEFAULT_WORKSPACE_AGENT_SELECTION_POLICIES = {
   LobeAgentAgencyConfig,
   'executionTargetSelectionPolicy' | 'modelSelectionPolicy' | 'topicSharePolicy'
 >;
+
+/**
+ * Whether a run must use the agent's own working directory.
+ *
+ * A directory only exists on one machine, so pinning it means nothing unless
+ * the machine is pinned too: the policy applies only while the execution
+ * target is fixed to a device. Pass the EFFECTIVE config (after
+ * {@link resolveAgentAgencyConfig}), which already lifts both policies for a
+ * managing caller and for a private agent.
+ */
+/**
+ * The policy half of {@link isWorkingDirectorySelectionFixed}, readable from
+ * the redacted summary a use-only member receives (`redactAgentConfig` keeps
+ * the selection policies and `executionTarget` but drops `boundDeviceId`).
+ * For display only: the server still resolves the full check on the real row.
+ */
+export const hasFixedWorkingDirectoryPolicy = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        'executionTarget' | 'executionTargetSelectionPolicy' | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): boolean =>
+  agencyConfig?.workingDirectorySelectionPolicy === 'fixed' &&
+  agencyConfig.executionTargetSelectionPolicy === 'fixed' &&
+  agencyConfig.executionTarget === 'device';
+
+export const isWorkingDirectorySelectionFixed = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        | 'boundDeviceId'
+        | 'executionTarget'
+        | 'executionTargetSelectionPolicy'
+        | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): boolean => hasFixedWorkingDirectoryPolicy(agencyConfig) && !!agencyConfig?.boundDeviceId;
+
+/**
+ * The directory a fixed-directory run is held to: the source path of the
+ * agent's own pick on its fixed device. `undefined` when the directory is not
+ * fixed, or when the author never picked one there (the run then falls back
+ * to the device's default directory).
+ */
+export const getFixedAgentWorkingDirectory = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        | 'boundDeviceId'
+        | 'executionTarget'
+        | 'executionTargetSelectionPolicy'
+        | 'workingDirByDevice'
+        | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): string | undefined => {
+  if (!isWorkingDirectorySelectionFixed(agencyConfig)) return undefined;
+  const entry = agencyConfig?.workingDirByDevice?.[agencyConfig.boundDeviceId!];
+  if (!entry) return undefined;
+  return typeof entry === 'string' ? entry : entry.path;
+};
+
+/**
+ * Whether a run may start in `path` on `deviceId` under the agent's
+ * working-directory policy. Always true unless the directory is fixed.
+ */
+export const allowsAgentWorkingDirectory = (
+  agencyConfig: Parameters<typeof getFixedAgentWorkingDirectory>[0],
+  target: { deviceId?: string | null; path?: string | null },
+): boolean => {
+  if (!isWorkingDirectorySelectionFixed(agencyConfig)) return true;
+  if (target.deviceId !== agencyConfig?.boundDeviceId) return false;
+  const fixed = getFixedAgentWorkingDirectory(agencyConfig);
+  // Both sides are absolute paths on one machine; only a trailing separator
+  // may differ between where they were recorded.
+  const trim = (value: string) => (value.length > 1 ? value.replace(/[/\\]+$/, '') : value);
+  return !!fixed && !!target.path && trim(fixed) === trim(target.path);
+};
 
 /**
  * Resolve who may publish a share link for a topic held by this agent.
@@ -911,11 +1000,10 @@ export interface AgentAgencyConfigContext {
 /**
  * Whether an agent's execution target is one workspace-wide setting.
  *
- * A public Workspace Agent has exactly one device selection: the shared
- * `agencyConfig` on the agent row. Whoever is allowed to change it writes that
- * row, and every member's runs, member cards and presence dots follow it.
- * Per-user `agentDeviceOverrides` are ignored for such agents (rows written
- * before this rule are left dormant, not migrated).
+ * A public Workspace Agent has one shared default: the `agencyConfig` on the
+ * agent row, which member cards always show. A member may still run on their
+ * own pick through an explicit "Only me" override
+ * ({@link applicableAgentDeviceOverride}).
  *
  * Private Workspace Agents (one runner, their owner) and personal agents keep
  * their per-user semantics.
@@ -939,55 +1027,71 @@ export const isSharedExecutionTarget = (
 ): target is SharedExecutionTarget =>
   !!target && (SHARED_EXECUTION_TARGETS as readonly string[]).includes(target);
 
+type AgentDeviceOverrideInput = Pick<
+  LobeAgentAgencyConfig,
+  'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
+> & { scope?: 'self' };
+
+export interface ApplicableDeviceOverrideContext {
+  selectionPolicy?: LobeAgentAgencyConfig['executionTargetSelectionPolicy'];
+  visibility?: 'private' | 'public' | null;
+  workspaceId?: string | null;
+}
+
 /**
- * Resolve an Agent's effective agency config in its ownership context.
- *
- * - Public Workspace Agent: the shared row is the only selection — the
- *   caller's per-user override is ignored for members and managers alike
- *   (see {@link isSharedExecutionTargetAgent}). Managers get the stored
- *   selection policy stripped, as before; members keep it so a `fixed`
- *   policy still locks their picker.
- * - Private Workspace Agent: its single runner is the owner, whose own
- *   override (`local` / this-machine pick) still merges over the row; the
- *   stored selection policy is retained only as the policy that takes effect
- *   once the Agent is published, so it is stripped here.
- * - Personal agent: the row as-is (no override ever exists).
+ * The per-user device override that applies to this agent, or `undefined`.
+ * On a public Workspace Agent only an explicit "Only me" pick applies, and
+ * never while admins have fixed the shared target. Callers that inspect the
+ * override directly must go through this so they agree with
+ * {@link resolveAgentAgencyConfig}.
  */
-export const resolveAgentAgencyConfig = (
-  agencyConfig: LobeAgentAgencyConfig | null | undefined,
-  override:
-    | Pick<
-        LobeAgentAgencyConfig,
-        'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
-      >
-    | null
-    | undefined,
-  context: AgentAgencyConfigContext,
-): LobeAgentAgencyConfig | undefined => {
-  const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);
-  const shared = isSharedExecutionTargetAgent(context);
-
-  if (shared && context.canManage !== true) return base;
-
-  const merged = context.workspaceId && !shared ? applyAgencyConfigOverride(base, override) : base;
-
-  if (!merged?.executionTargetSelectionPolicy) return merged;
-
-  const { executionTargetSelectionPolicy: _policy, ...ownerConfig } = merged;
-  return ownerConfig;
+export const applicableAgentDeviceOverride = <
+  T extends { executionTarget?: DeviceExecutionTarget; scope?: 'self' },
+>(
+  override: T | null | undefined,
+  context: ApplicableDeviceOverrideContext,
+): T | undefined => {
+  if (!override) return undefined;
+  if (!isSharedExecutionTargetAgent(context)) return override;
+  if (context.selectionPolicy === 'fixed') return undefined;
+  return override.scope === 'self' && override.executionTarget !== undefined ? override : undefined;
 };
 
 /**
- * The per-user device override that still applies to this agent, or
- * `undefined` when the agent's target is workspace-wide
- * ({@link isSharedExecutionTargetAgent}). Callers that inspect the override
- * directly (e.g. "is this member on their own pick?") must go through this so
- * they agree with {@link resolveAgentAgencyConfig}.
+ * Resolve an Agent's effective agency config in its ownership context.
+ *
+ * - Public Workspace Agent: everyone runs on the shared row unless they chose
+ *   "Only me" ({@link applicableAgentDeviceOverride}). Managers get the stored
+ *   selection policy stripped; members keep it so `fixed` still locks them.
+ * - Private Workspace Agent: the owner's own override merges over the row and
+ *   the stored policy waits for publication, so it is stripped.
+ * - Personal agent: the row as-is.
  */
-export const applicableAgentDeviceOverride = <T>(
-  override: T | null | undefined,
-  context: { visibility?: 'private' | 'public' | null; workspaceId?: string | null },
-): T | undefined => (isSharedExecutionTargetAgent(context) ? undefined : (override ?? undefined));
+export const resolveAgentAgencyConfig = (
+  agencyConfig: LobeAgentAgencyConfig | null | undefined,
+  override: AgentDeviceOverrideInput | null | undefined,
+  context: AgentAgencyConfigContext,
+): LobeAgentAgencyConfig | undefined => {
+  const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);
+  const applicable = context.workspaceId
+    ? applicableAgentDeviceOverride(override, {
+        ...context,
+        selectionPolicy: base?.executionTargetSelectionPolicy,
+      })
+    : undefined;
+  const merged = applyAgencyConfigOverride(base, applicable);
+
+  if (isSharedExecutionTargetAgent(context) && context.canManage !== true) return merged;
+  if (!merged?.executionTargetSelectionPolicy && !merged?.workingDirectorySelectionPolicy)
+    return merged;
+
+  const {
+    executionTargetSelectionPolicy: _policy,
+    workingDirectorySelectionPolicy: _directoryPolicy,
+    ...ownerConfig
+  } = merged;
+  return ownerConfig;
+};
 
 /**
  * Apply per-device replacement semantics to a `workingDirByDevice` patch.

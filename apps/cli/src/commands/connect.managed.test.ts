@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ApiClientModule from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { appendLog } from '../daemon/manager';
 import type * as TaskRegistryModule from '../daemon/taskRegistry';
 import type { TaskEntry } from '../daemon/taskRegistry';
@@ -201,6 +202,7 @@ describe('connect --managed', () => {
         connectionStatus: 'connecting',
         currentDeviceId: opts.deviceId,
         disconnect: vi.fn(),
+        getGatewayUrl: () => opts.gatewayUrl,
         on: vi.fn((event: string, handler: (...args: any[]) => any) => {
           handlers[event] = handler;
         }),
@@ -420,7 +422,11 @@ describe('connect --managed', () => {
       'https://app.example.com/lobehub/api/device/managed/credential-command',
       expect.objectContaining({
         body: JSON.stringify({ ticket: 'fixture-ticket' }),
-        headers: { 'Authorization': `Bearer ${refreshed}`, 'Content-Type': 'application/json' },
+        headers: {
+          ...cliClientHeaders,
+          'Authorization': `Bearer ${refreshed}`,
+          'Content-Type': 'application/json',
+        },
         method: 'POST',
         redirect: 'error',
       }),
@@ -526,7 +532,7 @@ describe('connect --managed', () => {
     expect(drains()[0]).toEqual([
       'https://app.example.com/api/device/managed/drain-worktree-cleanups',
       expect.objectContaining({
-        headers: { Authorization: `Bearer ${PERSONAL_TOKEN}` },
+        headers: { ...cliClientHeaders, Authorization: `Bearer ${PERSONAL_TOKEN}` },
         method: 'POST',
       }),
     ]);
@@ -567,6 +573,7 @@ describe('connect --managed', () => {
         expect.objectContaining({
           body: JSON.stringify({ operationId: 'op-orphan' }),
           headers: {
+            ...cliClientHeaders,
             'Authorization': `Bearer ${PERSONAL_TOKEN}`,
             'Content-Type': 'application/json',
           },

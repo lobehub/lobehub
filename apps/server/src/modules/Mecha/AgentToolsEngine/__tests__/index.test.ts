@@ -454,7 +454,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
   });
 
-  it('should not enable ImageGeneration in chat mode when model has native image output', () => {
+  it('suppresses pinned ImageGeneration when model has native image output (even with legacy enableAgentMode=false)', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: {
@@ -618,7 +618,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(LobeAgentManifest.identifier);
   });
 
-  it.each(['lobe-agent', 'lobe-skill-store'])(
+  it.each(['lobe-agent', 'builtin-skill-store'])(
     'exposes %s only after activation or pinning',
     (id) => {
       const options = {

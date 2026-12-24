@@ -4,6 +4,7 @@ import {
 } from '@lobechat/builtin-tool-claude-code/client/labels';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { formatDuration } from '@lobechat/utils';
 import { t } from 'i18next';
 
@@ -27,6 +28,9 @@ import { extractToolKeyword, getShellCommandTitle } from './Tool/Inspector/extra
 import { isPendingMcpToolResult } from './Tool/toolResultBody';
 
 export const areWorkflowToolsComplete = (tools: ChatToolPayloadWithResult[]): boolean => {
+  // No tools means there is no pending tool execution; returning false here would
+  // leave a tool-less WorkflowCollapse permanently stuck in its streaming state.
+  if (tools.length === 0) return true;
   if (tools.some((tool) => isPendingMcpToolResult(tool.result))) return false;
   const collapsible = tools.filter((t) => t.intervention?.status !== 'pending');
   if (collapsible.length === 0) return false;
@@ -106,7 +110,10 @@ export const getWorkflowCompletionStatus = (
  */
 const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
   const builtinLabel = tool.identifier
-    ? t(`builtins.${tool.identifier}.apiName.${tool.apiName}`, { defaultValue: '', ns: 'plugin' })
+    ? t(`builtins.${normalizeBuiltinToolIdentifier(tool.identifier)}.apiName.${tool.apiName}`, {
+        defaultValue: '',
+        ns: 'plugin',
+      })
     : '';
   return builtinLabel || getToolDisplayName(tool.apiName);
 };

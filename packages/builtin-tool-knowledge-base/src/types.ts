@@ -1,6 +1,6 @@
 import type { ChatSemanticSearchChunk, FileSearchResult } from '@lobechat/types';
 
-export const KnowledgeBaseIdentifier = 'lobe-knowledge-base';
+export const KnowledgeBaseIdentifier = 'builtin-knowledge-base';
 
 export const KnowledgeBaseApiName = {
   addFiles: 'addFiles',
@@ -160,7 +160,7 @@ export interface UpdateDocumentArgs {
   /** Full replacement body (Markdown). Omit to keep the current body. */
   content?: string;
   documentId: string;
-  /** Folder or document in the same knowledge base to move the document under. */
+  /** Folder in the same knowledge base to move the document under. */
   parentId?: string;
   title?: string;
 }

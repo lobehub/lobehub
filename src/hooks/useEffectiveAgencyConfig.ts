@@ -34,9 +34,8 @@ export interface UseEffectiveAgencyConfigResult {
   canSelectExecutionTarget: boolean;
   /**
    * The caller's own per-agent execution target applies instead of the shared
-   * row. Only possible on a private workspace agent (its owner's this-machine
-   * pick); a public workspace agent has one shared target for everyone.
-   * Ignores the topic binding.
+   * row: a private workspace agent owner's this-machine pick, or an "Only me"
+   * pick on a public workspace agent. Ignores the topic binding.
    */
   executionTargetOverridden: boolean;
   /**
@@ -72,12 +71,10 @@ export interface UseEffectiveAgencyConfigOptions {
 /**
  * The agent's EFFECTIVE `agencyConfig` for the current caller.
  *
- * A public Workspace Agent has one execution target shared by every member:
- * the `agents.agencyConfig` row, which the device switcher writes directly
- * (see `useSelectExecutionTarget`). Per-user `agentDeviceOverrides` no longer
- * apply to it. A private Workspace Agent's owner may still keep a
- * this-machine pick in the override, merged over the row by
- * `resolveAgentAgencyConfig`.
+ * A public Workspace Agent runs on the shared `agents.agencyConfig` row unless
+ * the caller chose "Only me"; a private Workspace Agent's owner may keep a
+ * this-machine pick. Both live in `agentDeviceOverrides` and merge over the
+ * row through `resolveAgentAgencyConfig`.
  *
  * Self-populates the workspace preference cache (SWR dedupes across callers;
  * personal mode short-circuits without a network call).
@@ -138,10 +135,9 @@ export const useEffectiveAgencyConfig = (
   )();
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
-  // A public workspace agent's target is one shared row; only a private
-  // workspace agent's owner still has a personal pick.
   const override = agentId
     ? applicableAgentDeviceOverride(preference.agentDeviceOverrides?.[agentId], {
+        selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy,
         visibility: agent?.visibility,
         workspaceId: agent?.workspaceId,
       })
@@ -158,8 +154,6 @@ export const useEffectiveAgencyConfig = (
       soleOwnDeviceId,
     },
   );
-  // Mirrors `resolveAgentAgencyConfig`: only a private workspace agent's
-  // owner can be on a personal pick that differs from the shared row.
   const executionTargetOverridden = !!agent?.workspaceId && override?.executionTarget !== undefined;
   // Select inside the store callback so an explicit `topicId` (including
   // `null`) does not subscribe the caller to every active-topic switch.

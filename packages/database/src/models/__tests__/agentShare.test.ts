@@ -49,7 +49,7 @@ describe('AgentShareModel', () => {
           description: 'Shareable agent',
           id: agentId,
           name: 'Shareable Agent',
-          plugins: ['mcp-pinned', { identifier: 'lobe-calculator', mode: 'disabled' }],
+          plugins: ['mcp-pinned', { identifier: 'builtin-calculator', mode: 'disabled' }],
           // Explicit (the column defaults to random words): `create` seeds the
           // share slug from it, so tests below can assert the exact value.
           slug: 'shareable-agent',
@@ -457,6 +457,19 @@ describe('AgentShareModel', () => {
       expect((await agentShareModel.getByAgentId(agentId))?.shareConfig.tipStyle).toBe('formal');
     });
 
+    it('reads grants saved before a tool was renamed under its current id', async () => {
+      await agentShareModel.create(agentId);
+      await agentShareModel.updateConfig(agentId, {
+        declinedGrantIds: ['lobe-video-generation'],
+        toolGrants: [{ identifier: 'lobe-calculator' }],
+      });
+
+      expect((await agentShareModel.getByAgentId(agentId))?.shareConfig).toMatchObject({
+        declinedGrantIds: ['builtin-video-generation'],
+        toolGrants: [{ identifier: 'builtin-calculator' }],
+      });
+    });
+
     it('reads and updates the complete config', async () => {
       await agentShareModel.create(agentId);
       const config: AgentShareConfig = {
@@ -728,7 +741,7 @@ describe('AgentShareModel', () => {
         agentDescription: 'Shareable agent',
         agentId,
         agentName: 'Shareable Agent',
-        agentPlugins: ['mcp-pinned', { identifier: 'lobe-calculator', mode: 'disabled' }],
+        agentPlugins: ['mcp-pinned', { identifier: 'builtin-calculator', mode: 'disabled' }],
         agentTitle: 'Shareable Agent Title',
         ownerId: userId,
         shareConfig: expect.objectContaining({ maxMessagesPerVisitor: 100 }),

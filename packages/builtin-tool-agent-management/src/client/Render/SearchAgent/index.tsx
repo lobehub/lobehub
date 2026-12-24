@@ -74,7 +74,7 @@ export const SearchAgentRender = memo<BuiltinRenderProps<SearchAgentParams, Sear
     if (agents.length === 0) {
       return (
         <div {...stylex.props(styles.noResults)}>
-          {t('builtins.lobe-agent-builder.inspector.noResults')}
+          {t('builtins.builtin-agent-builder.inspector.noResults')}
         </div>
       );
     }
