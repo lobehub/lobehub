@@ -4,12 +4,14 @@ import {
   LobeActivatorIdentifier,
 } from '@lobechat/builtin-tool-activator';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { ActionIcon, Avatar, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import i18next from 'i18next';
 import { ChevronDown, ChevronRight, Edit3Icon } from 'lucide-react';
 import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -75,16 +77,22 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     const builtinIdentifier = normalizeBuiltinToolIdentifier(identifier);
     const isBuiltin = builtinToolIdentifiers.includes(builtinIdentifier);
 
-    const toolTitle = isBuiltin
-      ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
-      : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier);
+    const registeredCopy = getBuiltinToolCopy(identifier, i18next.language);
 
-    const actionTitle = isBuiltin
-      ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
-          defaultValue: apiName,
-          ns: 'plugin',
-        })
-      : apiName;
+    const toolTitle =
+      registeredCopy?.title ??
+      (isBuiltin
+        ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
+        : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier));
+
+    const actionTitle =
+      registeredCopy?.apis[apiName]?.action ??
+      (isBuiltin
+        ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
+            defaultValue: apiName,
+            ns: 'plugin',
+          })
+        : apiName);
 
     const parsedArgs = useMemo(
       () => stagedArguments ?? safeParseJSON(requestArgs || '') ?? {},

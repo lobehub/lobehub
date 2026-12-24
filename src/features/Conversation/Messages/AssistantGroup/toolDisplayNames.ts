@@ -3,11 +3,12 @@ import {
   formatBrowserMcpShortLabel,
   formatLinearMcpShortLabel,
 } from '@lobechat/builtin-tool-claude-code/client/labels';
+import { type BuiltinToolApiCopy, getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { formatDuration } from '@lobechat/utils';
-import { t } from 'i18next';
+import i18next, { t } from 'i18next';
 
 import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
@@ -125,30 +126,36 @@ export const getWorkflowCompletionStatus = (
   return 'partial';
 };
 
-/** No settled result yet, and nobody stopped or declined the call. */
-const isToolRunning = (tool: ChatToolPayloadWithResult): boolean => {
+/** Where a call stands; `action` is one that waits for approval or was never run. */
+type ToolCallPhase = keyof BuiltinToolApiCopy;
+
+const getToolCallPhase = (tool: ChatToolPayloadWithResult): ToolCallPhase => {
   const status = tool.intervention?.status;
-  if (status === 'aborted' || status === 'rejected') return false;
-  return (
+  if (status === 'pending' || status === 'aborted' || status === 'rejected') return 'action';
+  const isRunning =
     tool.result == null ||
     tool.result.content === LOADING_FLAT ||
-    isPendingMcpToolResult(tool.result)
-  );
+    isPendingMcpToolResult(tool.result);
+  return isRunning ? 'running' : 'settled';
 };
 
 /**
  * A builtin tool's own per-API copy. Most of it is tense-neutral ("Run command")
  * and serves both phases; copy that reads as done ("Opened page") has an
- * in-progress twin under `apiNameRunning`.
+ * in-progress twin under `apiNameRunning`. A tool that registered its own copy
+ * is read from there.
  */
 export const getBuiltinApiLabel = (
   translate: (key: string) => string,
   identifier: string,
   apiName: string,
-  isRunning?: boolean,
+  phase: ToolCallPhase,
 ): string => {
+  const registered = getBuiltinToolCopy(identifier, i18next.language)?.apis[apiName];
+  if (registered) return registered[phase];
+
   const prefix = `builtins.${normalizeBuiltinToolIdentifier(identifier)}`;
-  const running = isRunning ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
+  const running = phase === 'running' ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
   return running || translate(`${prefix}.apiName.${apiName}`);
 };
 
@@ -158,17 +165,21 @@ export const getBuiltinApiLabel = (
  * title-cased apiName) otherwise.
  */
 const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
-  const isRunning = isToolRunning(tool);
+  const phase = getToolCallPhase(tool);
   const builtinLabel = tool.identifier
     ? getBuiltinApiLabel(
         (key) => t(key, { defaultValue: '', ns: 'plugin' }),
         tool.identifier,
         tool.apiName,
-        isRunning,
+        phase,
       )
     : '';
   return (
-    builtinLabel || getToolDisplayName(tool.apiName, { identifier: tool.identifier, isRunning })
+    builtinLabel ||
+    getToolDisplayName(tool.apiName, {
+      identifier: tool.identifier,
+      isRunning: phase === 'running',
+    })
   );
 };
 
