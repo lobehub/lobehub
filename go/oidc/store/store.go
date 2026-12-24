@@ -345,6 +345,28 @@ type RegistrationOwner struct {
 	WorkspaceID string
 }
 
+type registrationToken struct {
+	Meta
+	// WorkspaceID is null for an app without a workspace.
+	WorkspaceID *string  `json:"lobehubWorkspaceId"`
+	Policies    []string `json:"policies"`
+}
+
+func (s *Store) SaveRegistrationToken(ctx context.Context, id string, owner RegistrationOwner, expires time.Time) error {
+	data, err := json.Marshal(registrationToken{
+		Meta:        Meta{ID: id, Kind: InitialAccessToken, IssuedAt: time.Now().Unix(), Expires: expires.Unix()},
+		WorkspaceID: optional(owner.WorkspaceID),
+		// Node applies the rules for registrations only to a token that names them.
+		Policies: []string{"lobehub-owner"},
+	})
+	if err != nil {
+		return err
+	}
+	return s.q.SaveAccessToken(ctx, db.SaveAccessTokenParams{
+		ID: id, Data: data, ExpiresAt: expires, UserID: owner.UserID, ClientID: registrationClient,
+	})
+}
+
 // TakeRegistrationToken uses up a token. It returns nil when that has happened
 // before.
 func (s *Store) TakeRegistrationToken(ctx context.Context, id string) (*RegistrationOwner, error) {
@@ -355,9 +377,7 @@ func (s *Store) TakeRegistrationToken(ctx context.Context, id string) (*Registra
 	if err != nil {
 		return nil, err
 	}
-	var data struct {
-		WorkspaceID *string `json:"lobehubWorkspaceId"`
-	}
+	var data registrationToken
 	if err := json.Unmarshal(row.Data, &data); err != nil {
 		return nil, fmt.Errorf("decode a row: %w", err)
 	}
@@ -371,11 +391,14 @@ func (s *Store) TakeRegistrationToken(ctx context.Context, id string) (*Registra
 // Client returns the row of a registered client, whatever its state.
 func (s *Store) Client(ctx context.Context, id string) (*db.OidcClient, error) {
 	row, err := s.q.GetClient(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if Missing(err) {
 		return nil, nil
 	}
 	return &row, err
 }
+
+// Missing tells whether a query found no row.
+func Missing(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 
 // Registered tells whether a user or a program registered the client. The
 // others are built in or are identified by a URL and have no row.

@@ -7,7 +7,7 @@ const RANDOM: [RegExp, string][] = [
   [/\b[\da-f]{24}:[\da-f]{32}:[\da-f]+\b/g, 'encrypted'],
   // Client secrets and ids carry a prefix, so they come before the bare tokens.
   [/\blcs_[\w-]{43}/g, 'secret'],
-  [/\blcd_[\w-]{24}/g, 'client'],
+  [/\blc[ad]_[\w-]{24}/g, 'client'],
   [/\b[\da-f]{48}\b/g, 'xsrf'],
   [/(?<![\w-])[\w-]{43}(?![\w-])/g, 'id'],
   [/(?<![\w-])[\w-]{27}(?![\w-])/g, 'signature'],
@@ -62,7 +62,7 @@ export class Normalizer {
 
   /** A session is keyed by client. Every other key is a name, whatever its length. */
   private key(name: string) {
-    return /^lcd_[\w-]{24}$/.test(name) ? this.label('client', name) : name;
+    return /^lc[ad]_[\w-]{24}$/.test(name) ? this.label('client', name) : name;
   }
 
   /** Rows come back in any order, so they are sorted by what they say without random values. */

@@ -50,6 +50,7 @@ export const startMainService = async (
   const { default: oidcHost } = await import('@/server/router-hono/oidc-host');
   const { createStandaloneServer } = await import('@/server/router-hono/standaloneServer');
   const { OIDCService } = await import('@/server/services/oidc');
+  const { oauthAppStore } = await import('@/server/services/oidc/apps');
   const { KeyVaultsGateKeeper } = await import('@/server/modules/KeyVaultsEncrypt');
   const keeper = await KeyVaultsGateKeeper.initWithEnvKey();
 
@@ -70,6 +71,8 @@ export const startMainService = async (
 
   return {
     OIDCService,
+    /** The apps on the settings page of a user or a workspace. */
+    apps: (userId: string, workspaceId?: string) => oauthAppStore(db, userId, workspaceId),
     close,
     encrypt: keeper.encrypt,
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,

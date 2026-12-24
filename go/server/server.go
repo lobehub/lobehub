@@ -137,7 +137,7 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	}
 
 	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()
-	rpc.Mount(internal, state, oidc, connect.WithReadMaxBytes(maxMessageBytes))
+	rpc.Mount(internal, state, oidc, config.Provider, connect.WithReadMaxBytes(maxMessageBytes))
 	mounts := business.Mounts{Public: public, Forwarded: forwarded, Internal: internal}
 	if err := slots.Routes(config.Provider.Deployment, mounts); err != nil {
 		return nil, err

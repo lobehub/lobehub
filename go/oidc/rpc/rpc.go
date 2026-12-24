@@ -11,15 +11,19 @@ import (
 
 	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/oidc/apps"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
 
 // Mount adds the services to a mux that has identified the caller.
-func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, options ...connect.HandlerOption) {
+func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, config provider.Config, options ...connect.HandlerOption) {
 	options = append(options, connect.WithInterceptors(unexpected()))
 	// They act for any user the caller names, so only the main service may.
 	trusted := append(options, connect.WithInterceptors(caller.Only(caller.MainService)))
+	mux.Handle(oidcv1connect.NewClientServiceHandler(&clients{
+		apps: apps.New(state, config.Vault), registrations: config.Flags.Registration,
+	}, trusted...))
 	mux.Handle(oidcv1connect.NewGrantServiceHandler(&grants{store: state}, trusted...))
 	mux.Handle(oidcv1connect.NewInteractionServiceHandler(&interactions{oidc: oidc}, trusted...))
 }

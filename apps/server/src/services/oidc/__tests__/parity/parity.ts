@@ -15,6 +15,8 @@ const HOST_TOKEN = 'oidc-service-credential-of-32-characters';
 export interface World {
   /** Opens a browser, signed in to the web app as `userId`. */
   browser: (userId?: string) => Browser;
+  /** Asks the main service for something that no browser can. The answer is compared, too. */
+  call: <T>(name: string, ask: (service: MainService) => Promise<T>) => Promise<T>;
   /** Encrypts a client secret the way the database keeps it. */
   encrypt: (secret: string) => Promise<string>;
   pool: Pool;
@@ -38,6 +40,7 @@ export interface ParityOptions {
  * to be the same.
  */
 const deliberate = (exchange: Exchange): Exchange => {
+  if (!exchange.setCookie.length && !Object.keys(exchange.headers).length) return exchange;
   const text = JSON.stringify(exchange)
     // Go accepts this kind of key under its usual name, `EdDSA`.
     .replaceAll('"Ed25519",', '')
@@ -112,7 +115,12 @@ export const describeParity = (
       const log: Exchange[] = [];
       const browser = (userId?: string) =>
         new Browser(() => services[serviceOf(log.length)].origin, userId, log);
-      await scenario({ browser, encrypt: services[0].encrypt, pool: database.pool });
+      const call: World['call'] = async (name, ask) => {
+        const answer = await ask(services[serviceOf(log.length)]);
+        log.push({ body: answer, headers: {}, request: name, setCookie: [], status: 200 });
+        return answer;
+      };
+      await scenario({ browser, call, encrypt: services[0].encrypt, pool: database.pool });
 
       const normalizer = new Normalizer();
       return {
