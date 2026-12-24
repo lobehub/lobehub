@@ -1,4 +1,11 @@
 export { agentShareSystemPrompt } from './agentShareSystemRole';
+export { LibraryManifest } from './library/manifest';
+export { resolveAgentDocumentsManifest } from './library/resolveManifest';
+export {
+  LibraryApiName,
+  LibraryKnowledgeApiName,
+  resolveToolSettingsIdentifier,
+} from './library/types';
 export { AgentDocumentsManifest } from './manifest';
 export { resolveAgentDocumentsRestrictedManifest } from './resolveRestrictedManifest';
 export { systemPrompt } from './systemRole';
@@ -34,4 +41,8 @@ export {
   type UpdateLoadRuleArgs,
   type UpdateLoadRuleState,
 } from './types';
-export { buildAgentDocumentUrl, type BuildAgentDocumentUrlOptions } from './url';
+export {
+  buildAgentDocumentUrl,
+  type BuildAgentDocumentUrlOptions,
+  buildLibraryDocumentUrl,
+} from './url';

@@ -93,6 +93,20 @@ const withBuiltinRuntimePlugins = (policy: { plugins?: unknown; slug?: string | 
   return [...stored, ...declared];
 };
 
+/**
+ * The APIs a builtin tool still has. The documents tool carries more of them in a run where it also
+ * covers the knowledge bases, so its static manifest alone would refuse those calls. Which of the
+ * two the run got was decided when it was assembled; this only asks whether the API exists.
+ */
+const findCurrentManifest = (identifier: string): LobeToolManifest | undefined => {
+  const tool = builtinTools.find(
+    (item) => item.identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
+  const merged = tool?.resolveManifest?.({ libraryToolsMerged: true });
+  if (!tool || !merged) return tool?.manifest as LobeToolManifest | undefined;
+  return { ...tool.manifest, api: [...tool.manifest.api, ...merged.api] } as LobeToolManifest;
+};
+
 export const assertCurrentToolDispatch = async (
   input: ToolPolicyContext & {
     apiName: string;
@@ -120,9 +134,7 @@ export const assertCurrentToolDispatch = async (
     // Device and environment changes are judged against the binding this run
     // started under (`expectedBinding`), never against the run's routed device.
     currentBinding: bindingOf(loaded),
-    manifest: builtinTools.find(
-      (tool) => tool.identifier === normalizeBuiltinToolIdentifier(input.identifier),
-    )?.manifest,
+    manifest: findCurrentManifest(input.identifier),
   });
 };
 
