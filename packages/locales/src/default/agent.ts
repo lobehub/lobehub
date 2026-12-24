@@ -1349,6 +1349,9 @@ export default {
   'share.visitor.profile.terms.visibilityCreator':
     'The creator has turned on topic access and may read the messages in your topics.',
   'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
+  'share.visitor.profile.terms.visitorCredits':
+    'Replies use your personal or workspace credits. Check which credits the conversation uses before sending.',
+  'share.visitor.profile.visitorCredits': 'Replies use your personal or workspace credits',
   'share.visitor.tip.action': 'Tip',
   'share.visitor.tip.amountRangeCents':
     'Enter an amount from {{min}} to {{max}}, with up to two decimals.',

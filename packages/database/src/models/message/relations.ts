@@ -15,6 +15,7 @@ import {
   threads,
 } from '../../schemas';
 import { notFileBackedPlaceholder } from '../../utils/fileBackedPlaceholder';
+import { visitorOwnsFile } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { WorkModel } from '../work';
 import type { FileDocumentsMap, MessageRelatedFile } from './attachments';
@@ -107,6 +108,7 @@ export class MessageRelationQueries extends MessageScope {
     messageIds: string[],
     postProcessUrl: QueryMessagesOptions['postProcessUrl'],
     timing?: ModelTimingContext,
+    attachmentOwner?: QueryMessagesOptions['attachmentOwner'],
   ): Promise<MessageFileRelations> => {
     if (messageIds.length === 0) return { documentsMap: {}, relatedFileList: [] };
 
@@ -135,7 +137,12 @@ export class MessageRelationQueries extends MessageScope {
             files,
             and(
               eq(files.id, messagesFiles.fileId),
-              buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
+              attachmentOwner
+                ? visitorOwnsFile(attachmentOwner)
+                : buildWorkspaceWhere(
+                    { userId: this.userId, workspaceId: this.workspaceId },
+                    files,
+                  ),
             ),
           )
           .where(inArray(messagesFiles.messageId, messageIds)),

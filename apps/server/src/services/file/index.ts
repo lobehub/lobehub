@@ -2,12 +2,14 @@ import { type LobeChatDatabase, type Transaction } from '@lobechat/database';
 import type { FileAccessScope, FileSource } from '@lobechat/types';
 import { ordinaryFileAccessScope } from '@lobechat/types';
 import { inferContentTypeFromImageUrl, nanoid } from '@lobechat/utils';
+import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { sha256 } from 'js-sha256';
 
 import { serverDBEnv } from '@/config/db';
 import { FileModel } from '@/database/models/file';
 import { type FileItem } from '@/database/schemas';
+import { VISITOR_EXPORT_PREFIX } from '@/database/utils/visitorFile';
 import { appEnv } from '@/envs/app';
 import type { ReadObjectOptions } from '@/server/modules/S3';
 import { TempFileManager } from '@/server/utils/tempFileManager';
@@ -26,6 +28,7 @@ export const getFileProxyUrl = (fileId: string): string =>
 export interface FileAccessUrlItem {
   fileId?: string | null;
   id?: string | null;
+  metadata?: unknown;
   url?: string | null;
 }
 
@@ -52,7 +55,11 @@ export class FileService {
 
   private impl: FileServiceImpl;
 
-  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+  constructor(
+    db: LobeChatDatabase,
+    userId: string,
+    private readonly workspaceId?: string,
+  ) {
     this.db = db;
     this.userId = userId;
     this.fileModel = new FileModel(db, userId, workspaceId);
@@ -208,6 +215,13 @@ export class FileService {
     return this.impl.getFullFileUrl(url, expiresIn);
   }
 
+  /** Bare download links carry no workspace header. The application verifies this hint. */
+  public getVisitorFileAccessUrl(fileId: string): string {
+    const link = new URL(`/f/${encodeURIComponent(fileId)}`, appEnv.APP_URL);
+    if (this.workspaceId) link.searchParams.set('workspaceId', this.workspaceId);
+    return link.href;
+  }
+
   /**
    * Resolve a file URL for consumers that need to read the file.
    * Production uses the stable file proxy URL; local development falls back to
@@ -215,6 +229,13 @@ export class FileService {
    */
   public async getFileAccessUrl(file: FileAccessUrlItem): Promise<string> {
     const fileId = file.fileId || file.id;
+
+    if (
+      file.url?.startsWith(VISITOR_EXPORT_PREFIX) ||
+      toRecord(file.metadata)?.visitorFile === true
+    ) {
+      return fileId ? this.getVisitorFileAccessUrl(fileId) : '';
+    }
 
     if (!isDev && fileId) {
       return getFileProxyUrl(fileId);
@@ -279,6 +300,31 @@ export class FileService {
       console.error('Failed to verify existing file hash storage object:', error);
       return false;
     }
+  }
+
+  /** Visitor exports belong to the visitor's library, not the public hash-deduplication pool. */
+  public async createVisitorExport(
+    params: Pick<FileRecordParams, 'fileType' | 'name' | 'size' | 'url'>,
+  ) {
+    if (!params.url.startsWith(VISITOR_EXPORT_PREFIX)) throw new Error('Invalid visitor export');
+    const { businessFileUploadCheck } = await import('@/business/server/lambda-routers/file');
+    const { id } = await this.db
+      .transaction(async (transaction) => {
+        await businessFileUploadCheck({
+          actualSize: params.size,
+          inputSize: params.size,
+          transaction,
+          url: params.url,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+        return this.fileModel.create({ ...params, visibility: 'private' }, false, transaction);
+      })
+      .catch(async (error) => {
+        await this.deleteFile(params.url).catch(() => {});
+        throw error;
+      });
+    return { fileId: id, url: await this.getFileAccessUrl({ id, url: params.url }) };
   }
 
   /**

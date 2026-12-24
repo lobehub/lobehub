@@ -8,6 +8,8 @@ export interface ResolveBusinessImageModelParams {
   provider?: string;
   /** Distinct non-empty reference image URLs across `imageUrl` and `imageUrls`. */
   referenceImageCount: number;
+  /** Only server-managed provider configuration may be used, including during routing. */
+  serverManagedOnly?: boolean;
   userId: string;
   /** The user's own request, when the caller (e.g. the chat image tool) supplied it. */
   userRequest?: string;

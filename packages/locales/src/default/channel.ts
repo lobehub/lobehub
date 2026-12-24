@@ -25,6 +25,11 @@ export default {
     'This shared agent reached the monthly usage limit its creator set. It will be available again next month.',
   'receipt.errorUnavailable':
     'No detailed reason was recorded. Check the agent’s model and device settings before sending again.',
+  'receipt.errorVisitorBillingUnavailable':
+    'The agent couldn’t reply. Check the credits and permissions in your current space and make sure the agent is authorized.',
+  'visitorBilling.personal': 'Uses your personal credits',
+  'visitorBilling.unconfirmed': 'Couldn’t verify which credits to use. Refresh before sending.',
+  'visitorBilling.workspace': 'Uses credits from the “{{name}}” workspace',
   'shareRefusal.addOwner': 'Add contact',
   'shareRefusal.added': 'Added as a contact',
   'shareRefusal.alreadyContact': 'Already your contact',

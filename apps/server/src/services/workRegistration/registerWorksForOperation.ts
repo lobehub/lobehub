@@ -20,6 +20,7 @@ import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { WorkModel } from '@/database/models/work';
 import { type LobeChatDatabase } from '@/database/type';
+import { VISITOR_EXPORT_PREFIX, visitorFileOwner } from '@/database/utils/visitorFile';
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
@@ -638,7 +639,9 @@ export const registerWorksForOperation = async (
       workspaceId: workspaceId ?? undefined,
     },
   });
-  const fileService = new FileService(serverDB, userId, workspaceId);
+  const visitor = visitorFileOwner(params.agentShareVisitor);
+  const owner = visitor ?? { userId, workspaceId };
+  const fileService = new FileService(serverDB, owner.userId, owner.workspaceId);
   const sandboxService = createSandboxService({
     fileService,
     marketService,
@@ -651,9 +654,10 @@ export const registerWorksForOperation = async (
     serverDB,
     topicId,
     userId,
+    visitorFileOwner: visitor,
   });
 
-  const fileModel = new FileModel(serverDB, userId, workspaceId);
+  const fileModel = new FileModel(serverDB, owner.userId, owner.workspaceId);
   /**
    * The file record an export-only path's last `exportFile` call created, in
    * the export result shape, or `undefined` to export from the sandbox instead.
@@ -661,16 +665,22 @@ export const registerWorksForOperation = async (
    * resolves to a file this account owns. Only a record stored under the
    * random-prefixed key is reused: an older record keyed by the bare filename
    * is overwritten by the next same-day export of that name in the topic, so
-   * its Work version would silently change bytes. A share visitor's run always
+   * its Work version would silently change bytes. A creator-funded share always
    * re-exports: its `exportFile` record carries no Agent Share provenance, and
    * a visitor Work must point at a file fenced off from the creator's library.
    */
   const findReusableExportedFile = async (path: string) => {
-    if (params.agentShareVisitor) return undefined;
+    if (params.agentShareVisitor && !visitor) return undefined;
     const fileId = exportedFileIdByPath.get(path);
     if (!fileId) return undefined;
     const file = await fileModel.findById(fileId);
     if (!file || !isImmutableExportKey(file)) return undefined;
+    if (
+      visitor &&
+      (file.userId !== visitor.userId ||
+        !file.url.startsWith(`${VISITOR_EXPORT_PREFIX}${topicId}/`))
+    )
+      return undefined;
     return {
       fileId: file.id,
       mimeType: file.fileType,
@@ -743,7 +753,7 @@ export const registerWorksForOperation = async (
             // A visitor's exported file gets the same share provenance the
             // upload path stamps (see `shareChat.createFile`), so it never
             // surfaces in the creator's library while `/f/:id` stays openable.
-            ...(params.agentShareVisitor
+            ...(params.agentShareVisitor && !visitor
               ? {
                   metadata: {
                     agentShare: {

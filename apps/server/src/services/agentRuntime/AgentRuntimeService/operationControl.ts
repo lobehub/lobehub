@@ -17,6 +17,8 @@ import {
   loadDurableToolResultHooks,
 } from '../hooks/deferredToolResultControl';
 import { endRunMeter } from '../runMeterReport';
+import { readVisitorRunOwner } from '../runOwner';
+import { settleRunResources } from '../settleRunResources';
 import { steerQueueScopeOf, subAgentSteerQueueScopeOf } from '../steerQueueScope';
 import {
   type AgentStepContinuation,
@@ -162,13 +164,16 @@ export async function interruptOperation(
         operationId,
         new Date(Date.now() - DEAD_OPERATION_LEASE_MS),
       );
-      if (retired)
+      if (retired) {
+        const owner = readVisitorRunOwner(operation.metadata);
+        if (owner) await settleRunResources(owner, operationId, 'abandoned');
         await endRunMeter({
           lost: true,
           operationId,
           reason: 'abandoned',
           userId: operation.userId,
         });
+      }
       return retired;
     }
     return false;

@@ -7,6 +7,8 @@ export interface ChannelPinnedThumbnail {
   fileType: string;
   thumbhash?: string | null;
   url: string;
+  /** Server-only reference for authenticated delivery, removed when resolving the URL. */
+  visitorFileId?: string;
 }
 
 export interface ChannelPinnedMessage {

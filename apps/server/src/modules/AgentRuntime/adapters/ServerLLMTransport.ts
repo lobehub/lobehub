@@ -42,7 +42,7 @@ import {
   chatSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
+import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
 import { type AiModelConfig, ModelProvider } from 'model-bank';
 
 import { AiModelModel } from '@/database/models/aiModel';
@@ -540,12 +540,12 @@ export class ServerLLMTransport implements LLMTransport {
         trigger: RequestTrigger.ContextCompression,
         ...(this.ctx.agentShareVisitor
           ? {
-              agentShare: toAgentShareVisitorIds(this.ctx.agentShareVisitor),
+              ...shareSpendOrigin(this.ctx.agentShareVisitor),
               trigger: RequestTrigger.AgentShare,
             }
           : { billingAgentId: this.ctx.billingAgentId }),
       },
-      user: this.ctx.userId,
+      user: this.modelUserId,
     });
 
     await consumeStreamUntilDone(response);
@@ -597,7 +597,7 @@ export class ServerLLMTransport implements LLMTransport {
     // behind `resolveServerModel` never sees this row, so without the read a
     // custom alias is replaced by the bundled alias or dropped, and the
     // request 404s on the user's endpoint.
-    if (this.ctx.serverDB && this.ctx.userId) {
+    if (!this.ctx.agentShareVisitor?.visitorScope && this.ctx.serverDB && this.ctx.userId) {
       try {
         const row = await new AiModelModel(
           this.ctx.serverDB,
@@ -686,6 +686,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private getExecutionSite(provider: string, state?: LLMAttemptInput['state']) {
+    if (this.ctx.agentShareVisitor?.visitorScope)
+      return Promise.resolve<LlmExecutionSite>({ site: 'server' });
     let promise = this.executionSitePromises.get(provider);
     if (!promise) {
       promise = resolveLlmExecutionSite({
@@ -743,6 +745,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private loadProviderConfig(provider: string): Promise<ProviderConfigSnapshot | undefined> {
+    // A visitor-funded call uses only the deployment's provider. Neither party's keys may enter it.
+    if (this.ctx.agentShareVisitor?.visitorScope) return Promise.resolve(undefined);
     let promise = this.providerConfigPromises.get(provider);
     if (!promise) {
       promise = new AiProviderModel(this.ctx.serverDB, this.ctx.userId!, this.ctx.workspaceId)
@@ -764,12 +768,19 @@ export class ServerLLMTransport implements LLMTransport {
     return promise;
   }
 
+  private get modelUserId() {
+    const visitor = this.ctx.agentShareVisitor;
+    return visitor?.visitorScope ? visitor.visitorUserId : this.ctx.userId!;
+  }
+
   private createModelRuntime(provider: string) {
+    const scope = this.ctx.agentShareVisitor?.visitorScope;
+    if (scope && scope.provider !== provider) throw new Error('Unsupported share provider');
     return initModelRuntimeFromDB(
       this.ctx.serverDB,
-      this.ctx.userId!,
+      this.modelUserId,
       provider,
-      this.ctx.workspaceId,
+      scope ? (scope.workspaceId ?? undefined) : this.ctx.workspaceId,
       () => this.loadProviderConfig(provider),
     );
   }
@@ -876,9 +887,10 @@ export class ServerLLMTransport implements LLMTransport {
       stream: resolveRequestStream(this.ctx, input.context),
     };
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
+    const visitor = ctx.agentShareVisitor ?? input.state.principal?.actor?.shareVisitor;
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
-      billingAgentId: ctx.billingAgentId,
+      ...(visitor ? shareSpendOrigin(visitor) : { billingAgentId: ctx.billingAgentId }),
       blobStore: this.blobStore,
       chatPayload,
       getToolActivationContext: input.context.getToolActivationContext,
@@ -900,12 +912,6 @@ export class ServerLLMTransport implements LLMTransport {
       // state.metadata into the attempt so the LLM-call metadata can surface them
       // for auditing and spend attribution.
       clientIp: input.state.principal?.audit?.clientIp,
-      // Projected, not spread: `state.principal.actor.shareVisitor` also carries
-      // the run's tool/memory restrictions, which have no place in billing
-      // metadata. Only the three attribution ids travel.
-      agentShareVisitorIds: input.state.principal?.actor?.shareVisitor
-        ? toAgentShareVisitorIds(input.state.principal?.actor?.shareVisitor)
-        : undefined,
       topicId: input.state.origin?.topicId,
       trigger: input.state.origin?.trigger,
       userAgent: input.state.principal?.audit?.userAgent,

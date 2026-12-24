@@ -16,6 +16,7 @@ import { ConnectorModel, type DecryptedConnector } from '@/database/models/conne
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import type { UserConnectorToolItem } from '@/database/schemas';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -547,15 +548,19 @@ const readAttachedFileTypes = async (
 ): Promise<string[]> => {
   const { attachedFileIds, shareGate } = ctx;
   if (!attachedFileIds || attachedFileIds.length === 0) return [];
-  const fileModel = new FileModel(deps.db, deps.userId, deps.workspaceId);
+  const owner = visitorFileOwner(shareGate);
+  const { userId, workspaceId } = owner ?? deps;
+  const fileModel = new FileModel(deps.db, userId, workspaceId);
   const uniqueFileIds = Array.from(new Set(attachedFileIds));
   const fileRecords = await traceDiscoveryStage('attached_files', () =>
     fileModel.findByIds(
       uniqueFileIds,
-      shareGate ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
+      shareGate && !owner ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
     ),
   );
-  return fileRecords.map((file) => file.fileType || '');
+  return fileRecords
+    .filter((file) => !owner || file.userId === owner.userId)
+    .map((file) => file.fileType || '');
 };
 
 /**

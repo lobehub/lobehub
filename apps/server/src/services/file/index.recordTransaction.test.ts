@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FileService } from './index';
 
 const mocks = vi.hoisted(() => ({
+  businessFileUploadCheck: vi.fn(),
   checkHash: vi.fn(),
   create: vi.fn(),
   deleteFile: vi.fn(),
@@ -14,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   uploadBuffer: vi.fn(),
 }));
 
+vi.mock('@/business/server/lambda-routers/file', () => ({
+  businessFileUploadCheck: mocks.businessFileUploadCheck,
+}));
 vi.mock('@/config/db', () => ({ serverDBEnv: { REMOVE_GLOBAL_FILE: false } }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://lobehub.com' } }));
 vi.mock('@/database/models/file', () => ({
@@ -43,6 +47,7 @@ const upload = {
 };
 
 describe('FileService record transaction', () => {
+  let db: LobeChatDatabase;
   let service: FileService;
   const probedInTransaction: boolean[] = [];
 
@@ -50,7 +55,7 @@ describe('FileService record transaction', () => {
     vi.resetAllMocks();
     mocks.state.inTransaction = false;
     probedInTransaction.length = 0;
-    const db = {
+    db = {
       transaction: async (run: (trx: unknown) => Promise<unknown>) => {
         mocks.state.inTransaction = true;
         try {
@@ -73,6 +78,43 @@ describe('FileService record transaction', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  const output = {
+    fileType: 'image/png',
+    name: 'new.png',
+    size: 5,
+    url: 'visitor-exports/topic-1/key-new.png',
+  };
+
+  it('checks visitor storage and creates a private export in the same transaction without deduplication', async () => {
+    const visitor = new FileService(db, 'visitor', 'workspace');
+    await expect(visitor.createVisitorExport(output)).resolves.toEqual({
+      fileId: 'file-id',
+      url: 'https://lobehub.com/f/file-id?workspaceId=workspace',
+    });
+    expect(mocks.businessFileUploadCheck).toHaveBeenCalledWith({
+      actualSize: 5,
+      inputSize: 5,
+      transaction: mocks.transaction,
+      url: output.url,
+      userId: 'visitor',
+      workspaceId: 'workspace',
+    });
+    expect(mocks.create).toHaveBeenCalledWith(
+      { ...output, visibility: 'private' },
+      false,
+      mocks.transaction,
+    );
+    expect(mocks.checkHash).not.toHaveBeenCalled();
+  });
+
+  it('removes an upload refused by the visitor’s storage quota', async () => {
+    mocks.businessFileUploadCheck.mockRejectedValue(new Error('out of storage'));
+    mocks.deleteFile.mockResolvedValue(undefined);
+    await expect(service.createVisitorExport(output)).rejects.toThrow('out of storage');
+    expect(mocks.deleteFile).toHaveBeenCalledWith(output.url);
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   const write = (entry: string, beforeRecord?: (trx: Transaction) => Promise<void>) =>
