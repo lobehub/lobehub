@@ -72,8 +72,8 @@ export const LegacyChannelRunTopicRedirect = memo(() => {
 LegacyChannelRunTopicRedirect.displayName = 'LegacyChannelRunTopicRedirect';
 
 /**
- * The standalone `/memory` pages moved under personal Settings. Memory has no
- * workspace scope, so a `/:workspaceSlug/memory` link drops the prefix.
+ * The memory pages Settings used to list (`/settings/memory/<section>`) are at
+ * `/memory/<section>`. Memory has no workspace scope, so no prefix is applied.
  */
 export const LegacyMemoryRedirect = memo<{ to: string }>(({ to }) => {
   const { hash, search } = useLocation();
