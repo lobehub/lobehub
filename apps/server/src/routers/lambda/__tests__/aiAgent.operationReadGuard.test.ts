@@ -5,9 +5,6 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AgentOperationModel } from '@/database/models/agentOperation';
-import { sourceBinding } from '@/database/utils/operationSource';
-
 import { aiAgentRouter } from '../aiAgent';
 import { cleanupTestUser, createTestUser } from './integration/setup';
 
@@ -70,10 +67,12 @@ describe('aiAgentRouter operation read guard', () => {
     visitorId = await createTestUser(serverDB);
     operationId = `op-share-run-${crypto.randomUUID()}`;
 
-    await new AgentOperationModel(serverDB, ownerId).recordStart({
-      operationId,
+    await serverDB.insert(agentOperations).values({
+      id: operationId,
       model: 'gpt-4o-mini',
       provider: 'openai',
+      status: 'running',
+      userId: ownerId,
     });
 
     mockHistoryPage
@@ -93,78 +92,6 @@ describe('aiAgentRouter operation read guard', () => {
 
   const callerFor = (userId: string) =>
     aiAgentRouter.createCaller({ jwtPayload: { userId }, userId } as any);
-
-  const attachTopic = async () => {
-    const [topic] = await serverDB.insert(topics).values({ userId: ownerId }).returning();
-    await serverDB
-      .update(agentOperations)
-      .set({
-        appContext: { sourceBinding: sourceBinding({ userId: ownerId, topicId: topic.id }) },
-        topicId: topic.id,
-      })
-      .where(eq(agentOperations.id, operationId));
-    return topic.id;
-  };
-
-  it('cannot infer an unbound owner run from a legacy row after its source is gone', async () => {
-    await serverDB
-      .update(agentOperations)
-      .set({ appContext: null })
-      .where(eq(agentOperations.id, operationId));
-    mockRuntimeMetadata.mockResolvedValue({ userId: ownerId });
-    const caller = callerFor(ownerId);
-    await expect(caller.getOperationStatus({ operationId })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-    await expect(caller.getOperationStreamHistory({ operationId })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-    expect(mockGetOperationStatus).not.toHaveBeenCalled();
-    expect(mockHistoryPage).not.toHaveBeenCalled();
-    expect(mockRuntimeMetadata).not.toHaveBeenCalled();
-  });
-
-  it('rejects a status read when a topic is trashed during a runtime fetch', async () => {
-    const topicId = await attachTopic();
-    mockGetOperationStatus.mockImplementationOnce(async () => {
-      await serverDB
-        .update(topics)
-        .set({ isDeleted: true, deletedAt: new Date() })
-        .where(eq(topics.id, topicId));
-      return { metadata: { agentConfig: {} } };
-    });
-    await expect(callerFor(ownerId).getOperationStatus({ operationId })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-    await expect(callerFor(ownerId).getPendingInterventions({ operationId })).rejects.toMatchObject(
-      { code: 'NOT_FOUND' },
-    );
-    mockGetPendingInterventions.mockResolvedValueOnce({
-      pendingInterventions: [{ operationId }],
-      totalCount: 1,
-    });
-    await expect(
-      callerFor(ownerId).getPendingInterventions({ userId: ownerId }),
-    ).resolves.toMatchObject({ pendingInterventions: [], totalCount: 0 });
-  });
-
-  it('refuses stream events if the topic is purged before Redis replies', async () => {
-    const topicId = await attachTopic();
-    mockRuntimeMetadata.mockResolvedValue({ userId: ownerId });
-    mockHistoryPage.mockImplementationOnce(async () => {
-      await serverDB.delete(topics).where(eq(topics.id, topicId));
-      return { available: true, events: [] };
-    });
-    const caller = callerFor(ownerId);
-    await expect(caller.getOperationStreamHistory({ operationId })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-    await expect(caller.getOperationStreamHistory({ operationId })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-    expect(mockRuntimeMetadata).not.toHaveBeenCalled();
-    expect(mockHistoryPage).toHaveBeenCalledOnce();
-  });
 
   describe('getOperationStatus', () => {
     it('lets the owner read their own operation', async () => {
@@ -192,10 +119,7 @@ describe('aiAgentRouter operation read guard', () => {
         .returning();
       await serverDB
         .update(agentOperations)
-        .set({
-          appContext: { sourceBinding: sourceBinding({ userId: ownerId, topicId: topic.id }) },
-          topicId: topic.id,
-        })
+        .set({ topicId: topic.id })
         .where(eq(agentOperations.id, operationId));
 
       await expect(callerFor(ownerId).getOperationStatus({ operationId })).rejects.toMatchObject({
@@ -289,10 +213,7 @@ describe('aiAgentRouter operation read guard', () => {
         .returning();
       await serverDB
         .update(agentOperations)
-        .set({
-          appContext: { sourceBinding: sourceBinding({ userId: ownerId, topicId: topic.id }) },
-          topicId: topic.id,
-        })
+        .set({ topicId: topic.id })
         .where(eq(agentOperations.id, operationId));
       mockRuntimeMetadata.mockResolvedValue({ userId: ownerId });
       await expect(

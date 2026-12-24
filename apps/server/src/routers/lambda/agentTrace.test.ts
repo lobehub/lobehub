@@ -99,7 +99,7 @@ describe('agentTraceRouter', () => {
           llmCalls: [],
         },
       });
-      expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledTimes(2);
+      expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledTimes(1);
       expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
     });
     it('rejects missing ownership and revoked access before querying request timing', async () => {
@@ -251,6 +251,7 @@ describe('agentTraceRouter', () => {
         success: true,
       });
       expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledExactlyOnceWith(TRACE_KEY);
+      expect(mocks.stillReadable).not.toHaveBeenCalled();
     });
 
     it('refuses an operation the caller cannot see, without reaching storage', async () => {

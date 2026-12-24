@@ -87,9 +87,8 @@ const scopeOperation = (allowLegacyId = false) =>
     const result = await next({
       ctx: { operation, legacyId: canonical ? input.operationId : undefined },
     });
-    // Blob reads, streaming exports and signing can outlive a deletion or grant.
-    // Never hold a database lock across those calls or re-read the entire op.
-    if (result.ok) {
+    // Reading a trace of the Go engine can outlive a deletion or a grant.
+    if (result.ok && operation.metadata?.loop) {
       if (ctx.workspaceId) await authorize();
       if (!(await ctx.agentOperationModel.stillReadable([operation]))) throw notFound();
     }

@@ -1,8 +1,8 @@
-import { sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
 import { agentOperations as op, agents, threads, topics, users } from '../schemas';
+import { notShareVisitorTopicRef } from './shareVisitor';
 import { notTrashed } from './softDelete';
-import { CHANNEL_TOPIC_TRIGGER } from './topicVisibility';
 
 type Source = {
   userId: string;
@@ -63,12 +63,7 @@ export const legacyOperation = () =>
 export const withoutLoopShare = () =>
   sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'loop', 'agentShare'), false)`;
 
-/** Creator-facing reads never inherit visitor or Channel execution identities. */
-export function readableOperationSource() {
-  return sql<boolean>`(${liveOperationSource()}
-    AND ${withoutLoopShare()}
-    AND NOT EXISTS (
-      SELECT 1 FROM ${topics} WHERE ${topics.id} = ${op.topicId}
-        AND (${topics.senderId} IS NOT NULL OR ${topics.trigger} = ${CHANNEL_TOPIC_TRIGGER})
-    ))`;
-}
+/** What a creator can read of both engines: everything but the runs of share
+ * visitors. The marker of the Go engine still tells once the topic is gone. */
+export const readableOperationSource = () =>
+  and(notShareVisitorTopicRef(op.topicId), withoutLoopShare());

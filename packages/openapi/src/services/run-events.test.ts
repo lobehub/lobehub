@@ -72,118 +72,6 @@ describe('runEventStream', () => {
     return out;
   };
 
-  it('stops after a blocked live read loses authorization and never rechecks an empty read', async () => {
-    let removed = false;
-    const assertVisible = vi.fn(async () => {
-      if (removed) throw new Error('no longer visible');
-    });
-    const readRun = vi.fn().mockResolvedValue({ interventions: [], run: { status: 'running' } });
-    const journal = {
-      getStreamHistoryPage: vi.fn().mockResolvedValueOnce({
-        available: true,
-        events: [ev('agent_runtime_init', {}, '1-0')],
-        hasMore: false,
-        nextCursor: '1-0',
-      }),
-      readEventsOnce: vi
-        .fn()
-        .mockResolvedValueOnce({ events: [], lastEventId: '1-0' })
-        .mockImplementationOnce(async () => {
-          removed = true;
-          return {
-            events: [ev('stream_chunk', { chunkType: 'text', content: 'withdrawn' }, '2-0')],
-            lastEventId: '2-0',
-          };
-        }),
-    };
-    const result = await collect(
-      runEventStream({
-        assertVisible,
-        journal,
-        readRun,
-        runId: 'op-1',
-        maxDurationMs: 1000,
-        pollMs: 1,
-      }),
-    );
-    expect(result.map((event) => event.type)).toEqual(['run.started']);
-    expect(assertVisible).toHaveBeenCalledTimes(2);
-    expect(journal.readEventsOnce).toHaveBeenCalledTimes(2);
-  });
-
-  it('bounds a large blocking read to the same permission window as replay pages', async () => {
-    const assertVisible = vi
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValue(new Error('gone'));
-    const journal = {
-      getStreamHistoryPage: vi
-        .fn()
-        .mockResolvedValueOnce({ available: true, events: [], hasMore: false, nextCursor: '0' }),
-      readEventsOnce: vi.fn().mockResolvedValueOnce({
-        events: Array.from({ length: 201 }, (_, i) =>
-          ev('stream_chunk', { chunkType: 'text', content: String(i) }, i + 1 + '-0'),
-        ),
-        lastEventId: '201-0',
-      }),
-    };
-    const readRun = vi.fn().mockResolvedValue({ interventions: [], run: { status: 'running' } });
-    const events = await collect(
-      runEventStream({ assertVisible, journal, readRun, runId: 'op-1', pollMs: 1 }),
-    );
-    expect(events).toHaveLength(200);
-    expect(events.at(-1).id).toBe('200-0');
-    expect(assertVisible).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not emit the settled result when its source disappears during the last journal check', async () => {
-    const assertVisible = vi.fn().mockRejectedValue(new Error('gone'));
-    const journal = {
-      getStreamHistoryPage: vi
-        .fn()
-        .mockResolvedValue({ available: false, events: [], hasMore: false, nextCursor: '0' }),
-    };
-    const readRun = vi.fn().mockResolvedValue({
-      interventions: [],
-      run: { result: { content: 'withdrawn' }, status: 'completed' },
-    });
-    const events = await collect(
-      runEventStream({ assertVisible, journal, readRun, runId: 'op-1' }),
-    );
-    expect(events).toEqual([]);
-    expect(journal.getStreamHistoryPage).toHaveBeenCalledTimes(2);
-    expect(assertVisible).toHaveBeenCalledTimes(1);
-  });
-
-  it('rechecks a page stalled by a slow SSE reader', async () => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(5000);
-    try {
-      const journal = {
-        getStreamHistoryPage: vi.fn().mockResolvedValue({
-          available: true,
-          events: [
-            ev('agent_runtime_init', {}, '1-0'),
-            ev('stream_chunk', { chunkType: 'text', content: 'withdrawn' }, '2-0'),
-          ],
-          hasMore: false,
-          nextCursor: '2-0',
-        }),
-      };
-      const assertVisible = vi
-        .fn()
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValue(new Error('revoked'));
-      const stream = runEventStream({ journal, assertVisible, readRun: vi.fn(), runId: 'op-1' });
-      await expect(stream.next()).resolves.toMatchObject({ done: false, value: { id: '1-0' } });
-      clock.mockReturnValue(6200);
-      await expect(stream.next()).resolves.toMatchObject({ done: true });
-      expect(assertVisible).toHaveBeenCalledTimes(2);
-      expect(journal.getStreamHistoryPage).toHaveBeenCalledTimes(1);
-    } finally {
-      clock.mockRestore();
-    }
-  });
-
   it('closes a parked run with its interventions', async () => {
     const journal = {
       getStreamHistoryPage: vi.fn().mockResolvedValueOnce({
@@ -203,7 +91,6 @@ describe('runEventStream', () => {
     };
     const events = await collect(
       runEventStream({
-        assertVisible: vi.fn(),
         journal,
         readRun: async () => ({
           interventions: [intervention as any],
@@ -243,9 +130,7 @@ describe('runEventStream', () => {
       .mockResolvedValueOnce({ interventions: [], run: { status: 'queued' } })
       .mockResolvedValue({ interventions: [], run: { status: 'cancelled' } });
 
-    const events = await collect(
-      runEventStream({ assertVisible: vi.fn(), journal, pollMs: 1, readRun, runId: 'op-1' }),
-    );
+    const events = await collect(runEventStream({ journal, pollMs: 1, readRun, runId: 'op-1' }));
 
     expect(events.map((event) => event.type)).toEqual(['run.cancelled']);
   });
@@ -258,7 +143,6 @@ describe('runEventStream', () => {
     };
     const events = await collect(
       runEventStream({
-        assertVisible: vi.fn(),
         after: '9-0',
         journal,
         readRun: async () => ({
@@ -312,14 +196,7 @@ describe('runEventStream', () => {
     );
 
     const events = await collect(
-      runEventStream({
-        assertVisible: vi.fn(),
-        journal,
-        pollMs: 1,
-        readRun,
-        runId: 'op-1',
-        statusCheckMs: 0,
-      }),
+      runEventStream({ journal, pollMs: 1, readRun, runId: 'op-1', statusCheckMs: 0 }),
     );
 
     expect(events.map((event) => event.type)).toEqual([
@@ -351,7 +228,7 @@ describe('runEventStream', () => {
     };
     const readRun = vi.fn().mockResolvedValue({ interventions: [], run: { status: 'cancelled' } });
 
-    await collect(runEventStream({ assertVisible: vi.fn(), journal, readRun, runId: 'op-1' }));
+    await collect(runEventStream({ journal, readRun, runId: 'op-1' }));
 
     // Once, for the end event — never as a poll in between.
     expect(readRun).toHaveBeenCalledTimes(1);
@@ -371,7 +248,6 @@ describe('runEventStream', () => {
 
     await collect(
       runEventStream({
-        assertVisible: vi.fn(),
         after: '1-0',
         followBlockMs: 0,
         journal,

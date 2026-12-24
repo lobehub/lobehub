@@ -24,7 +24,6 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
 const notFound = () => Object.assign(new Error('Run not found'), { name: 'NotFoundError' });
 
 const service = {
-  assertRunVisible: vi.fn(),
   cancelRun: vi.fn(),
   createRun: vi.fn(),
   getRun: vi.fn(),
@@ -88,7 +87,6 @@ const request = (
 
 beforeEach(() => {
   vi.clearAllMocks();
-  service.assertRunVisible.mockResolvedValue(undefined);
   constructed.length = 0;
 });
 
@@ -298,41 +296,7 @@ describe('GET /runs/:id/events', () => {
     expect(text).not.toContain('message_patch');
     expect(text).toContain('event: run.completed');
     expect(text).toContain('"content":"Done."');
-    expect(service.assertRunVisible).toHaveBeenCalledExactlyOnceWith('op-1');
     expect(journal.getStreamHistoryPage).toHaveBeenCalledWith('op-1', '0', 200);
-  });
-
-  it('rechecks each buffered page before writing it and closes on deletion', async () => {
-    service.requireRun.mockResolvedValue({ id: 'op-1' });
-    service.snapshot.mockResolvedValue({ interventions: [], run: { status: 'cancelled' } });
-    let deleted = false;
-    service.assertRunVisible.mockImplementation(async () => {
-      if (deleted) throw notFound();
-    });
-    const delta = (n: number, content: string) => ({
-      data: { chunkType: 'text', content },
-      id: n + '-0',
-      stepIndex: 0,
-      timestamp: n,
-      type: 'stream_chunk',
-    });
-    journal.getStreamHistoryPage
-      .mockResolvedValueOnce({
-        ...page([delta(1, 'visible'), delta(2, 'before')], '2-0'),
-        hasMore: true,
-      })
-      .mockImplementationOnce(async () => {
-        deleted = true;
-        return page([delta(3, 'withdrawn')], '3-0');
-      });
-    const res = await request('/op-1/events', { scopes: ['run:read'] });
-    const text = await res.text();
-    expect(text).toContain('visible');
-    expect(text).toContain('before');
-    expect(text).not.toContain('withdrawn');
-    expect(text).not.toContain('Run not found');
-    expect(service.assertRunVisible).toHaveBeenCalledTimes(2);
-    expect(service.snapshot).not.toHaveBeenCalled();
   });
 
   it('resumes after Last-Event-ID', async () => {

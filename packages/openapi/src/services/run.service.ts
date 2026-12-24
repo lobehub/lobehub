@@ -10,7 +10,6 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { type AgentOperationItem, agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { readableOperationSource } from '@/database/utils/operationSource';
 import {
   createAgentStateManager,
   createStreamEventManager,
@@ -251,27 +250,22 @@ export class RunRestService extends BaseService {
 
   // ==================== Access ====================
 
-  /** Recheck a live stream without loading the run's payload or runtime state. */
-  assertRunVisible(id: string): Promise<void> {
-    return assertOperationVisibleToCaller({
-      db: this.db,
-      operationId: id,
-      userId: this.userId,
-      workspaceId: this.workspaceId,
-    });
-  }
-
   /**
    * The run row, when the caller may see it in the workspace the request acts
    * in. Ids are not bearer tokens: anything else is a 404, so the API does not
    * confirm which runs exist.
    */
   async requireRun(id: string, options?: { legacyRuntime?: boolean }): Promise<AgentOperationItem> {
-    await this.assertRunVisible(id);
+    await assertOperationVisibleToCaller({
+      db: this.db,
+      operationId: id,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
     const [row] = await this.db
       .select()
       .from(agentOperations)
-      .where(and(eq(agentOperations.id, id), readableOperationSource()))
+      .where(eq(agentOperations.id, id))
       .limit(1);
     // A run belongs to exactly one scope: the personal space or one workspace.
     if (!row || (row.workspaceId ?? undefined) !== this.workspaceId) {

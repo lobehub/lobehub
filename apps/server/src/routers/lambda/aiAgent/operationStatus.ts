@@ -8,24 +8,15 @@ import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
-import { assertCanViewTopicTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import {
   assertOperationStreamReadable,
   assertOperationVisibleToCaller,
-  readableInterventionIds,
 } from '@/server/routers/lambda/_helpers/operationReadGuard';
 
 import { aiAgentBaseProcedure, aiAgentProcedure } from './procedures';
 import { createUiMessageFileUrlResolver } from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
-
-// The thread table predates task status. Project the same default used by
-// ThreadModel.create for historical rows, without changing the stored value.
-const taskThreadStatus = z
-  .enum(ThreadStatus)
-  .nullable()
-  .transform((status) => status ?? ThreadStatus.Active);
 
 const extractTaskErrorMessage = (error: unknown): string | undefined => {
   if (!error || typeof error !== 'object') return undefined;
@@ -108,22 +99,18 @@ export const operationStatusRouter = router({
   getOperationStreamHistory: aiAgentBaseProcedure
     .input(GetOperationStreamHistorySchema)
     .query(async ({ input, ctx }) => {
-      const scope = {
+      await assertOperationStreamReadable({
         db: ctx.serverDB,
         operationId: input.operationId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      };
-      const initial = await assertOperationStreamReadable(scope);
-      const page = await createStreamEventManager().getStreamHistoryPage(
+      });
+
+      return createStreamEventManager().getStreamHistoryPage(
         input.operationId,
         input.cursor,
         input.limit,
       );
-      // Do not fall back to stale runtime metadata if the row disappeared mid-read.
-      if (initial === 'persisted') await assertOperationVisibleToCaller(scope);
-      else await assertOperationStreamReadable(scope);
-      return page;
     }),
 
   getOperationStatus: aiAgentProcedure
@@ -137,13 +124,12 @@ export const operationStatusRouter = router({
 
       log('Getting operation status for %s', operationId);
 
-      const scope = {
+      await assertOperationVisibleToCaller({
         db: ctx.serverDB,
         operationId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      };
-      await assertOperationVisibleToCaller(scope);
+      });
 
       // Get operation status using AgentRuntimeService
       const operationStatus = await ctx.agentRuntimeService.getOperationStatus({
@@ -152,7 +138,6 @@ export const operationStatusRouter = router({
         operationId,
       });
 
-      await assertOperationVisibleToCaller(scope);
       return operationStatus;
     }),
   getPendingInterventions: aiAgentProcedure
@@ -166,9 +151,13 @@ export const operationStatusRouter = router({
       // resolve to a run the caller may see, and the user-wide listing may only
       // ever enumerate the CALLER's own runs — `input.userId` is not a way to
       // read another user's pending interventions.
-      const scope = { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId };
       if (operationId) {
-        await assertOperationVisibleToCaller({ ...scope, operationId });
+        await assertOperationVisibleToCaller({
+          db: ctx.serverDB,
+          operationId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
       } else if (userId && userId !== ctx.userId) {
         throw new TRPCError({
           code: 'FORBIDDEN',
@@ -182,18 +171,7 @@ export const operationStatusRouter = router({
         userId: operationId ? undefined : ctx.userId,
       });
 
-      if (operationId) {
-        await assertOperationVisibleToCaller({ ...scope, operationId });
-        return result;
-      }
-      const ids = await readableInterventionIds(
-        scope,
-        result.pendingInterventions.map((item) => item.operationId),
-      );
-      const pendingInterventions = result.pendingInterventions.filter((item) =>
-        ids.has(item.operationId),
-      );
-      return { ...result, pendingInterventions, totalCount: pendingInterventions.length };
+      return result;
     }),
   /**
    * Get SubAgent task execution status
@@ -221,20 +199,15 @@ export const operationStatusRouter = router({
 
       log('getSubAgentTaskStatus: threadId=%s', threadId);
 
-      // A thread can outlive its parent in the recycle bin. Old threads
-      // without an operation id still use the parent's ordinary read policy.
-      const readThread = async (expectedTopicId?: string) => {
-        const row = await ctx.threadModel.findVisibleById(threadId);
-        if (!row || (expectedTopicId && row.topicId !== expectedTopicId))
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'Thread not found' });
-        if (ctx.workspaceId)
-          await assertCanViewTopicTargets(
-            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
-            [row.topicId],
-          );
-        return row;
-      };
-      const thread = await readThread();
+      // 1. Find thread by threadId
+      const thread = await ctx.threadModel.findById(threadId);
+
+      if (!thread) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'Thread not found',
+        });
+      }
 
       // 2. Map Thread status to task status
       const threadStatusToTaskStatus: Record<string, TaskStatusResult['status']> = {
@@ -248,8 +221,7 @@ export const operationStatusRouter = router({
         [ThreadStatus.Todo]: 'processing',
       };
 
-      const taskStatus =
-        threadStatusToTaskStatus[taskThreadStatus.parse(thread.status)] || 'processing';
+      const taskStatus = threadStatusToTaskStatus[thread.status] || 'processing';
       const metadata = thread.metadata;
 
       // 3. Try to get real-time status from Redis (for active tasks)
@@ -364,19 +336,10 @@ export const operationStatusRouter = router({
         }
       }
 
-      // 5. Query thread messages for result content or current activity
-      const threadMessages = await ctx.messageModel.query(
-        { threadId },
-        {
-          postProcessUrl: createUiMessageFileUrlResolver(),
-        },
-      );
-
-      // 6. Recheck after polling and file URL resolution. Never return the
-      // stale title, result or message list if access changed in flight.
-      const updatedThread = await readThread(thread.topicId);
-      const updatedMetadata = updatedThread.metadata;
-      const updatedStatus = taskThreadStatus.parse(updatedThread.status);
+      // 5. Re-fetch thread to get updated metadata
+      const updatedThread = await ctx.threadModel.findById(threadId);
+      const updatedMetadata = updatedThread?.metadata ?? metadata;
+      const updatedStatus = updatedThread?.status ?? thread.status;
       const updatedTaskStatus = threadStatusToTaskStatus[updatedStatus] || 'processing';
 
       if (updatedTaskStatus === 'failed') {
@@ -387,6 +350,13 @@ export const operationStatusRouter = router({
         });
       }
 
+      // 6. Query thread messages for result content or current activity
+      const threadMessages = await ctx.messageModel.query(
+        { threadId },
+        {
+          postProcessUrl: createUiMessageFileUrlResolver(),
+        },
+      );
       const sortedMessages = threadMessages.sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );

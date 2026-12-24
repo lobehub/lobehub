@@ -33,52 +33,64 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-describe('operation source lifetime on the original schema', () => {
-  for (const [key, table] of [
-    ['topicId', topics],
-    ['threadId', threads],
-    ['agentId', agents],
-  ] as const) {
-    it(`rejects a purged ${key} after FK detachment, even across metadata writes`, async () => {
-      await db.delete(table).where(eq(table.id, scope[key]));
-      await db
-        .update(ops)
-        .set({ metadata: { other: true } })
-        .where(eq(ops.id, operation.id));
-      expect(await model.findById(operation.id)).toMatchObject({ [key]: null, status: 'done' });
-      expect(await model.findOwnOperationById(operation.id)).toBeNull();
-      expect(await model.stillReadable([{ ...operation, [key]: null }])).toBe(false);
-      expect(await model.listByTopic(scope.topicId)).toEqual([]);
-    });
+const makeGo = (metadata: Record<string, unknown> = {}) =>
+  db
+    .update(ops)
+    .set({ metadata: { loop: metadata } })
+    .where(eq(ops.id, operation.id));
 
-    it(`honors trash and restoration on ${key}`, async () => {
-      await db
-        .update(table)
-        .set({ isDeleted: true, deletedAt: new Date() })
-        .where(eq(table.id, scope[key]));
-      expect(await model.findOwnOperationById(operation.id)).toBeNull();
-      expect(await model.listByTopic(scope.topicId)).toEqual([]);
-      await db
-        .update(table)
-        .set({ isDeleted: null, deletedAt: null })
-        .where(eq(table.id, scope[key]));
-      expect((await model.findOwnOperationById(operation.id))?.id).toBe(operation.id);
+describe('runs a creator can read', () => {
+  for (const engine of ['legacy', 'Go']) {
+    describe(engine, () => {
+      beforeEach(async () => {
+        if (engine === 'Go') await makeGo();
+      });
+
+      for (const [key, table] of [
+        ['topicId', topics],
+        ['threadId', threads],
+        ['agentId', agents],
+      ] as const)
+        it(`keeps a run whose ${key} is in the trash or gone`, async () => {
+          await db
+            .update(table)
+            .set({ deletedAt: new Date(), isDeleted: true })
+            .where(eq(table.id, scope[key]));
+          expect(await model.findOwnOperationById(operation.id)).toMatchObject({
+            [key]: scope[key],
+          });
+          await db.delete(table).where(eq(table.id, scope[key]));
+          expect(await model.findOwnOperationById(operation.id)).toMatchObject({ [key]: null });
+          // Whoever read it before the deletion has to look again.
+          expect(await model.stillReadable([operation])).toBe(false);
+        });
+
+      it('includes runs of a Channel', async () => {
+        await db.update(topics).set({ trigger: 'channel' }).where(eq(topics.id, scope.topicId));
+        expect(await model.listByTopic(scope.topicId)).toHaveLength(1);
+        expect(await model.stillReadable([operation])).toBe(true);
+      });
+
+      it('leaves out runs of a share visitor', async () => {
+        await db.insert(users).values({ id: 'op-source-visitor' });
+        await db
+          .update(topics)
+          .set({ senderId: 'op-source-visitor' })
+          .where(eq(topics.id, scope.topicId));
+        expect(await model.findOwnOperationById(operation.id)).toBeNull();
+        expect(await model.listByTopic(scope.topicId)).toEqual([]);
+        await db.delete(users).where(eq(users.id, 'op-source-visitor'));
+      });
     });
   }
 
-  it('rejects a record after owner deletion while preserving the audit row', async () => {
-    await db.delete(users).where(eq(users.id, userId));
-    expect(await model.findById(operation.id)).toMatchObject({ status: 'done' });
-    expect(await model.findOwnOperationById(operation.id)).toBeNull();
+  it('includes old runs that never had a topic', async () => {
+    await db.insert(ops).values({ id: 'op-ambiguous', status: 'done', userId });
+    expect((await model.findOwnOperationById('op-ambiguous'))?.id).toBe('op-ambiguous');
   });
+});
 
-  it('distinguishes a confirmed topicless source from an ambiguous old NULL', async () => {
-    await model.recordStart({ operationId: 'op-no-topic' });
-    await db.insert(ops).values({ id: 'op-ambiguous', userId, status: 'done' });
-    expect((await model.findOwnOperationById('op-no-topic'))?.id).toBe('op-no-topic');
-    expect(await model.findOwnOperationById('op-ambiguous')).toBeNull();
-  });
-
+describe('runs of the Go engine', () => {
   it('does not let legacy writers initialize, complete or replace an owned Go turn', async () => {
     const original = { loop: { deploymentId: 'local', phase: 'queued' } };
     await db
@@ -138,23 +150,11 @@ describe('operation source lifetime on the original schema', () => {
     },
   );
 
-  it('rechecks bindings across callers and after a visitor took over', async () => {
+  it('stay hidden after the topic of a share visitor is gone', async () => {
     expect(await model.stillReadable([operation])).toBe(true);
     expect(await new AgentOperationModel(db, 'another').stillReadable([operation])).toBe(false);
-    await db
-      .update(ops)
-      .set({ metadata: { loop: { agentShare: {} } } })
-      .where(eq(ops.id, operation.id));
-    expect(await model.stillReadable([operation])).toBe(false);
-  });
-
-  it('isolates Channel and visitor operations', async () => {
-    await db.update(topics).set({ trigger: 'channel' }).where(eq(topics.id, scope.topicId));
-    expect(await model.stillReadable([operation])).toBe(false);
-    await db
-      .update(ops)
-      .set({ topicId: null, threadId: null, metadata: { loop: { agentShare: {} } } })
-      .where(eq(ops.id, operation.id));
+    await makeGo({ agentShare: {} });
+    await db.delete(topics).where(eq(topics.id, scope.topicId));
     expect(await model.findOwnOperationById(operation.id)).toBeNull();
   });
 });
