@@ -2,6 +2,7 @@ import type { AgentInstruction, AgentState } from '@lobechat/agent-runtime';
 import type { ChatToolPayload, ConversationContext, UIChatMessage } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aiAgentService } from '@/services/aiAgent';
 import { messageService } from '@/services/message';
 import type * as ClientExecutors from '@/store/chat/agents/transports/createClientRuntimeExecutors';
 import {
@@ -304,6 +305,43 @@ describe('approving a tool of a browser-run conversation', () => {
     ).rejects.toThrow('offline');
 
     expect(getStagedToolArguments()).toEqual({ 'tool-c': { path: 'edited' } });
+  });
+
+  it('closes the whole batch in the browser when the card is stopped', async () => {
+    seed(['a', 'b']);
+    stageToolArguments('tool-a', { path: 'edited' });
+    const stopOnServer = vi.spyOn(aiAgentService, 'stopPendingApproval');
+    const store = useChatStore.getState();
+
+    await store.stopPendingApproval(['tool-a', 'tool-b'], context);
+
+    expect(stopOnServer).not.toHaveBeenCalled();
+    for (const id of ['tool-a', 'tool-b']) {
+      expect(rowOf(id).pluginIntervention?.status).toBe('aborted');
+      expect(rowOf(id).content).toBe('Tool execution was aborted by user.');
+      expect(shownStatus(id)).toBe('aborted');
+    }
+    expect(executed).toEqual([]);
+    expect(llm.call).not.toHaveBeenCalled();
+    expect(getStagedToolArguments()['tool-a']).toBeUndefined();
+    expect(store.updateTopicStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'active', topicId: 'topic' }),
+    );
+  });
+
+  it('keeps the card and its edit when the stop cannot be saved', async () => {
+    seed(['a']);
+    stageToolArguments('tool-a', { path: 'edited' });
+    const store = useChatStore.getState();
+    vi.mocked(messageService.updateMessagePlugin).mockRejectedValueOnce(new Error('offline'));
+
+    await expect(store.stopPendingApproval(['tool-a'], context)).rejects.toThrow('offline');
+    expect(shownStatus('tool-a')).toBe('pending');
+    expect(getStagedToolArguments()['tool-a']).toEqual({ path: 'edited' });
+    expect(store.updateTopicStatus).not.toHaveBeenCalled();
+
+    await store.stopPendingApproval(['tool-a'], context);
+    expect(rowOf('tool-a').pluginIntervention?.status).toBe('aborted');
   });
 
   it('continues the model after the only pending call is rejected', async () => {

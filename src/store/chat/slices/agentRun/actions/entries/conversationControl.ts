@@ -1,5 +1,6 @@
 // Disable the auto sort key eslint rule to make the code more logic and readable
 import {
+  ABORTED_TOOL_CONTENT,
   type AgentRuntimeContext,
   type HumanApprovedToolPayload,
   toolCallFromMessage,
@@ -834,6 +835,28 @@ export class ConversationControlActionImpl {
     }
   };
 
+  /** The server has no record of a run parked in the browser, so its rows are closed from here. */
+  #stopClientBatch = async (ids: string[], context: ConversationContext): Promise<void> => {
+    const rollback = this.#interventions.applyLocalDecision(
+      ids,
+      { status: 'aborted' },
+      { context },
+    );
+    const { optimisticUpdateMessageContent, optimisticUpdateMessagePlugin } = this.#get();
+    try {
+      for (const id of ids) {
+        const intervention = { status: 'aborted' as const };
+        await optimisticUpdateMessageContent(id, ABORTED_TOOL_CONTENT, undefined, { context });
+        await optimisticUpdateMessagePlugin(id, { intervention }, { context });
+        this.#interventions.settle([id]);
+      }
+    } catch (error) {
+      rollback();
+      throw error;
+    }
+    this.#writeTopicStatus(context, 'active');
+  };
+
   /** Stop the authoritative sealed batch; a parked run no longer has an active client operation. */
   stopPendingApproval = async (
     toolMessageIds: string[],
@@ -878,6 +901,9 @@ export class ConversationControlActionImpl {
     const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
 
     try {
+      if (targets.every((message) => message?.pluginIntervention?.runtimeType === 'client'))
+        return await this.#stopClientBatch(addressable, effectiveContext);
+
       const sourceResolution = await this.tryResolveAgentInterventionBySource({
         action: { scope: 'operation', type: 'stop' },
         context: effectiveContext,
