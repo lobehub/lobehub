@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  builtinToolIdentifierCandidates,
   getActivePluginIds,
   getAutoPluginIds,
   getConnectorMode,
@@ -307,5 +308,12 @@ describe('renamed builtin tool identifiers', () => {
     expect(
       normalizeBuiltinToolIdentifiers(['lobe-calculator', 'lobe-task', 'builtin-calculator']),
     ).toEqual(['builtin-calculator', 'lobe-task']);
+  });
+
+  it('lists every id a stored row may carry, current first', () => {
+    const ids = ['builtin-calculator', 'lobe-calculator'];
+    expect(builtinToolIdentifierCandidates('builtin-calculator')).toEqual(ids);
+    expect(builtinToolIdentifierCandidates('lobe-calculator')).toEqual(ids);
+    expect(builtinToolIdentifierCandidates('gmail')).toEqual(['gmail']);
   });
 });

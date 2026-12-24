@@ -76,6 +76,16 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
 export const normalizeBuiltinToolIdentifier = (identifier: string): string =>
   RENAMED_BUILTIN_TOOL_IDENTIFIERS.get(identifier) ?? identifier;
 
+/**
+ * Every id a builtin tool's stored rows may carry, current first: a connector
+ * row, which holds the user's per-tool permissions, keeps the id it was made under.
+ */
+export const builtinToolIdentifierCandidates = (identifier: string): string[] => {
+  const current = normalizeBuiltinToolIdentifier(identifier);
+  const legacy = [...RENAMED_BUILTIN_TOOL_IDENTIFIERS].filter(([, id]) => id === current);
+  return [current, ...legacy.map(([id]) => id)];
+};
+
 /** {@link normalizeBuiltinToolIdentifier} over a stored id list, without duplicates. */
 export const normalizeBuiltinToolIdentifiers = (identifiers: readonly string[]): string[] => [
   ...new Set(identifiers.map(normalizeBuiltinToolIdentifier)),
