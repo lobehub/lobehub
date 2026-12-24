@@ -18,7 +18,6 @@ export class ClientRelayUnavailable extends ConnectError {
 export class LoopRefusedError extends TRPCError {
   constructor(message: string) {
     super({ code: 'PRECONDITION_FAILED', message });
-    this.name = 'LoopRefusedError';
   }
 }
 
