@@ -66,6 +66,9 @@ const identitySchema = z.object({
   toolCallId: z.string().min(1),
   toolMessageId: z.string().optional(),
 });
+/** The Go engine waits for its own calls. A view makes one without the turn. */
+const isCallOfTurn = ({ operationId, sourceToolCallId }: z.infer<typeof identitySchema>) =>
+  isTurn(operationId) && !sourceToolCallId;
 const itemIdSchema = z.union([z.string().uuid(), z.string().max(1024).refine(isTurnQuestion)]);
 const responseSchema = z
   .object({
@@ -155,7 +158,7 @@ export const mcpElicitationRouter = router({
         input.delegation,
         input.deadline,
       );
-      if (isTurn(input.identity.operationId))
+      if (isCallOfTurn(input.identity))
         return {
           claimed: await claimDeviceCall(
             turnServices(ctx.serverDB).store,
@@ -326,7 +329,7 @@ export const mcpElicitationRouter = router({
       );
       const checkpoint = input.checkpoint as McpElicitationCheckpoint | undefined;
       const waiting = signal ?? AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-      if (isTurn(input.identity.operationId))
+      if (isCallOfTurn(input.identity))
         return askFromDevice(
           turnServices(ctx.serverDB).store,
           {

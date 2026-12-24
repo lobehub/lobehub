@@ -161,11 +161,11 @@ export class McpInvocationModel {
     return { interactions: claimedInteractions, clients: claimedClients };
   }
 
-  private ownership = () =>
-    and(
-      legacyOperation(),
-      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agentOperations),
-    );
+  /** Also turns of the Go engine, which know nothing of the calls their views make. */
+  private anyOwned = () =>
+    buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agentOperations);
+
+  private ownership = () => and(legacyOperation(), this.anyOwned());
 
   /** Only open MCP rows and their public projection; never scan or fetch historical plugin JSON. */
   async listPending(topicId: string, threadId?: string | null): Promise<PendingMcpElicitation[]> {
@@ -189,7 +189,7 @@ export class McpInvocationModel {
       .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
       .where(
         and(
-          this.ownership(),
+          this.anyOwned(),
           eq(agentInterventions.userId, this.userId),
           sql`${agentInterventions.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
           eq(messages.userId, this.userId),
@@ -371,7 +371,7 @@ export class McpInvocationModel {
         .from(agentOperations)
         .where(
           and(
-            this.ownership(),
+            this.anyOwned(),
             eq(agentOperations.userId, this.userId),
             eq(agentOperations.id, identity.operationId),
           ),
@@ -394,7 +394,7 @@ export class McpInvocationModel {
         })
         .where(
           and(
-            this.ownership(),
+            this.anyOwned(),
             eq(agentOperations.userId, this.userId),
             eq(agentOperations.id, identity.operationId),
           ),
@@ -412,7 +412,7 @@ export class McpInvocationModel {
       })
       .where(
         and(
-          this.ownership(),
+          this.anyOwned(),
           eq(agentOperations.userId, this.userId),
           eq(agentOperations.id, identity.operationId),
         ),

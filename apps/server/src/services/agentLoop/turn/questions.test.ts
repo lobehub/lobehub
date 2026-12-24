@@ -187,3 +187,46 @@ describe('an answer', () => {
     expect(await pending()).toEqual([]);
   });
 });
+
+// The view calls the tool itself, so the turn knows nothing of the call, and may have ended.
+it('a question of a view that a result shows is answered without the turn', async () => {
+  await db.update(agentOperations).set({ status: 'done' }).where(eq(agentOperations.id, turnId));
+  await db
+    .update(messages)
+    .set({ metadata: { operationId: turnId } as never })
+    .where(eq(messages.id, ids.assistant));
+  const { deadlineMs: deadline, requests } = question('From the view?');
+  const identity = {
+    apiName: 'refresh',
+    assistantMessageId: ids.assistant,
+    identifier: call.identifier,
+    operationId: turnId,
+    sourceToolCallId: ids.toolCall,
+    toolCallId: `${ids.toolCall}:refresh:1`,
+  };
+  // A device says first that it runs the call.
+  const producer = { deadline, fingerprint: 'a'.repeat(64), identity };
+  const other = '6c5b4d0e-7f0f-4c39-9a50-2f7c7f1c0a03';
+  expect(await api().beginProducer({ ...producer, producerId: resolutionRequestId })).toMatchObject(
+    {
+      claimed: true,
+    },
+  );
+  expect(await api().beginProducer({ ...producer, producerId: other })).toMatchObject({
+    claimed: false,
+  });
+  const asked = api().legacyRequest({ deadline, identity, request: requests.name });
+  asked.catch(() => {});
+  const id = await vi.waitFor(async () => {
+    const found = (await pending()).find(({ apiName }) => apiName === 'refresh');
+    expect(found).toBeTruthy();
+    return found!.id;
+  }, 4000);
+  await api().resolve({
+    itemId: id,
+    resolutionRequestId,
+    responses: { input: ann.name },
+  });
+  expect(await asked).toEqual(ann.name);
+  expect(turn.signal).not.toHaveBeenCalled();
+});

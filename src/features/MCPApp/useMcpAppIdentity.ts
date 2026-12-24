@@ -60,8 +60,10 @@ export const useMcpAppInvocationSource = (
     // A bare op_nanoid is the browser-local client runtime id and is not a
     // durable server anchor. Current server and client MCP rows carry the
     // explicit mcpInvocationOperationId above; without one, omit elicitation
-    // rather than attaching an identity the server must reject.
-    const browserLocalOperationId = operationId.startsWith('op_');
+    // rather than attaching an identity the server must reject. The server names
+    // the turns of the Go engine, whose tools leave no such anchor.
+    const browserLocalOperationId =
+      operationId.startsWith('op_') && !operationId.startsWith('op_go_');
     if (
       browserLocalOperationId &&
       typeof durableOperationId !== 'string' &&
