@@ -862,7 +862,7 @@ describe('AgentRuntimeService', () => {
         stepIndex: 0,
       } as any);
 
-      expect(interruptSpy).toHaveBeenCalledWith('member-op-1');
+      expect(interruptSpy).toHaveBeenCalledWith('member-op-1', { deferParkSettle: true });
       expect(bridgeSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           onComplete: 'resume',
@@ -872,6 +872,30 @@ describe('AgentRuntimeService', () => {
         }),
       );
       expect(result.nextStepScheduled).toBe(true);
+    });
+
+    it('ends a member parked on an async tool, after its timeout is reported', async () => {
+      mockCoordinator.loadAgentState.mockResolvedValue({ status: 'waiting_for_async_tool' });
+      vi.spyOn((service as any).agentOperationModel, 'settleAsyncToolWait').mockResolvedValue(true);
+      const dispatchHooks = vi
+        .spyOn((service as any).completionLifecycle, 'dispatchHooks')
+        .mockResolvedValue(undefined);
+      const bridgeSpy = vi.spyOn(service, 'completeGroupActionMember').mockResolvedValue(true);
+
+      await service.executeStep({
+        groupMemberTimeout: timeoutParams,
+        operationId: 'member-op-1',
+        stepIndex: 0,
+      } as any);
+
+      expect(dispatchHooks).toHaveBeenCalledExactlyOnceWith(
+        'member-op-1',
+        expect.objectContaining({ status: 'interrupted' }),
+        'interrupted',
+      );
+      expect(bridgeSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        dispatchHooks.mock.invocationCallOrder[0],
+      );
     });
   });
 });

@@ -129,6 +129,14 @@ export async function isOperationInterrupted(
 export async function interruptOperation(
   deps: OperationControlDeps,
   operationId: string,
+  options?: {
+    /**
+     * Leave a parked run's row open. The caller reports the ending itself and
+     * then calls {@link settleInterruptedPark}, so the run's own `interrupted`
+     * completion cannot reach the parent before that report.
+     */
+    deferParkSettle?: boolean;
+  },
 ): Promise<boolean> {
   const state = await deps.coordinator.loadAgentState(operationId);
   if (!state) {
@@ -192,6 +200,10 @@ export async function interruptOperation(
   };
   await deps.coordinator.saveAgentState(operationId, interruptedState);
 
+  if (state.status === 'waiting_for_async_tool' && !options?.deferParkSettle) {
+    await settleInterruptedPark(deps, operationId, interruptedState);
+  }
+
   // A run parked for a client has no step that would reach a boundary and
   // settle it, so settle it here — otherwise the row and the topic stay live
   // until the wait expires. Its waiting card goes too: nothing can continue it.
@@ -217,6 +229,30 @@ export async function interruptOperation(
 
   log('[%s] Operation interrupted', operationId);
   return true;
+}
+
+/**
+ * End a stopped run that was parked on an async tool. No step is running that
+ * would reach a boundary and settle it, and a late tool result no longer
+ * resumes a stopped run. Left alone, the row stayed `waiting_for_async_tool`
+ * forever, so its thread refused every follow-up as "still finishing".
+ *
+ * A tool result that won the resume first moved the row to `running`: its step
+ * is scheduled, sees the interrupt mark and settles the run itself, so this
+ * does nothing then.
+ */
+export async function settleInterruptedPark(
+  deps: Pick<OperationControlDeps, 'agentOperationModel' | 'completionLifecycle'>,
+  operationId: string,
+  state: AgentState,
+): Promise<void> {
+  if (!(await deps.agentOperationModel.settleAsyncToolWait(operationId))) return;
+
+  await deps.completionLifecycle.dispatchHooks(
+    operationId,
+    { ...state, status: 'interrupted' },
+    'interrupted',
+  );
 }
 
 /**
