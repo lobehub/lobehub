@@ -19,6 +19,7 @@ import {
 } from '@lobechat/heterogeneous-agents/protocol';
 import { app as electronApp } from 'electron';
 
+import { redeemRunCredentials } from './gatewayDeviceServerCalls';
 import type { GatewayRunSettlement } from './gatewayRunSettlement';
 import type HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 
@@ -39,6 +40,8 @@ export interface PlatformTaskEntry {
 export interface GatewayAgentRunDeps {
   /** Records each wrapper so a run its exit leaves open is stopped on the server. */
   gatewayRuns?: Pick<GatewayRunSettlement, 'exited' | 'spawned'>;
+  /** The login of the person signed in to this app, which redeems the run's saved keys. */
+  getAccessToken?: () => Promise<string | null | undefined>;
   getServerUrl: () => Promise<string | undefined>;
   heterogeneousAgentCtr: Pick<
     HeterogeneousAgentCtr,
@@ -51,14 +54,8 @@ export interface GatewayAgentRunDeps {
   platformTasks: Map<string, PlatformTaskEntry>;
   /** The Codex login this desktop spawns with. Defaults to `$CODEX_HOME`, else `~/.codex`; tests inject it. */
   readCodexIdentity?: () => Promise<{ externalAccountId?: string } | null>;
-  /**
-   * Redeems the run's `credentialTicket` with the login of the person signed in to this app, for
-   * the saved keys they allowed the run to use.
-   */
-  redeemRunCredentials?: (
-    ticket: string,
-    serverUrl: string,
-  ) => Promise<Record<string, string> | undefined>;
+  /** Redeems the run's `credentialTicket` for the saved keys its person allowed; tests inject it. */
+  redeemRunCredentials?: typeof redeemRunCredentials;
   /**
    * The provider credential a server installed on this machine, as spawn env.
    * Defaults to the store `lh connect` shares; tests inject it.
@@ -175,11 +172,17 @@ export const executeGatewayAgentRun = async (
 
     // Redeemed last, so a rejected run never fetches them. In the child's env only, over what this
     // machine or the agent sets under the same names.
-    const credentials = request.credentialTicket
-      ? await deps
-          .redeemRunCredentials?.(request.credentialTicket, serverUrl)
-          .catch(() => undefined)
+    const { credentialTicket } = request;
+    const token = credentialTicket
+      ? await deps.getAccessToken?.().catch(() => undefined)
       : undefined;
+    const credentials =
+      credentialTicket && token
+        ? await (deps.redeemRunCredentials ?? redeemRunCredentials)(credentialTicket, {
+            serverUrl,
+            token,
+          }).catch(() => undefined)
+        : undefined;
 
     // The embedded CLI handles spawn -> adapt -> BatchIngester ->
     // heteroIngest/heteroFinish -> server -> Gateway -> clients. Wait until
