@@ -85,6 +85,7 @@ import {
 } from '@lobechat/builtin-tool-image-generation/client';
 import {
   KnowledgeBaseInspectors,
+  KnowledgeBaseInterventions,
   KnowledgeBaseManifest,
   KnowledgeBaseRenders,
 } from '@lobechat/builtin-tool-knowledge-base/client';
@@ -484,10 +485,10 @@ export const registerBuiltinToolSurfaces = (): void => {
       string,
       BuiltinIntervention
     >,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsInterventions as Record<
-      string,
-      BuiltinIntervention
-    >,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsInterventions,
+      deleteKnowledgeBase: KnowledgeBaseInterventions.deleteKnowledgeBase,
+    } as Record<string, BuiltinIntervention>,
     [ClaudeCodeIdentifier]: ClaudeCodeInterventions as Record<string, BuiltinIntervention>,
     [ANTIGRAVITY_IDENTIFIER]: {
       [ClaudeCodeApiName.AskUserQuestion]:
@@ -526,6 +527,10 @@ export const registerBuiltinToolSurfaces = (): void => {
     [GoalManifest.identifier]: GoalInterventions as Record<string, BuiltinIntervention>,
     // Goal tool calls persisted before the rename to `builtin-goal`.
     [LegacyGoalIdentifier]: GoalInterventions as Record<string, BuiltinIntervention>,
+    [KnowledgeBaseManifest.identifier]: KnowledgeBaseInterventions as Record<
+      string,
+      BuiltinIntervention
+    >,
     [LobeAgentManifest.identifier]: LobeAgentInterventions as Record<string, BuiltinIntervention>,
     [LocalSystemIdentifier]: LocalSystemInterventions as Record<string, BuiltinIntervention>,
     [McpEventsIdentifier]: McpEventsInterventions,
