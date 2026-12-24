@@ -182,3 +182,50 @@ func TestDownloadsThatTakeTooLong(t *testing.T) {
 		}
 	}
 }
+
+// A server that is down for a moment does not answer for the file. The page is
+// sent as the file, as in TypeScript, but only by the call that got it.
+func TestErrorPagesAreNotKept(t *testing.T) {
+	large := drawn(t, 2400, 1200)
+	for _, c := range []struct {
+		use        provider.Use
+		page, file []byte
+	}{
+		{provider.Content, []byte("<html>no"), []byte("RIFF file")},
+		{provider.Picture, []byte("<html>no"), []byte("RIFF file")},
+		{provider.Picture, drawn(t, 2300, 10), large},
+	} {
+		down := true
+		u, _, shelf := library(t, func(out http.ResponseWriter, _ *http.Request) {
+			if down {
+				out.WriteHeader(503)
+				_, _ = out.Write(c.page)
+				return
+			}
+			_, _ = out.Write(c.file)
+		})
+		get := func() []byte {
+			f := u.media.open(t.Context())
+			need := provider.Need{Use: c.use, Limit: provider.DownloadLimit}
+			f.Asset("https://files/1", need)
+			f.fetch()
+			asset, _ := f.Asset("https://files/1", need)
+			switch {
+			case asset.Err != nil:
+				t.Fatal(asset.Err)
+			case asset.Sent != nil:
+				return asset.Sent.Data
+			}
+			return asset.Source.Data
+		}
+		page := get()
+		down = false
+		file := get()
+		if len(page) == 0 || bytes.Equal(page, file) {
+			t.Errorf("%d: the page of an error was kept", c.use)
+		}
+		if again := get(); !bytes.Equal(again, file) || len(shelf.said) != 2 {
+			t.Errorf("%d: %d downloads", c.use, len(shelf.said))
+		}
+	}
+}
