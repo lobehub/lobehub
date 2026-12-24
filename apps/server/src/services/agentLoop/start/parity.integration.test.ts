@@ -15,13 +15,20 @@ import type { ContextFactProviders } from '@lobechat/mecha';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  aiProviders,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { AiAgentService } from '@/server/services/aiAgent';
 
-import type * as TurnClient from '../turn/client';
 import type * as Look from './look';
 import { basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
 import { openVendor } from './vendor.testHelper';
@@ -160,24 +167,6 @@ vi.mock('./look', async (original) => {
   };
 });
 
-/** LobeHub names no tool for Go to run on the device yet, though Go is able to. */
-const onDevice = vi.hoisted(() => ({ byGo: false }));
-vi.mock('../turn/client', async (original) => {
-  const module = await original<typeof TurnClient>();
-  return {
-    ...module,
-    turnClient: (deployment: Parameters<typeof module.turnClient>[0]) => {
-      const client = module.turnClient(deployment);
-      const start: typeof client.start = (request, options) => {
-        for (const tool of (onDevice.byGo && request.toolset?.tools) || [])
-          if (tool.identifier === 'lobe-local-system') tool.executor = 'device';
-        return client.start(request, options);
-      };
-      return { ...client, start };
-    },
-  };
-});
-
 const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 /** IDs made on the way and times read from the clock differ from run to run. IDs are named by their order. */
@@ -186,7 +175,7 @@ const comparable = (bodies: string[]) => {
   return bodies.map((body) =>
     body
       .replaceAll(
-        /\b(?:(op(?:_go)?|msg|thd|tpc)_(?:[\w-]{8,}|\w{1,6}(?=\.image_))|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/g,
+        /\b(?:(op(?:_go)?|msg|skl|thd|tpc)_(?:[\w-]{8,}|\w{1,6}(?=\.image_))|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/g,
         (id, kind = 'uuid') => {
           if (!known.has(id)) known.set(id, `${kind.slice(0, 2)}#${known.size}`);
           return known.get(id)!;
@@ -244,7 +233,6 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const [agentId, topicId, userId] = [id('agt'), id('tpc'), id('user')];
     const place = { agentId, db, id, topicId, userId, vendor };
     const scenario = scenarioOf(place);
-    onDevice.byGo = !!scenario.goOnDevice;
 
     await db.insert(users).values({ id: userId });
     const vault = await KeyVaultsGateKeeper.initWithEnvKey();
@@ -327,8 +315,27 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       .from(messages)
       .where(and(eq(messages.topicId, topicId), eq(messages.role, 'assistant')))
       .orderBy(messages.createdAt, messages.id);
+    // What the interface shows of a tool.
+    const cards = await db
+      .select({
+        apiName: messagePlugins.apiName,
+        arguments: messagePlugins.arguments,
+        content: messages.content,
+        error: messagePlugins.error,
+        identifier: messagePlugins.identifier,
+        state: messagePlugins.state,
+        type: messagePlugins.type,
+      })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')))
+      .orderBy(messagePlugins.toolCallId);
     return {
       answers,
+      cards: comparable(cards.map((card) => JSON.stringify(card).replaceAll(`_${unique}`, ''))),
+      deviceCalls: scenario.replies
+        .flatMap(({ calls = [] }) => calls)
+        .filter(({ name }) => name.startsWith('lobe-local-system____')).length,
       looked: { ...looked },
       summaries: scenario.summaries ?? 0,
       requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
@@ -360,7 +367,10 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     if (expected.looked.sandbox === 0) expect(actual.looked.asked).toBe(0);
     // Only a summary that a turn itself makes replaces what was listed.
     expect(actual.looked.relisted).toBe(expected.summaries);
-    if (onDevice.byGo) expect(vendor.engineCalls).toContain('dispatch');
+    // The engine calls the device itself, once for each call of the model.
+    expect(vendor.engineCalls.filter((type) => type === 'dispatch')).toHaveLength(
+      actual.deviceCalls,
+    );
     expect(worker.log.join('')).not.toMatch(/context differs|not delivered/);
     return actual.requests;
   };

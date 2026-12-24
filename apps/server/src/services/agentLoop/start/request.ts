@@ -16,6 +16,10 @@ import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapte
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks';
+import {
+  isDeviceToolIdentifier,
+  REMOTE_DEVICE_TOOL_IDENTIFIERS,
+} from '@/server/services/aiAgent/deviceToolRegistry';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
@@ -125,10 +129,17 @@ export function deviceOf(state: AgentState): MessageInitShape<typeof DeviceSchem
   };
 }
 
+/**
+ * The engine calls the device itself for these. It hands a call back when only
+ * this server can make it. The one that picks a device runs here.
+ */
+const runsOnDevice = (id: string) =>
+  isDeviceToolIdentifier(id) && !REMOTE_DEVICE_TOOL_IDENTIFIERS.has(id);
+
 export function toolOf(state: AgentState, id: string) {
   const { executorMap, manifestMap, sourceMap } = state.operationToolSet!;
   return {
-    executor: executorMap?.[id] ?? '',
+    executor: executorMap?.[id] ?? (runsOnDevice(id) ? 'device' : ''),
     identifier: id,
     manifestJson: inlineManifest(withoutConnection(manifestMap[id])),
     source: sourceMap?.[id] ?? '',

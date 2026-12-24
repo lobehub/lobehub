@@ -256,6 +256,18 @@ describe('what the engine gets', () => {
     );
     expect(materials.deviceRun).toMatchObject({ binding: { agentDeviceId: 'dev-1' } });
     expect(request.toolset!.device).toMatchObject({ id: 'dev-1' });
+    // The engine calls the device itself. Everything else runs on this server.
+    const { tools } = request.toolset!;
+    expect(tools!.filter(({ executor }) => executor).map((tool) => tool.executor)).toContain(
+      'device',
+    );
+    for (const { executor, identifier } of tools!)
+      expect([identifier, executor]).toEqual([
+        identifier,
+        ['lobe-browser', 'lobe-computer-use', 'lobe-local-system'].includes(identifier!)
+          ? 'device'
+          : '',
+      ]);
     expect((operation.metadata!.loop as AcceptedTurn).followUpSettings).toMatchObject({
       deviceId: 'dev-1',
     });

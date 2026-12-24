@@ -222,9 +222,18 @@ export const listen = async (
   };
 };
 
-/** A command says where it ran. */
-const commandAnswer = (deviceId: string) => {
-  const output = `42 on ${deviceId}`;
+/** A command says where it ran. One of them fails, and one says very much. */
+const commandAnswer = (deviceId: string, question: string) => {
+  if (question.includes('no-such-file')) {
+    const stderr = 'cat: no-such-file: No such file or directory';
+    return {
+      content: `Command failed with exit code 1.\n${stderr}`,
+      error: stderr,
+      state: { exitCode: 1, output: stderr, stderr, success: false },
+      success: false,
+    };
+  }
+  const output = question.includes('seq 1') ? 'one more line\n'.repeat(9000) : `42 on ${deviceId}`;
   return { content: output, state: { exitCode: 0, output, success: true }, success: true };
 };
 
@@ -258,7 +267,7 @@ const deviceAnswer = (path: string, body: string, devices: string[]) => {
         workingDirectory: '/work',
       },
     };
-  if (path.endsWith('/tool-call')) return commandAnswer(JSON.parse(body).deviceId);
+  if (path.endsWith('/tool-call')) return commandAnswer(JSON.parse(body).deviceId, body);
   return { data: {}, success: true };
 };
 
@@ -266,7 +275,12 @@ const deviceAnswer = (path: string, body: string, devices: string[]) => {
 const engineAnswer = ({ request, type }: DeviceQuestion, devices: string[]) => {
   const { deviceId, userId, workspaceId } = request;
   if (type !== 'lookup')
-    return { result: { result: commandAnswer(deviceId), status: 'completed' } };
+    return {
+      result: {
+        result: commandAnswer(deviceId, JSON.stringify(request)),
+        status: 'completed',
+      },
+    };
   const online = devices.includes(deviceId);
   return { info: { deviceId, online, platform: 'darwin', sessionEpoch: 1, userId, workspaceId } };
 };

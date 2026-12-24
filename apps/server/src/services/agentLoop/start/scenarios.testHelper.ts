@@ -47,8 +47,6 @@ export interface Place {
 
 export interface Scenario {
   agent?: Partial<typeof agents.$inferInsert>;
-  /** Go itself makes the calls of the device, and not the host. */
-  goOnDevice?: boolean;
   /** A second message, sent once the first one is answered. */
   next?: Partial<InternalExecAgentParams>;
   /** Adds rows before the message is sent, and says what is sent with it. */
@@ -490,6 +488,25 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       answer,
     ],
   }),
+  'a device where a command fails and another one says very much': (place) => ({
+    agent: {
+      ...agentMode,
+      agencyConfig: { boundDeviceId: place.id('device'), executionTarget: 'device' },
+    },
+    prepare: () => addDevice(place),
+    replies: [
+      activate('call_0', 'lobe-local-system'),
+      call('call_1', 'lobe-local-system____runCommand', {
+        command: 'cat no-such-file',
+        description: 'Read it',
+      }),
+      call('call_2', 'lobe-local-system____runCommand', {
+        command: 'seq 1 9000',
+        description: 'Count',
+      }),
+      answer,
+    ],
+  }),
   'a group and a member that speaks': speakingMembers({
     replies: [{ text: 'I say 42.' }],
     role: 'You are good with numbers.',
@@ -533,7 +550,6 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       ...sandboxed,
       agencyConfig: { boundDeviceId: place.id('device'), executionTarget: 'auto' },
     },
-    goOnDevice: true,
     prepare: async () => {
       await addDevice(place);
       await upload(place, 'first.png');
