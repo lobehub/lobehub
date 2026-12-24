@@ -28,6 +28,7 @@ end
 -- An action is decided once and a dispatch has one result, whatever the ID of
 -- the signal that brings it.
 local batch, size = ARGV[12], tonumber(ARGV[13])
+local void = batch ~= "" and redis.call("HEXISTS", inbox, "void:" .. batch) == 1
 local once = (kind == "decision" and "decision:" .. subject) or (kind == "result" and "result:" .. subject)
 if once then
   local first = redis.call("HGET", inbox, once)
@@ -40,9 +41,10 @@ if once then
       redis.call("HSETNX", inbox, "disputed:" .. subject, body)
       return {"conflict", once}
     end
-    redis.call("HSET", inbox, "void:" .. other, 1)
+    -- One that gave up itself takes nothing away from the other.
+    if not void then redis.call("HSET", inbox, "void:" .. other, 1) end
   end
-  if batch ~= "" and redis.call("HEXISTS", inbox, "void:" .. batch) == 1 then return {"conflict", "batch"} end
+  if void then return {"conflict", "batch"} end
 end
 if phase == "sealed" then return {"sealed"} end
 if phase == "finished" then return {"ended"} end

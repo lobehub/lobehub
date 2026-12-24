@@ -754,6 +754,21 @@ func TestDecisionsMadeTogether(t *testing.T) {
 	f.signal(l, decide("3a", "a", "three", 2), Duplicate, "")
 }
 
+// Two people decide the same three calls, and one of them gave up before.
+func TestAVoidBatchDoesNotVoidTheOneThatReplacedIt(t *testing.T) {
+	f := setup(t)
+	l := f.worker("w1", "")
+	f.start(l, "t")
+	decide := func(id, card, batch string) Signal {
+		return Signal{Turn: "t", ID: id, Kind: Decision, Subject: card, Body: []byte(id), Batch: batch, Size: 3}
+	}
+	f.signal(l, decide("1a", "a", "one"), Accepted, "")
+	f.signal(l, decide("2b", "b", "two"), Accepted, "")
+	f.signal(l, decide("2a", "a", "two"), Accepted, "")
+	f.signal(l, decide("1b", "b", "one"), Conflict, "batch")
+	f.signal(l, decide("2c", "c", "two"), Accepted, "")
+}
+
 func TestAnEventCanLetOthersGoFirst(t *testing.T) {
 	f := setup(t)
 	l := f.worker("w1", "")
