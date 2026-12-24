@@ -1,4 +1,4 @@
-import type { AgentState } from '@lobechat/agent-runtime';
+import type { AgentState, SandboxContextSnapshot } from '@lobechat/agent-runtime';
 import type { ToolDiscoveryConfig } from '@lobechat/context-engine';
 import { renamedBuiltinTools, type RuntimeAdditionalContextFragment } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
@@ -15,14 +15,12 @@ import { restrictedInstructions } from './policy';
 export type ContextInput = NonNullable<ServerCallLlmContextBuildResult['contextEngineInput']>;
 
 /** A placeholder's value may be a function the pipeline calls when it renders. */
-const evaluated = (variables: ContextInput['additionalVariables']) =>
-  variables &&
+const evaluated = (variables: Record<string, unknown> = {}, ofSandbox = false) =>
   Object.fromEntries(
-    Object.entries(variables).map(([name, value]) => [
-      name,
-      typeof value === 'function' ? (value as () => unknown)() : value,
-    ]),
-  );
+    Object.entries(variables)
+      .filter(([name]) => name.startsWith('sandbox_') === ofSandbox)
+      .map(([name, value]) => [name, typeof value === 'function' ? value() : value]),
+  ) as Record<string, unknown>;
 
 /** What LobeHub adds to the entries of the tool list, such as connected credentials. */
 const discoveryNotes = (
@@ -38,20 +36,38 @@ const discoveryNotes = (
   return notes.length > 0 ? Object.fromEntries(notes) : undefined;
 };
 
+/** What a request tells of the sandbox. */
+export interface SandboxMaterials {
+  /** Changes since the snapshot, by the user message that tells of them. */
+  changes?: ContextInput['sandboxChanges'];
+  /** Only this server reads it: what the next look compares with. */
+  snapshot?: SandboxContextSnapshot;
+  /** The changes that no message tells of yet. It goes behind all other contexts. */
+  tail?: RuntimeAdditionalContextFragment;
+  /** What the placeholders of its instructions stand for. */
+  variables: Record<string, unknown>;
+}
+
+export const sandboxMaterials = (
+  variables: Record<string, unknown> | undefined,
+  told: Omit<SandboxMaterials, 'variables'>,
+): SandboxMaterials => ({ ...told, variables: evaluated(variables, true) });
+
+/** The summary the documents and skills were listed after, if there is one. */
+export const summaryOf = (messages: { id?: string; role?: string }[] = []) =>
+  messages.findLast(({ role }) => role === 'compressedGroup')?.id;
+
 /**
  * The input of the message pipeline without what the engine works out again
- * for every request: the conversation so far, the tools offered, and what the
- * model can do. `messages` are the ones the pipeline has not touched.
+ * for every request: the conversation so far, the tools offered, the sandbox, and
+ * what the model can do. `messages` are the ones the pipeline has not touched.
  */
 export function contextInput(
   input: ContextInput,
   messages: unknown[],
   plainDiscovery: ToolDiscoveryConfig | undefined,
-  /** Not one of the contexts of the run: it changes with the sandbox. */
-  sandboxTail?: RuntimeAdditionalContextFragment,
 ) {
   const {
-    additionalContexts,
     additionalVariables,
     attachmentPreviewFileIds: _previews,
     capabilities: _capabilities,
@@ -65,6 +81,7 @@ export function contextInput(
     modelKnowledgeCutoff: _cutoff,
     planTodo,
     provider: _provider,
+    sandboxChanges: _sandbox,
     toolDiscoveryConfig,
     toolsConfig: _tools,
     ...facts
@@ -73,7 +90,6 @@ export function contextInput(
 
   return {
     ...facts,
-    additionalContexts: additionalContexts?.filter((context) => context !== sandboxTail),
     additionalVariables: evaluated(additionalVariables),
     contextReplay: contextReplay && {
       actorId: contextReplay.actorId,
@@ -85,7 +101,6 @@ export function contextInput(
     ...(planTodo && { planTodo: plan }),
     // Messages and remembered permissions keep the names they were stored with.
     renamedTools: renamedBuiltinTools(),
-    sandboxTail,
     toolDiscoveryNotes: discoveryNotes(toolDiscoveryConfig, plainDiscovery),
   };
 }
@@ -154,8 +169,9 @@ export interface MaterialsInput extends CollectedRun {
 
 /** `TurnContext.materials_json` without `toolRun`. The engine reads these names. */
 export function buildMaterials(options: MaterialsInput) {
-  const { apiMode, built, hosted, policy, state, tooling } = options;
-  if (!built.contextEngineInput) throw new Error('A turn cannot start without an agent');
+  const { apiMode, built, hosted, policy, sandbox, state, tooling } = options;
+  const { contextEngineInput, sandboxTail } = built;
+  if (!contextEngineInput) throw new Error('A turn cannot start without an agent');
   const deferred = state.operationToolSet?.deferredManifestMap;
 
   return {
@@ -169,15 +185,29 @@ export function buildMaterials(options: MaterialsInput) {
     deviceRun: deviceRun(state, { hosted }),
     execution: state.plan?.execution,
     input: contextInput(
-      built.contextEngineInput,
+      {
+        ...contextEngineInput,
+        additionalContexts: contextEngineInput.additionalContexts?.filter(
+          (context) => context !== sandboxTail,
+        ),
+      },
       messagesBefore(state),
       tooling.toolDiscoveryConfig,
-      built.sandboxTail,
     ),
+    // With this the engine asks for what the previous one looked up again before
+    // every request. It never did so for a visitor that sees nothing of the owner.
+    lookup: !state.principal?.actor?.isolatedVisitorUserId && {
+      compressionId: summaryOf(contextEngineInput.messages),
+    },
     model: modelMaterials(options),
     payload: { apiMode, toolChoice: state.toolChoice },
     policy,
     restricted: restrictedInstructions(state),
+    sandbox: sandboxMaterials(contextEngineInput.additionalVariables, {
+      changes: contextEngineInput.sandboxChanges,
+      snapshot: sandbox,
+      tail: sandboxTail,
+    }),
   };
 }
 

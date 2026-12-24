@@ -21,6 +21,8 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { AiAgentService } from '@/server/services/aiAgent';
 
+import type * as TurnClient from '../turn/client';
+import type * as Look from './look';
 import { basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
 import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
@@ -115,6 +117,8 @@ vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
   },
 }));
 
+/** How often an engine looked at the sandbox, and how often Go had the host do so. */
+const looked = vi.hoisted(() => ({ asked: 0, sandbox: 0 }));
 vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', async (original) => {
   const module = await original<typeof SandboxContext>();
   return {
@@ -125,7 +129,7 @@ vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', as
       const resolver = module.createSandboxContextResolver(options);
       return {
         ...resolver,
-        wrap: (providers: ContextFactProviders) =>
+        wrap: ({ resolveSandboxPersistence, ...providers }: ContextFactProviders) =>
           resolver.wrap({
             ...providers,
             // The query names no order. In another one the files are told again,
@@ -134,8 +138,43 @@ vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', as
               ((await providers.listSandboxFiles?.(id)) ?? []).toSorted((a, b) =>
                 a.name.localeCompare(b.name),
               ),
+            resolveSandboxPersistence: async () => {
+              looked.sandbox += 1;
+              return resolveSandboxPersistence?.();
+            },
           }),
       };
+    },
+  };
+});
+vi.mock('./look', async (original) => {
+  const { contextLooker } = await original<typeof Look>();
+  return {
+    contextLooker: (db: LobeChatDatabase): ReturnType<typeof contextLooker> => {
+      const look = contextLooker(db);
+      return async (turn, deployment) => {
+        // After a summary the lists are made again, whether there is a sandbox or not.
+        if (!turn.look.relist) looked.asked += 1;
+        return look(turn, deployment);
+      };
+    },
+  };
+});
+
+/** LobeHub names no tool for Go to run on the device yet, though Go is able to. */
+const onDevice = vi.hoisted(() => ({ byGo: false }));
+vi.mock('../turn/client', async (original) => {
+  const module = await original<typeof TurnClient>();
+  return {
+    ...module,
+    turnClient: (deployment: Parameters<typeof module.turnClient>[0]) => {
+      const client = module.turnClient(deployment);
+      const start: typeof client.start = (request, options) => {
+        for (const tool of (onDevice.byGo && request.toolset?.tools) || [])
+          if (tool.identifier === 'lobe-local-system') tool.executor = 'device';
+        return client.start(request, options);
+      };
+      return { ...client, start };
     },
   };
 });
@@ -183,6 +222,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     worker = await openWorker({
       databaseUrl: await getTestDatabaseUrl(),
       db,
+      deviceUrl: vendor.url,
       redisUrl: redisUrl!,
     });
     for (const [name, value] of Object.entries(worker.deployment))
@@ -205,6 +245,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const [agentId, topicId, userId] = [id('agt'), id('tpc'), id('user')];
     const place = { agentId, db, id, topicId, userId, vendor };
     const scenario = scenarioOf(place);
+    onDevice.byGo = !!scenario.goOnDevice;
 
     await db.insert(users).values({ id: userId });
     const vault = await KeyVaultsGateKeeper.initWithEnvKey();
@@ -242,6 +283,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const prepared = await scenario.prepare?.();
 
     vendor.plan(scenario.replies);
+    Object.assign(looked, { asked: 0, sandbox: 0 });
     const ids = { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') };
     const sends = [
       { clientIds: ids, ...scenario.send, ...prepared },
@@ -288,6 +330,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       .orderBy(messages.createdAt, messages.id);
     return {
       answers,
+      looked: { ...looked },
       requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
     };
   };
@@ -305,9 +348,17 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
           process.env.LOOP_INTEROP_DUMP,
           `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
-        JSON.stringify({ actual, expected }, null, 1),
+        JSON.stringify(
+          { actual, asked: vendor.engineCalls, expected, log: worker.log.join('') },
+          null,
+          1,
+        ),
       );
-    expect(actual).toEqual(expected);
+    expect(actual).toEqual({ ...expected, looked: actual.looked });
+    // What the previous engine does not look at costs no question either.
+    expect(actual.looked.sandbox).toBe(expected.looked.sandbox);
+    if (expected.looked.sandbox === 0) expect(actual.looked.asked).toBe(0);
+    if (onDevice.byGo) expect(vendor.engineCalls).toContain('dispatch');
     expect(worker.log.join('')).not.toMatch(/context differs|not delivered/);
     return actual.requests;
   };

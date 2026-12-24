@@ -2,6 +2,7 @@ import {
   type AgentState,
   getCompressionThresholdFor,
   resolveRunRootAgentId,
+  type SandboxContextSnapshot,
 } from '@lobechat/agent-runtime';
 import { planAttachmentPreviews } from '@lobechat/context-engine';
 import type { FrozenModelFacts } from '@lobechat/mecha';
@@ -62,6 +63,8 @@ export interface CollectedRun {
   built: ServerCallLlmContextBuildResult;
   /** Facts of the model an alias or Auto stands for. */
   executionFacts?: FrozenModelFacts;
+  /** What the request told of the sandbox, if it told anything. */
+  sandbox?: SandboxContextSnapshot;
   /** What the previous engine would start its first step with. */
   state: AgentState;
   tooling: ServerCallLlmTooling;
@@ -182,10 +185,6 @@ export async function collectContext(
   { db, messageModel, workspaceId }: Pick<ExecAgentTurnDeps, 'db' | 'messageModel' | 'workspaceId'>,
   state: AgentState,
   readSnapshots: ReadContextSnapshots,
-  bind: Pick<
-    RuntimePromptContext,
-    'bindAgentDocumentIndex' | 'bindSandboxContext' | 'bindSkillIndex'
-  > = {},
 ): Promise<CollectedRun> {
   const { modelRuntimeConfig, origin, plan, principal } = state;
   const { model, provider } = modelRuntimeConfig ?? {};
@@ -194,13 +193,16 @@ export async function collectContext(
   const tooling = resolveServerCallLlmTooling({ operationId: state.operationId, stepIndex }, state);
   const previews = await attachmentPreviews(state, state.operationToolSet?.tools);
   const invocationId = origin?.assistantMessageId;
+  let sandbox: SandboxContextSnapshot | undefined;
 
   const built = await buildServerCallLlmContext({
     contextReplay: invocationId ? { invocationId } : undefined,
     ctx: {
-      ...bind,
       agentShareVisitor: principal?.actor?.shareVisitor,
       billingAgentId: resolveRunRootAgentId(origin),
+      bindSandboxContext: (snapshot) => {
+        sandbox = snapshot;
+      },
       botContext: principal?.actor?.bot,
       messageModel,
       modelRuntimeConfig,
@@ -235,5 +237,5 @@ export async function collectContext(
     model: executionModel,
     provider,
   };
-  return { built, executionFacts: executionFacts || undefined, state, tooling };
+  return { built, executionFacts: executionFacts || undefined, sandbox, state, tooling };
 }

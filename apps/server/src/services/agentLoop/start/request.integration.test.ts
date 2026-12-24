@@ -35,6 +35,7 @@ import {
   widgetVersions,
 } from '@/database/schemas';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { QueuedFollowUp } from '@/server/services/aiAgent/steerQueue';
 import { canJoinTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
@@ -45,11 +46,12 @@ import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { HostOperation } from '../host/operation';
-import type { FinishedCall } from '../host/refresh';
+import type { ContextLook, FinishedCall } from '../host/refresh';
 import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, restart } from './launch';
-import type { Materials } from './materials';
+import { contextLooker } from './look';
+import type { Materials, SandboxMaterials } from './materials';
 import { materialsMerger, materialsRefresher } from './refresh';
 
 const userId = 'user_start_request';
@@ -140,6 +142,27 @@ async function begin(
   return { materials, operation: await operationOf(operationId), request };
 }
 
+const sandboxed = {
+  agencyConfig: { executionTarget: 'sandbox' as const },
+  plugins: ['lobe-cloud-sandbox'],
+};
+/** Files of a thread, which the messages of the topic do not show. */
+const [filesId, threadId] = ['msg_start_request_files', 'thd_start_request_files'];
+const upload = async (name: string) => {
+  const own = { id: threadId, topicId, type: 'standalone' as const, userId };
+  await db.insert(threads).values(own).onConflictDoNothing();
+  await db
+    .insert(messages)
+    .values({ agentId, id: filesId, role: 'user', threadId, topicId, userId })
+    .onConflictDoNothing();
+  const fileId = 'file_start_request_' + name;
+  await db
+    .insert(files)
+    .values({ fileType: 'text/plain', id: fileId, name, size: 1, url: name, userId });
+  await db.insert(messagesFiles).values({ fileId, messageId: filesId, userId });
+};
+const forget = (name: string) => db.delete(files).where(eq(files.id, 'file_start_request_' + name));
+
 beforeEach(async () => {
   vi.clearAllMocks();
   start.mockImplementation(async () => create(StartResponseSchema, {}));
@@ -180,10 +203,12 @@ describe('what the engine gets', () => {
       'deviceRun',
       'execution',
       'input',
+      'lookup',
       'model',
       'payload',
       'policy',
       'restricted',
+      'sandbox',
       'toolRun',
     ]);
     const names = JSON.parse(request.toolset!.definitionsJson).map(
@@ -371,6 +396,8 @@ describe('a turn started again', () => {
     const { context, ...rest } = JSON.parse(toJsonString(StartRequestSchema, request));
     const { firstMessagesJson, materialsJson, ...others } = context;
     const { toolRun, ...materials } = JSON.parse(materialsJson);
+    // It says when it was taken.
+    delete materials.sandbox.snapshot?.takenAt;
     const { run } = await openToolRuntime(
       deployment,
       request.turnId,
@@ -553,94 +580,10 @@ describe('what a call changes', () => {
     });
   });
 
-  describe('of the sandbox', () => {
-    const agent = {
-      agencyConfig: { executionTarget: 'sandbox' as const },
-      plugins: ['lobe-cloud-sandbox'],
-    };
-    const first = { name: 'first.txt', size: 1 };
-    const second = { name: 'second.txt', size: 1 };
-    const [messageId, threadId] = ['msg_start_request_files', 'thd_start_request_files'];
-    const upload = async ({ name, size }: typeof first) => {
-      const fileId = 'file_start_request_' + name;
-      await db
-        .insert(files)
-        .values({ fileType: 'text/plain', id: fileId, name, size, url: name, userId });
-      await db.insert(messagesFiles).values({ fileId, messageId, userId });
-    };
-    const forget = ({ name }: typeof first) =>
-      db.delete(files).where(eq(files.id, 'file_start_request_' + name));
-    let snapshot: unknown;
-    beforeEach(async () => {
-      snapshot = undefined;
-      await db.insert(threads).values({ id: threadId, topicId, type: 'standalone', userId });
-      await db
-        .insert(messages)
-        .values({ agentId, id: messageId, role: 'user', threadId, topicId, userId });
-      await upload(first);
-      vi.spyOn(redisService.sandboxContext, 'get').mockImplementation(async () => snapshot);
-      vi.spyOn(redisService.sandboxContext, 'set').mockImplementation(async (_, value) => {
-        snapshot = value;
-      });
-    });
-
-    it('is told after everything else until it is undone', async () => {
-      const turn = await begin({}, { enableAgentMode: true }, agent);
-      expect(await finished(turn, {})).toBeUndefined();
-
-      await upload(second);
-      const patch = await finished(turn, {});
-      expect(patch!.input).toEqual({
-        sandboxTail: {
-          content: { text: expect.stringContaining('second.txt'), type: 'text' },
-          placement: 'virtual_tail',
-          wrapper: { tag: 'sandbox_changes' },
-        },
-      });
-      expect((await merged(turn, [patch!, patch!], {})).input).toEqual(patch!.input);
-      expect(await finished(after(turn, patch), {})).toBeUndefined();
-
-      await forget(second);
-      expect((await finished(after(turn, patch), {}))!.input).toEqual({ sandboxTail: null });
-    });
-
-    it('is told after any tool that ran here, which asks for nothing else', async () => {
-      const turn = await begin({}, { enableAgentMode: true }, agent);
-      await db.insert(agents).values({ id: otherId, title: 'Newly made', userId });
-      await upload(second);
-      const step = { activatedToolIds: ['lobe-agent-management'] };
-      const call = { identifier: 'a-server', source: 'mcp' };
-      const patch = await finished(turn, call, {}, step);
-      expect(Object.keys(patch!.input)).toEqual(['sandboxTail']);
-      expect(await finished(after(turn, patch), call, {}, step)).toBeUndefined();
-    });
-
-    it('is not told again when the question says it', async () => {
-      await db.insert(messages).values({
-        agentId,
-        content: 'Before',
-        createdAt: new Date(Date.now() - 1000),
-        id: 'msg_start_request_before',
-        role: 'user',
-        topicId,
-        userId,
-      });
-      snapshot = {
-        takenAt: new Date().toISOString(),
-        uploadedFiles: { notes: [], value: [first] },
-      };
-      await upload(second);
-      const turn = await begin({}, { enableAgentMode: true }, agent);
-      expect(Object.values(turn.materials.input.sandboxChanges!)).toEqual([
-        expect.stringContaining('second.txt'),
-      ]);
-      expect(await finished(turn, {})).toBeUndefined();
-
-      await forget(second);
-      expect((await finished(turn, {}))!.input.sandboxTail.content.text).not.toContain(
-        'second.txt',
-      );
-    });
+  it('is never the sandbox, which is looked at before each request', async () => {
+    const turn = await begin({}, { enableAgentMode: true }, sandboxed);
+    await upload('second.txt');
+    expect(await finished(turn, {})).toBeUndefined();
   });
 
   it('is what an activated tool needs to know, once', async () => {
@@ -709,24 +652,19 @@ describe('what a call changes', () => {
 
     it('shows a tool what another one activated', async () => {
       vi.mocked(listCredentialFacts).mockResolvedValue([credential] as never);
-      // The sandbox is off on a device until it is asked for.
-      vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
-      onlineDevices.push({ deviceId: 'dev-1', online: true });
-      const agencyConfig = { boundDeviceId: 'dev-1', executionTarget: 'device' as const };
-      const turn = await begin({}, { enableAgentMode: true }, { agencyConfig });
+      const turn = await begin({}, { enableAgentMode: true });
       const patches = [
         await finished(turn, activator, activating('lobe-creds')),
-        await finished(turn, activator, activating('lobe-cloud-sandbox')),
+        await finished(turn, activator, activating('lobe-agent-management')),
       ] as { input: any; toolRun: string }[];
       // Alone, the last one takes back what the first one brought.
       expect(patches[0].input.additionalVariables.CREDS_LIST).toContain('KNOWN_KEY');
-      expect(patches[1].input.additionalVariables.CREDS_LIST).toBeFalsy();
+      expect(patches[1].input.additionalVariables?.CREDS_LIST).toBeFalsy();
 
-      const { CREDS_LIST: _none, ...sandbox } = patches[1].input.additionalVariables;
-      const step = { activatedToolIds: ['lobe-creds', 'lobe-cloud-sandbox'] };
+      const step = { activatedToolIds: ['lobe-creds', 'lobe-agent-management'] };
       const patch = await merged(turn, patches, step);
       expect(patch.input.additionalVariables.CREDS_LIST).toContain('KNOWN_KEY');
-      expect(patch.input.additionalVariables).toMatchObject(sandbox);
+      expect(patch.input.agentManagementContext).toEqual(patches[1].input.agentManagementContext);
       for (const { input } of patches)
         expect(Object.keys(patch.input)).toEqual(expect.arrayContaining(Object.keys(input)));
       // And the engine knows it all now.
@@ -972,5 +910,164 @@ describe('what a call changes', () => {
     );
     expect(patches.map((each) => versionsOf(each!))).toEqual(both.map((version) => [version]));
     expect(versionsOf(await merged(turn, patches as { toolRun: string }[], {}))).toEqual(both);
+  });
+});
+
+describe('what changes without a call', () => {
+  const look = contextLooker(db);
+  type Turn = Awaited<ReturnType<typeof begin>>;
+  const [before, question] = [
+    { createdAt: 1, id: 'msg_start_request_before', role: 'assistant' },
+    { createdAt: 2, id: 'msg_start_request_now', role: 'user' },
+  ];
+  /** The materials as the engine has them after it asked, or nothing if they stay. */
+  const lookedAt = async (
+    { materials, operation }: Turn,
+    asked: Partial<ContextLook> = {},
+  ): Promise<undefined | (Record<string, any> & { sandbox: SandboxMaterials })> => {
+    const runtime = await openToolRuntime(
+      deployment,
+      operation.id,
+      JSON.stringify({
+        run: materials.toolRun,
+        step: { mode: 'single', model: 'gpt-4o', provider: 'openai' },
+      }),
+    );
+    const patch = await look(
+      {
+        look: {
+          enabledToolIds: ['lobe-cloud-sandbox'],
+          messages: [before, question],
+          sandbox: materials.sandbox as ContextLook['sandbox'],
+          visibleMessageIds: [question.id],
+          ...asked,
+        },
+        operation,
+        ...runtime,
+      },
+      deployment,
+    );
+    return patch as never;
+  };
+  const after = (turn: Turn, patch: object | undefined): Turn => ({
+    ...turn,
+    materials: { ...turn.materials, ...patch },
+  });
+  let stored: unknown;
+  beforeEach(async () => {
+    stored = undefined;
+    vi.spyOn(redisService.sandboxContext, 'get').mockImplementation(async () => stored);
+    vi.spyOn(redisService.sandboxContext, 'set').mockImplementation(async (_, value) => {
+      stored = value;
+    });
+  });
+
+  it('is what the sandbox has, told behind everything else until it is undone', async () => {
+    await upload('first.txt');
+    const turn = await begin({}, { enableAgentMode: true }, sandboxed);
+    expect(turn.materials.lookup).toEqual({});
+    expect(turn.materials.sandbox.variables.sandbox_uploaded_files).toContain('first.txt');
+    expect(turn.materials.input.additionalVariables).not.toHaveProperty('sandbox_uploaded_files');
+    expect(await lookedAt(turn)).toBeUndefined();
+
+    await upload('second.txt');
+    const patch = await lookedAt(turn);
+    expect(patch).toEqual({
+      sandbox: {
+        ...turn.materials.sandbox,
+        tail: {
+          content: { text: expect.stringContaining('second.txt'), type: 'text' },
+          placement: 'virtual_tail',
+          wrapper: { tag: 'sandbox_changes' },
+        },
+      },
+    });
+    expect(await lookedAt(after(turn, patch))).toBeUndefined();
+
+    await forget('second.txt');
+    expect(await lookedAt(after(turn, patch))).toEqual({ sandbox: turn.materials.sandbox });
+  });
+
+  it('is not told again when the question says it', async () => {
+    await db.insert(messages).values({
+      agentId,
+      content: 'Before',
+      createdAt: new Date(Date.now() - 1000),
+      id: before.id,
+      role: 'user',
+      topicId,
+      userId,
+    });
+    stored = {
+      takenAt: new Date().toISOString(),
+      uploadedFiles: { notes: [], value: [{ name: 'first.txt', size: 1 }] },
+    };
+    await upload('first.txt');
+    await upload('second.txt');
+    const turn = await begin({}, { enableAgentMode: true }, sandboxed);
+    const { changes } = turn.materials.sandbox;
+    expect(Object.values(changes!)).toEqual([expect.stringContaining('second.txt')]);
+    const visibleMessageIds = Object.keys(changes!);
+    expect(await lookedAt(turn, { visibleMessageIds })).toBeUndefined();
+
+    await forget('second.txt');
+    const patch = await lookedAt(turn, { visibleMessageIds });
+    expect(patch!.sandbox.changes).toEqual(changes);
+    expect(JSON.stringify(patch!.sandbox.tail)).not.toContain('second.txt');
+  });
+
+  it('goes on from the last run for a tool that came later', async () => {
+    vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+    onlineDevices.push({ deviceId: 'dev-1', online: true });
+    const agencyConfig = { boundDeviceId: 'dev-1', executionTarget: 'device' as const };
+    const turn = await begin({}, { enableAgentMode: true }, { agencyConfig });
+    expect(turn.materials.sandbox.snapshot).toBeUndefined();
+    vi.mocked(redisService.sandboxContext.get).mockClear();
+    // Nothing of it is read while no tool uses it.
+    expect(await lookedAt(turn, { enabledToolIds: ['builtin-calculator'] })).toBeUndefined();
+    expect(redisService.sandboxContext.get).not.toHaveBeenCalled();
+
+    await upload('first.txt');
+    stored = { takenAt: new Date().toISOString(), uploadedFiles: { notes: [], value: [] } };
+    const patch = await lookedAt(turn);
+    expect(patch!.sandbox.variables.sandbox_uploaded_files).toBe('');
+    expect(patch!.sandbox.changes).toEqual({
+      [question.id]: expect.stringContaining('first.txt'),
+    });
+    expect(stored).toEqual(patch!.sandbox.snapshot);
+  });
+
+  it('is everything the prompt lists, made anew after a summary', async () => {
+    const write = (name: string) =>
+      new AgentDocumentModel(db, userId).create(agentId, name, 'Notes', {
+        policyLoad: PolicyLoad.PROGRESSIVE,
+      });
+    await write('first.md');
+    await upload('first.txt');
+    const turn = await begin({}, { enableAgentMode: true }, sandboxed);
+    await write('second.md');
+    await upload('second.txt');
+    const summary = { id: 'grp_start_request', role: 'compressedGroup' };
+    const messages = [summary, before, question];
+    const relist = { activatedSkills: [], agentMode: true };
+    const patch = await lookedAt(turn, { messages, relist });
+    expect(patch!.lookup).toEqual({ compressionId: summary.id });
+    expect(patch!.sandbox.variables.sandbox_uploaded_files).toContain('second.txt');
+    expect(patch!.sandbox).not.toHaveProperty('tail');
+    expect(patch!.sandbox.snapshot).toMatchObject({ compressionId: summary.id });
+    expect(JSON.stringify(patch!.input.agentDocuments)).toContain('second.md');
+    expect(patch!.input).toMatchObject({ agentDocumentChanges: null, skillChanges: null });
+
+    // The documents count as told: a later call does not send them again.
+    expect(await lookedAt(after(turn, patch), { messages })).toBeUndefined();
+  });
+
+  it('is nothing the engine may go on without when it cannot be read', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    vi.spyOn(AgentDocumentsService.prototype, 'getAgentContextDocuments').mockRejectedValue(
+      new Error('down'),
+    );
+    const relist = { activatedSkills: [], agentMode: true };
+    await expect(lookedAt(turn, { enabledToolIds: [], relist })).rejects.toThrow('down');
   });
 });

@@ -422,14 +422,10 @@ func (t *turn) toolFacts(s *step, i int) object {
 			index += calls
 		}
 	}
-	activated := []any{}
-	for _, tool := range t.Activated {
-		activated = append(activated, obj(tool).Get("id"))
-	}
 	facts := js.Obj(
 		"mode", mode, "model", t.model().ID, "provider", t.model().Provider, "attempt", float64(s.Runs[i].Attempt), "callIndex", index,
-		"activatedToolIds", activated, "activatedSkills", rules.ActivatedSkills(messages),
-	)
+		"activatedSkills", rules.ActivatedSkills(messages),
+	).Assign(t.runsOn())
 	todos := rules.LatestTodos(messages, t.nowText())
 	if streak, ok := rules.TodoStreaks(s.Calls, messages)[js.String(call.Get("id"))]; ok {
 		facts.Set("todoCallStreak", float64(streak))
@@ -443,17 +439,27 @@ func (t *turn) toolFacts(s *step, i int) object {
 	if t.Found != nil {
 		facts.Set("discoveredAgentFiles", t.Found)
 	}
-	if device := t.plan.picked(); device != nil {
-		facts.Set("device", device.Without("scope"))
-		if scope := device.Get("scope"); scope != nil {
-			facts.Set("deviceScope", scope)
-		}
-	}
 	if s.Cost != nil {
 		facts.Set("cost", s.Cost)
 	}
 	if s.Usage != nil {
 		facts.Set("usage", s.Usage)
+	}
+	return facts
+}
+
+// runsOn is what the turn changed of the tools and the device it began with.
+func (t *turn) runsOn() object {
+	activated := []any{}
+	for _, tool := range t.Activated {
+		activated = append(activated, obj(tool).Get("id"))
+	}
+	facts := js.Obj("activatedToolIds", activated)
+	if device := t.plan.picked(); device != nil {
+		facts.Set("device", device.Without("scope"))
+		if scope := device.Get("scope"); scope != nil {
+			facts.Set("deviceScope", scope)
+		}
 	}
 	return facts
 }

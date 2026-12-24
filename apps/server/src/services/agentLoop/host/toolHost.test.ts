@@ -1019,6 +1019,37 @@ describe('calls Go makes for itself', () => {
     expect(await codeOf(host.execute(wrong, never))).toBe(Code.InvalidArgument);
   });
 
+  it('looks again each time, and says when it never can', async () => {
+    const sandbox = { snapshot: { takenAt: 'now' }, variables: { sandbox_uploaded_files: '' } };
+    const lookAgain = vi
+      .fn<NonNullable<HostServices['lookAgain']>>()
+      .mockRejectedValueOnce(new Error('database'))
+      .mockResolvedValueOnce({ sandbox: { variables: {} } })
+      .mockResolvedValue(undefined);
+    const host = new ToolHost(services(db, { lookAgain }));
+    const look = {
+      enabledToolIds: ['lobe-cloud-sandbox'],
+      messages: [{ createdAt: 1, id: 'question', role: 'user' }],
+      sandbox,
+      visibleMessageIds: ['question'],
+    };
+    const message = await internal('look_again', look);
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+    const states = [await executeResult(host, message), await executeResult(host, message)].map(
+      ({ stateJson }) => parse(stateJson),
+    );
+    expect(states).toEqual([{ materialsPatch: { sandbox: { variables: {} } } }, {}]);
+    expect(lookAgain).toHaveBeenLastCalledWith(
+      expect.objectContaining({ look, operation: expect.objectContaining({ id: ids.turn }) }),
+      deployment,
+    );
+
+    const wrong = await internal('look_again', { ...look, messages: 'none' });
+    expect(await codeOf(host.execute(wrong, never))).toBe(Code.InvalidArgument);
+    const without = new ToolHost(services(db));
+    expect(await codeOf(without.execute(message, never))).toBe(Code.InvalidArgument);
+  });
+
   it('fails an unknown one', async () => {
     const host = new ToolHost(services(db));
     expect(await executeResult(host, await internal('drop_everything', {}))).toMatchObject({

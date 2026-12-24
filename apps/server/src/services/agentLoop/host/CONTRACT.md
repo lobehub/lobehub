@@ -87,8 +87,9 @@ Go may therefore see one result twice, over a stream and as a signal.
 | `grant`                           | Never set                                                                                                                 |
 
 `materials_patch_json` holds what the previous engine would look up again before
-the next request and that is not the same as before: fields of `input` (null
-when gone), `policy` as a whole, and `toolRun`, which the next call has to carry.
+the next request and that a call can change: fields of `input` (null when gone),
+`policy` as a whole, and `toolRun`, which the next call has to carry. What
+changes without a call comes with `look_again` below.
 
 `messages_json` comes with the end of a member that alone was asked to speak. It
 is an array in the form of `input.messages` of `materials_json`: usually one
@@ -200,6 +201,7 @@ hooks.
 | `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
 | `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
 | `refresh_materials`     | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                 |
+| `look_again`            | See below                                                                                                | `state_json` is `{materialsPatch?}`, to apply before the request is made. Without it nothing is different                                               |
 
 `sign_device_run` is also evaluated on every request, and its answer is not kept
 here. The token must not reach a row, a log or a Trace.
@@ -215,6 +217,41 @@ marked. The call comes when all results are in: `step` counts all of them, `run`
 is the `toolRun` in use, and their rows are in the database. The patch has every
 top-level name and every field of `input` that any of `patches` has. It is
 evaluated on every request, and `Unavailable` means to ask again.
+
+`look_again` is for what changes without a call of the turn. The previous engine
+looked at the sandbox whenever it assembled a request, also the one for a
+summary, and listed the documents and skills anew once a summary had replaced
+the history. Go asks before it assembles a request, when `materials_json.lookup`
+is an object and one of these holds:
+
+- The request offers `lobe-cloud-sandbox`, or it offers `builtin-skills` and the
+  turn has no device. The previous engine did not look otherwise, for example
+  for the last request of a turn that has to finish.
+- The last summary in the history is not `lookup.compressionId`. Then
+  `arguments_json` has `relist`.
+
+It does not ask for the first request when this server assembled it, nor for an
+estimate. `arguments_json` is:
+
+| Field               | Content                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `enabledToolIds`    | The tools the request offers                                                                                                    |
+| `messages`          | `{id, role, createdAt?}` of the last summary, of the last message of the user and of the one before it, as far as there are any |
+| `visibleMessageIds` | Messages of the user that the limit of the history leaves in the request                                                        |
+| `sandbox?`          | `materials_json.sandbox`, unread                                                                                                |
+| `relist?`           | `{activatedSkills, agentMode}`: the entries of `input.skillsConfig` that are `activated`, and whether the agent mode is on      |
+
+The patch has `sandbox` as a whole when it changed. After `relist` it also has
+`lookup`, `toolRun` and, in `input`, the lists and their notes of changes.
+
+`materials_json.sandbox` is `{variables, changes?, tail?, snapshot?}`. While a
+request describes the sandbox, `variables` go into `input.additionalVariables`,
+`changes` are `input.sandboxChanges`, and `tail` goes behind all other
+`input.additionalContexts`. `snapshot` is only for this server. It is not sealed:
+it decides nothing but text of the prompt, all of which Go writes itself.
+
+It is evaluated on every request. `Unavailable` means to ask again. When it is
+refused for good, the last answer stays in use and Go logs a warning.
 
 ## Late results
 
@@ -271,7 +308,8 @@ stop. Only a command that was left to a device reports on its card later.
 | `tool_input`        | `input:<resolution request>`                 | The user answered an MCP server                                                              |
 
 - Nobody sends `plan_update` or an external event. The previous engine looks its
-  facts up again for a request, and `materials_patch_json` of a result does that.
+  facts up again for a request, and `materials_patch_json` of a result and
+  `look_again` do that.
   Agents with a program of their own never run as a Go turn.
 - A message with `FULL` or `TURN_ENDED` goes to the queue instead.
 - `not_found` for a turn without `metadata.loop.epoch` ends it here, and the

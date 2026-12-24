@@ -28,8 +28,6 @@ export interface LiveFacts {
   /** Tools the first request offers. */
   enabledIds: string[];
   mentionedAgents?: RuntimeMentionedAgent[];
-  /** Messages that already tell the model of a change in the sandbox. */
-  sandboxNotedOn?: string[];
   /** Digests of what the engine has, by name. */
   sent: Record<string, string>;
   /** Versions of widgets the approval rules know. */

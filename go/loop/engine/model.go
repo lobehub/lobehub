@@ -97,15 +97,19 @@ func (t *turn) choice() rules.ToolChoice {
 // request for a summary is never too long, and adds nothing to the context.
 func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt, *rules.Compression, error) {
 	var (
-		plan, model = t.plan, t.model()
-		offer       = t.Names.Offer(t.choice())
-		facts       = obj(plan.materials.Get("model"))
-		params      = contextengine.ModelParams(facts.With("model", plan.route.GetModel(), "provider", model.Provider), obj(facts.Get("facts")))
-		card, err   = parseObject(plan.route.GetCardJson(), "model card")
+		model     = t.model()
+		offer     = t.Names.Offer(t.choice())
+		facts     = obj(t.plan.materials.Get("model"))
+		params    = contextengine.ModelParams(facts.With("model", t.plan.route.GetModel(), "provider", model.Provider), obj(facts.Get("facts")))
+		card, err = parseObject(t.plan.route.GetCardJson(), "model card")
 	)
 	if err != nil {
 		return nil, nil, err
 	}
+	if err = t.look(ctx, messages, summary, offer, params); err != nil {
+		return nil, nil, err
+	}
+	plan := t.plan
 	window := card.Get("contextWindowTokens")
 	if js.IsUndefined(window) {
 		window = nil
@@ -151,9 +155,7 @@ func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt
 	if todo := obj(input.Get("planTodo")); todo != nil {
 		input.Set("planTodo", todo.With("injectTodos", contextengine.InjectTodos(shown, t.Step-1)))
 	}
-	if tail := obj(input.Get("sandboxTail")); tail != nil {
-		input.Set("additionalContexts", append(slices.Clone(list(input.Get("additionalContexts"))), tail))
-	}
+	t.withSandbox(input, offer)
 	env := contextengine.Env{
 		Now: t.Now(), LiteralMark: t.Mark, ToolNameMaxLength: t.Names.MaxLength,
 		ValidateSources: func(ctx context.Context, ids []string) ([]string, error) {
@@ -193,10 +195,9 @@ func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt
 			return nil, nil, err
 		}
 	}
-	if text := plan.start.GetContext().GetFirstMessagesJson(); text != "" && !summary && t.Steps == 1 && len(t.talk.Rows) == 0 && !t.replanned() && !t.withdrawn {
-		// The first request is what LobeHub assembled itself, unless it holds
-		// something that was withdrawn since.
-		first, err := js.Parse(text)
+	if t.sentByHost(summary) && !t.withdrawn {
+		// It would still hold what was withdrawn since.
+		first, err := js.Parse(plan.start.GetContext().GetFirstMessagesJson())
 		if err != nil {
 			return nil, nil, unreadable(err)
 		}

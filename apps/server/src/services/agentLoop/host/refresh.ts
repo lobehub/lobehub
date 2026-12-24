@@ -1,4 +1,5 @@
 import type { ToolRunResult } from '@lobechat/agent-runtime';
+import type { SkillMeta } from '@lobechat/context-engine';
 import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -39,6 +40,30 @@ export type MergeMaterials = (
   },
   deployment: LoopDeployment,
 ) => Promise<Record<string, unknown>>;
+
+/** What the engine knows of the request it is about to make. */
+export interface ContextLook {
+  /** Offered with the request. */
+  enabledToolIds: string[];
+  /** The last summary, and the last message of the user with the one before it. */
+  messages: { createdAt?: number | string; id?: string; role: string }[];
+  /** Set when a summary replaced the history the documents and skills were listed for. */
+  relist?: {
+    /** Skills whose text the request has. */
+    activatedSkills: SkillMeta[];
+    agentMode: boolean;
+  };
+  /** `materials_json.sandbox`. */
+  sandbox?: { snapshot?: unknown };
+  /** Messages of the user that the request still has. */
+  visibleMessageIds: string[];
+}
+
+/** What the previous engine would find different by now, whoever changed it. */
+export type LookAgain = (
+  turn: Pick<FinishedCall, 'operation' | 'run' | 'step'> & { look: ContextLook },
+  deployment: LoopDeployment,
+) => Promise<Record<string, unknown> | undefined>;
 
 export interface RefreshServices {
   deployment: LoopDeployment;

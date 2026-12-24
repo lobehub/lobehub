@@ -18,7 +18,7 @@ import { uploadDeviceImageRead } from '@/server/services/toolExecution/serverRun
 import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serverRuntimes/resolveWorkspaceScope';
 
 import type { HostOperation } from './operation';
-import type { MergeMaterials } from './refresh';
+import type { ContextLook, LookAgain, MergeMaterials } from './refresh';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
 import { SealError } from './seal';
 
@@ -26,17 +26,36 @@ import { SealError } from './seal';
 export const INTERNAL_IDENTIFIER = 'lobehub-internal';
 
 const CHECK_SOURCES = 'check_context_sources';
+const LOOK_AGAIN = 'look_again';
 const REFRESH_MATERIALS = 'refresh_materials';
 const SIGN_DEVICE_RUN = 'sign_device_run';
 
 /**
- * Answered anew each time, and never kept: two ask for the state of this very
- * moment, and the answer of the third is a secret.
+ * Answered anew each time, and never kept: three ask for the state of this very
+ * moment, and the answer of the fourth is a secret.
  */
 export const isUnkept = ({ apiName, identifier }: { apiName: string; identifier: string }) =>
   identifier === INTERNAL_IDENTIFIER &&
-  [CHECK_SOURCES, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(apiName);
+  [CHECK_SOURCES, LOOK_AGAIN, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(apiName);
 
+const lookArguments = z.object({
+  enabledToolIds: z.array(z.string()),
+  messages: z.array(
+    z.object({
+      createdAt: z.union([z.number(), z.string()]).optional(),
+      id: z.string().optional(),
+      role: z.string(),
+    }),
+  ),
+  relist: z
+    .object({
+      activatedSkills: z.array(z.looseObject({ identifier: z.string() })),
+      agentMode: z.boolean(),
+    })
+    .optional(),
+  sandbox: z.looseObject({}).optional(),
+  visibleMessageIds: z.array(z.string()),
+});
 const patchArguments = z.object({ patches: z.array(z.record(z.string(), z.unknown())) });
 const sourceArguments = z.object({ ids: z.array(z.string()) });
 const archiveArguments = z.object({
@@ -98,7 +117,32 @@ type UnkeptCall = Omit<InternalCall, 'step'>;
 export interface UnkeptServices {
   db: LobeChatDatabase;
   deployment: LoopDeployment;
+  lookAgain?: LookAgain;
   mergeMaterials?: MergeMaterials;
+}
+
+// The engine asks again for as long as the answer is only delayed.
+const refusal = (reason: unknown) =>
+  new ConnectError(`Cannot change the materials: ${reason}`, Code.InvalidArgument);
+
+/** Asking again would not make them readable. */
+const readable = <T>(schema: z.ZodType<T>, { argumentsJson }: InternalCall['request']): T => {
+  try {
+    return schema.parse(JSON.parse(argumentsJson));
+  } catch (error) {
+    throw refusal(error);
+  }
+};
+
+/** What changed since the last request without a call of the turn. */
+async function lookAround(
+  { deployment, lookAgain }: UnkeptServices,
+  { operation, request, run, step }: InternalCall,
+) {
+  if (!lookAgain) throw refusal('nobody does it');
+  const look = readable(lookArguments, request) as ContextLook;
+  const materialsPatch = await lookAgain({ look, operation, run, step }, deployment);
+  return { content: '', state: { materialsPatch }, success: true };
 }
 
 /** The changes that calls of one batch made to the materials, as one. */
@@ -106,27 +150,22 @@ async function refreshMaterials(
   { deployment, mergeMaterials }: UnkeptServices,
   { operation, request, run, step }: InternalCall,
 ) {
-  // The engine asks again for as long as the answer is only delayed.
-  const refuse = (reason: unknown) =>
-    new ConnectError(`Cannot merge the changes: ${reason}`, Code.InvalidArgument);
-  if (!mergeMaterials) throw refuse('nobody does it');
-  let patches: Record<string, unknown>[];
-  try {
-    ({ patches } = patchArguments.parse(JSON.parse(request.argumentsJson)));
-  } catch (error) {
-    throw refuse(error);
-  }
+  if (!mergeMaterials) throw refusal('nobody does it');
+  const { patches } = readable(patchArguments, request);
   try {
     const materialsPatch = await mergeMaterials({ operation, patches, run, step }, deployment);
     return { content: '', state: { materialsPatch }, success: true };
   } catch (error) {
-    throw error instanceof SealError ? refuse(error) : error;
+    throw error instanceof SealError ? refusal(error) : error;
   }
 }
 
 export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall, 'db'>) {
   const call = { ...unkept, db: services.db };
   switch (call.request.apiName) {
+    case LOOK_AGAIN: {
+      return lookAround(services, call);
+    }
     case REFRESH_MATERIALS: {
       return refreshMaterials(services, call);
     }

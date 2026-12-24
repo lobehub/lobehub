@@ -777,36 +777,6 @@ func TestChangesOfOneRoundAreMerged(t *testing.T) {
 	w.equal(last.Get("run"), "merged")
 }
 
-// A change of the sandbox is told last, and only while the host says so.
-func TestTheSandboxChangesDuringATurn(t *testing.T) {
-	w := newWorld(t)
-	r := w.request()
-	fragment := func(tag string) string {
-		return `{"content":{"text":"now","type":"text"},"placement":"virtual_tail","wrapper":{"tag":"` + tag + `"}}`
-	}
-	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, `"input":{"additionalContexts":[`+fragment("page")+`],`, 1)
-	w.replies = []reply{says("", `read {"path":"a"}`), says("", `read {"path":"b"}`), says("done")}
-	tails := map[string]string{"a": fragment("sandbox_changes"), "b": "null"}
-	w.tools["read"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		path := js.ToString(must(js.Parse(r.GetArgumentsJson())).(object).Get("path"))
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{
-			Content: "ok", Success: true, MaterialsPatchJson: `{"input":{"sandboxTail":` + tails[path] + `}}`,
-		}}})
-	}
-	w.start(r)
-	w.engine()
-	w.finished("done", "done")
-	for i, told := range []bool{false, true, false} {
-		asked := string(js.Stringify(w.requests[i].Payload.Get("messages")))
-		// Earlier requests are shown with what they were told.
-		last := asked[strings.LastIndex(asked, "RuntimeAdditionalContextProvider"):]
-		page, sandbox := strings.Index(last, "</page>"), strings.Index(last, "<sandbox_changes>")
-		if page < 0 || sandbox >= 0 != told || told && sandbox < page {
-			t.Fatalf("request %d: %s", i, asked)
-		}
-	}
-}
-
 func TestFinishEarly(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`), says("never")}

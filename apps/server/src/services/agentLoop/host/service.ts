@@ -21,9 +21,13 @@ export const hostMessageBytes = 64 * 1024 * 1024;
 export function createHostService(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
-  { children, followUps, mergeMaterials, refreshMaterials }: HostDependencies = hostDependencies(
-    db,
-  ),
+  {
+    children,
+    followUps,
+    lookAgain,
+    mergeMaterials,
+    refreshMaterials,
+  }: HostDependencies = hostDependencies(db),
   store: HostStore = createHostStore(deployment.LOOP_DEPLOYMENT_ID),
 ): ServiceImpl<typeof HostService> {
   const { attachTrace, signal } = turnClient(deployment);
@@ -34,7 +38,7 @@ export function createHostService(
     signal: (request: Parameters<typeof signal>[0]) => signal(request),
     store,
   };
-  const tools = new ToolHost({ ...common, children, mergeMaterials });
+  const tools = new ToolHost({ ...common, children, lookAgain, mergeMaterials });
   const events = new TurnEvents({
     ...common,
     attachTrace: (request) => attachTrace(request),

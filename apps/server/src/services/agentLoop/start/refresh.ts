@@ -7,7 +7,6 @@ import {
   GroupAgentBuilderIdentifier,
 } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
-import { getSlicedMessages } from '@lobechat/context-engine';
 import { gatherContextFacts } from '@lobechat/mecha';
 import type { UIChatMessage } from '@lobechat/types';
 
@@ -20,7 +19,6 @@ import {
 import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { createServerContextFactProviders } from '@/server/modules/Mecha/ContextEngineering/providers';
-import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntimeService/executeStep/deviceBinding';
 import { computeDeviceContext } from '@/server/services/agentRuntime/AgentRuntimeService/runtimeFactory';
 import { stepChangedCredentials } from '@/server/services/agentRuntime/credentialFacts';
@@ -50,26 +48,16 @@ const live = [
   'groupAgentBuilderContext',
   'planTodo',
   'revokedDocumentReads',
-  'sandboxTail',
   'toolDiscoveryNotes',
   'workspaceContext',
 ] as const satisfies (keyof Input)[];
 type LiveInput = Partial<Pick<Input, (typeof live)[number]>>;
 
-const digest = (value: unknown) => sha256(JSON.stringify(value ?? null)).slice(0, 16);
-
-/** A change that was noted on a message the history limit cut off never reached the model. */
-const sandboxNotes = (input: ContextInput | undefined) => {
-  if (!input?.sandboxChanges) return;
-  const { enableHistoryCount, historyCount, messages, sandboxChanges } = input;
-  return getSlicedMessages(messages, { enableHistoryCount, historyCount }).flatMap(({ id }) =>
-    id in sandboxChanges ? [id as string] : [],
-  );
-};
+export const digest = (value: unknown) => sha256(JSON.stringify(value ?? null)).slice(0, 16);
 
 /** What a later look at the live facts needs to find out what is new. */
 export function liveFacts(
-  { built, state, tooling }: CollectedRun,
+  { state, tooling }: CollectedRun,
   input: Input,
   policy: Policy,
 ): LiveFacts {
@@ -86,7 +74,6 @@ export function liveFacts(
     },
     enabledIds: tooling.resolved.enabledToolIds,
     mentionedAgents: (state as any).initialContext?.initialContext?.mentionedAgents,
-    sandboxNotedOn: sandboxNotes(built.contextEngineInput),
     sent: {
       ...Object.fromEntries(live.map((name) => [name, digest(input[name])])),
       policy: digest(policy),
@@ -96,15 +83,9 @@ export function liveFacts(
 }
 
 /** A snapshot is only used again while no newer summary replaced the history. */
-const pinnedTurn = (snapshot: unknown, noted: string[] = []) => {
+const pinnedTurn = (snapshot: unknown) => {
   const id = (snapshot as { compressionId?: string } | undefined)?.compressionId;
-  return {
-    cacheTtlMs: 0,
-    messages: [
-      ...(id ? [{ id, role: 'compressedGroup' }] : []),
-      ...noted.map((message) => ({ id: message, role: 'user' })),
-    ],
-  };
+  return { cacheTtlMs: 0, messages: id ? [{ id, role: 'compressedGroup' }] : [] };
 };
 
 /** What the rules of the context look for in a finished call. */
@@ -145,10 +126,9 @@ const onDevice = <T extends Turn>(
 };
 
 /** The state the previous engine would build the next request from. */
-async function stateAfter(turn: Turn, facts: LiveFacts, call?: FinishedCall): Promise<AgentState> {
+function stateAfter(turn: Turn, facts: LiveFacts, call?: FinishedCall): AgentState {
   const { run } = turn;
   const state = toolState(turn);
-  const { agentId, threadId, topicId } = state.origin!;
   if (call)
     persistActivatedTools({
       effectiveManifestMap: {},
@@ -169,16 +149,28 @@ async function stateAfter(turn: Turn, facts: LiveFacts, call?: FinishedCall): Pr
       stepCount: 0,
     });
   return Object.assign(state, {
-    binding: {
-      ...state.binding,
-      sandboxContext:
-        agentId && topicId
-          ? await redisService.sandboxContext.get({ agentId, threadId, topicId })
-          : undefined,
-    },
     initialContext: { initialContext: { mentionedAgents: facts.mentionedAgents } },
     operationCredentials: facts.credentials,
   });
+}
+
+/** What the previous engine looks facts up with. */
+export function promptContext(db: LobeChatDatabase, { operation, run }: Turn) {
+  const { userId } = operation;
+  const workspaceId = operation.workspaceId ?? undefined;
+  const visitor = run.principal?.actor?.shareVisitor;
+  return {
+    agentShareVisitor: visitor,
+    messageModel: new MessageModel(db, userId, workspaceId, undefined, {
+      includeShareVisitor: !!visitor || !!operation.appContext?.channelBinding,
+    }),
+    operationId: operation.id,
+    serverDB: db,
+    stepIndex: 0,
+    topicId: operation.topicId ?? undefined,
+    userId,
+    workspaceId,
+  } as RuntimePromptContext;
 }
 
 interface LiveQuestion {
@@ -188,8 +180,6 @@ interface LiveQuestion {
   documents: boolean;
   /** Go shows the to-dos of the start until it is told otherwise. */
   plans: boolean;
-  /** Nothing else is looked up. */
-  sandboxOnly?: boolean;
 }
 
 /** Reads the live facts again, the way the next step of the previous engine would. */
@@ -197,29 +187,17 @@ async function readLive(
   db: LobeChatDatabase,
   turn: Turn,
   facts: LiveFacts,
-  { call, documents, plans, sandboxOnly }: LiveQuestion,
+  { call, documents, plans }: LiveQuestion,
 ): Promise<LiveInput> {
   const { operation, run, step } = turn;
-  const { userId } = operation;
-  const workspaceId = operation.workspaceId ?? undefined;
-  const state = await stateAfter(turn, facts, call);
-  const visitor = run.principal?.actor?.shareVisitor;
-  const messageModel = new MessageModel(db, userId, workspaceId, undefined, {
-    includeShareVisitor: !!visitor || !!operation.appContext?.channelBinding,
-  });
-  const ctx = {
-    agentShareVisitor: visitor,
-    messageModel,
-    operationId: operation.id,
-    serverDB: db,
-    stepIndex: 0,
-    topicId: operation.topicId ?? undefined,
-    userId,
-    workspaceId,
-  } as RuntimePromptContext;
+  const state = stateAfter(turn, facts, call);
+  const ctx = promptContext(db, turn);
+  const { messageModel } = ctx;
 
   const messages = [
-    ...(documents ? await readConversation({ db, messageModel, userId }, state) : []),
+    ...(documents
+      ? await readConversation({ db, messageModel, userId: operation.userId }, state)
+      : []),
     ...(step.currentTodos
       ? [{ content: '', pluginState: { todos: { items: step.currentTodos } }, role: 'tool' }]
       : []),
@@ -228,12 +206,6 @@ async function readLive(
 
   const providers = createServerContextFactProviders({ ctx, state });
   let listed = false as boolean;
-  const sandbox = createSandboxContextResolver({
-    agentId: operation.agentId ?? undefined,
-    ctx,
-    state,
-    turn: pinnedTurn(state.binding?.sandboxContext, facts.sandboxNotedOn),
-  });
   const wanted = await contextFactRequest({
     activeDeviceId: resolveRunActiveDeviceId(state),
     ctx,
@@ -252,7 +224,7 @@ async function readLive(
   )
     wanted.editingGroupId = call.result.state.groupId;
 
-  const all = sandbox.wrap({
+  const gathered = await gatherContextFacts(wanted, {
     ...providers,
     findAgentDocument: undefined,
     listAgentDocumentChanges: undefined,
@@ -277,14 +249,10 @@ async function readLive(
       return documents;
     },
     ...(!plans && { getPlanDocument: undefined }),
+    // The engine asks for these before the request, whatever happened until then.
+    listSandboxFiles: undefined,
+    resolveSandboxPersistence: undefined,
   });
-  const { listSandboxFiles, resolveSandboxPersistence } = all;
-  const gathered = await gatherContextFacts(
-    wanted,
-    sandboxOnly ? { listSandboxFiles, resolveSandboxPersistence } : all,
-  );
-  const { tail } = await sandbox.finish();
-  if (sandboxOnly) return { sandboxTail: tail };
   const input = contextInput(
     {
       ...factsInput(gathered, state),
@@ -293,7 +261,6 @@ async function readLive(
     } as unknown as ContextInput,
     [],
     facts.discovery,
-    tail,
   );
   const { agentDocuments, planTodo, revokedDocumentReads, ...others } = Object.fromEntries(
     live.map((name) => [name, input[name]]),
@@ -335,8 +302,8 @@ async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveF
 /**
  * What a finished call changed in the materials of its turn. The previous
  * engine looks everything up again before each request. Only tools of LobeHub
- * change most of it, so all is read after those, and the sandbox after any tool
- * that ran on this server.
+ * change any of it, so it is read after those. The sandbox is not part of this: it
+ * changes without a call.
  */
 export const materialsRefresher =
   (db: LobeChatDatabase): RefreshMaterials =>
@@ -358,13 +325,7 @@ export const materialsRefresher =
             // A child does not touch them, and others may have by the time it ends.
             plans: !late && (request.identifier === LobeAgentIdentifier || !!result.state?.todos),
           })
-        : // A person may add files to the sandbox at any time.
-          readLive(db, onDevice(call, device), facts, {
-            call,
-            documents: false,
-            plans: false,
-            sandboxOnly: true,
-          }),
+        : ({} as LiveInput),
       readPolicy(db, call, facts),
     ]);
 

@@ -144,6 +144,9 @@ An iteration:
   again after `toolInput`, a second entry holds what it said then. A call that the engine
   answers itself, for example after a refusal, needs no `success`; its
   `content` is compared.
+- Leave `lookup` out of the materials: nobody answers `look_again` here. What a
+  request told of the sandbox can be in `input`, or as `sandbox` in the materials
+  and in `contextChanges`.
 - Large values can be `{"blob": "<sha256>"}` for the text of a file in `-blobs`,
   or `{"blob": "<sha256>", "json": true}` for its JSON.
 

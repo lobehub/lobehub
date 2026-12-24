@@ -33,6 +33,7 @@ import {
 } from './question';
 import {
   keepParentCall,
+  type LookAgain,
   materialsAfter,
   type MergeMaterials,
   type RefreshServices,
@@ -46,6 +47,7 @@ import { runTool, type ToolCall, type ToolRunReply } from './toolRun';
 export interface HostServices extends RefreshServices {
   children: ChildLauncher;
   db: LobeChatDatabase;
+  lookAgain?: LookAgain;
   mergeMaterials?: MergeMaterials;
   /** `TurnService.Signal`. */
   signal: (request: SignalRequest) => Promise<SignalResponse>;

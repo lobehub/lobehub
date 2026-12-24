@@ -122,6 +122,17 @@ endpoint stable across restarts. The service fails closed when the store is
 unavailable. When a worker dies, another one continues from the last recorded
 step and asks the model again for an answer that was not finished.
 
+Most of what a request tells comes with `Start` or with the result of a tool.
+Before a request that describes the cloud sandbox, and once after a summary has
+replaced the history, the worker also asks LobeHub Server what changed in the
+meantime, such as files a user uploaded. While the server is away, that request
+waits for it. The worker does not ask when the turn uses neither. See `look_again`
+in the [contract of the host](../../apps/server/src/services/agentLoop/host/CONTRACT.md#internal-calls).
+
+Update the workers before LobeHub Server. A worker from before `look_again` does
+not know where a newer server puts what a request tells of the sandbox. A new
+worker does not ask a server that does not offer it.
+
 For tests, set `GO_TEST_REDIS_URL` and `GO_TEST_DATABASE_URL` to disposable
 loopback databases, the second one a PostgreSQL with pgvector (see
 [the module's README](../README.md#tests)). Tests that need a missing one are

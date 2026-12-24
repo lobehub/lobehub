@@ -1,0 +1,208 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+const lookup = `{"lookup":{},"sandbox":{"variables":{"sandbox_enabled":"true","sandbox_uploaded_files":"none"},"snapshot":"first"},`
+
+// sandboxed is a turn whose tools are the ones named and work in the sandbox.
+// The instructions show what the request tells of it.
+func (w *world) sandboxed(tool string) *loopv1.StartRequest {
+	r := w.request()
+	r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{Identifier: tool, Source: "builtin", Executor: "server",
+		ManifestJson: `{"identifier":"` + tool + `","meta":{},"type":"builtin","api":[{"name":"run","description":"Runs","parameters":{"type":"object","properties":{}}}]}`})
+	r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, tool)
+	r.Toolset.DefinitionsJson = strings.Replace(r.Toolset.DefinitionsJson, "[", `[{"type":"function","function":{"name":"`+tool+`____run____builtin","description":"Runs","parameters":{"type":"object","properties":{}}}},`, 1)
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", lookup, 1)
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "Be brief.", "Files: {{sandbox_uploaded_files}}, {{sandbox_enabled}}.", 1)
+	return r
+}
+
+// whole is a request with everything that was added to its messages.
+func (w *world) whole(n int) string {
+	return string(js.Stringify(w.requests[n].Payload.Get("messages")))
+}
+
+// counts answers each question with another list of files.
+func (w *world) counts(question object) (object, error) {
+	text := fmt.Sprint("list ", len(w.looked))
+	return js.Obj("sandbox", js.Obj(
+		"variables", js.Obj("sandbox_uploaded_files", text), "snapshot", text, "changes", js.Obj("q", "since "+text),
+		"tail", js.Obj("content", js.Obj("text", "now "+text, "type", "text"), "placement", "virtual_tail", "wrapper", js.Obj("tag", "sandbox_changes")),
+	)), nil
+}
+
+// The sandbox changes without a call of the turn, so each request asks for it.
+func TestTheSandboxIsLookedAtBeforeEveryRequest(t *testing.T) {
+	for _, tool := range []string{cloudSandbox, skillsTool} {
+		t.Run(tool, func(t *testing.T) {
+			w := newWorld(t)
+			w.facts = w.counts
+			// The host never sees this call.
+			w.replies = []reply{says("", `nothing {}`), says("done")}
+			w.start(w.sandboxed(tool))
+			w.engine()
+			w.finished("done", "done")
+			w.equal(len(w.looked), 2)
+			w.equal(obj(w.looked[0].Get("sandbox")).Get("snapshot"), "first")
+			w.equal(obj(w.looked[1].Get("sandbox")).Get("snapshot"), "list 1")
+			w.equal(string(js.Stringify(w.looked[0].Without("sandbox"))),
+				`{"enabledToolIds":["files","`+tool+`"],"messages":[{"id":"q","role":"user","createdAt":1767323045000}],"visibleMessageIds":["q"]}`)
+			for i := range 2 {
+				asked, text := w.whole(i), fmt.Sprint("list ", i+1)
+				for _, told := range []string{fmt.Sprintf("Files: %s, %t.", text, tool == cloudSandbox), "since " + text, "now " + text} {
+					if !strings.Contains(asked, told) {
+						t.Fatalf("request %d lacks %q: %s", i, told, asked)
+					}
+				}
+			}
+		})
+	}
+}
+
+// The previous engine did not look, so neither may this one ask.
+func TestNobodyLooksWhereThePreviousEngineDidNot(t *testing.T) {
+	never := func(object) (object, error) { return nil, errors.New("asked") }
+	run := func(name string, sandboxed bool, tool string, change func(*loopv1.StartRequest)) {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.facts = never
+			w.replies = []reply{says("", `nothing {}`), says("done")}
+			r := w.sandboxed(tool)
+			change(r)
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.equal(len(w.looked), 0)
+			if !sandboxed && !strings.Contains(w.sent(1), "Files: , false") {
+				t.Fatal(w.sent(1))
+			}
+		})
+	}
+	run("without a tool for the sandbox", false, "other", func(*loopv1.StartRequest) {})
+	run("with skills that run on the device", false, skillsTool, func(r *loopv1.StartRequest) {
+		r.Toolset.Device = &loopv1.Device{Id: "laptop"}
+	})
+	run("for a host that does not offer it", true, cloudSandbox, func(r *loopv1.StartRequest) {
+		r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"lookup":{},`, "", 1)
+	})
+}
+
+// The last request of a run that has to finish offers no tools.
+func TestALastRequestTellsNothingOfTheSandbox(t *testing.T) {
+	w := newWorld(t)
+	w.facts = w.counts
+	w.replies = []reply{says("", `nothing {}`), says("done")}
+	r := w.sandboxed(cloudSandbox)
+	r.Limits = &loopv1.TurnLimits{MaxSteps: 2}
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.looked), 1)
+	last := w.whole(1)
+	_, since, _ := strings.Cut(last, "Tool call rejected")
+	if !strings.Contains(last, "Files: , false") || since == "" || strings.Contains(since, "list 1") {
+		t.Fatal(last)
+	}
+}
+
+// The host assembled the first request itself just now.
+func TestTheFirstRequestOfTheHostIsNotLookedAtAgain(t *testing.T) {
+	w := newWorld(t)
+	w.facts = w.counts
+	w.replies = []reply{says("", `nothing {}`), says("done")}
+	r := w.sandboxed(cloudSandbox)
+	r.Context.FirstMessagesJson = `[{"role":"user","content":"hi there"}]`
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.looked), 1)
+	w.equal(strings.Contains(w.sent(0), "hi there"), true)
+}
+
+func TestAHostThatCannotLook(t *testing.T) {
+	for name, one := range map[string]struct {
+		err   error
+		asked int
+		files string
+	}{
+		"for a moment": {connect.NewError(connect.CodeUnavailable, errors.New("away")), 3, "list 3"},
+		"at all":       {connect.NewError(connect.CodeInvalidArgument, errors.New("no")), 2, "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.facts = func(question object) (object, error) {
+				if one.asked == 2 || len(w.looked) == 2 {
+					return nil, one.err
+				}
+				return w.counts(question)
+			}
+			w.replies = []reply{says("", `nothing {}`), says("done")}
+			w.start(w.sandboxed(cloudSandbox))
+			w.engine()
+			w.finished("done", "done")
+			w.equal(len(w.looked), one.asked)
+			w.equal(strings.Contains(w.sent(1), "Files: "+one.files), true)
+		})
+	}
+}
+
+// The next worker goes on from what the dead one was told. The request stays the
+// one that may have reached the model already.
+func TestAnotherWorkerLooksAgain(t *testing.T) {
+	w := newWorld(t)
+	w.facts = w.counts
+	started := make(chan struct{}, 2)
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, says("done")}
+	w.start(w.sandboxed(cloudSandbox))
+	_, kill := w.engine()
+	<-started
+	kill()
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.looked), 2)
+	w.equal(obj(w.looked[1].Get("sandbox")).Get("snapshot"), "list 1")
+	w.equal(w.sent(1), w.sent(0))
+}
+
+// After a summary the previous engine listed documents and skills anew.
+func TestASummaryBringsNewLists(t *testing.T) {
+	w := newWorld(t)
+	w.facts = func(question object) (object, error) {
+		if question.Get("relist") == nil || js.IsUndefined(question.Get("relist")) {
+			return nil, nil
+		}
+		group := obj(list(question.Get("messages"))[0])
+		return js.Obj("lookup", js.Obj("compressionId", group.Get("id")), "input", js.Obj("skillsConfig", nil)), nil
+	}
+	r := w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		if r.Summary {
+			return says("they talked")(ctx, r)
+		}
+		return says("done")(ctx, r)
+	})
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `{"input":{`,
+		`{"lookup":{},"input":{"skillsConfig":{"enabledSkills":[{"identifier":"a","activated":true,"content":"text"},{"identifier":"b"}]},`, 1)
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.looked), 1)
+	w.equal(string(js.Stringify(w.looked[0].Get("relist"))),
+		`{"activatedSkills":[{"identifier":"a","activated":true,"content":"text"}],"agentMode":true}`)
+	w.equal(obj(list(w.looked[0].Get("messages"))[0]).Get("role"), "compressedGroup")
+}

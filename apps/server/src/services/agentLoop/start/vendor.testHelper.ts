@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { WebSocketServer } from 'ws';
+
 /** One answer of a model. */
 export interface Reply {
   calls?: { args: unknown; id: string; name: string }[];
@@ -13,6 +15,8 @@ export interface Reply {
   /** Refuses the request with this status and the text as its message. */
   status?: number;
   text?: string;
+  /** How long an answer in the format of Anthropic says it is. */
+  tokens?: number;
 }
 
 export interface Captured {
@@ -116,7 +120,7 @@ const responses = ({ calls, text }: Reply) => {
   return events.map((event) => [event.type as string, event] as const);
 };
 
-const claude = ({ calls, text }: Reply) => {
+const claude = ({ calls, text, tokens }: Reply) => {
   const events: Record<string, unknown>[] = [
     {
       message: {
@@ -159,7 +163,7 @@ const claude = ({ calls, text }: Reply) => {
     {
       delta: { stop_reason: calls ? 'tool_use' : 'end_turn', stop_sequence: null },
       type: 'message_delta',
-      usage: { output_tokens: 5 },
+      usage: { output_tokens: tokens ?? 5 },
     },
     { type: 'message_stop' },
   );
@@ -213,11 +217,23 @@ export const listen = async (
       server.closeAllConnections();
       server.close();
     },
+    server,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   };
 };
 
-/** The gateway of the devices. A command says where it ran. */
+/** A command says where it ran. */
+const commandAnswer = (deviceId: string) => {
+  const output = `42 on ${deviceId}`;
+  return { content: output, state: { exitCode: 0, output, success: true }, success: true };
+};
+
+interface DeviceQuestion {
+  request: { deviceId: string; userId: string; workspaceId?: string };
+  type: string;
+}
+
+/** The gateway of the devices. */
 const deviceAnswer = (path: string, body: string, devices: string[]) => {
   if (path.endsWith('/devices'))
     return {
@@ -242,11 +258,17 @@ const deviceAnswer = (path: string, body: string, devices: string[]) => {
         workingDirectory: '/work',
       },
     };
-  if (path.endsWith('/tool-call')) {
-    const output = `42 on ${JSON.parse(body).deviceId}`;
-    return { content: output, state: { exitCode: 0, output, success: true }, success: true };
-  }
+  if (path.endsWith('/tool-call')) return commandAnswer(JSON.parse(body).deviceId);
   return { data: {}, success: true };
+};
+
+/** The same gateway for the engine, which asks one question per connection. */
+const engineAnswer = ({ request, type }: DeviceQuestion, devices: string[]) => {
+  const { deviceId, userId, workspaceId } = request;
+  if (type !== 'lookup')
+    return { result: { result: commandAnswer(deviceId), status: 'completed' } };
+  const online = devices.includes(deviceId);
+  return { info: { deviceId, online, platform: 'darwin', sessionEpoch: 1, userId, workspaceId } };
 };
 
 /**
@@ -256,6 +278,7 @@ const deviceAnswer = (path: string, body: string, devices: string[]) => {
 export async function openVendor(port?: number) {
   const requests: Captured[] = [];
   const devices: string[] = [];
+  const engineCalls: string[] = [];
   const files = new Map<string, { bytes: Buffer; type: string }>();
   let script: Reply[] = [];
   const server = await listen(async (request, response) => {
@@ -286,13 +309,26 @@ export async function openVendor(port?: number) {
     }
     response.end();
   }, port);
+  const engines = new WebSocketServer({ noServer: true });
+  server.server.on('upgrade', (request, socket, head) =>
+    engines.handleUpgrade(request, socket, head, (connection) =>
+      connection.once('message', (data) => {
+        const question: DeviceQuestion = JSON.parse(String(data));
+        engineCalls.push(question.type);
+        connection.send(JSON.stringify(engineAnswer(question, devices)));
+      }),
+    ),
+  );
   return {
     ...server,
     devices,
+    /** What the engine itself asked the gateway of the devices. */
+    engineCalls,
     files,
     /** Forgets earlier requests and answers the next ones in this order. */
     plan: (replies: Reply[]) => {
       requests.length = 0;
+      engineCalls.length = 0;
       script = [...replies];
     },
     requests,

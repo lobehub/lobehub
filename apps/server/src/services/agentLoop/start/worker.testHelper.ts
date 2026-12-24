@@ -40,10 +40,13 @@ const go = path.resolve(import.meta.dirname, '../../../../../../go');
 export async function openWorker({
   databaseUrl,
   db,
+  deviceUrl,
   redisUrl,
 }: {
   databaseUrl: string;
   db: LobeChatDatabase;
+  /** The engine makes the calls of devices there. Without it this process makes them. */
+  deviceUrl?: string;
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
@@ -112,6 +115,7 @@ export async function openWorker({
       LOOP_CHECKPOINT_REDIS_URL: redisUrl,
       LOOP_DATABASE_URL: databaseUrl,
       LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
+      LOOP_DEVICE_GATEWAY_INTERNAL_URL: deviceUrl ?? '',
       LOOP_GATEWAY_INTERNAL_URL: deployment.LOOP_GATEWAY_URL,
       LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
       LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,

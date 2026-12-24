@@ -25,6 +25,7 @@ import {
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { AiAgentService } from '@/server/services/aiAgent';
+import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import type { openVendor, Reply } from './vendor.testHelper';
@@ -46,6 +47,8 @@ export interface Place {
 
 export interface Scenario {
   agent?: Partial<typeof agents.$inferInsert>;
+  /** Go itself makes the calls of the device, and not the host. */
+  goOnDevice?: boolean;
   /** A second message, sent once the first one is answered. */
   next?: Partial<InternalExecAgentParams>;
   /** Adds rows before the message is sent, and says what is sent with it. */
@@ -66,6 +69,11 @@ const answer = { text: 'It is 42.' };
 /** A tool is offered once the model activated it. */
 const calculation = [activate('call_0', 'builtin-calculator'), calculate('call_1'), answer];
 const agentMode = { chatConfig: { enableAgentMode: true } };
+const sandboxed = {
+  ...agentMode,
+  agencyConfig: { executionTarget: 'sandbox' as const },
+  plugins: ['lobe-cloud-sandbox', 'builtin-calculator'],
+};
 const dates = { createdAt: now, updatedAt: now };
 
 /** Rows of a conversation that ended a while ago, one following from the other. */
@@ -102,21 +110,20 @@ const past = async (
       };
     }),
   );
-  await db.insert(messagePlugins).values(
-    rows.flatMap(({ role, state, tool }, index) =>
-      role === 'tool' && tool
-        ? [
-            {
-              ...payload({ ...tool, thoughtSignature: undefined }),
-              id: id(`msg_${index + 1}`),
-              state,
-              toolCallId: tool.id,
-              userId,
-            },
-          ]
-        : [],
-    ),
+  const plugins = rows.flatMap(({ role, state, tool }, index) =>
+    role === 'tool' && tool
+      ? [
+          {
+            ...payload({ ...tool, thoughtSignature: undefined }),
+            id: id(`msg_${index + 1}`),
+            state,
+            toolCallId: tool.id,
+            userId,
+          },
+        ]
+      : [],
   );
+  if (plugins.length > 0) await db.insert(messagePlugins).values(plugins);
 };
 
 /** Two finished rounds, one of them with a tool. */
@@ -229,6 +236,32 @@ const upload = async (place: Place, name: string) => {
     .values({ ...dates, agentId, id: messageId, role: 'user', threadId, topicId, userId });
   await db.insert(messagesFiles).values({ fileId, messageId, userId });
 };
+
+/** The user writes again while the run is at work. */
+const interrupt = async ({ agentId, db, id, topicId, userId }: Place, prompt: string) => {
+  const outcome = await queueFollowUp(
+    { db, userId },
+    {
+      followUpMode: 'steer',
+      id: id('entry'),
+      request: {
+        agentId,
+        appContext: { topicId },
+        clientIds: {
+          assistantMessageId: id('msg_answer_steer'),
+          userMessageId: id('msg_question_steer'),
+        },
+        prompt,
+        userInterventionConfig: { approvalMode: 'headless' },
+      } as never,
+      scope: { threadId: null, topicId, userId },
+    },
+  );
+  if (!outcome.queued) throw new Error(`The run did not take the message: ${outcome.reason}`);
+};
+
+/** More than a request may have before older messages are summarized. */
+const tooLong = { text: 'far away '.repeat(50_000), tokens: 100_000 };
 
 const addSkill = ({ db, userId }: Place) =>
   db.insert(agentSkills).values({
@@ -443,11 +476,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     replies: [activate('call_0', 'calculate'), calculate('call_1'), answer],
   }),
   'a sandbox that gets files meanwhile': (place) => ({
-    agent: {
-      ...agentMode,
-      agencyConfig: { executionTarget: 'sandbox' },
-      plugins: ['lobe-cloud-sandbox', 'builtin-calculator'],
-    },
+    agent: sandboxed,
     prepare: () => upload(place, 'first.png'),
     replies: [
       {
@@ -461,6 +490,71 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       answer,
     ],
     next: { prompt: 'And 7 times 6?' },
+  }),
+  'a sandbox that gets files while the engine refuses a call': (place) => ({
+    agent: sandboxed,
+    prepare: () => upload(place, 'first.png'),
+    replies: [{ ...calculate('call_0'), meanwhile: () => upload(place, 'second.png') }, answer],
+  }),
+  'a sandbox that gets files while a device works': (place) => ({
+    agent: {
+      ...sandboxed,
+      agencyConfig: { boundDeviceId: place.id('device'), executionTarget: 'auto' },
+    },
+    goOnDevice: true,
+    prepare: async () => {
+      await addDevice(place);
+      await upload(place, 'first.png');
+    },
+    replies: [
+      activate('call_0', 'lobe-local-system'),
+      {
+        ...call('call_1', 'lobe-local-system____runCommand', {
+          command: 'echo 42',
+          description: 'Say it',
+        }),
+        meanwhile: () => upload(place, 'second.png'),
+      },
+      answer,
+    ],
+  }),
+  'a sandbox that gets files while the user writes again': (place) => ({
+    agent: sandboxed,
+    prepare: () => upload(place, 'first.png'),
+    replies: [
+      {
+        ...calculate('call_0'),
+        meanwhile: async () => {
+          await upload(place, 'second.png');
+          await interrupt(place, 'And 7 times 6?');
+        },
+      },
+      answer,
+    ],
+  }),
+  'a sandbox that gets files before the run has to finish': (place) => ({
+    agent: sandboxed,
+    prepare: () => upload(place, 'first.png'),
+    replies: [
+      { ...calculate('call_0'), meanwhile: () => upload(place, 'second.png') },
+      calculate('call_1'),
+      answer,
+    ],
+    // Each answer and its tools are a step of their own.
+    send: { maxSteps: 4 },
+  }),
+  'a history that becomes too long after the sandbox got files': (place) => ({
+    agent: sandboxed,
+    prepare: async () => {
+      await earlier(place);
+      await upload(place, 'first.png');
+    },
+    replies: [
+      { ...calculate('call_0'), ...tooLong, meanwhile: () => upload(place, 'second.png') },
+      { text: 'They calculated.' },
+      { ...calculate('call_1'), meanwhile: () => upload(place, 'third.png') },
+      answer,
+    ],
   }),
   'a selected skill and more context': (place) => ({
     agent: { ...agentMode, plugins: ['multiply'] },
@@ -597,6 +691,33 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     },
     replies: calculation,
   }),
+  'documents and skills from before the history became too long': (place) => {
+    const { agentId, db, userId } = place;
+    const write = (name: string) =>
+      new AgentDocumentModel(db, userId).create(agentId, name, 'Notes', {
+        ...dates,
+        policyLoad: PolicyLoad.PROGRESSIVE,
+      });
+    return {
+      agent: { ...agentMode, plugins: ['multiply', 'builtin-calculator'] },
+      next: { prompt: 'And 7 times 6?' },
+      prepare: () => write('first.md').then(() => {}),
+      replies: [
+        // The second message is told of these.
+        {
+          ...answer,
+          meanwhile: async () => {
+            await write('second.md');
+            await addSkill(place);
+          },
+        },
+        { ...calculate('call_0'), ...tooLong, meanwhile: () => write('third.md') },
+        { text: 'They calculated.' },
+        calculate('call_1'),
+        answer,
+      ],
+    };
+  },
   'images and files': (place) => ({
     prepare: async () => {
       await earlier(place);

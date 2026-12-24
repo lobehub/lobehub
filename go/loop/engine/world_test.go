@@ -71,6 +71,9 @@ type world struct {
 	revoked   []string
 	images    []string
 	refreshed []object
+	// looked are the questions of what changed without a call, answered by facts.
+	looked    []object
+	facts     func(question object) (object, error)
 	noFiles   bool
 	snapshots map[string]object
 
@@ -190,6 +193,13 @@ func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.Exec
 			}
 		}
 		state = js.Obj("revoked", out)
+	case "look_again":
+		w.looked = append(w.looked, arguments)
+		patch, err := w.facts(arguments)
+		if err != nil {
+			return err
+		}
+		state = js.Obj("materialsPatch", js.Coalesce(objectOrNil(patch), js.Undefined))
 	case "refresh_materials":
 		w.refreshed = append(w.refreshed, arguments)
 		state = js.Obj("materialsPatch", js.Obj("toolRun", "merged"))
