@@ -802,6 +802,12 @@ export const channelJobs = pgTable(
     blockedReason: text('blocked_reason'),
     /** Machine-readable cause for `blockedReason`; clients must not parse the text. */
     blockedCode: text('blocked_code').$type<ChannelJobBlockCode>(),
+    /**
+     * The topic a queued job waits on while another run holds it (`topic_busy`,
+     * `topic_awaiting_human`), so its owner can open that run. Kept apart from `topicId`, which
+     * only a claim sets: a queued job with a `topicId` is one that resumes its own topic.
+     */
+    blockedTopicId: text('blocked_topic_id').references(() => topics.id, { onDelete: 'set null' }),
 
     // Execution, set when the job is claimed
     /** Actual claim time under the Channel lock; delayed routing can invert request order. */
@@ -864,6 +870,10 @@ export const channelJobs = pgTable(
       t.claimedAt,
     ),
     index('channel_jobs_topic_idx').on(t.topicId, t.publishedMessageId),
+    // Deleting a topic looks up the jobs waiting on it (`ON DELETE SET NULL`); few ever are.
+    index('channel_jobs_blocked_topic_idx')
+      .on(t.blockedTopicId)
+      .where(sql`${t.blockedTopicId} IS NOT NULL`),
     index('channel_jobs_member_queue_idx').on(t.memberId, t.status, t.createdAt),
     index('channel_jobs_lease_expires_idx')
       .on(t.leaseExpiresAt)
