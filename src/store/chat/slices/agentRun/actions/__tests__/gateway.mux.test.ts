@@ -636,6 +636,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         gatewayUrl: GATEWAY_URL,
         operationId: 'op-1',
         token: '',
+        topicId: 'topic-1',
       });
 
       expect(mux.connect).toHaveBeenCalledOnce();
