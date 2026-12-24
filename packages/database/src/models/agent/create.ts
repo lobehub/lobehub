@@ -161,6 +161,7 @@ export const duplicate = async (
           backgroundColor: sourceAgent.backgroundColor,
           chatConfig: sourceAgent.chatConfig,
           description: sourceAgent.description,
+          editorData: sourceAgent.editorData,
           fewShots: sourceAgent.fewShots,
           model: sourceAgent.model,
           openingMessage: sourceAgent.openingMessage,
