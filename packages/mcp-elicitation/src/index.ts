@@ -9,11 +9,9 @@ import {
   SdkError,
   SdkErrorCode,
   specTypeSchemas,
-  type Transport,
   withInputRequired,
 } from '@modelcontextprotocol/client';
 
-import { flushCancellationsOnClose } from './cancellation';
 import { validateMcpElicitationRequest, validateMcpElicitationResponse } from './form';
 import type { McpElicitationContinuation, McpElicitationHost } from './types';
 import { McpCallNotStartedError, McpInputRequiredError } from './types';
@@ -53,11 +51,6 @@ export async function parseMcpElicitationRequest(
  * This is the SDK's protected response-funnel extension point; no auto-fulfilment.
  */
 export class McpProtocolClient extends Client {
-  override connect(transport: Transport, options?: Parameters<Client['connect']>[1]) {
-    flushCancellationsOnClose(transport);
-    return super.connect(transport, options);
-  }
-
   protected override async _resolveNonCompleteResult(decoded: {
     kind: 'input_required';
     inputRequests: Record<string, unknown>;

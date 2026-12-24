@@ -2,6 +2,7 @@ import type { Transport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { flushCancellationsOnClose } from './cancellation';
+import { MCPClient } from './client';
 
 const cancellation = (requestId: number) => ({
   jsonrpc: '2.0' as const,
@@ -56,5 +57,20 @@ describe('MCP cancellation during transport teardown', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('which clients wait for a cancellation', () => {
+  it.each([
+    ['a single dispatch', { signal: new AbortController().signal }, true],
+    ['any other session', undefined, false],
+  ])('%s', async (_, singleDispatch, waits) => {
+    const client = new MCPClient(
+      { args: [], command: 'lobe-mcp-missing-command', name: 'missing', type: 'stdio' },
+      { singleDispatch },
+    );
+    await expect(client.initialize()).rejects.toThrow();
+    expect(Object.hasOwn((client as any).transport, 'close')).toBe(waits);
+    await client.disconnect().catch(() => {});
   });
 });
