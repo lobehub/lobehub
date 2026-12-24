@@ -66,9 +66,10 @@ func eventID(epoch uint64, name string, n uint64) string {
 
 // sender passes the events of one turn on, in order.
 type sender struct {
-	hub  *Hub
-	init gateway.Init
-	turn string
+	hub   *Hub
+	turn  string
+	epoch uint64
+	scope *loopv1.TurnScope
 	// visitor events go through redact.Redact.
 	visitor bool
 
@@ -81,11 +82,23 @@ type sender struct {
 }
 
 func newSender(h *Hub, l *live) *sender {
-	return &sender{hub: h, init: registration(l.id, l.epoch, l.start.GetScope(), l.start.GetGateway()), turn: l.id, visitor: l.visitor, wake: make(chan struct{}, 1)}
+	return &sender{hub: h, turn: l.id, epoch: l.epoch, scope: l.start.GetScope(), visitor: l.visitor, wake: make(chan struct{}, 1)}
 }
 
-// registration names a turn to the gateway. The same turn and epoch always
-// give the same, so that a new connection continues the old one.
+// connect opens a channel for a turn. It asks for the route every time: a start
+// does not know it, and the gateway refuses one that it had before.
+func (h *Hub) connect(ctx context.Context, turn string, epoch uint64, scope *loopv1.TurnScope) (Conn, error) {
+	route, err := h.Route(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, openTime)
+	defer cancel()
+	return h.Open(ctx, registration(turn, epoch, scope, route))
+}
+
+// registration names a turn to the gateway. The same turn, epoch and route
+// always give the same, so that a new connection continues the old one.
 func registration(turn string, epoch uint64, scope *loopv1.TurnScope, route *loopv1.GatewayRoute) gateway.Init {
 	init := gateway.Init{
 		AgentAuthority: route.GetAgentAuthority(), RouteVersion: route.GetAgentRouteVersion(),
@@ -206,7 +219,7 @@ func (s *sender) head() (*item, bool) {
 	}
 	if i.id == "" {
 		s.sent++
-		i.id = eventID(s.init.Epoch, "e", s.sent)
+		i.id = eventID(s.epoch, "e", s.sent)
 	}
 	return i, false
 }
@@ -284,8 +297,8 @@ func (s *sender) run() (ended bool) {
 		}
 		var err error
 		if conn == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), openTime)
-			conn, err = s.hub.Open(ctx, s.init)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*openTime)
+			conn, err = s.hub.connect(ctx, s.turn, s.epoch, s.scope)
 			cancel()
 			if err != nil {
 				conn = nil
@@ -398,13 +411,7 @@ func (h *Hub) Settle(ctx context.Context, event *loopv1.TurnEvent) error {
 			return ctx.Err()
 		}
 	}
-	route, err := h.Route(ctx)
-	if err != nil {
-		return err
-	}
-	open, cancel := context.WithTimeout(ctx, openTime)
-	defer cancel()
-	conn, err := h.Open(open, registration(turn, event.GetEpoch(), event.GetScope(), route))
+	conn, err := h.connect(ctx, turn, event.GetEpoch(), event.GetScope())
 	if err == nil {
 		defer conn.Close()
 		id, body := ending(event)

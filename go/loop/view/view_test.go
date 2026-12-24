@@ -385,3 +385,30 @@ func TestReadTimesDoNotChange(t *testing.T) {
 		t.Fatal("a view that was read before has", call)
 	}
 }
+
+// The route of a start is a placeholder. What counts is where the gateway is
+// when a turn is shown, and it can be away or move meanwhile.
+func TestAnEventGoesWhereTheGatewayIs(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	asked := 0
+	w.refuse["held"] = "invalid_event"
+	h := New(Config{Open: w.open, Route: func(context.Context) (*loopv1.GatewayRoute, error) {
+		if asked++; asked == 1 {
+			return nil, errors.New("away")
+		}
+		return &loopv1.GatewayRoute{AgentAuthority: "edge", AgentRouteVersion: uint64(asked)}, nil
+	}})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("held", true)})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	if len(w.lines(true)) != 1 || len(w.inits) < 2 {
+		t.Fatal(w.lines(true), w.inits)
+	}
+	for i, init := range w.inits {
+		if init.AgentAuthority != "edge" || init.RouteVersion != uint64(i+2) || init.StreamID != "op:2" {
+			t.Fatalf("%+v", w.inits)
+		}
+	}
+}

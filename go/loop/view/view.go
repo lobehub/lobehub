@@ -31,7 +31,7 @@ type Conn interface {
 type Config struct {
 	// Open connects to the gateway. nil shows nothing live.
 	Open func(ctx context.Context, init gateway.Init) (Conn, error)
-	// Route is the gateway's route for a turn that this process did not run.
+	// Route is the gateway's route at this moment. It goes with Open.
 	Route func(ctx context.Context) (*loopv1.GatewayRoute, error)
 	Log   *slog.Logger
 	// Pause is how long text is collected before it is sent.
