@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
-import type { GroupMemberAnchorMetadata } from '@lobechat/types';
+import type { GroupMemberAnchorMetadata, UIChatMessage } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -42,6 +42,7 @@ import type {
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime/types';
 
+import { memberMessages } from './memberMessages';
 import { type HostOperation, isEnded } from './operation';
 import { materialsAfterChild, type RefreshServices } from './refresh';
 import type { ToolReplyMetadata } from './reply';
@@ -158,13 +159,19 @@ function bridge(
 
 type Bridge = ReturnType<typeof bridge>;
 
-function resultOf(dispatchId: string, startedAtMs: number, value: BackfillValue): ToolResult {
+function resultOf(
+  dispatchId: string,
+  startedAtMs: number,
+  value: BackfillValue,
+  said: UIChatMessage[] = [],
+): ToolResult {
   const metadata: ToolReplyMetadata = { mergeState: !value.replacePluginState || undefined };
   return create(ToolResultSchema, {
     content: value.content ?? '',
     dispatchId,
     errorJson: value.pluginError == null ? '' : JSON.stringify(value.pluginError),
     finishedAtMs: BigInt(Date.now()),
+    messagesJson: said.length > 0 ? JSON.stringify(said) : '',
     metadataJson: JSON.stringify(metadata),
     startedAtMs: BigInt(startedAtMs),
     stateJson: value.pluginState ? JSON.stringify(value.pluginState) : '',
@@ -180,11 +187,13 @@ async function hand(
   dispatchId: string,
   startedAtMs: number,
   { filled, model }: Bridge,
+  /** What the child wrote where the parent reads it. */
+  said?: UIChatMessage[],
 ): Promise<BackfillValue | undefined> {
   const { db, signal } = services;
   const row = filled();
   if (!row) return;
-  const result = resultOf(dispatchId, startedAtMs, row.value);
+  const result = resultOf(dispatchId, startedAtMs, row.value, said);
   const materials = await materialsAfterChild(services, parent, dispatchId, {
     content: result.content,
     state: row.value.pluginState,
@@ -244,11 +253,16 @@ async function reportMember(
 ) {
   const target = bridge(services, parent, scope);
   await completeGroupActionMember(target.deps, member);
-  const { anchorMessageId, groupToolMessageId, operationId } = member;
+  const { anchorMessageId, groupToolMessageId, mode, onComplete, operationId } = member;
   const alone = anchorMessageId === groupToolMessageId;
   const dispatchId = alone ? parentDispatchId : anchorMessageId;
   const signalId = childSignal(operationId);
-  const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target);
+  // Of several members the action itself tells what each one said.
+  const speaks = alone && mode === 'in_group' && onComplete === 'resume';
+  const said = speaks
+    ? await memberMessages(target.deps.queryMessagesFromDB, operationState(parent, scope), member)
+    : undefined;
+  const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target, said);
   if (!taken || alone) return;
   const { content, pluginState } = taken;
   const result = { content: content ?? '', status: pluginState?.status };

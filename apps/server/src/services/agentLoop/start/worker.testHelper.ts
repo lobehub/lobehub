@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 
 import { hostMessageBytes, hostService } from '../host/service';
+import { bodyOf } from './vendor.testHelper';
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -20,6 +21,18 @@ const freePort = () =>
       server.close(() => resolve(port));
     });
   });
+
+/** The model gateway of a deployment that pays for a model: it only sends the request on. */
+const passOn = async (request: IncomingMessage, response: ServerResponse) => {
+  const answer = await fetch(String(request.headers['loop-upstream-url']), {
+    body: await bodyOf(request),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+  });
+  response.writeHead(answer.status, { 'content-type': answer.headers.get('content-type')! });
+  for await (const part of answer.body!) response.write(part);
+  response.end();
+};
 
 /** The Go engine and its gateway, built from a checkout and run against this process. */
 export async function openWorker({
@@ -63,7 +76,11 @@ export async function openWorker({
     routes: (router) => void router.service(HostService, hostService(db, deployment)),
     writeMaxBytes: hostMessageBytes,
   });
-  const host = createServer(adapter).listen(hostPort, '127.0.0.1');
+  const host = createServer((request, response) =>
+    request.url!.startsWith('/internal/llm/')
+      ? void passOn(request, response).catch(() => response.destroy())
+      : adapter(request, response),
+  ).listen(hostPort, '127.0.0.1');
 
   const log: string[] = [];
   const children: ChildProcess[] = [];

@@ -33,7 +33,12 @@ import {
   readAnswers,
   unanswered,
 } from './question';
-import { keepParentCall, materialsAfter, type RefreshServices } from './refresh';
+import {
+  keepParentCall,
+  materialsAfter,
+  type MergeMaterials,
+  type RefreshServices,
+} from './refresh';
 import { acceptedEvent, deferredEvent, resultEvent } from './reply';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
 import { sha256 } from './seal';
@@ -43,6 +48,7 @@ import { runTool, type ToolCall, type ToolRunReply } from './toolRun';
 export interface HostServices extends RefreshServices {
   children: ChildLauncher;
   db: LobeChatDatabase;
+  mergeMaterials?: MergeMaterials;
   /** `TurnService.Signal`. */
   signal: (request: SignalRequest) => Promise<SignalResponse>;
 }
@@ -171,13 +177,13 @@ export class ToolHost {
   }
 
   private async *answerNow(call: PreparedCall): AsyncGenerator<ExecuteToolEvent> {
-    const { db } = this.services;
     const startedAt = Date.now();
     yield acceptedEvent();
     try {
-      const result = await answerUnkept({ db, ...call });
+      const result = await answerUnkept(this.services, call);
       yield resultEvent(call.request.dispatchId, startedAt, { attempts: 1, result });
     } catch (error) {
+      if (error instanceof ConnectError) throw error;
       // Nothing may be sent to a model before its sources are checked.
       throw new ConnectError(`Cannot answer ${call.request.apiName}: ${error}`, Code.Unavailable);
     }

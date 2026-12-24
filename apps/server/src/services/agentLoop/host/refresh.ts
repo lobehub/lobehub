@@ -31,6 +31,15 @@ export type RefreshMaterials = (
   deployment: LoopDeployment,
 ) => Promise<Record<string, unknown> | undefined>;
 
+/** One patch for all the changes that calls of one batch made side by side. */
+export type MergeMaterials = (
+  batch: Pick<FinishedCall, 'operation' | 'run' | 'step'> & {
+    /** In the order the results arrived. */
+    patches: Record<string, unknown>[];
+  },
+  deployment: LoopDeployment,
+) => Promise<Record<string, unknown>>;
+
 export interface RefreshServices {
   deployment: LoopDeployment;
   refreshMaterials?: RefreshMaterials;

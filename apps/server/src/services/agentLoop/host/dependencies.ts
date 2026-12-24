@@ -1,16 +1,17 @@
 import type { LobeChatDatabase } from '@/database/type';
 
 import { childLauncher } from '../start/children';
-import { materialsRefresher } from '../start/refresh';
+import { materialsMerger, materialsRefresher } from '../start/refresh';
 import type { ChildLauncher } from './children';
 import type { HostOperation } from './operation';
-import type { RefreshMaterials } from './refresh';
+import type { MergeMaterials, RefreshMaterials } from './refresh';
 import type { FollowUps } from './turnEvents';
 
 /** What the host needs from the code that assembles and starts turns. */
 export interface HostDependencies {
   children: ChildLauncher;
   followUps: FollowUps;
+  mergeMaterials?: MergeMaterials;
   refreshMaterials?: RefreshMaterials;
 }
 
@@ -31,5 +32,6 @@ export const hostDependencies = (db: LobeChatDatabase): HostDependencies => ({
       await service.startQueuedFollowUp({ operationId: operation.id, scope });
     },
   },
+  mergeMaterials: materialsMerger(db),
   refreshMaterials: materialsRefresher(db),
 });

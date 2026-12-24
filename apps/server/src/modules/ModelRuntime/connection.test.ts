@@ -114,7 +114,28 @@ describe('describeProviderConnection', () => {
     ).toEqual({ account: { apiKey: account }, options: { location: 'us-central1' } });
     expect(describeProviderConnection('vertexai', {})).toEqual({
       account: {},
-      options: { location: 'global', project: 'deployment-project' },
+      options: { deploymentCredential: true, location: 'global', project: 'deployment-project' },
     });
+  });
+
+  it('marks a Google account of the deployment, and only that', () => {
+    const account = JSON.stringify({ type: 'authorized_user' });
+    vi.stubEnv('VERTEXAI_CREDENTIALS', account);
+    vi.stubEnv('VERTEXAI_LOCATION', '');
+    vi.stubEnv('VERTEXAI_PROJECT', '');
+
+    expect(describeProviderConnection('vertexai', {})).toEqual({
+      account: { apiKey: account },
+      options: { deploymentCredential: true },
+    });
+    for (const [provider, payload] of [
+      ['vertexai', { apiKey: account }],
+      ['vertexai', { baseURL: 'https://user.test' }],
+      ['mine', { runtimeProvider: 'vertexai' }],
+      ['openai', {}],
+    ] as const)
+      expect(describeProviderConnection(provider, payload).options).not.toHaveProperty(
+        'deploymentCredential',
+      );
   });
 });

@@ -562,7 +562,7 @@ export interface ProviderConnection {
   /** What decrypts to an account. Only ever sent encrypted. */
   account: Record<string, string>;
   /** Settings of the deployment and of the runtime, none of them secret. */
-  options: Record<string, string>;
+  options: Record<string, string | true>;
 }
 
 const textFields = (fields: Record<string, unknown>) =>
@@ -593,10 +593,16 @@ export const describeProviderConnection = (
     const owned = safeParseJSON<Record<string, string>>(credentials ?? '')?.project_id;
     return {
       account: textFields({ apiKey: credentials }),
-      options: textFields({
-        location: payload.vertexAIRegion || env.VERTEXAI_LOCATION,
-        project: owned ? undefined : env.VERTEXAI_PROJECT,
-      }),
+      options: {
+        ...textFields({
+          location: payload.vertexAIRegion || env.VERTEXAI_LOCATION,
+          project: owned ? undefined : env.VERTEXAI_PROJECT,
+        }),
+        // Only the deployment may use the account of the machine, or any kind of
+        // Google credential.
+        ...(canUseServerProviderConfig(provider, payload) &&
+          !payload.apiKey && { deploymentCredential: true as const }),
+      },
     };
   }
 

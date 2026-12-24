@@ -82,12 +82,21 @@ Go may therefore see one result twice, over a stream and as a signal.
 | `success`, `stop`                 | As the tool returned them                                                                                                 |
 | `started_at_ms`, `finished_at_ms` | Clock of this server                                                                                                      |
 | `materials_patch_json`            | Only sent when a call changed materials Go cannot derive itself. Also on the answer of a child                            |
+| `messages_json`                   | What a member of the group said, see below                                                                                |
 | `metadata_json`                   | One object, see below                                                                                                     |
 | `grant`                           | Never set                                                                                                                 |
 
 `materials_patch_json` holds what the previous engine would look up again before
 the next request and that is not the same as before: fields of `input` (null
 when gone), `policy` as a whole, and `toolRun`, which the next call has to carry.
+
+`messages_json` comes with the end of a member that alone was asked to speak. It
+is an array in the form of `input.messages` of `materials_json`: usually one
+message, already grouped with its tools, with its `id`, `agentId`, `parentId`,
+`createdAt` and `metadata.orchestrationRole`. The rows are in the database
+already. The model reads them right after the supervisor's whole message, which
+goes on growing before them, sorted by `createdAt` when there are several. Of
+members asked together the content of the action tells what each one said.
 
 `metadata_json`, only the keys that exist:
 
@@ -185,6 +194,7 @@ hooks.
 | `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
 | `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
 | `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
+| `refresh_materials`     | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                 |
 
 `sign_device_run` is also evaluated on every request, and its answer is not kept
 here. The token must not reach a row, a log or a Trace.
@@ -192,6 +202,14 @@ here. The token must not reach a row, a log or a Trace.
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
 model.
+
+`refresh_materials` is for a batch in which more than one call gave a patch.
+Those were made side by side, so a tool one call activated shows nothing of a
+credential another one saved, and the last `toolRun` has lost what the others
+marked. The call comes when all results are in: `step` counts all of them, `run`
+is the `toolRun` in use, and their rows are in the database. The patch has every
+top-level name and every field of `input` that any of `patches` has. It is
+evaluated on every request, and `Unavailable` means to ask again.
 
 ## Late results
 

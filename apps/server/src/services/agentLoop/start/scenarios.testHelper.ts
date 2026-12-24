@@ -65,38 +65,78 @@ const calculation = [activate('call_0', 'lobe-calculator'), calculate('call_1'),
 const agentMode = { chatConfig: { enableAgentMode: true } };
 const dates = { createdAt: now, updatedAt: now };
 
+/** Rows of a conversation that ended a while ago, one following from the other. */
+const past = async (
+  { agentId, db, id, topicId, userId }: Place,
+  rows: {
+    content: string;
+    role: 'assistant' | 'tool' | 'user';
+    state?: Record<string, unknown>;
+    tool?: { apiName: string; arguments: string; id: string; identifier: string };
+  }[],
+) => {
+  const payload = (tool: object) => ({ ...tool, type: 'builtin' as const });
+  await db.insert(messages).values(
+    rows.map(({ content, role, tool }, index) => {
+      const time = new Date(now.getTime() - 600_000 + (index + 1) * 1000);
+      return {
+        agentId,
+        content,
+        createdAt: time,
+        id: id(`msg_${index + 1}`),
+        parentId: index > 0 ? id(`msg_${index}`) : undefined,
+        role,
+        tools: role === 'assistant' && tool ? [payload(tool)] : undefined,
+        topicId,
+        updatedAt: time,
+        userId,
+      };
+    }),
+  );
+  await db
+    .insert(messagePlugins)
+    .values(
+      rows.flatMap(({ role, state, tool }, index) =>
+        role === 'tool' && tool
+          ? [{ ...payload(tool), id: id(`msg_${index + 1}`), state, toolCallId: tool.id, userId }]
+          : [],
+      ),
+    );
+};
+
 /** Two finished rounds, one of them with a tool. */
-const earlier = async ({ agentId, db, id, topicId, userId }: Place) => {
-  const row = (index: number) => {
-    const time = new Date(now.getTime() - 600_000 + index * 1000);
-    return {
-      agentId,
-      createdAt: time,
-      id: id(`msg_${index}`),
-      parentId: index > 1 ? id(`msg_${index - 1}`) : undefined,
-      topicId,
-      updatedAt: time,
-      userId,
-    };
-  };
-  const payload = {
+const earlier = (place: Place) => {
+  const tool = {
     apiName: 'calculate',
     arguments: '{"expression":"1 + 1"}',
     id: 'call_old',
     identifier: 'lobe-calculator',
-    type: 'builtin' as const,
   };
-  await db.insert(messages).values([
-    { ...row(1), content: 'Hello', role: 'user' },
-    { ...row(2), content: 'Hi.', role: 'assistant' },
-    { ...row(3), content: 'What is 1 + 1?', role: 'user' },
-    { ...row(4), content: '', role: 'assistant', tools: [payload] },
-    { ...row(5), content: '2', role: 'tool' },
-    { ...row(6), content: 'It is 2.', role: 'assistant' },
+  return past(place, [
+    { content: 'Hello', role: 'user' },
+    { content: 'Hi.', role: 'assistant' },
+    { content: 'What is 1 + 1?', role: 'user' },
+    { content: '', role: 'assistant', tool },
+    { content: '2', role: 'tool', tool },
+    { content: 'It is 2.', role: 'assistant' },
   ]);
-  await db
-    .insert(messagePlugins)
-    .values({ ...payload, id: id('msg_5'), toolCallId: payload.id, userId });
+};
+
+/** A round in which the model activated a tool. */
+const activatedBefore = (place: Place) => {
+  const tool = {
+    apiName: 'activateTools',
+    arguments: '{"identifiers":["lobe-calculator"]}',
+    id: 'call_old',
+    identifier: 'lobe-activator',
+  };
+  const state = { activatedTools: [{ identifier: 'lobe-calculator', name: 'Calculator' }] };
+  return past(place, [
+    { content: 'Get ready to calculate.', role: 'user' },
+    { content: '', role: 'assistant', tool },
+    { content: 'Successfully activated tools.', role: 'tool', state, tool },
+    { content: 'Ready.', role: 'assistant' },
+  ]);
 };
 
 const pixel = Buffer.from(
@@ -188,6 +228,7 @@ export const basics: Record<string, (place: Place) => Scenario> = {
   'settings of the model': () => ({
     agent: {
       chatConfig: {
+        enableAdaptiveThinking: true,
         enableReasoning: true,
         enableReasoningEffort: true,
         reasoningBudgetToken: 2048,
@@ -200,30 +241,56 @@ export const basics: Record<string, (place: Place) => Scenario> = {
   }),
 };
 
-export const memberThatSpeaks = (place: Place): Scenario => {
-  const { agentId, db, id, topicId, userId } = place;
-  const groupId = id('cg_parity');
-  return {
-    prepare: async () => {
-      const helperId = await addHelper(place);
-      await db.insert(chatGroups).values({ id: groupId, title: 'Numbers', userId });
-      await db.update(topics).set({ groupId }).where(eq(topics.id, topicId));
-      await db.insert(chatGroupsAgents).values([
-        { agentId, chatGroupId: groupId, order: 0, role: 'supervisor', userId },
-        { agentId: helperId, chatGroupId: groupId, order: 1, role: 'participant', userId },
-      ]);
-    },
-    replies: [
-      call('call_1', 'lobe-group-management____speak', {
-        agentId: id('agt_helper'),
-        instruction: 'Compute it.',
-      }),
-      { text: 'I say 42.' },
-      answer,
-    ],
-    send: { appContext: { groupId, topicId } },
+/** The agent leads a group of helpers and asks them to speak, one after the other. */
+const speakingMembers =
+  (...members: { replies: Reply[]; role: string }[]) =>
+  (place: Place): Scenario => {
+    const { agentId, db, id, topicId, userId } = place;
+    const groupId = id('cg_parity');
+    const memberId = (index: number) => id(`agt_member${index}`);
+    return {
+      prepare: async () => {
+        const [{ model, provider }] = await db.select().from(agents).where(eq(agents.id, agentId));
+        await db.insert(chatGroups).values({ id: groupId, title: 'Numbers', userId });
+        await db.update(topics).set({ groupId }).where(eq(topics.id, topicId));
+        await db.insert(chatGroupsAgents).values({
+          agentId,
+          chatGroupId: groupId,
+          order: 0,
+          role: 'supervisor',
+          userId,
+        });
+        for (const [index, { role }] of members.entries()) {
+          await db.insert(agents).values({
+            id: memberId(index),
+            model,
+            provider,
+            systemRole: role,
+            title: `Member ${index}`,
+            userId,
+          });
+          await db.insert(chatGroupsAgents).values({
+            agentId: memberId(index),
+            chatGroupId: groupId,
+            order: index + 1,
+            role: 'participant',
+            userId,
+          });
+        }
+      },
+      replies: [
+        ...members.flatMap(({ replies }, index) => [
+          call(`call_${index}`, 'lobe-group-management____speak', {
+            agentId: memberId(index),
+            instruction: 'Compute it.',
+          }),
+          ...replies,
+        ]),
+        answer,
+      ],
+      send: { appContext: { groupId, topicId } },
+    };
   };
-};
 
 /** What a conversation can be made of. */
 export const scenarios: Record<string, (place: Place) => Scenario> = {
@@ -273,6 +340,14 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       answer,
     ],
   }),
+  'a group and a member that speaks': speakingMembers({
+    replies: [{ text: 'I say 42.' }],
+    role: 'You are good with numbers.',
+  }),
+  'a group and two members that speak in turn': speakingMembers(
+    { replies: [{ text: 'I say 42.' }], role: 'You are good with numbers.' },
+    { replies: [{ text: 'I say 6 times 7.' }], role: 'You check what others say.' },
+  ),
   'a history longer than the agent takes': (place) => ({
     agent: { chatConfig: { enableHistoryCount: true, historyCount: 2 } },
     prepare: () => earlier(place),
@@ -338,6 +413,12 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       trigger: RequestTrigger.Task,
     },
   }),
+  'a tool activated in an earlier turn': (place) => ({
+    agent: agentMode,
+    prepare: () => activatedBefore(place),
+    // The model does not have to activate it again.
+    replies: [calculate('call_1'), answer],
+  }),
   'a tool the model did not activate': () => ({
     agent: { plugins: ['lobe-calculator'] },
     replies: [calculate('call_1'), answer],
@@ -378,6 +459,19 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     prepare: () => addHelper(place).then(() => {}),
     replies: [answer],
     send: { mentionedAgents: [{ id: place.id('agt_helper'), name: 'Helper' }] },
+  }),
+  'calls of one step that each change the context': () => ({
+    agent: agentMode,
+    replies: [
+      activate('call_0', 'lobe-agent'),
+      {
+        calls: [
+          ...call('call_1', 'lobe-agent____createTodos', { adds: ['Think', 'Answer'] }).calls!,
+          ...activate('call_2', 'lobe-agent-management').calls!,
+        ],
+      },
+      answer,
+    ],
   }),
   'documents of the agent': ({ agentId, db, userId }) => ({
     agent: agentMode,
