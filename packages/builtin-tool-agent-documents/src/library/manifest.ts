@@ -43,10 +43,10 @@ const documentOverrides: Record<string, ApiOverride> = {
   },
   [AgentDocumentsApiName.listDocuments]: {
     description:
-      'List the documents in your own library, or everything in another knowledge base when knowledgeBaseId is given. Use it to find a document by title, expand a folder collapsed in the document index, or see crawled web pages (sourceType="web"). Entries of your own library report type (file or folder), parentId (null at the root), childCount and updatedAt. Uploads that are in no knowledge base are listed by listFiles.',
+      'List the documents in your own library, or everything in another knowledge base when knowledgeBaseId is given. Use it to find a document by title, expand a folder collapsed in the document index, or see crawled web pages (sourceType="web"). Entries of your own library report type (file or folder), parentId (null at the root), childCount and updatedAt; entries of another knowledge base show their path. Pass parentId to list one folder. Uploads that are in no knowledge base are listed by listFiles.',
     properties: {
       knowledgeBaseId: {
-        description: `${KNOWLEDGE_BASE_ID_DESCRIPTION} parentId, scope and sourceType only apply to your own library.`,
+        description: `${KNOWLEDGE_BASE_ID_DESCRIPTION} scope and sourceType only apply to your own library.`,
         type: 'string',
       },
     },

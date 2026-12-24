@@ -276,7 +276,7 @@ export class KnowledgeBaseExecutionRuntime {
         folder = await this.documentService?.getDocumentById(parentId);
         if (folder?.knowledgeBaseId !== id) {
           return {
-            content: `Folder "${parentId}" not found in knowledge base \`${id}\`. Use the ID of a custom/folder item listed by viewKnowledgeBase, or omit parentId to list items at every level.`,
+            content: `Folder "${parentId}" not found in knowledge base \`${id}\`. Use the ID of a custom/folder item from an earlier listing of this knowledge base, or omit parentId to list items at every level.`,
             success: false,
           };
         }

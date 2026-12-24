@@ -260,7 +260,7 @@ describe('filterAllowedBuiltinTools', () => {
 
 describe('one tool for documents and knowledge bases', () => {
   const DOCUMENTS = 'lobe-agent-documents';
-  const KNOWLEDGE = 'lobe-knowledge-base';
+  const KNOWLEDGE = 'builtin-knowledge-base';
 
   it('merges for agent mode once the rollout is on', () => {
     expect(areLibraryToolsMerged({ enabled: true })).toBe(true);

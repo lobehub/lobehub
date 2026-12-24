@@ -126,6 +126,7 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
       id,
       limit: args.limit,
       offset: args.offset,
+      parentId: text(args.parentId),
       titleContains: text(args.titleContains),
     });
     if (!result.success) return result;

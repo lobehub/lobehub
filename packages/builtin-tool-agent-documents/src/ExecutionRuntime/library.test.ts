@@ -212,7 +212,7 @@ describe('LibraryExecutionRuntime', () => {
       expect(service.createDocument).not.toHaveBeenCalled();
     });
 
-    it('lists with the title filter', async () => {
+    it('lists with the title filter and the folder', async () => {
       knowledge.viewKnowledgeBase.mockResolvedValue({
         content: 'rows',
         state: { files: [{ fileType: 'custom/document', id: 'docs_a', name: 'A' }] },
@@ -220,7 +220,7 @@ describe('LibraryExecutionRuntime', () => {
       });
 
       const result = await runtime.listDocuments(
-        { knowledgeBaseId: 'kb_team', titleContains: 'A' },
+        { knowledgeBaseId: 'kb_team', parentId: 'docs_folder', titleContains: 'A' },
         context,
       );
 
@@ -228,6 +228,7 @@ describe('LibraryExecutionRuntime', () => {
         id: 'kb_team',
         limit: undefined,
         offset: undefined,
+        parentId: 'docs_folder',
         titleContains: 'A',
       });
       expect(result.state.documents).toHaveLength(1);

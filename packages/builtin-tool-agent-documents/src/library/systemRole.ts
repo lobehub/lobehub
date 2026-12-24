@@ -15,7 +15,7 @@ Files elsewhere belong to other tools: a \`<file>\` preview in this conversation
 - By title in your own library: the document index, then listDocuments with titleContains.
 - "My file", "that PDF", "我的文件": listFiles first. If it is not there, listKnowledgeBases, then listDocuments with the knowledgeBaseId.
 - Then readDocument with the returned ID. It takes every kind of ID. Read a document once and reuse it; when a result is partial, continue from the given offset.
-- Name the source document when you use its content. Saved web pages may be out of date.
+- Name the source document when you use its content, by its path when it has one: files in different folders can share a name. Saved web pages may be out of date.
 </finding>
 
 <writing>

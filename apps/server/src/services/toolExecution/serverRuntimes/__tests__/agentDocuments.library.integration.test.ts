@@ -120,6 +120,42 @@ describe('the documents tool across libraries', () => {
     expect(looped.success).toBe(false);
   });
 
+  it('tells pages with the same name apart by folder in another knowledge base', async () => {
+    const folder = (title: string, knowledgeBaseId = teamId) =>
+      documents.createDocument({ fileType: 'custom/folder', knowledgeBaseId, title });
+    const page = (parentId: string) =>
+      documents.createDocument({
+        content: 'Limits',
+        knowledgeBaseId: teamId,
+        parentId,
+        title: 'rest.md',
+      });
+    const [binance, okx] = [await folder('binance'), await folder('okx')];
+    const [first] = [await page(binance.id), await page(okx.id)];
+    const runtime = await createRuntime();
+
+    const all = await runtime.listDocuments({ knowledgeBaseId: teamId }, context);
+    expect(all.content).toContain('| binance/rest.md |');
+    expect(all.content).toContain('| okx/rest.md |');
+
+    const inFolder = await runtime.listDocuments(
+      { knowledgeBaseId: teamId, parentId: binance.id },
+      context,
+    );
+    expect(inFolder.state.documents).toMatchObject([{ id: first.id }]);
+
+    const read = await runtime.readDocument({ id: first.id }, context);
+    expect(read.content).toContain('path="binance/rest.md"');
+
+    const foreign = await folder('elsewhere', spaceId);
+    const refused = await runtime.listDocuments(
+      { knowledgeBaseId: teamId, parentId: foreign.id },
+      context,
+    );
+    expect(refused.success).toBe(false);
+    expect(refused.content).not.toContain('viewKnowledgeBase');
+  });
+
   it('does not read back a page that was deleted from its library', async () => {
     const page = await documents.createDocument({
       content: 'Secret',
