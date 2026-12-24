@@ -2,18 +2,19 @@
 
 One Go module for the services of LobeHub that are written in Go. LobeHub works without them: nothing in the main server calls this code unless a deployment turns it on, and the Docker image does not contain it yet.
 
-| Path                                  | Content                                                                      |
-| ------------------------------------- | ---------------------------------------------------------------------------- |
-| `cmd/hello`                           | The open-source program. It only passes `business.Default()` to `server.Run` |
-| `server`                              | Configuration, start and stop, health checks, the internal port              |
-| `caller`                              | Which internal service sent a request, by its own token                      |
-| `business`                            | Business Slots: what a deployment may replace                                |
-| `hello/store`                         | Queries, the generated code for them, and `grants.sql`                       |
-| `hello`                               | An example service that uses every layer                                     |
-| `gateway`, `cmd/gateway`              | Carries events to clients, calls to devices ([README](gateway/README.md))    |
-| `agent/`                              | What the gateway and the agent loop share                                    |
-| `testdb`                              | A database for each test, built from the real migrations                     |
-| `gen`, `schema.sql`, `hello/store/db` | Generated. Do not edit                                                       |
+| Path                              | Content                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `cmd/hello`                       | The open-source program. It only passes `business.Default()` to `server.Run` |
+| `server`                          | Configuration, start and stop, health checks, the internal port              |
+| `caller`                          | Which internal service sent a request, by its own token                      |
+| `business`                        | Business Slots: what a deployment may replace                                |
+| `hello/store`                     | Queries, the generated code for them, and `grants.sql`                       |
+| `hello`                           | An example service that uses every layer                                     |
+| `gateway`, `cmd/gateway`          | Carries events to clients, calls to devices ([README](gateway/README.md))    |
+| `loop`, `cmd/loop-*`              | Runs agents, and watches over their turns ([README](loop/README.md))         |
+| `agent/`                          | What the gateway and the agent loop share                                    |
+| `testdb`                          | A database for each test, built from the real migrations                     |
+| `gen`, `schema.sql`, `*/store/db` | Generated. Do not edit                                                       |
 
 ## Generated code
 

@@ -38,4 +38,5 @@
 go/schema.sql linguist-generated=true
 go/gen/** linguist-generated=true
 go/hello/store/db/** linguist-generated=true
+go/loop/store/db/** linguist-generated=true
 packages/proto/src/gen/** linguist-generated=true

@@ -1,0 +1,214 @@
+# Agent Loop
+
+The worker runs the agent loop of LobeHub: it asks the models, writes the
+conversations to LobeHub's PostgreSQL and keeps running turns in a Redis of
+its own. LobeHub Server assembles a turn and executes its tools. The Agent
+Gateway and Device Hub carry events to clients and calls to devices, and the
+watchdog looks after turns that nobody works on. None of them needs
+Cloudflare. Run compatible versions of LobeHub Server and these services.
+
+## Run locally
+
+Use Go 1.26 or the targets in the [Dockerfile](../Dockerfile). Commands run in
+`go/`. The protocol between LobeHub Server and the worker is in
+[`proto/lobehub/loop`](../../proto/lobehub/loop).
+Existing conversations continue using the original gateway. Expose only the
+browser route through the public ingress, over WSS. Protect internal RPCs and
+the publisher with a private network and TLS outside a local machine.
+
+Generate three independent random secrets of at least 32 bytes. Configure
+each process with only its own secrets. Never expose them in client config.
+
+| Variable                                    | Used by                                  | Meaning                                                                                                                                                                                                              |
+| ------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOOP_SERVICE_TOKEN`                        | Host, worker                             | Authorization for internal Connect calls                                                                                                                                                                             |
+| `LOOP_GATEWAY_SERVICE_TOKEN`                | Worker, gateway                          | Publish to this gateway only                                                                                                                                                                                         |
+| `LOOP_GATEWAY_JWT_SECRET`                   | Host, gateway                            | Short-lived browser tickets                                                                                                                                                                                          |
+| `LOOP_HOST_URL`                             | Worker, local device gateway             | Host base URL, e.g. `http://127.0.0.1:3010`                                                                                                                                                                          |
+| `LOOP_GATEWAY_INTERNAL_URL`                 | Worker                                   | Private gateway HTTP(S) base, e.g. `http://127.0.0.1:8081`                                                                                                                                                           |
+| `LOOP_WORKER_ADDR`                          | Worker                                   | Listen address, defaults to `:8080`                                                                                                                                                                                  |
+| `LOOP_CONCURRENCY`                          | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                      |
+| `LOOP_WORKER_METRICS_TOKEN`                 | Worker, monitoring                       | Optional dedicated read-only credential for private metrics                                                                                                                                                          |
+| `LOOP_DATABASE_URL`, else `DATABASE_URL`    | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql)                                                                                                                      |
+| `LOOP_RELEASE`                              | Worker                                   | Equal for all replicas of one rollout. Turns that a replica leaves behind avoid its release for a while                                                                                                              |
+| `LOOP_LOBEHUB_VERSION`                      | Worker                                   | Version of LobeHub Server, which some providers are told                                                                                                                                                             |
+| `LOOP_HOSTED`                               | Worker                                   | `1` for a deployment that serves strangers                                                                                                                                                                           |
+| `LOOP_TRACE_S3_*`                           | Worker                                   | Private bucket for the recordings of running turns: `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and optionally `ENABLE_PATH_STYLE`. Recordings expire, so the bucket must hold nothing else |
+| `LOOP_TRACE_R2_*`                           | Worker                                   | The same settings for the bucket where LobeHub has always kept its traces. Finished ones are written there and never removed                                                                                         |
+| `LOOP_WATCHDOG_ADDR`                        | Watchdog                                 | Listen address, defaults to `:8082`                                                                                                                                                                                  |
+| `LOOP_WATCHDOG_METRICS_TOKEN`               | Watchdog, monitoring                     | Optional read-only credential for its metrics                                                                                                                                                                        |
+| `LOOP_GATEWAY_ADDR`                         | Gateway                                  | Listen address, defaults to `:8081`                                                                                                                                                                                  |
+| `LOOP_GATEWAY_ALLOWED_ORIGINS`              | Gateway                                  | Comma-separated exact browser origins including scheme and port                                                                                                                                                      |
+| `LOOP_GATEWAY_URL`                          | Host                                     | Browser-facing gateway base used by the v2 mux                                                                                                                                                                       |
+| `LOOP_WORKER_URL`                           | Host                                     | Worker base URL                                                                                                                                                                                                      |
+| `LOOP_DEPLOYMENT_ID`                        | Host, workers, watchdog, device gateways | Stable execution namespace shared by all replicas                                                                                                                                                                    |
+| `LOOP_CHECKPOINT_REDIS_URL`                 | Workers, watchdog, local device gateways | Required private durable Redis endpoint, TLS outside loopback                                                                                                                                                        |
+| `LOOP_ENABLED_USERS`, `LOOP_ENABLED_AGENTS` | Host                                     | Comma-separated rollout lists for enabling the settings                                                                                                                                                              |
+| `LOOP_GATEWAY_ADMIN_TOKEN`                  | Gateway, operator                        | Optional private admin credential                                                                                                                                                                                    |
+| `LOOP_ADMIN_TOKEN`                          | Host, operator                           | Separate credential for persistent administrative commands                                                                                                                                                           |
+| `LOOP_DEVICE_GATEWAY_INTERNAL_URL`          | Worker                                   | Private base of the gateway that serves devices. Without it the host makes the calls of devices                                                                                                                      |
+| `LOOP_DEVICE_GATEWAY_URL`                   | Host                                     | Device-facing base for the new route                                                                                                                                                                                 |
+| `LOOP_DEVICE_RECEIPT_TOKEN`                 | Host, standalone gateway                 | Authenticated asynchronous device receipts                                                                                                                                                                           |
+| `LOOP_DEVICE_GRANT_TOKEN`                   | Host, device gateway                     | Optional independent credential to check shared Workspace terminal grants                                                                                                                                            |
+
+Without both trace buckets nothing is recorded, and one alone fails the start.
+
+`loop/upstream` sends the model requests and reads variables of the
+LobeHub server. Give the worker the values the host has:
+
+| Variable                                                      | Meaning                                                                                         |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `KEY_VAULTS_SECRET`, `KEY_VAULTS_FALLBACK_SECRET`             | Open the sealed credentials of a route                                                          |
+| `SSRF_ALLOW_PRIVATE_IP_ADDRESS`, `SSRF_ALLOW_IP_ADDRESS_LIST` | Private addresses that endpoints and links typed by users may reach                             |
+| `NODE_USE_ENV_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | HTTP proxy. Most providers use it only when the first one is `1` or `NODE_ENV` is `development` |
+| `API_KEY_SELECT_MODE`                                         | How one of several comma-separated keys is chosen                                               |
+| `ANTHROPIC_CLIENT_TIMEOUT`                                    | How long an Anthropic endpoint may take to start its answer                                     |
+
+Configure the host's deployment identifier and test user and agent allowlists
+before sending a new conversation. With the current v1 host, explicitly
+setting either list to the empty string disables new configuration selections
+and keeps the gateway available to existing bindings. Previously selected
+Agent defaults still apply. Use a separate terminal for each service.
+
+```sh
+go run ./cmd/gateway
+go run ./cmd/loop-worker
+go run ./cmd/loop-watchdog
+```
+
+After SIGTERM a worker takes no more turns. Answers of models are finished
+however long they take, and tools get 10 minutes. The termination grace period
+of the platform should allow for that; a turn that is cut off goes on
+elsewhere. The watchdog puts turns that nobody works on back into the queue,
+ends those that cannot go on, and logs an alert for every condition that needs
+a person. Run at least two replicas of it.
+
+Each service exposes `GET /healthz` and `GET /readyz`. Restrict worker
+Connect RPCs to the private network. The gateway accepts
+browser subscriptions on `/v2/ws` and authenticated worker connections on
+`/internal/v1/publish`. Do not log request queries containing tickets.
+
+```sh
+docker build --target gateway -t loop-gateway .
+docker build --target worker -t loop-worker .
+docker build --target watchdog -t loop-watchdog .
+```
+
+The images run as UID 65532 with no writable volume. Protect the Redis
+database and backups as sensitive application data. They can contain
+messages and tool results. A worker publishes a terminal event after the end
+of the turn is stored. The separate gateway keeps a
+bounded replay window. A gap requires a fresh authorized host view.
+
+## Durable execution
+
+Use a dedicated, private Redis 7+ with durable writes, no eviction and enough
+headroom for concurrent working sets. Use `rediss://` outside loopback. Keep
+it separate from the legacy Upstash service. For a disposable local test:
+
+```sh
+docker run --rm -p 127.0.0.1:16388:6379 redis:7-alpine \
+  redis-server --appendonly yes --appendfsync always --maxmemory-policy noeviction
+export LOOP_CHECKPOINT_REDIS_URL=redis://127.0.0.1:16388/0
+export LOOP_DEPLOYMENT_ID=local
+```
+
+LobeHub Server calls `TurnService.Start` with everything the turn needs. The
+worker acknowledges after Redis records the turn and schedules it. Only the
+first `Start` of a turn counts, and a retry returns the recorded acceptance.
+`Signal` adds what users and tools send while it runs. Every replica can find
+due turns without a notification. Keep the deployment identity and Redis
+endpoint stable across restarts. The service fails closed when the store is
+unavailable. When a worker dies, another one continues from the last recorded
+step and asks the model again for an answer that was not finished.
+
+For tests, set `GO_TEST_REDIS_URL` and `GO_TEST_DATABASE_URL` to disposable
+loopback databases, the second one a PostgreSQL with pgvector (see
+[the module's README](../README.md#tests)). Tests that need a missing one are
+skipped, except in CI.
+
+The following opt-in check runs real process crashes with disposable Docker
+Redis instances.
+
+```sh
+LOOP_TEST_REDIS_RESTART=1 go test -race -count=1 -v ./agent/device \
+  -run '^TestGatewayProcessAndRedisRestart$'
+```
+
+## Tool execution and recovery
+
+For the standalone device authority, set `LOOP_DEVICE_RECEIPT_TOKEN`,
+`LOOP_HOST_URL`, `LOOP_DEPLOYMENT_ID` and `LOOP_CHECKPOINT_REDIS_URL` on the
+gateway. Redis records session epochs, dispatch identities and pending
+callbacks. A connected device does not allocate a worker slot. The host
+issues short-lived device and terminal tickets. Publish device routes only
+on the device-facing ingress. Keep `/internal/` private.
+
+A turn that waits for a person keeps no worker slot and no connection to the
+gateway. Restricted views receive only status and revision notifications and
+must reauthorize through the host to fetch persisted content.
+
+Recording a trace is separate from recovery. A missing trace cannot cause a
+model request or tool write to run again.
+
+## Trace storage
+
+The worker records running turns in the bucket of `LOOP_TRACE_S3_*` under
+`agent-traces/v1/`, and writes finished ones to the bucket of `LOOP_TRACE_R2_*`
+in the format and place LobeHub has always used. Endpoints need HTTPS outside
+loopback. Limit the credentials of the first bucket to that prefix. Use a store
+with atomic `If-None-Match: *` writes and SHA-256 checksums, and configure
+lifecycle expiry as a backstop. Temporary storage failures delay the recording
+while turns continue running.
+
+## Optional bridge routes
+
+Omit all bridge settings for a standalone installation. Either role can instead
+use a WebSocket peer. Provide each configured role with its own secret of at
+least 32 bytes and a route version matching the peer. Non-local URLs require
+WSS. The connection opens on demand and closes after the last active stream
+and the short idle grace period.
+
+| Role   | URL                      | Secret                     | Version (default 1)          |
+| ------ | ------------------------ | -------------------------- | ---------------------------- |
+| Agent  | `LOOP_AGENT_BRIDGE_URL`  | `LOOP_AGENT_BRIDGE_TOKEN`  | `LOOP_AGENT_BRIDGE_VERSION`  |
+| Device | `LOOP_DEVICE_BRIDGE_URL` | `LOOP_DEVICE_BRIDGE_TOKEN` | `LOOP_DEVICE_BRIDGE_VERSION` |
+
+Point clients at the selected authority for each role. A device bridge owns
+device delivery, so leave the local device receipt credential off
+the Go gateway in that mode. A disconnected peer cannot switch a turn to a
+different authority. Keep the legacy gateway address unchanged.
+
+The optional `/internal/v1/admin` routes expose stats, metrics, operation and
+device lists, events and short-lived operation tickets. Stopping an operation
+uses the host's durable command endpoint. Dropping a socket only disconnects
+that session.
+See [gateway deployment and routing](../gateway/README.md) for peer negotiation,
+authorization, relay draining and connection limits.
+
+The host asks a gateway that serves devices itself which ones are connected.
+The request carries `LOOP_DEVICE_RECEIPT_TOKEN` and names up to 64 devices that
+one user enrolled, either as personal ones or in the given workspace. The host
+checks who may see them.
+
+```sh
+curl -X POST "$GATEWAY/internal/v1/devices/presence" \
+  -H "Authorization: Bearer $LOOP_DEVICE_RECEIPT_TOKEN" \
+  -d '{"userId":"user","workspaceId":"","deviceIds":["laptop","studio"]}'
+# {"devices":[{"deviceId":"laptop","authority":"go","routeVersion":1,"sessionEpoch":7,"platform":"darwin","capabilities":{"loopMcpV1":true}}]}
+```
+
+Devices that are not listed are offline. A status of 503 means that the gateway
+could not find out, for example without Redis. Wait 3.5 seconds at most. A
+gateway with a device bridge does not have this route.
+
+## Verify
+
+```sh
+# The tag leaves out the lookup of a system libwebp. The images are built with
+# it, and a Linux build of the worker without cgo fails when it is missing.
+go test -race -tags nodynamic ./...
+go vet -tags nodynamic ./...
+# Optional product-client test with Bun and an installed, compatible checkout
+LOBEHUB_CHECKOUT="$PWD/.." go test ./gateway -run TestProductMux -count=1
+```

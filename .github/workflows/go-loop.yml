@@ -72,4 +72,19 @@ jobs:
 
       # Two packages at a time: more slow each other down until tests with a time limit fail.
       - name: Test
-        run: go test -race -count=1 -p 2 -timeout 30m ./agent/... ./cmd/gateway ./gateway/...
+        run: go test -race -count=1 -p 2 -timeout 30m ./agent/... ./cmd/... ./gateway/... ./loop/...
+
+  images:
+    name: Go Loop Images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [gateway, watchdog, worker]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build
+        run: docker build --target ${{ matrix.target }} go

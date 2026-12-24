@@ -76,7 +76,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_GO_DIR: directory, LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 const userId = 'user_flow';
 const agentId = 'agt_flow';
 const topicId = 'tpc_flow';
@@ -114,7 +114,7 @@ interface Scenario {
   send?: Partial<InternalExecAgentParams>;
 }
 
-describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
+describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   let db: LobeChatDatabase;
   let played = 0;
   let redis: Redis;
@@ -129,7 +129,6 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
     worker = await openWorker({
       databaseUrl: await getTestDatabaseUrl(),
       db,
-      directory: directory!,
       redisUrl: redisUrl!,
     });
     for (const [name, value] of Object.entries(worker.deployment))

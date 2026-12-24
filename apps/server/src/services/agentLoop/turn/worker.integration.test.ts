@@ -82,7 +82,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-const { LOOP_INTEROP_GO_DIR: directory, LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 const userId = 'user_turn_worker';
 const agentId = 'agt_turn_worker';
 const topicId = 'tpc_turn_worker';
@@ -143,7 +143,7 @@ const rows = () =>
 const kept = (turnId: string) =>
   redis.keys(`*${createHash('sha256').update(turnId).digest('hex')}*`);
 
-describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout: 120_000 }, () => {
+describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, () => {
   beforeAll(async () => {
     db = await getTestDB();
     database.current = db;
@@ -152,7 +152,6 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     worker = await openWorker({
       databaseUrl: await getTestDatabaseUrl(),
       db,
-      directory: directory!,
       redisUrl: redisUrl!,
     });
     for (const [name, value] of Object.entries(worker.deployment))

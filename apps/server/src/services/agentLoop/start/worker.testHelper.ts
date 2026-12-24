@@ -34,25 +34,25 @@ const passOn = async (request: IncomingMessage, response: ServerResponse) => {
   response.end();
 };
 
-/** The Go engine and its gateway, built from a checkout and run against this process. */
+const go = path.resolve(import.meta.dirname, '../../../../../../go');
+
+/** The Go engine and its gateway, built from this checkout and run against this process. */
 export async function openWorker({
   databaseUrl,
   db,
-  directory,
   redisUrl,
 }: {
   databaseUrl: string;
   db: LobeChatDatabase;
-  directory: string;
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
-  for (const command of ['gateway', 'worker'])
+  for (const command of ['gateway', 'loop-worker'])
     execFileSync(
       'go',
       ['build', '-buildvcs=false', '-o', path.join(place, command), `./cmd/${command}`],
       {
-        cwd: directory,
+        cwd: go,
         stdio: 'inherit',
       },
     );
@@ -107,7 +107,7 @@ export async function openWorker({
     LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
   });
   const startEngine = () =>
-    run('worker', {
+    run('loop-worker', {
       KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
       LOOP_CHECKPOINT_REDIS_URL: redisUrl,
       LOOP_DATABASE_URL: databaseUrl,
