@@ -72,7 +72,9 @@ export async function writeOrdinaryDocument(
       if (!inRoom) {
         await deps.assertWithinSizeLimit({
           bodyBytes: documentBodyBytes(snapshot),
+          contentLength: snapshot.content.length,
           previousBytes: documentBodyBytes(existing),
+          previousContentLength: existing.content?.length ?? 0,
           source,
         });
         await deps.agentDocumentModel.update(existing.id, {

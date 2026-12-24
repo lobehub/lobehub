@@ -94,6 +94,44 @@ describe('assertDocumentWriteWithinSizeLimit', () => {
     ).rejects.toThrow(TRPCError);
   });
 
+  // Plugins re-serialize a page on save (~4.5% bigger the first time): a shorter
+  // page whose JSON came back bigger has not grown.
+  it('lets a shorter page through when only its re-serialized JSON grew', async () => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({
+        bodyBytes: 1560,
+        contentLength: 90,
+        previousBytes: 1500,
+        previousContentLength: 100,
+        userId: 'u1',
+      }),
+    ).resolves.toEqual({ bodyBytes: 1560, limit: 1000, plan: 'free', state: 'blocked' });
+  });
+
+  it('refuses a write whose JSON and content both grew', async () => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({
+        bodyBytes: 1560,
+        contentLength: 101,
+        previousBytes: 1500,
+        previousContentLength: 100,
+        userId: 'u1',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('refuses a body over 10% bigger whatever its content length says', async () => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({
+        bodyBytes: 1651,
+        contentLength: 10,
+        previousBytes: 1500,
+        previousContentLength: 100,
+        userId: 'u1',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
   it('passes a system write without asking the plan', async () => {
     await expect(
       assertDocumentWriteWithinSizeLimit({ bodyBytes: 5000, source: 'system', userId: 'u1' }),

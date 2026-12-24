@@ -323,7 +323,9 @@ export class AgentDocumentsService {
   ) {
     return assertDocumentWriteWithinSizeLimit({
       bodyBytes: documentBodyBytes(next),
+      contentLength: next.content?.length,
       previousBytes: documentBodyBytes(previous),
+      previousContentLength: previous?.content?.length ?? 0,
       source,
       userId: this.userId,
       workspaceId: this.workspaceId,

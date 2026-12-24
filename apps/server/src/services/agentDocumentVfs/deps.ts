@@ -24,7 +24,9 @@ export interface AgentDocumentVfsDeps {
    */
   assertWithinSizeLimit: (params: {
     bodyBytes: number;
+    contentLength?: number;
     previousBytes?: number;
+    previousContentLength?: number;
     source: DocumentWriteSource;
   }) => Promise<DocumentSizeInfo>;
   getFileService: () => FileService;

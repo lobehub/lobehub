@@ -994,7 +994,10 @@ export class DocumentService {
         bodyBytes: keepsEditorBody
           ? previousBytes
           : documentBodyBytes({ content: params.content ?? currentDocument.content }, editorJson),
+        // A shorter page whose normalized JSON came back bigger has not grown.
+        contentLength: params.content?.length,
         previousBytes,
+        previousContentLength: currentDocument.content?.length ?? 0,
         source: params.writeSource,
         userId: this.userId,
         workspaceId: this.workspaceId,
