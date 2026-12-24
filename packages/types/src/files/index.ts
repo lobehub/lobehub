@@ -50,6 +50,24 @@ export enum FileSource {
 }
 
 /**
+ * What a file belongs to. Every file references exactly one object, recorded
+ * when it is uploaded: `library` is the user's own material (the Drive,
+ * knowledge bases, folders); the others are attachments of the object they were
+ * uploaded for. A file without a ref type predates refs and is treated as
+ * `library`.
+ */
+export const FILE_REF_TYPES = [
+  'library',
+  'message',
+  'channel_message',
+  'document',
+  'avatar',
+  'generation',
+  'other',
+] as const;
+export type FileRefType = (typeof FILE_REF_TYPES)[number];
+
+/**
  * Sources whose files are attachments of some other surface rather than library
  * resources. They stay fully readable through the surface that owns them (an
  * acceptance report renders its evidence via `verify_evidence.file_id`, and an
