@@ -154,7 +154,12 @@ func (r *record) encode(one *item) (saved []byte, err error) {
 	case end != nil:
 		return js.Stringify(allowed(end)), nil
 	}
-	return compress(js.Stringify(allowed(fields))), nil
+	kept := allowed(fields)
+	if pooled := one.llmCall != "" || one.part.Assembly != nil; pooled && kept != fields {
+		// The new values are gone with the field that held them.
+		r.pool = newRecorded()
+	}
+	return compress(js.Stringify(kept)), nil
 }
 
 // allowed leaves out the fields that hold a secret, and names them.
@@ -314,6 +319,7 @@ func (r *recorded) assembly(a *engine.Assembly) *js.Object {
 			input.Set(name, a.Payload.Get(name))
 		}
 	}
+	given := js.Obj()
 	for name, value := range input.All() {
 		if js.IsUndefined(value) {
 			continue
@@ -326,11 +332,15 @@ func (r *recorded) assembly(a *engine.Assembly) *js.Object {
 			}
 			continue
 		}
-		refs.Set(name, r.value(pool, value, false))
+		given.Set(name, value)
 	}
 	if !harmless(a.Messages, 0) {
 		r.metadata = ""
 		return js.Obj("loop", js.Obj("inputSource", "missing", "withheld", append(withheld, "contextEngine.output")))
+	}
+	// Only now is it sure that the trace gets the pool.
+	for name, value := range given.All() {
+		refs.Set(name, r.value(pool, value, false))
 	}
 	ce := js.Obj("inputRefs", refs, "outputRef", r.list(pool, "output", a.Messages, false))
 	if pool.Len() > 0 {

@@ -205,6 +205,41 @@ func TestARequestCanBePutTogetherAgain(t *testing.T) {
 	}
 }
 
+// What is left out of a trace takes its values with it. Later parts must not
+// refer to them.
+func TestLaterPartsDoNotReferToWhatIsLeftOut(t *testing.T) {
+	deep := any("end")
+	for range 80 {
+		deep = []any{deep}
+	}
+	question := js.Obj("role", "user", "content", "hello")
+	for name, left := range map[string]*engine.Assembly{
+		"output": {Input: js.Obj("systemRole", "kind"), Messages: []any{question, js.Obj("headers", js.Obj("cookie", "SECRET"))}},
+		"depth":  {Input: js.Obj("systemRole", "kind", "variables", deep), Messages: []any{question}, Metadata: js.Obj("n", 1.0)},
+	} {
+		r := setup(t).service().Open(startOf("op"))
+		r.Add(engine.Part{Assembly: left})
+		r.Add(closing(0, "n", 1.0))
+		r.Add(engine.Part{Step: 1, Assembly: &engine.Assembly{Input: js.Obj("systemRole", "kind"), Messages: []any{question}, Metadata: js.Obj("n", 1.0)}})
+		parts := itemsOf(t, r.Pending())
+		if len(parts) != 3 || strings.Contains(string(parts[0].bytes()), "kind") {
+			t.Fatalf("%s: %d parts, the first is %s", name, len(parts), parts[0].bytes())
+		}
+		pool := map[string][]byte{}
+		ce, err := js.Parse(string(parts[2].get("contextEngine")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for ref, value := range js.AsObject(js.AsObject(ce).Get("pool")).All() {
+			pool[ref] = js.Stringify(value)
+		}
+		role := js.AsString(js.AsObject(js.AsObject(ce).Get("inputRefs")).Get("systemRole"))
+		if string(pool[role]) != `"kind"` || pool[js.AsString(js.AsObject(ce).Get("outputRef"))] == nil || !js.AsObject(ce).Has("metadata") {
+			t.Errorf("%s: the next step refers to values that no part has: %s", name, parts[2].get("contextEngine"))
+		}
+	}
+}
+
 // The turn waits until its last step is written as JSON.
 func TestRecordingIsQuick(t *testing.T) {
 	if testing.Short() {
