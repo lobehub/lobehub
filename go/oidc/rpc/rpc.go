@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/metrics"
 	"github.com/lobehub/lobehub/go/oidc/apps"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/store"
@@ -36,6 +37,7 @@ func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, conf
 func unexpected() connect.Interceptor {
 	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
+			metrics.Route(ctx, r.Spec().Procedure)
 			answer, err := next(ctx, r)
 			if err == nil {
 				return answer, nil

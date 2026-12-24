@@ -21,7 +21,10 @@ type Config struct {
 	Addr string
 	// PublicAddr is where the service's own domain is answered. Empty when it
 	// has none.
-	PublicAddr  string
+	PublicAddr string
+	// MetricsAddr is where Prometheus reads /metrics, without a credential. Empty
+	// for none.
+	MetricsAddr string
 	Credentials caller.Credentials
 	DatabaseURL string
 	// HostURL and HostToken reach HostService in the main service.
@@ -67,6 +70,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
 		Addr:        first(getenv("OIDC_INTERNAL_ADDR"), "127.0.0.1:3311"),
 		PublicAddr:  getenv("OIDC_PUBLIC_ADDR"),
+		MetricsAddr: getenv("OIDC_METRICS_ADDR"),
 		DatabaseURL: first(getenv("OIDC_DATABASE_URL"), getenv("DATABASE_URL")),
 		HostURL:     need("OIDC_HOST_URL"),
 		HostToken:   strings.TrimSpace(need("OIDC_HOST_TOKEN")),

@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/metrics"
 	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/oidc/host"
 	"github.com/lobehub/lobehub/go/oidc/keys"
@@ -84,6 +85,9 @@ func run(ctx context.Context, slots business.Slots) error {
 	ports := []port{{config.Addr, handlers.Internal}}
 	if config.PublicAddr != "" {
 		ports = append(ports, port{config.PublicAddr, handlers.Public})
+	}
+	if config.MetricsAddr != "" {
+		ports = append(ports, port{config.MetricsAddr, handlers.Metrics})
 	}
 	limits := defaultTimeouts
 	limits.idle = config.KeepAlive
@@ -161,19 +165,23 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 	return <-stopped
 }
 
-// Handlers answer the two ports.
+// Handlers answer the ports.
 type Handlers struct {
 	// Internal is for LobeHub's own services. Only the health checks are open to
 	// requests without a credential.
 	Internal http.Handler
 	// Public is the service's own domain.
 	Public http.Handler
+	// Metrics is for Prometheus, and open to whoever reaches the port.
+	Metrics http.Handler
 }
 
 func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, error) {
 	if err := slots.Validate(); err != nil {
 		return nil, err
 	}
+	measured := metrics.New(pool)
+	slots.Usage = measured.Usage(slots.Usage)
 	state := store.New(pool)
 	oidc, err := provider.New(config.Provider, state, host.New(config.HostURL, config.HostToken), slots)
 	if err != nil {
@@ -203,22 +211,21 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	own := http.NewServeMux()
 	own.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
 	own.Handle("/", oidc.Forwarded())
-	forwarded.Handle("/", own)
+	forwarded.Handle("/", metrics.Named(own))
 	if config.Provider.Deployment.PublicURL != nil {
 		public.Handle("/", oidc.Direct())
 	}
-	public.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 
-	calls, requests := config.Credentials.Require(internal), config.Credentials.RequireForwarder(forwarded)
+	calls, requests := config.Credentials.Require(metrics.Named(internal)), config.Credentials.RequireForwarder(metrics.Named(forwarded))
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/", measured.Watch("internal", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Both ways in check the credential. The path only decides which one.
 		if strings.HasPrefix(r.URL.Path, "/lobehub.") {
 			calls.ServeHTTP(w, r)
 		} else {
 			requests.ServeHTTP(w, r)
 		}
-	})
+	})))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -228,7 +235,11 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 			http.Error(w, "the database did not answer", http.StatusServiceUnavailable)
 		}
 	})
-	return &Handlers{Internal: mux, Public: withoutOwnHeaders(public)}, nil
+	// The probes are not measured.
+	open := http.NewServeMux()
+	open.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+	open.Handle("/", measured.Watch("public", withoutOwnHeaders(metrics.Named(public))))
+	return &Handlers{Internal: mux, Public: open, Metrics: measured.Handler()}, nil
 }
 
 // withoutOwnHeaders removes what only the main service may say about a request.
