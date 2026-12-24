@@ -15,7 +15,6 @@ export type { ContextEngineConfig } from './pipeline';
 export { ContextEngine } from './pipeline';
 
 // Context Providers
-export { isModelPromptFeatureEnabled } from './policies/modelPromptPolicy';
 export * from './providers';
 
 // Token accounting (compression triggers + UI breakdown)
@@ -64,14 +63,12 @@ export {
   buildPlaceholderGenerators,
   cacheEconomicsForProvider,
   collectDocumentReads,
-  formatAgentSenderHeader,
   formatPlaceholderValues,
   getSlicedMessages,
   GroupMessageFlattenProcessor,
   HistoryTruncateProcessor,
   HYDRATED_TOOL_RESULTS,
   InputTemplateProcessor,
-  LH_COMMAND_TOOL_IDENTIFIERS,
   MessageCleanupProcessor,
   MessageContentProcessor,
   PlaceholderVariablesProcessor,

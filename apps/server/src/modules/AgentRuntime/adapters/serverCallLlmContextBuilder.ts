@@ -68,7 +68,7 @@ interface BuildServerCallLlmContextInput {
   tooling: ServerCallLlmTooling;
 }
 
-export const TODO_REMINDER_INTERVAL = 10;
+const TODO_REMINDER_INTERVAL = 10;
 const TODO_MUTATION_APIS = new Set(['clearTodos', 'createTodos', 'updateTodos']);
 
 const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {
@@ -97,7 +97,6 @@ export interface ServerCallLlmContextBuildResult {
   processedMessages: ChatStreamPayload['messages'];
   resolvedExtendParams?: ServerCallLlmContextHints['resolvedExtendParams'];
   shouldReplayAssistantReasoning: boolean;
-  sourceMessageIds?: (string | undefined)[];
   /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
   stream?: boolean;
 }
@@ -255,10 +254,7 @@ export const buildServerCallLlmContext = async ({
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
   const runTopicLoader =
-    !ctx.agentShareVisitor &&
-    !ctx.senderTopic &&
-    !!topicId &&
-    topicId === (state.origin?.topicId ?? ctx.topicId)
+    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
       ? factProviders.readRunTopic
       : undefined;
   const executionBinding =
@@ -272,7 +268,7 @@ export const buildServerCallLlmContext = async ({
         workspaceId: ctx.workspaceId,
         agentId: agentId!,
         topicId,
-        includeShareVisitor: !!ctx.agentShareVisitor || !!ctx.senderTopic,
+        includeShareVisitor: !!ctx.agentShareVisitor,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
@@ -488,7 +484,6 @@ export const buildServerCallLlmContext = async ({
   return {
     contextEngineInput,
     contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
-    sourceMessageIds: ceMetadata.sourceMessageIds,
     ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,

@@ -26,6 +26,7 @@ import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
+import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -34,28 +35,25 @@ import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSign
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { toTitleText } from '@/utils/markdownToTxt';
 
-import type { DeviceAccessReason } from '../../deviceAccessPolicy';
-import { resolveDeviceAccessPolicy } from '../../deviceAccessPolicy';
-import type { RunFacts } from '../../runFacts';
-import type { AgentShareGate } from '../../shareGate';
-import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../../shareVisitorAbuseGuards';
-import type { InternalExecAgentParams } from '../../types';
-import { resolveNewTopicExtensions } from '../newTopicExtensions';
-import { buildNewTopicMetadata, resolveTopicOpenedBy } from '../newTopicMetadata';
-import { withProjectSandboxFallback } from '../projectOwnDevice';
-import type { ConversationMessage } from '../resolveUserMessageParentId';
-import { createUserTurnAnchor } from '../resolveUserMessageParentId';
-import { resolveRunAttachments, type RunAttachments } from '../runAttachments';
-import { createStageTracer, openStageMark } from '../sendTracing';
-import { assertShareHeteroAllowed } from '../shareHeteroGate';
-import { resolveSourceDevice } from '../sourceDevice';
-import { pickTopicModelPin } from '../topicModelPin';
-import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from '../topicProject';
-import { withUserTurnConversationMode } from '../userTurnConversationMode';
-import { buildUserTurnMetadata } from '../userTurnMetadata';
-import { initialTurnDevice, pinnedTurnDevice } from './device';
-
-export { initialTurnDevice, pinnedTurnDevice, RequestedDeviceIgnoredError } from './device';
+import type { DeviceAccessReason } from '../deviceAccessPolicy';
+import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
+import type { RunFacts } from '../runFacts';
+import type { AgentShareGate } from '../shareGate';
+import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
+import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
+import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
+import { withProjectSandboxFallback } from './projectOwnDevice';
+import type { ConversationMessage } from './resolveUserMessageParentId';
+import { createUserTurnAnchor } from './resolveUserMessageParentId';
+import { resolveRunAttachments, type RunAttachments } from './runAttachments';
+import { createStageTracer, openStageMark } from './sendTracing';
+import { assertShareHeteroAllowed } from './shareHeteroGate';
+import { resolveSourceDevice } from './sourceDevice';
+import { pickTopicModelPin } from './topicModelPin';
+import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from './topicProject';
+import { withUserTurnConversationMode } from './userTurnConversationMode';
+import { buildUserTurnMetadata } from './userTurnMetadata';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -66,30 +64,9 @@ export interface TurnSetupDeps {
   /** Defer side effects when acceptance is part of a larger transaction. */
   afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
-  initialLoop?: Parameters<TopicModel['create']>[3];
-  /** Optional gateway-specific liveness check after directory authorization. */
-  isProjectDeviceOnline?: (deviceId: string) => Promise<boolean>;
   messageModel: MessageModel;
   /** An atomic admission already knows its operation before creating the placeholder. */
   operationId?: string;
-  /** Resolve persisted selection context after branch and device selection, before the insert. */
-  prepareUserContent?: (
-    turn: Pick<
-      TurnSetupResult,
-      | 'canUseDevice'
-      | 'deviceAccessReason'
-      | 'effectiveRequestedDeviceId'
-      | 'isFixedDeviceTarget'
-      | 'model'
-      | 'priorHeadId'
-      | 'priorMessages'
-      | 'projectId'
-      | 'provider'
-      | 'requestTriggerMetadata'
-      | 'topicBoundDeviceId'
-      | 'topicId'
-    >,
-  ) => Promise<{ assistantMessageId: string; content: string; userMessageId: string }>;
   queuedEntryIds?: string[];
   /** The turn's shared facts; the signal enqueue reuses its preference read. */
   runFacts?: RunFacts;
@@ -258,8 +235,6 @@ export interface TurnSetupResult {
   pinnedHeterogeneousTopicModel?: HeterogeneousTopicPin;
   /** Which layer supplied each pin, for the dispatched configuration receipt. */
   pinnedHeterogeneousTopicSources?: HeterogeneousRuntimePinSources;
-  /** Exact persisted parent of this send, after the branch selection was resolved. */
-  priorHeadId?: string | null;
   /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
   /** The conversation before this turn, when anchoring the turn already read it. */
   priorMessages?: ConversationMessage[];
@@ -283,6 +258,24 @@ export interface TurnSetupResult {
   topicEditingGroupId?: string;
   topicId: string;
   userMessageId?: string;
+}
+
+/**
+ * A device the caller required would not be used: the agent's fixed execution
+ * target drops it, or the agent is in chat mode, whose runs use no device.
+ */
+export class RequestedDeviceIgnoredError extends Error {
+  constructor(
+    readonly deviceId: string,
+    readonly reason: 'chat-mode' | 'fixed-target' = 'fixed-target',
+  ) {
+    super(
+      reason === 'chat-mode'
+        ? `This agent is in chat mode, which runs on no device, so device ${deviceId} would be ignored. Drop the device, or switch the agent to agent mode.`
+        : `This agent always runs on its configured execution target, so device ${deviceId} would be ignored. Drop the device, or have a workspace admin change the agent's execution target.`,
+    );
+    this.name = 'RequestedDeviceIgnoredError';
+  }
 }
 
 /**
@@ -350,10 +343,41 @@ export const setupTurn = async (
   let editingAgentId = appContext?.editingAgentId;
   let turnProjectId: string | undefined;
 
-  const target = initialTurnDevice(deps.workspaceId, agentConfig, requestedDeviceId, requireDevice);
-  const { isFixedDeviceTarget, isFixedExecutionTargetSelection } = target;
-  let { effectiveRequestedDeviceId, topicBoundDeviceId } = target;
+  const isFixedExecutionTargetSelection =
+    !!deps.workspaceId && agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed';
+  const isFixedDeviceTarget =
+    isFixedExecutionTargetSelection && agentConfig.agencyConfig?.executionTarget === 'device';
+  // A caller that needs the run on its device (`lh topic send --new --device`)
+  // must not be told it was sent there when the fixed target drops the device.
+  // `agentConfig` already carries the caller's EFFECTIVE policy (a managing
+  // caller's or a private agent's fixed policy is lifted upstream, in
+  // `resolveRunAgentConfig`), and nothing is written yet.
+  if (
+    requireDevice &&
+    requestedDeviceId &&
+    isFixedExecutionTargetSelection &&
+    !(isFixedDeviceTarget && agentConfig.agencyConfig?.boundDeviceId === requestedDeviceId)
+  ) {
+    throw new RequestedDeviceIgnoredError(requestedDeviceId);
+  }
+  // Nor when the agent is in chat mode: its run resolves to no execution
+  // target, so the device would neither be used nor, asleep, be woken.
+  if (
+    requireDevice &&
+    requestedDeviceId &&
+    resolveToolMode(agentConfig.chatConfig ?? undefined) === 'chat'
+  ) {
+    throw new RequestedDeviceIgnoredError(requestedDeviceId, 'chat-mode');
+  }
+  // `let`: a reused topic that already ran on a machine supplies the device
+  // when the request names none (see the reuse branch below).
   let resolvedRequestedDeviceId = requestedDeviceId;
+  let effectiveRequestedDeviceId = isFixedExecutionTargetSelection ? undefined : requestedDeviceId;
+  let topicBoundDeviceId = isFixedDeviceTarget
+    ? agentConfig.agencyConfig?.boundDeviceId
+    : isFixedExecutionTargetSelection
+      ? undefined
+      : requestedDeviceId;
 
   // Effective model/provider for this run. Defaults to the agent config, but a
   // topic pins its own model in the top-level `topics.model`/`provider` columns
@@ -431,15 +455,11 @@ export const setupTurn = async (
     // trip — so the send path keeps the latency fix, and the dispatch remains
     // the authority on whether the directory still exists on the device.
     const { canUseDevice: canUseProjectDevice } = resolveDeviceAccessPolicy({ botContext });
-    const online =
-      canUseProjectDevice &&
-      directory.deviceId &&
-      (deps.isProjectDeviceOnline
-        ? await deps.isProjectDeviceOnline(directory.deviceId)
-        : (await getScopedOnlineDevices(deps.db, deps.userId, deps.workspaceId)).some(
-            (device) => device.deviceId === directory.deviceId && device.online,
-          ));
-    if (!online) throw new Error('Device is offline or working directory is unavailable');
+    const projectDevices = canUseProjectDevice
+      ? await getScopedOnlineDevices(deps.db, deps.userId, deps.workspaceId)
+      : [];
+    if (!projectDevices.some((device) => device.deviceId === directory.deviceId && device.online))
+      throw new Error('Device is offline or working directory is unavailable');
     const deviceId = directory.deviceId ?? undefined;
     resolvedRequestedDeviceId = deviceId;
     effectiveRequestedDeviceId = deviceId;
@@ -567,14 +587,7 @@ export const setupTurn = async (
             newTopicParams,
             clientIds?.topicId,
           )
-        : deps.initialLoop
-          ? await deps.topicModel.create(
-              newTopicParams,
-              clientIds?.topicId,
-              undefined,
-              deps.initialLoop,
-            )
-          : await deps.topicModel.create(newTopicParams, clientIds?.topicId);
+        : await deps.topicModel.create(newTopicParams, clientIds?.topicId);
       if (deps.operationId && newTopic.metadata?.harness !== 'go-v1')
         throw new TRPCError({
           code: 'CONFLICT',
@@ -688,14 +701,34 @@ export const setupTurn = async (
         };
       }
 
-      const topicPinnedDeviceId = pinnedTurnDevice(
-        existingTopic,
-        canUseTopicPin,
-        agentConfig,
-        requestedDeviceId,
-        isFixedExecutionTargetSelection,
-      );
-      if (topicPinnedDeviceId) {
+      // A conversation stays on the machine it already ran on: its cwd and CLI
+      // session live there, so the agent-level target (the default for NEW
+      // topics) must not move a later turn elsewhere. An explicit request device
+      // (the picker's in-process preset, a task/sub-agent override) and a fixed
+      // workspace target still win. `auto` picked a fresh online device every
+      // run, so its own earlier pick never pins the conversation — but a device
+      // the caller chose explicitly did (see `deviceBindingPinned` below).
+      const topicPinnedDeviceId = canUseTopicPin
+        ? existingTopic?.metadata?.boundDeviceId
+        : undefined;
+      // A binding the caller chose for this conversation (`--device`, the
+      // composer preset, a project directory) is a promise, not an auto pick:
+      // later turns stay there even for an `auto` agent, which would otherwise
+      // grab whichever machine is online now.
+      const topicDeviceBindingPinned =
+        canUseTopicPin && existingTopic?.metadata?.deviceBindingPinned === true;
+      // Only an explicit `auto` re-picks a device every turn. An unset target is
+      // a concrete platform default (`local` / `none`), so its conversation
+      // stays on the machine it ran on, like any other target.
+      const autoTargetSelected = agentConfig.agencyConfig?.executionTarget === 'auto';
+      // A project-directory topic already routed to its directory's device above.
+      if (
+        !requestedDeviceId &&
+        !existingTopic?.projectWorkingDirectoryId &&
+        topicPinnedDeviceId &&
+        !isFixedExecutionTargetSelection &&
+        (!autoTargetSelected || topicDeviceBindingPinned)
+      ) {
         resolvedRequestedDeviceId = topicPinnedDeviceId;
         effectiveRequestedDeviceId = topicPinnedDeviceId;
         topicBoundDeviceId = topicPinnedDeviceId;
@@ -849,26 +882,9 @@ export const setupTurn = async (
         threadId: appContext?.threadId,
         chatConfig: agentConfig.chatConfig,
       });
-      const selection =
-        runFromHistory || isHeteroAgent
-          ? undefined
-          : await deps.prepareUserContent?.({
-              canUseDevice,
-              deviceAccessReason,
-              effectiveRequestedDeviceId,
-              isFixedDeviceTarget,
-              model,
-              priorHeadId: userMessageParentId,
-              priorMessages: anchor.getPriorMessages(),
-              projectId: turnProjectId,
-              provider,
-              requestTriggerMetadata: persistedTurnMetadata,
-              topicBoundDeviceId,
-              topicId,
-            });
       const userMessageParams = {
         agentId: conversationAgentId,
-        content: selection?.content ?? prompt,
+        content: prompt,
         // Rich text as the composer authored it, like a client-runtime send stores.
         editorData: userMessage?.editorData,
         files: runAttachments.fileIds,
@@ -903,12 +919,12 @@ export const setupTurn = async (
               },
               userMessageParams,
               // The id the client's optimistic user row already renders under.
-              selection?.userMessageId ?? clientIds?.userMessageId,
+              clientIds?.userMessageId,
             )
           : await deps.messageModel.create(
               userMessageParams,
               // The id the client's optimistic user row already renders under.
-              selection?.userMessageId ?? clientIds?.userMessageId,
+              clientIds?.userMessageId,
               ...queueReceipt,
             );
       if (userMessageRecord) {
@@ -988,7 +1004,7 @@ export const setupTurn = async (
           // Generic intervention continuations use a stable placeholder so a
           // crash after this insert but before operation-state creation can
           // safely re-enter without creating a second assistant turn.
-          continuationAssistantId ?? selection?.assistantMessageId ?? clientIds?.assistantMessageId,
+          continuationAssistantId ?? clientIds?.assistantMessageId,
         ));
       selfMessageIds.add(assistantMessageRecord.id);
       log('execAgent: created assistant message %s', assistantMessageRecord.id);
@@ -1093,7 +1109,6 @@ export const setupTurn = async (
     requestedDeviceId: resolvedRequestedDeviceId,
     requestTriggerMetadata: persistedTurnMetadata,
     priorMessages,
-    ...(deps.afterCommit && userMessageRecord && { priorHeadId: userMessageRecord.parentId }),
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,

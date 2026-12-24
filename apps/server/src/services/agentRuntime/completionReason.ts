@@ -5,18 +5,16 @@
  * are otherwise treated exactly like `done`: persisted with status `done`,
  * success-like for completion side effects.
  */
-const CAPPED_REASONS = [
+const CAPPED_COMPLETION_REASONS: ReadonlySet<string> = new Set([
   'cost_limit',
   'max_steps',
   'tool_call_repeat_limit',
   'tool_name_unresolved',
-] as const;
-const CAPPED_COMPLETION_REASONS: ReadonlySet<string> = new Set(CAPPED_REASONS);
+]);
 
 /** Whether `reason` is a cap or guard stop that is recorded under its own label. */
-export const isCappedCompletionReason = (
-  reason: string,
-): reason is (typeof CAPPED_REASONS)[number] => CAPPED_COMPLETION_REASONS.has(reason);
+export const isCappedCompletionReason = (reason: string): boolean =>
+  CAPPED_COMPLETION_REASONS.has(reason);
 
 /**
  * Terminal reasons treated as a successful completion: the run produced a

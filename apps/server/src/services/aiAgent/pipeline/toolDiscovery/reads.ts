@@ -452,7 +452,6 @@ const readDevicePool = async (
   ctx: ToolReadsContext,
 ): Promise<DevicePool> => {
   const { agentConfig, requestedDeviceId } = ctx;
-  if (deps.deviceDiscovery) return deps.deviceDiscovery.read();
   if (!deviceGateway.isConfigured) return { online: [], sleepingCloud: [] };
   try {
     // Personal pool ∪ the current workspace pool, DB rows ⊕ gateway online,

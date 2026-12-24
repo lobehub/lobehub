@@ -3,23 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createRunFacts, DEVICE_SYSTEM_INFO_MAX_AGE_MS } from '../runFacts';
 
-const { getUserPreference, getUserSettings, openUserModel, queryDeviceSystemInfo } = vi.hoisted(
-  () => ({
-    getUserPreference: vi.fn(),
-    getUserSettings: vi.fn(),
-    openUserModel: vi.fn(),
-    queryDeviceSystemInfo: vi.fn(),
-  }),
-);
+const { getUserPreference, getUserSettings, queryDeviceSystemInfo } = vi.hoisted(() => ({
+  getUserPreference: vi.fn(),
+  getUserSettings: vi.fn(),
+  queryDeviceSystemInfo: vi.fn(),
+}));
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
     constructor(
-      db: unknown,
+      _db: unknown,
       readonly userId: string,
-    ) {
-      openUserModel(db, this.userId);
-    }
+    ) {}
     getUserPreference = () => getUserPreference(this.userId);
     getUserSettings = () => getUserSettings(this.userId);
   },
@@ -51,24 +46,6 @@ describe('createRunFacts', () => {
     expect(getUserPreference).toHaveBeenCalledOnce();
     expect(getUserPreference).toHaveBeenCalledWith('owner-1');
     expect(a).toBe(b);
-  });
-
-  it('reads missing facts on the held transaction and shares prior results across readers', async () => {
-    const rootDb = { kind: 'root' };
-    const transaction = { kind: 'held' };
-    const facts = createRunFacts({ db: rootDb as never, userId: 'owner-1' });
-    const ownerSettings = await facts.userSettings();
-    const reader = facts.withDatabase!(transaction as never);
-    expect(await reader.userSettings()).toBe(ownerSettings);
-    await reader.userSettings('visitor-2');
-    await reader.userPreference();
-    await facts.userPreference();
-    expect(openUserModel.mock.calls).toEqual([
-      [rootDb, 'owner-1'],
-      [transaction, 'visitor-2'],
-      [transaction, 'owner-1'],
-    ]);
-    expect(getUserPreference).toHaveBeenCalledOnce();
   });
 
   it('asks a routed device for its system info once per turn', async () => {

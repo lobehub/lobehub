@@ -9,8 +9,6 @@ declare module '../types' {
       cleanedCount: number;
       totalMessages: number;
     };
-    /** Bind finished prompts to authorized source rows without adding IDs to provider bodies. */
-    sourceMessageIds?: (string | undefined)[];
   }
 }
 
@@ -44,7 +42,6 @@ export class MessageCleanupProcessor extends BaseProcessor {
     }
 
     // Update metadata
-    clonedContext.metadata.sourceMessageIds = context.messages.map((message) => message.id);
     clonedContext.metadata.messageCleanup = {
       cleanedCount,
       totalMessages: clonedContext.messages.length,

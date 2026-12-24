@@ -29,24 +29,13 @@ import type { MarketService } from '@/server/services/market';
 
 import type { resolveServerSearchDecision } from '../../searchDecision';
 import type { InternalExecAgentParams } from '../../types';
-import type { connectorPolicies } from './connectorPolicy';
-import type { DevicePool } from './reads';
 
 export interface ToolDiscoveryDeps {
-  /** Optimistic admission has no writable assistant yet. Schedule any
-   * prewake only when its transaction actually publishes the turn. */
-  afterAdmission?: (work: () => void) => void;
   agentDocumentsService: AgentDocumentsService;
   composioService: ComposioService;
   connectorModel: ConnectorModel;
   connectorToolModel: ConnectorToolModel;
   db: LobeChatDatabase;
-  /** Explicit run-scoped source. Its presence forbids legacy fallbacks even
-   * when the selected gateway is disabled or all candidates are offline. */
-  deviceDiscovery?: {
-    configured: boolean;
-    read: () => Promise<DevicePool>;
-  };
   getMarketService: () => Promise<MarketService>;
   messageModel: MessageModel;
   pluginModel: PluginModel;
@@ -103,7 +92,6 @@ export interface ToolDiscoveryResult {
    * context: it travels on the operation and the context engine injects it.
    */
   connectorOwnershipNote?: string;
-  connectorToolPolicies?: ReturnType<typeof connectorPolicies>;
   /**
    * Credentials listed once for the whole operation; see
    * {@link FrozenCredentialFacts}. Absent when the run cannot inject

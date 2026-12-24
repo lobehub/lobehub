@@ -24,7 +24,6 @@ import {
 } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import {
-  type ChatMethodOptions,
   type ChatStreamPayload,
   consumeStreamUntilDone,
   ModelEmptyError,
@@ -433,7 +432,6 @@ export class ServerLLMTransport implements LLMTransport {
   async stream(
     payload: LLMStreamPayload,
     handlers?: Parameters<LLMTransport['stream']>[1],
-    signal?: AbortSignal,
   ): Promise<LLMStreamResult> {
     const { runtime, state } = await this.createStreamRuntime(payload.provider);
     // `stream()` only serves context compression. Deployment-catalog providers
@@ -468,7 +466,6 @@ export class ServerLLMTransport implements LLMTransport {
         ...(apiMode && { apiMode }),
       },
       handlers,
-      { signal },
     );
   }
 
@@ -481,7 +478,6 @@ export class ServerLLMTransport implements LLMTransport {
   async streamWithContext(
     input: LLMContextStreamInput,
     handlers?: LLMStreamHandlers,
-    signal?: AbortSignal,
   ): Promise<LLMStreamResult> {
     const { runtime } = await this.createStreamRuntime(input.provider);
     const chatPayload = await this.buildContextChatPayload({
@@ -502,23 +498,20 @@ export class ServerLLMTransport implements LLMTransport {
         stream: true,
       },
       handlers,
-      { signal },
     );
   }
 
   /** Streams a compression request to completion and aggregates its text and usage. */
-  protected async streamCompletion(
+  private async streamCompletion(
     runtime: Pick<ModelRuntime, 'chat'>,
     payload: Record<string, unknown>,
     handlers?: LLMStreamHandlers,
-    options?: Pick<ChatMethodOptions, 'getToolActivationContext' | 'signal' | 'toolActivationPlan'>,
   ): Promise<LLMStreamResult> {
     let content = '';
     let usage: LLMStreamResult['usage'];
     let streamError: unknown;
 
     const response = await runtime.chat(payload as any, {
-      ...options,
       callback: {
         onCompletion: async (data: any) => {
           if (data.usage) usage = data.usage;
@@ -566,7 +559,7 @@ export class ServerLLMTransport implements LLMTransport {
    * the run's attempts; a relayed one gets its own call id outside the attempt
    * numbering.
    */
-  protected async createStreamRuntime(provider: string) {
+  private async createStreamRuntime(provider: string) {
     const state = (await this.ctx.loadAgentState?.(this.ctx.operationId)) ?? undefined;
     const site = await this.getExecutionSite(provider, state);
 
@@ -785,7 +778,7 @@ export class ServerLLMTransport implements LLMTransport {
     );
   }
 
-  protected getResponseApiMode(provider: string) {
+  private getResponseApiMode(provider: string) {
     let promise = this.responseApiModePromises.get(provider);
     if (!promise) {
       promise = this.loadResponseApiMode(provider);

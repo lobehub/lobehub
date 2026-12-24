@@ -3,11 +3,7 @@ import { readChannelRun } from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { agentOperations as operations, topics } from '@/database/schemas';
-import {
-  liveOperationSource,
-  loopAccessNotRevoked,
-  withoutLoopShare,
-} from '@/database/utils/operationSource';
+import { liveOperationSource, withoutLoopShare } from '@/database/utils/operationSource';
 import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 
 /** Credential issuance and redemption need the requester's private Channel
@@ -48,7 +44,6 @@ export async function findCredentialRun(
         eq(operations.status, 'running'),
         workspaceId ? eq(operations.workspaceId, workspaceId) : isNull(operations.workspaceId),
         liveOperationSource(),
-        loopAccessNotRevoked(),
         withoutLoopShare(),
         isNull(topics.senderId),
       ),

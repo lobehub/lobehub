@@ -68,7 +68,6 @@ import {
   getShareGrantedExtensionIds,
 } from '../../shareGate';
 import type { ExecRunContext } from '../../types';
-import { connectorPolicies } from './connectorPolicy';
 import {
   buildOwnershipNote,
   patchConnectorPermissions,
@@ -197,7 +196,6 @@ export const discoverTools = async (
   let lobehubSkillManifests: LobeToolManifest[] = [];
   let composioManifests: LobeToolManifest[] = [];
   let connectorManifests: ReturnType<typeof buildConnectorManifests> = [];
-  let connectorToolPolicies: ReturnType<typeof connectorPolicies> | undefined;
 
   // `selectedToolIds` are the user's @-mention picks for this turn plus any
   // selections persisted on earlier user turns in the topic; merged in
@@ -436,9 +434,6 @@ export const discoverTools = async (
       ...boundConnectorManifests,
     ];
 
-    if (deps.deviceDiscovery)
-      connectorToolPolicies = connectorPolicies([...connectorTools, ...discoverableConnectorTools]);
-
     scheduleConnectorRefresh(deps, {
       connectorGateKeeper,
       connectorsMcp,
@@ -524,7 +519,7 @@ export const discoverTools = async (
     log('execAgent: isBotConversation=%s', isBotConversation);
 
     // Device context for the ToolsEngine enableChecker, read in the wave above.
-    const gatewayConfigured = deps.deviceDiscovery?.configured ?? deviceGateway.isConfigured;
+    const gatewayConfigured = deviceGateway.isConfigured;
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
     let soleOwnDeviceId: string | undefined;
@@ -962,7 +957,6 @@ export const discoverTools = async (
     composioManifests,
     configuredPluginIds,
     connectorManifests,
-    ...(connectorToolPolicies && { connectorToolPolicies }),
     connectorOwnershipNote,
     executionPlan,
     hasAgentDocuments,

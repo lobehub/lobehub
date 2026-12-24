@@ -69,17 +69,15 @@ export interface RunFacts {
    * that simply has nothing set; the failure is remembered, not retried.
    */
   userSettings: (userId?: string) => Promise<UserSettings>;
-  /** Reuse this turn's cached promises, issuing uncached database reads on the caller's transaction. */
-  withDatabase?: (db: LobeChatDatabase) => RunFacts;
 }
 
 /** Remember the promise, not the value, so concurrent callers share one read. */
-const memoize = <T>(read: (key: string, reader?: LobeChatDatabase) => Promise<T>) => {
+const memoize = <T>(read: (key: string) => Promise<T>) => {
   const pending = new Map<string, Promise<T>>();
-  return (key: string, reader?: LobeChatDatabase): Promise<T> => {
+  return (key: string): Promise<T> => {
     const hit = pending.get(key);
     if (hit) return hit;
-    const promise = read(key, reader);
+    const promise = read(key);
     pending.set(key, promise);
     return promise;
   };
@@ -119,12 +117,12 @@ export const createRunFacts = ({
   // `execAgent` leaves memory injection at its conservative default when this
   // rejects, which swallowing here would silently turn into "memory enabled".
   // The rejected promise is remembered too, so one turn does not retry.
-  const readUserSettings = memoize(async (targetUserId: string, reader = db) => {
+  const readUserSettings = memoize(async (targetUserId: string) => {
     // The seed is the run user's own row only; another user's (a share
     // visitor's) is still read for that user.
     if (targetUserId === userId && seededUserSettings) return seededUserSettings.settings;
     try {
-      return await new UserModel(reader, targetUserId).getUserSettings();
+      return await new UserModel(db, targetUserId).getUserSettings();
     } catch (error) {
       log('runFacts: failed to read settings for %s: %O', targetUserId, error);
       throw error;
@@ -145,10 +143,10 @@ export const createRunFacts = ({
   };
 
   let userPreference: Promise<UserPreferenceRow> | undefined;
-  const readUserPreference = (reader: LobeChatDatabase) => {
+  const readUserPreference = () => {
     userPreference ??= (async () => {
       try {
-        return await new UserModel(reader, userId).getUserPreference();
+        return await new UserModel(db, userId).getUserPreference();
       } catch (error) {
         log('runFacts: failed to read preference for %s: %O', userId, error);
         throw error;
@@ -157,16 +155,14 @@ export const createRunFacts = ({
     return userPreference;
   };
 
-  const withDatabase = (reader: LobeChatDatabase): RunFacts => ({
+  return {
     deviceSystemInfo: (deviceId, scope) =>
       readDeviceSystemInfo([deviceId, scope ?? 'personal'].join(KEY_SEPARATOR)),
     invalidateTopic: (topicId) => {
       topics.delete(topicId);
     },
     topic: readTopic,
-    userPreference: () => readUserPreference(reader),
-    userSettings: (targetUserId) => readUserSettings(targetUserId ?? userId, reader),
-    withDatabase,
-  });
-  return withDatabase(db);
+    userPreference: readUserPreference,
+    userSettings: (targetUserId) => readUserSettings(targetUserId ?? userId),
+  };
 };

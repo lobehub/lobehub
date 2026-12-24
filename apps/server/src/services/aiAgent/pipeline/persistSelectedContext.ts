@@ -1,7 +1,13 @@
 import type { LobeToolManifest, SkillMeta } from '@lobechat/context-engine';
 import { formatSelectedSkillsContext, formatSelectedToolsContext } from '@lobechat/context-engine';
 
-interface SelectedContext {
+/** Gateway matches the browser's persisted selection carrier before its first call. */
+export const persistSelectedContext = async ({
+  message,
+  update,
+  skills = [],
+  manifests = [],
+}: {
   manifests?: LobeToolManifest[];
   message?: {
     content: string;
@@ -10,15 +16,9 @@ interface SelectedContext {
     role?: string;
   };
   skills?: SkillMeta[];
-}
-
-/** Shared by atomic admission and legacy sends. Keep both the tags and ordering identical. */
-export const formatSelectedContext = ({
-  message,
-  skills = [],
-  manifests = [],
-}: SelectedContext) => {
-  if (!message || message.role !== 'user') return;
+  update: (id: string, value: { content: string }) => Promise<{ success: boolean }>;
+}) => {
+  if (!message?.id || message.role !== 'user') return;
   const skillIds = new Set(message.metadata?.selectedSkillIds ?? []);
   const toolIds = new Set(message.metadata?.selectedToolIds ?? []);
   const selectedSkills = message.content.includes('<selected_skill_context>')
@@ -37,20 +37,7 @@ export const formatSelectedContext = ({
       );
   const additions = [selectedSkills, selectedTools].filter(Boolean);
   if (!additions.length) return;
-  return [message.content, ...additions].join('\n\n');
-};
-
-/** Gateway matches the browser's persisted selection carrier before its first call. */
-export const persistSelectedContext = async ({
-  message,
-  update,
-  ...options
-}: SelectedContext & {
-  update: (id: string, value: { content: string }) => Promise<{ success: boolean }>;
-}) => {
-  if (!message?.id) return;
-  const content = formatSelectedContext({ ...options, message });
-  if (!content) return;
+  const content = [message.content, ...additions].join('\n\n');
   const result = await update(message.id, { content });
   if (!result.success) throw new Error('Failed to persist selected context');
   message.content = content;

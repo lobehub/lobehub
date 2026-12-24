@@ -106,20 +106,6 @@ const commitToFallback = (key: string, committed: ContextReplaySnapshot) => {
 };
 
 export const contextReplay = {
-  /** Forget what an invocation committed, because its sources were changed or revoked. */
-  async discard(userId: string, messageId: string) {
-    const key = keyOf(userId, messageId);
-    confirmed.forget(key);
-    fallback.delete(key);
-    const redis = await getClient();
-    if (!redis) return;
-    try {
-      await withOneRetry(() => redis.del(key));
-    } catch (error) {
-      console.warn('[contextReplay] could not discard a snapshot:', error);
-    }
-  },
-
   async commit(
     userId: string,
     snapshot: ContextReplaySnapshot,

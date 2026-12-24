@@ -73,7 +73,7 @@ interface PersistInterruptedCallLlmResultInput {
   output: LLMAttemptOutput;
 }
 
-export const buildMessageMetadata = ({
+const buildMessageMetadata = ({
   answerSalvagedFromReasoning,
   contextAccounting,
   currentStepSpeed,
