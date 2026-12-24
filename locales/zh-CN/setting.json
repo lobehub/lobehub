@@ -884,7 +884,7 @@
   "devices.search.empty": "没有匹配「{{keyword}}」的设备",
   "devices.search.placeholder": "搜索名称或主机名",
   "devices.sections.cloud": "云主机",
-  "devices.sections.cloudHint": "文件持久保留 · 空闲休眠不计费",
+  "devices.sections.cloudHint": "文件持久保留 · 空闲休眠不计运行时长",
   "devices.sections.own": "自有服务器",
   "devices.share.alreadyShared": "已共享",
   "devices.share.badge": "已共享到 {{count}} 个工作区",

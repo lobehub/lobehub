@@ -807,7 +807,6 @@
   "devices.search.empty": "「{{keyword}}」に一致するデバイスはありません",
   "devices.search.placeholder": "名前またはホスト名を検索",
   "devices.sections.cloud": "クラウドデバイス",
-  "devices.sections.cloudHint": "永続ファイル · アイドル時は無料でスリープ",
   "devices.sections.own": "セルフホストサーバー",
   "devices.share.alreadyShared": "共有済み",
   "devices.share.badge": "{{count}} ワークスペースに共有済み",

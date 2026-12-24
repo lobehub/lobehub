@@ -807,7 +807,6 @@
   "devices.search.empty": "Aucun appareil ne correspond à « {{keyword}} »",
   "devices.search.placeholder": "Rechercher un nom ou un nom d'hôte",
   "devices.sections.cloud": "Appareils cloud",
-  "devices.sections.cloudHint": "Fichiers persistants · se met en veille gratuitement lorsqu'inactif",
   "devices.sections.own": "Serveurs auto-hébergés",
   "devices.share.alreadyShared": "Partagé",
   "devices.share.badge": "Partagé à {{count}} espaces de travail",

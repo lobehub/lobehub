@@ -807,7 +807,6 @@
   "devices.search.empty": "Ningún dispositivo coincide con \"{{keyword}}\"",
   "devices.search.placeholder": "Buscar nombre o nombre de host",
   "devices.sections.cloud": "Dispositivos en la nube",
-  "devices.sections.cloudHint": "Archivos persistentes · se suspende cuando está inactivo sin coste",
   "devices.sections.own": "Servidores autoalojados",
   "devices.share.alreadyShared": "Compartido",
   "devices.share.badge": "Compartido con {{count}} espacios de trabajo",

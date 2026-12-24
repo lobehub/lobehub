@@ -807,7 +807,6 @@
   "devices.search.empty": "Geen apparaten die overeenkomen met \"{{keyword}}\"",
   "devices.search.placeholder": "Zoek op naam of hostnaam",
   "devices.sections.cloud": "Cloudapparaten",
-  "devices.sections.cloudHint": "Blijvende bestanden · slaapt gratis wanneer inactief",
   "devices.sections.own": "Zelf gehoste servers",
   "devices.share.alreadyShared": "Gedeeld",
   "devices.share.badge": "Gedeeld met {{count}} werkruimtes",

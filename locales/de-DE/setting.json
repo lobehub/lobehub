@@ -807,7 +807,6 @@
   "devices.search.empty": "Keine Geräte entsprechen „{{keyword}}“",
   "devices.search.placeholder": "Name oder Hostname suchen",
   "devices.sections.cloud": "Cloud-Geräte",
-  "devices.sections.cloudHint": "Dauerhafte Dateien · schläft im Leerlauf ohne Kosten",
   "devices.sections.own": "Selbst gehostete Server",
   "devices.share.alreadyShared": "Geteilt",
   "devices.share.badge": "Geteilt mit {{count}} Arbeitsbereichen",

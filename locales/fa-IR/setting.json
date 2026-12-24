@@ -807,7 +807,6 @@
   "devices.search.empty": "هیچ دستگاهی با \"{{keyword}}\" مطابقت ندارد",
   "devices.search.placeholder": "جستجوی نام یا نام میزبان",
   "devices.sections.cloud": "دستگاه‌های ابری",
-  "devices.sections.cloudHint": "فایل‌های پایدار · در زمان بیکاری بدون هزینه می‌خوابد",
   "devices.sections.own": "سرورهای خودمیزبان",
   "devices.share.alreadyShared": "به اشتراک گذاشته شده",
   "devices.share.badge": "به {{count}} فضای کاری به اشتراک گذاشته شده",

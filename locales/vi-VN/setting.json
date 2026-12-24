@@ -807,7 +807,6 @@
   "devices.search.empty": "Không có thiết bị nào khớp với \"{{keyword}}\"",
   "devices.search.placeholder": "Tìm theo tên hoặc tên máy chủ",
   "devices.sections.cloud": "Thiết bị đám mây",
-  "devices.sections.cloudHint": "Tệp được lưu giữ · ngủ khi rảnh mà không tốn phí",
   "devices.sections.own": "Máy chủ tự triển khai",
   "devices.share.alreadyShared": "Đã chia sẻ",
   "devices.share.badge": "Đã chia sẻ đến {{count}} không gian làm việc",
