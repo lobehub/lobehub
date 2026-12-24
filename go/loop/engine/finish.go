@@ -97,8 +97,14 @@ func (t *turn) interrupt() {
 	t.end(end{Status: "interrupted", Reason: "interrupted", Interruption: interruption})
 }
 
-// withdraw closes every call that has no result.
+// withdraw closes every call that has no result, and gives up a summary that
+// is not written.
 func (t *turn) withdraw() {
+	if t.Summary != nil {
+		// Readers would find the empty group instead of its messages.
+		t.write(write{Ungroup: t.Summary.ID})
+		t.Summary, t.Compress = nil, nil
+	}
 	if t.Round != nil && !t.Round.Planned && len(t.Round.Calls) > 0 {
 		// The reply is stored and nothing was decided about its calls.
 		t.Round.Planned = true

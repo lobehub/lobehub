@@ -193,3 +193,18 @@ func TestAChildIsStoppedWhenItsParentGivesUp(t *testing.T) {
 		})
 	}
 }
+
+// The messages of a summary that is not written yet are given back.
+func TestATurnStoppedDuringASummary(t *testing.T) {
+	w := newWorld(t)
+	w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		w.equal(r.Summary, true)
+		w.is(`true`, `SELECT count(*) > 10 FROM messages WHERE message_group_id IS NOT NULL`)
+		w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}))
+	w.engine()
+	w.finished("interrupted", "interrupted")
+	w.is(`{"groups":0,"members":0}`, `SELECT jsonb_build_object('groups', (SELECT count(*) FROM message_groups), 'members', (SELECT count(*) FROM messages WHERE message_group_id IS NOT NULL))`)
+}
