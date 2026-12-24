@@ -21,7 +21,10 @@ describe('classifyCredentialCommandFailure', () => {
     ['no_answer', http(504, '')],
     ['offline', http(503, '{"error":"DEVICE_OFFLINE","success":false}')],
     ['offline', http(503, '')],
-    ['offline', http(503, '{"error":"NO_CAPABLE_CONNECTION","clientKinds":["cli"]}')],
+    [
+      'no_cli',
+      http(503, '{"error":"NO_CAPABLE_CONNECTION","clientKinds":["cli"],"channels":["desktop"]}'),
+    ],
     ['offline', http(404, '{"error":"DEVICE_NOT_FOUND","success":false}')],
     ['unreachable', http(500, 'boom')],
     ['unreachable', {}],

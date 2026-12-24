@@ -10,6 +10,7 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 import { credentialReference, findApprovedCredential } from './approval';
 import {
   issueManagedCredentialCommand,
+  ManagedComputerOfflineError,
   type ManagedCredentialUnavailableReason,
   resolveManagedCredentialOperation,
 } from './command';
@@ -199,6 +200,10 @@ const NO_RESULT = new Map<string | undefined, string>([
     'the computer received the command but did not answer in time. It may have taken partial effect, so check the current state before running it again.',
   ],
   [
+    'no_cli',
+    'this computer is online, but the LobeHub CLI on it, the only client that can use saved credentials, is not connected, so the command was not started. LobeHub starts that CLI itself and one started by hand cannot use saved credentials. Retrying will not help; tell the user to restart this computer.',
+  ],
+  [
     'offline',
     'the computer is not connected right now, so the command was not started. Try again once it shows as online.',
   ],
@@ -287,7 +292,9 @@ export async function runWithDeviceCredential(ctx: ToolExecutionContext, args: u
       state: { exitCode, isBackground: false, stderr, stdout, success },
       success,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof ManagedComputerOfflineError)
+      return fail(`Managed credential command failed: ${NO_RESULT.get('offline')}`);
     return fail('Managed credential command unavailable. No fallback was attempted.');
   }
 }
