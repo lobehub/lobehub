@@ -10,7 +10,7 @@ import type { CollectedRun } from './collect';
 import type { buildPolicy } from './policy';
 import { restrictedInstructions } from './policy';
 
-type ContextInput = NonNullable<ServerCallLlmContextBuildResult['contextEngineInput']>;
+export type ContextInput = NonNullable<ServerCallLlmContextBuildResult['contextEngineInput']>;
 
 /** A placeholder's value may be a function the pipeline calls when it renders. */
 const evaluated = (variables: ContextInput['additionalVariables']) =>
@@ -139,13 +139,11 @@ export interface MaterialsInput extends CollectedRun {
   /** Hooks or an evaluation watch the tool calls of this run. */
   hosted: boolean;
   policy: Awaited<ReturnType<typeof buildPolicy>>;
-  /** `sealToolRun`. */
-  toolRun: string;
 }
 
-/** `TurnContext.materials_json`. The engine reads these names. */
+/** `TurnContext.materials_json` without `toolRun`. The engine reads these names. */
 export function buildMaterials(options: MaterialsInput) {
-  const { apiMode, built, hosted, policy, state, tooling, toolRun } = options;
+  const { apiMode, built, hosted, policy, state, tooling } = options;
   if (!built.contextEngineInput) throw new Error('A turn cannot start without an agent');
   const deferred = state.operationToolSet?.deferredManifestMap;
 
@@ -164,7 +162,6 @@ export function buildMaterials(options: MaterialsInput) {
     payload: { apiMode, toolChoice: state.toolChoice },
     policy,
     restricted: restrictedInstructions(state),
-    toolRun,
   };
 }
 

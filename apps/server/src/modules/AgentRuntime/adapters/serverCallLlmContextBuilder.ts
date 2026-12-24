@@ -5,7 +5,6 @@ import {
   selectEnableExpertise,
   selectExpertise,
 } from '@lobechat/agent-runtime';
-import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
 import {
   cacheEconomicsForProvider,
   contextReplayMessageIds,
@@ -32,10 +31,7 @@ import {
 } from '@lobechat/types';
 
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
-import {
-  createServerContextFactProviders,
-  resolveServerConnectorFeatures,
-} from '@/server/modules/Mecha/ContextEngineering/providers';
+import { createServerContextFactProviders } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
@@ -47,7 +43,6 @@ import {
 } from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
-import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimePromptContext } from '../context';
@@ -56,6 +51,7 @@ import {
   type ServerCallLlmContextHints,
 } from './serverCallLlmContextHints';
 import type { ServerCallLlmTooling } from './serverCallLlmTooling';
+import { contextFactRequest, factsInput } from './serverContextFacts';
 import { createToolActivationResolver } from './serverToolActivationContext';
 
 interface BuildServerCallLlmContextInput {
@@ -185,19 +181,6 @@ export const buildServerCallLlmContext = async ({
   } = contextHints;
 
   const agentId = state.origin?.agentId;
-  // `<current_group_context>` must describe the group the builder tools will
-  // write to — after a `createGroup` that is the new group, not the pinned one.
-  const editingGroupId =
-    ctx.serverDB && ctx.userId && resolved.enabledToolIds.includes(GroupAgentBuilderIdentifier)
-      ? await resolveBuilderGroupId({
-          db: ctx.serverDB,
-          editingGroupId: state.origin?.editingGroupId,
-          threadId: state.origin?.threadId,
-          topicId,
-          userId: ctx.userId!,
-          workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
-        })
-      : state.origin?.editingGroupId;
   const indexTurn = {
     cacheTtlMs: cacheEconomicsForProvider(provider).ttlMs,
     messages: messagesForContext,
@@ -221,34 +204,15 @@ export const buildServerCallLlmContext = async ({
     state,
   });
   const [facts, skillIndexSnapshot] = await Promise.all([
-    gatherContextFacts(
-      {
-        activeDeviceId,
-        agent: {
-          chatConfig: agentConfig.chatConfig,
-          description: agentConfig.description,
-          name: agentConfig.name,
-          slug: agentConfig.slug,
-          title: agentConfig.title,
-        },
-        agentId,
-        disabledPluginIds: state.world?.disabledPluginIds,
-        toolDiscoveryConfig,
-        editingAgentId: state.origin?.editingAgentId,
-        editingGroupId,
-        enabledToolIds: resolved.enabledToolIds,
-        executionTarget,
-        features: resolveServerConnectorFeatures(),
-        includeRecentAgents: state.origin?.trigger !== 'channel',
-        isSubAgent: state.origin?.lineage?.isSubAgent === true,
-        mentionedAgents: (state as any).initialContext?.initialContext?.mentionedAgents,
-        messages: messagesForContext,
-        shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
-        topicId,
-        workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
-      },
-      sandboxContext.wrap(factProviders),
-    ),
+    contextFactRequest({
+      activeDeviceId,
+      ctx,
+      enabledToolIds: resolved.enabledToolIds,
+      executionTarget,
+      messages: messagesForContext,
+      state,
+      toolDiscoveryConfig,
+    }).then((request) => gatherContextFacts(request, sandboxContext.wrap(factProviders))),
     enableAgentMode !== false
       ? resolveServerSkillIndex({
           agentId,
@@ -368,33 +332,17 @@ export const buildServerCallLlmContext = async ({
       sandboxOutcome.tail,
     ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
-    agentDocumentChanges: facts.agentDocumentChanges,
-    agentDocuments: facts.agentDocuments,
-    revokedDocumentReads: facts.revokedDocumentReads,
     // Identity lives on the agent row, not in the prompt text — inject it so
     // the model introduces itself by the user-given name.
     agentIdentity: { name: agentConfig.name ?? undefined, title: agentConfig.title ?? undefined },
-    // The agent's own accounts + inbox, as first-class state. This is what
-    // replaces a resident mailbox tool: the model is told who it is and what
-    // arrived instead of having to ask.
-    agentAccountContext: facts.step.agentAccountContext,
-    ...(facts.step.agentBuilderContext && { agentBuilderContext: facts.step.agentBuilderContext }),
+    ...factsInput(facts, state),
     agentGroup: state.world?.group,
-    agentManagementContext: facts.step.agentManagementContext,
-    additionalVariables: {
-      ...state.binding?.device?.systemInfo,
-      ...facts.variables,
-      // Only override the generator's 'en-US' locale fallback when the user info
-      // fetch actually resolved a language — an empty string would render blank.
-      ...(facts.variables.language && { locale: facts.variables.language as string }),
-    },
     userTimezone: state.world?.userTimezone,
     capabilities,
     botPlatformContext: state.world?.channel?.botPlatform,
     // A Channel reply is published to members whose clients (Lobot included) draw only the cards
     // the run drew with lobe-a2ui; an inline fence would reach them, and every preview, as raw JSON.
     inlineVisuals: !channelReplyTriggers.has(state.origin?.trigger),
-    ...(facts.step.workspaceContext && { workspaceContext: facts.step.workspaceContext }),
     discordContext: state.world?.channel?.discord,
     enableExpertise: selectEnableExpertise(state),
     enableHistoryCount: agentConfig.chatConfig?.enableHistoryCount ?? undefined,
@@ -403,9 +351,6 @@ export const buildServerCallLlmContext = async ({
     runtimePrompt: state.world?.runtimePrompt,
     expertise: selectExpertise(state),
     forceFinish: state.forceFinish,
-    ...(facts.step.groupAgentBuilderContext && {
-      groupAgentBuilderContext: facts.step.groupAgentBuilderContext,
-    }),
     historyCount,
     initialContext: (state as any).initialContext?.initialContext,
     // The client path has always fed `chatConfig.inputTemplate` into the engine;

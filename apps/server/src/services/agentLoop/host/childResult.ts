@@ -1,12 +1,14 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
+import type { GroupMemberAnchorMetadata } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
+import { type TurnScope, TurnScopeSchema } from '@/server/modules/AgentLoop/proto/input_pb';
 import {
   type SignalRequest,
   SignalRequestSchema,
@@ -17,10 +19,15 @@ import {
 } from '@/server/modules/AgentLoop/proto/signal_pb';
 import {
   completeGroupActionMember,
-  completeGroupMemberBarrier,
+  fillGroupTool,
+  GroupMemberAnchorNotFoundError,
+  type GroupMemberAnchorResult,
   type GroupMemberDeps,
 } from '@/server/services/agentRuntime/AgentRuntimeService/groupMember';
-import { resolveLastAssistantContentFromThread } from '@/server/services/agentRuntime/AgentRuntimeService/messages';
+import {
+  queryMessagesFromDB,
+  resolveLastAssistantContentFromThread,
+} from '@/server/services/agentRuntime/AgentRuntimeService/messages';
 import {
   completeSubAgentBridge,
   formatTimeoutDuration,
@@ -30,17 +37,21 @@ import {
 import { SubAgentBridgeUndeliverableError } from '@/server/services/agentRuntime/AgentRuntimeService/subAgentBridgeError';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { controlDeferredToolResult } from '@/server/services/agentRuntime/hooks/deferredToolResultControl';
-import type { GroupActionMemberBridgeParams } from '@/server/services/agentRuntime/types';
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type {
+  GroupActionMemberBridgeParams,
+  SubAgentBridgeParams,
+} from '@/server/services/agentRuntime/types';
 
 import { type HostOperation, isEnded } from './operation';
+import { materialsAfterChild, type RefreshServices } from './refresh';
 import type { ToolReplyMetadata } from './reply';
+import type { MemberAnchor } from './toolRow';
 import { includesVisitor, operationState } from './turnState';
 
 type BridgeDeps = GroupMemberDeps & SubAgentBridgeDeps;
 type BackfillValue = Parameters<MessageModel['updateToolMessage']>[1];
 
-export interface ChildResultServices {
+export interface ChildResultServices extends RefreshServices {
   db: LobeChatDatabase;
   /**
    * Hands the stored answers of background sub-agents of the topic to their
@@ -49,18 +60,18 @@ export interface ChildResultServices {
   deliverBackgroundResults?: (operation: HostOperation, topicId: string) => Promise<void>;
   /** `TurnService.Signal`. */
   signal: (request: SignalRequest) => Promise<SignalResponse>;
-  store: HostStore;
 }
 
 /** The members a group action started. The last one to end finishes the action. */
 interface StartedGroup {
-  anchorIds: string[];
-  expectedMembers: number;
+  members: MemberAnchor[];
   parentOperationId: string;
   toolMessageId: string;
 }
 
 const keepMs = 7 * 24 * 60 * 60_000;
+/** Only the first end of a child counts, so a repeated one is no news. */
+const childSignal = (operationId: string) => `tool_result:child:${operationId}`;
 const groupKey = (dispatchId: string) => `group:${dispatchId}`;
 const memberKey = (anchorId: string) => `member:${anchorId}`;
 
@@ -94,6 +105,7 @@ function bridge(
     }) as MessageModel['updateToolMessage'],
   });
   const deps: BridgeDeps = {
+    agentOperationModel: new AgentOperationModel(db, userId, workspaceId),
     completeGroupMemberBarrier: async () => false,
     controlCompletedToolResult: (input) =>
       controlDeferredToolResult(
@@ -111,13 +123,14 @@ function bridge(
         input,
       ),
     coordinator: { loadAgentState: async () => null } as never,
-    countFulfilledMemberAnchors: async () => Infinity,
     delegate: {
       deliverBackgroundSubAgentResults: ({ topicId }: { topicId: string }) =>
         deliverBackgroundResults?.(parent, topicId),
     } as never,
     isCallSubAgentToolMessage: (id, threadId) => isCallSubAgentToolMessage(deps, id, threadId),
     messageModel,
+    queryMessagesFromDB: (state) =>
+      queryMessagesFromDB({ messageModel: model, serverDB: db, userId } as never, state),
     resolveLastAssistantContentFromThread: (threadId) =>
       resolveLastAssistantContentFromThread({ messageModel: model } as never, threadId),
     tryResumeParentFromAsyncTool: async () => true,
@@ -142,20 +155,28 @@ function resultOf(dispatchId: string, startedAtMs: number, value: BackfillValue)
   });
 }
 
-/** Gives a result to the parent. Returns whether the parent still waits for more. */
+/** Gives a result to the parent. Returns it while the parent still waits for more. */
 async function hand(
-  { db, signal }: ChildResultServices,
+  services: ChildResultServices,
   parent: HostOperation,
   signalId: string,
   dispatchId: string,
   startedAtMs: number,
   { filled, model }: Bridge,
-): Promise<boolean> {
+): Promise<BackfillValue | undefined> {
+  const { db, signal } = services;
   const row = filled();
-  if (!row) return false;
+  if (!row) return;
+  const result = resultOf(dispatchId, startedAtMs, row.value);
+  const materials = await materialsAfterChild(services, parent, dispatchId, {
+    content: result.content,
+    state: row.value.pluginState,
+    success: result.success,
+  });
+  if (materials) result.materialsPatchJson = JSON.stringify(materials);
   const status = await signal(
     create(SignalRequestSchema, {
-      kind: { case: 'toolResult', value: resultOf(dispatchId, startedAtMs, row.value) },
+      kind: { case: 'toolResult', value: result },
       sentAtMs: BigInt(Date.now()),
       signalId,
       turnId: parent.id,
@@ -174,19 +195,60 @@ async function hand(
     case SignalStatus.ACCEPTED:
     case SignalStatus.CONFLICT:
     case SignalStatus.DUPLICATE: {
-      return true;
+      return row.value;
     }
     case SignalStatus.TURN_ENDED: {
       // As before, a row the ended parent left empty still shows the answer.
       const stored = await model.updateToolMessage(row.id, row.value);
       if (!stored.success && !stored.notFound)
         throw new Error(`Cannot store the late result of ${row.id}`);
-      return false;
+      return;
     }
     default: {
       throw new Error(`The parent turn did not take the result of its child: ${status}`);
     }
   }
+}
+
+/** What every end of a child is told with. */
+interface EndedChild {
+  /** The call of the parent that started it. */
+  parentDispatchId: string;
+  /** Of the parent. */
+  scope: TurnScope;
+  startedAtMs: number;
+}
+
+async function reportMember(
+  services: ChildResultServices,
+  parent: HostOperation,
+  { parentDispatchId, scope, startedAtMs }: EndedChild,
+  member: GroupActionMemberBridgeParams,
+) {
+  const target = bridge(services, parent, scope);
+  await completeGroupActionMember(target.deps, member);
+  const { anchorMessageId, groupToolMessageId, operationId } = member;
+  const alone = anchorMessageId === groupToolMessageId;
+  const dispatchId = alone ? parentDispatchId : anchorMessageId;
+  const signalId = childSignal(operationId);
+  const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target);
+  if (!taken || alone) return;
+  const { content, pluginState } = taken;
+  const result = { content: content ?? '', status: pluginState?.status };
+  await services.store.set(memberKey(anchorMessageId), JSON.stringify(result), keepMs);
+  await finishGroup(services, parentDispatchId, scope);
+}
+
+async function reportSubAgent(
+  services: ChildResultServices,
+  parent: HostOperation,
+  { parentDispatchId, scope, startedAtMs }: EndedChild,
+  child: SubAgentBridgeParams,
+) {
+  const target = bridge(services, parent, scope);
+  await completeSubAgentBridge(target.deps, child);
+  const signalId = childSignal(child.operationId);
+  await hand(services, parent, signalId, parentDispatchId, startedAtMs, target);
 }
 
 /** The end of a child turn, told to the call of the parent that started it. */
@@ -198,33 +260,24 @@ export async function reportChild(
   /** Why the child ended, or `timeout` when Go stopped it at its time limit. */
   reason: string,
 ) {
-  const { db, store } = services;
+  const { db } = services;
   const { parentDispatchId } = scope;
   if (!operation.parentOperationId || !parentDispatchId) return;
   const parent = await readOperation(db, operation.parentOperationId);
   // The parent was deleted with its conversation.
   if (!parent?.topicId) return;
-  const target = bridge(services, parent, scope);
-  const signalId = `tool_result:child:${operation.id}`;
   const startedAtMs = (operation.startedAt ?? operation.createdAt).getTime();
+  const ended = { parentDispatchId, scope, startedAtMs };
 
   const member = operation.metadata?.groupMemberBridge as
     Omit<GroupActionMemberBridgeParams, 'operationId' | 'reason'> | undefined;
-  if (member) {
-    await completeGroupActionMember(target.deps, {
+  if (member)
+    return reportMember(services, parent, ended, {
       ...member,
       finalState,
       operationId: operation.id,
       reason,
     });
-    const alone = member.anchorMessageId === member.groupToolMessageId;
-    const dispatchId = alone ? parentDispatchId : member.anchorMessageId;
-    const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target);
-    if (!taken || alone) return;
-    await store.set(memberKey(member.anchorMessageId), '1', keepMs);
-    await finishGroup(services, parentDispatchId, scope);
-    return;
-  }
 
   if (!operation.threadId) return;
   const [call] = await db
@@ -241,7 +294,7 @@ export async function reportChild(
   if (!call) return;
   const { timeLimit } = finalState;
   try {
-    await completeSubAgentBridge(target.deps, {
+    await reportSubAgent(services, parent, ended, {
       errorMessage:
         reason === 'timeout' && timeLimit
           ? `Sub-agent timed out after ${formatTimeoutDuration(timeLimit.timeoutMs)}`
@@ -258,7 +311,44 @@ export async function reportChild(
     if (error instanceof SubAgentBridgeUndeliverableError) return;
     throw error;
   }
-  await hand(services, parent, signalId, parentDispatchId, startedAtMs, target);
+}
+
+/**
+ * The end of an external agent a turn started. The previous engine ran it, and
+ * tells its end to every kind of parent the same way.
+ */
+export async function reportExternalChild(
+  services: ChildResultServices,
+  child: GroupActionMemberBridgeParams | SubAgentBridgeParams,
+) {
+  const { db } = services;
+  const callId = 'toolMessageId' in child ? child.toolMessageId : child.groupToolMessageId;
+  const [parent, operation, [call]] = await Promise.all([
+    readOperation(db, child.parentOperationId),
+    readOperation(db, child.operationId),
+    db
+      .select({ dispatchId: sql<string>`${messages.metadata}->'loopAction'->>'dispatchId'` })
+      .from(messages)
+      .where(eq(messages.id, callId)),
+  ]);
+  const parentDispatchId = call?.dispatchId;
+  // A visitor's turn starts no children, so nothing about one is lost here.
+  const ended = parent?.topicId &&
+    parentDispatchId && {
+      parentDispatchId,
+      scope: create(TurnScopeSchema, { parentDispatchId }),
+      startedAtMs: (operation?.startedAt ?? operation?.createdAt ?? new Date()).getTime(),
+    };
+  if ('toolMessageId' in child) {
+    if (!ended)
+      throw new SubAgentBridgeUndeliverableError('placeholder_gone', {
+        parentOperationId: child.parentOperationId,
+        toolMessageId: callId,
+      });
+    return reportSubAgent(services, parent, ended, child);
+  }
+  if (!ended) throw new GroupMemberAnchorNotFoundError(callId, child.parentOperationId);
+  return reportMember(services, parent, ended, child);
 }
 
 /** Called once a group action started its members. Any of them may have ended by now. */
@@ -282,17 +372,31 @@ async function finishGroup(services: ChildResultServices, dispatchId: string, sc
   const stored = await store.get(groupKey(dispatchId));
   if (!stored) return;
   const group = JSON.parse(stored) as StartedGroup;
-  const ended = await Promise.all(group.anchorIds.map((id) => store.get(memberKey(id))));
-  if (!ended.every(Boolean)) return;
+  // Go may not have written these rows yet.
+  const members = await Promise.all(
+    group.members.map(async (member): Promise<GroupMemberAnchorResult | undefined> => {
+      const { agentId, content, id, metadata, settled, state } = member;
+      const { groupMemberAnchor } = (metadata ?? {}) as {
+        groupMemberAnchor?: GroupMemberAnchorMetadata;
+      };
+      const place = {
+        agentId: groupMemberAnchor?.agentId ?? agentId,
+        index: groupMemberAnchor?.index,
+      };
+      if (settled) return { ...place, content: content ?? '', status: state?.status as string };
+      const result = await store.get(memberKey(id));
+      return result ? { ...place, ...JSON.parse(result) } : undefined;
+    }),
+  );
+  if (!members.every((member) => member !== undefined)) return;
   const parent = await readOperation(db, group.parentOperationId);
   if (!parent?.topicId) return;
   const target = bridge(services, parent, scope);
-  await completeGroupMemberBarrier(target.deps, {
-    // Any anchor: it only has to differ from the row of the action.
-    anchorMessageId: group.anchorIds[0],
-    expectedMembers: group.expectedMembers,
+  await fillGroupTool(target.deps, {
+    expectedMembers: members.length,
     groupToolMessageId: group.toolMessageId,
-    parentOperationId: group.parentOperationId,
+    members,
+    parentOperationId: parent.id,
   });
   const startedAtMs = Date.now();
   await hand(services, parent, `tool_result:group:${dispatchId}`, dispatchId, startedAtMs, target);
