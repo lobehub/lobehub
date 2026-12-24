@@ -318,14 +318,14 @@ export const runAgentBrowserCall = async (
       if (edit.handled) {
         if (edit.error) throw new Error(edit.error);
         return {
-          content:
-            args.oldText === undefined
-              ? `Filled ${String(args.ref)} with "${args.text}" and read it back.`
-              : `Replaced "${String(args.oldText)}" with "${args.text}" in ${String(args.ref)} and read it back.`,
+          content: !args.oldText
+            ? `Filled ${String(args.ref)} with "${args.text}" and read it back.`
+            : `Replaced "${String(args.oldText)}" with "${args.text}" in ${String(args.ref)} and read it back.`,
           success: true,
         };
       }
-      if (args.oldText !== undefined) throw new Error('oldText only works on a code editor ref');
+      // Models that fill in every parameter send an empty oldText for ordinary fields too.
+      if (args.oldText) throw new Error('oldText only works on a code editor ref');
     }
 
     const commands = buildAgentBrowserCommands(apiName, args, options.screenshotPath, {
