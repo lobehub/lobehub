@@ -10,27 +10,17 @@ import { z } from 'zod';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations } from '@/database/schemas';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
-import {
-  type LoopDeployment,
-  readLoopDeployment,
-  traceReadService,
-} from '@/server/modules/AgentLoop/configuration';
-import { makeReceipt, record } from '@/server/services/agentLoop/actions';
-import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
+import { readLoopDeployment, traceReadService } from '@/server/modules/AgentLoop/configuration';
 import { loopHttpApi, ticket } from '@/server/services/agentLoop/api';
-import { scheduleCommand } from '@/server/services/agentLoop/inbox';
+import { revoked } from '@/server/services/agentLoop/scope';
 import { acceptedTurn } from '@/server/services/agentLoop/start/launch';
-import { revoked } from '@/server/services/agentLoop/state';
 import {
   resolveTerminalGrant,
   terminalGrantInput,
 } from '@/server/services/agentLoop/terminalGrant';
-import { gatewayMcpInput, redeemForGateway } from '@/server/services/agentLoop/toolSessions/device';
 import { resolveTraceRequest, traceRequest } from '@/server/services/agentLoop/traceAccess';
-import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
 import { stopTurn } from '@/server/services/agentLoop/turn/stop';
-import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
 import { deviceGatewayServiceAuth } from './agent/middlewares/deviceGatewayServiceAuth';
 import { observeLoopBrowserTiming } from './lifecycle/metrics/loopBrowser';
@@ -117,54 +107,12 @@ export function deviceReceiptAuth(): MiddlewareHandler {
         .select({ metadata: agentOperations.metadata })
         .from(agentOperations)
         .where(eq(agentOperations.id, operationId));
-      // Turns whose actions this server keeps have their own way to take a result.
-      if (turn && !acceptedTurn(turn)?.ask) return await acceptLoopReceipt(c, config);
+      if (!turn || !acceptedTurn(turn)?.ask) return c.json({ error: 'NOT_FOUND' }, 404);
     } catch (error) {
       return failure(error, c);
     }
     return next();
   };
-}
-
-async function acceptLoopReceipt(c: Context, config: LoopDeployment) {
-  try {
-    const input = deviceResult.parse(await c.req.json());
-    const db = await getServerDB();
-    const result = await withLockedTurn(db, config, input.operationId, async (turn) => {
-      const { row } = turn;
-      const stored = await lockAction(turn, input.actionId);
-      const proposal = asAction(stored).proposal;
-      if (
-        stored.executor !== 'device' ||
-        receiptSubject(row, proposal) !== input.userId ||
-        row.workspaceId !== (input.workspaceId ?? null) ||
-        input.deviceId !== proposal?.target ||
-        input.toolCallId !== proposal?.call?.id
-      )
-        revoked();
-      const finished = Date.now();
-      return record(
-        turn,
-        stored,
-        makeReceipt(
-          input.actionId,
-          input.dispatchId,
-          'device:' + input.dispatchId,
-          input.result.success ? 'completed' : 'failed',
-          JSON.stringify(input.result),
-          finished - Math.round(input.result.executionTimeMs ?? 0),
-          finished,
-        ),
-      );
-    });
-    scheduleCommand(db, config, result.eventId);
-    return c.json({
-      acceptedSeq: Number(result.response.acceptedSeq),
-      duplicate: result.response.duplicate,
-    });
-  } catch (error) {
-    return failure(error, c);
-  }
 }
 
 const adminInput = z.object({
@@ -207,15 +155,6 @@ app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
   return c.json(await resolveTerminalGrant(await getServerDB(), input));
 });
 
-// The device gateway calls this for a client that cannot redeem an MCP call.
-app.post('/internal/device-mcp', bodyLimit({ maxSize: 8192 }), async (c) => {
-  const config = readLoopDeployment();
-  if (!config || !authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
-    return c.json({ error: 'Forbidden' }, 403);
-  const input = gatewayMcpInput.parse(await c.req.json());
-  return c.json(await redeemForGateway(await getServerDB(), config, input));
-});
-
 app.post('/admin/turns/:turnId/stop', async (c) => {
   const config = readLoopDeployment();
   if (!config || !authenticated(c, config.LOOP_ADMIN_TOKEN))
@@ -246,10 +185,6 @@ app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) =
   if (recorded) observeLoopBrowserTiming(recorded);
   // The receipt must not disclose another user's operation or a prior observation.
   return c.json({ ok: true });
-});
-app.post('/device/mcp', bodyLimit({ maxSize: 4096 }), async (c) => {
-  c.header('Cache-Control', 'no-store');
-  return c.json(await (await caller(c)).deviceMcp(await c.req.json()));
 });
 for (const kind of ['device', 'terminal'] as const) {
   app.post('/tickets/' + kind, async (c) =>

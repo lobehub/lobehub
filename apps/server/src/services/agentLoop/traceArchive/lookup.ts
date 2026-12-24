@@ -1,6 +1,5 @@
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
-import { messageLinks } from '@/database/models/agentTurn/messageLinks';
 import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { hasLoopState, readableOperationSource } from '@/database/utils/operationSource';
@@ -14,23 +13,20 @@ export function byMessage(
   topicId?: string,
   cursor?: string,
 ) {
-  const topics = ctx.db
-    .select({ id: messages.topicId })
+  const readable = and(
+    eq(messages.id, messageId),
+    notTrashed(messages.isDeleted),
+    buildWorkspaceWhere(
+      { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+      messages,
+    ),
+  );
+  const topics = ctx.db.select({ id: messages.topicId }).from(messages).where(readable);
+  // Both engines name the run on every answer and tool result they write.
+  const writer = ctx.db
+    .select({ id: sql<string>`${messages.metadata} ->> 'operationId'` })
     .from(messages)
-    .where(
-      and(
-        eq(messages.id, messageId),
-        notTrashed(messages.isDeleted),
-        buildWorkspaceWhere(
-          { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-          messages,
-        ),
-      ),
-    );
-  const mapped = ctx.db
-    .select({ turn: messageLinks.turnId })
-    .from(messageLinks)
-    .where(eq(messageLinks.messageId, messageId));
+    .where(readable);
   const visible = and(
     buildWorkspaceWhere(
       { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
@@ -42,7 +38,7 @@ export function byMessage(
     or(
       sql`${agentOperations.appContext}->>'sourceMessageId' = ${messageId}`,
       sql`${agentOperations.metadata}->'loop'->>'assistantMessageId' = ${messageId}`,
-      inArray(agentOperations.id, mapped),
+      inArray(agentOperations.id, writer),
     ),
   );
   // Resolve the cursor inside the same authorization scope and snapshot.

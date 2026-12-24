@@ -1,49 +1,3 @@
-export type LoopActionStatus =
-  | 'pending'
-  | 'approved'
-  | 'limited'
-  | 'rejected'
-  | 'claimed'
-  | 'completed'
-  | 'cancelled'
-  | 'expired'
-  | 'failed'
-  | 'unknown';
-
-export type LoopReservation = {
-  kind: 'reservation';
-  userId: string;
-  digest: string;
-  holderId: string;
-  slotMode: 'enforced' | 'counted' | 'exempt';
-  holdRequested: boolean;
-  phase: 'preparing' | 'bound' | 'released' | 'needs_review' | 'settled';
-  lastError?: 'RELEASE_FAILED' | 'TIMING_MISSING' | null;
-  startedAtMs?: number;
-  parked?: boolean;
-  /** The branch generation at admission. Lease generations can advance independently. */
-  branch?: {
-    id: string;
-    generation: number;
-    topicId: string;
-    threadId?: string | null;
-    workspaceId?: string | null;
-  };
-  reason?: string;
-  durationMs?: number;
-};
-
-/** Only information needed to complete a pending cross-store delivery.
- * Never include chat contents, compiled plans, diagnostics or a checkpoint. */
-export type LoopHandoff =
-  | { kind: 'signal-started'; timestamp: number; until: number }
-  | { kind: 'signal'; sealed: string }
-  | { kind: 'repair'; after?: string }
-  | { kind: 'wait'; parkId: string; epoch: number }
-  | { kind: 'action'; actionId: string }
-  | { kind: 'session'; key: string }
-  | LoopReservation;
-
 /** Authored by a trusted Channel dispatcher. Never derived from a prompt,
  * tool invocation or a client-supplied app context. */
 export interface ChannelExecutionBinding {
@@ -51,30 +5,6 @@ export interface ChannelExecutionBinding {
   kind: 'connected' | 'sponsored';
   requesterId: string;
   version: 1;
-}
-
-export interface AgentTurnHead {
-  agentId: string | null;
-  appContext: {
-    sourceMessageId?: string;
-    channelBinding?: ChannelExecutionBinding;
-    scope?: string | null;
-  } | null;
-  chatGroupId: string | null;
-  createdAt: Date;
-  id: string;
-  metadata: Record<string, unknown> | null;
-  model: string | null;
-  processingTimeMs: number | null;
-  provider: string | null;
-  startedAt: Date | null;
-  status: AgentOperationStatus;
-  taskId?: string | null;
-  threadId: string | null;
-  topicId: string | null;
-  updatedAt: Date;
-  userId: string;
-  workspaceId: string | null;
 }
 
 export type AgentOperationStatus =
@@ -144,12 +74,3 @@ export type AgentOperationCompletionReason =
   | 'waiting_for_async_tool'
   | 'waiting_for_client'
   | 'waiting_for_human';
-
-export interface AgentTraceOperation extends AgentTurnHead {
-  completedAt: Date | null;
-  completionReason: AgentOperationCompletionReason | null;
-  error: Record<string, unknown> | null;
-  totalCost: number | null;
-  totalTokens: number | null;
-  traceS3Key: string | null;
-}

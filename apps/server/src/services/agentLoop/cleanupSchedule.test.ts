@@ -35,10 +35,10 @@ it('keeps one batch in flight, continues a backlog, and backs off on idle or fai
   }
 });
 
-it('continues a full queue without accelerating an idle queue and stops after one-time adoption', async () => {
+it('continues a full queue without accelerating an idle queue', async () => {
   vi.useFakeTimers();
   try {
-    const busy = vi.fn().mockResolvedValueOnce(true).mockResolvedValue('done');
+    const busy = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
     const idle = vi.fn().mockResolvedValue(false);
     const warn = vi.fn();
     startQueuePoll(busy, warn, 5000);

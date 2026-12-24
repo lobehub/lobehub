@@ -3,7 +3,6 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
 
 import { type HostOperation, isEnded } from './host/operation';
 import { findTurn, turnNotFound, visitorOf } from './turn/access';
@@ -14,28 +13,13 @@ import {
 import { turnServices } from './turn/services';
 import { stopForVisitor, stopTurn as stop } from './turn/stop';
 
-export { negotiate } from './capabilities';
-export { registeredPresence } from './deviceDiscovery';
-export { currentGoSnapshot, currentGoSnapshots } from './traceArchive/authority';
 export { issueVisitorTicket } from './visitor';
-export { workspaceDeviceFeature, workspaceDeviceGrant } from './workspaceDevice';
-export { reviewsPending } from '@/database/models/agentTurn/approvals';
-export {
-  readLoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+export { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 export const decideForVisitor = (db: LobeChatDatabase, params: VisitorDecisionParams) =>
   decideTurnForVisitor(turnServices(db), params);
 
 type Reservation = { shareId?: string; topicId: string };
-type TopicCaller = {
-  kind: 'topic';
-  userId: string;
-  agentId: string;
-  topicId: string;
-  workspaceId?: string;
-};
 type StopCaller =
   | { kind: 'visitor'; actorId: string; shareId: string; topicId: string }
   | (Reservation & {
@@ -89,38 +73,16 @@ const phases: Record<string, string> = { running: 'dispatched' };
 export async function inspectTurn(
   db: LobeChatDatabase,
   turnId: string,
-  caller: Reservation | TopicCaller,
+  reservation: Reservation,
 ): Promise<{ phase: string; stopRequested: boolean; unknownDeviceOperation: boolean } | undefined> {
   const operation = await findTurn(db, turnId);
-  const ofTopic = 'kind' in caller && caller.kind === 'topic';
-  if (ofTopic) {
-    // Login-scoped Channel tools may name their ordinary Topic run. They
-    // cannot borrow the identity of a Channel, child or visitor.
-    const { agentId, appContext, metadata, parentOperationId, taskId, topicId } = operation;
-    const loop = metadata?.loop as { accessRevoked?: boolean; webhookWake?: unknown } | undefined;
-    if (
-      topicId !== caller.topicId ||
-      operation.userId !== caller.userId ||
-      agentId !== caller.agentId ||
-      (operation.workspaceId ?? undefined) !== caller.workspaceId ||
-      taskId ||
-      parentOperationId ||
-      readChannelRun(metadata) ||
-      appContext?.channelBinding ||
-      loop?.webhookWake ||
-      loop?.accessRevoked ||
-      visitorOf(operation)
-    )
-      return;
-    const { userId, workspaceId } = caller;
-    await assertOperationVisibleToCaller({ db, operationId: turnId, userId, workspaceId });
-  } else if (!matchesReservation(operation, caller)) return;
+  if (!matchesReservation(operation, reservation)) return;
 
   if (isEnded(operation))
     return {
       phase: 'committed',
       stopRequested: false,
-      unknownDeviceOperation: !ofTopic && (await hasUnconfirmedDevice(db, operation)),
+      unknownDeviceOperation: await hasUnconfirmedDevice(db, operation),
     };
   const { found, phase } = await turnServices(db).view({ turnId, visibility: 'owner' });
   return {

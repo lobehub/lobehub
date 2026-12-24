@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { agentOperations } from '@/database/schemas';
-import { messages, topics } from '@/database/schemas';
+import { messages } from '@/database/schemas';
 import { GetViewResponseSchema } from '@/server/modules/AgentLoop/proto/turn_pb';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
@@ -41,6 +41,21 @@ beforeEach(() => {
 afterAll(() => clean(db));
 
 describe('a Channel', () => {
+  it.each([
+    ['running', 'dispatched'],
+    ['parked', 'parked'],
+    ['queued', 'queued'],
+  ])('learns that its turn is %s', async (value, expected) => {
+    await start({ ...run, loop: { epoch: 1 } });
+    phase(value);
+    expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: expected });
+  });
+
+  it('learns that its turn waits for Go', async () => {
+    await start(run);
+    expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: 'queued' });
+  });
+
   it('stops the turn whose writer it holds, once', async () => {
     await start(run);
     expect(await stopTurn(db, turnId, channel)).toEqual({ operationId: turnId, success: true });
@@ -79,51 +94,6 @@ describe('a Channel', () => {
       unknownDeviceOperation: true,
     });
     expect(services.view).not.toHaveBeenCalled();
-  });
-});
-
-describe('a Topic of the user', () => {
-  const caller = {
-    agentId: ids.agent,
-    kind: 'topic' as const,
-    topicId: ids.topic,
-    userId: ids.user,
-  };
-
-  it.each([
-    ['running', 'dispatched'],
-    ['parked', 'parked'],
-    ['queued', 'queued'],
-  ])('is %s', async (value, expected) => {
-    await start({ loop: { epoch: 1 } });
-    phase(value);
-    expect(await inspectTurn(db, turnId, caller)).toMatchObject({ phase: expected });
-  });
-
-  it('waits for Go before it is running', async () => {
-    await start({});
-    expect(await inspectTurn(db, turnId, caller)).toMatchObject({ phase: 'queued' });
-  });
-
-  it('does not lend its identity', async () => {
-    await start({});
-    phase('running');
-    for (const key of ['agentId', 'topicId', 'userId', 'workspaceId'])
-      expect(await inspectTurn(db, turnId, { ...caller, [key]: 'other' })).toBeUndefined();
-    for (const metadata of [
-      run,
-      { loop: shared('share') },
-      { loop: { accessRevoked: true } },
-      { loop: { webhookWake: {} } },
-    ]) {
-      await start(metadata);
-      expect(await inspectTurn(db, turnId, caller)).toBeUndefined();
-    }
-    await start({}, { parentOperationId: 'op_parent' });
-    expect(await inspectTurn(db, turnId, caller)).toBeUndefined();
-    await start({});
-    await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, ids.topic));
-    await expect(inspectTurn(db, turnId, caller)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
 

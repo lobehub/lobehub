@@ -1,6 +1,6 @@
 import { builtinTools } from '@lobechat/builtin-tools';
 
-import { sha256 } from './state';
+import { sha256 } from './host/seal';
 
 export interface ToolCatalog {
   hash: string;

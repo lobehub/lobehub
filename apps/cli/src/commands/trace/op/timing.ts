@@ -1,4 +1,4 @@
-import type { LoopAttemptTiming, LoopBrowserTiming, LoopOperationTiming } from '@lobechat/types';
+import type { LoopBrowserTiming, LoopLlmCallTiming, LoopOperationTiming } from '@lobechat/types';
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../../api/client';
@@ -9,7 +9,7 @@ type Client = Awaited<ReturnType<typeof getTrpcClient>>;
 type Options = { json?: boolean; operation?: string };
 
 const clockNote =
-  'Browser offsets start at submit. Server and adapter timestamps are UTC. Do not subtract values across clocks. History can render before a socket replay.';
+  'Browser offsets start at submit. Server and worker timestamps are UTC. Do not subtract values across clocks. History can render before a socket replay.';
 
 const singleLine = (value: string) => value.replaceAll(/[\p{Cc}\p{Cf}]/gu, '');
 
@@ -54,21 +54,10 @@ const browserFields: [keyof LoopBrowserTiming, string][] = [
   ['appliedMs', 'Terminal state applied'],
 ];
 
-const adapterFields: [keyof LoopAttemptTiming, string][] = [
-  ['adapterReceivedAtMs', 'Adapter received'],
-  ['admittedAtMs', 'Admitted'],
-  ['runtimeCalledAtMs', 'Runtime called'],
+const requestFields: [keyof LoopLlmCallTiming, string][] = [
   ['providerSentAtMs', 'Provider request sent'],
-  ['providerResponseAtMs', 'Provider response headers'],
   ['providerFirstEventAtMs', 'First provider event'],
-  ['providerFirstOutputAtMs', 'First provider output'],
   ['providerCompletedAtMs', 'Provider completed'],
-  ['firstUsefulAtMs', 'First useful output'],
-  ['firstTextAtMs', 'First text'],
-  ['lastUsefulAtMs', 'Last useful output'],
-  ['usageAtMs', 'Usage received'],
-  ['streamEndedAtMs', 'Stream ended'],
-  ['evidenceReadyAtMs', 'Evidence ready'],
 ];
 
 function renderTiming(data: LoopOperationTiming) {
@@ -89,8 +78,6 @@ function renderTiming(data: LoopOperationTiming) {
   }
   const server: [string, number | undefined][] = [
     ['Accepted', data.acceptedAtMs],
-    ['Claimed', data.claimedAtMs],
-    ['Worker started', data.workerStartedAtMs],
     ['Legacy started', data.legacyStartedAtMs],
     ['Completed', data.completedAtMs],
   ];
@@ -102,7 +89,7 @@ function renderTiming(data: LoopOperationTiming) {
       recorded.map(({ label, ms }) => [label, new Date(ms).toISOString()]),
       ['SERVER', 'UTC'],
     );
-  if (data.waitMs !== undefined) console.log(`Recorded wait: ${data.waitMs} ms`);
+  if (data.waitMs !== undefined) console.log(`Waited for the user: ${data.waitMs} ms`);
   if (!data.llmCalls.length) console.log('No recorded model requests.');
   for (const row of data.llmCalls) {
     console.log(
@@ -111,7 +98,7 @@ function renderTiming(data: LoopOperationTiming) {
     console.log(`Reserved: ${new Date(row.reservedAtMs).toISOString()}`);
     if (row.completedAtMs !== undefined)
       console.log(`Completed: ${new Date(row.completedAtMs).toISOString()}`);
-    const timings = adapterFields
+    const timings = requestFields
       .flatMap(([key, label]) => {
         const ms = row.timing?.[key];
         return ms === undefined ? [] : [{ label, ms }];
@@ -124,7 +111,7 @@ function renderTiming(data: LoopOperationTiming) {
       new Date(ms).toISOString(),
       ...(sent === undefined ? [] : [ms < sent ? '' : String(ms - sent)]),
     ]);
-    printTable(rows, ['ADAPTER', 'UTC', ...(sent === undefined ? [] : ['MS FROM PROVIDER SEND'])]);
+    printTable(rows, ['REQUEST', 'UTC', ...(sent === undefined ? [] : ['MS FROM PROVIDER SEND'])]);
   }
 }
 

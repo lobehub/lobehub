@@ -1,10 +1,5 @@
-import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
-import { RequestTrigger } from '@lobechat/types';
-
-import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
-
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE, webhookRouteGrantKey } from '../inboundWebhook/routeGrant';
+import { webhookRouteGrantKey } from '../inboundWebhook/routeGrant';
 
 /** The business fields of a request that readers of `agent_operations` look up. */
 export function requestFields(
@@ -35,33 +30,4 @@ export function requestFields(
       ...(grant && { webhookRouteGrant: { ...grant, operationId } }),
     },
   };
-}
-
-/** A wake that must report through its routes only starts when the assembled
- * turn can really call the delivery tool, as the operation's own owner. */
-export function assertRouteDelivery(
-  params: InternalExecAgentParams,
-  owner: { agentId: string; userId: string; workspaceId?: string },
-  plan: Pick<Plan, 'tools'>,
-) {
-  const grant = params[webhookRouteGrantKey];
-  if (!grant) return;
-  if (
-    params.trigger !== RequestTrigger.Webhook ||
-    params.shareGate ||
-    grant.agentId !== owner.agentId ||
-    grant.userId !== owner.userId ||
-    grant.workspaceId !== (owner.workspaceId ?? null)
-  )
-    throw new Error('Webhook route grant does not match this operation');
-  if (
-    !plan.tools.some(
-      (tool) =>
-        tool.namespace === WebhookDeliveryIdentifier &&
-        tool.apiName === WebhookDeliveryApiName.deliverToRoute &&
-        tool.executor === 'adapter' &&
-        tool.scopes[0] === 'builtin',
-    )
-  )
-    throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
 }

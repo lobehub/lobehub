@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { Context, Handler } from 'hono';
 
 import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { handleLoopRpc } from '@/server/services/agentLoop/rpc';
+import { handleHostRpc } from '@/server/services/agentLoop/host/rpc';
 
 /** Authenticate before loading the runtime or reading any request bytes. */
 const authenticated =
@@ -19,7 +19,8 @@ const authenticated =
     return handle(c, deployment);
   };
 
-export const agentLoop = authenticated((c, deployment) => handleLoopRpc(c.req.raw, deployment));
+/** `HostService`, which the engine calls for the tools and the events of its turns. */
+export const agentLoop = authenticated((c, deployment) => handleHostRpc(c.req.raw, deployment));
 
 /** Model requests the deployment pays for, in the vendor's own format. */
 export const loopModelGateway = authenticated(async (c, deployment) => {

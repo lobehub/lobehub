@@ -39,7 +39,7 @@ const llmCall = {
   provider: 'p',
   status: 'done',
   reservedAtMs: 1010,
-  timing: { providerSentAtMs: 1100, providerFirstOutputAtMs: 1293 },
+  timing: { providerSentAtMs: 1100, providerFirstEventAtMs: 1293 },
 };
 
 describe('trace op timing', () => {
@@ -114,8 +114,6 @@ describe('trace op timing', () => {
           terminalMs: 8,
           appliedMs: 10,
         },
-        workerStartedAtMs: 1007,
-        claimedAtMs: 1011,
         llmCalls: [{ ...llmCall, model: 'm\n\u001B[0m' }],
       },
     });
@@ -123,11 +121,10 @@ describe('trace op timing', () => {
     expect(mocks.find).not.toHaveBeenCalled();
     expect(result).toContain('Iteration 2, epoch 1');
     expect(result).toMatch(/Request started\s+0/);
-    expect(result).toMatch(/Recorded wait: 0 ms/);
-    expect(result).toMatch(/First provider output.*193/);
-    expect(result.indexOf('Worker started')).toBeLessThan(result.indexOf('Claimed'));
+    expect(result).toMatch(/Waited for the user: 0 ms/);
+    expect(result).toMatch(/First provider event.*193/);
     expect(result).not.toContain('m\n\u001B[0m');
-    expect(result).not.toContain('Provider response headers');
+    expect(result).not.toContain('Provider completed');
     expect(result.indexOf('paint opportunity')).toBeLessThan(result.indexOf('First socket text'));
     expect(result).toContain('Do not subtract');
   });
@@ -149,6 +146,6 @@ describe('trace op timing', () => {
     expect(result).toContain('Legacy started');
     expect(result).toContain('No recorded model requests');
     expect(result).not.toContain('BROWSER');
-    expect(result).not.toContain('ADAPTER');
+    expect(result).not.toContain('REQUEST');
   });
 });

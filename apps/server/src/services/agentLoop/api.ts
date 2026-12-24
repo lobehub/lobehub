@@ -14,10 +14,8 @@ import {
 } from '@/server/routers/lambda/device/guards';
 import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
-import { ConversationBusy } from './admissionError';
 import { recordBrowserTiming } from './browserTiming';
-import { revoked } from './state';
-import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
+import { revoked } from './scope';
 import { workspaceDeviceGrant } from './workspaceDevice';
 
 const id = z.string().min(1).max(512);
@@ -27,8 +25,6 @@ const base = aiAgentBaseProcedure.use(async ({ next }) => {
   const result = await next();
   if (result.ok || !(result.error.cause instanceof ConnectError)) return result;
   const { code } = result.error.cause;
-  if (result.error.cause instanceof ConversationBusy)
-    throw new TRPCError({ code: 'CONFLICT', message: result.error.cause.rawMessage });
   if ([Code.AlreadyExists, Code.FailedPrecondition, Code.Aborted].includes(code))
     throw new TRPCError({ code: 'CONFLICT' });
   if (code === Code.PermissionDenied) throw new TRPCError({ code: 'FORBIDDEN' });
@@ -66,24 +62,6 @@ export const loopHttpApi = router({
         input.timing,
       );
       return recorded ? input.timing : null;
-    }),
-  deviceMcp: deviceProcedure
-    .use(withScopedPermission('message:create'))
-    .input(deviceMcpInput)
-    .mutation(async ({ ctx, input }) => {
-      const device = ctx.workspaceId
-        ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-        : await ctx.deviceModel.findPersonalByDeviceId(input.deviceId);
-      if (!device || device.userId !== ctx.userId) revoked();
-      await assertDeviceOperable(ctx, input.deviceId, 'dispatch an MCP tool');
-      await assertDeviceExecAllowed(ctx, input.deviceId);
-      const { invocation } = await redeemDeviceMcp(
-        ctx.serverDB,
-        requireLoopDeployment(),
-        ctx,
-        input,
-      );
-      return invocation;
     }),
   ticket: deviceProcedure.input(ticket).mutation(async ({ ctx, input }) => {
     const config = requireLoopDeployment();

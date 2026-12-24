@@ -1,4 +1,4 @@
-import { loopAttemptTimingSchema, type LoopOperationTiming } from '@lobechat/types';
+import { loopLlmCallTimingSchema, type LoopOperationTiming } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -198,7 +198,7 @@ const llmCall = z.object({
   provider: z.string().min(1),
   reservedAtMs: positive,
   status: z.enum(['dispatched', 'completed', 'failed', 'unknown']),
-  timing: loopAttemptTimingSchema.optional(),
+  timing: loopLlmCallTimingSchema.optional(),
 });
 
 /** When each request of a turn was made, including retries and summaries. */

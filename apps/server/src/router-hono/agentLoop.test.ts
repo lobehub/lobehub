@@ -14,7 +14,7 @@ vi.mock('@/business/server/agent-run/loopDeployment', () => ({
   isLoopDeploymentAllowed: (url: string) => url !== 'https://production.test',
 }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
-vi.mock('@/server/services/agentLoop/rpc', () => ({ handleLoopRpc: vi.fn() }));
+vi.mock('@/server/services/agentLoop/host/rpc', () => ({ handleHostRpc: vi.fn() }));
 
 const token = 's'.repeat(32);
 const app = new Hono();

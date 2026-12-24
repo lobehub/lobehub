@@ -22,8 +22,8 @@ import { ToolExecutionService } from '@/server/services/toolExecution';
 import { drainAfterTasks, requestScope } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import { createLoopHandlers } from '../rpc';
 import { clean, deployment as base, ids, request, scope, seed } from './host.testHelper';
+import { createHostHandlers } from './rpc';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
@@ -45,7 +45,7 @@ beforeAll(async () => {
   deployment = { ...base, LOOP_WORKER_URL: `http://127.0.0.1:${portOf(worker)}` };
   const app = new Hono().use('*', requestScope()).all('*', (c) => {
     // As the route does it: the handlers are made for every request.
-    const handle = createLoopHandlers(db, deployment).get(new URL(c.req.url).pathname);
+    const handle = createHostHandlers(db, deployment).get(new URL(c.req.url).pathname);
     return handle!(c.req.raw);
   });
   host = createStandaloneServer(app, { host: '127.0.0.1', keepAliveTimeoutMs: 5000, port: 0 });

@@ -22,8 +22,6 @@ import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
-import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
-import { loopRegistryPresence } from '@/server/services/agentLoop/deviceRegistry';
 import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
 import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
@@ -238,21 +236,13 @@ export const registryRouter = router({
 
     // Personal devices resolve under the user principal; workspace devices under
     // the `workspace:<id>` principal (a separate gateway pool). Fetch both.
-    const personal = ctx.deviceModel.queryPersonal();
-    const workspace = wsId ? ctx.deviceModel.queryWorkspaceDevices() : Promise.resolve([]);
-    const [personalRows, workspaceRows, sharedRows, [personalOnline, workspaceOnline]] =
+    const [personalRows, workspaceRows, sharedRows, personalOnline, workspaceOnline] =
       await Promise.all([
-        personal,
-        workspace,
+        ctx.deviceModel.queryPersonal(),
+        wsId ? ctx.deviceModel.queryWorkspaceDevices() : Promise.resolve([]),
         ctx.deviceModel.querySharedWorkspaceDevices(),
-        goServesDevices()
-          ? Promise.all([personal, workspace]).then(([own, group]) =>
-              loopRegistryPresence(ctx.userId, wsId ?? undefined, own, group),
-            )
-          : Promise.all([
-              deviceGateway.queryDeviceList(ctx.userId),
-              wsId ? deviceGateway.queryDeviceList(ctx.userId, wsId) : Promise.resolve([]),
-            ]),
+        deviceGateway.queryDeviceList(ctx.userId),
+        wsId ? deviceGateway.queryDeviceList(ctx.userId, wsId) : Promise.resolve([]),
       ]);
 
     // Personal and workspace managed devices belong to different provider

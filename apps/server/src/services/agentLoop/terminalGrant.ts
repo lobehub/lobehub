@@ -1,7 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { z } from 'zod';
 
-import { revoked } from './state';
+import { revoked } from './scope';
 import { workspaceDeviceGrant } from './workspaceDevice';
 
 const id = z.string().min(1).max(256);

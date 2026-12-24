@@ -1,5 +1,3 @@
-import type { LoopAttemptTiming } from '@lobechat/types';
-
 import {
   currentObservationScope,
   getAgentLoopObservation,
@@ -13,68 +11,19 @@ export const LOOP_HOST_OBSERVER = Symbol.for('lobehub.loopHostObserver');
 const HOST_PHASE = Symbol.for('lobehub.loopHostPhase');
 
 type HostPhase =
-  | 'turn.acquire'
-  | 'turn.sync'
-  | 'turn.commit'
-  | 'turn.park'
-  | 'turn.wake'
-  | 'history.load'
-  | 'plan.refresh'
-  | 'recovery.load'
-  | 'turn.transaction'
-  | 'action.register'
-  | 'action.claim'
-  | 'action.receipt'
   | 'tool.stream'
-  | 'adapter.stream'
-  | 'adapter.compaction'
-  | 'adapter.reserve'
-  | 'adapter.finalize'
-  | 'adapter.render'
-  | 'adapter.prepare'
-  | 'adapter.evidence'
-  | 'adapter.notify'
-  | 'result.upload'
-  | 'result.download'
-  | 'result.verify'
-  | 'result.delete'
-  | 'result.archive'
-  | 'result.restore'
-  | 'trace.append'
-  | 'trace.encode'
-  | 'trace.compress'
-  | 'trace.upload'
-  | 'trace.download'
-  | 'trace.verify'
   | 'trace.decompress'
-  | 'trace.index'
-  | 'trace.integrity'
-  | 'trace.seal'
+  | 'trace.download'
+  | 'trace.export'
   | 'trace.read_index'
   | 'trace.read_step'
-  | 'trace.export'
-  | 'trace.read_timing'
-  | 'model.runtime_send'
-  | 'model.response'
-  | 'model.first_event'
-  | 'model.first_output'
-  | 'model.first_text'
-  | 'model.provider'
-  | 'model.tail'
-  | 'model.stream'
-  | 'turn.accept_claim'
-  | 'turn.wall'
-  | 'turn.wait';
+  | 'trace.read_timing';
 
-type Resource = IoResource | 'pool';
 type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
 export interface HostObserver {
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
-  io: (phase: HostPhase, resource: Resource, ms: number, bytes?: number) => void;
-  volume: (
-    kind: 'trace.raw' | 'trace.compressed' | 'trace.download' | 'trace.steps',
-    size: number,
-  ) => void;
+  io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
+  volume: (kind: 'trace.download', size: number) => void;
 }
 export const hostBridge = globalThis as typeof globalThis & { [LOOP_HOST_OBSERVER]?: HostObserver };
 
@@ -84,33 +33,17 @@ function report(observe: (observer: HostObserver) => void) {
   try {
     observe(sink);
   } catch {
-    // Observation must not change an attempt's result or authorize a retry.
+    // Observation must not change the result of a call or authorize a retry.
   }
 }
 
-export function hostSpan(phase: HostPhase, from?: number, to?: number) {
-  if (from === undefined || to === undefined || !Number.isFinite(to - from) || to < from) return;
-  report((o) => o.duration(phase, to - from, 'ok'));
-}
 export function hostVolume(kind: Parameters<HostObserver['volume']>[0], count: number) {
   if (Number.isSafeInteger(count) && count >= 0) report((o) => o.volume(kind, count));
 }
 
-export function observeAttemptTiming(t: LoopAttemptTiming) {
-  hostSpan('model.runtime_send', t.runtimeCalledAtMs, t.providerSentAtMs);
-  hostSpan('model.response', t.providerSentAtMs, t.providerResponseAtMs);
-  hostSpan('model.first_event', t.providerSentAtMs, t.providerFirstEventAtMs);
-  hostSpan('model.first_output', t.providerSentAtMs, t.providerFirstOutputAtMs);
-  hostSpan('model.first_text', t.providerSentAtMs, t.firstTextAtMs);
-  hostSpan('model.provider', t.providerSentAtMs, t.providerCompletedAtMs);
-  hostSpan('model.tail', t.lastUsefulAtMs, t.streamEndedAtMs);
-  hostSpan('model.stream', t.runtimeCalledAtMs, t.streamEndedAtMs);
-}
-
-export function observeHostIo(resource: Resource, ms: number, bytes?: number) {
-  if (!hostBridge[LOOP_HOST_OBSERVER]) return;
+function observeObjectIo(ms: number, bytes?: number) {
   const phase = (currentObservationScope()?.step as HostStep | undefined)?.[HOST_PHASE];
-  if (phase && ms >= 0 && Number.isFinite(ms)) report((o) => o.io(phase, resource, ms, bytes));
+  if (phase && ms >= 0 && Number.isFinite(ms)) report((o) => o.io(phase, 's3', ms, bytes));
 }
 
 // Reuse the existing pool and Redis hooks. These are deliberately separate
@@ -133,11 +66,7 @@ export async function hostPhase<T>(phase: HostPhase, run: () => Promise<T>): Pro
   if (!hostBridge[LOOP_HOST_OBSERVER]) return run();
   const start = performance.now();
   try {
-    // A lock is nested in its caller. Keep SQL labels attributable to
-    // Acquire / Commit rather than merging them all into "transaction".
-    const value = await (phase === 'turn.transaction'
-      ? run()
-      : getAgentLoopObservation().als.run(contextFor(phase), run));
+    const value = await getAgentLoopObservation().als.run(contextFor(phase), run);
     report((o) => o.duration(phase, performance.now() - start, 'ok'));
     return value;
   } catch (error) {
@@ -147,13 +76,7 @@ export async function hostPhase<T>(phase: HostPhase, run: () => Promise<T>): Pro
 }
 
 export function objectIo<T>(
-  phase:
-    | 'trace.upload'
-    | 'trace.download'
-    | 'result.upload'
-    | 'result.verify'
-    | 'result.download'
-    | 'result.delete',
+  phase: 'trace.download',
   run: () => Promise<T>,
   size: (value: T) => number,
 ) {
@@ -172,30 +95,14 @@ export function objectIo<T>(
       }
       return value;
     } finally {
-      observeHostIo('s3', performance.now() - start, bytes);
+      observeObjectIo(performance.now() - start, bytes);
     }
   });
 }
 
-export function hostEncode<T>(phase: 'adapter.evidence' | 'trace.encode', run: () => T): T {
-  if (!hostBridge[LOOP_HOST_OBSERVER]) return run();
-  const start = performance.now();
-  try {
-    const result = run();
-    report((o) => o.duration(phase, performance.now() - start, 'ok'));
-    return result;
-  } catch (error) {
-    report((o) => o.duration(phase, performance.now() - start, 'error'));
-    throw error;
-  }
-}
-
 // The Connect handler returns an iterator before performing the work. Observe
 // iteration itself, including cancellation and producer cleanup.
-export async function* hostStream<T>(
-  phase: 'adapter.stream' | 'tool.stream',
-  source: AsyncGenerator<T>,
-) {
+export async function* hostStream<T>(phase: 'tool.stream', source: AsyncGenerator<T>) {
   if (!hostBridge[LOOP_HOST_OBSERVER]) {
     yield* source;
     return;

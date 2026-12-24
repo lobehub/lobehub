@@ -10,7 +10,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { fileMatchesAccessScope } from '@/database/utils/fileVisibility';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 
-import { revoked } from './state';
+import { revoked } from './scope';
 
 type Owner = {
   userId: string;

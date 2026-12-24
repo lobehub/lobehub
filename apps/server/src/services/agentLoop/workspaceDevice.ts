@@ -4,26 +4,23 @@ import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
 import { deviceExecGrants, devices, workspaceMembers } from '@/database/schemas';
-import type { Proposal } from '@/server/modules/AgentLoop/proto/action_pb';
-import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 import {
   canEditWorkspaceDevice,
   canOperateWorkspaceDevice,
 } from '@/server/routers/lambda/deviceWorkspaceGuard';
 
-import { revoked, sha256 } from './state';
+import { sha256 } from './host/seal';
+import type { Scope } from './scope';
 
-export const workspaceDeviceFeature = 'workspace-device.v1';
-export type WorkspaceDeviceGrant = { deviceOwnerId: string; deviceGrantRevision: string };
-type Actor = { userId: string; workspaceId?: string | null };
+type WorkspaceDeviceGrant = { deviceOwnerId: string; deviceGrantRevision: string };
 const role = z.enum(['admin', 'owner', 'member', 'viewer']);
 
 /** Public enrollment never delegates a private account or its credentials.
  * Resolve both memberships and the same device-exec permission as the
- * command endpoint. Claim holds these locks until the dispatch is durable. */
+ * command endpoint. */
 export async function workspaceDeviceGrant(
   db: LobeChatDatabase,
-  actor: Actor,
+  actor: Scope,
   deviceId: string,
 ): Promise<WorkspaceDeviceGrant | undefined> {
   const { workspaceId, userId } = actor;
@@ -96,68 +93,4 @@ export async function workspaceDeviceGrant(
       JSON.stringify([workspaceId, userId, deviceId, registration, grantId]),
     ),
   };
-}
-
-export function grantableDeviceTool(
-  definition: Pick<ToolDefinition, 'namespace' | 'executor' | 'scopes'>,
-) {
-  return (
-    definition.executor === 'device' &&
-    definition.namespace === 'lobe-local-system' &&
-    definition.scopes[0] === 'builtin' &&
-    definition.scopes[1] === 'builtin' &&
-    definition.scopes.length === 2
-  );
-}
-
-export function isDeviceFileWrite(
-  tool: Pick<ToolDefinition, 'namespace' | 'executor' | 'scopes' | 'apiName'>,
-) {
-  return grantableDeviceTool(tool) && ['writeFile', 'editFile', 'moveFiles'].includes(tool.apiName);
-}
-
-/** Share only a specifically selected machine. Never inherit a user's MCP,
- * browser, desktop agent or remote-device controller on that machine. */
-export function bindWorkspaceDevice(
-  definition: ToolDefinition,
-  grant: WorkspaceDeviceGrant | undefined,
-) {
-  if (!grant) return true;
-  if (!grantableDeviceTool(definition)) return false;
-  Object.assign(definition, grant);
-  return true;
-}
-
-export async function holdsWorkspaceDeviceGrant(
-  db: LobeChatDatabase,
-  actor: Actor,
-  definition: ToolDefinition,
-  proposal: Proposal,
-) {
-  if (
-    !grantableDeviceTool(definition) ||
-    !proposal.deviceOwnerId ||
-    proposal.deviceOwnerId !== definition.deviceOwnerId ||
-    proposal.target !== definition.target
-  )
-    return false;
-  const current = await workspaceDeviceGrant(db, actor, proposal.target);
-  return (
-    current?.deviceOwnerId === proposal.deviceOwnerId &&
-    current.deviceGrantRevision === definition.deviceGrantRevision
-  );
-}
-
-export async function assertWorkspaceDeviceGrant(
-  ...args: Parameters<typeof holdsWorkspaceDeviceGrant>
-) {
-  if (!(await holdsWorkspaceDeviceGrant(...args))) revoked();
-}
-
-/** Async completion is delivered by the original machine principal. A
- * later revocation stops new work, but cannot redirect an existing result. */
-export function receiptSubject(actor: Actor, proposal: Proposal | undefined) {
-  if (!proposal?.deviceOwnerId) return actor.userId;
-  if (!actor.workspaceId || proposal.deviceOwnerId === actor.userId) revoked();
-  return proposal.deviceOwnerId;
 }
