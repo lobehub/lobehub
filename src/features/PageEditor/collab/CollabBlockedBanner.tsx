@@ -8,12 +8,8 @@ import { NoticeAlert } from '@/components/NoticeAlert';
 import { usePageEditorStore } from '../store';
 import { useRoomFallback } from './roomFallback';
 
-const BANNER_STYLE: CSSProperties = {
-  insetBlockStart: 0,
-  marginBlock: 8,
-  position: 'sticky',
-  zIndex: 2,
-};
+// The page pins it with the size banner, in one slot.
+const BANNER_STYLE: CSSProperties = { marginBlock: 8 };
 
 const NOTICE = {
   deleted: {

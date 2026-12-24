@@ -53,7 +53,6 @@ const RoomSizeLimitBanner = memo<{ documentId?: string }>(({ documentId }) => {
 
   return (
     <SizeLimitBanner
-      sticky
       documentId={documentId}
       roomAction={
         documentId && inRoom && largeDocument ? (
