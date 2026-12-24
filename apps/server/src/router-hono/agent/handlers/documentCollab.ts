@@ -272,7 +272,8 @@ export async function documentProjection(c: Context): Promise<Response> {
       saveSource: 'autosave',
     });
     if (!projected) return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
-    return c.json({ ok: true });
+    // The room keeps the latest size and relays it to the people editing (`doc_size`).
+    return c.json({ ok: true, size: projected.size });
   } catch (error) {
     log('projection failed for %s (epoch %s): %O', documentId, epoch, error);
     if (error instanceof PageRoomNotAllowedError) {

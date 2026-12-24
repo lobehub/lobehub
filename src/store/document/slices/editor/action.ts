@@ -1,5 +1,6 @@
 'use client';
 
+import type { DocumentSizeInfo } from '@lobechat/types';
 import type { IEditor } from '@lobehub/editor';
 import type { EditorState as LobehubEditorState } from '@lobehub/editor/react';
 import { toast } from '@lobehub/ui';
@@ -515,6 +516,18 @@ export class EditorActionImpl {
       this.#get().setSizeLimitRefusal(documentId, refusal);
       notifySizeLimitRefused(refusal);
     }
+  };
+
+  /**
+   * Records the body's size the server reported outside a save: a room relays
+   * the size of its page's last projection.
+   */
+  setDocumentSize = (documentId: string, size: DocumentSizeInfo): void => {
+    if (!this.#get().documents[documentId]) return;
+    this.#get().internal_dispatchDocument(
+      { id: documentId, type: 'updateDocument', value: { size } },
+      n('setDocumentSize'),
+    );
   };
 
   /**

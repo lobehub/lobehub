@@ -101,6 +101,23 @@ describe('getSizeBannerVariant', () => {
   });
 });
 
+describe('getSizeBannerVariant in a room', () => {
+  // A room takes deletions past the grace; edits that add content are rolled back.
+  it('asks to delete content inside the room once it is blocked', () => {
+    const notice = resolveSizeNotice({
+      size: { bodyBytes: 1.13 * LIMIT, limit: LIMIT, state: 'blocked' },
+    });
+    expect(getSizeBannerVariant(notice, { room: true })).toBe('room');
+  });
+
+  it('warns in the grace like a stored page', () => {
+    const notice = resolveSizeNotice({
+      size: { bodyBytes: 1.02 * LIMIT, limit: LIMIT, state: 'grace' },
+    });
+    expect(getSizeBannerVariant(notice, { room: true })).toBe('grace');
+  });
+});
+
 describe('formatDocumentBytes', () => {
   it('rounds kilobytes and keeps one decimal of megabytes', () => {
     expect(formatDocumentBytes(LIMIT, 'en-US')).toBe('512 KB');

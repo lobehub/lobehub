@@ -1,5 +1,6 @@
 import { Editor } from '@lobehub/editor/react';
-import { confirmModal } from '@lobehub/ui';
+import { confirmModal, toast } from '@lobehub/ui';
+import i18next from 'i18next';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -130,6 +131,14 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
           if (!storeApi.getState().collab?.edited) setCollab({ edited: true });
         },
         onPendingChange: (pending) => setCollab({ pending }),
+        onSize: (size) => useDocumentStore.getState().setDocumentSize(documentId!, size),
+        // The room never took the edit, and everything typed after it builds on
+        // it: start over from the room's page. Not a reset of the room, so no
+        // offline edits to offer back and no count toward leaving the room.
+        onSizeRefused: () => {
+          toast.error(i18next.t('pageEditor.sizeLimit.blocked.roomRefused', { ns: 'file' }));
+          onReset?.();
+        },
         onReset: () => {
           keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount);
           // A room that keeps sending the page back to the start would remount it forever.
@@ -156,6 +165,7 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
             },
           }),
       },
+      { decodeImportBlobMeta: loro.decodeImportBlobMeta },
     );
     // The previous page's session state is still in the store at this point.
     setCollab({ bodyReady: false, retry: () => provider.retry(), status: 'connecting' });

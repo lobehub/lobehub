@@ -1,10 +1,11 @@
 import type { LoroAwareness } from '@lobehub/editor/loro';
 import type { ReactLoroPlugin } from '@lobehub/editor/loro/react';
-import type { LoroDoc } from 'loro-crdt';
+import type { decodeImportBlobMeta, LoroDoc } from 'loro-crdt';
 import { useEffect, useState } from 'react';
 
 /** What a page room needs from Loro; the WebAssembly loads with it, only for the page editor. */
 export interface LoroCollab {
+  decodeImportBlobMeta: typeof decodeImportBlobMeta;
   LoroAwareness: typeof LoroAwareness;
   LoroDoc: typeof LoroDoc;
   ReactLoroPlugin: typeof ReactLoroPlugin;
@@ -21,6 +22,7 @@ export const loadLoroCollab = (): Promise<LoroCollab> => {
   ]).then(
     ([crdt, loro, react]) =>
       (loaded = {
+        decodeImportBlobMeta: crdt.decodeImportBlobMeta,
         LoroAwareness: loro.LoroAwareness,
         LoroDoc: crdt.LoroDoc,
         ReactLoroPlugin: react.ReactLoroPlugin,
