@@ -136,6 +136,15 @@ describe('followLoopRun', () => {
     expect((await follow()).kind).toBe('interrupted');
   });
 
+  it('reports a run the platform gave up as failed instead of waiting for it', async () => {
+    mocks.read.mockResolvedValue({ ...view, status: 'abandoned' });
+    expect(await follow(AbortSignal.timeout(1000))).toEqual({
+      kind: 'failed',
+      status: 'abandoned',
+    });
+    expect(mocks.options).not.toHaveBeenCalled();
+  });
+
   it('switches model requests on the same message and retains public events exactly once', async () => {
     mocks.read
       .mockResolvedValueOnce({ ...view, llmCallId: 'a', text: 'first' })

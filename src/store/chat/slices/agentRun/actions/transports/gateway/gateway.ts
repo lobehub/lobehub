@@ -14,12 +14,14 @@ import {
   type ToolResultPayload,
 } from '@lobechat/agent-gateway-client';
 import { AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT } from '@lobechat/const';
-import type {
-  AgentHarness,
-  ChatTopic,
-  ChatTopicStatus,
-  ConversationContext,
-  ExecAgentResult,
+import {
+  type AgentHarness,
+  type AgentOperationStatus,
+  type ChatTopic,
+  type ChatTopicStatus,
+  type ConversationContext,
+  type ExecAgentResult,
+  isAgentOperationSettled,
 } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
@@ -1907,7 +1909,7 @@ export class GatewayActionImpl {
         const view = await loop?.client.view(serverOperationId);
         return (
           view?.operationId === serverOperationId &&
-          ['done', 'error', 'interrupted'].includes(view.status)
+          isAgentOperationSettled(view.status as AgentOperationStatus)
         );
       } catch {
         return false;
