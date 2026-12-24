@@ -13,6 +13,8 @@ import type {
 import {
   currentCursor,
   declareUserActivity,
+  displayAsleep,
+  type DisplayPermissions,
   displayPermissions,
   type EncodedAudioPacket,
   type EncodedVideoFrame,
@@ -161,6 +163,7 @@ export class PublisherController {
   private readonly screenLock = new ScreenLockGuard(
     {
       declareUserActivity,
+      isDisplayAsleep: displayAsleep,
       isLocked: screenLocked,
       lock: lockScreen,
       tapKey,
@@ -431,11 +434,11 @@ export class PublisherController {
    * sets and an IDR, and the first frame's `selected` tells the viewer to reconfigure its decoder.
    * A phone opens asynchronously: its helper is pushed and started over adb first.
    */
-  private open(
+  private async open(
     source: StreamSource,
     simulator: SimulatorEntry | undefined,
     signal: AbortSignal,
-  ): ActiveSource | Promise<ActiveSource> {
+  ): Promise<ActiveSource> {
     // Phone encoders are uneven at HEVC; H.264 is the one every Android device has.
     const codec = source.kind !== 'android' && this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
@@ -486,12 +489,15 @@ export class PublisherController {
         return bind(opened);
       });
     }
+    if (source.kind === 'simulator') return bind(this.openSimulator(source.udid, codec, handlers));
+
+    const permissions = this.requireScreenRecording();
+    await this.screenLock.wakeForCapture(signal);
+    signal.throwIfAborted();
     return bind(
       source.kind === 'display'
-        ? this.openDisplay(codec, handlers)
-        : source.kind === 'window'
-          ? this.openWindow(source.windowId, codec, handlers)
-          : this.openSimulator(source.udid, codec, handlers),
+        ? this.openDisplay(codec, handlers, permissions)
+        : this.openWindow(source.windowId, codec, handlers, permissions),
     );
   }
 
@@ -664,8 +670,8 @@ export class PublisherController {
     windowId: number,
     codec: 'h264' | 'hevc',
     handlers: Parameters<typeof openWindowStream>[1],
+    permissions: DisplayPermissions,
   ): OpenedSource {
-    const permissions = this.requireScreenRecording();
     const frame = windowFrame(windowId);
     if (!frame) {
       throw new SourceError(
@@ -726,8 +732,8 @@ export class PublisherController {
   private openDisplay(
     codec: 'h264' | 'hevc',
     handlers: Parameters<typeof openDisplayStream>[1],
+    permissions: DisplayPermissions,
   ): OpenedSource {
-    const permissions = this.requireScreenRecording();
     const display = mainDisplay();
     const stream = openDisplayStream(
       {

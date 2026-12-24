@@ -143,3 +143,19 @@ export const assertDeviceExecAllowed = async (
   }
   return { grantId: grant.id };
 };
+
+/**
+ * Whether the caller may run commands on the device, for a client that shows an
+ * action only to those who can take it.
+ */
+export const isDeviceExecAllowed = async (
+  ...args: Parameters<typeof assertDeviceExecAllowed>
+): Promise<boolean> => {
+  try {
+    await assertDeviceExecAllowed(...args);
+    return true;
+  } catch (error) {
+    if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
+    throw error;
+  }
+};
