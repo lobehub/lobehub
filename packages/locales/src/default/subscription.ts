@@ -567,6 +567,8 @@ export default {
     'You have reached the member budget this workspace set for you. Let the workspace admins know so they can raise it — top-ups and plan upgrades do not change member limits.',
   'limitation.workspace.memberBudget.retry': 'Retry',
   'limitation.workspace.memberBudget.title': 'Member budget reached',
+  'limitation.workspace.window.askOwner':
+    'To keep going now, ask a workspace owner to use the top-up balance or top up.',
   'limitation.hobby.action': 'Configured, continue chatting',
   'limitation.hobby.configAPI': 'Configure API',
   'limitation.hobby.desc':
@@ -1265,6 +1267,8 @@ export default {
   'usage.window.overflow.off': 'Off: requests pause when plan limits run out',
   'usage.window.overflow.updateFailed': 'Update failed. Try again.',
   'usage.window.overflow.title': 'Use balance after plan limits',
+  'usage.window.overflow.workspaceDesc':
+    "When plan limits run out, keep going on the workspace's top-up balance. The plan's monthly credits don't count.",
   'usage.window.overflow.belowSpend':
     'Not above the {{spent}} used this month, so your balance stops covering requests.',
   'usage.window.overflow.monthlyLimit': 'Monthly limit',
