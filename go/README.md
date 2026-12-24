@@ -2,16 +2,16 @@
 
 One Go module for the services of LobeHub that are written in Go. LobeHub works without them: nothing in the main server calls this code unless a deployment turns it on, and the Docker image does not contain it yet.
 
-| Path                                 | Content                                                                      |
-| ------------------------------------ | ---------------------------------------------------------------------------- |
-| `cmd/oidc`                           | The open-source program. It only passes `business.Default()` to `server.Run` |
-| `server`                             | Configuration, start and stop, health checks, the internal port              |
-| `caller`                             | Which internal service sent a request, by its own token                      |
-| `business`                           | Business Slots: what a deployment may replace                                |
-| `oidc/store`                         | Queries, the generated code for them, and `grants.sql`                       |
-| `hello`                              | An example service that uses every layer                                     |
-| `testdb`                             | A database for each test, built from the real migrations                     |
-| `gen`, `schema.sql`, `oidc/store/db` | Generated. Do not edit                                                       |
+| Path                                  | Content                                                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| `cmd/hello`                           | The open-source program. It only passes `business.Default()` to `server.Run` |
+| `server`                              | Configuration, start and stop, health checks, the internal port              |
+| `caller`                              | Which internal service sent a request, by its own token                      |
+| `business`                            | Business Slots: what a deployment may replace                                |
+| `hello/store`                         | Queries, the generated code for them, and `grants.sql`                       |
+| `hello`                               | An example service that uses every layer                                     |
+| `testdb`                              | A database for each test, built from the real migrations                     |
+| `gen`, `schema.sql`, `hello/store/db` | Generated. Do not edit                                                       |
 
 ## Generated code
 
@@ -40,11 +40,11 @@ Code that a deployment needs must not be in an `internal` package.
 
 ## Configuration
 
-| Variable                                 | Meaning                                                                                                                                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `OIDC_SERVICE_TOKENS`                    | Required. `name=token` pairs separated by commas, one token per caller, at least 32 characters. A name has lowercase letters, digits and hyphens. To rotate a token, list the caller twice |
-| `OIDC_DATABASE_URL`, else `DATABASE_URL` | LobeHub's database. Use an account with the rights in [`grants.sql`](oidc/store/grants.sql)                                                                                                |
-| `OIDC_INTERNAL_ADDR`                     | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                             |
+| Variable                                  | Meaning                                                                                                                                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HELLO_SERVICE_TOKENS`                    | Required. `name=token` pairs separated by commas, one token per caller, at least 32 characters. A name has lowercase letters, digits and hyphens. To rotate a token, list the caller twice |
+| `HELLO_DATABASE_URL`, else `DATABASE_URL` | LobeHub's database. Use an account with the rights in [`grants.sql`](hello/store/grants.sql)                                                                                               |
+| `HELLO_INTERNAL_ADDR`                     | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                             |
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 

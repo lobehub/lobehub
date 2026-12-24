@@ -4,7 +4,7 @@
   "private": true,
   "exports": {
     "./client": "./src/client.ts",
-    "./hello": "./src/gen/lobehub/hello/v1/hello_pb.ts"
+    "./hello": "./src/gen/lobehub/hello/v1alpha1/hello_pb.ts"
   },
   "scripts": {
     "generate": "cd ../../proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 generate",

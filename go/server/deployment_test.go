@@ -106,7 +106,7 @@ func launch(t *testing.T, binary, databaseURL string) process {
 	t.Helper()
 	cmd := exec.Command(binary)
 	cmd.Env = append(os.Environ(),
-		"OIDC_INTERNAL_ADDR=127.0.0.1:0", "OIDC_DATABASE_URL="+databaseURL, "OIDC_SERVICE_TOKENS=lobehub-server="+token)
+		"HELLO_INTERNAL_ADDR=127.0.0.1:0", "HELLO_DATABASE_URL="+databaseURL, "HELLO_SERVICE_TOKENS=lobehub-server="+token)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

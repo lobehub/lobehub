@@ -13,21 +13,21 @@ func TestConfigFromEnv(t *testing.T) {
 		return server.ConfigFromEnv(func(name string) string { return env[name] })
 	}
 
-	config, err := read(map[string]string{"DATABASE_URL": "shared", "OIDC_SERVICE_TOKENS": tokens})
+	config, err := read(map[string]string{"DATABASE_URL": "shared", "HELLO_SERVICE_TOKENS": tokens})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if config.DatabaseURL != "shared" || !strings.HasPrefix(config.Addr, "127.0.0.1:") {
 		t.Errorf("got %q on %q", config.DatabaseURL, config.Addr)
 	}
-	config, err = read(map[string]string{"DATABASE_URL": "shared", "OIDC_DATABASE_URL": "own", "OIDC_SERVICE_TOKENS": tokens})
+	config, err = read(map[string]string{"DATABASE_URL": "shared", "HELLO_DATABASE_URL": "own", "HELLO_SERVICE_TOKENS": tokens})
 	if err != nil || config.DatabaseURL != "own" {
 		t.Errorf("got %q, %v", config.DatabaseURL, err)
 	}
 
 	for missing, env := range map[string]map[string]string{
-		"DATABASE_URL":        {"OIDC_SERVICE_TOKENS": tokens},
-		"OIDC_SERVICE_TOKENS": {"DATABASE_URL": "shared"},
+		"DATABASE_URL":         {"HELLO_SERVICE_TOKENS": tokens},
+		"HELLO_SERVICE_TOKENS": {"DATABASE_URL": "shared"},
 	} {
 		if _, err := read(env); err == nil || !strings.Contains(err.Error(), missing) {
 			t.Errorf("without %s: %v", missing, err)

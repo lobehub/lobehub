@@ -14,20 +14,19 @@ import (
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
-	hellov1 "github.com/lobehub/lobehub/go/gen/lobehub/hello/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/hello/v1/hellov1connect"
+	hellov1alpha1 "github.com/lobehub/lobehub/go/gen/lobehub/hello/v1alpha1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/hello/v1alpha1/hellov1alpha1connect"
 	"github.com/lobehub/lobehub/go/server"
 	"github.com/lobehub/lobehub/go/testdb"
 )
 
 const token = "test-token-of-the-lobehub-server"
 
-// open creates a database with two clients that count and one that does not.
+// open creates a database with two users.
 func open(t *testing.T) testdb.DB {
 	t.Helper()
-	db := testdb.Open(t, "../oidc/store/grants.sql", "lobehub_oidc")
-	_, err := db.Owner.Exec(t.Context(), `INSERT INTO oidc_clients (id, name, redirect_uris, grants, response_types, scopes, enabled)
-		VALUES ('on', 'a', '{}', '{}', '{}', '{}', true), ('unset', 'b', '{}', '{}', '{}', '{}', NULL), ('off', 'c', '{}', '{}', '{}', '{}', false)`)
+	db := testdb.Open(t, "../hello/store/grants.sql", "lobehub_hello")
+	_, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a'), ('user_b')")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,15 +49,15 @@ func start(t *testing.T, db testdb.DB, slots business.Slots) (address string, cl
 	return s.URL, pool.Close
 }
 
-func say(ctx context.Context, address, token, name string) (*hellov1.SayHelloResponse, error) {
+func say(ctx context.Context, address, token, name string) (*hellov1alpha1.SayHelloResponse, error) {
 	authorize := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
 			r.Header().Set("Authorization", "Bearer "+token)
 			return next(ctx, r)
 		}
 	})
-	client := hellov1connect.NewHelloServiceClient(http.DefaultClient, address, connect.WithInterceptors(authorize))
-	return client.SayHello(ctx, &hellov1.SayHelloRequest{Name: name})
+	client := hellov1alpha1connect.NewHelloServiceClient(http.DefaultClient, address, connect.WithInterceptors(authorize))
+	return client.SayHello(ctx, &hellov1alpha1.SayHelloRequest{Name: name})
 }
 
 func status(t *testing.T, url string) int {
@@ -79,7 +78,7 @@ func TestHello(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetMessage() != "Hello, Go!" || got.GetCaller() != "lobehub-server" || got.GetEnabledClientCount() != 2 {
+	if got.GetMessage() != "Hello, Go!" || got.GetCaller() != "lobehub-server" || got.GetUserCount() != 2 {
 		t.Errorf("got %v", got)
 	}
 	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/unknown": 401} {
@@ -110,9 +109,9 @@ func TestHello(t *testing.T) {
 func TestTheServiceMayOnlyDoWhatItIsGranted(t *testing.T) {
 	pool := open(t).Service(t)
 	for _, sql := range []string{
-		"SELECT id FROM users",
-		"UPDATE oidc_clients SET enabled = false",
-		"SELECT client_secret FROM oidc_clients",
+		"SELECT id FROM workspaces",
+		"UPDATE users SET id = 'user_c'",
+		"SELECT email FROM users",
 	} {
 		if _, err := pool.Exec(t.Context(), sql); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", sql, err)

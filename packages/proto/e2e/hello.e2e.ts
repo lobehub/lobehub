@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { expect, it } from 'vitest';
 
 import { createGoClient } from '../src/client';
-import { HelloService } from '../src/gen/lobehub/hello/v1/hello_pb';
+import { HelloService } from '../src/gen/lobehub/hello/v1alpha1/hello_pb';
 
 const { GO_SERVICE_TOKEN: token = '', GO_SERVICE_URL: baseUrl = '' } = process.env;
 
@@ -11,7 +11,7 @@ it('calls the Go service', async () => {
 
   await expect(client.sayHello({ name: 'TypeScript' })).resolves.toMatchObject({
     caller: 'lobehub-server',
-    enabledClientCount: 2n,
+    userCount: 2n,
     message: 'Hello, TypeScript!',
   });
 });

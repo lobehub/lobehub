@@ -17,7 +17,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
-	"github.com/lobehub/lobehub/go/gen/lobehub/hello/v1/hellov1connect"
+	"github.com/lobehub/lobehub/go/gen/lobehub/hello/v1alpha1/hellov1alpha1connect"
 	"github.com/lobehub/lobehub/go/hello"
 )
 
@@ -128,7 +128,7 @@ func Handler(slots business.Slots, credentials caller.Credentials, pool *pgxpool
 		return nil, err
 	}
 	rpc := http.NewServeMux()
-	rpc.Handle(hellov1connect.NewHelloServiceHandler(
+	rpc.Handle(hellov1alpha1connect.NewHelloServiceHandler(
 		&hello.Service{DB: pool, Slots: slots},
 		connect.WithReadMaxBytes(maxMessageBytes),
 	))

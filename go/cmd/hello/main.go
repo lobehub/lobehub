@@ -1,4 +1,4 @@
-// Command oidc is the open-source build of LobeHub's OIDC service.
+// Command hello is the open-source build of the example service.
 package main
 
 import (

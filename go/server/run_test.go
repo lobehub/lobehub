@@ -12,8 +12,8 @@ import (
 // The driver hides the password in its errors only when it can find it.
 func TestAWrongDatabaseAddressIsNotRepeated(t *testing.T) {
 	const password = "do-not-repeat"
-	t.Setenv("OIDC_DATABASE_URL", "postgres://user:"+password)
-	t.Setenv("OIDC_SERVICE_TOKENS", "server="+strings.Repeat("a", 32))
+	t.Setenv("HELLO_DATABASE_URL", "postgres://user:"+password)
+	t.Setenv("HELLO_SERVICE_TOKENS", "server="+strings.Repeat("a", 32))
 	if err := run(t.Context(), business.Default()); err == nil || strings.Contains(err.Error(), password) {
 		t.Errorf("got %v", err)
 	}
@@ -36,9 +36,9 @@ func TestStopDoesNotWaitForTheDatabase(t *testing.T) {
 			connected <- conn
 		}
 	}()
-	t.Setenv("OIDC_DATABASE_URL", "postgres://user@"+silent.Addr().String()+"/db?sslmode=disable&pool_min_conns=1")
-	t.Setenv("OIDC_INTERNAL_ADDR", "127.0.0.1:0")
-	t.Setenv("OIDC_SERVICE_TOKENS", "server="+strings.Repeat("a", 32))
+	t.Setenv("HELLO_DATABASE_URL", "postgres://user@"+silent.Addr().String()+"/db?sslmode=disable&pool_min_conns=1")
+	t.Setenv("HELLO_INTERNAL_ADDR", "127.0.0.1:0")
+	t.Setenv("HELLO_SERVICE_TOKENS", "server="+strings.Repeat("a", 32))
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	stopped := make(chan error, 1)

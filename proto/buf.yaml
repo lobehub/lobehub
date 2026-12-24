@@ -5,6 +5,5 @@ lint:
 breaking:
   use:
     - FILE
-  ignore:
-    # The example service is nobody's contract.
-    - lobehub/hello
+  # A package such as v1alpha1 is nobody's contract yet.
+  ignore_unstable_packages: true

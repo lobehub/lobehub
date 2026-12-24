@@ -6,7 +6,7 @@ import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createGoClient } from './client';
-import { HelloService } from './gen/lobehub/hello/v1/hello_pb';
+import { HelloService } from './gen/lobehub/hello/v1alpha1/hello_pb';
 
 describe('createGoClient', () => {
   let server: Server | undefined;
