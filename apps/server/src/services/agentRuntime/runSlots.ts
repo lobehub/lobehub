@@ -1,7 +1,12 @@
+import { and, inArray } from 'drizzle-orm';
+
 import type { AcquireAgentRunSlotResult } from '@/business/server/agent-run/runConcurrency';
 import * as personal from '@/business/server/agent-run/runConcurrency';
 import type { RenewWorkspaceAgentRunSlotOptions } from '@/business/server/agent-run/workspaceRunConcurrency';
 import * as workspace from '@/business/server/agent-run/workspaceRunConcurrency';
+import { getServerDB } from '@/database/core/db-adaptor';
+import { agentOperations } from '@/database/schemas';
+import { redisService } from '@/server/services/redis';
 
 /**
  * Whose cap a run counts toward: the Workspace it runs in, shared by every
@@ -20,7 +25,7 @@ export interface AcquireRunSlotParams {
   owner: AgentRunSlotOwner;
 }
 
-export const acquireAgentRunSlot = ({
+const take = ({
   enforce,
   holderId,
   owner: { userId, workspaceId },
@@ -28,6 +33,50 @@ export const acquireAgentRunSlot = ({
   workspaceId
     ? workspace.acquireWorkspaceAgentRunSlot({ enforce, holderId, userId, workspaceId })
     : personal.acquireAgentRunSlot({ enforce, holderId, userId });
+
+/**
+ * Frees the slots of Go turns that need them no longer. Go stores the end of a
+ * turn, or its question to the user, before this server hears of it and frees
+ * the slot. A turn without a row is about to be stored.
+ *
+ * @returns whether it freed any
+ */
+const releaseSettledTurns = async (owner: AgentRunSlotOwner): Promise<boolean> => {
+  const { userId, workspaceId } = owner;
+  const holders = await redisService.agentRunSlots.holders(workspaceId ? { workspaceId } : userId);
+  const turns = holders.filter((id) => id.startsWith('op_go_'));
+  if (!turns.length) return false;
+  const db = await getServerDB();
+  const settled = await db
+    .select({ id: agentOperations.id })
+    .from(agentOperations)
+    .where(
+      and(
+        inArray(agentOperations.id, turns),
+        inArray(agentOperations.status, [
+          'abandoned',
+          'done',
+          'error',
+          'interrupted',
+          'waiting_for_human',
+        ]),
+      ),
+    );
+  await Promise.all(settled.map(({ id }) => releaseAgentRunSlot(owner, id)));
+  return settled.length > 0;
+};
+
+export const acquireAgentRunSlot = async (
+  params: AcquireRunSlotParams,
+): Promise<AcquireAgentRunSlotResult> => {
+  const result = await take(params);
+  if (result.acquired) return result;
+  const freed = await releaseSettledTurns(params.owner).catch((error) => {
+    console.error('[runSlot] could not check who holds the slots', error);
+    return false;
+  });
+  return freed ? take(params) : result;
+};
 
 export const rebindAgentRunSlot = (
   { userId, workspaceId }: AgentRunSlotOwner,
