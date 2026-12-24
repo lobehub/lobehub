@@ -151,6 +151,59 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('and an answer that cannot be recorded approves nothing', async () => {
+    const { pool } = running.database;
+    const grants = async () => (await pool.query('SELECT id FROM oidc_grants')).rows;
+    // Otherwise the user would only confirm an earlier grant.
+    await pool.query('DELETE FROM oidc_grants');
+    const uid = interactionOf(
+      await goOn(browser, await browser.send(authorizeUrl({ prompt: 'consent' }))),
+    )!;
+    const answer = () => browser.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    await refusing('UPDATE ON oidc_interactions FOR EACH ROW', async () => {
+      expect((await answer()).status).toBeGreaterThanOrEqual(500);
+    });
+    expect(await grants()).toEqual([]);
+
+    const end = await answerPages(browser, await goOn(browser, await answer()));
+    tokens = tokensOf(await redeem(browser, codeOf(end)));
+  });
+
+  it('and the code of a device can be entered again', async () => {
+    const { device_code, user_code } = await startDevice(browser);
+    // The form is only gone from the session once the user has confirmed the code.
+    await refusing(
+      "UPDATE ON oidc_sessions FOR EACH ROW WHEN (NEW.data -> 'state' IS NULL)",
+      async () => {
+        const failed = await confirmDevice(browser, user_code);
+        expect(failed.headers.location).toMatch('temporarily_unavailable');
+      },
+    );
+    const end = await answerPages(browser, await confirmDevice(browser, user_code));
+    expect(end.headers.location).toMatch('/device/success');
+    tokensOf(await redeemDevice(browser, device_code));
+  });
+
+  it('and an authorization that cannot be read has not expired', async () => {
+    const { pool } = running.database;
+    const uid = interactionOf(
+      await goOn(browser, await browser.send(authorizeUrl({ prompt: 'consent' }))),
+    )!;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await pool.query('ALTER TABLE oidc_interactions RENAME TO interactions_away');
+    try {
+      for (const response of [
+        await browser.send(`/oidc/interaction/${uid}`),
+        await browser.send('/oidc/consent', { form: { consent: 'accept', uid } }),
+      ])
+        expect(response.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      await pool.query('ALTER TABLE interactions_away RENAME TO oidc_interactions');
+      error.mockRestore();
+    }
+    expect((await browser.send(`/oidc/interaction/${uid}`)).status).toBe(200);
+  });
+
   it('and a revocation can be repeated', async () => {
     const own = tokensOf(
       await redeem(browser, codeOf(await signIn(browser, { prompt: 'consent' }))),
@@ -213,6 +266,64 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     });
     expect(log).not.toContain('ERROR');
     expect(await count()).toBe(before);
+  });
+
+  // Another tab signs out, or signs in anew, after this request has read the session.
+  it('and a session that has ended meanwhile does not come back', async () => {
+    const { pool } = running.database;
+    const other = new Browser(() => running.main.origin, 'user_a', []);
+    await redeem(other, codeOf(await signIn(other, { prompt: 'consent' })));
+    const id = other.cookies.get('_session')!.value;
+    await pool.query(`CREATE OR REPLACE FUNCTION sign_out() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN DELETE FROM oidc_sessions WHERE id = '${id}'; RETURN NEW; END $$`);
+    await pool.query(
+      'CREATE TRIGGER sign_out BEFORE INSERT ON oidc_interactions FOR EACH ROW EXECUTE FUNCTION sign_out()',
+    );
+    let page;
+    try {
+      page = await other.send(authorizeUrl({ prompt: 'consent' }));
+    } finally {
+      await pool.query('DROP TRIGGER sign_out ON oidc_interactions');
+    }
+    expect(interactionOf(page)).toBeTruthy();
+    expect(page.setCookie.filter((it) => it.startsWith('_session='))).toEqual([]);
+    const { rows } = await pool.query('SELECT id FROM oidc_sessions WHERE id = $1', [id]);
+    expect(rows).toEqual([]);
+  });
+
+  it.each(['%00', 'a%00b', '%ff'])('and %s from a client is no failure', async (value) => {
+    const post = (path: string, raw: string) =>
+      browser.send(path, {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        raw,
+      });
+    const device = 'urn:ietf:params:oauth:grant-type:device_code';
+    const log = await logged(async () => {
+      for (const exchange of [
+        await post(
+          '/oidc/token',
+          `client_id=lobehub-desktop&grant_type=refresh_token&refresh_token=${value}`,
+        ),
+        await post(
+          '/oidc/token',
+          `client_id=lobehub-desktop&grant_type=authorization_code&code=${value}`,
+        ),
+        await post(
+          '/oidc/token',
+          `client_id=lobehub-cli&grant_type=${device}&device_code=${value}`,
+        ),
+        await post('/oidc/token', `client_id=${value}&grant_type=refresh_token&refresh_token=x`),
+        await post('/oidc/token/introspection', `client_id=lobehub-desktop&token=${value}`),
+        await post('/oidc/device/auth', `client_id=${value}`),
+        await browser.send(`/oidc/auth?client_id=${value}`),
+        await browser.send(
+          `${authorizeUrl({ prompt: 'consent', state: undefined })}&state=${value}`,
+        ),
+        await browser.send(`/oidc/interaction/${value}`),
+      ])
+        expect(exchange.status, exchange.request).toBeLessThan(500);
+    });
+    expect(log).not.toContain('ERROR');
   });
 
   it('when the service is gone', async () => {

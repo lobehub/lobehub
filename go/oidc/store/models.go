@@ -159,10 +159,11 @@ type Interaction struct {
 	Result         *Result             `json:"result,omitempty"`
 	Trusted        json.RawMessage     `json:"trusted,omitempty"`
 	ParentID       string              `json:"parJti,omitempty"`
-	// Host is the domain of an authorization that started on the service's own
-	// domain. Node never writes it.
-	Host string `json:"lobeHost,omitempty"`
-	// Secret is known to the browser that answered. Only with Host.
+	// Direct is true for an authorization that started on the service's own
+	// domain, and Host is the domain that it started on. Node writes neither.
+	Direct bool   `json:"lobeDirect,omitempty"`
+	Host   string `json:"lobeHost,omitempty"`
+	// Secret is known to the browser that answered. Only with Direct.
 	Secret string `json:"lobeSecret,omitempty"`
 }
 

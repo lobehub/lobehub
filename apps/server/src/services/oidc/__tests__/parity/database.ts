@@ -84,6 +84,8 @@ export const openDatabase = async (serverUrl: string, name: string) => {
       for (const table of TABLES) {
         const { rows } = await pool.query(`SELECT * FROM ${table}`);
         if (rows.length === 0) continue;
+        // Only the Go service has more than one domain to remember.
+        for (const { data } of rows) delete data?.lobeHost;
         state[table] = rows.map((row) =>
           Object.fromEntries(
             Object.entries(row).filter(([column]) => !IGNORED_COLUMNS.has(column)),

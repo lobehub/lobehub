@@ -33,3 +33,12 @@ func TestPageForAClientWithItsOwnSignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAnswerKeepsHowTheClientReachedTheService(t *testing.T) {
+	for _, want := range []business.Entry{{Forwarded: true, Host: "lobehub.test"}, {Host: "id.test"}} {
+		it := &store.Interaction{Direct: !want.Forwarded, Host: want.Host}
+		if got, err := (&Provider{}).interactionEntry(t.Context(), it); err != nil || got != want {
+			t.Errorf("got %+v, %v, want %+v", got, err, want)
+		}
+	}
+}

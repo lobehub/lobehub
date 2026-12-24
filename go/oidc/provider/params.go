@@ -126,5 +126,5 @@ func unescape(value string) string {
 	if err != nil {
 		return strings.ReplaceAll(value, "+", " ")
 	}
-	return decoded
+	return strings.ToValidUTF8(decoded, "\uFFFD")
 }

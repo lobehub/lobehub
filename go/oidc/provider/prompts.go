@@ -158,8 +158,8 @@ func (r *request) ask(open *openPrompt) error {
 	if r.deviceCode != nil {
 		it.DeviceCode = r.deviceCode.ID
 	}
+	it.Direct, it.Host = !r.entry.Forwarded, r.entry.Host
 	if r.session.temporary {
-		it.Host = r.entry.Host
 		if r.session.AccountID != "" {
 			// Tells the main service when another user answers the next question.
 			it.Session = &store.InteractionSession{AccountID: r.session.AccountID}

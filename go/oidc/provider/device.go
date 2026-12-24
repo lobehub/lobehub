@@ -283,12 +283,8 @@ func (r *request) endCode(err error) error {
 	}
 	var answer *Error
 	if !errors.As(err, &answer) {
-		// The service could not answer. The user can submit the code again.
-		if code.InFlight != nil && *code.InFlight && code.AccountID == "" {
-			code.InFlight = pointer(false)
-			return errors.Join(err, r.saveAnswer(code, ""))
-		}
-		return err
+		// The service could not answer.
+		return errors.Join(err, r.releaseCode(code))
 	}
 	code.Error, code.ErrorDescription = answer.Code, answer.Description
 	if err := r.saveAnswer(code, ""); err != nil {
@@ -297,6 +293,17 @@ func (r *request) endCode(err error) error {
 	if answer.Code == "access_denied" {
 		return aborted()
 	}
+	return err
+}
+
+// releaseCode lets the user submit a code again that this browser has claimed.
+// It leaves a code with an answer as it is.
+func (r *request) releaseCode(code *store.Token) error {
+	if code == nil || code.InFlight == nil || !*code.InFlight {
+		return nil
+	}
+	code.InFlight = pointer(false)
+	_, err := r.store.AnswerDeviceCode(r.r.Context(), code, true)
 	return err
 }
 
@@ -354,7 +361,7 @@ func grantEntry(entry business.Entry, code *store.Token) business.Entry {
 
 // interactionEntry is grantEntry for an answer.
 func (p *Provider) interactionEntry(ctx context.Context, it *store.Interaction) (business.Entry, error) {
-	entry := business.Entry{Forwarded: it.Host == "", Host: it.Host}
+	entry := business.Entry{Forwarded: !it.Direct, Host: it.Host}
 	if it.DeviceCode == "" {
 		return entry, nil
 	}

@@ -41,17 +41,22 @@ const WRONG_ORIGIN = {
  * for the signed-in account while the provider resumes the old one, which it rejects with
  * `accountId mismatch`; submitting a login for the new account instead makes the provider sign
  * the old one out and revoke its grants. Drop only this browser's provider session, keeping every
- * grant, and start the same authorization over so it runs for the signed-in account.
+ * grant, and start the same authorization over so it runs for the signed-in account. On the OIDC
+ * service's own domain there is no session to drop, and the one of this domain is not involved.
  */
 const restartWithoutStaleSession = async (
   request: RouteRequest,
   details: Pick<OidcInteraction, 'directUrl' | 'params'>,
 ) => {
   const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
-  await clearCurrentOIDCSession(await getServerDB(), {
-    getCookie: (name) => request.cookies.get(name)?.value ?? null,
-    setCookie: (...args) => cookieWrites.push(args),
-  });
+  if (!details.directUrl)
+    await clearCurrentOIDCSession(await getServerDB(), {
+      getCookie: (name) => request.cookies.get(name)?.value ?? null,
+      setCookie: (...args) => cookieWrites.push(args),
+    }).catch((error) => {
+      // Enough when the browser forgets the session.
+      if (cookieWrites.length === 0) throw error;
+    });
   log('Restarting the authorization without the stale OIDC session');
 
   const response = new Response(null, {

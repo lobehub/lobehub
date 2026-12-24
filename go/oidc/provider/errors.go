@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/lobehub/lobehub/go/oidc/store"
 )
 
 // Error is an answer of the protocol. Every other error is a failure of the
@@ -73,6 +75,9 @@ func answerOf(err error) *Error {
 	var answer *Error
 	if errors.As(err, &answer) {
 		return answer
+	}
+	if store.Unstorable(err) {
+		return invalidRequest("a parameter has characters that are not allowed")
 	}
 	// Not "invalid_grant" or "server_error": clients sign the user out on the
 	// former, and many do not retry on the latter.

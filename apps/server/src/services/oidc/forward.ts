@@ -36,6 +36,16 @@ const providerCookies = (header: string | null) =>
     .filter((it) => PROVIDER_COOKIE.test(it.split('=', 1)[0]))
     .join('; ');
 
+/** The endpoint without the id of an authorization or a client. */
+const endpointOf = (pathname: string) =>
+  pathname.replace(/(\/oidc\/(?:auth|device|reg))\/(?!auth$).+/i, '$1/…');
+
+/** What failed, without the message: that of a query repeats its values. */
+const reasonOf = (error: unknown) => {
+  const { cause, name } = error as { cause?: { code?: string }; name?: string };
+  return [name, cause?.code].filter(Boolean).join(' ');
+};
+
 const forwardedHeaders = async (req: RouteRequest, token: string) => {
   const headers = new Headers();
   req.headers.forEach((value, name) => {
@@ -73,6 +83,19 @@ export const forwardToOidcService = async (
   { baseUrl, token }: { baseUrl: string; token: string },
 ): Promise<Response> => {
   const { pathname, search } = new URL(req.url);
+  const unavailable = (reason: string) => {
+    console.error(
+      `[OIDC] Cannot pass on ${req.method} ${endpointOf(pathname)} to the OIDC service: ${reason}`,
+    );
+    return Response.json(
+      {
+        error: 'temporarily_unavailable',
+        error_description: 'the service cannot answer right now, try again',
+      },
+      { headers: { 'cache-control': 'no-store', 'retry-after': '1' }, status: 503 },
+    );
+  };
+
   let answer: Response;
   try {
     answer = await fetch(`${baseUrl.replace(/\/$/, '')}${pathname}${search}`, {
@@ -82,18 +105,11 @@ export const forwardToOidcService = async (
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (answer.status === 401 && answer.headers.get('x-lobe-oidc-refused'))
-      throw new Error('the OIDC service does not accept OIDC_SERVICE_TOKEN');
   } catch (error) {
-    console.error(`[OIDC] Cannot reach the OIDC service for ${req.method} ${pathname}:`, error);
-    return Response.json(
-      {
-        error: 'temporarily_unavailable',
-        error_description: 'the service cannot answer right now, try again',
-      },
-      { headers: { 'cache-control': 'no-store', 'retry-after': '1' }, status: 503 },
-    );
+    return unavailable(reasonOf(error));
   }
+  if (answer.status === 401 && answer.headers.get('x-lobe-oidc-refused'))
+    return unavailable('it does not accept OIDC_SERVICE_TOKEN');
 
   const headers = new Headers();
   answer.headers.forEach((value, name) => {

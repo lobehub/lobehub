@@ -2,6 +2,7 @@ package provider
 
 import (
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -23,8 +24,8 @@ type browserSession struct {
 	fresh   bool
 	touched bool
 	ended   bool
-	// replaced is the id that the session had before.
-	replaced string
+	// stored is the id that the session has in the database.
+	stored string
 	// temporary is set on the service's own domain. Who is signed in is known in
 	// LobeHub, so nothing is remembered here.
 	temporary bool
@@ -48,7 +49,6 @@ func (s *browserSession) signIn(login *store.LoginResult) {
 // renew gives the session another id, so that an id from before the sign-in is
 // worthless.
 func (s *browserSession) renew() {
-	s.replaced = s.ID
 	s.ID = newID()
 	s.touched = true
 }
@@ -79,7 +79,7 @@ func withSession(next func(*request) error) func(*request) error {
 		}
 		err := next(r)
 		if failed := r.closeSession(); failed != nil {
-			return failed
+			return errors.Join(failed, r.releaseCode(r.deviceCode))
 		}
 		return err
 	}
@@ -101,9 +101,10 @@ func (r *request) openSession() error {
 	}
 	if found == nil {
 		// The browser believes that it has a session, so it gets one.
-		found = newSession()
+		r.session = &browserSession{Session: newSession()}
+		return nil
 	}
-	r.session = &browserSession{Session: found}
+	r.session = &browserSession{Session: found, stored: found.ID}
 	return nil
 }
 
@@ -124,10 +125,15 @@ func (r *request) saveSession(cookie bool) error {
 		return invalidRequest("nobody is signed in")
 	}
 	s.Expires = now() + int64(sessionTTL/time.Second)
-	if err := r.store.SaveSession(ctx, s.Session, s.replaced, r.signedIn); err != nil {
+	saved, err := r.store.SaveSession(ctx, s.Session, s.stored, r.signedIn)
+	if err != nil {
 		return err
 	}
-	s.replaced, s.fresh, s.touched = "", false, false
+	if !saved {
+		// Another tab has signed out, or in. The browser has the cookie from there.
+		return nil
+	}
+	s.stored, s.fresh, s.touched = s.ID, false, false
 	if !cookie {
 		return nil
 	}

@@ -43,7 +43,7 @@ func (p *Provider) Interaction(ctx context.Context, ref Reference) (*store.Inter
 	if err != nil {
 		return nil, err
 	}
-	if it == nil || ref.Value == "" && it.Host == "" {
+	if it == nil || ref.Value == "" && !it.Direct {
 		return nil, ErrNotFound
 	}
 	if it.Session != nil && it.Session.UID != "" {
@@ -62,6 +62,7 @@ func (p *Provider) Interaction(ctx context.Context, ref Reference) (*store.Inter
 const answerParam = "answer"
 
 // Answer records what the user answered, and returns where the browser goes on.
+// approved is the grant from Approve when the user consents, and nil otherwise.
 // account is the user of the web app.
 //
 // On the service's own domain a cookie tells which browser started the
@@ -70,7 +71,10 @@ const answerParam = "answer"
 // only good together with a secret that the answering browser takes along. It
 // is the same whenever an account answers, because a browser can send its answer
 // twice and then goes on with either.
-func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result store.Result, account string) (string, error) {
+func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result store.Result, approved *store.Grant, account string) (string, error) {
+	if approved != nil {
+		result.Consent = &store.ConsentResult{GrantID: approved.ID}
+	}
 	if last := it.LastSubmission; last != nil && result.Error == "" {
 		if result.Login == nil {
 			result.Login = last.Login
@@ -81,32 +85,32 @@ func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result sto
 	}
 	it.Result = &result
 	next := it.ReturnTo
-	if it.Host != "" {
+	if it.Direct {
 		it.Secret = p.config.Cookies.Sign(answerParam, it.ID+"/"+account)
 		next += "?" + encode([]pair{{answerParam, it.Secret}})
 	}
-	updated, err := p.store.UpdateInteraction(ctx, it, account)
+	updated, err := p.store.UpdateInteraction(ctx, it, approved, account)
 	if err == nil && !updated {
 		err = ErrNotFound
 	}
 	return next, err
 }
 
-// Approve grants an account everything that an interaction asks for, and
-// returns the id of the grant.
-func (p *Provider) Approve(ctx context.Context, it *store.Interaction, account string) (string, error) {
+// Approve returns a grant for everything that an interaction asks an account
+// for. Answer saves it.
+func (p *Provider) Approve(ctx context.Context, it *store.Interaction, account string) (*store.Grant, error) {
 	id := Params(it.Params).get("client_id")
 	grant, err := p.reusable(ctx, it.GrantID, account, id)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if grant == nil {
 		entry, err := p.interactionEntry(ctx, it)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if grant, err = p.createGrant(ctx, entry, id, account); err != nil {
-			return "", err
+			return nil, err
 		}
 		// A browser can send its answer twice. A second grant would stay behind
 		// when the user revokes the first one.
@@ -114,7 +118,7 @@ func (p *Provider) Approve(ctx context.Context, it *store.Interaction, account s
 	} else if grant.Issuer == "" {
 		rules, err := p.rules.ForRefresh(ctx, grant)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		grant.Issuer = rules.Issuer
 	}
@@ -127,7 +131,7 @@ func (p *Provider) Approve(ctx context.Context, it *store.Interaction, account s
 	for resource := range resources {
 		grant.AddResourceScope(resource, Params(resources).list(resource)...)
 	}
-	return grant.ID, p.store.SaveGrant(ctx, grant)
+	return grant, nil
 }
 
 // reusable returns the grant of an earlier step. The grant of another account

@@ -564,10 +564,10 @@ func (r *request) takeAnswer(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if it == nil || (it.Host == "") != r.entry.Forwarded {
+	if it == nil || it.Direct == r.entry.Forwarded {
 		return false, invalidRequest("interaction session not found")
 	}
-	if it.Host != "" {
+	if it.Direct {
 		secret := r.r.URL.Query().Get(answerParam)
 		if it.Secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(it.Secret)) != 1 {
 			return false, invalidRequest("the answer is from another browser")
@@ -586,7 +586,7 @@ func (r *request) takeAnswer(path string) (bool, error) {
 		// the browser comes back here.
 		if it.Session != nil && it.Session.UID != "" {
 			it.Session.UID = ""
-			if updated, err := r.store.UpdateInteraction(ctx, it, r.signedIn); err != nil {
+			if updated, err := r.store.UpdateInteraction(ctx, it, nil, r.signedIn); err != nil {
 				return false, err
 			} else if !updated {
 				return false, r.gone()

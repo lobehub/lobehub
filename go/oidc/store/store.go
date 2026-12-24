@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/oidc/store/db"
@@ -50,7 +51,7 @@ func (s *Store) Transaction(ctx context.Context, fn func(q *db.Queries) error) e
 }
 
 func decode[T any](data []byte, expires time.Time, err error) (*T, error) {
-	if errors.Is(err, pgx.ErrNoRows) {
+	if Missing(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -334,31 +335,39 @@ func (s *Store) SessionByUID(ctx context.Context, uid string) (*Session, error) 
 	return decode[Session](row.Data, row.ExpiresAt, err)
 }
 
-// SaveSession creates or changes a session. replaced is the id that it had
-// before, or "". signedIn owns one without an account, see SaveToken.
-func (s *Store) SaveSession(ctx context.Context, it *Session, replaced, signedIn string) error {
-	stored := *it
-	if stored.AccountID == "" {
-		stored.AccountID = signedIn
+// SaveSession creates or changes a session. stored is the id that it has in the
+// database, or "" for a new one. It returns false, and saves nothing, when the
+// session has ended or got another id meanwhile. signedIn owns a session without
+// an account, see SaveToken.
+func (s *Store) SaveSession(ctx context.Context, it *Session, stored, signedIn string) (saved bool, err error) {
+	row := *it
+	if row.AccountID == "" {
+		row.AccountID = signedIn
 	}
-	data, err := json.Marshal(stored)
+	data, err := json.Marshal(row)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return s.Transaction(ctx, func(q *db.Queries) error {
-		if replaced != "" {
-			if err := q.DeleteSession(ctx, replaced); err != nil {
+	expires := time.Unix(it.Expires, 0)
+	if stored == it.ID {
+		updated, err := s.q.UpdateSession(ctx, db.UpdateSessionParams{ID: it.ID, Data: data, ExpiresAt: expires, UserID: row.AccountID})
+		return updated == 1, err
+	}
+	err = s.Transaction(ctx, func(q *db.Queries) error {
+		if stored != "" {
+			if deleted, err := q.DeleteSession(ctx, stored); err != nil || deleted == 0 {
 				return err
 			}
 		}
-		return q.SaveSession(ctx, db.SaveSessionParams{
-			ID: it.ID, Data: data, ExpiresAt: time.Unix(it.Expires, 0), UserID: stored.AccountID,
-		})
+		saved = true
+		return q.CreateSession(ctx, db.CreateSessionParams{ID: it.ID, Data: data, ExpiresAt: expires, UserID: row.AccountID})
 	})
+	return saved && err == nil, err
 }
 
 func (s *Store) DeleteSession(ctx context.Context, id string) error {
-	return s.q.DeleteSession(ctx, id)
+	_, err := s.q.DeleteSession(ctx, id)
+	return err
 }
 
 func (s *Store) Interaction(ctx context.Context, id string) (*Interaction, error) {
@@ -384,15 +393,22 @@ func (s *Store) SaveInteraction(ctx context.Context, it *Interaction, signedIn s
 	return s.q.SaveInteraction(ctx, db.SaveInteractionParams{ID: it.ID, Data: data, ExpiresAt: time.Unix(it.Expires, 0)})
 }
 
-// UpdateInteraction changes an interaction. It returns false when TakeInteraction
-// was faster.
-func (s *Store) UpdateInteraction(ctx context.Context, it *Interaction, signedIn string) (bool, error) {
+// UpdateInteraction changes an interaction, together with the grant that the
+// user approves in it, if any. It returns false, and saves nothing, when
+// TakeInteraction was faster.
+func (s *Store) UpdateInteraction(ctx context.Context, it *Interaction, approved *Grant, signedIn string) (updated bool, err error) {
 	data, err := interactionData(it, signedIn)
 	if err != nil {
 		return false, err
 	}
-	updated, err := s.q.UpdateInteraction(ctx, db.UpdateInteractionParams{ID: it.ID, Data: data})
-	return updated == 1, err
+	err = s.Transaction(ctx, func(q *db.Queries) error {
+		rows, err := q.UpdateInteraction(ctx, db.UpdateInteractionParams{ID: it.ID, Data: data})
+		if updated = rows == 1; err != nil || !updated || approved == nil {
+			return err
+		}
+		return (&Store{q: q}).SaveGrant(ctx, approved)
+	})
+	return updated && err == nil, err
 }
 
 // TakeInteraction uses up an interaction. It returns false when that has
@@ -471,8 +487,17 @@ func (s *Store) Client(ctx context.Context, id string) (*db.OidcClient, error) {
 	return &row, err
 }
 
-// Missing tells whether a query found no row.
-func Missing(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+// Missing tells whether a query found no row. There is none for a text that
+// cannot be stored.
+func Missing(err error) bool { return errors.Is(err, pgx.ErrNoRows) || Unstorable(err) }
+
+// Unstorable tells whether PostgreSQL refused a text for its characters, such as
+// NUL. Only a client sends those.
+func Unstorable(err error) bool {
+	var refused *pgconn.PgError
+	// character_not_in_repertoire, and untranslatable_character from JSON.
+	return errors.As(err, &refused) && (refused.Code == "22021" || refused.Code == "22P05")
+}
 
 // Registered tells whether a user or a program registered the client. The
 // others are built in or are identified by a URL and have no row.

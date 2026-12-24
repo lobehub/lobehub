@@ -157,7 +157,7 @@ func (r *request) revokeGrant(grant, client string) error {
 	if err := r.store.RevokeGrant(r.r.Context(), grant); err != nil {
 		return err
 	}
-	slog.WarnContext(r.r.Context(), "grant revoked", "route", r.route, "clientId", client, "grantId", grant)
+	slog.WarnContext(r.r.Context(), "grant revoked", "route", r.route, "clientId", client, "grant", grant[:min(len(grant), 8)])
 	return nil
 }
 

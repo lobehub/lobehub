@@ -78,6 +78,20 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(person.direct.cookies.has('_session')).toBe(false);
   });
 
+  // The user answers on the pages of LobeHub, which is too late to see it.
+  it('remembers on which domain an authorization started', async () => {
+    const person = openBrowser('user_a');
+    await person.authorize();
+    await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+    const { rows } = await running.database.pool.query(
+      "SELECT data ->> 'lobeHost' AS host, data -> 'lobeDirect' AS direct FROM oidc_interactions ORDER BY created_at",
+    );
+    expect(rows).toEqual([
+      { direct: true, host: new URL(DIRECT_URL).host },
+      { direct: null, host: new URL(running.main.origin).host },
+    ]);
+  });
+
   it('keeps the issuer of a login, wherever it is renewed', async () => {
     const person = openBrowser('user_a');
     // A web app only gets a refresh token when it asks for consent.

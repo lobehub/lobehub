@@ -10,13 +10,39 @@ import (
 	"time"
 )
 
-const deleteSession = `-- name: DeleteSession :exec
+const createSession = `-- name: CreateSession :exec
+INSERT INTO oidc_sessions (id, data, expires_at, user_id)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateSessionParams struct {
+	ID        string
+	Data      []byte
+	ExpiresAt time.Time
+	UserID    string
+}
+
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
+	_, err := q.db.Exec(ctx, createSession,
+		arg.ID,
+		arg.Data,
+		arg.ExpiresAt,
+		arg.UserID,
+	)
+	return err
+}
+
+const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM oidc_sessions WHERE id = $1
 `
 
-func (q *Queries) DeleteSession(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deleteSession, id)
-	return err
+// No rows when another request was faster.
+func (q *Queries) DeleteSession(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSession, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteSessionsOfUser = `-- name: DeleteSessionsOfUser :exec
@@ -66,29 +92,32 @@ func (q *Queries) GetSessionByUID(ctx context.Context, uid string) (OidcSession,
 	return i, err
 }
 
-const saveSession = `-- name: SaveSession :exec
-INSERT INTO oidc_sessions (id, data, expires_at, user_id)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (id) DO UPDATE SET
-  data = excluded.data,
-  expires_at = excluded.expires_at,
-  user_id = excluded.user_id,
+const updateSession = `-- name: UpdateSession :execrows
+UPDATE oidc_sessions SET
+  data = $1,
+  expires_at = $2,
+  user_id = $3,
   updated_at = now()
+WHERE id = $4
 `
 
-type SaveSessionParams struct {
-	ID        string
+type UpdateSessionParams struct {
 	Data      []byte
 	ExpiresAt time.Time
 	UserID    string
+	ID        string
 }
 
-func (q *Queries) SaveSession(ctx context.Context, arg SaveSessionParams) error {
-	_, err := q.db.Exec(ctx, saveSession,
-		arg.ID,
+// No rows when the session has ended meanwhile, which must not bring it back.
+func (q *Queries) UpdateSession(ctx context.Context, arg UpdateSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateSession,
 		arg.Data,
 		arg.ExpiresAt,
 		arg.UserID,
+		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

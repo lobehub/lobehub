@@ -167,3 +167,70 @@ func TestARegistrationTokenStaysGoodWhenTheAppCannotBeSaved(t *testing.T) {
 		}
 	}
 }
+
+// Two tabs can sign in at once, and one can sign out while another is busy.
+func TestASessionThatHasEndedDoesNotComeBack(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	if _, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a')"); err != nil {
+		t.Fatal(err)
+	}
+	s := store.New(db.Service(t))
+	session := func(id string) *store.Session {
+		return &store.Session{Meta: store.Meta{ID: id, Kind: "Session", Expires: time.Now().Unix() + 60}, UID: "uid", AccountID: "user_a"}
+	}
+	save := func(id, stored string, want bool) {
+		t.Helper()
+		if saved, err := s.SaveSession(t.Context(), session(id), stored, ""); err != nil || saved != want {
+			t.Errorf("save %q, stored as %q: %v, %v", id, stored, saved, err)
+		}
+	}
+	save("first", "", true)
+	save("first", "first", true)
+
+	var renewed atomic.Int32
+	var requests sync.WaitGroup
+	for i := range 8 {
+		requests.Go(func() {
+			saved, err := s.SaveSession(t.Context(), session("next"+string(rune('a'+i))), "first", "")
+			if err != nil {
+				t.Error(err)
+			}
+			if saved {
+				renewed.Add(1)
+			}
+		})
+	}
+	requests.Wait()
+	save("first", "first", false)
+	var left int
+	if err := db.Owner.QueryRow(t.Context(), "SELECT count(*) FROM oidc_sessions").Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if renewed.Load() != 1 || left != 1 {
+		t.Errorf("renewed %d times, with %d sessions", renewed.Load(), left)
+	}
+}
+
+// The browser may have gone on with another answer.
+func TestAnAnswerThatIsTooLateApprovesNothing(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	if _, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a')"); err != nil {
+		t.Fatal(err)
+	}
+	s := store.New(db.Service(t))
+	expires := time.Now().Unix() + 60
+	it := &store.Interaction{Meta: store.Meta{ID: "it", Expires: expires}}
+	grant := &store.Grant{Meta: store.Meta{ID: "grant", Kind: "Grant", Expires: expires}, AccountID: "user_a", ClientID: "c"}
+	if err := s.SaveInteraction(t.Context(), it, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeInteraction(t.Context(), it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if updated, err := s.UpdateInteraction(t.Context(), it, grant, "user_a"); err != nil || updated {
+		t.Errorf("updated: %v, %v", updated, err)
+	}
+	if saved, err := s.Grant(t.Context(), grant.ID); err != nil || saved != nil {
+		t.Errorf("got %v, %v", saved, err)
+	}
+}

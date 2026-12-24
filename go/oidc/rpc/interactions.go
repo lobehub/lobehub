@@ -59,7 +59,7 @@ func (s *interactions) GetInteraction(ctx context.Context, r *oidcv1.GetInteract
 	out := &oidcv1.GetInteractionResponse{
 		Uid: it.ID, Prompt: it.Prompt.Name, Params: params, Client: client, ForDevice: it.DeviceCode != "",
 	}
-	if it.Host != "" {
+	if it.Direct {
 		out.DirectUrl = s.oidc.DirectURL()
 	}
 	if it.Session != nil {
@@ -74,7 +74,10 @@ func (s *interactions) CompleteInteraction(ctx context.Context, r *oidcv1.Comple
 	if err != nil {
 		return nil, err
 	}
-	var result store.Result
+	var (
+		result   store.Result
+		approved *store.Grant
+	)
 	account := r.GetLogin().GetAccountId() + r.GetConsent().GetAccountId() // one of them
 	switch {
 	case r.GetError() != nil:
@@ -88,13 +91,11 @@ func (s *interactions) CompleteInteraction(ctx context.Context, r *oidcv1.Comple
 		remember := true
 		result.Login = &store.LoginResult{AccountID: account, Remember: &remember}
 	default:
-		grant, err := s.oidc.Approve(ctx, it, account)
-		if err != nil {
+		if approved, err = s.oidc.Approve(ctx, it, account); err != nil {
 			return nil, missing("client", err)
 		}
-		result.Consent = &store.ConsentResult{GrantID: grant}
 	}
-	next, err := s.oidc.Answer(ctx, it, result, account)
+	next, err := s.oidc.Answer(ctx, it, result, approved, account)
 	if err != nil {
 		return nil, missing("interaction", err)
 	}
