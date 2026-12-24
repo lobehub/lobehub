@@ -61,6 +61,15 @@ const ROUTE_TOP_CONTEXTS = 30;
 const ROUTE_RECENT_CONTEXTS = 10;
 /** ...plus this many of the matters the same run has opened but not written yet. */
 const ROUTE_OPENED_CONTEXTS = 20;
+/**
+ * Below this confidence a memory opens its own matter instead of joining a written one: joining
+ * rewrites that matter's current state. With the model automatic runs use, most wrong
+ * picks scored 0.55-0.68 and nearly all right ones 0.72 and up.
+ */
+const ROUTE_MIN_CONFIDENCE = 0.7;
+
+/** Routes the model may answer with; not every provider holds it to the schema. */
+const ROUTES = new Set<ConsolidationRoute>(['evidence', 'fact', 'preference', 'drop']);
 
 /** Queue-key prefix of evidence waiting for a context that does not exist yet. */
 export const NEW_CONTEXT_PREFIX = 'new:';
@@ -320,11 +329,16 @@ export class MemoryConsolidationService {
       `context 列表：\n${shown.map((c) => `- context id=${c.id}：${c.text}`).join('\n') || '（无）'}`;
     const out = await this.generate<RouteResult>(ROUTE_SCHEMA, ROUTE_SYSTEM, prompt, 'route');
     const known = new Set(contexts.map((c) => c.id));
-    const key = known.has(out.context)
-      ? out.context
-      : (pending.find((c) => c.id === out.context)?.key ??
-        `${NEW_CONTEXT_PREFIX}${out.new_context_title || item.title || item.id}`);
-    return { key, route: out.route };
+    // Matters opened in this run have no state to lose yet, so any match with those stands.
+    const unsure = typeof out.confidence === 'number' && out.confidence < ROUTE_MIN_CONFIDENCE;
+    const key =
+      known.has(out.context) && !unsure
+        ? out.context
+        : (pending.find((c) => c.id === out.context)?.key ??
+          `${NEW_CONTEXT_PREFIX}${out.new_context_title || item.title || item.id}`);
+    // Every other route leaves the memory out of all matters, so an answer outside the enum is none.
+    const route: ConsolidationRoute = ROUTES.has(out.route) ? out.route : 'evidence';
+    return { key, route };
   }
 
   /**
