@@ -245,6 +245,19 @@ export const resourceRoute: RouteObject = {
           },
           path: 'permission',
         },
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/library/settings'),
+            'Desktop > Resource > Library > Settings',
+          ),
+          handle: {
+            meta: createLibraryRouteMeta({
+              icon: LibraryBigIcon,
+              Skeleton: createSurfaceSkeleton('form'),
+            }),
+          },
+          path: 'settings',
+        },
         // A folder (`folder/<docs_id>`), page (`docs/<docs_id>`) or file
         // (`file/<file_id>`) opened inside the library, all addressed by id.
         // Opened items get the viewer's skeleton instead of the inherited list,
