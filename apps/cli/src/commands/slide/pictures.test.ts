@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readPage, uploadPictures, uploadPicturesIn } from './pictures';
+import { readPage, uploadPictures, uploadPicturesIn, withPictures } from './pictures';
 
 let folder: string;
 const upload = vi.fn(async (file: string) => `file_${path.parse(file).name.replaceAll(/\W/g, '')}`);
@@ -32,12 +32,20 @@ describe('uploadPictures', () => {
 
     expect(await uploadPictures(html, folder, upload)).toBe(
       [
-        '<img class="a" src="file_logo"><img src=\'file_logo\'>',
+        '<img class="a" src="file_logo"><img src="file_logo">',
         '<img src="file_mychart">',
         '<div style="background:url(file_bg)"></div>',
         '<img src="file_kept"><img src="{{picture}}"><img src="https://example.com/logo.png">',
         '<path fill="url(#gradient)"/><p>src="logo.png"</p>',
       ].join('\n'),
+    );
+  });
+
+  it('reads attributes as a browser does', async () => {
+    const html =
+      '<img src=logo.png><img alt="x > y" SRC="logo.png"><img alt=\' src="gone.png" \' data-src="gone.png">';
+    expect(await uploadPictures(html, folder, upload)).toBe(
+      '<img src="file_logo"><img alt="x > y" SRC="file_logo"><img alt=\' src="gone.png" \' data-src="gone.png">',
     );
   });
 
@@ -81,6 +89,23 @@ describe('uploadPicturesIn', () => {
         { notes: markup, slots: { title: '<img src="file_logo">' }, title: 'url(logo.png)' },
       ],
     });
+  });
+});
+
+describe('withPictures', () => {
+  const deck = (last: string) => ({
+    slides: [{ html: '<img src="logo.png">' }, { html: `<img src="${last}">` }],
+  });
+
+  it('uploads nothing when a later field is wrong, and each file once', async () => {
+    const prepare = (last: string) =>
+      withPictures(upload, (send) => uploadPicturesIn(deck(last), folder, send));
+    await expect(prepare('gone.png')).rejects.toThrow('Picture not found');
+    expect(upload).not.toHaveBeenCalled();
+    expect(await prepare('./logo.png')).toEqual({
+      slides: [{ html: '<img src="file_logo">' }, { html: '<img src="file_logo">' }],
+    });
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 });
 

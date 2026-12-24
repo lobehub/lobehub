@@ -21,7 +21,7 @@ import {
   readJson,
   toEdits,
 } from './input';
-import { readPage, uploadPictures, uploadPicturesIn } from './pictures';
+import { readPage, uploadPictures, uploadPicturesIn, withPictures } from './pictures';
 
 type JsonOption = { json?: boolean | string };
 
@@ -34,16 +34,6 @@ const upload = async (filePath: string): Promise<string> => {
     conversationAgentId: process.env.LOBEHUB_AGENT_ID?.trim() || undefined,
   });
   return id;
-};
-
-/** The same, once per file however many slides show it. */
-const pictureUploader = () => {
-  const ids = new Map<string, Promise<string>>();
-  return (filePath: string) => {
-    const id = ids.get(filePath) ?? upload(filePath);
-    ids.set(filePath, id);
-    return id;
-  };
 };
 
 const deckUrl = async (fileId: string) =>
@@ -72,12 +62,12 @@ const save = async (fileId: string, edits: SlideEdit[], { json }: JsonOption) =>
   printOutcome(result);
 };
 
-const pagesOf = async (files: string[]) => {
-  const uploadPicture = pictureUploader();
-  const pages = [];
-  for (const file of files) pages.push(await readPage(file, uploadPicture));
-  return pages;
-};
+const pagesOf = (files: string[]) =>
+  withPictures(upload, async (uploadPicture) => {
+    const pages: string[] = [];
+    for (const file of files) pages.push(await readPage(file, uploadPicture));
+    return pages;
+  });
 
 export function registerSlideCommand(program: Command) {
   const slide = program
@@ -132,7 +122,6 @@ Examples:
           throw new Error('Pass either --from or --html, not both.');
         }
         if (options.css && !options.html) throw new Error('--css goes with --html.');
-        const uploadPicture = pictureUploader();
         let deck: Record<string, unknown> = {};
         if (options.from) {
           const content = await readJson(options.from, options.from);
@@ -142,22 +131,19 @@ Examples:
           const folder = options.from.trimStart().startsWith('{')
             ? process.cwd()
             : path.dirname(path.resolve(options.from));
-          deck = await uploadPicturesIn(content as Record<string, unknown>, folder, uploadPicture);
+          deck = await withPictures(upload, (uploadPicture) =>
+            uploadPicturesIn(content as Record<string, unknown>, folder, uploadPicture),
+          );
         } else if (options.html) {
-          const pages = [];
-          for (const file of options.html)
-            pages.push({ html: await readPage(file, uploadPicture) });
-          const css = options.css && (await fs.promises.readFile(options.css, 'utf8'));
-          deck = {
-            slides: pages,
-            ...(css && {
-              css: await uploadPictures(
-                css,
-                path.dirname(path.resolve(options.css!)),
-                uploadPicture,
-              ),
-            }),
-          };
+          const { css, html } = options;
+          deck = await withPictures(upload, async (uploadPicture) => {
+            const slides: object[] = [];
+            for (const file of html) slides.push({ html: await readPage(file, uploadPicture) });
+            if (!css) return { slides };
+            const text = await fs.promises.readFile(css, 'utf8');
+            const folder = path.dirname(path.resolve(css));
+            return { css: await uploadPictures(text, folder, uploadPicture), slides };
+          });
         }
         const name = title ?? (deck.title as string | undefined);
         if (!name?.trim()) throw new Error('The deck needs a title.');
@@ -338,7 +324,9 @@ Examples:
           fileId,
           [
             edit('styleShapes', {
-              css: await uploadPictures(css, process.cwd(), pictureUploader()),
+              css: await withPictures(upload, (uploadPicture) =>
+                uploadPictures(css, process.cwd(), uploadPicture),
+              ),
               shapes: refs.split(',').map((ref) => ref.trim()),
               ...where,
             }),
@@ -555,7 +543,13 @@ Examples:
       const edits = toEdits(await readJson(options.edits, 'The edit list'));
       const fromFile = options.edits !== '-' && !/^\s*[[{]/.test(options.edits);
       const folder = fromFile ? path.dirname(path.resolve(options.edits)) : process.cwd();
-      return save(fileId, await uploadPicturesIn(edits, folder, pictureUploader()), options);
+      return save(
+        fileId,
+        await withPictures(upload, (uploadPicture) =>
+          uploadPicturesIn(edits, folder, uploadPicture),
+        ),
+        options,
+      );
     });
 
   slide

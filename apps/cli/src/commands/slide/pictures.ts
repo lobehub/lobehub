@@ -4,7 +4,9 @@ import path from 'node:path';
 /** Pictures PowerPoint files can hold; the server refuses others. */
 const PICTURE = /\.(?:gif|jpe?g|png|webp)$/i;
 
-const TAG_PICTURE = /(<img\b[^>]*?\ssrc\s*=\s*)(["'])(.*?)\2/gi;
+const IMG_TAG = /<img\b(?:[^"'>]|"[^"]*"|'[^']*')*>/gi;
+/** One attribute after another, so that a `src=` inside of a value is none. */
+const ATTRIBUTE = /(\s)([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 const CSS_PICTURE = /\burl\(\s*(["']?)(.*?)\1\s*\)/gi;
 /** What a slide takes as it is (a file id, a reference inside the page) or refuses itself. */
 const NOT_LOCAL = /^(?:file_[\w-]+$|#|\/\/|[a-z][a-z\d+.-]+:|\{\{)/i;
@@ -29,33 +31,51 @@ const localPath = (reference: string, folder: string) => {
   return file;
 };
 
-/**
- * Slide HTML or CSS with its local pictures uploaded and named by file id. All paths are checked
- * before the first upload, so a wrong one leaves nothing behind.
- */
+/** The text with every picture it names replaced by what `change` makes of it. */
+const mapPictures = (text: string, change: (reference: string) => string | undefined) =>
+  text
+    .replaceAll(IMG_TAG, (tag) =>
+      tag.replaceAll(ATTRIBUTE, (match, space, name, double, single, bare) => {
+        const id = name.toLowerCase() === 'src' && change(double ?? single ?? bare ?? '');
+        return id ? `${space}${name}="${id}"` : match;
+      }),
+    )
+    .replaceAll(CSS_PICTURE, (match, _quote, reference) => {
+      const id = change(reference);
+      return id ? `url(${id})` : match;
+    });
+
+/** Slide HTML or CSS with its local pictures uploaded and named by file id. */
 export const uploadPictures = async (
   text: string,
   folder: string,
   upload: UploadPicture,
 ): Promise<string> => {
   const files = new Map<string, string>();
-  for (const [, , , reference] of text.matchAll(TAG_PICTURE)) files.set(reference, '');
-  for (const [, , reference] of text.matchAll(CSS_PICTURE)) files.set(reference, '');
-  for (const reference of files.keys()) {
-    if (!reference || NOT_LOCAL.test(reference)) files.delete(reference);
-    else files.set(reference, localPath(reference, folder));
-  }
-  if (files.size === 0) return text;
-
+  mapPictures(text, (reference) => {
+    if (reference && !NOT_LOCAL.test(reference)) files.set(reference, localPath(reference, folder));
+    return undefined;
+  });
   const ids = new Map<string, string>();
   for (const [reference, file] of files) ids.set(reference, await upload(file));
-  return text
-    .replaceAll(TAG_PICTURE, (match, before, quote, reference) =>
-      ids.has(reference) ? `${before}${quote}${ids.get(reference)}${quote}` : match,
-    )
-    .replaceAll(CSS_PICTURE, (match, _quote, reference) =>
-      ids.has(reference) ? `url(${ids.get(reference)})` : match,
-    );
+  return ids.size === 0 ? text : mapPictures(text, (reference) => ids.get(reference));
+};
+
+/**
+ * Prepares everything a command sends, first without uploading: a wrong path, whichever file or
+ * field it is in, leaves nothing behind.
+ */
+export const withPictures = async <T>(
+  upload: UploadPicture,
+  prepare: (upload: UploadPicture) => Promise<T>,
+): Promise<T> => {
+  await prepare(async () => 'file_checked');
+  const ids = new Map<string, string>();
+  return prepare(async (file) => {
+    const id = ids.get(file) ?? (await upload(file));
+    ids.set(file, id);
+    return id;
+  });
 };
 
 const MARKUP_FIELDS = new Set(['css', 'html']);
