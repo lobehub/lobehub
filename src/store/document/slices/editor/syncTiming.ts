@@ -20,9 +20,13 @@ export const estimateSyncCostMs = (markdownLength: number): number => markdownLe
 
 /**
  * Size of a body save (serialized editor JSON plus Markdown) before one was
- * sent, from the stored Markdown length: the JSON is about three times longer.
+ * sent: from the stored Markdown length (the JSON is about three times
+ * longer), or from how long the load's JSON export took when the page has no
+ * Markdown yet (written as editor JSON only): a 10.6 MB body exported in
+ * about 170 ms, so about 60 KB per millisecond.
  */
-export const estimateBodyBytes = (markdownLength: number): number => markdownLength * 4;
+export const estimateBodyBytes = (markdownLength: number, loadExportMs = 0): number =>
+  Math.max(markdownLength * 4, loadExportMs * 60_000);
 
 /**
  * Deferred read of an editor that is ahead of the store (room pages, pages
