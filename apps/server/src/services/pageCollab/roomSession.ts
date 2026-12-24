@@ -4,8 +4,9 @@ import type { LobeChatDatabase } from '@/database/type';
 import { DocumentService } from '@/server/services/document';
 import type { DocumentHistorySaveSource } from '@/server/services/document/types';
 import {
-  assertDocumentWriteWithinLimit,
-  getDocumentCharLimitErrorData,
+  assertDocumentWriteWithinSizeLimit,
+  documentBodyBytes,
+  getDocumentSizeLimitErrorData,
 } from '@/server/services/document/writeLimit';
 
 import { pageCrdtOf, type PageRoomCrdt, roomCrdtOf, type RoomFork } from './crdt';
@@ -132,17 +133,19 @@ export class RoomPageSessions implements PageSessions {
     // A Loro commit carries its writer, so peers can tell an agent's edit from a person's.
     const fork = await crdt.openFork(state.update, undefined, { commitMessage: actor });
     const title = fork.readTitle() ?? (await this.getStoredTitle(documentId));
-    // Length when the session opened, so a commit that does not grow the page passes.
-    const initialCharCount =
-      this.writer.writeSource === 'system' ? 0 : fork.editor.export().markdown.length;
+    // Size when the session opened, so a commit that does not grow the page passes.
+    const initialBytes =
+      this.writer.writeSource === 'system'
+        ? 0
+        : documentBodyBytes({ editorData: fork.editor.export().editorData });
 
     return {
       commit: async () => {
         if (!fork.hasChanges()) return false;
         // Refuse before anything reaches the room, so a refused write leaves no partial state.
-        await assertDocumentWriteWithinLimit({
-          charCount: fork.editor.export().markdown.length,
-          previousCharCount: initialCharCount,
+        await assertDocumentWriteWithinSizeLimit({
+          bodyBytes: documentBodyBytes({ editorData: fork.editor.export().editorData }),
+          previousBytes: initialBytes,
           source: this.writer.writeSource,
           userId: this.writer.userId,
           workspaceId: this.writer.workspaceId,
@@ -161,13 +164,13 @@ export class RoomPageSessions implements PageSessions {
         return true;
       },
       draft: fork,
-      // A version the user asked for: a body refused for its length must tell
+      // A version the user asked for: a body refused for its size must tell
       // them it was not saved, instead of reporting a saved version.
       persistAs: async (saveSource) => {
         try {
           await this.persist(documentId, fork, crdt, saveSource);
         } catch (error) {
-          if (getDocumentCharLimitErrorData(error)) throw error;
+          if (getDocumentSizeLimitErrorData(error)) throw error;
           log('persist as %s failed for %s: %O', saveSource, documentId, error);
         }
       },

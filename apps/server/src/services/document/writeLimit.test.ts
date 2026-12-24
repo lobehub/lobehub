@@ -2,15 +2,17 @@ import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkDocumentCountLimit } from '@/business/server/document/countLimit';
-import { checkDocumentCharLimit } from '@/business/server/document/writeLimit';
+import { checkDocumentSizeLimit } from '@/business/server/document/writeLimit';
 
 import {
   assertDocumentCreateWithinCountLimit,
-  assertDocumentWriteWithinLimit,
+  assertDocumentWriteWithinSizeLimit,
   assertPersonalDocumentTransferWithinCountLimit,
-  formatDocumentCharLimitMessage,
+  documentBodyBytes,
   formatDocumentCountLimitMessage,
+  formatDocumentSizeLimitMessage,
   getDocumentCountLimitErrorData,
+  getDocumentSizeLimitErrorData,
 } from './writeLimit';
 
 vi.mock('@/business/server/document/countLimit', () => ({
@@ -18,68 +20,116 @@ vi.mock('@/business/server/document/countLimit', () => ({
 }));
 
 vi.mock('@/business/server/document/writeLimit', () => ({
-  checkDocumentCharLimit: vi.fn(),
+  checkDocumentSizeLimit: vi.fn(),
 }));
 
-const check = vi.mocked(checkDocumentCharLimit);
+const check = vi.mocked(checkDocumentSizeLimit);
 const checkCount = vi.mocked(checkDocumentCountLimit);
 
-describe('assertDocumentWriteWithinLimit', () => {
+describe('assertDocumentWriteWithinSizeLimit', () => {
   beforeEach(() => {
     check.mockReset();
-    check.mockResolvedValue({ allowed: false, limit: 100, plan: 'free' });
+    check.mockResolvedValue({ limit: 1000, plan: 'free' });
   });
 
-  it('refuses a write past the limit with structured error data', async () => {
-    const error = await assertDocumentWriteWithinLimit({ charCount: 150, userId: 'u1' }).catch(
-      (e) => e,
-    );
+  it.each([
+    [0, 'ok'],
+    [799, 'ok'],
+    [800, 'warn'],
+    [1000, 'warn'],
+    [1001, 'grace'],
+    [1100, 'grace'],
+  ] as const)('reports %d bytes of a 1000-byte limit as %s', async (bodyBytes, state) => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({ bodyBytes, previousBytes: 0, userId: 'u1' }),
+    ).resolves.toEqual({ bodyBytes, limit: 1000, plan: 'free', state });
+  });
+
+  it('refuses a write that grows the document past the limit plus 10%, with structured data', async () => {
+    const error = await assertDocumentWriteWithinSizeLimit({
+      bodyBytes: 1101,
+      previousBytes: 1000,
+      userId: 'u1',
+      workspaceId: 'ws-1',
+    }).catch((e) => e);
 
     expect(error).toBeInstanceOf(TRPCError);
     expect(error.code).toBe('BAD_REQUEST');
-    expect(error.cause).toMatchObject({
-      data: { actual: 150, code: 'DocumentCharLimitExceeded', limit: 100, plan: 'free' },
+    expect(getDocumentSizeLimitErrorData(error)).toEqual({
+      bodyBytes: 1101,
+      code: 'DocumentSizeLimitExceeded',
+      limit: 1000,
+      plan: 'free',
     });
-    expect(error.message).toContain('150 characters');
-    expect(error.message).toContain('100-character limit');
+    expect(error.message).toContain('1101 bytes');
+    expect(error.message).toContain('1000-byte limit');
+    expect(error.message).toContain('(free)');
     expect(check).toHaveBeenCalledWith({
-      charCount: 150,
+      bodyBytes: 1101,
+      previousBytes: 1000,
       source: 'user',
       userId: 'u1',
-      workspaceId: undefined,
+      workspaceId: 'ws-1',
     });
   });
 
-  it('passes when the slot allows the write', async () => {
-    check.mockResolvedValue({ allowed: true });
+  it('counts a new document as growth', async () => {
     await expect(
-      assertDocumentWriteWithinLimit({ charCount: 150, userId: 'u1' }),
-    ).resolves.toBeUndefined();
-  });
-
-  it('skips system writes without asking the slot', async () => {
-    await assertDocumentWriteWithinLimit({ charCount: 150, source: 'system', userId: 'u1' });
-    expect(check).not.toHaveBeenCalled();
-  });
-
-  it('lets a write that does not make the document longer through', async () => {
-    await assertDocumentWriteWithinLimit({ charCount: 150, previousCharCount: 200, userId: 'u1' });
-    await assertDocumentWriteWithinLimit({ charCount: 200, previousCharCount: 200, userId: 'u1' });
-    expect(check).not.toHaveBeenCalled();
-  });
-
-  it('checks a write that grows a document already over the limit', async () => {
-    await expect(
-      assertDocumentWriteWithinLimit({ charCount: 201, previousCharCount: 200, userId: 'u1' }),
+      assertDocumentWriteWithinSizeLimit({ bodyBytes: 1101, userId: 'u1' }),
     ).rejects.toThrow(TRPCError);
+  });
+
+  it('lets a write that does not grow a document past the grace through, reporting it blocked', async () => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({ bodyBytes: 1500, previousBytes: 1600, userId: 'u1' }),
+    ).resolves.toEqual({ bodyBytes: 1500, limit: 1000, plan: 'free', state: 'blocked' });
+    await expect(
+      assertDocumentWriteWithinSizeLimit({ bodyBytes: 1500, previousBytes: 1500, userId: 'u1' }),
+    ).resolves.toMatchObject({ state: 'blocked' });
+  });
+
+  it('refuses a write that grows a document already past the grace by one byte', async () => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({ bodyBytes: 1501, previousBytes: 1500, userId: 'u1' }),
+    ).rejects.toThrow(TRPCError);
+  });
+
+  it('passes a system write without asking the plan', async () => {
+    await expect(
+      assertDocumentWriteWithinSizeLimit({ bodyBytes: 5000, source: 'system', userId: 'u1' }),
+    ).resolves.toEqual({ bodyBytes: 5000, limit: null, state: 'ok' });
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it('reports ok when the deployment has no limit', async () => {
+    check.mockResolvedValue({ limit: null });
+
+    await expect(
+      assertDocumentWriteWithinSizeLimit({ bodyBytes: 10 ** 9, userId: 'u1' }),
+    ).resolves.toEqual({ bodyBytes: 10 ** 9, limit: null, state: 'ok' });
   });
 });
 
-describe('formatDocumentCharLimitMessage', () => {
+describe('documentBodyBytes', () => {
+  it('measures the UTF-8 bytes of the serialized editor data', () => {
+    const editorData = { root: { children: [{ text: '中文 é', type: 'text' }], type: 'root' } };
+
+    expect(documentBodyBytes({ content: 'ignored', editorData })).toBe(
+      Buffer.byteLength(JSON.stringify(editorData)),
+    );
+  });
+
+  it('measures the content of a body without editor data', () => {
+    expect(documentBodyBytes({ content: '<p>中</p>', editorData: null })).toBe(10);
+    expect(documentBodyBytes({})).toBe(0);
+    expect(documentBodyBytes(undefined)).toBe(0);
+  });
+});
+
+describe('formatDocumentSizeLimitMessage', () => {
   it('omits the plan when there is none and never groups digits', () => {
-    const message = formatDocumentCharLimitMessage({ actual: 1_234_567, limit: 500_000 });
-    expect(message).toBe(
-      'Document is too long: 1234567 characters, over the 500000-character limit per document. ' +
+    expect(formatDocumentSizeLimitMessage({ bodyBytes: 1_234_567, limit: 524_288 })).toBe(
+      'Document is too large: 1234567 bytes, over the 524288-byte limit per document. ' +
         'Split the content into several documents or shorten it.',
     );
   });

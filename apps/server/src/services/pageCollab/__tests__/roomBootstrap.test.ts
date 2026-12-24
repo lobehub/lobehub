@@ -18,8 +18,9 @@ vi.mock('@/envs/app', () => ({
 vi.mock('@/server/services/pageCollab/persist', () => ({ persistPageState: async () => true }));
 
 vi.mock('@/server/services/document/writeLimit', () => ({
-  assertDocumentWriteWithinLimit: async () => {},
-  getDocumentCharLimitErrorData: () => undefined,
+  assertDocumentWriteWithinSizeLimit: async () => ({ bodyBytes: 0, limit: null, state: 'ok' }),
+  documentBodyBytes: () => 0,
+  getDocumentSizeLimitErrorData: () => undefined,
 }));
 
 const page = vi.hoisted(() => ({ metadata: null as Record<string, unknown> | null }));

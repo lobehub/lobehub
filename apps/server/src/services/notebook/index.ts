@@ -6,7 +6,7 @@ import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { DocumentService } from '@/server/services/document';
 import {
   assertDocumentCreateWithinCountLimit,
-  assertDocumentWriteWithinLimit,
+  assertDocumentWriteWithinSizeLimit,
 } from '@/server/services/document/writeLimit';
 
 interface DocumentServiceResult {
@@ -110,8 +110,9 @@ export class NotebookRuntimeService {
       userId: this.userId,
       workspaceId: this.workspaceId,
     });
-    await assertDocumentWriteWithinLimit({
-      charCount: params.content.length,
+    // A notebook stores Markdown only: its body is its content.
+    await assertDocumentWriteWithinSizeLimit({
+      bodyBytes: Buffer.byteLength(params.content),
       source: 'agent',
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -153,9 +154,9 @@ export class NotebookRuntimeService {
   ): Promise<DocumentServiceResult> => {
     if (params.content !== undefined) {
       const existing = await this.documentModel.findById(id);
-      await assertDocumentWriteWithinLimit({
-        charCount: params.content.length,
-        previousCharCount: existing?.content?.length ?? 0,
+      await assertDocumentWriteWithinSizeLimit({
+        bodyBytes: Buffer.byteLength(params.content),
+        previousBytes: Buffer.byteLength(existing?.content ?? ''),
         source: 'agent',
         userId: this.userId,
         workspaceId: this.workspaceId,

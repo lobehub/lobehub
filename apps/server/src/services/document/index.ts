@@ -9,7 +9,12 @@ import {
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
-import type { DocumentAccessScope, DocumentWriteSource, FileAccessScope } from '@lobechat/types';
+import type {
+  DocumentAccessScope,
+  DocumentSizeInfo,
+  DocumentWriteSource,
+  FileAccessScope,
+} from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
   ordinaryFileAccessScope,
@@ -50,7 +55,6 @@ import {
   resolveOptionalDocumentBody,
   toStoredDocumentBody,
 } from './bodyStorage';
-import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
 import { isLargeDocumentEnabled } from './largeDocumentGate';
 import { assertValidDocumentParent } from './parentGuard';
@@ -67,7 +71,11 @@ import type {
   UpdateDocumentParams,
   UpdateDocumentResult,
 } from './types';
-import { assertDocumentCreateWithinCountLimit, assertDocumentWriteWithinLimit } from './writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinSizeLimit,
+  documentBodyBytes,
+} from './writeLimit';
 
 const log = debug('lobe-chat:service:document');
 
@@ -225,11 +233,11 @@ export class DocumentService {
       slug?: string;
       title: string;
       visibility?: 'private' | 'public';
-      /** Who asked for the write; `system` skips the per-document character limit. Defaults to `user`. */
+      /** Who asked for the write; `system` skips the per-document size limit. Defaults to `user`. */
       writeSource?: DocumentWriteSource;
     },
     options?: { skipCountLimitCheck?: boolean },
-  ): Promise<DocumentItem> {
+  ): Promise<DocumentItem & { size: DocumentSizeInfo }> {
     const {
       content,
       editorData,
@@ -249,8 +257,10 @@ export class DocumentService {
         workspaceId: this.workspaceId,
       });
     }
-    await assertDocumentWriteWithinLimit({
-      charCount: Math.max(content?.length ?? 0, countEditorDataText(editorData)),
+    // Serialized once: the size check measures the JSON the row or S3 stores.
+    const editorJson = editorData == null ? undefined : JSON.stringify(editorData);
+    const size = await assertDocumentWriteWithinSizeLimit({
+      bodyBytes: documentBodyBytes({ content }, editorJson),
       source: params.writeSource,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -333,6 +343,7 @@ export class DocumentService {
     const id = idGenerator('documents', 16);
     const body = await toStoredDocumentBody(id, editorData ?? null, {
       largeDocument: this.largeDocumentGate,
+      serialized: editorJson,
     });
     const document = await this.documentModel.create({
       ...body,
@@ -357,7 +368,7 @@ export class DocumentService {
     if (knowledgeBaseId && isAgentSpace)
       await this.agentSpaceRepository.adopt(knowledgeBaseId, [document.id]);
 
-    return body.bodyKey ? { ...document, editorData: editorData ?? null } : document;
+    return { ...document, ...(body.bodyKey ? { editorData: editorData ?? null } : {}), size };
   }
 
   /**
@@ -967,25 +978,27 @@ export class DocumentService {
 
       const updates: Record<string, unknown> = {};
 
-      // Checked before anything is persisted. Room projections are checked too:
-      // the room accepts browser edits without measuring them, so the
-      // projection is the only place a collaborative page's length is enforced.
-      // `restoreFromHistoryId` is not an exemption: the client
-      // sends it with a body the server does not match against the version, so
-      // only server-side restores opt out via `writeSource`. Editor data is
-      // measured too because it can arrive without `content`.
-      if (params.content !== undefined || editorDataParam !== undefined) {
-        await assertDocumentWriteWithinLimit({
-          charCount: Math.max(params.content?.length ?? 0, countEditorDataText(editorDataParam)),
-          previousCharCount: Math.max(
-            currentDocument.content?.length ?? 0,
-            countEditorDataText(currentDocument.editorData),
-          ),
-          source: params.writeSource,
-          userId: this.userId,
-          workspaceId: this.workspaceId,
-        });
-      }
+      // Checked before anything is persisted, and on every save: its size goes
+      // back to the editor. Room projections are checked too: the room accepts
+      // browser edits without measuring them, so the projection is the only
+      // place a collaborative page's size is enforced. `restoreFromHistoryId` is
+      // not an exemption: the client sends it with a body the server does not
+      // match against the version, so only server-side restores opt out via
+      // `writeSource`. The body is serialized once, for the check and the store.
+      const editorJson =
+        editorDataParam === undefined ? undefined : JSON.stringify(editorDataParam);
+      const previousBytes = currentDocument.bodyBytes ?? documentBodyBytes(currentDocument);
+      const keepsEditorBody =
+        editorJson === undefined && !isHtmlDocument && currentDocument.editorData != null;
+      const size = await assertDocumentWriteWithinSizeLimit({
+        bodyBytes: keepsEditorBody
+          ? previousBytes
+          : documentBodyBytes({ content: params.content ?? currentDocument.content }, editorJson),
+        previousBytes,
+        source: params.writeSource,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
 
       if (params.content !== undefined) {
         updates.content = params.content;
@@ -998,6 +1011,7 @@ export class DocumentService {
           updates,
           await toStoredDocumentBody(id, editorDataParam, {
             largeDocument: this.largeDocumentGate,
+            serialized: editorJson,
           }),
         );
       } else if (isHtmlDocument && currentDocument.editorData != null) {
@@ -1074,6 +1088,7 @@ export class DocumentService {
         historyAppended,
         id,
         savedAt,
+        size,
         updatedAt,
       };
     });

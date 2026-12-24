@@ -32,7 +32,11 @@ import { isUuid } from '@/database/utils/uuid';
 import { AgentDocumentVfsError } from '../agentDocumentVfs/errors';
 import { isManagedSkillDocument } from '../agentDocumentVfs/mounts/skills/providers/providerSkillsAgentDocumentUtils';
 import { DocumentService } from '../document';
-import { assertDocumentWriteWithinLimit } from '../document/writeLimit';
+import {
+  assertDocumentWriteWithinSizeLimit,
+  documentBodyBytes,
+  type MeasuredDocumentBody,
+} from '../document/writeLimit';
 import { FileService } from '../file';
 import { TOOL_RESULTS_DIR_NAME } from '../toolExecution/constants';
 import { AgentDocModel } from './agentDocModel';
@@ -299,7 +303,7 @@ export class AgentDocumentsService {
     }
 
     const snapshot = await createAgentMarkdownSnapshot(content);
-    await this.assertWithinCharLimit(snapshot.content.length, 0, source ?? 'agent');
+    await this.assertWithinSizeLimit(snapshot, undefined, source ?? 'agent');
 
     return this.agentDocumentModel.create(agentId, filename, snapshot.content, {
       ...createParams,
@@ -309,17 +313,17 @@ export class AgentDocumentsService {
   }
 
   /**
-   * Refuses a write that would leave a document over the plan's character limit,
-   * before anything is persisted. A write that does not grow the document passes.
+   * Refuses a write that would grow a document past the plan's size limit and
+   * its grace, before anything is persisted. A write that does not grow it passes.
    */
-  private assertWithinCharLimit(
-    charCount: number,
-    previousCharCount: number,
+  private assertWithinSizeLimit(
+    next: MeasuredDocumentBody,
+    previous: MeasuredDocumentBody | null | undefined,
     source: DocumentWriteSource,
   ) {
-    return assertDocumentWriteWithinLimit({
-      charCount,
-      previousCharCount,
+    return assertDocumentWriteWithinSizeLimit({
+      bodyBytes: documentBodyBytes(next),
+      previousBytes: documentBodyBytes(previous),
       source,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -562,11 +566,7 @@ export class AgentDocumentsService {
 
     if (source !== 'system') {
       const existing = await this.agentDocumentModel.findByFilename(agentId, filename);
-      await this.assertWithinCharLimit(
-        snapshot.content.length,
-        existing?.content?.length ?? 0,
-        source,
-      );
+      await this.assertWithinSizeLimit(snapshot, existing, source);
     }
 
     return this.agentDocumentModel.upsert(agentId, filename, snapshot.content, {
@@ -1089,8 +1089,7 @@ export class AgentDocumentsService {
     const target = { agentDocumentId: documentId, documentId: doc.documentId };
     const recordHistory = doc.content !== snapshot.content;
     await writeAgentDocumentBody(this.bodyWriter, target, snapshot, {
-      beforeRowWrite: () =>
-        this.assertWithinCharLimit(snapshot.content.length, doc.content?.length ?? 0, source),
+      beforeRowWrite: () => this.assertWithinSizeLimit(snapshot, doc, source),
       recordHistory,
       writeSource: source,
     });
@@ -1116,8 +1115,7 @@ export class AgentDocumentsService {
     const target = { agentDocumentId: documentId, documentId: doc.documentId };
     const { previousEditorData } = snapshot;
     await writeAgentDocumentBody(this.bodyWriter, target, snapshot, {
-      beforeRowWrite: () =>
-        this.assertWithinCharLimit(snapshot.content.length, doc.content?.length ?? 0, source),
+      beforeRowWrite: () => this.assertWithinSizeLimit(snapshot, doc, source),
       previousEditorData,
       writeSource: source,
     });

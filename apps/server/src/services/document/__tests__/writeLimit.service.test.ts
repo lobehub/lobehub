@@ -9,8 +9,8 @@ import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { DocumentHistoryService } from '../history';
 import { DocumentService } from '../index';
 
-const { checkDocumentCharLimit, checkDocumentCountLimit } = vi.hoisted(() => ({
-  checkDocumentCharLimit: vi.fn(),
+const { checkDocumentCountLimit, checkDocumentSizeLimit } = vi.hoisted(() => ({
+  checkDocumentSizeLimit: vi.fn(),
   checkDocumentCountLimit: vi.fn(),
 }));
 
@@ -18,7 +18,7 @@ vi.mock('@/business/server/document/countLimit', () => ({
   checkDocumentCountLimit,
 }));
 vi.mock('@/business/server/document/writeLimit', () => ({
-  checkDocumentCharLimit,
+  checkDocumentSizeLimit,
 }));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 vi.mock('@/server/services/resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
@@ -35,9 +35,12 @@ const longEditorData = (length: number) => ({
   },
 });
 
-const refuse = () => checkDocumentCharLimit.mockResolvedValue({ allowed: false, limit: 10 });
+const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
-describe('DocumentService per-document character limit', () => {
+/** A 10-byte limit: anything over 11 bytes that grows is refused. */
+const refuse = () => checkDocumentSizeLimit.mockResolvedValue({ limit: 10, plan: 'free' });
+
+describe('DocumentService per-document size limit', () => {
   const documentModel = {
     countPersonalAuthoredDocuments: vi.fn(),
     create: vi.fn(),
@@ -51,7 +54,7 @@ describe('DocumentService per-document character limit', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    checkDocumentCharLimit.mockResolvedValue({ allowed: true });
+    checkDocumentSizeLimit.mockResolvedValue({ limit: null });
     checkDocumentCountLimit.mockResolvedValue({ allowed: true });
     documentModel.countPersonalAuthoredDocuments.mockResolvedValue(0);
     documentModel.create.mockResolvedValue({ id: 'doc-1' });
@@ -77,15 +80,23 @@ describe('DocumentService per-document character limit', () => {
   });
 
   describe('createDocument', () => {
-    it('refuses over-limit content before inserting a row', async () => {
+    it('refuses an over-limit body before inserting a row', async () => {
       refuse();
 
       await expect(
-        service().createDocument({ content: 'x'.repeat(11), title: 'T' }),
-      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+        service().createDocument({ content: 'x'.repeat(20), title: 'T' }),
+      ).rejects.toMatchObject({
+        cause: { data: { bodyBytes: 20, code: 'DocumentSizeLimitExceeded', limit: 10 } },
+        code: 'BAD_REQUEST',
+      });
 
-      expect(checkDocumentCharLimit).toHaveBeenCalledWith(
-        expect.objectContaining({ charCount: 11, userId: 'user-1', workspaceId: 'ws-1' }),
+      expect(checkDocumentSizeLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bodyBytes: 20,
+          previousBytes: 0,
+          userId: 'user-1',
+          workspaceId: 'ws-1',
+        }),
       );
       expect(documentModel.create).not.toHaveBeenCalled();
     });
@@ -94,47 +105,56 @@ describe('DocumentService per-document character limit', () => {
       refuse();
 
       await service().createDocument({
-        content: 'x'.repeat(11),
+        content: 'x'.repeat(20),
         title: 'T',
         writeSource: 'system',
       });
 
-      expect(checkDocumentCharLimit).not.toHaveBeenCalled();
+      expect(checkDocumentSizeLimit).not.toHaveBeenCalled();
       expect(documentModel.create).toHaveBeenCalled();
     });
 
     it('passes the agent source to the limit check', async () => {
       await service().createDocument({ content: 'abc', title: 'T', writeSource: 'agent' });
 
-      expect(checkDocumentCharLimit).toHaveBeenCalledWith(
+      expect(checkDocumentSizeLimit).toHaveBeenCalledWith(
         expect.objectContaining({ source: 'agent' }),
       );
     });
 
-    it('measures editor data sent without matching content', async () => {
+    it('measures the serialized editor data, not the Markdown', async () => {
+      const editorData = longEditorData(30);
       refuse();
 
       await expect(
-        service().createDocument({ content: '', editorData: longEditorData(11), title: 'T' }),
+        service().createDocument({ content: '', editorData, title: 'T' }),
       ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-      expect(checkDocumentCharLimit).toHaveBeenCalledWith(
-        expect.objectContaining({ charCount: 11 }),
+      expect(checkDocumentSizeLimit).toHaveBeenCalledWith(
+        expect.objectContaining({ bodyBytes: bytesOf(editorData) }),
       );
       expect(documentModel.create).not.toHaveBeenCalled();
     });
 
-    it('does not check a document without content', async () => {
-      refuse();
+    it('saves a body in the grace band and reports its size', async () => {
+      const editorData = longEditorData(1000);
+      const bodyBytes = bytesOf(editorData);
+      checkDocumentSizeLimit.mockResolvedValue({ limit: bodyBytes - 10, plan: 'free' });
 
-      await service().createDocument({ editorData: {}, title: 'T' });
+      const created = await service().createDocument({ content: 'x', editorData, title: 'T' });
 
       expect(documentModel.create).toHaveBeenCalled();
+      expect(created.size).toEqual({
+        bodyBytes,
+        limit: bodyBytes - 10,
+        plan: 'free',
+        state: 'grace',
+      });
     });
   });
 
   describe('updateDocument', () => {
-    it('refuses a write that makes the document longer than the limit', async () => {
+    it('refuses a write that grows the document past the limit and its grace', async () => {
       refuse();
 
       await expect(
@@ -144,12 +164,13 @@ describe('DocumentService per-document character limit', () => {
       expect(documentModel.update).not.toHaveBeenCalled();
     });
 
-    it('allows a write that shrinks an already over-limit document', async () => {
+    it('allows a write that shrinks an already over-limit document and reports it blocked', async () => {
       refuse();
 
-      await service().updateDocument('doc-1', { content: 'x'.repeat(12) });
+      const result = await service().updateDocument('doc-1', { content: 'x'.repeat(12) });
 
       expect(documentModel.update).toHaveBeenCalled();
+      expect(result.size).toEqual({ bodyBytes: 12, limit: 10, plan: 'free', state: 'blocked' });
     });
 
     it('exempts a system write', async () => {
@@ -170,7 +191,7 @@ describe('DocumentService per-document character limit', () => {
           content: 'x'.repeat(20),
           origin: 'room-projection',
         }),
-      ).rejects.toMatchObject({ cause: { data: { code: 'DocumentCharLimitExceeded' } } });
+      ).rejects.toMatchObject({ cause: { data: { code: 'DocumentSizeLimitExceeded' } } });
 
       expect(documentModel.update).not.toHaveBeenCalled();
     });
@@ -209,12 +230,39 @@ describe('DocumentService per-document character limit', () => {
       expect(documentModel.update).not.toHaveBeenCalled();
     });
 
-    it('allows editor data that carries no more text than the stored body', async () => {
-      refuse();
+    it('saves editor data in the grace band and reports its size', async () => {
+      const editorData = longEditorData(1000);
+      const bodyBytes = bytesOf(editorData);
+      checkDocumentSizeLimit.mockResolvedValue({ limit: bodyBytes - 10, plan: 'free' });
 
-      await service().updateDocument('doc-1', { editorData: { root: {} } });
+      const result = await service().updateDocument('doc-1', { content: 'x', editorData });
 
-      expect(checkDocumentCharLimit).not.toHaveBeenCalled();
+      expect(documentModel.update).toHaveBeenCalled();
+      expect(checkDocumentSizeLimit).toHaveBeenCalledWith(
+        expect.objectContaining({ bodyBytes, previousBytes: 14 }),
+      );
+      expect(result.size).toEqual({
+        bodyBytes,
+        limit: bodyBytes - 10,
+        plan: 'free',
+        state: 'grace',
+      });
+    });
+
+    it('measures a stored body in S3 by its recorded size', async () => {
+      documentModel.findById.mockResolvedValue({
+        bodyBytes: 5000,
+        bodyKey: 'documents/doc-1/a.json.gz',
+        content: '12345678901234',
+        editorData: longEditorData(1),
+        fileType: 'custom/document',
+        id: 'doc-1',
+        updatedAt: new Date(),
+      });
+
+      const result = await service().updateDocument('doc-1', { title: 'Renamed' });
+
+      expect(result.size).toMatchObject({ bodyBytes: 5000, state: 'ok' });
     });
   });
 
