@@ -1,6 +1,7 @@
 import type { LobeChatDatabase } from '@/database/type';
 import { withHeadlessEditorLock } from '@/server/services/agentDocuments/headlessEditor';
 import { DocumentService } from '@/server/services/document';
+import { documentBodyBytes } from '@/server/services/document/writeLimit';
 import { getResourceMeta } from '@/server/services/resourcePermission';
 
 import { type PageCollabCrdt, pageCrdtOf, roomCrdtOf } from './crdt';
@@ -9,7 +10,25 @@ import { movePageToLoro, PageMoveBusyError } from './migrate';
 
 export type PageSeed =
   | { status: 'ok'; update: Uint8Array; workspaceId: string }
+  | { estimatedRoomBytes: number; roomCapBytes: number; status: 'too_large' }
   | { status: 'busy' | 'not_allowed' | 'not_found' };
+
+/**
+ * Room bytes a Loro room holds per byte of the page's editor JSON (measured
+ * 0.59–0.63 on real pages, locally and on the platform).
+ */
+export const ROOM_BYTES_PER_BODY_BYTE = 0.62;
+
+/**
+ * The Loro room cap assumed when the room does not send its own
+ * (`X-Room-Cap-Bytes`): the key-path cap. The room still refuses past its real cap.
+ */
+export const DEFAULT_ROOM_CAP_BYTES = 5 * 1024 * 1024;
+
+export interface BuildPageSeedOptions {
+  /** The cap of the room asking (`X-Room-Cap-Bytes`); see {@link DEFAULT_ROOM_CAP_BYTES}. */
+  roomCapBytes?: number;
+}
 
 export interface PageRoomStatus {
   exists: boolean;
@@ -52,6 +71,7 @@ export const buildPageSeed = async (
   db: LobeChatDatabase,
   documentId: string,
   crdt: PageCollabCrdt = 'yjs',
+  { roomCapBytes = DEFAULT_ROOM_CAP_BYTES }: BuildPageSeedOptions = {},
 ): Promise<PageSeed> => {
   const meta = await getResourceMeta(db, 'document', documentId);
   if (!meta) return { status: 'not_found' };
@@ -74,6 +94,17 @@ export const buildPageSeed = async (
     if (!row) return { status: 'not_found' };
   }
   const stored = row;
+
+  // A page too large for the room is refused before its seed is built: building
+  // one holds the whole page in the editor and in Loro at once. The room answers
+  // a refusal the same as its own; the editor then works without a room.
+  if (crdt === 'loro') {
+    const bodyBytes = stored.bodyBytes ?? documentBodyBytes(stored);
+    const estimatedRoomBytes = Math.ceil(bodyBytes * ROOM_BYTES_PER_BODY_BYTE);
+    if (estimatedRoomBytes > roomCapBytes) {
+      return { estimatedRoomBytes, roomCapBytes, status: 'too_large' };
+    }
+  }
 
   return withHeadlessEditorLock(async () => {
     const seed = await roomCrdtOf(crdt).openFork(

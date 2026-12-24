@@ -429,7 +429,40 @@ describe('documentSeed', () => {
     const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
 
     expect(res.status).toBe(200);
-    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro');
+    expect(buildPageSeed).toHaveBeenCalledWith({}, 'doc_1', 'loro', { roomCapBytes: undefined });
+  });
+
+  it('passes the room cap the room sends, ignoring a header that is not a size', async () => {
+    buildPageSeed.mockResolvedValue({ status: 'ok', update: new Uint8Array(), workspaceId: 'w' });
+
+    for (const value of ['4194304', 'lots', '-1', '0']) {
+      await documentSeed(
+        buildContext({
+          headers: { 'X-Room-Cap-Bytes': value },
+          query: { crdt: 'loro', documentId: 'doc_1' },
+        }),
+      );
+    }
+
+    expect(buildPageSeed.mock.calls.map((call) => call[3])).toEqual([
+      { roomCapBytes: 4_194_304 },
+      { roomCapBytes: undefined },
+      { roomCapBytes: undefined },
+      { roomCapBytes: undefined },
+    ]);
+  });
+
+  it('answers 413 DOC_TOO_LARGE when the page would not fit the room', async () => {
+    buildPageSeed.mockResolvedValue({
+      estimatedRoomBytes: 6_000_000,
+      roomCapBytes: 5_242_880,
+      status: 'too_large',
+    });
+
+    const res = await documentSeed(buildContext({ query: { crdt: 'loro', documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'DOC_TOO_LARGE' });
   });
 
   it('answers 503 ROOM_BUSY while the page cannot leave its Yjs room yet', async () => {

@@ -35,9 +35,21 @@ export async function documentSeed(c: Context): Promise<Response> {
   const documentId = c.req.query('documentId');
   if (!documentId) return c.json({ code: 'INVALID', error: 'documentId is required' }, 400);
 
-  const seed = await buildPageSeed(await getServerDB(), documentId, roomCrdtOfRequest(c));
+  const seed = await buildPageSeed(await getServerDB(), documentId, roomCrdtOfRequest(c), {
+    roomCapBytes: roomCapBytesOfRequest(c),
+  });
   if (seed.status === 'not_found') {
     return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
+  }
+  if (seed.status === 'too_large') {
+    // The code the room already reads as "too large to collaborate" (gateway #41).
+    return c.json(
+      {
+        code: 'DOC_TOO_LARGE',
+        error: `The page would take about ${seed.estimatedRoomBytes} bytes, over the room's ${seed.roomCapBytes}`,
+      },
+      413,
+    );
   }
   if (seed.status === 'busy') {
     // The room reads anything but not-found and not-allowed as "try again later".
@@ -53,6 +65,12 @@ export async function documentSeed(c: Context): Promise<Response> {
     headers: { 'Content-Type': 'application/octet-stream', 'X-Workspace-Id': seed.workspaceId },
   });
 }
+
+/** The cap of the room asking for a seed, in bytes; `undefined` when it sent none or no size. */
+const roomCapBytesOfRequest = (c: Context): number | undefined => {
+  const value = Number(c.req.header('X-Room-Cap-Bytes'));
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+};
 
 /** A Loro room (document-room Worker) tags its calls; a Yjs room sends nothing. */
 const roomCrdtOfRequest = (c: Context): PageCollabCrdt =>
