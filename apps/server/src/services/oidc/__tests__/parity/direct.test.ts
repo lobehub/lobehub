@@ -248,7 +248,6 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       '/oidc/auth',
       '/oidc/token',
       '/device',
-      '/',
       '/lobehub.oidc.v1.TokenService/GetInternalKeys',
     ])
       expect((await direct.send(path, { headers })).status, path).toBe(404);

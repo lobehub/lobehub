@@ -4,13 +4,23 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const GO_MODULE = new URL('../../../../../../../go', import.meta.url).pathname;
+/**
+ * The build of the service that is tested. A deployment with a build of its own replaces this and
+ * then loads the same tests, which proves that its slots leave the protocol as it is.
+ */
+export const goBuild = {
+  /** Settings that only this build has. */
+  env: async (): Promise<Record<string, string>> => ({}),
+  module: new URL('../../../../../../../go', import.meta.url).pathname,
+};
 
 /** Builds the OIDC service once per test run. */
-/** Another module can have a build of its own, with other slots. */
-export const buildGoService = (module = GO_MODULE) => {
+export const buildGoService = () => {
   const binary = path.join(mkdtempSync(path.join(tmpdir(), 'oidc-parity-')), 'oidc');
-  execFileSync('go', ['build', '-o', binary, './cmd/oidc'], { cwd: module, stdio: 'inherit' });
+  execFileSync('go', ['build', '-o', binary, './cmd/oidc'], {
+    cwd: goBuild.module,
+    stdio: 'inherit',
+  });
   return binary;
 };
 

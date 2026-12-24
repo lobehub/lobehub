@@ -126,6 +126,27 @@ func TestInternalPort(t *testing.T) {
 	}
 }
 
+func TestTheOwnDomainHasNoPages(t *testing.T) {
+	db := open(t)
+	env := environment(db.URL)
+	env["OIDC_PUBLIC_ADDR"], env["OIDC_PUBLIC_URL"] = "127.0.0.1:0", "https://id.test"
+	config, err := configure(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handlers, err := server.New(business.Default(), config, db.Service(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(handlers.Public)
+	defer s.Close()
+	for path, want := range map[string]int{"/": 404, "/readyz": 404, "/healthz": 200} {
+		if got := status(t, s.URL+path); got != want {
+			t.Errorf("%s: %d", path, got)
+		}
+	}
+}
+
 func TestTheServiceMayOnlyDoWhatItIsGranted(t *testing.T) {
 	pool := open(t).Service(t)
 	for _, sql := range []string{
