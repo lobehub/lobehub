@@ -225,7 +225,9 @@ describe('POST /:id/clone, /:id/fork, /:id/branch', () => {
         content: 'Searching',
         parentId: copied[0].id,
         role: 'assistant',
-        tools: [{ apiName: 'query', id: expect.stringMatching(/^toolu_/), result_msg_id: null }],
+        tools: [
+          { apiName: 'query', id: expect.stringMatching(/^toolu_/), result_msg_id: 'msg_b3' },
+        ],
       },
     ]);
     expect(copied[0].id).not.toBe('msg_b1');

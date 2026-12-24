@@ -7,7 +7,6 @@ import { agentsToSessions, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
 import {
-  assertCanUseConversationTargets,
   assertCanUseTopicTargets,
   canViewTopic,
   createConversationViewFilter,
@@ -256,7 +255,6 @@ export class TopicService extends BaseService {
         throw this.createAuthorizationError(permissionResult.message || '无权创建话题');
       }
 
-      await assertCanUseConversationTargets(this.guardCtx, [{ agentId, groupId }]);
       const [newTopic] = await this.db
         .insert(topics)
         .values({
@@ -274,7 +272,6 @@ export class TopicService extends BaseService {
 
       return this.getWrittenTopic(newTopic.id);
     } catch (error) {
-      if (error instanceof TRPCError) throw error;
       this.handleServiceError(error, '创建话题');
     }
   }

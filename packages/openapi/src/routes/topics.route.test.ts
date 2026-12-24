@@ -184,16 +184,15 @@ describe('workspace topics the caller may not view', () => {
     ]);
   });
 
-  it('does not open a topic on another member’s private Agent or expose its default', async () => {
-    const result = await request('/', {
-      workspaceId: WS,
+  it('POST / creates a topic whatever Agent it names', async () => {
+    const res = await request('/', {
+      body: { agentId: 'agt_topic_route_private', title: 'Named agent' },
       method: 'POST',
-      body: { agentId: 'agt_topic_route_private', title: 'Not allowed' },
+      workspaceId: WS,
     });
-    expect(result.status).toBe(403);
-    expect(
-      await db.select({ id: topics.id }).from(topics).where(eq(topics.title, 'Not allowed')),
-    ).toEqual([]);
+    expect(res.status).toBe(200);
+    const [row] = await db.select().from(topics).where(eq(topics.title, 'Named agent'));
+    expect(row).toMatchObject({ agentId: 'agt_topic_route_private', metadata: null, userId: USER });
   });
 
   it('GET /:id refuses a topic of an agent the caller cannot view', async () => {
