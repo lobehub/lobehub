@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
+
 import { requireAuth, userAuthMiddleware } from './auth';
 
 interface TestHonoEnv {
@@ -138,6 +140,7 @@ describe('OpenAPI auth middleware', () => {
       allowClientCredentials: false,
       allowScopedTokens: true,
       pathname: '/protected',
+      verifier: 'openapi',
     });
     expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'oidc-user', {
       issuedAt: undefined,
@@ -156,6 +159,16 @@ describe('OpenAPI auth middleware', () => {
 
     expect(response.status).toBe(401);
     expect(mockAssertOIDCUserActive).not.toHaveBeenCalled();
+  });
+
+  it('does not call a token invalid that nobody could check', async () => {
+    mockValidateOIDCJWT.mockRejectedValueOnce(new TokenKeysUnavailableError());
+
+    const response = await createApp().request('/protected', {
+      headers: { Authorization: 'Bearer oidc-token' },
+    });
+
+    expect(response.status).toBe(503);
   });
 
   it('should reject an inactive OIDC bearer token without authenticating the request', async () => {

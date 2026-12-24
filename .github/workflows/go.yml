@@ -9,6 +9,9 @@ on:
       - canary
     paths: &paths
       - '.github/workflows/go.yml'
+      - 'apps/server/src/routeHandlers/oidc/**'
+      - 'apps/server/src/router-hono/oidc-host/**'
+      - 'apps/server/src/services/oidc/**'
       - 'go/**'
       - 'package.json'
       # Some defaults of the schema come from here.
@@ -19,6 +22,7 @@ on:
       - 'packages/proto/**'
       - 'proto/**'
       - 'scripts/exportGoSchema.mts'
+      - 'src/libs/oidc-provider/**'
   pull_request:
     paths: *paths
 
@@ -68,7 +72,7 @@ jobs:
         run: go test -race -count=1 ./...
 
   generated:
-    name: Generated Files and TypeScript Client
+    name: Generated Files and Comparison with Node
     runs-on: ubuntu-latest
     services:
       postgres: *postgres
@@ -112,7 +116,7 @@ jobs:
             cd proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 breaking --against "$RUNNER_TEMP/base/proto"
           fi
 
-      - name: TypeScript client against the Go service
-        run: go -C go test -count=1 -run '^TestTypeScriptClient$' ./server
+      - name: The Go service answers as the provider in Node
+        run: bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
         env:
-          GO_TEST_TYPESCRIPT: '1'
+          OIDC_PARITY_DATABASE_URL: ${{ env.GO_TEST_DATABASE_URL }}

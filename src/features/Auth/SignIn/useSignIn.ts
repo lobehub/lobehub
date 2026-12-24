@@ -10,11 +10,7 @@ import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/tra
 import { requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
 import type { CheckUserResponseData } from '@/server/routeHandlers/api/auth/check-user/route';
 import type { ResolveUsernameResponseData } from '@/server/routeHandlers/api/auth/resolve-username/route';
-import {
-  buildOnboardingRedirectUrl,
-  sanitizeRedirectPath,
-  toAbsoluteAuthCallbackUrl,
-} from '@/utils/onboardingRedirect';
+import { buildOnboardingRedirectUrl, toAbsoluteAuthCallbackUrl } from '@/utils/onboardingRedirect';
 
 import { translateAuthError } from '../utils/translateAuthError';
 import { EMAIL_REGEX, USERNAME_REGEX } from './SignInEmailStep';
@@ -245,6 +241,7 @@ export const useSignIn = () => {
 
     try {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
+      // The client loads `callbackURL` itself, after the server has checked the address.
       const result = await signIn.email(
         {
           callbackURL: toAbsoluteAuthCallbackUrl(callbackUrl, window.location.origin),
@@ -259,10 +256,6 @@ export const useSignIn = () => {
                 `/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callbackUrl)}`,
               );
             }
-          },
-          // callbackUrl targets the main app, outside this auth SPA — full page load required
-          onSuccess: () => {
-            window.location.href = sanitizeRedirectPath(callbackUrl);
           },
         },
       );

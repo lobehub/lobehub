@@ -64,6 +64,10 @@ func ParseCredentials(value string) (Credentials, error) {
 	return out, nil
 }
 
+// MainService is the caller that shows the pages and passes on the requests of
+// clients. Its credential has this name.
+const MainService = "lobehub"
+
 func (c Credentials) identify(token string) (string, bool) {
 	digest := sha256.Sum256([]byte(token))
 	name, found := "", false
@@ -99,5 +103,39 @@ func (c Credentials) Require(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
+	})
+}
+
+// CredentialHeader carries the token of the main service in a request that it
+// passes on, because "Authorization" belongs to the client there.
+const (
+	CredentialHeader = "X-Lobe-Oidc-Credential"
+	refusedHeader    = "X-Lobe-Oidc-Refused"
+)
+
+// RequireForwarder refuses a request that the main service did not pass on. The
+// next handler does not see the token.
+func (c Credentials) RequireForwarder(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name, _ := c.identify(r.Header.Get(CredentialHeader)); name != MainService {
+			// The main service must not mistake this for an answer to its client.
+			w.Header().Set(refusedHeader, "1")
+			http.Error(w, "unknown caller", http.StatusUnauthorized)
+			return
+		}
+		r.Header.Del(CredentialHeader)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Only refuses every caller except one.
+func Only(name string) connect.Interceptor {
+	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
+			if Name(ctx) != name {
+				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("this caller may not use the service"))
+			}
+			return next(ctx, r)
+		}
 	})
 }

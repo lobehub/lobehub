@@ -2,62 +2,86 @@ package server_test
 
 import (
 	"context"
-	"errors"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/go-jose/go-jose/v4"
 
 	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/caller"
-	hellov1alpha1 "github.com/lobehub/lobehub/go/gen/lobehub/hello/v1alpha1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/hello/v1alpha1/hellov1alpha1connect"
+	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
 	"github.com/lobehub/lobehub/go/server"
 	"github.com/lobehub/lobehub/go/testdb"
 )
 
 const token = "test-token-of-the-lobehub-server"
 
-// open creates a database with two users.
-func open(t *testing.T) testdb.DB {
-	t.Helper()
-	db := testdb.Open(t, "../hello/store/grants.sql", "lobehub_hello")
-	_, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a'), ('user_b')")
+var signingKeys = sync.OnceValue(func() string {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
-	return db
+	set, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key, KeyID: "k", Algorithm: "RS256", Use: "sig"}}})
+	if err != nil {
+		panic(err)
+	}
+	return string(set)
+})
+
+// environment is a complete configuration.
+func environment(databaseURL string) map[string]string {
+	return map[string]string{
+		"APP_URL":             "https://lobehub.test",
+		"DATABASE_URL":        databaseURL,
+		"JWKS_KEY":            signingKeys(),
+		"KEY_VAULTS_SECRET":   "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+		"OIDC_HOST_TOKEN":     "test-token-of-the-oidc-service!!",
+		"OIDC_HOST_URL":       "http://127.0.0.1:1/api/oidc-host",
+		"OIDC_SERVICE_TOKENS": "lobehub=" + token,
+	}
 }
 
-func start(t *testing.T, db testdb.DB, slots business.Slots) (address string, closeDB func()) {
+func configure(env map[string]string) (server.Config, error) {
+	return server.ConfigFromEnv(func(name string) string { return env[name] })
+}
+
+func open(t *testing.T) testdb.DB {
 	t.Helper()
-	credentials, err := caller.ParseCredentials("lobehub-server=" + token)
+	return testdb.Open(t, "../oidc/store/grants.sql", "lobehub_oidc")
+}
+
+func start(t *testing.T, db testdb.DB) (address string, closeDB func()) {
+	t.Helper()
+	config, err := configure(environment(db.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pool := db.Service(t)
-	handler, err := server.Handler(slots, credentials, pool)
+	handlers, err := server.New(business.Default(), config, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := httptest.NewServer(handler)
+	s := httptest.NewServer(handlers.Internal)
 	t.Cleanup(s.Close)
 	return s.URL, pool.Close
 }
 
-func say(ctx context.Context, address, token, name string) (*hellov1alpha1.SayHelloResponse, error) {
+func describe(ctx context.Context, address, token, client string) (*oidcv1.DescribeClientResponse, error) {
 	authorize := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
 			r.Header().Set("Authorization", "Bearer "+token)
 			return next(ctx, r)
 		}
 	})
-	client := hellov1alpha1connect.NewHelloServiceClient(http.DefaultClient, address, connect.WithInterceptors(authorize))
-	return client.SayHello(ctx, &hellov1alpha1.SayHelloRequest{Name: name})
+	interactions := oidcv1connect.NewInteractionServiceClient(http.DefaultClient, address, connect.WithInterceptors(authorize))
+	return interactions.DescribeClient(ctx, &oidcv1.DescribeClientRequest{ClientId: client})
 }
 
 func status(t *testing.T, url string) int {
@@ -70,31 +94,27 @@ func status(t *testing.T, url string) int {
 	return r.StatusCode
 }
 
-func TestHello(t *testing.T) {
-	db := open(t)
-	address, closeDB := start(t, db, business.Default())
+func TestInternalPort(t *testing.T) {
+	address, closeDB := start(t, open(t))
 
-	got, err := say(t.Context(), address, token, "Go")
-	if err != nil {
-		t.Fatal(err)
+	got, err := describe(t.Context(), address, token, "lobehub-desktop")
+	if err != nil || !got.GetClient().GetBuiltIn() {
+		t.Errorf("got %v, %v", got, err)
 	}
-	if got.GetMessage() != "Hello, Go!" || got.GetCaller() != "lobehub-server" || got.GetUserCount() != 2 {
-		t.Errorf("got %v", got)
+	if _, err := describe(t.Context(), address, token, "lca_unknown"); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("unknown client: %v", err)
 	}
-	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/unknown": 401} {
+	if _, err := describe(t.Context(), address, "wrong", "lobehub-desktop"); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Errorf("wrong token: %v", err)
+	}
+	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/oidc/jwks": 401, "/lobehub.unknown": 401} {
 		if code := status(t, address+path); code != want {
 			t.Errorf("%s: %d, want %d", path, code, want)
 		}
 	}
-	if _, err := say(t.Context(), address, "wrong", "Go"); connect.CodeOf(err) != connect.CodeUnauthenticated {
-		t.Errorf("wrong token: %v", err)
-	}
-	if _, err := say(t.Context(), address, token, ""); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Errorf("empty name: %v", err)
-	}
 
 	closeDB()
-	_, err = say(t.Context(), address, token, "Go")
+	_, err = describe(t.Context(), address, token, "lca_unknown")
 	if connect.CodeOf(err) != connect.CodeUnavailable || strings.Contains(err.Error(), "pool") {
 		t.Errorf("without a database: %v", err)
 	}
@@ -106,12 +126,63 @@ func TestHello(t *testing.T) {
 	}
 }
 
+func TestTheOwnDomainHasNoPages(t *testing.T) {
+	db := open(t)
+	env := environment(db.URL)
+	env["OIDC_PUBLIC_ADDR"], env["OIDC_PUBLIC_URL"] = "127.0.0.1:0", "https://id.test"
+	config, err := configure(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handlers, err := server.New(business.Default(), config, db.Service(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(handlers.Public)
+	defer s.Close()
+	for path, want := range map[string]int{"/": 404, "/readyz": 404, "/healthz": 200} {
+		if got := status(t, s.URL+path); got != want {
+			t.Errorf("%s: %d", path, got)
+		}
+	}
+}
+
+// The page for the code of a device sets a cookie and sends its form to the
+// issuer's domain. A link to another domain of LobeHub would lose the cookie.
+func TestADeviceIsSentToTheDomainOfItsForm(t *testing.T) {
+	db := open(t)
+	env := environment(db.URL)
+	env["OIDC_PUBLIC_ADDR"], env["OIDC_PUBLIC_URL"] = "127.0.0.1:0", "https://id.test"
+	env["OIDC_ISSUER_ORIGIN"] = "https://issuer.test"
+	config, err := configure(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handlers, err := server.New(business.Default(), config, db.Service(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/device/auth", strings.NewReader("client_id=lobehub-cli&scope=openid"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	handlers.Public.ServeHTTP(w, r)
+	var answer struct {
+		Page string `json:"verification_uri"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Page != "https://issuer.test/oidc/device" {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+}
+
 func TestTheServiceMayOnlyDoWhatItIsGranted(t *testing.T) {
 	pool := open(t).Service(t)
 	for _, sql := range []string{
-		"SELECT id FROM workspaces",
-		"UPDATE users SET id = 'user_c'",
-		"SELECT email FROM users",
+		"SELECT id FROM users",
+		"DELETE FROM api_keys",
+		"DROP TABLE oidc_clients",
 	} {
 		if _, err := pool.Exec(t.Context(), sql); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", sql, err)
@@ -120,35 +191,7 @@ func TestTheServiceMayOnlyDoWhatItIsGranted(t *testing.T) {
 }
 
 func TestASlotThatIsNotSetStopsTheStart(t *testing.T) {
-	if _, err := server.Handler(business.Slots{}, nil, nil); err == nil {
+	if _, err := server.New(business.Slots{}, server.Config{}, nil); err == nil {
 		t.Fatal("started")
-	}
-}
-
-// The cause can name addresses, also when it is an error of Connect's client.
-func TestASlotErrorStaysHere(t *testing.T) {
-	slots := business.Default()
-	slots.Greeting = func(context.Context, string) (string, error) {
-		return "", connect.NewError(connect.CodeUnavailable, errors.New("dial tcp 10.0.0.1:5432: refused"))
-	}
-	address, _ := start(t, open(t), slots)
-	_, err := say(t.Context(), address, token, "Go")
-	if connect.CodeOf(err) != connect.CodeInternal || strings.Contains(err.Error(), "10.0.0.1") {
-		t.Errorf("got %v", err)
-	}
-}
-
-// TestTypeScriptClient runs the end-to-end tests of packages/proto against
-// this server. It needs the JavaScript dependencies, so it has to be asked for.
-func TestTypeScriptClient(t *testing.T) {
-	if os.Getenv("GO_TEST_TYPESCRIPT") == "" {
-		t.Skip("GO_TEST_TYPESCRIPT is not set")
-	}
-	address, _ := start(t, open(t), business.Default())
-	cmd := exec.CommandContext(t.Context(), "pnpm", "run", "test:e2e")
-	cmd.Dir = "../../packages/proto"
-	cmd.Env = append(os.Environ(), "GO_SERVICE_URL="+address, "GO_SERVICE_TOKEN="+token)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
 	}
 }

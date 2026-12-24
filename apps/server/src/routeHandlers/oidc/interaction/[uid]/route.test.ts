@@ -4,6 +4,7 @@
 import { errors } from 'oidc-provider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { GET } from './route';
@@ -218,15 +219,8 @@ describe('GET /oidc/interaction/[uid]', () => {
     });
   });
 
-  // What oidc-provider throws: `message` is only `invalid_request`, the reason sits in
-  // `error_description`. A crawler replaying an old link carries no interaction cookie at all.
-  it.each([
-    'interaction session id cookie not found',
-    'interaction session not found',
-    'session not found',
-    'session principal changed',
-  ])('returns 400 when the provider reports "%s"', async (reason) => {
-    mocks.getInteractionDetails.mockRejectedValue(new errors.SessionNotFound(reason));
+  it('returns 400 when the interaction session is not found', async () => {
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const response = await GET(createRequest('uid-5'), createProps('uid-5'));
@@ -236,7 +230,7 @@ describe('GET /oidc/interaction/[uid]', () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it('keeps provider errors other than SessionNotFound a 500', async () => {
+  it('keeps other errors of the provider a 500', async () => {
     mocks.getInteractionDetails.mockRejectedValue(new errors.InvalidRequest('cookie parse'));
 
     const response = await GET(createRequest('uid-5'), createProps('uid-5'));

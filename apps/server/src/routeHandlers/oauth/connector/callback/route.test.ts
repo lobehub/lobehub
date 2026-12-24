@@ -189,6 +189,7 @@ describe('connector OAuth callback account check', () => {
     expect(body).toContain('"success":true');
     expect(mockValidateJWT).toHaveBeenCalledWith('desktop-token', {
       pathname: '/oauth/connector/callback',
+      verifier: 'connector-callback',
     });
     expect(mockAssertActive).toHaveBeenCalledWith({}, 'u1', { issuedAt: undefined });
   });

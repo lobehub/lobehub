@@ -43,8 +43,15 @@ describe('findAppSignInForAuthorization', () => {
     ).toBe(EXAMPLE_APP);
   });
 
+  it('matches the step of an authorization that began on the domain of the OIDC service', () => {
+    const step = '/oidc/app-sign-in/uid-1?client_id=example-desktop&state=s';
+    expect(findAppSignInForAuthorization(step)).toBe(EXAMPLE_APP);
+    expect(resolveSignInPath(step)).toBe('/signin/example');
+  });
+
   it('rejects other clients and other paths', () => {
     expect(findAppSignInForAuthorization('/oidc/auth?client_id=lobehub-desktop')).toBeUndefined();
+    expect(findAppSignInForAuthorization('/oidc/app-sign-in/uid-1')).toBeUndefined();
     expect(findAppSignInForAuthorization('/oidc/token?client_id=example-desktop')).toBeUndefined();
     expect(findAppSignInForAuthorization('/chat')).toBeUndefined();
   });

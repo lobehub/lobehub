@@ -4,13 +4,13 @@
   "private": true,
   "exports": {
     "./client": "./src/client.ts",
-    "./hello": "./src/gen/lobehub/hello/v1alpha1/hello_pb.ts"
+    "./oidc": "./src/oidc.ts",
+    "./server": "./src/server.ts"
   },
   "scripts": {
     "generate": "cd ../../proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 generate",
     "test": "bunx vitest run --silent='passed-only'",
-    "test:coverage": "bunx vitest run --coverage",
-    "test:e2e": "bunx vitest run --config vitest.e2e.config.mts"
+    "test:coverage": "bunx vitest run --coverage"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

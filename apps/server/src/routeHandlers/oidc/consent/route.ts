@@ -4,14 +4,18 @@ import debug from 'debug';
 import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
-import { isInteractionSessionGone } from '@/libs/oidc-provider/interactionSession';
-import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
+import { restartAuthorizationUrl, resumeLocation } from '@/libs/oidc-provider/restartAuthorization';
 import {
   clearCurrentOIDCSession,
   type OIDCSessionCookieContext,
 } from '@/libs/oidc-provider/session-cleanup';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
+import {
+  InteractionNotFoundError,
+  type OidcInteraction,
+  type OidcInteractionResult,
+} from '@/server/services/oidc/types';
 import { appendSetCookie, type RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-oidc:consent');
@@ -37,21 +41,26 @@ const WRONG_ORIGIN = {
  * for the signed-in account while the provider resumes the old one, which it rejects with
  * `accountId mismatch`; submitting a login for the new account instead makes the provider sign
  * the old one out and revoke its grants. Drop only this browser's provider session, keeping every
- * grant, and start the same authorization over so it runs for the signed-in account.
+ * grant, and start the same authorization over so it runs for the signed-in account. On the OIDC
+ * service's own domain there is no session to drop, and the one of this domain is not involved.
  */
 const restartWithoutStaleSession = async (
   request: RouteRequest,
-  params: Record<string, unknown>,
+  details: Pick<OidcInteraction, 'directUrl' | 'params'>,
 ) => {
   const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
-  await clearCurrentOIDCSession(await getServerDB(), {
-    getCookie: (name) => request.cookies.get(name)?.value ?? null,
-    setCookie: (...args) => cookieWrites.push(args),
-  });
+  if (!details.directUrl)
+    await clearCurrentOIDCSession(await getServerDB(), {
+      getCookie: (name) => request.cookies.get(name)?.value ?? null,
+      setCookie: (...args) => cookieWrites.push(args),
+    }).catch((error) => {
+      // Enough when the browser forgets the session.
+      if (cookieWrites.length === 0) throw error;
+    });
   log('Restarting the authorization without the stale OIDC session');
 
   const response = new Response(null, {
-    headers: { location: restartAuthorizationUrl(params) },
+    headers: { location: restartAuthorizationUrl(details) },
     status: 303,
   });
   for (const cookieWrite of cookieWrites) appendSetCookie(response, ...cookieWrite);
@@ -82,16 +91,6 @@ export async function POST(request: RouteRequest) {
         'Error: Interaction details not found - %s',
         error instanceof Error ? error.message : 'unknown error',
       );
-      if (isInteractionSessionGone(error)) {
-        return Response.json(
-          {
-            error: 'invalid_request',
-            error_description:
-              'Authorization session expired or invalid, please restart the authorization flow',
-          },
-          { status: 400 },
-        );
-      }
       throw error;
     }
 
@@ -100,7 +99,8 @@ export async function POST(request: RouteRequest) {
       prompt.name === 'consent' && isAcceptanceReviewClient(details.params.client_id as string)
         ? await reviewTargetOf(details.params.resource)
         : undefined;
-    let result;
+    let result: OidcInteractionResult | undefined;
+    let approvedBy: string | undefined;
     if (
       reviewTarget?.allowed === false &&
       reviewTarget.kind === 'acceptance' &&
@@ -113,7 +113,7 @@ export async function POST(request: RouteRequest) {
       log('Obtained userId: %s', userId);
 
       if (userId && details.session?.accountId && details.session.accountId !== userId) {
-        return await restartWithoutStaleSession(request, details.params);
+        return await restartWithoutStaleSession(request, details);
       }
 
       if (details.prompt.name === 'login') {
@@ -128,9 +128,8 @@ export async function POST(request: RouteRequest) {
             error: 'access_denied',
             error_description: 'No access to this acceptance',
           });
-          const { pathname, search, hash } = new URL(denied);
           return new Response(null, {
-            headers: { location: `${pathname}${search}${hash}` },
+            headers: { location: resumeLocation(denied, details) },
             status: 303,
           });
         }
@@ -153,10 +152,7 @@ export async function POST(request: RouteRequest) {
           });
         }
 
-        const grantId = await oidcService.grantConsentPrompt(userId!, details);
-        result = { consent: { grantId } };
-
-        log('Consent result prepared with grantId');
+        approvedBy = userId!;
       }
       log('User %s the authorization', consent);
     } else {
@@ -170,18 +166,27 @@ export async function POST(request: RouteRequest) {
 
     log('Interaction Result: %O', result);
 
-    const internalRedirectUrlString = await oidcService.getInteractionResult(uid, result);
+    const internalRedirectUrlString = approvedBy
+      ? await oidcService.approveConsent(details, approvedBy)
+      : await oidcService.getInteractionResult(uid, result!);
     log('OIDC Provider internal redirect URL string: %s', internalRedirectUrlString);
 
-    // The gateway rewrites Host on the way to the origin, so the server cannot tell which
-    // public origin the browser is on. A relative Location keeps it on the origin that holds
-    // the interaction cookies.
-    const { pathname, search, hash } = new URL(internalRedirectUrlString);
-    const location = `${pathname}${search}${hash}`;
+    const location = resumeLocation(internalRedirectUrlString, details);
 
     log('Redirecting to: %s', location);
     return new Response(null, { headers: { location }, status: 303 });
   } catch (error) {
+    // Also when the browser has gone on with an earlier answer meanwhile.
+    if (error instanceof InteractionNotFoundError) {
+      return Response.json(
+        {
+          error: 'invalid_request',
+          error_description:
+            'Authorization session expired or invalid, please restart the authorization flow',
+        },
+        { status: 400 },
+      );
+    }
     console.error('Error processing consent:', error);
     return Response.json(
       {
