@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
 
+import enChat from '../../../../../locales/en-US/chat.json';
+import zhChat from '../../../../../locales/zh-CN/chat.json';
+import { toRunningDisplayNameKey } from './constants';
 import {
   areWorkflowToolsComplete,
   formatReasoningDuration,
@@ -131,6 +134,57 @@ describe('tool display names', () => {
     expect(getToolDisplayName('mcp__lobe_cc__browser_read_page')).toBe('Read page text');
     // `snapshot` returns the a11y tree — say what the agent got, not the wire name.
     expect(getToolDisplayName('mcp__lobe_cc__browser_snapshot')).toBe('Read page elements');
+  });
+
+  it('reads a call in progress as in progress, and a settled one as done', () => {
+    const headline = (tool: Record<string, unknown>) =>
+      getWorkflowStreamingHeadlineState([
+        blk({ id: '0', tools: [{ arguments: '{}', id: 'tool-1', ...tool } as any] }),
+      ]);
+    const execute = { apiName: 'execute', identifier: 'some-database' };
+
+    expect(headline(execute)).toMatchObject({ fallbackTool: 'Running an operation' });
+    expect(headline({ ...execute, result: { content: LOADING_FLAT } })).toMatchObject({
+      fallbackTool: 'Running an operation',
+    });
+    expect(headline({ ...execute, result: { content: 'ok' } })).toMatchObject({
+      fallbackTool: 'Ran an operation',
+    });
+    // Stopped before it returned anything: no longer running.
+    expect(headline({ ...execute, intervention: { status: 'aborted' } })).toMatchObject({
+      fallbackTool: 'Ran an operation',
+    });
+    expect(headline({ apiName: 'mcp__lobe_cc__browser_navigate' })).toMatchObject({
+      fallbackTool: 'Opening page',
+    });
+  });
+
+  it('calls `execute` a calculation only for the calculator', () => {
+    expect(getToolDisplayName('execute', { identifier: 'builtin-calculator' })).toBe(
+      'Executed calculation',
+    );
+    // Messages stored before the tool was renamed.
+    expect(getToolDisplayName('execute', { identifier: 'lobe-calculator', isRunning: true })).toBe(
+      'Executing calculation',
+    );
+    expect(getToolDisplayName('execute', { identifier: 'some-database' })).toBe('Ran an operation');
+  });
+
+  it.each([
+    ['en-US', enChat],
+    ['zh-CN', zhChat],
+  ])('has in-progress copy for every label in %s', (_, locale) => {
+    const copy = locale as Record<string, string>;
+    const settledKeys = Object.keys(copy).filter((key) =>
+      key.startsWith('workflow.toolDisplayName.'),
+    );
+    expect(settledKeys.length).toBeGreaterThan(0);
+
+    const missing = settledKeys.filter((key) => {
+      const running = copy[toRunningDisplayNameKey(key)];
+      return !running || running === copy[key];
+    });
+    expect(missing).toEqual([]);
   });
 
   it('leaves unknown MCP tools on the title-case fallback', () => {
