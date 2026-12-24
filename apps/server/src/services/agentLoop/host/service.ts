@@ -36,7 +36,7 @@ export function createHostService(
   const events = new TurnEvents({
     ...common,
     attachTrace: (request) => attachTrace(request),
-    cancelTools: (dispatchIds) => tools.cancel(dispatchIds),
+    cancelTools: (parent, dispatchIds) => tools.cancel(parent, dispatchIds),
     followUps,
   });
   return {

@@ -195,11 +195,35 @@ export class ToolHost {
     }
   }
 
-  /** The `tool_cancelled` event. Reaches the replica that runs the call. */
-  async cancel(dispatchIds: string[]) {
-    const { store } = this.services;
+  /**
+   * The `tool_cancelled` event. Reaches the replica that runs the call, and the
+   * children the call waits for.
+   */
+  async cancel(parent: HostOperation, dispatchIds: string[]) {
+    const { children, store } = this.services;
     for (const id of dispatchIds) await store.set(cancelKey(id), '1', dayMs);
     await store.publish(JSON.stringify({ cancel: dispatchIds }));
+    await children.stopStarted(parent, dispatchIds);
+  }
+
+  /** Whoever comes last, the start or the cancellation, sees the other one. */
+  private startChild<T>({ operation, request }: PreparedCall, start: () => Promise<T>): Promise<T> {
+    const { children, store } = this.services;
+    const { dispatchId } = request;
+    const cancelled = async () => (await store.get(cancelKey(dispatchId))) !== null;
+    const work = async () => {
+      if (await cancelled()) throw new Error('The call was cancelled');
+      await keepParentCall(this.services, request);
+      const started = await start();
+      await untilDone('stop the children of a cancelled call', async () => {
+        if (await cancelled()) await children.stopStarted(operation, [dispatchId]);
+      });
+      return started;
+    };
+    const child = work();
+    // A cancelled tool does not wait for its start.
+    holdUntilSettled(child);
+    return child;
   }
 
   private listen() {
@@ -374,14 +398,9 @@ export class ToolHost {
         answered,
         children: {
           ...children,
-          startMember: async (...params) => {
-            await keepParentCall(this.services, request);
-            return children.startMember(...params);
-          },
-          startSubAgent: async (...params) => {
-            await keepParentCall(this.services, request);
-            return children.startSubAgent(...params);
-          },
+          startMember: (...params) => this.startChild(call, () => children.startMember(...params)),
+          startSubAgent: (...params) =>
+            this.startChild(call, () => children.startSubAgent(...params)),
         },
         cleared: (await store.get(clearedKey(dispatchId))) !== null,
         db,
@@ -434,7 +453,7 @@ export class ToolHost {
     const { anchors: members } = reply.row;
     // Before the reply, so that a lost process cannot leave a group without an end.
     if (members.some(({ settled }) => !settled))
-      await untilDone(() =>
+      await untilDone('end a group action', () =>
         groupStarted(this.services, dispatchId, request.scope!, {
           members,
           parentOperationId: operation.id,
@@ -549,12 +568,12 @@ function timeout(ms: number): AbortSignal {
 }
 
 /** For work nobody else repeats. */
-async function untilDone(work: () => Promise<void>) {
+async function untilDone(name: string, work: () => Promise<void>) {
   for (let delayMs = 500; ; delayMs = Math.min(delayMs * 2, 30_000)) {
     try {
       return await work();
     } catch (error) {
-      console.error('[AgentLoop] Cannot end a group action yet', error);
+      console.error(`[AgentLoop] Cannot ${name} yet`, error);
       await wait(delayMs);
     }
   }

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { SUB_AGENT_TIMEOUT_GRACE_MS } from '@lobechat/builtin-tool-lobe-agent';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -519,5 +520,76 @@ describe('an external agent', () => {
       dispatchId,
       success: true,
     });
+  });
+});
+
+describe('stopping the call that started them', () => {
+  const stop = async (...ids: string[]) =>
+    children.stopStarted((await parentOf()).operation, ids.length ? ids : [dispatchId]);
+  const stopped = () =>
+    signal.mock.calls
+      .map(([request]) => request as SignalRequest)
+      .map(({ kind, signalId, turnId: id }) => [kind.case, id, signalId]);
+  const end = (id: string) =>
+    db.update(agentOperations).set({ status: 'interrupted' }).where(eq(agentOperations.id, id));
+
+  it('stops the sub-agent of this call and no other, however often it is told', async () => {
+    await start();
+    const other = `op_go_${'c'.repeat(32)}`;
+    await children.startSubAgent(
+      { ...subAgent, title: 'Other', turnId: other },
+      { ...(await parentOf()), dispatchId: `${dispatchId}-other` },
+    );
+    await stop();
+    await stop();
+    expect(stopped()).toEqual([1, 2].map(() => ['stop', turnId, `stop:${turnId}`]));
+
+    signal.mockClear();
+    await end(turnId);
+    await stop();
+    await stop('dispatch-of-a-tool');
+    expect(signal).not.toHaveBeenCalled();
+  });
+
+  it('stops every member of a group action', async () => {
+    const second = `op_go_${'d'.repeat(32)}`;
+    await join();
+    await join({ agentId, turnId: second });
+    await stop();
+    expect(
+      stopped()
+        .map(([, id]) => id)
+        .sort(),
+    ).toEqual([turnId, second].sort());
+  });
+
+  it('is told again while Go cannot be reached', async () => {
+    await start();
+    signal.mockRejectedValue(new ConnectError('down', Code.Unavailable));
+    await expect(stop()).rejects.toThrow();
+  });
+
+  it('stops an external agent the way the previous engine does', async () => {
+    const { threadId } = await start({ agentId: externalId });
+    // Its process is alive, and nothing confirms that it was stopped.
+    await expect(stop()).rejects.toThrow('could not be stopped');
+    expect(await threadOf(threadId)).toMatchObject({ status: 'processing' });
+
+    // Nothing has kept it alive for long.
+    await db
+      .update(agentOperations)
+      .set({ updatedAt: new Date(0) })
+      .where(eq(agentOperations.id, 'op_external_1'));
+    await stop();
+    expect((await operationOf('op_external_1')).status).toBe('abandoned');
+    expect(await threadOf(threadId)).toMatchObject({ status: 'cancel' });
+    expect(signal).not.toHaveBeenCalled();
+    await stop();
+  });
+
+  it('leaves an external agent another call started alone', async () => {
+    await start({ agentId: externalId });
+    await stop(`${dispatchId}-other`);
+    expect((await operationOf('op_external_1')).status).toBe('running');
   });
 });

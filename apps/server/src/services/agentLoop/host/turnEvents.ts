@@ -53,7 +53,7 @@ export interface FollowUps {
 export interface EventServices extends RefreshServices {
   /** `TurnService.AttachTrace`. */
   attachTrace: (request: AttachTraceRequest) => Promise<unknown>;
-  cancelTools: (dispatchIds: string[]) => Promise<void>;
+  cancelTools: (parent: HostOperation, dispatchIds: string[]) => Promise<void>;
   db: LobeChatDatabase;
   followUps: FollowUps;
   /** `TurnService.Signal`. */
@@ -223,7 +223,7 @@ export class TurnEvents {
         return this.resume(op, scope!);
       }
       case 'toolCancelled': {
-        return this.services.cancelTools(kind.value.dispatchIds);
+        return this.services.cancelTools(op, kind.value.dispatchIds);
       }
       case 'stepCompleted': {
         // Go may report a step after the end. That must not replace the outcome.
