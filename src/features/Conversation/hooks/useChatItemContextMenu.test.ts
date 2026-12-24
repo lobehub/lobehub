@@ -7,6 +7,7 @@ import { useChatItemContextMenu } from './useChatItemContextMenu';
 const MSG_CONTENT_CLASSNAME = 'msg-content';
 
 const mocks = vi.hoisted(() => ({
+  go: false,
   messages: {} as Record<string, any>,
   forkTopic: vi.fn(),
   openShareMessageModal: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/features/Conversation/Error/heterogeneous', () => ({
   resolveHeteroErroredStepId: () => undefined,
 }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => mocks.go }));
 vi.mock('@/libs/contextMenu', () => ({ showContextMenu: mocks.showContextMenu }));
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: object) => unknown) => selector({ forkTopic: mocks.forkTopic }),
@@ -66,6 +68,7 @@ vi.mock('../store', async () => {
   const alwaysFalse = () => () => false;
 
   return {
+    contextSelectors: { agentId: () => 'agent-1' },
     createStore: vi.fn(),
     dataSelectors,
     messageStateSelectors: {
@@ -107,7 +110,11 @@ const rightClickAndChoose = (id: string, key: string) => {
   target.remove();
 };
 
-it('forks the last real result when an assistant hosts a steered continuation', async () => {
+it.each([
+  [true, 'result'],
+  [false, 'reply'],
+])('forks a reply that hosts a steered continuation (Go topic: %s)', async (go, anchor) => {
+  mocks.go = go;
   mocks.messages = {
     reply: { id: 'reply', role: 'assistant', content: 'first' },
     steer: { id: 'steer', role: 'user', metadata: { steer: true } },
@@ -118,7 +125,7 @@ it('forks the last real result when an assistant hosts a steered continuation', 
     },
   };
   rightClickAndChoose('reply', 'fork');
-  await vi.waitFor(() => expect(mocks.forkTopic).toHaveBeenCalledWith('result'));
+  await vi.waitFor(() => expect(mocks.forkTopic).toHaveBeenLastCalledWith(anchor));
 });
 
 describe('useChatItemContextMenu share', () => {

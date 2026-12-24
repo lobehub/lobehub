@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   activeTopicId: 'tpc-source' as string | undefined,
   forkTopic: vi.fn(),
   displayMessages: [] as unknown[],
+  go: false,
   isGroupSession: false,
   isThreadMode: false,
 }));
@@ -25,6 +26,8 @@ vi.mock('@/store/chat', () => ({
     selector({ activeTopicId: mocks.activeTopicId, forkTopic: mocks.forkTopic }),
 }));
 
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => mocks.go }));
+
 vi.mock('@/store/session', () => ({
   useSessionStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
@@ -34,6 +37,7 @@ vi.mock('@/store/session/selectors', () => ({
 }));
 
 vi.mock('../../../../store', async () => ({
+  contextSelectors: { agentId: () => 'agent-1' },
   dataSelectors: (await import('../../../../store/slices/data/selectors')).dataSelectors,
   useConversationStore: (selector: (s: unknown) => unknown) =>
     selector({ displayMessages: mocks.displayMessages, compressedHistoryPages: {} }),
@@ -60,6 +64,7 @@ describe('forkAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.activeTopicId = 'tpc-source';
+    mocks.go = false;
     mocks.isGroupSession = false;
     mocks.isThreadMode = false;
   });
@@ -86,8 +91,9 @@ describe('forkAction', () => {
   });
 
   it.each(['group', 'assistant'] as const)(
-    'follows a folded steer on a %s host even if it ends in tools',
+    'follows a folded steer on a %s host of a Go topic even if it ends in tools',
     async (role) => {
+      mocks.go = true;
       const host = { id: 'msg-head', content: 'first' };
       for (const [tail, expected] of [
         [{ id: 'msg-after-steer', role: 'assistant', content: 'after' }, 'msg-after-steer'],
@@ -112,7 +118,8 @@ describe('forkAction', () => {
   it.each([
     [['msg-result', undefined], 'msg-result'],
     [[undefined, undefined], 'msg-latest-call'],
-  ] as const)('uses the real boundary of a partial tool step %j', async (results, expected) => {
+  ] as const)('uses the real boundary of a partial Go tool step %j', async (results, expected) => {
+    mocks.go = true;
     const data = {
       children: [
         { id: 'msg-head', content: 'before' },
@@ -124,6 +131,15 @@ describe('forkAction', () => {
       await action!.handleClick!();
     });
     expect(mocks.forkTopic).toHaveBeenCalledWith(expected);
+  });
+
+  it('stays on the selected reply when a steered answer is folded under it', async () => {
+    const answer = { content: 'after', id: 'msg-after-steer', role: 'assistant' };
+    const action = build({ content: 'first' }, 'assistant', 'msg-head', answer);
+    await act(async () => {
+      await action!.handleClick!();
+    });
+    expect(mocks.forkTopic).toHaveBeenCalledWith('msg-head');
   });
 
   it('anchors on the trailing tool result when the reply ends on a tool step', async () => {
