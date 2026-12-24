@@ -125,6 +125,20 @@ describe('AgentDocumentsService per-document size limit', () => {
     expect(model.update).toHaveBeenCalled();
   });
 
+  // The stored body was serialized by the page editor; the rewrite's comes from
+  // the headless editor and can be bigger for the same or shorter text.
+  it('allows a shorter agent rewrite whose editor JSON came back bigger', async () => {
+    model.findById.mockResolvedValue({
+      ...doc,
+      content: 'x'.repeat(30),
+      editorData: editorDataOf('x'.repeat(20)),
+    });
+
+    await service().replaceDocumentContentById('agent-doc-1', 'x'.repeat(25), 'agent-1');
+
+    expect(model.update).toHaveBeenCalled();
+  });
+
   it('saves an agent rewrite that grows the document into the grace band', async () => {
     check.mockResolvedValue({ limit: bytesOf('x'.repeat(19)), plan: 'free' });
 

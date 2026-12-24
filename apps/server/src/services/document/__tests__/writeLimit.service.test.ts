@@ -249,6 +249,36 @@ describe('DocumentService per-document size limit', () => {
       });
     });
 
+    // The editor's plugins normalize a page when it saves: the JSON can come back
+    // ~4.5% bigger even though the user shortened it.
+    it('saves a shorter over-limit page whose normalized JSON is bigger', async () => {
+      const stored = longEditorData(1000);
+      documentModel.findById.mockResolvedValue({
+        content: 'y'.repeat(1000),
+        editorData: stored,
+        fileType: 'custom/document',
+        id: 'doc-1',
+        updatedAt: new Date(),
+      });
+      const normalized = {
+        root: {
+          ...stored.root,
+          children: [{ ...stored.root.children[0], direction: 'ltr', format: '', indent: 0 }],
+          direction: 'ltr',
+        },
+      };
+      refuse();
+
+      const result = await service().updateDocument('doc-1', {
+        content: 'y'.repeat(990),
+        editorData: normalized,
+      });
+
+      expect(bytesOf(normalized)).toBeGreaterThan(bytesOf(stored));
+      expect(documentModel.update).toHaveBeenCalled();
+      expect(result.size).toMatchObject({ bodyBytes: bytesOf(normalized), state: 'blocked' });
+    });
+
     it('measures a stored body in S3 by its recorded size', async () => {
       documentModel.findById.mockResolvedValue({
         bodyBytes: 5000,

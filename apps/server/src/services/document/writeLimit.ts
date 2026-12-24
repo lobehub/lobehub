@@ -16,8 +16,16 @@ import { checkDocumentSizeLimit } from '@/business/server/document/writeLimit';
 export interface AssertDocumentWriteWithinSizeLimitParams {
   /** UTF-8 bytes of the body after the write; see {@link documentBodyBytes}. */
   bodyBytes: number;
+  /**
+   * Length of the written content (Markdown) when the write carries it. With
+   * {@link previousContentLength} it tells a page that grew from one whose
+   * editor JSON only came back bigger; see {@link writeGrowsBody}.
+   */
+  contentLength?: number;
   /** Bytes before the write; `0` for a new document. */
   previousBytes?: number;
+  /** Length of the stored content (Markdown) before the write. */
+  previousContentLength?: number;
   /** Defaults to `user`; pass `system` for writes the user did not ask for. */
   source?: DocumentWriteSource;
   userId: string;
@@ -40,6 +48,31 @@ export const documentBodyBytes = (body?: MeasuredDocumentBody | null, json?: str
   if (json !== undefined) return Buffer.byteLength(json);
   if (body?.editorData != null) return Buffer.byteLength(JSON.stringify(body.editorData));
   return Buffer.byteLength(body?.content ?? '');
+};
+
+/**
+ * Whether a write grows the body: its bytes grew and, when both lengths are
+ * known, its content did too. The editor's plugins normalize a page when it
+ * saves, so a page the user shortened can come back with bigger JSON (about
+ * 4.5% on a first save); that is not growth. Past 10% more bytes the body grew
+ * whatever the content says: normalization never adds that much, and a client
+ * could otherwise send short content beside a large body.
+ */
+const writeGrowsBody = ({
+  bodyBytes,
+  contentLength,
+  previousBytes,
+  previousContentLength,
+}: {
+  bodyBytes: number;
+  contentLength?: number;
+  previousBytes: number;
+  previousContentLength?: number;
+}) => {
+  if (bodyBytes <= previousBytes) return false;
+  if (contentLength === undefined || previousContentLength === undefined) return true;
+  if (bodyBytes * 10 > previousBytes * 11) return true;
+  return contentLength > previousContentLength;
 };
 
 /** Where `bodyBytes` stands against `limit`; integer math, so 80% / 110% are exact. */
@@ -108,13 +141,15 @@ export const formatDocumentCountLimitMessage = ({
  * Measures a write against the caller's per-document size limit and returns
  * where the body stands, for the save response. Refuses (`BAD_REQUEST`,
  * {@link DOCUMENT_SIZE_LIMIT_EXCEEDED}) only a write that grows the body past
- * 110% of the limit: a write that does not grow it always passes, so a document
+ * 110% of the limit ({@link writeGrowsBody}): a write that does not grow it always passes, so a document
  * already over stays editable and can be shrunk, and reports `blocked`. System
  * writes pass without asking the plan and report no limit.
  */
 export const assertDocumentWriteWithinSizeLimit = async ({
   bodyBytes,
+  contentLength,
   previousBytes = 0,
+  previousContentLength,
   source = 'user',
   userId,
   workspaceId,
@@ -129,7 +164,11 @@ export const assertDocumentWriteWithinSizeLimit = async ({
     workspaceId,
   });
   const state = documentSizeStateOf(bodyBytes, limit);
-  if (state !== 'blocked' || limit === null || bodyBytes <= previousBytes) {
+  if (
+    state !== 'blocked' ||
+    limit === null ||
+    !writeGrowsBody({ bodyBytes, contentLength, previousBytes, previousContentLength })
+  ) {
     return { bodyBytes, limit, plan, state };
   }
 
