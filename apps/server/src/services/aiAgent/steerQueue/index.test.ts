@@ -497,6 +497,19 @@ describe('startQueuedFollowUp', () => {
     );
   });
 
+  it('starts the first follow-up even when returning the ones behind it fails', async () => {
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'queue' as const },
+      followUp('b', 2, {}),
+    ]);
+    settle.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }))).resolves.toEqual({
+      operationId: 'op-2',
+    });
+    expect(startComposerRun).toHaveBeenCalledTimes(1);
+  });
+
   it('hands restored entries to a competing Go turn without replaying the old run', async () => {
     const next = 'op_go_' + 'b'.repeat(32);
     drain.mockResolvedValue([followUp('a', 1, {})]);

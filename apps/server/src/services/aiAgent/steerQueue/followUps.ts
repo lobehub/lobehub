@@ -128,7 +128,6 @@ async function storeFollowUp(
       ctx.userId,
       behindOperationId,
     )) &&
-    (await completedNormally(ctx, ctx.userId, behindOperationId)) &&
     (await redisService.steerQueue.remove(scope, entry.id))
   )
     return { queued: false, reason: 'idle' };
