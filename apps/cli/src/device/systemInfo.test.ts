@@ -41,6 +41,7 @@ describe('probeNativeRuntimes', () => {
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
       'hetero-caller-tools-v1',
+      'own-run-credentials-v1',
     ]);
     /** @example Resolution PATH is carried into the exact probed executable. */
     expect(codexProbe.options).toHaveBeenCalledWith(
@@ -65,6 +66,7 @@ describe('probeNativeRuntimes', () => {
         'codex-account-routing-v1',
         'deny-tool-permissions-v1',
         'hetero-caller-tools-v1',
+        'own-run-credentials-v1',
       ],
     });
     /** @example A failed probe does not leave its subprocess alive. */
@@ -96,6 +98,7 @@ describe('probeNativeRuntimes', () => {
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
       'hetero-caller-tools-v1',
+      'own-run-credentials-v1',
     ]);
     /** @example Timeout releases the owned native process. */
     expect(codexProbe.close).toHaveBeenCalledOnce();

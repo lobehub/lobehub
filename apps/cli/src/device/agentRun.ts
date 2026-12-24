@@ -12,6 +12,7 @@ import {
   checkCodexAccountRouting,
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
+import { runCredentialSpawnEnv } from '@lobechat/device-control/run-credentials';
 import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import {
   buildClaudeCodeEntrypointEnv,
@@ -43,7 +44,6 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
-import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
   /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */

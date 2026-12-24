@@ -224,9 +224,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeMessageApi(platform, apiName, payload),
     );
 
-    // Wire up agent run handler
     srv.setAgentRunHandler((request) =>
       executeGatewayAgentRun(request, {
+        getAccessToken: () => this.remoteServerConfigCtr.getAccessToken(),
         gatewayRuns: this.gatewayRuns,
         getServerUrl: () => this.remoteServerConfigCtr.getRemoteServerUrl(),
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
