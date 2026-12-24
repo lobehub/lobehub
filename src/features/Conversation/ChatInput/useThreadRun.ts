@@ -1,14 +1,12 @@
 import type { ConversationContext } from '@lobechat/types';
-import useSWR from 'swr';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useLoopBinding } from '@/hooks/useLoopBinding';
-import { gatewayKeys } from '@/libs/swr/keys';
-import { createLoopClient } from '@/services/agentLoop';
 import { useChatStore } from '@/store/chat';
 import { gatewayFeedSelectors } from '@/store/chat/selectors';
 
+import { threadRuns } from '../store/loopThreadProjection';
 import { loopForTopic } from './loopRun';
 
 /**
@@ -26,13 +24,12 @@ export const useThreadRun = ({ agentId, agentShareId, threadId, topicId }: Conve
       0,
     ),
   );
-  const { data } = useSWR(
+  const { data } = threadRuns.useReplica(
     go && topicId && threadId && !agentShareId && !connected
-      ? gatewayKeys.threadRun(workspaceId, topicId, threadId, changedAt)
+      ? { changedAt, threadId, topicId, workspaceId }
       : null,
-    () => createLoopClient(workspaceId).threadRun({ threadId: threadId!, topicId: topicId! }),
     { revalidateOnFocus: false },
   );
-  const running = data?.runningOperation;
+  const running = data?.changedAt === changedAt ? data.runningOperation : undefined;
   useGatewayReconnect(topicId, running?.agentId === agentId ? running : undefined, agentId);
 };
