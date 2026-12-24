@@ -119,6 +119,34 @@ describe('inspectSnapshot', () => {
     expect(snap.steps[1].context).toBeUndefined();
   });
 
+  it('shows a step of the previous engine as it was recorded', () => {
+    const tools = [{ function: { name: 'search' }, type: 'function' }];
+    const input = { model: 'm', temperature: 1, toolsConfig: { tools: ['search'] } };
+    const later = {
+      context: { payload: { messageCount: 2 }, phase: 'tool_result' },
+      contextEngine: { input, output: [] },
+    };
+    const snap = snapshot([{ context: { payload: { tools }, phase: 'user_input' } }, later]);
+    const view = (opts: Parameters<typeof inspectSnapshot>[1]) =>
+      inspectSnapshot(snap, { ...opts, step: '1' });
+
+    expect(JSON.parse(view({ json: true }))).toMatchObject(later);
+    expect(JSON.parse(view({ json: true })).context).toEqual(later.context);
+    expect(JSON.parse(view({ json: true, payloadTools: true }))).toEqual({
+      toolsConfig: input.toolsConfig,
+    });
+    expect(view({ payloadTools: true })).not.toContain('LLM Payload Functions');
+    expect(view({ payload: true })).not.toMatch(/Generation parameters|LLM payload functions/);
+    expect(view({ context: true })).not.toContain('"tools"');
+  });
+
+  it('reads the leading number of a step', () => {
+    expect(JSON.parse(inspectSnapshot(snapshot([{}, {}]), { json: true, step: '1x' }))).toEqual(
+      expect.objectContaining({ stepIndex: 1 }),
+    );
+    expect(() => inspectSnapshot(snapshot([{}]), { step: 'x' })).toThrow(/Step NaN not found/);
+  });
+
   it('surfaces the payload tools recorded on the step', () => {
     const tools = [{ function: { name: 'search' }, type: 'function' }];
     const snap = snapshot([{ context: { payload: { tools }, phase: 'x' } }]);

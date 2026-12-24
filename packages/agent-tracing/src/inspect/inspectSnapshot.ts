@@ -1,5 +1,5 @@
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
-import { modelPayloadAt, resolvedContext } from '../utils/modelPayload';
+import { resolvedContext, shownTools } from '../utils/modelPayload';
 import {
   analyzeAgentSignal,
   renderAgentSignal,
@@ -90,13 +90,6 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
   return inspectSteps(snapshot.steps, opts, selection);
 }
 
-function index(value: string) {
-  const parsed = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed > 2_147_483_647)
-    throw new InspectError('Expected a non-negative step index.');
-  return parsed;
-}
-
 /** A single-step view needs only these steps of a single publication. */
 export function inspectStepQuery(opts: InspectOptions) {
   if (opts.agentSignal) return;
@@ -110,8 +103,8 @@ export function inspectStepQuery(opts: InspectOptions) {
       : undefined);
   if (step === undefined) return;
   return {
-    stepIndex: index(step),
-    compareTo: opts.diff === undefined ? undefined : index(opts.diff),
+    stepIndex: Number.parseInt(step, 10),
+    compareTo: opts.diff === undefined ? undefined : Number.parseInt(opts.diff, 10),
   };
 }
 
@@ -151,7 +144,7 @@ export function inspectSteps(
     if (opts.json) {
       const ceEvent = resolveCeSnapshot(step, steps) as any;
       return json({
-        payloadTools: modelPayloadAt(steps, step.stepIndex).tools,
+        payloadTools: shownTools(step, steps),
         toolsConfig: ceEvent?.input?.toolsConfig,
       });
     }

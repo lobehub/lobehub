@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { log } from '../../../utils/logger';
 import { registerOpInspectCommand } from './inspect';
 import { registerOpReplayCommand } from './replay';
 import { resolveTraceTarget } from './selection';
@@ -61,9 +62,54 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  mocks.full.mockReset();
+});
+
+describe('traces of the previous engine', () => {
+  const legacy = 'op_1_agt_a_tpc_b_c';
+
+  it.each([
+    ['inspect', '--diff', '1'],
+    ['inspect', '--step', '-1'],
+    ['replay', '--all-steps', '--step', '1'],
+  ])(
+    'looks for the snapshot before it checks the options of %s %s %s',
+    async (command, ...args) => {
+      mocks.full.mockRejectedValue(new Error('No snapshot found'));
+      await expect(run(command, legacy, ...args)).rejects.toThrow('No snapshot found');
+    },
+  );
+
+  it('accepts a step the way it always did', async () => {
+    mocks.full.mockResolvedValue({
+      model: 'm',
+      operationId: legacy,
+      provider: 'openai',
+      steps: [{ ...step(1), loop: undefined }],
+    });
+    mocks.chat.mockResolvedValueOnce(
+      Response.json({
+        choices: [{ message: { content: 'done' } }],
+        usage: { completion_tokens: 1, prompt_tokens: 5, total_tokens: 6 },
+      }),
+    );
+    await run('replay', legacy, '--step', '1.5');
+    expect(output.join('\n')).toContain('in 5  out 1');
+    expect(output.join('\n')).not.toContain('total 6');
+  });
 });
 
 describe('selected Go trace steps', () => {
+  it.each(['-1', 'x'])('refuses step %s without a request', async (value) => {
+    const report = vi.spyOn(log, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    await expect(run('inspect', operationId, '--step', value)).rejects.toThrow('exit 1');
+    expect(report).toHaveBeenCalledWith('Expected a non-negative step index.');
+    expect(mocks.read).not.toHaveBeenCalled();
+  });
+
   it('resolves an unambiguous message to one authorized inspection, without issuing a model call', async () => {
     mocks.find.mockResolvedValueOnce({ data: [{ operationId }, { operationId }] });
     await run('inspect', 'msg_source', '--step', '0', '--json');

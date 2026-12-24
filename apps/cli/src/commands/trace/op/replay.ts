@@ -69,9 +69,8 @@ async function replaySource(
 const DEFAULT_JUDGE_MODEL = 'openai/gpt-4o-mini';
 
 const parseIntOption = (name: string) => (value: string) => {
-  const parsed = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed > 2_147_483_647)
-    throw new InvalidArgumentError(`${name} must be a non-negative integer`);
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) throw new InvalidArgumentError(`${name} must be an integer`);
   return parsed;
 };
 
@@ -131,6 +130,8 @@ export function registerOpReplayCommand(parent: Command) {
           tools: boolean;
         },
       ) => {
+        const source = await resolveTraceTarget(target, options.operation);
+        const { snapshot, full } = await replaySource(source, options.step);
         const allSteps = Boolean(options.allSteps);
 
         if (allSteps && options.step !== undefined) {
@@ -139,8 +140,6 @@ export function registerOpReplayCommand(parent: Command) {
           return;
         }
 
-        const source = await resolveTraceTarget(target, options.operation);
-        const { snapshot, full } = await replaySource(source, options.step);
         const call = allSteps ? undefined : selectFrozenCall(snapshot, options.step);
 
         if (!allSteps && !call) {
@@ -230,6 +229,7 @@ export function registerOpReplayCommand(parent: Command) {
               connection,
               criteria: options.judge,
               judgeModel,
+              loop: call.loop,
             });
           }
 

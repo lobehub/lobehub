@@ -199,4 +199,24 @@ describe('opaque turn ids', () => {
     ).toBeUndefined();
     expect(request).not.toHaveBeenCalled();
   });
+
+  it('names the address of a download of the previous engine only', async () => {
+    const url = 'https://storage.example.com/file?signature=secret';
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => new Response('', { status: 403 })),
+    );
+    const load = async (id: string) =>
+      loadSnapshot(id, {
+        allowDownload: true,
+        resolveDownloadUrl: async () => url,
+        rootDir: await makeRoot(),
+      });
+    await expect(load('op_1_agt_a_tpc_b_c')).rejects.toThrow(`URL: ${url}`);
+    expect(report).toHaveBeenLastCalledWith(`↓ Downloading: ${url}`);
+    await expect(load(operationId)).rejects.toThrow(`for ${operationId}: 403`);
+    expect(report).toHaveBeenLastCalledWith(`↓ Downloading: ${operationId}`);
+    report.mockRestore();
+  });
 });

@@ -1,6 +1,6 @@
 import { type MatchContext } from '@lobechat/eval-rubric';
 
-import { replayChatUrl, type ReplayUsage, replayUsage } from './transport';
+import { goReplayRequest, replayChatUrl, type ReplayUsage, replayUsage } from './transport';
 
 const JUDGE_SCHEMA_NAME = 'eval_judge_score';
 
@@ -13,12 +13,15 @@ export const createJudgeContext = ({
   fetch: fetchImpl = fetch,
   headers,
   judgeModel,
+  loop,
   reportUsage,
   serverUrl,
 }: {
   fetch?: typeof fetch;
   headers: Record<string, string>;
   judgeModel: { model: string; provider: string };
+  /** The judged call was recorded by the Go engine. */
+  loop?: boolean;
   reportUsage?: (value: ReplayUsage) => void;
   serverUrl: string;
 }): MatchContext => ({
@@ -36,7 +39,7 @@ export const createJudgeContext = ({
       }),
       headers,
       method: 'POST',
-      redirect: 'error',
+      ...(loop && goReplayRequest),
     });
 
     if (!res.ok) throw new Error(`Judge request failed: ${res.status} ${await res.text()}`);

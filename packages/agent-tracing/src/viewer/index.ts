@@ -2,7 +2,7 @@ import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, SnapshotSummary, StepSnapshot } from '../types';
 import { resolveContextEngineSteps } from '../utils/contextEngine';
-import { modelPayloadAt, resolvedContext } from '../utils/modelPayload';
+import { modelPayloadAt, resolvedContext, shownTools } from '../utils/modelPayload';
 import { reconstructMessages } from '../utils/reconstruct';
 
 export { analyzeAgentSignal, renderAgentSignal } from './agentSignal';
@@ -97,28 +97,44 @@ function formatCost(cost: number): string {
 const count = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-function getStepCacheStats(step: StepSnapshot) {
+interface StepCacheStats {
+  read?: { cached: number; miss: number; total: number };
+  write?: number;
+}
+
+/** What the previous engine recorded on the result event of a step. */
+function runtimeCacheStats(step: StepSnapshot): StepCacheStats | undefined {
+  const usage = (step.events?.find((e) => e.type === 'llm_result') as any)?.result?.usage;
+  if (!usage) return;
+  const cached = usage.inputCachedTokens ?? 0;
+  const total = usage.inputTextTokens ?? usage.totalInputTokens ?? step.inputTokens ?? 0;
+  if (total === 0) return;
+  return { read: { cached, miss: usage.inputCacheMissTokens ?? total - cached, total } };
+}
+
+function getStepCacheStats(step: StepSnapshot): StepCacheStats | undefined {
+  if (!step.loop) return runtimeCacheStats(step);
   if (
     step.stepType !== 'call_llm' ||
-    ['not_sent', 'rejected'].includes(String(step.loop?.disposition))
+    ['not_sent', 'rejected'].includes(String(step.loop.disposition))
   )
     return;
   // Older Go archives have sparse wire counters only. Do not use a legacy
   // zero placeholder, or text input alone, as the full input denominator.
-  const wire = step.loop?.usage as Record<string, unknown> | undefined;
+  const wire = step.loop.usage as Record<string, unknown> | undefined;
   const event = step.events?.findLast((e) => e.type === 'llm_result');
   const result = event?.result as { usage?: Record<string, unknown> } | undefined;
   const usage = result?.usage;
   if (wire?.source === 'estimated' || usage?.source === 'estimated') return {};
-  if (step.loop?.disposition === 'unknown' && !wire && !usage) return;
+  if (step.loop.disposition === 'unknown' && !wire && !usage) return;
   const cached = usage?.inputCachedTokens ?? wire?.cache_read;
-  const total =
-    usage?.totalInputTokens ??
-    wire?.input_tokens ??
-    (step.loop || !step.inputTokens ? undefined : step.inputTokens);
+  const total = usage?.totalInputTokens ?? wire?.input_tokens;
   const write = usage?.inputWriteCacheTokens ?? wire?.cache_write;
   return {
-    read: count(cached) && count(total) && cached <= total ? { cached, total } : undefined,
+    read:
+      count(cached) && count(total) && cached <= total
+        ? { cached, miss: total - cached, total }
+        : undefined,
     write: count(write) && (!count(total) || write <= total) ? write : undefined,
   };
 }
@@ -268,7 +284,7 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
   for (const step of snapshot.steps) {
     const cache = getStepCacheStats(step);
     if (!cache) continue;
-    requests++;
+    if (step.loop) requests++;
     if (cache.read) {
       readReports++;
       totalCached += cache.read.cached;
@@ -309,16 +325,18 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
 
 function renderLlmStep(lines: string[], step: StepSnapshot, prefix: string): void {
   const tokenInfo: string[] = [];
-  if (count(step.inputTokens)) tokenInfo.push(`in:${formatTokens(step.inputTokens)}`);
-  if (count(step.outputTokens)) tokenInfo.push(`out:${formatTokens(step.outputTokens)}`);
+  // Only the Go engine tells a measured zero from an absent count.
+  const shown = (value: unknown): value is number => (step.loop ? count(value) : !!value);
+  if (shown(step.inputTokens)) tokenInfo.push(`in:${formatTokens(step.inputTokens)}`);
+  if (shown(step.outputTokens)) tokenInfo.push(`out:${formatTokens(step.outputTokens)}`);
 
   const cache = getStepCacheStats(step);
   const cacheParts: string[] = [];
   if (cache?.read && cache.read.total > 0) {
-    const { cached, total } = cache.read;
+    const { cached, miss, total } = cache.read;
     cacheParts.push(`cache:${formatCacheRate(cached / total)}`);
     if (cached > 0) cacheParts.push(dim(`hit:${formatTokens(cached)}`));
-    if (total > cached) cacheParts.push(dim(`miss:${formatTokens(total - cached)}`));
+    if (miss > 0) cacheParts.push(dim(`miss:${formatTokens(miss)}`));
   }
   if (cache?.write !== undefined) cacheParts.push(dim(`write:${formatTokens(cache.write)}`));
   const cacheLabel = cacheParts.length > 0 ? `  ${cacheParts.join(' ')}` : '';
@@ -581,7 +599,7 @@ export function renderPayloadTools(step: StepSnapshot, allSteps?: StepSnapshot[]
   }
 
   // Section 2: Actual function definitions in LLM payload
-  const payloadTools = modelPayloadAt(allSteps ?? [step], step.stepIndex).tools;
+  const payloadTools = shownTools(step, allSteps ?? [step]);
   if (payloadTools && payloadTools.length > 0) {
     if (lines.length > 0) lines.push('');
     lines.push(bold('LLM Payload Functions') + `  ${dim(`(${payloadTools.length} functions)`)}`);
@@ -623,7 +641,7 @@ export function renderPayload(step: StepSnapshot, allSteps?: StepSnapshot[]): st
   if (input.model) lines.push(`${bold('Model:')} ${cyan(input.model)}`);
   if (input.provider) lines.push(`${bold('Provider:')} ${input.provider}`);
 
-  const payload = modelPayloadAt(allSteps ?? [step], step.stepIndex);
+  const payload = step.loop ? modelPayloadAt(allSteps ?? [step], step.stepIndex) : {};
   if (payload.params)
     lines.push(`${bold('Generation parameters')}  ${JSON.stringify(payload.params)}`);
   if (payload.tools)

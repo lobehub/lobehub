@@ -19,6 +19,9 @@ export const replayUsage = (value: unknown): ReplayUsage | undefined => {
   return { promptTokens, completionTokens, totalTokens };
 };
 
+/** Credentials of a Go replay stay with the server they were made for. */
+export const goReplayRequest = { redirect: 'error' } as const;
+
 /** Replay and grading use the same authenticated, model-only route. */
 export const replayChatUrl = (serverUrl: string, provider: string) => {
   if (!provider || provider === '.' || provider === '..' || /[\\/?#]/.test(provider))
