@@ -328,7 +328,7 @@ const speakingMembers =
       },
       replies: [
         ...members.flatMap(({ replies }, index) => [
-          call(`call_${index}`, 'lobe-group-management____speak', {
+          call(`call_${index}`, 'builtin-group-management____speak', {
             agentId: memberId(index),
             instruction: 'Compute it.',
           }),
