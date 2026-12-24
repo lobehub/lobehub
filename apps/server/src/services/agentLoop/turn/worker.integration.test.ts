@@ -4,8 +4,9 @@
  *
  * Runs like start/parity.integration.test.ts.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
+import { buildLlmRelayChannelId, llmRelayChannelScope } from '@lobechat/agent-gateway-client';
 import { countRequestPayloadTokens } from '@lobechat/context-engine';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { and, asc, eq } from 'drizzle-orm';
@@ -528,6 +529,12 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
       const task = await run.execSubAgentTask({
         agentId: id,
         instruction: content,
+        // A window with a provider of its own offers it for any mention.
+        llmExecutor: { capabilities: [], clientId: 'window', providers: ['ollama'] },
+        llmRelayChannel: buildLlmRelayChannelId(
+          userId,
+          `${llmRelayChannelScope()}-${randomUUID()}`,
+        ),
         parentMessageId: pair.assistantMessageId,
         parentOperationId: 'op_of_the_tab',
         title: content,
@@ -640,47 +647,93 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
       });
     });
 
+    /** Queued in the database, so that no computer has to take it. */
+    const hostExternal = () => {
+      const hosted = { delivery: 'inbox', externalAgentId: 'dot', type: 'external' };
+      return db
+        .update(agents)
+        .set({
+          agencyConfig: { heterogeneousProvider: hosted as never },
+          updatedAt: new Date('2026-01-01'),
+        })
+        .where(eq(agents.id, externalId));
+    };
+    /** What the computer of an external agent reports. */
+    const reports = ({
+      assistantMessageId,
+      operationId,
+    }: {
+      assistantMessageId: string;
+      operationId: string;
+    }) => {
+      const external = new HeterogeneousAgentService(db, userId);
+      const run = {
+        agentType: 'claude-code' as const,
+        assistantMessageId,
+        operationId,
+        topicId,
+      };
+      return {
+        ends: () => external.heteroFinish({ ...run, result: 'success' }),
+        says: (content: string) =>
+          external.heteroIngest({
+            ...run,
+            events: [
+              {
+                data: { chunkType: 'text', content },
+                operationId,
+                stepIndex: 0,
+                timestamp: Date.now(),
+                type: 'stream_chunk',
+              },
+            ],
+          }),
+      };
+    };
+
     it('runs an external agent that reports to the server, and the conversation goes on', async () => {
       await compare(async (engine) => {
         await prepare(engine);
-        // Queued in the database, so that no computer has to take it.
-        const hosted = { delivery: 'inbox' as const, externalAgentId: 'dot', type: 'external' };
-        await db
-          .update(agents)
-          .set({ agencyConfig: { heterogeneousProvider: hosted as never } })
-          .where(eq(agents.id, externalId));
+        await hostExternal();
         vendor.plan([{ text: 'I can write.' }, { text: 'Blue is calm.' }]);
         await say('What can you do?');
         await settled();
         const task = await mention(externalId, 'Look at the code.');
         expect(task.engine).toBeUndefined();
-        // What its computer reports: a piece of the answer, then the end.
-        const { assistantMessageId, operationId } = task;
-        const external = new HeterogeneousAgentService(db, userId);
-        await external.heteroIngest({
-          agentType: 'claude-code',
-          assistantMessageId,
-          events: [
-            {
-              data: { chunkType: 'text', content: 'It is fine.' },
-              operationId,
-              stepIndex: 0,
-              timestamp: Date.now(),
-              type: 'stream_chunk',
-            },
-          ],
-          operationId,
-          topicId,
-        });
-        await external.heteroFinish({
-          agentType: 'claude-code',
-          assistantMessageId,
-          operationId,
-          result: 'success',
-          topicId,
-        });
+        await reports(task).says('It is fine.');
+        await reports(task).ends();
         await show(task.shownId, await answered(task.threadId));
         await say('And blue?');
+        await settled();
+        return outcome();
+      });
+    });
+
+    it('lets an external agent go on in its thread while the conversation is answered', async () => {
+      await compare(async (engine) => {
+        await prepare(engine);
+        await hostExternal();
+        const { promise, resolve } = Promise.withResolvers<void>();
+        vendor.plan([{ hold: promise, text: 'I can write.' }]);
+        const task = await mention(externalId, 'Look at the code.');
+        await reports(task).says('It is fine.');
+        await reports(task).ends();
+        await show(task.shownId, await answered(task.threadId));
+        await say('What can you do?');
+        await asked(1);
+
+        const more = await new AiAgentService(db, userId).execAgent({
+          agentId: externalId,
+          appContext: { threadId: task.threadId, topicId },
+          clientCapabilities: ['go-v1'],
+          interactiveStart: true,
+          prompt: 'And the tests?',
+          trigger: 'chat',
+        });
+        await reports(more).says('They pass.');
+        await reports(more).ends();
+        expect((await rows()).map(({ content }) => content)).toContain('They pass.');
+        resolve();
         await settled();
         return outcome();
       });
