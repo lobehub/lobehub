@@ -2,11 +2,13 @@
 import { create, toJsonString } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { DashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel';
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
 import { DocumentModel } from '@/database/models/document';
@@ -14,6 +16,7 @@ import { TopicDocumentModel } from '@/database/models/topicDocument';
 import {
   agentOperations,
   agents,
+  agentShares,
   aiProviders,
   messagePlugins,
   messages,
@@ -31,6 +34,7 @@ import {
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { deviceGateway } from '@/server/services/deviceGateway';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
@@ -38,13 +42,14 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import type { HostOperation } from '../host/operation';
 import type { FinishedCall } from '../host/refresh';
 import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
+import { type AcceptedTurn, restart } from './launch';
 import type { Materials } from './materials';
 import { materialsRefresher } from './refresh';
 
 const userId = 'user_start_request';
 const [agentId, otherId, topicId] = ['agt_start_request', 'agt_start_other', 'tpc_start_request'];
 const secret = 'sk-test-this-must-never-be-readable';
-const { deployment, start } = vi.hoisted(() => {
+const { deployment, onlineDevices, start } = vi.hoisted(() => {
   vi.setConfig({ testTimeout: 30_000 });
   vi.stubEnv('FEATURE_FLAGS', '+dashboard');
   vi.stubEnv('REDIS_URL', process.env.STEER_QUEUE_REAL_REDIS_URL);
@@ -64,9 +69,13 @@ const { deployment, start } = vi.hoisted(() => {
       LOOP_SERVICE_TOKEN: 's'.repeat(32),
       LOOP_WORKER_URL: 'http://127.0.0.1:9',
     },
+    onlineDevices: [] as unknown[],
     start: vi.fn(),
   };
 });
+vi.mock('@/business/server/resolveExecutionModel', () => ({
+  resolveExecutionModelId: vi.fn(async ({ model }) => model),
+}));
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   readLoopDeployment: () => deployment,
@@ -76,6 +85,10 @@ vi.mock('@/server/services/agentSignal', () => ({
   enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
 }));
 vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
+vi.mock('@/server/services/deviceGateway/scopedDevices', async (original) => ({
+  ...(await original<object>()),
+  getScopedOnlineDevices: async () => onlineDevices,
+}));
 vi.mock('@/server/services/market/listCredentialFacts', () => ({
   listCredentialFacts: vi.fn(async () => []),
 }));
@@ -97,12 +110,15 @@ async function begin(
   params: Partial<InternalExecAgentParams> = {},
   chatConfig: object = {},
   agent: Partial<typeof agents.$inferInsert> = {},
+  { shareGate }: Partial<InternalExecAgentParams> = {},
 ) {
   await db
     .update(agents)
     .set({ ...agent, chatConfig: { newTopicHarness: 'go-v1', ...chatConfig } })
     .where(eq(agents.id, agentId));
-  const { operationId } = await new AiAgentService(db, userId).execAgent({
+  const { operationId } = await new AiAgentService(db, userId, {
+    includeShareVisitor: !!shareGate,
+  }).execAgent({
     agentId,
     appContext: { topicId },
     clientCapabilities: ['go-v1'],
@@ -178,6 +194,36 @@ describe('what the engine gets', () => {
       sandbox: false,
     });
     expect(materials.deviceRun).not.toHaveProperty('hosted');
+  });
+
+  it('tells the model what the user selected, not what serves it', async () => {
+    vi.mocked(resolveExecutionModelId).mockResolvedValue('gpt-4o');
+    const { materials } = await begin({}, {}, { model: 'auto', provider: BRANDING_PROVIDER });
+    vi.mocked(resolveExecutionModelId).mockImplementation(async ({ model }) => model);
+    expect(materials.model.requested).toMatchObject({ model: 'auto' });
+    // What it can do is that of the model that serves it.
+    expect(materials.model.facts).toMatchObject({ model: 'gpt-4o' });
+  });
+
+  it('names no other model when the user selected the one that serves', async () => {
+    expect((await begin()).materials.model).not.toHaveProperty('requested');
+  });
+
+  it('works on the device of the agent, and so do the messages that join it', async () => {
+    vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+    onlineDevices.push({ deviceId: 'dev-1', online: true });
+    const { materials, operation, request } = await begin(
+      {},
+      { enableAgentMode: true },
+      { agencyConfig: { boundDeviceId: 'dev-1', executionTarget: 'device' } },
+    );
+    onlineDevices.pop();
+    vi.restoreAllMocks();
+    expect(materials.deviceRun).toMatchObject({ binding: { agentDeviceId: 'dev-1' } });
+    expect(request.toolset!.device).toMatchObject({ id: 'dev-1' });
+    expect((operation.metadata!.loop as AcceptedTurn).followUpSettings).toMatchObject({
+      deviceId: 'dev-1',
+    });
   });
 
   it('sends every call through this server while a hook watches it', async () => {
@@ -263,6 +309,91 @@ describe('the conversation the engine goes on with', () => {
       { content: 'What is 1 + 1?', role: 'user' },
       { content: 'Answer the user.', role: 'user' },
     ]);
+  });
+});
+
+describe('a turn started again', () => {
+  /** What was asked, with the sealed parts opened: every sealing differs. */
+  const asked = async (request: StartRequest) => {
+    const { context, ...rest } = JSON.parse(toJsonString(StartRequestSchema, request));
+    const { firstMessagesJson, materialsJson, ...others } = context;
+    const { toolRun, ...materials } = JSON.parse(materialsJson);
+    const { run } = await openToolRuntime(
+      deployment,
+      request.turnId,
+      JSON.stringify({ run: toolRun, step: { mode: 'single', model: 'm', provider: 'p' } }),
+    );
+    const { sealed } = rest.route.credential;
+    expect(sealed).toBeTruthy();
+    delete rest.route.credential;
+    delete rest.compression.summaryRoute?.credential;
+    return {
+      ...rest,
+      context: { ...others, firstMessages: JSON.parse(firstMessagesJson), materials },
+      run,
+    };
+  };
+  const cases: Record<string, () => Promise<Partial<InternalExecAgentParams> | void>> = {
+    'a message': async () => {},
+    'a message with context of its sender': async () => ({
+      additionalContexts: [
+        {
+          content: { text: 'The page shows 6 x 7.', type: 'text' },
+          placement: 'virtual_tail',
+          wrapper: { tag: 'page' },
+        },
+      ],
+      clientIp: '192.0.2.1',
+      instructions: 'Answer in French.',
+      maxSteps: 7,
+      userAgent: 'Browser/1',
+      userInterventionConfig: { allowList: ['a/b'], approvalMode: 'allow-list' },
+    }),
+    'an instruction no message holds': async () => {
+      const [{ id }] = await db
+        .insert(messages)
+        .values({ agentId, content: 'What is 1 + 1?', role: 'user', topicId, userId })
+        .returning({ id: messages.id });
+      return {
+        ephemeralUserMessage: 'Answer the user.',
+        parentMessageId: id,
+        suppressUserMessage: true,
+      };
+    },
+    'the message of a visitor': async () => {
+      await db
+        .update(topics)
+        .set({ senderId: userId, trigger: RequestTrigger.AgentShare })
+        .where(eq(topics.id, topicId));
+      const [{ shareId }] = await db
+        .insert(agentShares)
+        .values({ agentId, shareConfig: {}, visibility: 'link' })
+        .returning({ shareId: agentShares.id });
+      const shareConfig = { allowReadMemory: false, toolGrants: [] };
+      const gate = { agentId, canUseDevice: false, shareConfig, shareId };
+      return {
+        shareGate: { ...gate, visitorUserId: userId } as never,
+        trigger: RequestTrigger.AgentShare,
+      };
+    },
+  };
+
+  it.each(Object.entries(cases))('asks the same as before, for %s', async (_name, prepare) => {
+    const params = (await prepare()) ?? {};
+    const { operation, request } = await begin(params, { enableAgentMode: true }, {}, params);
+    const age = (minutes: number) =>
+      db
+        .update(agentOperations)
+        .set({ createdAt: new Date(Date.now() - minutes * 60_000) })
+        .where(eq(agentOperations.id, operation.id));
+    start.mockClear();
+    await age(1);
+    await restart(db, operation.id, deployment);
+    expect(start).not.toHaveBeenCalled();
+    await age(3);
+    await restart(db, operation.id, deployment);
+    expect(start).toHaveBeenCalledOnce();
+    expect(await asked(start.mock.calls[0][0])).toEqual(await asked(request));
   });
 });
 
@@ -446,6 +577,20 @@ describe('what a call changes', () => {
       expect(names(patch!.input.agentDocuments)).not.toContain('new.md');
     },
   );
+
+  it('is the device a message has to name to join the turn', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    const settings = async () =>
+      ((await operationOf(turn.operation.id)).metadata!.loop as AcceptedTurn).followUpSettings;
+    const before = await settings();
+    expect(before).not.toHaveProperty('deviceId');
+    const call = { apiName: 'activateDevice', identifier: 'lobe-remote-device' };
+    await finished(turn, call, { state: { metadata: { activeDeviceId: 'dev-2' } } });
+    expect(await settings()).toEqual({ ...before, deviceId: 'dev-2' });
+    // The rest of what was accepted stays.
+    const { loop } = (await operationOf(turn.operation.id)).metadata!;
+    expect(loop).toMatchObject({ deploymentId: 'request', traceRef: expect.any(String) });
+  });
 
   it('is not looked up after a tool that is not from LobeHub', async () => {
     const turn = await begin({}, { enableAgentMode: true });

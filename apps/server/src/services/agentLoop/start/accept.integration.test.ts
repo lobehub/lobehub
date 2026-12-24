@@ -564,6 +564,33 @@ describe('a turn whose operation was written before', () => {
       ...extra,
     });
 
+  it('answers the message that waited for its worktree', async () => {
+    await bindTopic();
+    const [userMessageId, assistantMessageId] = ['msg_accept_waiting', 'msg_accept_reserved'];
+    await db
+      .insert(messages)
+      .values({ agentId, content: 'Hello', id: userMessageId, role: 'user', topicId, userId });
+    await reserve({ metadata: { firstSendWorktree: { userMessageId } }, trigger: 'chat' });
+    const result = await send({
+      ...inTopic,
+      interactiveStart: undefined,
+      markTopicRunning: true,
+      parentMessageId: userMessageId,
+      persistedUserMessageId: userMessageId,
+      reservedAssistantMessageId: assistantMessageId,
+      reservedOperationId: operationId,
+      suppressUserMessage: true,
+      trigger: 'chat',
+    });
+    expect(result).toMatchObject({ assistantMessageId, operationId, userMessageId });
+    expect(await operationOf(operationId)).toMatchObject({
+      metadata: { firstSendWorktree: { userMessageId }, loop: { generation: 1 } },
+      status: 'running',
+    });
+    const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
+    expect(rows.map(({ id }) => id).toSorted()).toEqual([assistantMessageId, userMessageId]);
+  });
+
   it('takes that operation, with what it already says', async () => {
     await bindTopic({ trigger: 'channel' });
     await reserve();
