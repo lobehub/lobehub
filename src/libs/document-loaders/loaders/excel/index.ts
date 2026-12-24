@@ -10,7 +10,8 @@ const cellToText = (value: CellValue): string => {
   if (typeof value === 'object') {
     if ('richText' in value) return value.richText.map((run) => run.text).join('');
     if ('formula' in value || 'sharedFormula' in value) return cellToText(value.result);
-    if ('text' in value) return value.text;
+    // exceljs types this as a string, but a linked number or rich text keeps its own type.
+    if ('text' in value) return cellToText(value.text as CellValue);
     if ('error' in value) return value.error;
 
     return '';
