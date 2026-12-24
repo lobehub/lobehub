@@ -18,6 +18,7 @@ import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDi
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { sourceBinding } from '@/database/utils/operationSource';
+import { hostTurnId } from '@/server/services/agentLoop/identity';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
 import { toTitleText } from '@/utils/markdownToTxt';
 
@@ -167,11 +168,11 @@ export const submitWorktreeTurn = async (
 
   const now = new Date();
   const at = now.toISOString();
-  const operationId = `op_worktree_${topicId}`;
-  const scheduledRun: WorktreeStartRun = {
+  const legacyOperationId = `op_worktree_${topicId}`;
+  const legacyRun: WorktreeStartRun = {
     createdAt: at,
     kind: 'worktree_start',
-    operationId,
+    operationId: legacyOperationId,
     runAt: at,
     updatedAt: at,
     userMessageId,
@@ -197,7 +198,7 @@ export const submitWorktreeTurn = async (
 
   return db.transaction(async (tx) => {
     // The client keeps these ids when retrying an ambiguous HTTP response.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${operationId}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${legacyOperationId}))`);
     const topics = new TopicModel(tx, userId, workspaceId);
     const messages = new MessageModel(tx, userId, workspaceId);
     const existing = await topics.findOwnTopicById(topicId);
@@ -226,7 +227,7 @@ export const submitWorktreeTurn = async (
       workspaceId,
     });
 
-    const topic = await topics.create(
+    const created = await topics.create(
       {
         ...snapshot,
         agentId,
@@ -237,7 +238,7 @@ export const submitWorktreeTurn = async (
           boundDeviceId: worktree.deviceId,
           deviceBindingPinned: true,
           ...(openedBy && { openedBy }),
-          scheduledRun,
+          scheduledRun: legacyRun,
         },
         projectId,
         projectWorkingDirectoryId: directory?.id,
@@ -247,6 +248,15 @@ export const submitWorktreeTurn = async (
       },
       topicId,
     );
+    // The new row says which engine it belongs to. The Go engine only takes ids
+    // of its own form.
+    const bound = created.metadata?.harness === 'go-v1';
+    const operationId = bound
+      ? hostTurnId({ userId, workspaceId }, `worktree:${topicId}`)
+      : legacyOperationId;
+    const scheduledRun = { ...legacyRun, operationId };
+    if (bound) await topics.armScheduledRun(topicId, scheduledRun);
+    const topic = { ...created, metadata: { ...created.metadata, scheduledRun } };
     await messages.create(
       {
         agentId,
