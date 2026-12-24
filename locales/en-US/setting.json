@@ -2953,6 +2953,8 @@
   "taskLabels.tabs.task": "Task labels",
   "taskLabels.usage": "{{count}} tasks",
   "tools.add": "Add skill",
+  "tools.builtins.builtin-artboard.description": "Lay out designs, options and reports as pages on a board you can comment on and choose from",
+  "tools.builtins.builtin-artboard.title": "Artboard",
   "tools.builtins.builtin-attachments.description": "Page through attached files that were too long to include in full",
   "tools.builtins.builtin-attachments.title": "Attachments",
   "tools.builtins.builtin-brief.description": "Report progress, deliver results, and request user decisions",

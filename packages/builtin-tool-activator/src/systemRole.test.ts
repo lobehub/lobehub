@@ -43,4 +43,11 @@ describe('builtin-tool-activator systemRole', () => {
     expect(systemPrompt).toContain('Without <inline_visuals>');
     expect(systemPrompt).toContain('answer with a card');
   });
+
+  it('sends rendered work to the artboard even when inline visuals are present', () => {
+    expect(systemPrompt).toContain('when builtin-artboard is in <available_tools>');
+    expect(systemPrompt).toContain(
+      'activate builtin-artboard and lay it out there, with or without <inline_visuals>',
+    );
+  });
 });

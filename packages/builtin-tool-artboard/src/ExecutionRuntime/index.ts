@@ -220,7 +220,7 @@ export class ArtboardExecutionRuntime {
     if (!outcome.ok) return failure(outcome);
     if (!outcome.artboards.length)
       return {
-        content: 'No artboards in this project yet.',
+        content: 'No artboards here yet.',
         state: { artboards: [] },
         success: true,
       };
