@@ -178,6 +178,7 @@ export const buildServerCallLlmContext = async ({
   } = contextHints;
 
   const agentId = state.origin?.agentId;
+  const isolatedVisitorUserId = state.principal?.actor?.isolatedVisitorUserId;
   // `<current_group_context>` must describe the group the builder tools will
   // write to — after a `createGroup` that is the new group, not the pinned one.
   const editingGroupId =
@@ -240,9 +241,13 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      sandboxContext.wrap(factProviders),
+      // The providers otherwise read live owner documents, account details,
+      // references and credentials on every step, outside the agent snapshot.
+      isolatedVisitorUserId
+        ? { getUserInfo: async () => factProviders.getUserInfo?.(isolatedVisitorUserId) }
+        : sandboxContext.wrap(factProviders),
     ),
-    enableAgentMode !== false
+    !isolatedVisitorUserId && enableAgentMode !== false
       ? resolveServerSkillIndex({
           agentId,
           ctx,
@@ -267,7 +272,7 @@ export const buildServerCallLlmContext = async ({
     invalidatedBy,
     snapshots,
     storeFailed: contextReplayStoreFailed,
-  } = contextReplay
+  } = contextReplay && !isolatedVisitorUserId
     ? await time('loadContextReplays', () =>
         loadContextReplays(
           {
@@ -283,7 +288,10 @@ export const buildServerCallLlmContext = async ({
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
   const runTopicLoader =
-    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
+    !isolatedVisitorUserId &&
+    !ctx.agentShareVisitor &&
+    !!topicId &&
+    topicId === (state.origin?.topicId ?? ctx.topicId)
       ? factProviders.readRunTopic
       : undefined;
   const executionBinding =
@@ -298,6 +306,7 @@ export const buildServerCallLlmContext = async ({
         agentId: agentId!,
         topicId,
         includeShareVisitor: !!ctx.agentShareVisitor,
+        isolatedVisitorUserId,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };

@@ -1,7 +1,11 @@
+import { ChannelApiName, ChannelIdentifier, DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
+
 import { AiAgentService } from '../index';
+import { buildToolSet, toolName } from '../shareGate/testUtils';
 
 // Use vi.hoisted to ensure mock functions are available before vi.mock runs
 const { mockMessageCreate, mockMessageQuery, mockCreateOperation, mockTopicFindById } = vi.hoisted(
@@ -55,16 +59,41 @@ vi.mock('@/server/services/agent', () => ({
     return {
       getAgentConfig: vi.fn().mockResolvedValue({
         chatConfig: {},
-        files: [],
+        files: [{ enabled: true, id: 'owner-file' }],
         id: 'agent-1',
-        knowledgeBases: [],
+        knowledgeBases: [{ enabled: true, id: 'owner-knowledge' }],
         model: 'gpt-4',
-        plugins: [],
+        name: 'Owner-only name',
+        plugins: ['owner-skill'],
         provider: 'openai',
         systemRole: 'You are a helpful assistant',
+        userId: 'test-user-id',
       }),
     };
   }),
+}));
+
+vi.mock('@/database/models/user', () => ({
+  UserModel: class {
+    constructor(
+      _db: unknown,
+      private readonly id: string,
+    ) {}
+
+    async getUserSettings() {
+      return {
+        general:
+          this.id === 'visitor-1'
+            ? { responseLanguage: 'ja-JP', timezone: 'Asia/Tokyo' }
+            : { responseLanguage: 'fr-FR', timezone: 'Europe/Paris' },
+        memory: { enabled: true },
+      };
+    }
+
+    async getUserPreference() {
+      return { lab: { enableSelfLearning: true } };
+    }
+  },
 }));
 
 vi.mock('@/database/models/plugin', () => ({
@@ -291,6 +320,113 @@ describe('AiAgentService.execAgent - topic history loading', () => {
     // `senderId` set to the visitor — see `packages/database/src/utils/shareVisitor.ts`.
     // A non-share run must never be able to load one via a leaked/guessed topicId.
     const visitorTopic = { id: 'topic-visitor', model: null, senderId: 'visitor-1' };
+
+    const isolatedRun = {
+      agentConfigSnapshot: { ...DEFAULT_AGENT_CONFIG, model: 'gpt-4', provider: 'openai' },
+      agentId: 'agent-1',
+      appContext: { topicId: visitorTopic.id },
+      exclusivePluginIds: [ChannelIdentifier],
+      instructions: 'Answer the visitor.',
+      isolatedVisitorUserId: visitorTopic.senderId,
+      prompt: 'hi',
+    };
+
+    it('isolates the visitor from owner context and exposes only the Channel post schema', async () => {
+      const connected = new AiAgentService(mockDb, userId, { includeShareVisitor: true });
+      mockTopicFindById.mockResolvedValue({
+        ...visitorTopic,
+        agentId: 'agent-1',
+        metadata: { boundDeviceId: 'private-device' },
+        projectId: 'private-project',
+      });
+      mockMessageQuery.mockResolvedValue([
+        {
+          content: 'hello',
+          id: 'prior',
+          imageList: [{ id: 'file', url: 'private' }],
+          metadata: { private: true },
+          role: 'user',
+        },
+        { content: 'private tool output', id: 'tool', role: 'tool' },
+      ]);
+      const { enabledToolIds, manifestMap, tools } = buildToolSet([
+        {
+          apis: [
+            { name: ChannelApiName.postMessage },
+            { name: ChannelApiName.readMessages },
+            { name: 'futureApi' },
+          ],
+          identifier: ChannelIdentifier,
+        },
+      ]);
+      vi.mocked(createServerAgentToolsEngine).mockReturnValueOnce({
+        generateToolsDetailed: () => ({ enabledToolIds, tools }),
+        getEnabledPluginManifests: () => new Map(Object.entries(manifestMap)),
+      } as unknown as ReturnType<typeof createServerAgentToolsEngine>);
+
+      await connected.execAgent(isolatedRun);
+
+      const [op] = mockCreateOperation.mock.calls[0];
+      expect(op.isolatedVisitorUserId).toBe('visitor-1');
+      expect(op.initialMessages).toEqual([
+        { content: 'hello', id: 'prior', role: 'user' },
+        expect.objectContaining({ content: 'hi', role: 'user' }),
+      ]);
+      expect(op.agentShareVisitor).toBeUndefined();
+      expect(op.userTimezone).toBe('Asia/Tokyo');
+      expect(op.agentConfig.systemRole).toContain('Answer the visitor.');
+      expect(op.agentConfig.systemRole).not.toContain('helpful assistant');
+      expect(op.agentConfig.name).not.toBe('Owner-only name');
+      expect(op.agentConfig.files).toEqual([]);
+      expect(op.agentConfig.knowledgeBases).toEqual([]);
+      expect(op.appContext.projectId).toBeUndefined();
+      expect(op.activeDeviceId).toBeUndefined();
+      expect(op.deviceAccessPolicy.canUseDevice).toBe(false);
+      expect(op.operationSkillSet).toBeUndefined();
+      expect(op.userMemory).toBeUndefined();
+      expect(op.enableExpertise).toBe(false);
+      expect(op.expertise).toBeUndefined();
+      expect(Object.keys(op.toolSet.manifestMap)).toEqual([ChannelIdentifier]);
+      expect(op.toolSet.manifestMap[ChannelIdentifier].api).toEqual([
+        expect.objectContaining({ name: ChannelApiName.postMessage }),
+      ]);
+      expect(op.toolSet.tools).toMatchObject([
+        {
+          function: { name: toolName(ChannelIdentifier, ChannelApiName.postMessage) },
+          type: 'function',
+        },
+      ]);
+    });
+
+    it('does not let an isolated visitor marker grant visitor-topic access', async () => {
+      await expect(service.execAgent(isolatedRun)).rejects.toThrow(
+        'Invalid isolated visitor dispatch',
+      );
+      expect(mockMessageCreate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { agentConfigSnapshot: undefined },
+      { exclusivePluginIds: [ChannelIdentifier, 'another-tool'] },
+      { fileIds: ['file'] },
+    ])('refuses unsafe isolated dispatch options: %o', async (overrides) => {
+      const connected = new AiAgentService(mockDb, userId, { includeShareVisitor: true });
+      await expect(connected.execAgent({ ...isolatedRun, ...overrides })).rejects.toThrow(
+        'Invalid isolated visitor dispatch',
+      );
+      expect(mockMessageCreate).not.toHaveBeenCalled();
+    });
+
+    it.each([{ agentId: 'other' }, { senderId: 'other' }, { senderId: null }])(
+      'rejects a mismatched isolated topic before reading history or writing: %o',
+      async (patch) => {
+        const connected = new AiAgentService(mockDb, userId, { includeShareVisitor: true });
+        mockTopicFindById.mockResolvedValue({ ...visitorTopic, agentId: 'agent-1', ...patch });
+        await expect(connected.execAgent(isolatedRun)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(mockMessageQuery).not.toHaveBeenCalled();
+        expect(mockMessageCreate).not.toHaveBeenCalled();
+      },
+    );
 
     it('rejects a non-share run whose topicId resolves to a share-visitor topic', async () => {
       mockTopicFindById.mockResolvedValue(visitorTopic);

@@ -311,13 +311,15 @@ export const discoverTools = async (
   // LobeHub Skills, installed plugins) need the same early cut for a share
   // run: only granted identifiers are read. A grant the owner later disabled
   // on the Agent is dropped here too, not only after discovery.
-  const shareGrantedExtensionIds = shareGate
-    ? new Set(
-        [...getShareGrantedExtensionIds(shareGate)].filter(
-          (identifier) => !disabledPluginIds.includes(identifier),
-        ),
-      )
-    : undefined;
+  const shareGrantedExtensionIds = ctx.isolatedVisitorUserId
+    ? new Set<string>()
+    : shareGate
+      ? new Set(
+          [...getShareGrantedExtensionIds(shareGate)].filter(
+            (identifier) => !disabledPluginIds.includes(identifier),
+          ),
+        )
+      : undefined;
 
   // Model metadata is needed both for tool support checks and agent-management context.
   const builtinModels = await loadModels();
@@ -333,11 +335,13 @@ export const discoverTools = async (
         attachedFileIds,
         // The builtins a share run always gets are never connectors; leaving
         // them out keeps an ungranted share from reading connector rows.
-        candidateIds: injectedConnectorCandidateIds.filter(
-          (identifier) =>
-            !boundConnectorIds.has(identifier) &&
-            !AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS.has(identifier),
-        ),
+        candidateIds: ctx.isolatedVisitorUserId
+          ? []
+          : injectedConnectorCandidateIds.filter(
+              (identifier) =>
+                !boundConnectorIds.has(identifier) &&
+                !AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS.has(identifier),
+            ),
         // Bound eval tools must not auto-discover unrelated credential-bearing
         // connectors. This limits reads only; progressive activation remains enabled.
         exclusivePluginIds:

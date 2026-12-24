@@ -666,6 +666,36 @@ describe('buildServerCallLlmContext - shared run topic read', () => {
       tooling,
     });
 
+  it('uses only visitor facts and never replays owner context for an isolated turn', async () => {
+    getInfoForAIGenerationMock.mockResolvedValueOnce({ preferredReplyLanguage: 'ja-JP' });
+    await buildServerCallLlmContext({
+      contextReplay: { invocationId: 'inv-1' },
+      ctx: createCtx({ topicId: 'topic-1' }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+        principal: { actor: { isolatedVisitorUserId: 'visitor-1' } },
+      }),
+      tooling,
+    });
+    expect(getInfoForAIGenerationMock).toHaveBeenCalledWith(expect.anything(), 'visitor-1');
+    expect(serverMessagesEngineMock.mock.calls[0][0].additionalVariables.locale).toBe('ja-JP');
+    expect(getCurrentExecutionBindingMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isolatedVisitorUserId: 'visitor-1',
+        topicId: 'topic-1',
+        userId: 'creator-1',
+      }),
+    );
+    expect(queryAgentsMock).not.toHaveBeenCalled();
+    expect(topicFindByIdMock).not.toHaveBeenCalled();
+    expect(getUserSettingsMock).not.toHaveBeenCalled();
+    expect(marketCredsListMock).not.toHaveBeenCalled();
+    expect(loadContextReplaysMock).not.toHaveBeenCalled();
+  });
+
   it('shares one run topic read with execution binding resolution', async () => {
     topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
 

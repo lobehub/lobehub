@@ -1,5 +1,6 @@
 import type { SandboxStorageClaim } from '@lobechat/builtin-tool-cloud-sandbox';
 import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
+import { ChannelIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import { buildSentAt } from '@lobechat/prompts';
@@ -11,6 +12,7 @@ import type {
 } from '@lobechat/types';
 import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
 import {
@@ -126,7 +128,7 @@ export const execAgentTurn = async (
     agentId,
     slug,
     prompt,
-    appContext,
+    isolatedVisitorUserId,
     autoStart = true,
     botContext,
     botSender,
@@ -193,6 +195,7 @@ export const execAgentTurn = async (
     suppressUserMessage,
     ephemeralUserMessage,
   } = params;
+
   // The moment this turn was sent, stamped on its user message as `sentAt`.
   const sentAtClock = params.sentAt ?? new Date();
 
@@ -230,6 +233,35 @@ export const execAgentTurn = async (
     !!resumeToolResult ||
     !!parentMessageId;
   const clientIds = isResumeLike ? undefined : params.clientIds;
+
+  // A restricted dispatch may only narrow an already-authorized visitor turn.
+  // Never opt ordinary models into visitor topics or treat this as a share grant.
+  if (
+    isolatedVisitorUserId !== undefined &&
+    (!isolatedVisitorUserId.trim() ||
+      !deps.topicModel.includesShareVisitors ||
+      !params.appContext?.topicId ||
+      !params.agentConfigSnapshot ||
+      requestedShareGate ||
+      exclusivePluginIds?.length !== 1 ||
+      exclusivePluginIds[0] !== ChannelIdentifier ||
+      attachedFileIds?.length ||
+      files?.length ||
+      functionTools?.length ||
+      existingMessageIds.length ||
+      requestedDeviceId ||
+      localDeviceId ||
+      requireDevice ||
+      taskId ||
+      evalRuntime ||
+      evalContext ||
+      mentionedAgents?.length ||
+      isResumeLike)
+  )
+    throw new Error('Invalid isolated visitor dispatch');
+  const appContext: InternalExecAgentParams['appContext'] = isolatedVisitorUserId
+    ? { topicId: params.appContext?.topicId }
+    : params.appContext;
 
   // Validate that either agentId or slug is provided
   if (!agentId && !slug) {
@@ -318,8 +350,18 @@ export const execAgentTurn = async (
       {
         db: deps.db,
         includeShareVisitor: !!deps.topicModel.includesShareVisitors,
-        resolveAgentConfigOrThrow: (identifier) =>
-          deps.resolveAgentConfigOrThrow(identifier, runFacts),
+        resolveAgentConfigOrThrow: async (identifier) => {
+          const current = await deps.resolveAgentConfigOrThrow(identifier, runFacts);
+          // Check before even resolving conversation mode: that can update a
+          // legacy topic. The starting model and turn setup reuse this read.
+          const topicId = appContext?.topicId;
+          if (isolatedVisitorUserId && topicId) {
+            const topic = await runFacts.topic(topicId, () => deps.topicModel.findById(topicId));
+            if (topic?.senderId !== isolatedVisitorUserId || topic.agentId !== current.id)
+              throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
+          }
+          return current;
+        },
         runFacts,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
@@ -332,6 +374,7 @@ export const execAgentTurn = async (
         snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
         identifier,
         instructions,
+        isolatedVisitorUserId,
         modelOverride,
         providerOverride,
         shareVisitorUserId: requestedShareGate?.visitorUserId,
@@ -347,12 +390,12 @@ export const execAgentTurn = async (
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
-  if (requestedShareGate) applyShareGateToAgentConfig(agentConfig);
+  if (requestedShareGate || isolatedVisitorUserId) applyShareGateToAgentConfig(agentConfig);
 
   // Each run brings part of the agent's documents into its dedicated space, in
   // the background (see `services/agentSpace`). A share visitor runs someone
   // else's agent, so their runs leave its documents alone.
-  if (!requestedShareGate) {
+  if (!requestedShareGate && !isolatedVisitorUserId) {
     scheduleAgentSpaceMigration({
       agentId: resolvedAgentId,
       db: deps.db,
@@ -581,7 +624,10 @@ export const execAgentTurn = async (
   // case clock, in the case timezone.
   const sentAt = evalContext?.sessionDate
     ? Promise.resolve(buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'))
-    : resolveSentAt(() => runFacts.userSettings(shareGate?.visitorUserId), sentAtClock);
+    : resolveSentAt(
+        () => runFacts.userSettings(isolatedVisitorUserId ?? shareGate?.visitorUserId),
+        sentAtClock,
+      );
 
   // A continuation (an approval, an answered question) carries on the run it
   // replaces, so it stays on that run's machine. The request names no device
@@ -630,6 +676,7 @@ export const execAgentTurn = async (
         extensions,
         files,
         hasMentionedAgents,
+        isolatedVisitorUserId,
         modelOverride,
         operationTaskId,
         parentMessageId,
@@ -701,6 +748,7 @@ export const execAgentTurn = async (
     deviceAccessReason,
     disabledPluginIds,
     discordContext,
+    isolatedVisitorUserId,
     model,
     parentMessageId,
     persistAgentId,
@@ -735,6 +783,7 @@ export const execAgentTurn = async (
     discordContext ||
     evalContext ||
     evalRuntime ||
+    isolatedVisitorUserId ||
     params.reservedOperationId ||
     params.topicStartOwnerOperationId ||
     parentOperationId ||
@@ -817,7 +866,13 @@ export const execAgentTurn = async (
   // 4. Fetch user settings (memory config + timezone)
   const { enableExpertise, globalMemoryEnabled, uninstalledBuiltinIds, userTimezone } =
     await traceSendStage('run_settings', () =>
-      resolveRunSettings({ agentConfig, runFacts, shareGate, workspaceId: deps.workspaceId }),
+      resolveRunSettings({
+        agentConfig,
+        isolatedVisitorUserId,
+        runFacts,
+        shareGate,
+        workspaceId: deps.workspaceId,
+      }),
     );
   if (!shareGate && !exclusivePluginIds) {
     disabledPluginIds.push(
@@ -838,6 +893,7 @@ export const execAgentTurn = async (
   const loadHistoryMessages = createHistoryMessagesLoader(
     {
       db: deps.db,
+      isolatedVisitorUserId,
       // Loads a visitor topic's history for a share run, and for a server entry
       // point whose models were opted in to visitor topics.
       isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,
