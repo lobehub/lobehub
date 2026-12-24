@@ -11,6 +11,7 @@ import { buildWorkspaceWhere } from '../../../utils/workspace';
 import { loadDocumentSnippets } from '../snippet';
 import type { FtsSearchBackendResponse, FtsSearchFileResult } from '../types';
 import type { PostgresFtsSearchContext } from './context';
+import { createScoredScan } from './context';
 import type { PostgresFtsSearchField } from './dialect';
 import { buildResponse } from './results';
 
@@ -28,7 +29,12 @@ export async function searchFileContents(
 ): Promise<FtsSearchBackendResponse<FtsSearchFileResult>> {
   const { db, dialect } = context;
   const preparedQuery = dialect.prepare(query);
-  const score = dialect.score(documents.id, FILE_CONTENT_FIELDS, preparedQuery);
+  const { source, score, match } = createScoredScan(
+    context,
+    documents,
+    FILE_CONTENT_FIELDS,
+    preparedQuery,
+  );
   const candidateLimit = limit * FILE_CONTENT_CANDIDATE_MULTIPLIER;
   const excludeKb = (fileId: SQLWrapper) =>
     excludeKbIds && excludeKbIds.length > 0
@@ -49,7 +55,7 @@ export async function searchFileContents(
       score: score.as('score'),
       workspaceId: documents.workspaceId,
     })
-    .from(documents)
+    .from(source)
     .where(
       and(
         context.scanScopeWhere(documents),
@@ -59,7 +65,7 @@ export async function searchFileContents(
         context.liftsExclusionFilter
           ? undefined
           : and(isNotNull(documents.fileId), excludeKb(documents.fileId)),
-        dialect.match(FILE_CONTENT_FIELDS, preparedQuery),
+        match,
       ),
     )
     .orderBy(sql`${score} DESC`)
