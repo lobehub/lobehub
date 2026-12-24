@@ -12,6 +12,7 @@ import {
   type GroupActionMemberBridgeParams,
   type GroupMemberTimeoutParams,
 } from '../types';
+import { settleInterruptedPark } from './operationControl';
 import { scheduleRunWatchdog } from './runWatchdog';
 import type { AgentRuntimeServiceContext } from './types';
 import { formatErrorForMetadata, formatSubAgentErrorReason } from './utils';
@@ -42,6 +43,7 @@ export type GroupMemberDeps = Pick<
   | 'baseURL'
   | 'completeGroupActionMember'
   | 'completeGroupMemberBarrier'
+  | 'completionLifecycle'
   | 'controlCompletedToolResult'
   | 'coordinator'
   | 'countFulfilledMemberAnchors'
@@ -578,19 +580,26 @@ export async function handleGroupMemberTimeout(
     params.memberOperationId,
     params.parentOperationId,
   );
-  await deps.interruptOperation(params.memberOperationId);
+  await deps.interruptOperation(params.memberOperationId, { deferParkSettle: true });
 
-  const resumed = await deps.completeGroupActionMember({
-    anchorMessageId: params.anchorMessageId,
-    expectedMembers: params.expectedMembers,
-    finalState: state,
-    groupToolMessageId: params.groupToolMessageId,
-    mode: params.mode,
-    onComplete: params.onComplete,
-    operationId: params.memberOperationId,
-    parentOperationId: params.parentOperationId,
-    reason: 'timeout',
-  });
+  try {
+    const resumed = await deps.completeGroupActionMember({
+      anchorMessageId: params.anchorMessageId,
+      expectedMembers: params.expectedMembers,
+      finalState: state,
+      groupToolMessageId: params.groupToolMessageId,
+      mode: params.mode,
+      onComplete: params.onComplete,
+      operationId: params.memberOperationId,
+      parentOperationId: params.parentOperationId,
+      reason: 'timeout',
+    });
 
-  return { nextStepScheduled: resumed, state: {}, success: true };
+    return { nextStepScheduled: resumed, state: {}, success: true };
+  } finally {
+    // As for a timed-out sub-agent: end a parked member only after its timeout
+    // is reported.
+    if (state.status === 'waiting_for_async_tool')
+      await settleInterruptedPark(deps, params.memberOperationId, state);
+  }
 }
