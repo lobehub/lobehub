@@ -1,6 +1,7 @@
 import type { ConversationContext } from '@lobechat/types';
 import debug from 'debug';
 
+import { usesGoHarness } from '@/helpers/agentHarness';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -46,7 +47,7 @@ const SUCCESSOR_SYNC_ATTEMPTS = 5;
 const LOCAL_RUN_SETTLE_TIMEOUT_MS = 30 * 60 * 1000;
 /**
  * Checks with no run here and the follow-ups still waiting on the server. The
- * run may have failed or stopped. Leave the tray on the server and stop polling.
+ * run that ended took nothing (it failed or was stopped), so they come back.
  */
 const ORPHANED_QUEUE_TICKS = 20;
 /**
@@ -83,21 +84,28 @@ const surfaceOf = (request: QueuedFollowUpRequest) => ({
 const hasLocalRun = (get: Get, context: ConversationContext) =>
   operationSelectors.getRunningQueueBlockingOperationIds(context)(get()).length > 0;
 
+const isGoConversation = (get: Get, { agentId, topicId }: ConversationContext) =>
+  usesGoHarness(
+    agentId,
+    topicId,
+    topicId ? topicSelectors.getTopicById(topicId)(get())?.metadata?.harness : undefined,
+  );
+
 /**
  * Whether the server queue — one per user, topic and thread — is this
  * conversation's alone: an agent's own main conversation on an existing
- * topic or thread. Group, group-member, page-document, builder and shared
+ * topic. Group, group-member, page-document, builder, thread and shared
  * conversations split one topic into several message buckets the server
- * cannot tell apart, so they keep the client queue.
+ * cannot tell apart, so they keep the client queue. A thread of a Go topic
+ * runs its own turns and has its own queue.
  */
-const ownsTopicQueue = (context: ConversationContext): boolean =>
-  !!context.topicId &&
-  !context.groupId &&
-  !context.agentShareId &&
-  !context.topicShareId &&
-  (!context.scope ||
-    context.scope === 'main' ||
-    (context.scope === 'thread' && !!context.threadId));
+const ownsTopicQueue = (get: Get, context: ConversationContext): boolean => {
+  if (!context.topicId || context.groupId || context.agentShareId || context.topicShareId)
+    return false;
+  if (!context.scope || context.scope === 'main')
+    return !context.threadId || isGoConversation(get, context);
+  return context.scope === 'thread' && !!context.threadId && isGoConversation(get, context);
+};
 
 /**
  * Whether a send queued behind this conversation's run can be queued on the
@@ -111,7 +119,7 @@ export const canQueueOnServer = (
   params: { context: ConversationContext; isGatewayRun: boolean },
 ): boolean => {
   const { context, isGatewayRun } = params;
-  if (!isGatewayRun || !ownsTopicQueue(context)) return false;
+  if (!isGatewayRun || !ownsTopicQueue(get, context)) return false;
 
   return !queueOf(get, contextKey).some(isClientHeldQueuedMessage);
 };
@@ -451,16 +459,27 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
       await refreshUntrackedHeteroMarker(get, context.topicId!);
     const runHolds = hasLocalRun(get, context) || !!findUntrackedHeteroMarker(get, context);
     ticksWithoutRun = runHolds ? 0 : ticksWithoutRun + 1;
-    // No automatic withdrawal on stop/failure. Another tab must still be able to see and edit them.
+    // Stopped elsewhere: that run starts nothing next, take them back now.
     const stopped =
       operationSelectors.getIdleQueueHost(context)(get())?.metadata.endedWithoutCompletion;
-    if (
-      !failures &&
-      (stopped || ticksWithoutRun >= ORPHANED_QUEUE_TICKS) &&
-      !queueOf(get, contextKey).some((item) => item.serverUnconfirmed || item.serverDelivering)
-    ) {
-      watchers.delete(contextKey);
-      return;
+    if (stopped || ticksWithoutRun >= ORPHANED_QUEUE_TICKS) {
+      if (isGoConversation(get, context)) {
+        // They stay on the server, where every tab can still edit them.
+        const unsettled = queueOf(get, contextKey).some(
+          (item) => item.serverUnconfirmed || item.serverDelivering,
+        );
+        if (!failures && !unsettled) {
+          watchers.delete(contextKey);
+          return;
+        }
+      } else {
+        await reclaimServerQueuedMessages(get, contextKey);
+        // One still on its way stays the server's until it lands or comes back.
+        if (!queueOf(get, contextKey).some((message) => message.serverDelivery === 'server')) {
+          watchers.delete(contextKey);
+          return;
+        }
+      }
     }
 
     setTimeout(tick, nextPollDelay(failures));
@@ -496,7 +515,7 @@ export const restoreServerQueuedMessages = async (
   const { agentId, topicId } = context;
   // Not gated on Gateway mode being on now: entries accepted while it was stay
   // up to a day and must remain visible and withdrawable after it is turned off.
-  if (!agentId || !topicId || !ownsTopicQueue(context)) return;
+  if (!agentId || !topicId || !ownsTopicQueue(get, context)) return;
 
   const surface = { threadId: context.threadId ?? null, topicId };
   const pending = await listWithRetry(surface);
@@ -548,7 +567,7 @@ const ownsWithdrawn = (message: QueuedMessage, state: string) =>
 
 /**
  * Take the follow-ups back from the server queue, so only this client holds
- * them again when the user explicitly sends after a stop. The ones the
+ * them again — for a stopped run, which starts nothing next. The ones the
  * server already took are gone from the tray.
  */
 export const reclaimServerQueuedMessages = (get: Get, contextKey: string): Promise<void> => {
