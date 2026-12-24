@@ -354,6 +354,52 @@ describe('deferred editor sync', () => {
     );
   });
 
+  it('forgets the timing of a removed document', async () => {
+    const { editor } = createTypingEditor('A');
+    seed('gone', 'A', editor);
+    await useDocumentStore.getState().onEditorInit(editor, 'gone');
+    useDocumentStore.getState().internal_dispatchDocument({
+      id: 'gone',
+      type: 'updateDocument',
+      value: { content: 'x'.repeat(19_000_000), isDirty: true },
+    });
+    await useDocumentStore.getState().performSave('gone');
+    expect(useDocumentStore.getState().getAutoSaveTiming('gone').wait).toBeGreaterThan(9000);
+
+    useDocumentStore.getState().internal_dispatchDocument({ id: 'gone', type: 'deleteDocument' });
+    // The same id opened again (another workspace, or reopened later) starts over.
+    seed('gone', 'A', editor);
+
+    expect(useDocumentStore.getState().getAutoSaveTiming('gone')).toEqual({
+      maxWait: 5000,
+      wait: 1000,
+    });
+  });
+
+  it('queues a flush behind a save in flight and sends what was typed meanwhile', async () => {
+    const { editor, type } = createTypingEditor('A');
+    seed('doc', 'A', editor);
+    await useDocumentStore.getState().onEditorInit(editor, 'doc');
+    type('B');
+    const request = deferred<ReturnType<typeof savedRow>>();
+    vi.mocked(documentService.updateDocument).mockReturnValueOnce(request.promise as never);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(1);
+
+    // The tab is hidden while that save is on its way.
+    type('C');
+    useDocumentStore.getState().flushSave('doc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(1);
+
+    request.resolve(savedRow(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(2);
+    expect(documentService.updateDocument).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: 'ABC' }),
+    );
+  });
+
   it('drops the unread edits of a removed document', async () => {
     const { editor, spy, type } = createTypingEditor('A');
     seed('doc', 'A', editor, { autoSave: false });
