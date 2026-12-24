@@ -32,6 +32,12 @@ vi.mock('../store', () => ({
   usePageEditorStore: (selector: (state: unknown) => unknown) => selector({}),
 }));
 
+// Long pages virtualize behind the large_document flag.
+vi.mock('@/store/serverConfig', () => ({
+  serverConfigSelectors: { enableLargeDocument: () => true },
+  useServerConfigStore: (selector: (state: unknown) => unknown) => selector({}),
+}));
+
 describe('RoomBodyPreview', () => {
   beforeEach(() => {
     vi.mocked(EditorCanvas).mockClear();
