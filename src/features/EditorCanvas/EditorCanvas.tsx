@@ -2,7 +2,7 @@
 
 import { type IEditor, type SlashOptions } from '@lobehub/editor';
 import type { ChatInputActionsProps, Editor, EditorProps } from '@lobehub/editor/react';
-import { type CSSProperties, type ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { memo } from 'react';
 
 import SafeBoundary from '@/components/ErrorBoundary';
@@ -213,6 +213,13 @@ export interface EditorCanvasProps {
    * comment boxes pass `chat` to keep the compact chat scale at any width.
    */
   variant?: EditorProps['variant'];
+
+  /**
+   * Render the body on the virtualized surface: only the blocks near the viewport
+   * are mounted, measured against `scrollContainer` (default: the nearest scrolling
+   * ancestor). Decide it once per document; switching later remounts every block.
+   */
+  virtualized?: { scrollContainer?: RefObject<HTMLElement | null> | null };
 }
 
 export interface EditorCanvasWithEditorProps extends EditorCanvasProps {

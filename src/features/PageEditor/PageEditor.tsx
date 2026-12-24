@@ -36,6 +36,7 @@ import LockedAlert from './LockedAlert';
 import LockStatusBanner from './LockStatusBanner';
 import { PageAgentProvider } from './PageAgentProvider';
 import { PageEditorProvider } from './PageEditorProvider';
+import { PageScrollContainerContext } from './pageScrollContainer';
 import RightPanel from './RightPanel';
 import { usePageAgentPanelControl } from './RightPanel/OverrideContext';
 import { usePageEditorStore } from './store';
@@ -443,13 +444,15 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   // toggle, the list below the body and the panel beside it share one set of
   // caches, and the panel's cards follow the body pane's scroll.
   const withComments = (node: ReactNode) => (
-    <DocumentCommentsProvider
-      documentId={documentId}
-      paneRef={contentWrapperRef}
-      panelAvailable={showRightPanel}
-    >
-      {node}
-    </DocumentCommentsProvider>
+    <PageScrollContainerContext value={contentWrapperRef}>
+      <DocumentCommentsProvider
+        documentId={documentId}
+        paneRef={contentWrapperRef}
+        panelAvailable={showRightPanel}
+      >
+        {node}
+      </DocumentCommentsProvider>
+    </PageScrollContainerContext>
   );
 
   if (fullWidthHeader) {

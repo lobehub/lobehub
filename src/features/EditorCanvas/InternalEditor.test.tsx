@@ -950,4 +950,50 @@ describe('InternalEditor', () => {
       expect(service?.getSlashOptions('@')?.items).toEqual([member]);
     });
   });
+
+  describe('virtualized surface', () => {
+    const body = (lines: string[]) =>
+      JSON.stringify({
+        root: {
+          children: lines.map((text) => ({
+            children: [
+              { detail: 0, format: 0, mode: 'normal', style: '', text, type: 'text', version: 1 },
+            ],
+            direction: null,
+            format: '',
+            indent: 0,
+            textFormat: 0,
+            textStyle: '',
+            type: 'paragraph',
+            version: 1,
+          })),
+          direction: null,
+          format: '',
+          indent: 0,
+          type: 'root',
+          version: 1,
+        },
+      });
+
+    it('renders the virtualized surface in place of the standard one', async () => {
+      const { container } = render(<MinimalTestWrapper virtualized={{}} />);
+
+      await act(async () => {
+        await moment();
+      });
+
+      expect(container.querySelector('[data-virtual-editor]')).not.toBeNull();
+      expect(container.querySelector('[data-lobe-editor-variant="document"]')).not.toBeNull();
+    });
+
+    it('reports onInit once the document editor exists, so the body loads as usual', async () => {
+      const onInit = vi.fn((editor: IEditor) => {
+        editor.setDocument('json', body(['first line', 'second line']));
+      });
+      const { container } = render(<MinimalTestWrapper virtualized={{}} onInit={onInit} />);
+
+      await waitFor(() => expect(onInit).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(container.textContent).toContain('second line'));
+    });
+  });
 });
