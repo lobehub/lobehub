@@ -900,8 +900,11 @@ export class AgentSliceActionImpl {
     const scope = getCacheScope();
 
     // Switching the next topic's engine must wait for authorization. Other
-    // form edits retain their optimistic UI.
-    const requiresConfirmation = data.chatConfig?.newTopicHarness !== undefined;
+    // form edits retain their optimistic UI, also when they repeat the engine.
+    const harness = data.chatConfig?.newTopicHarness;
+    const requiresConfirmation =
+      harness !== undefined &&
+      harness !== (this.#get().agentMap[id]?.chatConfig?.newTopicHarness ?? 'legacy');
     if (!requiresConfirmation)
       internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
     updateSaveStatus('saving');
