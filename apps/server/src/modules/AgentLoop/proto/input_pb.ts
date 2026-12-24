@@ -11,7 +11,7 @@ import { fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
 export const file_lobehub_loop_v1_input: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chtsb2JlaHViL2xvb3AvdjEvaW5wdXQucHJvdG8SD2xvYmVodWIubG9vcC52MSKWAwoJVHVyblNjb3BlEg8KB3VzZXJfaWQYASABKAkSGQoMd29ya3NwYWNlX2lkGAIgASgJSACIAQESEAoIYWdlbnRfaWQYAyABKAkSEAoIdG9waWNfaWQYBCABKAkSFgoJdGhyZWFkX2lkGAUgASgJSAGIAQESEQoJYnJhbmNoX2lkGAYgASgJEhMKC2hpc3RvcnlfcmV2GAcgASgEEhIKCmdlbmVyYXRpb24YCCABKAQSDwoHdHJpZ2dlchgJIAEoCRIbCg5wYXJlbnRfdHVybl9pZBgKIAEoCUgCiAEBEh8KEnBhcmVudF9kaXNwYXRjaF9pZBgLIAEoCUgDiAEBEhUKCGdyb3VwX2lkGAwgASgJSASIAQESKQoHdmlzaXRvchgNIAEoCzIYLmxvYmVodWIubG9vcC52MS5WaXNpdG9yQg8KDV93b3Jrc3BhY2VfaWRCDAoKX3RocmVhZF9pZEIRCg9fcGFyZW50X3R1cm5faWRCFQoTX3BhcmVudF9kaXNwYXRjaF9pZEILCglfZ3JvdXBfaWQiRAoHVmlzaXRvchIPCgd1c2VyX2lkGAEgASgJEhAKCHNoYXJlX2lkGAIgASgJEhYKDmNhbl91c2VfZGV2aWNlGAMgASgIItUBCgtUdXJuQ29udGV4dBIbChNmaXJzdF9tZXNzYWdlc19qc29uGAEgASgJEhYKDm1hdGVyaWFsc19qc29uGAIgASgJEkcKDnNuYXBzaG90c19qc29uGAMgAygLMi8ubG9iZWh1Yi5sb29wLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRISCgpzb3VyY2VfaWRzGAQgAygJGjQKElNuYXBzaG90c0pzb25FbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIrMBCgdUb29sc2V0EhQKDGNhdGFsb2dfaGFzaBgBIAEoCRIUCgxjYXRhbG9nX2pzb24YAiABKAkSJAoFdG9vbHMYAyADKAsyFS5sb2JlaHViLmxvb3AudjEuVG9vbBIYChBkZWZpbml0aW9uc19qc29uGAQgASgJEhMKC2VuYWJsZWRfaWRzGAUgAygJEicKBmRldmljZRgGIAEoCzIXLmxvYmVodWIubG9vcC52MS5EZXZpY2UiawoEVG9vbBISCgppZGVudGlmaWVyGAEgASgJEhUKDW1hbmlmZXN0X2pzb24YAiABKAkSDgoGc291cmNlGAMgASgJEhAKCGV4ZWN1dG9yGAQgASgJEhYKDmdyYW50X3JldmlzaW9uGAUgASgJIlQKBkRldmljZRIKCgJpZBgBIAEoCRIQCghvd25lcl9pZBgCIAEoCRIZChF3b3JraW5nX2RpcmVjdG9yeRgDIAEoCRIRCglpbmZvX2pzb24YBCABKAkicAoIQXBwcm92YWwSDAoEbW9kZRgBIAEoCRISCgphbGxvd19saXN0GAIgAygJEhIKCnVuYXR0ZW5kZWQYAyABKAgSGwoOYmxhY2tsaXN0X2pzb24YBCABKAlIAIgBAUIRCg9fYmxhY2tsaXN0X2pzb24ijgIKCk1vZGVsUm91dGUSEAoIcHJvdmlkZXIYASABKAkSDQoFbW9kZWwYAiABKAkSEAoIYXBpX3R5cGUYAyABKAkSFAoMb3B0aW9uc19qc29uGAQgASgJEhMKC3BhcmFtc19qc29uGAUgASgJEhEKCWNhcmRfanNvbhgGIAEoCRIvCgpjcmVkZW50aWFsGAcgASgLMhsubG9iZWh1Yi5sb29wLnYxLkNyZWRlbnRpYWwSDgoGYmlsbGVkGAggASgIEhUKDXJld3JpdGVzX2pzb24YCSABKAkSEAoIcmV2aXNpb24YCiABKAkSEQoJcm91dGVyX2lkGAsgASgJEhIKCmNoYW5uZWxfaWQYDCABKAkiNQoKQ3JlZGVudGlhbBIOCgZzZWFsZWQYASABKAwSFwoPcHJvdmlkZXJfcm93X2lkGAIgASgJIlIKC0NvbXByZXNzaW9uEg8KB2VuYWJsZWQYASABKAgSMgoNc3VtbWFyeV9yb3V0ZRgCIAEoCzIbLmxvYmVodWIubG9vcC52MS5Nb2RlbFJvdXRlInIKClR1cm5MaW1pdHMSEQoJbWF4X3N0ZXBzGAEgASgNEhAKCG1heF9jb3N0GAIgASgBEhMKC2RlYWRsaW5lX21zGAMgASgDEhkKEXJlc3VsdF9tYXhfbGVuZ3RoGAQgASgNEg8KB3N0b3BfbXMYBSABKAMiRgoLVHJhY2VQb2xpY3kSDgoGcmVjb3JkGAEgASgIEg4KBnByZWZpeBgCIAEoCRIXCg9jYXB0dXJlX3NpZ25hbHMYAyABKAhCOlo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWItZ28vZ2VuL2xvYmVodWIvbG9vcC92MTtsb29wdjFiBnByb3RvMw',
+    'Chtsb2JlaHViL2xvb3AvdjEvaW5wdXQucHJvdG8SD2xvYmVodWIubG9vcC52MSKWAwoJVHVyblNjb3BlEg8KB3VzZXJfaWQYASABKAkSGQoMd29ya3NwYWNlX2lkGAIgASgJSACIAQESEAoIYWdlbnRfaWQYAyABKAkSEAoIdG9waWNfaWQYBCABKAkSFgoJdGhyZWFkX2lkGAUgASgJSAGIAQESEQoJYnJhbmNoX2lkGAYgASgJEhMKC2hpc3RvcnlfcmV2GAcgASgEEhIKCmdlbmVyYXRpb24YCCABKAQSDwoHdHJpZ2dlchgJIAEoCRIbCg5wYXJlbnRfdHVybl9pZBgKIAEoCUgCiAEBEh8KEnBhcmVudF9kaXNwYXRjaF9pZBgLIAEoCUgDiAEBEhUKCGdyb3VwX2lkGAwgASgJSASIAQESKQoHdmlzaXRvchgNIAEoCzIYLmxvYmVodWIubG9vcC52MS5WaXNpdG9yQg8KDV93b3Jrc3BhY2VfaWRCDAoKX3RocmVhZF9pZEIRCg9fcGFyZW50X3R1cm5faWRCFQoTX3BhcmVudF9kaXNwYXRjaF9pZEILCglfZ3JvdXBfaWQiRAoHVmlzaXRvchIPCgd1c2VyX2lkGAEgASgJEhAKCHNoYXJlX2lkGAIgASgJEhYKDmNhbl91c2VfZGV2aWNlGAMgASgIIsEBCgtUdXJuQ29udGV4dBIbChNmaXJzdF9tZXNzYWdlc19qc29uGAEgASgJEhYKDm1hdGVyaWFsc19qc29uGAIgASgJEkcKDnNuYXBzaG90c19qc29uGAMgAygLMi8ubG9iZWh1Yi5sb29wLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRo0ChJTbmFwc2hvdHNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKzAQoHVG9vbHNldBIUCgxjYXRhbG9nX2hhc2gYASABKAkSFAoMY2F0YWxvZ19qc29uGAIgASgJEiQKBXRvb2xzGAMgAygLMhUubG9iZWh1Yi5sb29wLnYxLlRvb2wSGAoQZGVmaW5pdGlvbnNfanNvbhgEIAEoCRITCgtlbmFibGVkX2lkcxgFIAMoCRInCgZkZXZpY2UYBiABKAsyFy5sb2JlaHViLmxvb3AudjEuRGV2aWNlIlMKBFRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEg4KBnNvdXJjZRgDIAEoCRIQCghleGVjdXRvchgEIAEoCSJCCgZEZXZpY2USCgoCaWQYASABKAkSGQoRd29ya2luZ19kaXJlY3RvcnkYAiABKAkSEQoJaW5mb19qc29uGAMgASgJInAKCEFwcHJvdmFsEgwKBG1vZGUYASABKAkSEgoKYWxsb3dfbGlzdBgCIAMoCRISCgp1bmF0dGVuZGVkGAMgASgIEhsKDmJsYWNrbGlzdF9qc29uGAQgASgJSACIAQFCEQoPX2JsYWNrbGlzdF9qc29uIvkBCgpNb2RlbFJvdXRlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhAKCGFwaV90eXBlGAMgASgJEhQKDG9wdGlvbnNfanNvbhgEIAEoCRIRCgljYXJkX2pzb24YBSABKAkSLwoKY3JlZGVudGlhbBgGIAEoCzIbLmxvYmVodWIubG9vcC52MS5DcmVkZW50aWFsEg4KBmJpbGxlZBgHIAEoCBIVCg1yZXdyaXRlc19qc29uGAggASgJEhAKCHJldmlzaW9uGAkgASgJEhEKCXJvdXRlcl9pZBgKIAEoCRISCgpjaGFubmVsX2lkGAsgASgJIjUKCkNyZWRlbnRpYWwSDgoGc2VhbGVkGAEgASgMEhcKD3Byb3ZpZGVyX3Jvd19pZBgCIAEoCSJSCgtDb21wcmVzc2lvbhIPCgdlbmFibGVkGAEgASgIEjIKDXN1bW1hcnlfcm91dGUYAiABKAsyGy5sb2JlaHViLmxvb3AudjEuTW9kZWxSb3V0ZSJyCgpUdXJuTGltaXRzEhEKCW1heF9zdGVwcxgBIAEoDRIQCghtYXhfY29zdBgCIAEoARITCgtkZWFkbGluZV9tcxgDIAEoAxIZChFyZXN1bHRfbWF4X2xlbmd0aBgEIAEoDRIPCgdzdG9wX21zGAUgASgDIkYKC1RyYWNlUG9saWN5Eg4KBnJlY29yZBgBIAEoCBIOCgZwcmVmaXgYAiABKAkSFwoPY2FwdHVyZV9zaWduYWxzGAMgASgIQjpaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViLWdvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxYgZwcm90bzM',
   );
 
 /**
@@ -153,13 +153,6 @@ export type TurnContext = Message<'lobehub.loop.v1.TurnContext'> & {
    * @generated from field: map<string, string> snapshots_json = 3;
    */
   snapshotsJson: { [key: string]: string };
-
-  /**
-   * Documents, files and other sources whose access is checked before use.
-   *
-   * @generated from field: repeated string source_ids = 4;
-   */
-  sourceIds: string[];
 };
 
 /**
@@ -246,13 +239,6 @@ export type Tool = Message<'lobehub.loop.v1.Tool'> & {
    * @generated from field: string executor = 4;
    */
   executor: string;
-
-  /**
-   * Changes only when the grant of this very tool changes.
-   *
-   * @generated from field: string grant_revision = 5;
-   */
-  grantRevision: string;
 };
 
 /**
@@ -273,17 +259,12 @@ export type Device = Message<'lobehub.loop.v1.Device'> & {
   id: string;
 
   /**
-   * @generated from field: string owner_id = 2;
-   */
-  ownerId: string;
-
-  /**
-   * @generated from field: string working_directory = 3;
+   * @generated from field: string working_directory = 2;
    */
   workingDirectory: string;
 
   /**
-   * @generated from field: string info_json = 4;
+   * @generated from field: string info_json = 3;
    */
   infoJson: string;
 };
@@ -362,50 +343,43 @@ export type ModelRoute = Message<'lobehub.loop.v1.ModelRoute'> & {
   optionsJson: string;
 
   /**
-   * Sampling and reasoning settings of the request.
-   *
-   * @generated from field: string params_json = 5;
-   */
-  paramsJson: string;
-
-  /**
    * Model card: window, output limit, abilities, pricing.
    *
-   * @generated from field: string card_json = 6;
+   * @generated from field: string card_json = 5;
    */
   cardJson: string;
 
   /**
-   * @generated from field: lobehub.loop.v1.Credential credential = 7;
+   * @generated from field: lobehub.loop.v1.Credential credential = 6;
    */
   credential?: Credential | undefined;
 
   /**
    * The deployment pays. The call goes through its model gateway.
    *
-   * @generated from field: bool billed = 8;
+   * @generated from field: bool billed = 7;
    */
   billed: boolean;
 
   /**
-   * @generated from field: string rewrites_json = 9;
+   * @generated from field: string rewrites_json = 8;
    */
   rewritesJson: string;
 
   /**
    * Digest of everything here that changes the request body.
    *
-   * @generated from field: string revision = 10;
+   * @generated from field: string revision = 9;
    */
   revision: string;
 
   /**
-   * @generated from field: string router_id = 11;
+   * @generated from field: string router_id = 10;
    */
   routerId: string;
 
   /**
-   * @generated from field: string channel_id = 12;
+   * @generated from field: string channel_id = 11;
    */
   channelId: string;
 };

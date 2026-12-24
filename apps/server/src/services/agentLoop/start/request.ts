@@ -117,11 +117,9 @@ export function deviceOf(state: AgentState): MessageInitShape<typeof DeviceSchem
   const id = resolveRunActiveDeviceId(state);
   if (!id) return;
   const { platform, systemInfo } = state.binding?.device ?? {};
-  const personal = state.principal?.actor?.deviceScope !== 'workspace';
   return {
     id,
     infoJson: JSON.stringify({ platform, systemInfo }),
-    ownerId: personal ? state.origin?.userId : undefined,
     workingDirectory: systemInfo?.workingDirectory,
   };
 }
@@ -213,7 +211,6 @@ async function contextOf({
       toolRun: await sealToolRun(deployment, state.operationId, { ...facts, live }),
     }),
     snapshotsJson: snapshots,
-    sourceIds: built.contextReplaySnapshot?.sourceIds ?? [],
   };
 }
 

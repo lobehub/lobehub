@@ -141,4 +141,7 @@ message ToolResult {
   // Tool metadata stored on the message, such as the works it registered.
   string metadata_json = 10;
   string grant = 11;
+  // Messages others wrote into the conversation before this result, such as the
+  // answer of a group member, in the form of the history of the start.
+  string messages_json = 12;
 }

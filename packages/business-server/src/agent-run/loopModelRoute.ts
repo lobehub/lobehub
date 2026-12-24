@@ -3,7 +3,8 @@ import type { AgentShareVisitorIds } from '@lobechat/types';
 /**
  * A route of the Go engine that the deployment pays for: the fields of the protocol's
  * `ModelRoute` the hosting deployment decides. It carries no credentials, since the call goes
- * through the deployment's model gateway. The caller adds `paramsJson`, and `cardJson` unless the deployment has a card of its own.
+ * through the deployment's model gateway. The caller adds `cardJson` unless the deployment has a
+ * card of its own.
  */
 export interface BilledRoute {
   apiType: string;
