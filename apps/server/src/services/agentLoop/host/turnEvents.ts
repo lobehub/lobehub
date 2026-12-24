@@ -2,13 +2,13 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import type { RunningOperation } from '@/database/models/topic/types';
 import { topicWriteTime } from '@/database/models/topic/writeTime';
-import { topics } from '@/database/schemas';
+import { agentOperations, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Finished, Parked, TurnEvent } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
@@ -33,7 +33,7 @@ import { acceptedTurn } from '../start/launch';
 import { keepApproval } from '../turn/approval';
 import { announceHeldCalls, closeReviews, requestReviews } from './approvals';
 import { reportChild } from './childResult';
-import { type HostOperation, isEnded, loadOperation } from './operation';
+import { endedStatuses, type HostOperation, isEnded, loadOperation } from './operation';
 import type { RefreshServices } from './refresh';
 import { returnSteers } from './steers';
 import { announceStep } from './steps';
@@ -53,7 +53,7 @@ export interface FollowUps {
 export interface EventServices extends RefreshServices {
   /** `TurnService.AttachTrace`. */
   attachTrace: (request: AttachTraceRequest) => Promise<unknown>;
-  cancelTools: (dispatchIds: string[]) => Promise<void>;
+  cancelTools: (parent: HostOperation, dispatchIds: string[]) => Promise<void>;
   db: LobeChatDatabase;
   followUps: FollowUps;
   /** `TurnService.Signal`. */
@@ -115,6 +115,40 @@ const showRunning = async (db: LobeChatDatabase, operation: HostOperation) => {
       ),
     );
 };
+
+/**
+ * Go stores the end of a turn together with its conversation. Once that is
+ * deleted it only reports the end, and the row is ended here.
+ */
+async function endDetached(
+  db: LobeChatDatabase,
+  { id, threadId, topicId }: HostOperation,
+  scope: TurnScope,
+  { elapsedMs, errorJson, reason, status }: Finished,
+  occurredAtMs: number,
+): Promise<HostOperation> {
+  if (topicId && (threadId || !scope.threadId))
+    throw new ConnectError('The turn has not ended', Code.Unavailable);
+  const at = new Date(occurredAtMs);
+  const [row] = await db
+    .update(agentOperations)
+    .set({
+      completedAt: at,
+      // Only the parent of a turn hears that its time was up.
+      completionReason: (reason === 'timeout'
+        ? status
+        : reason) as HostOperation['completionReason'],
+      ...(errorJson && { error: JSON.parse(errorJson) }),
+      processingTimeMs: Number(elapsedMs),
+      status: status as HostOperation['status'],
+      updatedAt: at,
+    })
+    .where(and(eq(agentOperations.id, id), notInArray(agentOperations.status, [...endedStatuses])))
+    .returning();
+  // Somebody else ended it since it was read, and Go sends the event again.
+  if (!row) throw new ConnectError('The turn has just ended', Code.Unavailable);
+  return row;
+}
 
 /**
  * `HostService.OnTurnEvent`. Go stores each event and repeats it until it is
@@ -189,7 +223,7 @@ export class TurnEvents {
         return this.resume(op, scope!);
       }
       case 'toolCancelled': {
-        return this.services.cancelTools(kind.value.dispatchIds);
+        return this.services.cancelTools(op, kind.value.dispatchIds);
       }
       case 'stepCompleted': {
         // Go may report a step after the end. That must not replace the outcome.
@@ -197,8 +231,11 @@ export class TurnEvents {
         return step('step', () => announceStep(this.services.db, op, scope!, kind.value));
       }
       case 'finished': {
+        const ended = isEnded(op)
+          ? op
+          : await endDetached(this.services.db, op, scope!, kind.value, Number(occurredAtMs));
         await this.services.store.set(endedKey(op.id), '1', keepMs);
-        return this.finish(op, scope!, kind.value, eventId, step);
+        return this.finish(ended, scope!, kind.value, eventId, step);
       }
     }
   }
@@ -264,7 +301,6 @@ export class TurnEvents {
     eventId: string,
     step: Step,
   ) {
-    if (!isEnded(operation)) throw new ConnectError('The turn has not ended', Code.Unavailable);
     const { attachTrace, db, followUps, store } = this.services;
     const { id, parentOperationId, taskId, threadId, topicId, userId } = operation;
     const workspaceId = operation.workspaceId ?? undefined;

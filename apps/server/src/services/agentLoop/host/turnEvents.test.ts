@@ -85,7 +85,7 @@ const services = ({
 }: Partial<Pick<EventServices, 'attachTrace' | 'signal'>> = {}) =>
   ({
     attachTrace: vi.fn(attachTrace),
-    cancelTools: vi.fn(async (_dispatchIds: string[]) => {}),
+    cancelTools: vi.fn<EventServices['cancelTools']>(async () => {}),
     db,
     deployment,
     followUps: {
@@ -217,6 +217,49 @@ describe('every event', () => {
     expect(
       await codeOf(events.handle(finished({}, { scope: { ...scope, userId: 'somebody' } }))),
     ).toBe(Code.PermissionDenied);
+  });
+});
+
+describe('finished before the row has ended', () => {
+  const inFlight = { completedAt: null, completionReason: null, status: 'running' as const };
+  const row = async () => {
+    const [found] = await db.select().from(agentOperations).where(eq(agentOperations.id, ids.turn));
+    return found;
+  };
+
+  it('is refused while the conversation exists', async () => {
+    await seedTurn(inFlight);
+    expect(await codeOf(new TurnEvents(services()).handle(finished()))).toBe(Code.Unavailable);
+    expect((await row()).status).toBe('running');
+    expect(settleAgentRunFee).not.toHaveBeenCalled();
+  });
+
+  it('ends the row once the conversation was deleted, where Go stores nothing', async () => {
+    await seedTurn(inFlight);
+    await db.delete(topics).where(eq(topics.id, ids.topic));
+    await new TurnEvents(services()).handle(finished({ reason: 'timeout', status: 'interrupted' }));
+    expect(await row()).toMatchObject({
+      completedAt: new Date(5000),
+      completionReason: 'interrupted',
+      error: null,
+      processingTimeMs: 4000,
+      status: 'interrupted',
+      topicId: null,
+    });
+    expect(settleAgentRunFee).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: ids.turn, reason: 'interrupted' }),
+    );
+    expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the error of a turn that failed after its conversation was deleted', async () => {
+    await seedTurn(inFlight);
+    await db.delete(topics).where(eq(topics.id, ids.topic));
+    const error = { message: 'No credit', type: 'InsufficientBudget' };
+    await new TurnEvents(services()).handle(
+      finished({ errorJson: JSON.stringify(error), reason: 'error', status: 'error' }),
+    );
+    expect(await row()).toMatchObject({ completionReason: 'error', error, status: 'error' });
   });
 });
 
@@ -883,6 +926,33 @@ describe('children', () => {
     expect((await toolRow(db)).content).toBe('stopped');
   });
 
+  it('stopped with their parent change nothing of it', async () => {
+    await seedChild({ completionReason: 'interrupted', status: 'interrupted' });
+    await db
+      .update(agentOperations)
+      .set({ status: 'interrupted' })
+      .where(eq(agentOperations.id, ids.turn));
+    const model = new MessageModel(db, ids.user);
+    await model.updateToolMessage(ids.tool, {
+      content: 'Tool execution was aborted by user.',
+      pluginState: { status: 'aborted' },
+    });
+    const before = [await toolRow(db), await db.select().from(agentOperations)];
+    for (const status of [SignalStatus.TURN_ENDED, undefined]) {
+      const values = services({
+        signal: async () => {
+          if (status === undefined) throw new ConnectError('gone', Code.NotFound);
+          return create(SignalResponseSchema, { status });
+        },
+      });
+      await new TurnEvents(values).handle(
+        childFinished({ reason: 'interrupted', status: 'interrupted' }),
+      );
+      expect(values.signal).toHaveBeenCalledOnce();
+    }
+    expect([await toolRow(db), await db.select().from(agentOperations)]).toEqual(before);
+  });
+
   it('in the background keep their answer for a turn of its own', async () => {
     await seedChild();
     await db.update(messages).set({ content: 'started' }).where(eq(messages.id, ids.tool));
@@ -979,5 +1049,8 @@ it('hands cancelled tools to the tool host', async () => {
   await new TurnEvents(values).handle(
     event({ case: 'toolCancelled', value: { dispatchIds: ['a', 'b'], reason: 'stop' } }),
   );
-  expect(values.cancelTools).toHaveBeenCalledWith(['a', 'b']);
+  expect(values.cancelTools).toHaveBeenCalledWith(expect.objectContaining({ id: ids.turn }), [
+    'a',
+    'b',
+  ]);
 });

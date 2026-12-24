@@ -1,18 +1,21 @@
 import { resolveRunRootAgentId } from '@lobechat/agent-runtime';
 import type { ExecSubAgentResult } from '@lobechat/types';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, notInArray, or, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { subAgentSteerId, type TurnChild } from '@/server/services/aiAgent/subAgentRuns';
 
 import type { ChildLauncher, ChildParent } from '../host/children';
-import type { HostOperation } from '../host/operation';
+import { endedStatuses, type HostOperation } from '../host/operation';
 import { turnFollowUps } from '../turn/followUps';
+import { isTurn } from '../turn/identity';
+import { turnServices } from '../turn/services';
+import { stopTurn } from '../turn/stop';
 import { acceptedTurn } from './launch';
 
 /** Loaded late, because starting a run reaches most of the server. */
-const serviceOf = async (db: LobeChatDatabase, { operation }: ChildParent) => {
+const serviceOf = async (db: LobeChatDatabase, operation: HostOperation) => {
   const { AiAgentService } = await import('../../aiAgent');
   return new AiAgentService(db, operation.userId, {
     // A channel's conversation belongs to its sender.
@@ -39,6 +42,39 @@ async function startedRun(db: LobeChatDatabase, { operation }: ChildParent, turn
       ),
     );
   return run as HostOperation | undefined;
+}
+
+/** What these calls started and has not ended, on either engine. */
+const runningChildren = (db: LobeChatDatabase, { id }: HostOperation, dispatchIds: string[]) =>
+  db
+    .select()
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.parentOperationId, id),
+        notInArray(agentOperations.status, [...endedStatuses]),
+        or(
+          ...dispatchIds.flatMap((dispatchId) => [
+            sql`${agentOperations.metadata} #>> '{loop,parentDispatchId}' = ${dispatchId}`,
+            sql`${agentOperations.metadata} -> '_hooks' @> ${JSON.stringify([
+              { webhook: { body: { parentDispatchId: dispatchId } } },
+            ])}::jsonb`,
+          ]),
+        ),
+      ),
+    );
+
+async function stopChild(db: LobeChatDatabase, operation: HostOperation) {
+  const { id, threadId, topicId, userId } = operation;
+  if (isTurn(id)) return stopTurn(turnServices(db), id, { actorId: userId });
+  const { success } = await (
+    await serviceOf(db, operation)
+  ).interruptTask({
+    operationId: id,
+    threadId: threadId ?? undefined,
+    topicId: topicId ?? undefined,
+  });
+  if (!success) throw new Error(`The external agent ${id} could not be stopped`);
 }
 
 function childOf(
@@ -74,13 +110,16 @@ function childOf(
  */
 export const childLauncher = (db: LobeChatDatabase): ChildLauncher => ({
   cancelSubAgent: async (params, parent) =>
-    (await serviceOf(db, parent)).cancelVirtualSubAgent(params),
+    (await serviceOf(db, parent.operation)).cancelVirtualSubAgent(params),
 
   startMember: async ({ turnId, ...params }, parent) => {
     const earlier = await startedRun(db, parent, turnId);
     if (earlier)
       return { operationId: earlier.id, started: true, threadId: earlier.threadId ?? undefined };
-    return (await serviceOf(db, parent)).execGroupMember(params, childOf(parent, turnId, true));
+    return (await serviceOf(db, parent.operation)).execGroupMember(
+      params,
+      childOf(parent, turnId, true),
+    );
   },
 
   startSubAgent: async ({ turnId, ...params }, parent): Promise<ExecSubAgentResult> => {
@@ -104,6 +143,15 @@ export const childLauncher = (db: LobeChatDatabase): ChildLauncher => ({
     if (steered)
       return { assistantMessageId: '', operationId: '', steered: true, success: true, threadId };
 
-    return (await serviceOf(db, parent)).execVirtualSubAgent(params, childOf(parent, turnId));
+    return (await serviceOf(db, parent.operation)).execVirtualSubAgent(
+      params,
+      childOf(parent, turnId),
+    );
+  },
+
+  stopStarted: async (operation, dispatchIds) => {
+    const running = await runningChildren(db, operation, dispatchIds);
+    const results = await Promise.allSettled(running.map((child) => stopChild(db, child)));
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
   },
 });

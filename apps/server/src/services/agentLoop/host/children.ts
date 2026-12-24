@@ -42,4 +42,9 @@ export interface ChildLauncher {
     params: ExecVirtualSubAgentParams & { turnId: string },
     parent: ChildParent,
   ) => Promise<ExecSubAgentResult>;
+  /**
+   * Stops what these calls started and has not ended. Throws when that is not
+   * certain, and can be repeated.
+   */
+  stopStarted: (parent: HostOperation, dispatchIds: string[]) => Promise<void>;
 }

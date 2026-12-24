@@ -157,6 +157,11 @@ row with `parent_id = tool_message_id`, its own `id`, and its own `toolCallId`
 
 ### Results of children
 
+A cancelled call stops its children, also one that was still being started. A
+background child is not affected, because its call has its result. The event is
+refused with an error while a child cannot be confirmed as stopped, so that Go
+sends it again.
+
 The `finished` event of a child makes this server assemble the result and send
 `TurnService.Signal(tool_result)` to the parent.
 
@@ -284,7 +289,7 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 | `approval_requested` | The operation is `waiting_for_human` and the tool rows carry `intervention` (`pending`, `batchId`, `operationId`) | The `beforeHumanIntervention` hook, then the review records and the notification. Nothing when a call was decided meanwhile                               |
 | `parked`             | The operation has the status in the event                                                                         | `waiting_for_human`: signals, `onComplete` hooks, task board, fee, run slot. `waiting_for_async_tool`: signals. All: run meter                            |
 | `resumed`            | The operation is `running` again                                                                                  | Takes the run slot without a limit, run meter, shows the turn as running on its topic again                                                               |
-| `tool_cancelled`     | The stop was decided                                                                                              | Cancels the calls on the replica that runs them, also calls that arrive later                                                                             |
+| `tool_cancelled`     | The stop was decided                                                                                              | Cancels the calls on the replica that runs them, also calls that arrive later, and stops the children they started that have not ended                    |
 | `step_completed`     | Any step, only when `StartRequest.step_events` was set                                                            | Progress of a sub-agent on the channel of its parent, then the `afterStep` hooks. Failures are only logged. Nothing happens once `finished` was handled   |
 | `finished`           | The end is committed: operation, messages, topic, thread, usage                                                   | Result for the parent, signals, verify plan, hooks, run slot, fee, open reviews, steers back into the queue, next message, `AttachTrace` with the signals |
 
@@ -295,6 +300,9 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
   `NotFound`, `PermissionDenied` and `InvalidArgument` will not change.
 - Give a call at least 60 seconds. It goes on here when Go stops waiting, and
   the next try joins it.
+- `finished` is refused with `unavailable` until the operation has ended. When the
+  topic or thread was deleted meanwhile, Go stores no end and this server ends
+  the row from `status`, `error_json` and `elapsed_ms`.
 - `Finished.reason` is the `completion_reason` of the operation, except
   `"timeout"` when Go stopped a child at its own time limit.
 - `Finished.final_message_id` is the last assistant message of the turn.
