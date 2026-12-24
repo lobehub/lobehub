@@ -17,6 +17,8 @@ type variables struct {
 	// valid is false for an eval date that does not parse.
 	valid  bool
 	values object
+	// lenient leaves a date that cannot be written empty.
+	lenient bool
 }
 
 var fixedVariables = map[string]string{
@@ -142,6 +144,9 @@ func (v *variables) fill(s string) string {
 		values := map[string]string{}
 		for _, token := range tokens {
 			value, throws := v.get(token.key)
+			if _, dated := timeLayouts[token.key]; throws && v.lenient && (dated || token.key == "iso") {
+				value, throws = "", false
+			}
 			if throws {
 				return s
 			}

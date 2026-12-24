@@ -94,6 +94,8 @@ func ToolActivationContext(ctx context.Context, input Input, env Env, run Activa
 	if err := e.read(input); err != nil {
 		return nil, err
 	}
+	variables := *e.variables
+	variables.lenient = true
 	visible := map[any]bool{}
 	for _, item := range messages {
 		if message := obj(item); role(message) == "tool" {
@@ -120,7 +122,7 @@ func ToolActivationContext(ctx context.Context, input Input, env Env, run Activa
 			names = []any{}
 		}
 		additions = append(additions, js.Obj("afterToolCallId", after,
-			"instructions", e.variables.fill(toolInstructions([]any{manifest})), "names", names))
+			"instructions", variables.fill(toolInstructions([]any{manifest})), "names", names))
 		deferred[id] = true
 	}
 	if len(additions) == 0 {
