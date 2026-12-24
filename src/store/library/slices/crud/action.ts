@@ -208,7 +208,10 @@ export class KnowledgeBaseCrudActionImpl {
     await this.#get().refreshKnowledgeBaseList();
   };
 
-  updateKnowledgeBase = async (id: string, value: CreateKnowledgeBaseParams): Promise<void> => {
+  updateKnowledgeBase = async (
+    id: string,
+    value: Partial<CreateKnowledgeBaseParams>,
+  ): Promise<void> => {
     this.#get().internal_toggleKnowledgeBaseLoading(id, true);
     try {
       // Show the new name / description in every loaded copy at once, then

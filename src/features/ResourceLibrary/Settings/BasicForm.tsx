@@ -7,35 +7,21 @@ import { useTranslation } from 'react-i18next';
 
 import { FORM_STYLE } from '@/const/layoutTokens';
 import CoverPicker from '@/features/LibraryCover/CoverPicker';
-import { libraryCoverOf } from '@/features/LibraryCover/presets';
-import { useKnowledgeBaseStore } from '@/store/library';
 import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
+
+import { useBasicDraft } from './useBasicDraft';
 
 /** Name, description and cover; saved together with one button. */
 const BasicForm = memo<{ library: KnowledgeBaseItem }>(({ library }) => {
   const { t } = useTranslation(['file', 'knowledgeBase']);
   const form = useForm();
-  const updateKnowledgeBase = useKnowledgeBaseStore((s) => s.updateKnowledgeBase);
-  const updateKnowledgeBaseCover = useKnowledgeBaseStore((s) => s.updateKnowledgeBaseCover);
-
-  const savedCover = libraryCoverOf(library.settings) ?? null;
-  const savedDescription = library.description ?? '';
-  const [name, setName] = useState(library.name);
-  const [description, setDescription] = useState(savedDescription);
-  const [cover, setCover] = useState<string | null>(savedCover);
+  const draft = useBasicDraft(library);
   const [saving, setSaving] = useState(false);
-
-  const nextName = name.trim();
-  const nextDescription = description.trim();
-  const textChanged = nextName !== library.name || nextDescription !== savedDescription;
-  const coverChanged = cover !== savedCover;
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      if (textChanged)
-        await updateKnowledgeBase(library.id, { description: nextDescription, name: nextName });
-      if (coverChanged) await updateKnowledgeBaseCover(library.id, cover);
+      await draft.save();
       toast.success(t('library.settings.saved'));
     } catch (error) {
       console.error(error);
@@ -50,14 +36,14 @@ const BasicForm = memo<{ library: KnowledgeBaseItem }>(({ library }) => {
       {
         children: (
           <Input
-            aria-invalid={!nextName}
+            aria-invalid={!draft.nameValid}
             aria-label={t('library.settings.name')}
             placeholder={t('createNew.name.placeholder', { ns: 'knowledgeBase' })}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            value={draft.name}
+            onChange={(e) => draft.setName(e.target.value)}
           />
         ),
-        desc: nextName ? undefined : t('createNew.name.required', { ns: 'knowledgeBase' }),
+        desc: draft.nameValid ? undefined : t('createNew.name.required', { ns: 'knowledgeBase' }),
         label: t('library.settings.name'),
       },
       {
@@ -66,14 +52,14 @@ const BasicForm = memo<{ library: KnowledgeBaseItem }>(({ library }) => {
             aria-label={t('library.settings.description')}
             autoSize={{ maxRows: 8, minRows: 3 }}
             placeholder={t('createNew.description.placeholder', { ns: 'knowledgeBase' })}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            value={draft.description}
+            onChange={(e) => draft.setDescription(e.target.value)}
           />
         ),
         label: t('library.settings.description'),
       },
       {
-        children: <CoverPicker seed={library.id} value={cover} onChange={setCover} />,
+        children: <CoverPicker seed={library.id} value={draft.cover} onChange={draft.setCover} />,
         desc: t('library.settings.coverDesc'),
         label: t('createNew.cover.label', { ns: 'knowledgeBase' }),
       },
@@ -93,7 +79,7 @@ const BasicForm = memo<{ library: KnowledgeBaseItem }>(({ library }) => {
       />
       <Flexbox horizontal justify={'flex-end'}>
         <Button
-          disabled={!nextName || !(textChanged || coverChanged)}
+          disabled={!draft.nameValid || !draft.changed}
           loading={saving}
           type={'primary'}
           onClick={handleSave}
