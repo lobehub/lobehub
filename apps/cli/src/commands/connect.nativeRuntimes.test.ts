@@ -218,6 +218,7 @@ describe('connect native agent runtimes', () => {
           'codex-account-routing-v1',
           'deny-tool-permissions-v1',
           'hetero-caller-tools-v1',
+          'own-run-credentials-v1',
         ],
       }),
     );
@@ -253,6 +254,7 @@ describe('connect native agent runtimes', () => {
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
       'hetero-caller-tools-v1',
+      'own-run-credentials-v1',
     ]);
   });
 
@@ -274,6 +276,7 @@ describe('connect native agent runtimes', () => {
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
       'hetero-caller-tools-v1',
+      'own-run-credentials-v1',
     ]);
     expect(codexProbe.connect).toHaveBeenCalledTimes(2);
   });

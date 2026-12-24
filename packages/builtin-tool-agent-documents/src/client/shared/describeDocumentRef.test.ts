@@ -47,6 +47,10 @@ describe('describeDocumentRef', () => {
       kind: 'document',
       title: 'Deleted run',
     });
+    expect(describeDocumentRef(lookup, 'docs_elsewhere', 'Archive', 'folder')).toEqual({
+      kind: 'folder',
+      title: 'Archive',
+    });
     expect(describeDocumentRef(lookup, 'row-gone')).toEqual({ id: 'row-gone', kind: 'unknown' });
   });
 

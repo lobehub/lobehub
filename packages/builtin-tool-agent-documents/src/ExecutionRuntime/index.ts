@@ -69,7 +69,7 @@ interface AgentDocumentRecord {
 
 const FOLDER_FILE_TYPE = 'custom/folder';
 
-interface AgentDocumentOperationContext {
+export interface AgentDocumentOperationContext {
   agentId?: string | null;
   currentDocumentId?: string | null;
   messageId?: string | null;
@@ -115,6 +115,16 @@ const CURRENT_PAGE_DOCUMENT_WRITE_ERROR_CODE = 'CURRENT_PAGE_DOCUMENT_WRITE_FORB
 const CURRENT_PAGE_DOCUMENT_WRITE_ERROR_TYPE = 'CurrentPageDocumentWriteForbidden';
 
 type MaybePromise<T> = T | Promise<T>;
+
+/** The APIs that act on one existing document. */
+export type AgentDocumentTargetApi =
+  | 'copyDocument'
+  | 'modifyNodes'
+  | 'readDocument'
+  | 'removeDocument'
+  | 'renameDocument'
+  | 'replaceDocumentContent'
+  | 'updateLoadRule';
 
 export interface AgentDocumentsRuntimeService {
   copyDocument: (
@@ -308,7 +318,7 @@ const normalizeModifyOperations = (
 
 export class AgentDocumentsExecutionRuntime {
   constructor(
-    private service: AgentDocumentsRuntimeService,
+    protected service: AgentDocumentsRuntimeService,
     private options: AgentDocumentsRuntimeOptions = {},
   ) {}
 
@@ -334,7 +344,19 @@ export class AgentDocumentsExecutionRuntime {
     return existing?.id;
   }
 
-  private resolveAgentId(context?: AgentDocumentOperationContext) {
+  /**
+   * Answer for an id this agent has no document for. {@link LibraryExecutionRuntime} looks for it
+   * in the other knowledge bases first.
+   */
+  protected documentNotFound(
+    _apiName: AgentDocumentTargetApi,
+    args: { id: string },
+    _context?: AgentDocumentOperationContext,
+  ): MaybePromise<BuiltinServerRuntimeOutput> {
+    return { content: `Document not found: ${args.id}`, success: false };
+  }
+
+  protected resolveAgentId(context?: AgentDocumentOperationContext) {
     if (!context?.agentId) return;
     return context.agentId;
   }
@@ -350,7 +372,7 @@ export class AgentDocumentsExecutionRuntime {
     return this.options.getDocumentUrl?.({ agentId, documentId });
   }
 
-  private getCurrentDocumentId(context?: AgentDocumentOperationContext) {
+  protected getCurrentDocumentId(context?: AgentDocumentOperationContext) {
     if (context?.scope !== 'page') return;
     return context.currentDocumentId ?? undefined;
   }
@@ -383,7 +405,9 @@ export class AgentDocumentsExecutionRuntime {
     };
   }
 
-  private buildCurrentPageDocumentWriteBlockedResult(apiName: string): BuiltinServerRuntimeOutput {
+  protected buildCurrentPageDocumentWriteBlockedResult(
+    apiName: string,
+  ): BuiltinServerRuntimeOutput {
     const message =
       `Cannot use lobe-agent-documents.${apiName} on the current page document ` +
       `while page scope is active. Use builtin-page-agent so the open editor shows a diff node ` +
@@ -682,7 +706,7 @@ export class AgentDocumentsExecutionRuntime {
 
     const { limit: _limit, offset: _offset, ...readArgs } = args;
     const doc = await this.service.readDocument({ ...readArgs, agentId });
-    if (!doc) return { content: `Document not found: ${args.id}`, success: false };
+    if (!doc) return this.documentNotFound('readDocument', args, context);
 
     return {
       content: this.formatDocumentReadContent(doc, args),
@@ -711,7 +735,7 @@ export class AgentDocumentsExecutionRuntime {
     }
 
     const existing = await this.service.readDocument({ agentId, id: args.id });
-    if (!existing) return { content: `Document not found: ${args.id}`, success: false };
+    if (!existing) return this.documentNotFound('replaceDocumentContent', args, context);
     // A backing `docs_` id resolves on read; mutations key off the binding id.
     args = { ...args, id: existing.id || args.id };
 
@@ -739,6 +763,7 @@ export class AgentDocumentsExecutionRuntime {
         agentId,
         documentId: doc.documentId ?? existing.documentId,
         id: args.id,
+        title: doc.title ?? existing.title,
         updated: true,
       },
       success: true,
@@ -762,7 +787,7 @@ export class AgentDocumentsExecutionRuntime {
     }
 
     const existing = await this.service.readDocument({ agentId, id: args.id });
-    if (!existing) return { content: `Document not found: ${args.id}`, success: false };
+    if (!existing) return this.documentNotFound('modifyNodes', args, context);
     // A backing `docs_` id resolves on read; mutations key off the binding id.
     args = { ...args, id: existing.id || args.id };
 
@@ -833,7 +858,7 @@ export class AgentDocumentsExecutionRuntime {
     // / modify pre-read and keeps the total query count flat (the server service
     // impl previously ran this lookup imperatively for the delete registration).
     const existing = await this.service.readDocument({ agentId, id: args.id });
-    if (!existing) return { content: `Document not found: ${args.id}`, success: false };
+    if (!existing) return this.documentNotFound('removeDocument', args, context);
     // A backing `docs_` id resolves on read; mutations key off the binding id.
     args = { ...args, id: existing.id || args.id };
 
@@ -842,7 +867,7 @@ export class AgentDocumentsExecutionRuntime {
       ...this.buildToolTriggerInput(context),
       agentId,
     });
-    if (!deleted) return { content: `Document not found: ${args.id}`, success: false };
+    if (!deleted) return this.documentNotFound('removeDocument', args, context);
 
     return {
       content: formatRemoveDocumentResult({ id: args.id }),
@@ -874,7 +899,7 @@ export class AgentDocumentsExecutionRuntime {
     }
 
     const existing = await this.service.readDocument({ agentId, id: args.id });
-    if (!existing) return { content: `Document not found: ${args.id}`, success: false };
+    if (!existing) return this.documentNotFound('renameDocument', args, context);
     // A backing `docs_` id resolves on read; mutations key off the binding id.
     args = { ...args, id: existing.id || args.id };
 
@@ -921,7 +946,7 @@ export class AgentDocumentsExecutionRuntime {
     }
 
     const bindingId = await this.resolveBindingId(agentId, target.args.id);
-    if (!bindingId) return { content: `Document not found: ${target.args.id}`, success: false };
+    if (!bindingId) return this.documentNotFound('copyDocument', target.args, context);
     const args = { ...target.args, id: bindingId };
 
     const copied = await this.service.copyDocument({
@@ -929,7 +954,7 @@ export class AgentDocumentsExecutionRuntime {
       ...this.buildToolTriggerInput(context),
       agentId,
     });
-    if (!copied) return { content: `Document not found: ${args.id}`, success: false };
+    if (!copied) return this.documentNotFound('copyDocument', args, context);
 
     const url = await this.buildDocumentUrl(agentId, copied.documentId);
 
@@ -967,11 +992,11 @@ export class AgentDocumentsExecutionRuntime {
     }
 
     const bindingId = await this.resolveBindingId(agentId, target.args.id);
-    if (!bindingId) return { content: `Document not found: ${target.args.id}`, success: false };
+    if (!bindingId) return this.documentNotFound('updateLoadRule', target.args, context);
     const args = { ...target.args, id: bindingId };
 
     const updated = await this.service.updateLoadRule({ ...args, agentId });
-    if (!updated) return { content: `Document not found: ${args.id}`, success: false };
+    if (!updated) return this.documentNotFound('updateLoadRule', args, context);
 
     const url = await this.buildDocumentUrl(agentId, updated.documentId);
 

@@ -1,7 +1,7 @@
 import {
   AGENT_SHARE_DOCUMENT_API_NAMES,
-  AgentDocumentsApiName,
   AgentDocumentsIdentifier,
+  LibraryApiName,
 } from '@lobechat/builtin-tool-agent-documents';
 import {
   KnowledgeBaseApiName,
@@ -80,7 +80,9 @@ export const DATA_TOOL_ACCESS_RULES: Record<string, DataToolAccessRule> = {
       hasShareToolGrant(resolveShareToolGrants(permissions.toolGrants), AgentDocumentsIdentifier)
         ? 'read'
         : 'none',
-    writeApiNames: Object.values(AgentDocumentsApiName).filter(
+    // Everything outside the visitor-safe set, including the knowledge-base APIs the tool carries
+    // when it serves every library. A visitor's runtime does not have those either.
+    writeApiNames: Object.values(LibraryApiName).filter(
       (apiName) => !AGENT_SHARE_DOCUMENT_API_NAMES.has(apiName),
     ),
   },

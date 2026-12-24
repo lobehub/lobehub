@@ -283,7 +283,11 @@ export const registerBuiltinToolSurfaces = (): void => {
     [A2uiManifest.identifier]: A2uiRenders as Record<string, BuiltinRender>,
     ...businessBuiltinRenders,
     [AgentBuilderManifest.identifier]: AgentBuilderRenders as Record<string, BuiltinRender>,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsRenders as Record<string, BuiltinRender>,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsRenders,
+      // The documents tool also searches when it serves every library.
+      searchKnowledgeBase: KnowledgeBaseRenders.searchKnowledgeBase,
+    } as Record<string, BuiltinRender>,
     [AgentManagementManifest.identifier]: AgentManagementRenders as Record<string, BuiltinRender>,
     [ClaudeCodeIdentifier]: ClaudeCodeRenders as Record<string, BuiltinRender>,
     [ANTIGRAVITY_IDENTIFIER]: {
@@ -355,10 +359,10 @@ export const registerBuiltinToolSurfaces = (): void => {
     // New manifests and execution routes only advertise lobe-computer-use.
     'lobe-auv': AuvInspectors as Record<string, BuiltinInspector>,
     [AgentBuilderManifest.identifier]: AgentBuilderInspectors as Record<string, BuiltinInspector>,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsInspectors as Record<
-      string,
-      BuiltinInspector
-    >,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsInspectors,
+      searchKnowledgeBase: KnowledgeBaseInspectors.searchKnowledgeBase,
+    } as Record<string, BuiltinInspector>,
     [AgentManagementManifest.identifier]: AgentManagementInspectors as Record<
       string,
       BuiltinInspector

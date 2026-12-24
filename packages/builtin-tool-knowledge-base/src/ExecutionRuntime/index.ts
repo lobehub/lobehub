@@ -107,7 +107,7 @@ const MAX_PARENT_DEPTH = 64;
 interface RagService {
   getFileContents: (fileIds: string[], signal?: AbortSignal) => Promise<FileContentResult[]>;
   semanticSearchForChat: (
-    params: { knowledgeIds?: string[]; query: string; topK: number },
+    params: { agentId?: string; knowledgeIds?: string[]; query: string; topK: number },
     signal?: AbortSignal,
   ) => Promise<{
     chunks: any[];
@@ -134,6 +134,8 @@ interface KnowledgeBaseService {
     offset: number;
     /** Only the direct children of this folder. */
     parentId?: string;
+    /** Only items whose name contains this text. */
+    q?: string;
   }) => Promise<{ hasMore: boolean; items: FileListItemResult[] }>;
   removeFilesFromKnowledgeBase: (knowledgeBaseId: string, ids: string[]) => Promise<any>;
   removeKnowledgeBase: (id: string) => Promise<void>;
@@ -169,6 +171,17 @@ interface FileService {
   }) => Promise<{ hasMore: boolean; items: FileResourceResult[] }>;
 }
 
+/**
+ * The API names results refer the model to. The documents tool offers the same operations under its
+ * own names when it serves every library.
+ */
+export interface KnowledgeBaseRuntimeWording {
+  /** The APIs that list knowledge bases and their items. */
+  browse?: string;
+  /** The API that reads one item, and the argument that names it. */
+  read?: { apiName: string; call: (id: string) => string };
+}
+
 export class KnowledgeBaseExecutionRuntime {
   private documentService?: DocumentService;
   private fileService?: FileService;
@@ -180,6 +193,7 @@ export class KnowledgeBaseExecutionRuntime {
     knowledgeBaseService?: KnowledgeBaseService,
     documentService?: DocumentService,
     fileService?: FileService,
+    private wording: KnowledgeBaseRuntimeWording = {},
   ) {
     this.ragService = ragService;
     this.knowledgeBaseService = knowledgeBaseService;
@@ -244,7 +258,7 @@ export class KnowledgeBaseExecutionRuntime {
         return { content: 'Knowledge base service is not available.', success: false };
       }
 
-      const { id, limit = 50, offset = 0 } = args;
+      const { id, limit = 50, offset = 0, titleContains } = args;
       const cappedLimit = Math.min(limit, 100);
       // Models often fill optional fields with "".
       const parentId = args.parentId?.trim() || undefined;
@@ -262,7 +276,7 @@ export class KnowledgeBaseExecutionRuntime {
         folder = await this.documentService?.getDocumentById(parentId);
         if (folder?.knowledgeBaseId !== id) {
           return {
-            content: `Folder "${parentId}" not found in knowledge base \`${id}\`. Use the ID of a custom/folder item listed by viewKnowledgeBase, or omit parentId to list items at every level.`,
+            content: `Folder "${parentId}" not found in knowledge base \`${id}\`. Use the ID of a custom/folder item from an earlier listing of this knowledge base, or omit parentId to list items at every level.`,
             success: false,
           };
         }
@@ -273,6 +287,7 @@ export class KnowledgeBaseExecutionRuntime {
         limit: cappedLimit,
         offset,
         ...(parentId && { parentId }),
+        ...(titleContains && { q: titleContains }),
       });
 
       const items: KnowledgeBaseFileInfo[] = result.items.map((item) => ({
@@ -332,6 +347,8 @@ export class KnowledgeBaseExecutionRuntime {
   async searchKnowledgeBase(
     args: SearchKnowledgeBaseArgs,
     options?: {
+      /** The agent this run belongs to, for a host that resolves the scope from it. */
+      agentId?: string;
       knowledgeBaseIds?: string[];
       messageId?: string;
       signal?: AbortSignal;
@@ -341,7 +358,10 @@ export class KnowledgeBaseExecutionRuntime {
       const { query, topK = 20 } = args;
 
       const noScopeOutput = (): BuiltinServerRuntimeOutput => ({
-        content: promptNoKnowledgeBaseInScope(query),
+        content: promptNoKnowledgeBaseInScope(query, {
+          browse: this.wording.browse,
+          read: this.wording.read?.apiName,
+        }),
         state: {
           chunks: [],
           documents: [],
@@ -360,7 +380,12 @@ export class KnowledgeBaseExecutionRuntime {
       }
 
       const result = await this.ragService.semanticSearchForChat(
-        { knowledgeIds: options?.knowledgeBaseIds, query, topK },
+        {
+          ...(options?.agentId && { agentId: options.agentId }),
+          knowledgeIds: options?.knowledgeBaseIds,
+          query,
+          topK,
+        },
         options?.signal,
       );
 
@@ -387,12 +412,18 @@ export class KnowledgeBaseExecutionRuntime {
         // so they aren't silently dropped — otherwise fall back to the empty
         // template prompt.
         const content = errors
-          ? formatSearchResults(fileResults, query, documents, errors)
+          ? formatSearchResults(fileResults, query, documents, errors, this.wording.read?.apiName)
           : promptNoSearchResults(query);
         return { content, state, success: true };
       }
 
-      const formattedContent = formatSearchResults(fileResults, query, documents, errors);
+      const formattedContent = formatSearchResults(
+        fileResults,
+        query,
+        documents,
+        errors,
+        this.wording.read?.apiName,
+      );
       const state: SearchKnowledgeBaseState = {
         chunks,
         documents,
@@ -432,6 +463,7 @@ export class KnowledgeBaseExecutionRuntime {
         return { file, window: sliceReadWindow(file.content, { limit, offset }) };
       });
 
+      const { read } = this.wording;
       const formattedContent = promptFileContents(
         windows.map(({ file, window }) =>
           window
@@ -451,6 +483,10 @@ export class KnowledgeBaseExecutionRuntime {
                 path: file.path,
               },
         ),
+        read && {
+          continuation: (fileId) => (line) =>
+            `call ${read.apiName} with ${read.call(fileId)} and offset=${line}`,
+        },
       );
 
       const state: ReadKnowledgeState = {
@@ -621,10 +657,19 @@ export class KnowledgeBaseExecutionRuntime {
         };
       }
 
-      if (
-        document.fileType !== EDITABLE_DOCUMENT_FILE_TYPE ||
-        DERIVED_DOCUMENT_SOURCE_TYPES.has(document.sourceType ?? '')
-      ) {
+      const isFolder = document.fileType === CUSTOM_FOLDER_FILE_TYPE;
+      if (isFolder && content !== undefined) {
+        return {
+          content: `"${documentId}" is a folder and has no content. It can be renamed or moved.`,
+          success: false,
+        };
+      }
+
+      // Moving changes where an item sits, not what it says, so it is open to every kind.
+      const isNote =
+        document.fileType === EDITABLE_DOCUMENT_FILE_TYPE &&
+        !DERIVED_DOCUMENT_SOURCE_TYPES.has(document.sourceType ?? '');
+      if (!isNote && !isFolder && (content !== undefined || title !== undefined)) {
         return {
           content: `Document "${documentId}" is an uploaded file or imported web page, not a note, so it cannot be edited. Only documents created as notes (createDocument) can be edited; create a new document instead if needed.`,
           success: false,
@@ -641,6 +686,7 @@ export class KnowledgeBaseExecutionRuntime {
         };
       }
 
+      let parentTitle: string | undefined;
       if (parentId) {
         if (parentId === documentId) {
           return { content: 'Error: A document cannot be moved under itself.', success: false };
@@ -660,6 +706,8 @@ export class KnowledgeBaseExecutionRuntime {
             success: false,
           };
         }
+
+        parentTitle = parent.title ?? undefined;
 
         // The shared write flow rejects a loop as well; walking here first turns
         // that refusal into a message naming the document that is in the way.
@@ -699,7 +747,12 @@ export class KnowledgeBaseExecutionRuntime {
       if (title !== undefined) changes.push(`renamed to "${title}"`);
       if (parentId !== undefined) changes.push(`moved under \`${parentId}\``);
 
-      const state: UpdateDocumentState = { id: result.id };
+      const state: UpdateDocumentState = {
+        id: result.id,
+        knowledgeBaseId: document.knowledgeBaseId,
+        parentTitle,
+        title: title ?? document.title ?? undefined,
+      };
 
       return {
         content: `Document "${title ?? document.title ?? documentId}" (\`${result.id}\`) updated: ${changes.join('; ')}.`,

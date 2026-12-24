@@ -3,7 +3,7 @@ import { groupSupervisorToolIds } from '@lobechat/builtin-tools';
 import { describe, expect, it } from 'vitest';
 
 import { filterAllowedBuiltinTools } from './deviceTools';
-import { resolveToolRules } from './resolveToolRules';
+import { areLibraryToolsMerged, resolveToolRules } from './resolveToolRules';
 import type { ToolRuleRequest } from './types';
 
 const request = (overrides: Partial<ToolRuleRequest> = {}): ToolRuleRequest => ({
@@ -255,5 +255,45 @@ describe('filterAllowedBuiltinTools', () => {
       'lobe-remote-device',
       'lobe-web-browsing',
     ]);
+  });
+});
+
+describe('one tool for documents and knowledge bases', () => {
+  const DOCUMENTS = 'lobe-agent-documents';
+  const KNOWLEDGE = 'builtin-knowledge-base';
+
+  it('merges for agent mode once the rollout is on', () => {
+    expect(areLibraryToolsMerged({ enabled: true })).toBe(true);
+    expect(areLibraryToolsMerged({ enabled: false })).toBe(false);
+    expect(areLibraryToolsMerged({ chatConfig: { toolMode: 'custom' }, enabled: true })).toBe(
+      false,
+    );
+  });
+
+  it.each([DOCUMENTS, KNOWLEDGE])('keeps them apart when %s is turned off', (id) => {
+    expect(areLibraryToolsMerged({ disabledPluginIds: [id], enabled: true })).toBe(false);
+  });
+
+  it('takes the knowledge-base tool out and gives its default to the merged one', () => {
+    const merged = resolveToolRules(
+      request({ hasEnabledKnowledgeBases: true, libraryToolsMerged: true }),
+    );
+    expect(merged.excludedIdentifiers.has(KNOWLEDGE)).toBe(true);
+    expect(merged.excludedIdentifiers.has(DOCUMENTS)).toBe(false);
+    expect(merged.rules[DOCUMENTS]).toBe(true);
+
+    // Without a knowledge base it stays on demand, as both tools are today.
+    const onDemand = resolveToolRules(request({ libraryToolsMerged: true }));
+    expect(onDemand.rules[DOCUMENTS]).toBeUndefined();
+    expect(onDemand.excludedIdentifiers.has(DOCUMENTS)).toBe(false);
+  });
+
+  it('changes nothing while it is off', () => {
+    const { excludedIdentifiers, rules } = resolveToolRules(
+      request({ hasEnabledKnowledgeBases: true }),
+    );
+    expect(excludedIdentifiers.has(KNOWLEDGE)).toBe(false);
+    expect(rules[KNOWLEDGE]).toBe(true);
+    expect(rules[DOCUMENTS]).toBeUndefined();
   });
 });

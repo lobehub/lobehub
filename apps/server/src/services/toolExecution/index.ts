@@ -1,3 +1,4 @@
+import { resolveToolSettingsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
 import { getToolCredentialKeys, ToolDispatchRefusedError } from '@lobechat/mecha';
@@ -262,7 +263,7 @@ export class ToolExecutionService {
       const permission = await getConnectorToolPermission(
         context.serverDB,
         context.userId,
-        identifier,
+        resolveToolSettingsIdentifier(identifier, apiName),
         apiName,
         context.workspaceId,
         { agentId: context.agentId, topicId: context.topicId },

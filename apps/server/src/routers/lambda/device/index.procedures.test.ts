@@ -100,6 +100,7 @@ function expected(): Array<
     ['pushGitBranch', 'mutation', 12],
     ['readExternalAssetForPublish', 'query', 15],
     ['readTerminal', 'mutation', 12],
+    ['redeemRunCredentials', 'mutation', 12],
     ['register', 'mutation', 12],
     ['registerWorkspaceDevice', 'mutation', 12],
     ['removeDevice', 'mutation', 12],
