@@ -30,7 +30,7 @@ describe('createEvidenceFileResolver', () => {
       metadata: { height: 720, width: 1280 },
       name: 'after.png',
       url: 'files/2026-12-24/after.png',
-    } as Awaited<ReturnType<typeof FileModel.getFileById>>);
+    } as unknown as Awaited<ReturnType<typeof FileModel.getFileById>>);
     getFullFileUrl.mockResolvedValue('https://cdn.test/files/2026-12-24/after.png');
 
     const resolve = createEvidenceFileResolver({} as LobeChatDatabase, 'user-1');
@@ -65,7 +65,7 @@ describe('createEvidenceFileResolver', () => {
       metadata: null,
       name: 'legacy.png',
       url: null,
-    } as Awaited<ReturnType<typeof FileModel.getFileById>>);
+    } as unknown as Awaited<ReturnType<typeof FileModel.getFileById>>);
     expect(await resolve('legacy')).toEqual({
       fileHash: null,
       fileHeight: null,
