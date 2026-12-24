@@ -1,11 +1,12 @@
 import { type AgentStreamEvent, isSessionTerminalEvent } from '@lobechat/agent-gateway-client';
-import type { LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
+import type { LoopOpenCall, LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
+import { loopOpenCallSchema } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createLoopClient, type LoopClient, LoopRequestError } from '@/services/agentLoop';
 import { closeLoopTiming, loopFrame, loopSocketReady } from '@/utils/loopBrowserTiming';
 
-import { LoopProjection, type LoopView, parseLoopEvent } from './loopProjection';
+import { LoopProjection, parseLoopEvent } from './loopProjection';
 import { LoopText } from './loopText';
 
 const maxPending = 128;
@@ -18,7 +19,8 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
   if (a.scope !== b.scope) return false;
   if (a.generation !== b.generation) return a.generation < b.generation;
   if (a.epoch !== b.epoch) return a.epoch < b.epoch;
-  return a.historyRev < b.historyRev || a.viewSeq < b.viewSeq;
+  // A turn that waits no longer reports the revision it reached.
+  return a.viewSeq < b.viewSeq;
 };
 
 /**
@@ -27,8 +29,10 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
  * A gap invalidates this view alone and never the operation's socket cursor.
  */
 export class LoopSubscription {
-  browserAction?: (actionId: string) => 'execute' | 'retryReceipt' | undefined;
-  executeHere?: (actionId: string) => Promise<void>;
+  /** The turn waits for a person. As on the previous engine, nothing more is streamed until then. */
+  onParked?: () => void;
+  /** A call that a window of the user has to run. */
+  onToolCall?: (call: LoopOpenCall) => void;
   #projection?: LoopProjection;
   readonly #listeners = new Set<() => void>();
   readonly #abort = new AbortController();
@@ -38,6 +42,7 @@ export class LoopSubscription {
   #retry?: ReturnType<typeof setTimeout>;
   #attempts = 0;
   #resync = false;
+  #waits: boolean;
 
   constructor(
     readonly operationId: string,
@@ -45,9 +50,13 @@ export class LoopSubscription {
     readonly emit: (event: AgentStreamEvent) => void,
     readonly client: LoopClient = createLoopClient(getActiveWorkspaceId()),
     readonly threadId?: string | null,
-  ) {}
+    /** Somebody just answered, and the turn may not have noticed yet. */
+    answered = false,
+  ) {
+    this.#waits = !answered;
+  }
 
-  getSnapshot = (): LoopView | undefined => this.#projection?.view;
+  getSnapshot = (): LoopViewSnapshot | undefined => this.#projection?.view;
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => {
@@ -56,8 +65,8 @@ export class LoopSubscription {
   };
   dispose = () => {
     closeLoopTiming(this.operationId);
-    this.executeHere = undefined;
-    this.browserAction = undefined;
+    this.onParked = undefined;
+    this.onToolCall = undefined;
     this.#abort.abort();
     clearTimeout(this.#retry);
     this.#pending = [];
@@ -82,8 +91,13 @@ export class LoopSubscription {
 
   accept = (event: AgentStreamEvent) => {
     if (this.#abort.signal.aborted) return;
-    // A Go socket can announce a proposal but cannot authorize an execution.
-    if (event.type === 'tool_execute' || event.type === 'llm_execute') return;
+    if (event.type === 'tool_execute') {
+      const call = loopOpenCallSchema.safeParse({ ...event.data, kind: 'tool_execute' });
+      const own = !event.operationId || event.operationId === this.operationId;
+      if (own && call.success) this.onToolCall?.(call.data);
+      return;
+    }
+    if (event.type === 'llm_execute') return;
     if (event.operationId && event.operationId !== this.operationId) {
       if (event.type !== 'loop_view') this.emit(event);
       return;
@@ -97,6 +111,7 @@ export class LoopSubscription {
       }
       if (!this.#fetching && this.#projection?.apply(frame)) {
         this.#notify();
+        this.#observe();
         return;
       }
       this.#queue({ frame });
@@ -127,18 +142,15 @@ export class LoopSubscription {
         return;
       }
       if (this.#projection && stale(snapshot, this.#projection.view)) {
-        if (!this.#projection.confirmDirectories(snapshot)) {
-          this.#resync = true;
-          return;
-        }
-      } else {
-        if (this.#projection && this.#projection.view.scope !== snapshot.scope) {
-          this.#pending = [];
-          this.#text = new LoopText();
-        }
-        this.#projection = new LoopProjection(snapshot);
-        this.#text.seed(this.#projection.view, this.emit);
+        this.#resync = true;
+        return;
       }
+      if (this.#projection && this.#projection.view.scope !== snapshot.scope) {
+        this.#pending = [];
+        this.#text = new LoopText();
+      }
+      this.#projection = new LoopProjection(snapshot);
+      this.#text.seed(this.#projection.view, this.emit);
       const pending = this.#pending;
       this.#pending = [];
       for (const item of pending) {
@@ -152,6 +164,7 @@ export class LoopSubscription {
         }
       }
       this.#notify();
+      this.#observe();
     } catch (error) {
       if (error instanceof LoopRequestError && [401, 403, 404, 410].includes(error.status)) {
         this.#projection = undefined;
@@ -167,6 +180,20 @@ export class LoopSubscription {
       }
     }
   }
+
+  #observe() {
+    const view = this.#projection?.view;
+    // Only what is stored tells for what the turn waits.
+    if (view?.status === 'waiting') {
+      this.#waits = true;
+      this.refresh();
+      return;
+    }
+    if (view?.status === 'waiting_for_human' && this.#waits) this.onParked?.();
+    for (const call of view?.openCalls ?? [])
+      if (call.kind === 'tool_execute') this.onToolCall?.(call);
+  }
+
   #notify() {
     for (const listener of this.#listeners) listener();
   }

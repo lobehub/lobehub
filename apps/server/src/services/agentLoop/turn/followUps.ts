@@ -6,7 +6,7 @@ import { UserModel } from '@/database/models/user';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { type SignalResponse, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
+import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { redisService } from '@/server/services/redis';
 import {
   STEER_QUEUE_MAX_ENTRIES,
@@ -26,6 +26,7 @@ import { unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import { type HostOperation, isEnded } from '../host/operation';
 import { followUpOf, forgetSteer, givenSteer, keepSteer } from '../host/steers';
 import { findTurn } from './access';
+import { conflictOf } from './client';
 import { turnPrefix } from './identity';
 import { type TurnServices, turnServices } from './services';
 
@@ -41,9 +42,6 @@ const settingsOf = ({ agentId, metadata }: HostOperation): RunningTurn => ({
   ...(metadata?.loop as { followUpSettings?: RunningTurn } | undefined)?.followUpSettings,
   agentId,
 });
-
-const conflictOf = ({ currentJson }: SignalResponse) =>
-  (JSON.parse(currentJson || '{}') as { conflict?: string }).conflict;
 
 const pause = (ms: number) =>
   new Promise((resolve) => {

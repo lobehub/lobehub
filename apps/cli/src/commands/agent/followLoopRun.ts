@@ -22,12 +22,6 @@ interface Options {
 }
 
 function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
-  if (
-    (view.status === 'parked' || view.status === 'waiting') &&
-    view.pendingActions.some((action) => action.status === 'pending' || action.inputRequired)
-  ) {
-    return { kind: 'waiting_for_human', status: 'waiting_for_human' };
-  }
   const kind = classifyRunStatus(view.status);
   if (kind && kind !== 'active') return { kind, status: view.status };
 }
@@ -210,11 +204,7 @@ export async function followLoopRun(
       ) {
         if (!output.forward(event)) refresh();
       } else if (event.type === 'loop_view') {
-        if (
-          ['action.updated', 'history.committed', 'result.available', 'turn.updated'].includes(
-            event.data?.kind,
-          )
-        )
+        if (['history.committed', 'result.available', 'turn.updated'].includes(event.data?.kind))
           refresh();
       } else if (event.type === 'agent_runtime_end' || event.type === 'error') refresh();
     });

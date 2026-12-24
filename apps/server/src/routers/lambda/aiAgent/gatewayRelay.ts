@@ -9,8 +9,8 @@ import {
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
-import { readTurn } from '@/server/services/agentLoop/transaction';
-import { authorizeProjection, threadProjection } from '@/server/services/agentLoop/views';
+import { openTurn } from '@/server/services/agentLoop/turn/access';
+import { threadTurn } from '@/server/services/agentLoop/turn/view';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -72,9 +72,8 @@ export const gatewayRelayRouter = router({
       const deployment = requireLoopDeployment();
       let projection: { operationId: string; scope: 'workspace' } | undefined;
       if (input.operationId) {
-        const turn = await readTurn(ctx.serverDB, deployment, input.operationId);
-        const scope = await authorizeProjection(turn, ctx);
-        if (scope === 'workspace') projection = { operationId: turn.row.id, scope };
+        const { scope } = await openTurn(ctx.serverDB, input.operationId, ctx);
+        if (scope === 'workspace') projection = { operationId: input.operationId, scope };
       }
       return {
         engine: 'go-v1' as const,
@@ -105,17 +104,16 @@ export const gatewayRelayRouter = router({
       // Same liveness check as `shareChat.refreshGatewayToken`: the marker is
       // cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
-      const thread =
+      const running =
         input.thread && topic?.metadata?.harness === 'go-v1'
-          ? await threadProjection(
-              ctx.serverDB,
-              requireLoopDeployment(),
-              ctx,
-              input.topicId,
-              input.thread.threadId,
-              input.thread.operationId,
-            )
+          ? await threadTurn(ctx.serverDB, ctx, {
+              threadId: input.thread.threadId,
+              topicId: input.topicId,
+            })
           : undefined;
+      // Another turn may have followed the one the client asks about.
+      const thread =
+        running?.marker.operationId === input.thread?.operationId ? running : undefined;
       const runningOperation = input.thread ? thread?.marker : topic?.metadata?.runningOperation;
       if (
         !runningOperation ||
@@ -134,9 +132,7 @@ export const gatewayRelayRouter = router({
       if (runningOperation.engine === 'go-v1') {
         const deployment = requireLoopDeployment();
         const operationId = runningOperation.operationId;
-        const scope =
-          thread?.scope ??
-          (await authorizeProjection(await readTurn(ctx.serverDB, deployment, operationId), ctx));
+        const scope = thread?.scope ?? (await openTurn(ctx.serverDB, operationId, ctx)).scope;
         return {
           engine: 'go-v1' as const,
           operationId,

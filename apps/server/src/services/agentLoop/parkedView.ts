@@ -1,10 +1,25 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { loopContextSchema, type LoopViewSnapshot } from '@lobechat/types';
+import {
+  loopActionSchema,
+  loopContextSchema,
+  loopViewSnapshotSchema as turnSnapshotSchema,
+} from '@lobechat/types';
+import { z } from 'zod';
 
 import type { RecoveryDelta } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { readWait } from './execution/waits';
 import { invalid, type LockedTurn } from './state';
+
+export const loopViewSnapshotSchema = turnSnapshotSchema
+  .omit({ model: true, openCalls: true, provider: true })
+  .extend({
+    context: loopContextSchema.optional(),
+    heteroType: z.string().optional(),
+    pendingActions: z.array(loopActionSchema),
+    successorTurnId: z.string().optional(),
+  });
+export type LoopViewSnapshot = z.infer<typeof loopViewSnapshotSchema>;
 
 export function projectedContext(raw?: string) {
   if (!raw || raw.length > 64 * 1024) return;

@@ -11,10 +11,8 @@ import { removeDraftIfContent } from '@/features/ChatInput/draftStorage';
 import { type SendButtonHandler } from '@/features/ChatInput/store/initialState';
 import { buildMessageContextSelections } from '@/features/ChatInput/utils/contextSelections';
 import { checkProjectExecution } from '@/features/Projects/WorkingDirectories/checkExecution';
-import { usesGoHarness } from '@/helpers/agentHarness';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { parseCommandsFromEditorData } from '@/store/chat/slices/agentRun/actions/entries/commandBus/parseCommands';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
@@ -141,21 +139,6 @@ export const sendComposerDraft = async (
     const topic = sendContext.topicId
       ? topicSelectors.getTopicById(sendContext.topicId)(chatState)
       : undefined;
-    // This is a local control, including while a run is active. It must never
-    // become a steer, scheduled message, project operation or upload.
-    if (
-      !sendContext.agentShareId &&
-      !sendContext.topicShareId &&
-      usesGoHarness(sendContext.agentId, sendContext.topicId, topic?.metadata?.harness) &&
-      (message.trim() === '/compact' ||
-        parseCommandsFromEditorData(editorData).some(
-          (tag) => tag.category === 'command' && tag.type === 'compact',
-        ))
-    ) {
-      clearContent();
-      await chatState.executeCompression(sendContext, '');
-      return;
-    }
     try {
       await checkProjectExecution(
         topic,

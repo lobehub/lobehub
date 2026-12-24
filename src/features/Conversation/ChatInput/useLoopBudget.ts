@@ -20,7 +20,6 @@ export const loopBudgetIdentity = ({ query, operationId }: LoopBudgetRequest) =>
     query.agentId,
     query.topicId,
     query.threadId,
-    query.parentMessageId,
     operationId,
     query.provider,
     query.model,

@@ -269,6 +269,23 @@ describe('the entry points of the previous gateways', () => {
     expect(sent(mocks.services)).toMatchObject([{ content: 'built', dispatchId: 'answer/0' }]);
   });
 
+  it('ask for a command again that ended before its card was stored', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await park({ card: false, status: 'running' });
+    mocks.services = fakeTurn(db);
+    const early = post(deviceToolCompletion, completion);
+    expect((await early).status).toBe(503);
+    expect(mocks.services.signal).not.toHaveBeenCalled();
+
+    await db.update(messagePlugins).set({ state: parked() }).where(eq(messagePlugins.id, ids.tool));
+    for (const status of [SignalStatus.ACCEPTED, SignalStatus.DUPLICATE]) {
+      mocks.services.signal.mockResolvedValue(answer(status));
+      expect((await post(deviceToolCompletion, completion)).status).toBe(200);
+    }
+    const signalIds = sent(mocks.services).map(({ signalId }) => signalId);
+    expect(signalIds).toEqual(['device_result:answer/0', 'device_result:answer/0']);
+  });
+
   it('refuse the device of somebody else', async () => {
     mocks.services = fakeTurn(db);
     const { status } = await post(deviceToolCompletion, { ...completion, userId: 'someone' });
@@ -309,7 +326,9 @@ it('asks the hook before any other result is handed over', async () => {
     .spyOn(hookDispatcher, 'evaluateAfterToolCall')
     .mockResolvedValue({ reason: 'secret', status: 'blocked' } as never);
   const fake = fakeTurn(db);
-  expect(await takeResult(fake, turnId, done, 'grant')).toBe(true);
+  expect(await takeResult(fake, turnId, done, { dispatchId: 'answer/0', grant: 'grant' })).toBe(
+    true,
+  );
   expect(evaluate).toHaveBeenCalledTimes(1);
   expect(sent(fake)[0]).toMatchObject({ grant: 'grant', success: false });
   expect(sent(fake)[0].content).not.toContain('built');

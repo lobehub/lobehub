@@ -2,8 +2,10 @@ import {
   collectCompressionResources,
   collectDocumentReads,
   contextReplayFileIds,
+  countContextTokens,
   type RevokedDocumentReads,
   withholdRevokedDocumentReads,
+  withoutRecordedOutputUsage,
 } from '@lobechat/context-engine';
 import { type CompressionGroupResult, type LobeChatDatabase } from '@lobechat/database';
 import { CompressionRepository } from '@lobechat/database';
@@ -40,6 +42,20 @@ const normalizeMessageError = <T extends Pick<UpdateMessageParams, 'error'>>(val
         error: normalizeHeterogeneousMessageError(normalizeChatMessageError(value.error)),
       }
     : value;
+
+/** What a finished compression did. The sizes are what the next request holds of these messages. */
+interface CompressionOutcome {
+  applied: true;
+  messageCount: number;
+  messageGroupId: string;
+  tokensAfter: number;
+  tokensBefore: number;
+}
+
+const summaryAsMessage = (content: string | null) => ({ content, role: 'user' }) as UIChatMessage;
+
+const countTokens = (messages: UIChatMessage[]) =>
+  countContextTokens({ messages: messages.map(withoutRecordedOutputUsage) }).adjustedTotal;
 
 interface QueryOptions {
   agentId?: string | null;
@@ -857,7 +873,7 @@ export class MessageService {
   async createCompressionGroup(
     topicId: string,
     messageIds: string[],
-    options?: QueryOptions & { sourceGroupIds?: string[]; requireLegacyTopic?: boolean },
+    options?: QueryOptions & { requireIdleBranch?: boolean; sourceGroupIds?: string[] },
   ): Promise<{
     existingSummary?: string;
     messageGroupId: string;
@@ -870,7 +886,7 @@ export class MessageService {
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
-      ...(options?.requireLegacyTopic && { requireLegacyTopic: true }),
+      ...(options?.requireIdleBranch && { requireIdleBranch: true }),
       content: '...', // Placeholder content
       messageIds: selectedIds,
       metadata,
@@ -920,7 +936,7 @@ export class MessageService {
       threadId?: string | null;
       topicId: string;
     },
-  ): Promise<{ messages?: UIChatMessage[]; success: boolean }> {
+  ): Promise<CompressionOutcome & { messages?: UIChatMessage[]; success: boolean }> {
     const { agentId, groupId, sourceGroupIds, threadId, topicId } = params;
 
     const requestedSourceGroupIds = [...new Set(sourceGroupIds ?? [])];
@@ -930,8 +946,9 @@ export class MessageService {
     ]);
     const pendingGroup = allGroups.find((group) => group.id === messageGroupId);
     const sourceGroups = allGroups.filter((group) => requestedSourceGroupIds.includes(group.id));
+    const summarized = await this.messageModel.queryByIds(members.map((message) => message.id));
     await this.inspectCompressionSources(
-      await this.messageModel.queryByIds(members.map((message) => message.id)),
+      summarized,
       sourceGroups,
       params,
       new Set(pendingGroup?.metadata?.withheldDocumentReads ?? []),
@@ -948,13 +965,21 @@ export class MessageService {
 
     // 2. Query final messages
     const queryOptions = { agentId, groupId, threadId, topicId };
-    const finalMessages = await this.messageModel.query(
-      this.withWorkTypes(queryOptions),
-      this.getQueryOptions(),
-    );
+    const [finalMessages, covered] = await Promise.all([
+      this.messageModel.query(this.withWorkTypes(queryOptions), this.getQueryOptions()),
+      this.compressionRepository.getCompressedMessages(messageGroupId),
+    ]);
 
     return {
+      applied: true,
+      messageCount: covered.length,
+      messageGroupId,
       messages: finalMessages,
+      tokensAfter: countTokens([summaryAsMessage(content)]),
+      tokensBefore: countTokens([
+        ...sourceGroups.map((group) => summaryAsMessage(group.content)),
+        ...summarized,
+      ]),
       success: true,
     };
   }

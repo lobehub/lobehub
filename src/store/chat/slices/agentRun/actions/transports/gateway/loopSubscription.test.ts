@@ -1,5 +1,5 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import type { LoopAction, LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
+import type { LoopOpenCall, LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
@@ -14,12 +14,19 @@ const base: LoopViewSnapshot = {
   historyRev: 7,
   messageId: 'm',
   operationId: 'op',
-  pendingActions: [],
+  openCalls: [],
   scope: 'owner',
   status: 'running',
   text: '',
   turnId: 'turn',
   viewSeq: 4,
+};
+const call: LoopOpenCall = {
+  call: { apiName: 'read', arguments: '{}', identifier: 'files' },
+  deadline: 1000,
+  dispatchId: 'answer/0',
+  kind: 'tool_execute',
+  toolMessageId: 'tool',
 };
 const frame = (overrides: Partial<LoopViewEvent> = {}): LoopViewEvent => ({
   baseRev: 7,
@@ -47,208 +54,23 @@ const start = (attemptId = 'a') =>
 const chunk = (content: string, textOffset: number, attemptId = 'a') =>
   event({ attemptId, chunkType: 'text', content, textOffset }, 'stream_chunk');
 
-const proposal: LoopAction = {
-  actionId: 'local',
-  argsDigest: '1'.repeat(64),
-  arguments: '{"path":"note.txt"}',
-  callId: 'call',
-  deadlineMs: 1000,
-  executor: 'device',
-  name: 'lobe-local-system____readFile',
-  status: 'pending',
-  target: 'device1',
-  version: 1,
-};
-const parked: LoopViewSnapshot = {
-  ...base,
-  pendingActions: [{ ...proposal, workingDirectory: '/approved' }],
-  status: 'parked',
-  viewSeq: 0,
-};
-
 describe('authorized view', () => {
-  it('keeps progress on an older action update and ignores it after settlement', () => {
-    const active: LoopAction = { ...proposal, status: 'claimed', version: 18 };
-    const state = new LoopProjection({ ...base, pendingActions: [active] });
-    const update = (version: number, payload: LoopAction | { message: string }) => {
-      const viewSeq = state.view.viewSeq + 1;
-      return state.apply(
-        frame({
-          entity: active.actionId,
-          entityVersion: version,
-          eventId: 'event-' + viewSeq,
-          kind: 'message' in payload ? 'action.progress' : 'action.updated',
-          payload,
-          viewSeq,
-        }),
-      );
-    };
-    expect(update(9, { message: 'nine' })).toBe(true);
-    expect(update(7, { message: 'seven' })).toBe(true);
-    expect(update(17, { ...active, version: 17 })).toBe(true);
-    expect(state.view.progress?.get(active.actionId)).toBe('nine');
-    expect(update(19, { ...active, status: 'completed', version: 19 })).toBe(true);
-    expect(update(20, { message: 'late' })).toBe(true);
-    expect(state.view.progress?.has(active.actionId)).toBe(false);
-    expect(state.view.pendingActions).toMatchObject([{ status: 'completed', version: 19 }]);
-    expect(state.view.viewSeq).toBe(9);
-  });
-  it.each(['completed', 'failed', 'cancelled', 'rejected', 'expired', 'unknown'] as const)(
-    'does not restore progress over a %s snapshot',
-    (status) => {
-      const state = new LoopProjection({ ...base, pendingActions: [{ ...proposal, status }] });
-      expect(
-        state.apply(
-          frame({
-            entity: proposal.actionId,
-            kind: 'action.progress',
-            payload: { actionId: proposal.actionId, message: 'late' },
-          }),
-        ),
-      ).toBe(true);
-      expect(state.view.progress?.get(proposal.actionId)).toBeUndefined();
-      expect(state.view.viewSeq).toBe(5);
-    },
-  );
-  it('refuses directory details from a different owner view or proposal', () => {
-    const state = new LoopProjection({ ...base, pendingActions: [proposal] });
-    for (const other of [
-      { operationId: 'another' },
-      { turnId: 'other' },
-      { scope: 'workspace' },
-      { generation: 0 },
-      { epoch: 1 },
-      { historyRev: 6 },
-    ]) {
-      expect(state.confirmDirectories({ ...parked, ...other })).toBe(false);
-    }
-    const differences: Partial<LoopAction>[] = [
-      { actionId: 'other' },
-      { callId: 'other' },
-      { argsDigest: 'a'.repeat(64) },
-      { arguments: '{}' },
-      { executor: 'browser' },
-      { name: 'other' },
-      { status: 'approved' },
-      { deadlineMs: 999 },
-      { target: 'device2' },
-      { version: 2 },
-      { workingDirectory: undefined },
-    ];
-    for (const other of differences) {
-      const action = { ...proposal, workingDirectory: '/hidden', ...other };
-      expect(state.confirmDirectories({ ...parked, pendingActions: [action] })).toBe(false);
-    }
-    expect(state.view.pendingActions).toEqual([proposal]);
-    expect(state.confirmDirectories(parked)).toBe(true);
-    const changed = { ...proposal, workingDirectory: '/other' };
-    expect(state.confirmDirectories({ ...parked, pendingActions: [changed] })).toBe(false);
-    expect(state.view.pendingActions[0].workingDirectory).toBe('/approved');
-  });
-  it('distinguishes an explicit device default from an unconfirmed directory', () => {
-    const state = new LoopProjection({ ...base, pendingActions: [proposal] });
-    const action = { ...proposal, workingDirectory: null };
-    expect(state.confirmDirectories({ ...parked, pendingActions: [action] })).toBe(true);
-    expect(state.view.pendingActions[0].workingDirectory).toBeNull();
-    expect(state.confirmDirectories(parked)).toBe(false);
-  });
-  it('accepts a file revision only from the matching authorized owner read', () => {
-    const state = new LoopProjection(base);
-    const action = { ...proposal, name: 'lobe-local-system____writeFile' };
-    const confirmed = { ...action, workingDirectory: '/approved', resourceVersion: 'e'.repeat(64) };
-    expect(state.apply(frame({ kind: 'action.updated', payload: confirmed }))).toBe(true);
-    expect(state.view.pendingActions).toEqual([action]);
+  it.each(['workspace', 'visitor'])('keeps what only the owner sees out of %s views', (scope) => {
+    const state = new LoopProjection({
+      ...base,
+      attemptId: 'private',
+      model: 'm',
+      openCalls: [call],
+      provider: 'p',
+      scope,
+    });
+    for (const key of ['attemptId', 'model', 'provider'])
+      expect(state.view).not.toHaveProperty(key);
+    expect(state.view.openCalls).toEqual([]);
     expect(
-      state.confirmDirectories({
-        ...parked,
-        pendingActions: [{ ...action, workingDirectory: '/approved' }],
-      }),
+      state.apply(frame({ kind: 'history.committed', payload: { historyRev: 8 }, scope })),
     ).toBe(true);
-    expect(
-      state.confirmDirectories({
-        ...parked,
-        pendingActions: [{ ...confirmed, workingDirectory: '/other' }],
-      }),
-    ).toBe(false);
-    expect(state.confirmDirectories({ ...parked, pendingActions: [confirmed] })).toBe(true);
-    expect(
-      state.confirmDirectories({
-        ...parked,
-        pendingActions: [{ ...confirmed, resourceVersion: 'f'.repeat(64) }],
-      }),
-    ).toBe(false);
-    expect(state.view.pendingActions).toEqual([confirmed]);
-  });
-  it.each(['workspace', 'visitor'])(
-    'keeps owner-only details out of %s snapshots and events',
-    (scope) => {
-      const context = {
-        estimated: false,
-        input: 721,
-        model: 'personal',
-        provider: 'personal',
-        remaining: 19,
-        reserved: 10,
-        sections: [],
-        usage: { costMicros: 8 },
-        window: 750,
-      };
-      const state = new LoopProjection({
-        ...base,
-        attemptId: 'private',
-        context,
-        pendingFollowUp: true,
-        scope,
-        successorTurnId: 'private',
-      });
-      expect(state.view).not.toHaveProperty('context');
-      expect(state.view).not.toHaveProperty('attemptId');
-      expect(state.view).not.toHaveProperty('pendingFollowUp');
-      expect(state.view).not.toHaveProperty('successorTurnId');
-      expect(state.apply(frame({ kind: 'context.updated', payload: context, scope }))).toBe(true);
-      expect(
-        state.apply(
-          frame({
-            eventId: 'e6',
-            kind: 'history.committed',
-            payload: scope === 'workspace' ? { historyRev: 8 } : { historyRev: 8, pendingCount: 2 },
-            scope,
-            viewSeq: 6,
-          }),
-        ),
-      ).toBe(true);
-      expect(state.view).toMatchObject({ historyRev: 8, viewSeq: 6 });
-      expect(state.view).not.toHaveProperty('context');
-      expect(state.view.pendingCount).toBeUndefined();
-    },
-  );
-  it('advances the projection on applied commands without confusing command and view sequence', () => {
-    const state = new LoopProjection(base);
-    const command = { commandId: 'cmd-a', seq: 37, kind: 'steer' };
-    expect(state.apply(frame({ kind: 'command.applied', payload: command }))).toBe(true);
-    expect(state.view).toMatchObject({ lastCommand: command, viewSeq: 5 });
-    expect(state.apply(frame({ eventId: 'e6', entityVersion: 3, viewSeq: 6 }))).toBe(true);
-    expect(state.view.status).toBe('waiting');
-  });
-  it('keeps the committed action count independent of incoming commands', () => {
-    const state = new LoopProjection(base);
-    expect(
-      state.apply(
-        frame({ kind: 'history.committed', payload: { historyRev: 8, pendingCount: 2 } }),
-      ),
-    ).toBe(true);
-    expect(
-      state.apply(
-        frame({
-          kind: 'command.applied',
-          baseRev: 8,
-          viewSeq: 6,
-          eventId: 'e6',
-          payload: { commandId: 'c', seq: 21, kind: 'followUp' },
-        }),
-      ),
-    ).toBe(true);
-    expect(state.view).toMatchObject({ pendingCount: 2, pendingFollowUp: true });
+    expect(state.view).toMatchObject({ historyRev: 8, viewSeq: 5 });
   });
   it('applies contiguous events, ignoring duplicate identities, versions and older epochs', () => {
     const state = new LoopProjection(base);
@@ -278,128 +100,105 @@ describe('authorized view', () => {
     expect(state.apply(frame(override))).toBe(false);
     expect(state.view).toBe(base);
   });
-  it('updates actions and context without mutating the base', () => {
-    const state = new LoopProjection(base);
-    const action = {
-      actionId: 'x',
-      callId: 'c',
-      version: 2,
-      argsDigest: '0'.repeat(64),
-      name: 'tool',
-      arguments: '{}',
-      status: 'pending',
-      executor: 'browser',
-      target: 'tab',
-      deadlineMs: 400,
-    };
-    const context = {
-      provider: 'a',
-      model: 'm',
-      window: 1024,
-      input: 20,
-      reserved: 10,
-      remaining: 994,
-      estimated: true,
-      sections: [],
-    };
-    expect(
-      state.apply(
-        frame({
-          entity: 'x',
-          kind: 'action.updated',
-          payload: { ...action, workingDirectory: '/unconfirmed' },
-        }),
-      ),
-    ).toBe(true);
-    expect(state.view.pendingActions).toEqual([action]);
-    expect(
-      state.apply(
-        frame({
-          entity: 'x',
-          kind: 'action.progress',
-          payload: { percent: 28 },
-          eventId: 'e6',
-          viewSeq: 6,
-        }),
-      ),
-    ).toBe(true);
-    expect(state.view.progress?.get('x')).toBe('28%');
-    expect(
-      state.apply(
-        frame({
-          entity: 'model',
-          kind: 'context.updated',
-          payload: context,
-          eventId: 'e7',
-          viewSeq: 7,
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      state.apply(
-        frame({
-          entity: 'history',
-          kind: 'history.committed',
-          payload: { historyRev: 8, pendingCount: 1 },
-          eventId: 'e8',
-          viewSeq: 8,
-        }),
-      ),
-    ).toBe(true);
-    expect(state.view).toMatchObject({
-      context,
-      historyRev: 8,
-      pendingActions: [action],
-      pendingCount: 1,
-    });
-    expect(base.pendingActions).toEqual([]);
-  });
 });
 
 describe('loop subscription', () => {
   afterEach(() => vi.useRealTimers());
-  const create = () => {
+  const create = (answered?: boolean) => {
     const client = { view: vi.fn<LoopClient['view']>() };
-    const sub = new LoopSubscription('op', 'topic', vi.fn(), client as unknown as LoopClient);
+    const sub = new LoopSubscription(
+      'op',
+      'topic',
+      vi.fn(),
+      client as unknown as LoopClient,
+      undefined,
+      answered,
+    );
     return { client, sub };
   };
-  it.each([0, 5])(
-    'fills the owner directory at parked cursor %i without regressing the stream',
-    async (viewSeq) => {
-      vi.useFakeTimers();
-      const { client, sub } = create();
-      client.view
-        .mockResolvedValueOnce({ ...base, text: 'newer' })
-        .mockResolvedValueOnce({ ...parked, viewSeq });
-      sub.refresh();
-      await Promise.resolve();
-      sub.accept(event(frame({ kind: 'action.updated', payload: proposal })));
-      expect(sub.getSnapshot()?.pendingActions[0].workingDirectory).toBeUndefined();
-      sub.refresh();
-      await Promise.resolve();
-      expect(sub.getSnapshot()?.pendingActions).toEqual(parked.pendingActions);
-      expect(sub.getSnapshot()?.viewSeq).toBe(5);
-      if (!viewSeq) expect(sub.getSnapshot()?.text).toBe('newer');
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(client.view).toHaveBeenCalledTimes(2);
-      sub.dispose();
-    },
-  );
-  it('replays an action change received while reading the parked owner snapshot', async () => {
+  it('tells which calls a window has to run, from the stream and from a snapshot', async () => {
     const { client, sub } = create();
-    client.view
-      .mockResolvedValueOnce({ ...base, pendingActions: [proposal] })
-      .mockResolvedValueOnce(parked);
+    const onToolCall = vi.fn();
+    sub.onToolCall = onToolCall;
+    const { kind: _, ...sent } = call;
+    sub.accept(event(sent, 'tool_execute'));
+    sub.accept({ ...event(sent, 'tool_execute'), operationId: 'member' });
+    sub.accept(event({ toolCallId: 'incomplete' }, 'tool_execute'));
+    expect(onToolCall).toHaveBeenCalledExactlyOnceWith(call);
+
+    client.view.mockResolvedValueOnce({
+      ...base,
+      openCalls: [
+        { ...call, dispatchId: 'answer/1' },
+        { ...call, dispatchId: 'answer/2', kind: 'tool_input_required' },
+      ],
+    });
     sub.refresh();
     await Promise.resolve();
-    sub.refresh();
-    const next = { ...proposal, version: 2, status: 'approved' };
-    sub.accept(event(frame({ kind: 'action.updated', payload: next })));
-    await Promise.resolve();
-    expect(sub.getSnapshot()?.pendingActions).toEqual([next]);
-    expect(sub.getSnapshot()?.viewSeq).toBe(5);
+    expect(onToolCall.mock.calls.map(([open]) => open.dispatchId)).toEqual([
+      'answer/0',
+      'answer/1',
+    ]);
+    expect(sub.emit).not.toHaveBeenCalled();
     sub.dispose();
   });
+
+  it('ends the stream when the turn waits for a person, and only then', async () => {
+    const { client, sub } = create();
+    const onParked = vi.fn();
+    sub.onParked = onParked;
+    client.view.mockResolvedValueOnce(base).mockResolvedValueOnce({
+      ...base,
+      status: 'waiting_for_async_tool',
+      viewSeq: 5,
+    });
+    sub.refresh();
+    await Promise.resolve();
+    // The event does not tell what the turn waits for.
+    sub.accept(event(frame()));
+    await Promise.resolve();
+    expect(client.view).toHaveBeenCalledTimes(2);
+    expect(onParked).not.toHaveBeenCalled();
+
+    client.view.mockResolvedValueOnce({ ...base, status: 'waiting_for_human', viewSeq: 5 });
+    sub.refresh();
+    await Promise.resolve();
+    expect(onParked).toHaveBeenCalledOnce();
+    sub.dispose();
+  });
+
+  it('waits for a turn that has not noticed its answer yet', async () => {
+    const { client, sub } = create(true);
+    const onParked = vi.fn();
+    sub.onParked = onParked;
+    const asked = { ...base, status: 'waiting_for_human' };
+    client.view.mockResolvedValueOnce(asked).mockResolvedValueOnce({ ...asked, viewSeq: 6 });
+    sub.refresh();
+    await Promise.resolve();
+    expect(onParked).not.toHaveBeenCalled();
+
+    sub.accept(event(frame({ payload: { status: 'running' } })));
+    expect(onParked).not.toHaveBeenCalled();
+    // It asks once more.
+    sub.accept(event(frame({ entityVersion: 3, eventId: 'e6', viewSeq: 6 })));
+    await Promise.resolve();
+    expect(onParked).toHaveBeenCalledOnce();
+    sub.dispose();
+  });
+
+  it('takes the view of a waiting turn although it no longer names its revision', async () => {
+    const { client, sub } = create();
+    client.view
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce({ ...base, historyRev: 2, status: 'waiting_for_human', viewSeq: 5 });
+    sub.refresh();
+    await Promise.resolve();
+    sub.refresh();
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ status: 'waiting_for_human', viewSeq: 5 });
+    sub.dispose();
+  });
+
   it('subscribes before reading and replays buffered frames over the authorized snapshot', async () => {
     const { client, sub } = create();
     client.view.mockResolvedValueOnce(base);
@@ -442,7 +241,7 @@ describe('loop subscription', () => {
   it('immediately clears owner data when a more restricted scope has an older revision', async () => {
     const { client, sub } = create();
     client.view
-      .mockResolvedValueOnce({ ...base, attemptId: 'private', pendingFollowUp: true })
+      .mockResolvedValueOnce({ ...base, attemptId: 'private' })
       .mockResolvedValueOnce({ ...base, epoch: 1, historyRev: 6, scope: 'workspace' });
     sub.refresh();
     await Promise.resolve();
@@ -451,7 +250,6 @@ describe('loop subscription', () => {
     await Promise.resolve();
     expect(sub.getSnapshot()).toMatchObject({ historyRev: 6, scope: 'workspace' });
     expect(sub.getSnapshot()?.attemptId).toBeUndefined();
-    expect(sub.getSnapshot()?.pendingFollowUp).toBeUndefined();
     sub.dispose();
   });
   it('does not poll an idle or abandoned view', async () => {

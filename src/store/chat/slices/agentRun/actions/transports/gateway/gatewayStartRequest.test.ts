@@ -22,26 +22,20 @@ vi.mock('@/helpers/gatewayMode', () => ({
   operationGatewayUrl: () => undefined,
 }));
 
-const loop = vi.hoisted(() => ({ view: vi.fn(), command: vi.fn() }));
+const loop = vi.hoisted(() => ({ command: vi.fn() }));
 vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => loop }));
 describe('resuming a Go turn', () => {
   const run = { engine: 'go-v1' as const, generation: 1, turnId: 'turn' };
   afterEach(() => {
     vi.clearAllMocks();
   });
-  it('stops the current generation after a parked turn has resumed', async () => {
-    loop.view.mockResolvedValue({
-      turnId: 'turn',
-      operationId: 'op',
-      generation: 3,
-      scope: 'owner',
+  it('stops exactly the turn the user saw', async () => {
+    await interruptGatewayTaskOrThrow({ operationId: 'turn' }, run);
+    expect(loop.command).toHaveBeenCalledExactlyOnceWith('turn', {
+      commandId: expect.any(String),
+      kind: 'stop',
     });
-    await interruptGatewayTaskOrThrow({ operationId: 'op' }, run);
-    expect(loop.view).toHaveBeenCalledWith('op');
-    expect(loop.command).toHaveBeenCalledWith(
-      'turn',
-      expect.objectContaining({ generation: 3, kind: 'stop' }),
-    );
+    expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
   });
   it('never redirects a Go cancellation with an incomplete binding to the legacy service', async () => {
     await expect(
@@ -51,20 +45,10 @@ describe('resuming a Go turn', () => {
     expect(loop.command).not.toHaveBeenCalled();
   });
 
-  it.each([{ turnId: 'other' }, { operationId: 'other' }, { scope: 'workspace' }])(
-    'does not stop a changed binding %s',
-    async (changed) => {
-      loop.view.mockResolvedValue({
-        turnId: 'turn',
-        operationId: 'op',
-        generation: 3,
-        scope: 'owner',
-        ...changed,
-      });
-      await expect(interruptGatewayTaskOrThrow({ operationId: 'op' }, run)).rejects.toThrow();
-      expect(loop.command).not.toHaveBeenCalled();
-    },
-  );
+  it('does not stop another turn', async () => {
+    await expect(interruptGatewayTaskOrThrow({ operationId: 'other' }, run)).rejects.toThrow();
+    expect(loop.command).not.toHaveBeenCalled();
+  });
 });
 
 describe('admitted topic binding', () => {

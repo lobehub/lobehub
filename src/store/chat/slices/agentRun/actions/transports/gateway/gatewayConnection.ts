@@ -28,6 +28,8 @@ export interface ConnectGatewayParams {
    * refresh cannot see the creator-owned share topic.
    */
   agentShareId?: string;
+  /** The subscription follows an answer to a parked Go turn, which may not go on yet. */
+  answered?: boolean;
   engine?: AgentHarness;
   /**
    * This tab started the run, so it is the one that executes the run's local

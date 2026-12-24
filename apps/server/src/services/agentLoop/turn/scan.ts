@@ -57,7 +57,7 @@ export const workingTurns = (db: LobeChatDatabase, deploymentId: string, after?:
         eq(op.status, 'running'),
         gte(op.createdAt, before(oldestMs)),
         isOfDeployment(deploymentId),
-        sql`${op.metadata} #>> '{loop,epoch}' is not null`,
+        sql`coalesce(${op.metadata} #>> '{loop,epoch}', '') <> ''`,
         after === undefined
           ? undefined
           : sql`(${op.createdAt}, ${op.id}) > (${after.split('|')[0]}::timestamptz, ${after.split('|')[1]})`,
@@ -77,8 +77,8 @@ export const waitingTurns = (db: LobeChatDatabase, deploymentId: string) =>
         gte(op.createdAt, before(oldestMs)),
         lt(op.createdAt, before(restartAfterMs)),
         isOfDeployment(deploymentId),
-        sql`${op.metadata} #>> '{loop,epoch}' is null`,
-        sql`${op.metadata} #>> '{loop,ask}' is not null`,
+        sql`coalesce(${op.metadata} #>> '{loop,epoch}', '') = ''`,
+        sql`coalesce(${op.metadata} #>> '{loop,ask}', '') <> ''`,
       ),
     )
     .orderBy(asc(op.createdAt))

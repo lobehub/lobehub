@@ -8,7 +8,7 @@ import {
   SignalStatus,
 } from '@/server/modules/AgentLoop/proto/signal_pb';
 import {
-  type EstimateContextResponse,
+  EstimateContextResponseSchema,
   type GetViewResponse,
   GetViewResponseSchema,
 } from '@/server/modules/AgentLoop/proto/turn_pb';
@@ -26,7 +26,7 @@ export const answer = (
 /** A Go engine that gives every signal the same answer. */
 export const fakeTurn = (db: LobeChatDatabase, status?: SignalStatus) => ({
   db,
-  estimate: vi.fn(async () => ({}) as EstimateContextResponse),
+  estimate: vi.fn<TurnServices['estimate']>(async () => create(EstimateContextResponseSchema, {})),
   purge: vi.fn(async () => {}),
   report: vi.fn<TurnServices['report']>(async () => {}),
   signal: vi.fn<TurnServices['signal']>(async () => answer(status)),

@@ -16,9 +16,9 @@ vi.mock('@/server/services/aiAgent', () => ({
   },
 }));
 
-const mockReportShell = vi.fn(async (..._args: unknown[]) => ({ handled: true, resumed: true }));
-vi.mock('@/server/services/agentLoop/host/shell', () => ({
-  reportShell: (...args: unknown[]) => mockReportShell(...args),
+const mockCompleteShell = vi.fn(async (..._args: unknown[]) => ({ handled: true, resumed: true }));
+vi.mock('@/server/services/agentLoop/turn/deviceResult', () => ({
+  completeShell: (...args: unknown[]) => mockCompleteShell(...args),
 }));
 vi.mock('@/server/services/agentLoop/turn/services', () => ({ turnServices: () => 'services' }));
 
@@ -74,7 +74,7 @@ describe('deviceToolCompletion', () => {
     async (engine) => {
       const body = { ...completion, engine, operationId: 'op_go_1' };
       expect((await deviceToolCompletion(buildContext(body))).status).toBe(200);
-      expect(mockReportShell).toHaveBeenCalledExactlyOnceWith(
+      expect(mockCompleteShell).toHaveBeenCalledExactlyOnceWith(
         'services',
         'op_go_1',
         expect.objectContaining({ success: true, toolCallId: 'call_1' }),
@@ -82,7 +82,7 @@ describe('deviceToolCompletion', () => {
       expect(mockCompleteDeferredShell).not.toHaveBeenCalled();
       const other = await deviceToolCompletion(buildContext({ ...body, userId: 'user_2' }));
       expect(other.status).toBe(403);
-      expect(mockReportShell).toHaveBeenCalledOnce();
+      expect(mockCompleteShell).toHaveBeenCalledOnce();
     },
   );
 

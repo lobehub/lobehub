@@ -367,7 +367,7 @@ export const messageRouter = router({
         return await ctx.messageService.createCompressionGroup(topicId, messageIds, {
           agentId,
           groupId,
-          requireLegacyTopic: true,
+          requireIdleBranch: true,
           sourceGroupIds,
           threadId,
           topicId,
