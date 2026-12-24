@@ -37,7 +37,10 @@ type Picture struct {
 	Own    Image  `json:"own"`
 	// SameShape is set when both have the same type and size.
 	SameShape *bool `json:"sameShape,omitempty"`
-	// Error is why this process keeps the image as it is.
+	// Kept says that this process sends the image as it is, and why: "memory"
+	// when it takes more than this process allows, "pixels" when it has more
+	// than sharp allows as well, and "unreadable". Error has the words.
+	Kept  string `json:"kept,omitempty"`
 	Error string `json:"error,omitempty"`
 
 	legacy, own provider.Media
@@ -59,9 +62,7 @@ type Image struct {
 func describeImage(m provider.Media) Image {
 	digest := sha256.Sum256(m.Data)
 	out := Image{SHA256: hex.EncodeToString(digest[:]), MIME: m.MIME, Bytes: len(m.Data)}
-	if config, _, err := image.DecodeConfig(bytes.NewReader(m.Data)); err == nil {
-		out.Width, out.Height = config.Width, config.Height
-	}
+	out.Width, out.Height, _ = provider.ImageSize(m.Data)
 	return out
 }
 
@@ -112,7 +113,7 @@ func (o *ownPictures) fit(source provider.Media, legacy *provider.Media) *provid
 	leave()
 	p := &Picture{Source: described, Own: describeImage(own), own: own}
 	if err != nil {
-		p.Error = err.Error()
+		p.Kept, p.Error = picture.Why(err), err.Error()
 	}
 	if step != picture.Untouched {
 		p.Own.Steps = []int{step}

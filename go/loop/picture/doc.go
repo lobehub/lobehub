@@ -25,13 +25,14 @@
 //     samples, the factors of the alpha channel, and how each step rounds.
 //   - Also like libvips: the alpha channel and the size of an animated WebP, the
 //     density in a PNG (exif.go), and an image without its alpha channel.
-//   - png.go cuts the data like libspng 0.7.4.
+//   - png.go cuts the data like libspng 0.7.4, and pngread.go takes and refuses the
+//     same files. Only the behavior was compared, with loop/scripts/record-pngs.mts.
 //   - The size in which a file is read, and the size of the result, follow sharp.
 //
 // The tables for quality 50, the order of coefficients and the way to limit
 // codes to 16 bits are those of the JPEG standard (ITU-T T.81), and the tables
 // of lengths and distances those of RFC 1951. Go's decoders and those of
-// golang.org/x/image read the files, and github.com/gen2brain/webp, which is
+// golang.org/x/image read the other files, and github.com/gen2brain/webp, which is
 // libwebp, writes WebP. github.com/gen2brain/avif, which is libavif and dav1d in
 // WebAssembly, reads AVIF. Its colors are now and then one or two apart from those
 // of sharp, and more below an alpha channel that hides nearly all.

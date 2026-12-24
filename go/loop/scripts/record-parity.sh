@@ -24,6 +24,7 @@ if [ "$#" -lt 3 ]; then
   # sharp rounds differently on other machines.
   if [ "$(node -p process.arch)" = x64 ]; then
     tsx loop/scripts/record-images.mts > loop/picture/testdata/images.jsonl
+    tsx loop/scripts/record-pngs.mts > loop/picture/testdata/pngs.jsonl
   else
     echo "Kept the recorded images, which need x86-64" >&2
   fi

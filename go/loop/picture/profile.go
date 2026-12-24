@@ -26,9 +26,7 @@ package picture
 
 import (
 	"bytes"
-	"compress/zlib"
 	"encoding/binary"
-	"io"
 	"math"
 )
 
@@ -305,22 +303,6 @@ const mostProfile = 4 << 20
 func profileOf(data []byte) []byte {
 	if bytes.HasPrefix(data, []byte("\xff\xd8")) {
 		return jpegProfile(data)
-	}
-	for name, chunk := range pngChunks(data) {
-		if name == "IDAT" {
-			return nil
-		}
-		if _, packed, found := bytes.Cut(chunk, []byte{0}); name == "iCCP" && found && len(packed) > 0 {
-			reader, err := zlib.NewReader(bytes.NewReader(packed[1:]))
-			if err != nil {
-				return nil
-			}
-			profile, err := io.ReadAll(io.LimitReader(reader, mostProfile))
-			if err != nil {
-				return nil
-			}
-			return profile
-		}
 	}
 	for name, chunk := range webPChunks(data) {
 		if name == "ICCP" {

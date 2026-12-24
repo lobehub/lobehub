@@ -1,7 +1,6 @@
 package picture
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -34,6 +33,18 @@ var (
 	errMemory = errors.New("the image takes too much memory")
 )
 
+// Why says in a word why Fit kept an image. sharp has the same limit for the
+// pixels, but none for the memory.
+func Why(err error) string {
+	switch {
+	case errors.Is(err, errMemory):
+		return "memory"
+	case errors.Is(err, errPixels):
+		return "pixels"
+	}
+	return "unreadable"
+}
+
 // Room limits the memory and the time that images take in a process.
 type Room struct{ places, memory *semaphore.Weighted }
 
@@ -65,7 +76,7 @@ func (r *Room) Enter(ctx context.Context, data []byte) (leave func(), err error)
 
 // memoryOf estimates what Fit takes at most for an image, beside the file.
 func memoryOf(data []byte) int64 {
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	config, format, err := configOf(data)
 	if err != nil || config.Width*config.Height > mostPixels {
 		return 0
 	}
@@ -121,15 +132,6 @@ func decodedSize(data []byte, format string, config image.Config) int64 {
 		return 44*pixels + 64<<20 // the memory of the decoder grows in large steps
 	case "gif":
 		return 5 * pixels // indexes, and colors when a frame does not fill the canvas
-	case "png":
-		size := int64(4)
-		if deep {
-			size = 8
-		}
-		if len(data) > 28 && data[28] != 0 {
-			size += size / 2 // the last of the interlaced passes
-		}
-		return size * pixels
 	}
 	if deep {
 		return 8 * pixels

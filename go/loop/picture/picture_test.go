@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -141,7 +142,7 @@ func drawing(t testing.TB, row *js.Object) []byte {
 // decoded with other rounding, and a lossy WebP with a filter that libwebp leaves out when
 // the image becomes much smaller.
 func exact(t *testing.T, source provider.Media, size image.Point) bool {
-	config, format, err := image.DecodeConfig(bytes.NewReader(source.Data))
+	config, format, err := configOf(source.Data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,12 +301,20 @@ func TestBrokenImages(t *testing.T) {
 			density(broken)
 			gifHasAlpha(broken)
 			newConversion(profileOf(broken))
-			if config, _, err := image.DecodeConfig(bytes.NewReader(broken)); err != nil || config.Width*config.Height > 1_000_000 {
+			if config, _, err := configOf(broken); err != nil || config.Width*config.Height > 1_000_000 {
 				continue
 			}
-			if m, format, err := decode(broken); err == nil {
-				load(m, broken, format).fit(20)
-			}
+			func() {
+				defer func() {
+					// A PNG that is broken further on ends this way too, with an error of its own.
+					if mistake, ok := recover().(runtime.Error); ok {
+						t.Error(mistake)
+					}
+				}()
+				if m, err := open(broken); err == nil {
+					m.fit(20)
+				}
+			}()
 		}
 	})
 }

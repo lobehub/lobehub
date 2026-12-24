@@ -139,12 +139,16 @@ func TestLargeImages(t *testing.T) {
 // Large images wait for each other, small ones do not.
 func TestRoom(t *testing.T) {
 	header := func(width, height int, mode string) []byte {
-		data := bilevel(t, 1, 1)[:33]
+		data := bilevel(t, 1, 1)
+		data = append(data[:33], data[bytes.Index(data, []byte("IDAT"))-4:]...)
 		binary.BigEndian.PutUint32(data[16:], uint32(width))
 		binary.BigEndian.PutUint32(data[20:], uint32(height))
 		data[24], data[25] = 8, 6
 		if strings.Contains(mode, "interlaced") {
 			data[28] = 1
+		}
+		if strings.Contains(mode, "deep") {
+			data[24] = 16
 		}
 		binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
 		return data
@@ -159,7 +163,7 @@ func TestRoom(t *testing.T) {
 		}
 		return leave
 	}
-	small, large := header(1200, 900, ""), header(12_000, 9000, "interlaced")
+	small, large := header(1200, 900, ""), header(12_000, 9000, "deep interlaced")
 	first, second := enter(small), enter(small)
 	if first == nil || second == nil {
 		t.Fatal("two small images do not go together")
@@ -184,7 +188,7 @@ func TestRoom(t *testing.T) {
 	if first == nil || second == nil {
 		t.Error("rows take too much")
 	}
-	if got := memoryOf(large); got != 6*12_000*9000+140*2000*1500 {
+	if got := memoryOf(large); got != 8*12_000*9000+140*2000*1500 {
 		t.Errorf("%d bytes", got)
 	}
 }

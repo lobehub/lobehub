@@ -389,16 +389,6 @@ func hasAlpha(data []byte, format string, m image.Image) bool {
 		return !ok || !m.Opaque()
 	case "gif":
 		return gifHasAlpha(data)
-	case "png":
-		if len(data) > 25 && data[25]&4 != 0 {
-			return true
-		}
-		for name := range pngChunks(data) {
-			if name == "tRNS" {
-				return true
-			}
-		}
-		return false
 	}
 	return true
 }

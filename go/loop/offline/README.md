@@ -40,8 +40,11 @@ bytes as in LobeHub. Known exceptions:
   shrink below three quarters. Their size is mostly within a few percent.
 - Color profiles that are not applied: those with tables, for gray images, for
   images of 16 bits, and in a TIFF file. The colors differ then.
-- Damaged files that sharp reads as far as it can. Go keeps the original.
-  It is the other way round for AVIF.
+- Damaged files other than PNG. Go keeps the original of some that sharp reads,
+  such as a GIF with an error in its data, a JPEG of 4:4:4 without its end marker,
+  and one with arithmetic coding or a rare sampling. It reads some that sharp refuses, such as an AVIF or a JPEG with
+  bytes between its segments. A PNG is read or refused like sharp does, whatever is
+  wrong with it.
 - Images that would take more than 1.5 GiB of memory while they are read. Go
   keeps the original. sharp takes up to 16383 x 16383 pixels, and so does Go for a
   PNG that is not interlaced and for a baseline JPEG. A progressive JPEG with full
@@ -59,8 +62,12 @@ So such calls are compared in two runs:
   bytes and `steps` of both versions. Step 0 keeps the format, 1 to 5 are the
   smaller WebP versions for an image that is still too large. When both stop at
   step 0, `sameShape` has to be true. Without `sent` the request is still sent,
-  and `onlyDifference` is absent. `error` names an image that this process
-  cannot read (HEIC, SVG) and sends as it is.
+  and `onlyDifference` is absent. `kept` marks an image that this process
+  sends as it is, and `error` has the words: `memory` when it would take more
+  than 1.5 GiB, `pixels` when it has more than sharp reads as well, and
+  `unreadable` for a format or a file that Go does not read (HEIC, SVG). Count
+  `memory` as a kind of its own. It is a limit that was chosen, not a mistake.
+  The worker logs `a picture was not resized` with the same word as `why`.
 
 `apiType` is one of LobeHub's channel types or,
 for a user's own key, the id of the provider's runtime. Providers without a chat

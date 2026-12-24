@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
 	"image"
 	"image/png"
 	"net/http"
@@ -194,6 +197,31 @@ func TestANewPictureInTwoRequestsIsMadeOnce(t *testing.T) {
 
 // Conversations that take turns must not push out each other's pictures as
 // long as what is sent of them fits.
+// heavy is a PNG that would take 2 GiB: 16 bits a sample, and interlaced.
+func heavy() []byte {
+	out := []byte("\x89PNG\r\n\x1a\n")
+	for _, chunk := range []string{"IHDR\x00\x00\x3f\xff\x00\x00\x3f\xff\x10\x06\x00\x00\x01", "IDAT\x78\x9c"} {
+		out = binary.BigEndian.AppendUint32(out, uint32(len(chunk)-4))
+		out = binary.BigEndian.AppendUint32(append(out, chunk...), crc32.ChecksumIEEE([]byte(chunk)))
+	}
+	return out
+}
+
+// Somebody has to see that the limit for the memory kept a picture.
+func TestTheLogSaysWhyAPictureIsKept(t *testing.T) {
+	u, _, _ := library(t, func(out http.ResponseWriter, _ *http.Request) { _, _ = out.Write(heavy()) })
+	var said string
+	u.media.warn = func(message string, args ...any) { said = fmt.Sprintln(append([]any{message}, args...)...) }
+	for _, asset := range pictures(t.Context(), u.media, "https://files/heavy") {
+		if asset.Sent == nil || !bytes.Equal(asset.Sent.Data, heavy()) {
+			t.Errorf("%+v", asset)
+		}
+	}
+	if !strings.HasPrefix(said, "a picture was not resized why memory type image/png") || !strings.Contains(said, "width 16383 height 16383") {
+		t.Error(said)
+	}
+}
+
 func TestLargeOriginalsAreNotKept(t *testing.T) {
 	large := append(drawn(t, 2400, 1200), make([]byte, 1<<20)...)
 	u, _, shelf := library(t, func(out http.ResponseWriter, r *http.Request) {

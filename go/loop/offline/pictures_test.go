@@ -1,6 +1,9 @@
 package offline
 
 import (
+	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"strings"
 	"testing"
 
@@ -28,5 +31,35 @@ func TestOnlyImagesMayDiffer(t *testing.T) {
 	}
 	if got := o.difference(&provider.Request{URL: "a"}, &provider.Request{URL: "b"}); got == "" {
 		t.Error("another address")
+	}
+}
+
+// An image that is kept for its memory is told apart from one that Go cannot
+// read, and is no other difference of the request.
+func TestKeptPictures(t *testing.T) {
+	file := func(size uint32) []byte {
+		out := []byte("\x89PNG\r\n\x1a\n")
+		head := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32([]byte("IHDR"), size), size)
+		for _, chunk := range [][]byte{append(head, 16, 6, 0, 0, 1), []byte("IDAT\x78\x9c")} {
+			out = binary.BigEndian.AppendUint32(out, uint32(len(chunk)-4))
+			out = binary.BigEndian.AppendUint32(append(out, chunk...), crc32.ChecksumIEEE(chunk))
+		}
+		return out
+	}
+	for size, want := range map[uint32]string{16_383: "memory", 20_000: "pixels", 2_500: "unreadable"} {
+		o := &ownPictures{made: map[string]*Picture{}}
+		source := provider.Media{MIME: "image/png", Data: file(size)}
+		sent := o.fit(source, &provider.Media{MIME: "image/webp", Data: []byte("theirs")})
+		p := o.list[0]
+		if p.Kept != want || p.Error == "" || p.Source.Width != int(size) || string(sent.Data) != string(source.Data) || *p.SameShape {
+			t.Errorf("%d: %+v", size, p)
+		}
+		request := func(m provider.Media) *provider.Request {
+			body := `{"source":{"data":"` + base64.StdEncoding.EncodeToString(m.Data) + `","media_type":"` + m.MIME + `"}}`
+			return &provider.Request{Body: []byte(body)}
+		}
+		if got := o.difference(request(p.legacy), request(*sent)); got != "" {
+			t.Errorf("%d: %s", size, got)
+		}
 	}
 }

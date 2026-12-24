@@ -31,12 +31,11 @@ func exifBlock(data []byte) []byte {
 				return block
 			}
 		}
-	default:
-		for name, chunk := range pngChunks(data) {
-			if name == "eXIf" {
-				return chunk
-			}
+	case isPNG(data):
+		if file, err := openPNG(data); err == nil {
+			return file.exif
 		}
+	default:
 		for name, chunk := range webPChunks(data) {
 			if name == "EXIF" {
 				return bytes.TrimPrefix(chunk, []byte("Exif\x00\x00"))
@@ -132,7 +131,7 @@ func density(data []byte) uint32 {
 		}
 	case bytes.HasPrefix(data, []byte("\xff\xd8")):
 		perMillimeter = jpegDensity(data)
-	case bytes.HasPrefix(data, []byte("\x89PNG")):
+	case isPNG(data):
 		perMillimeter = pngDensity(data)
 	}
 	return uint32(uint64(math.RoundToEven(perMillimeter * 1000)))
@@ -142,19 +141,12 @@ func pngDensity(data []byte) float64 {
 	if stated, ok := exifOf(data).resolution(); ok {
 		return stated
 	}
-	for name, chunk := range pngChunks(data) {
-		if name != "pHYs" || len(chunk) != 9 {
-			continue
+	if file, err := openPNG(data); err == nil && file.density != nil {
+		across := float64(binary.BigEndian.Uint32(file.density))
+		if file.density[8] == 0 {
+			return across
 		}
-		across, down := binary.BigEndian.Uint32(chunk), binary.BigEndian.Uint32(chunk[4:])
-		switch {
-		case max(across, down) > math.MaxInt32: // libspng refuses it
-		case chunk[8] == 0:
-			return float64(across)
-		case chunk[8] == 1:
-			return float64(across) / 1000
-		}
-		break
+		return across / 1000
 	}
 	return screen
 }

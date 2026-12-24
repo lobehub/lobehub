@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"image"
 	_ "image/gif"
@@ -123,14 +124,24 @@ func isRemoteURL(u string) bool {
 // FitsInline reports whether the TypeScript runtime sends an image as it is.
 // Formats sharp reads and this process cannot measure count as changed.
 func FitsInline(raw []byte) bool {
-	if config, _, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil {
-		return max(config.Width, config.Height) <= MaxImageEdge && base64.StdEncoding.EncodedLen(len(raw)) <= MaxImageBase64
+	if width, height, ok := ImageSize(raw); ok {
+		return max(width, height) <= MaxImageEdge && base64.StdEncoding.EncodedLen(len(raw)) <= MaxImageBase64
 	}
 	switch kind := sniffType(raw); {
 	case kind == "" && !bytes.Contains(raw[:min(len(raw), 4096)], []byte("<svg")), kind == "image/bmp":
 		return true // sharp fails on it too, and the original is kept
 	}
 	return false
+}
+
+// ImageSize reads the size from the start of a file. Of a PNG only the header
+// counts: image/png also refuses one for what follows, and sharp does not.
+func ImageSize(raw []byte) (width, height int, ok bool) {
+	if len(raw) >= 24 && bytes.HasPrefix(raw, []byte("\x89PNG\r\n\x1a\n")) && string(raw[12:16]) == "IHDR" {
+		return int(binary.BigEndian.Uint32(raw[16:])), int(binary.BigEndian.Uint32(raw[20:])), true
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	return config.Width, config.Height, err == nil
 }
 
 func (c *conversion) resolveImage(uri string) (*inlineImage, error) {

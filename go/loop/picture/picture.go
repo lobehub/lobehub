@@ -79,7 +79,7 @@ func keptFormat(mime string) string {
 // Steps lists the steps that give an image of this type and size. Steps with
 // the same scale cannot be told apart.
 func Steps(source provider.Media, maxEdge int, mime string, size image.Point) []int {
-	config, kind, err := image.DecodeConfig(bytes.NewReader(source.Data))
+	config, kind, err := configOf(source.Data)
 	if err != nil {
 		return nil
 	}
@@ -128,6 +128,9 @@ func scaled(size image.Point, edge int) image.Point {
 // Decode reads the formats Go and sharp have in common. An animation gives
 // its first picture.
 func Decode(data []byte) (image.Image, error) {
+	if isPNG(data) {
+		return png.Decode(bytes.NewReader(data))
+	}
 	m, _, err := decode(data)
 	if frame, ok := m.(*webpFrame); ok {
 		m = plain(frame.raster())
@@ -151,7 +154,7 @@ func plain(source raster[uint8]) *image.NRGBA {
 }
 
 func decode(data []byte) (m image.Image, format string, err error) {
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	config, format, err := configOf(data)
 	if err != nil {
 		return nil, "", err
 	}
@@ -165,17 +168,22 @@ func decode(data []byte) (m image.Image, format string, err error) {
 	return m, format, err
 }
 
+// configOf is image.DecodeConfig, but for a PNG with what openPNG says.
+func configOf(data []byte) (config image.Config, format string, err error) {
+	if !isPNG(data) {
+		return image.DecodeConfig(bytes.NewReader(data))
+	}
+	file, err := openPNG(data)
+	if err != nil {
+		return image.Config{}, "", err
+	}
+	return file.config(), "png", nil
+}
+
 // open reads an image for Fit, or gets ready to read its rows.
 func open(data []byte) (*loaded, error) {
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err == nil && config.Width*config.Height <= mostPixels && readsRows(data, format, decodedSize(data, format, config)) {
-		file, ok := openPNG(data)
-		if !ok {
-			return nil, errPNG
-		}
-		out := file.raster()
-		out.size, out.format, out.colors = image.Pt(file.width, file.height), format, newConversion(profileOf(data))
-		return out, nil
+	if isPNG(data) {
+		return loadPNG(data)
 	}
 	m, format, err := decode(data)
 	if err != nil {
@@ -188,8 +196,6 @@ func decodeAs(data []byte, format string, config image.Config) (image.Image, err
 	switch format {
 	case "jpeg":
 		return jpeg.Decode(bytes.NewReader(data))
-	case "png":
-		return png.Decode(bytes.NewReader(data))
 	case "tiff":
 		return tiff.Decode(bytes.NewReader(data))
 	case "gif":
@@ -218,23 +224,6 @@ func placed(m image.Image, at image.Point, width, height int) image.Image {
 	out := image.NewNRGBA(canvas)
 	draw.Draw(out, m.Bounds().Sub(m.Bounds().Min).Add(at), m, m.Bounds().Min, draw.Src)
 	return out
-}
-
-// pngChunks walks the chunks of a PNG before its pixels. sharp has no regard
-// for what comes after them.
-func pngChunks(data []byte) func(yield func(string, []byte) bool) {
-	return func(yield func(string, []byte) bool) {
-		if !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
-			return
-		}
-		for rest := data[8:]; len(rest) >= 12; {
-			size := int(binary.BigEndian.Uint32(rest))
-			if size > len(rest)-12 || !yield(string(rest[4:8]), rest[8:8+size]) || string(rest[4:8]) == "IDAT" {
-				return
-			}
-			rest = rest[12+size:]
-		}
-	}
 }
 
 // jpegSegments walks the segments of a JPEG before its first scan.

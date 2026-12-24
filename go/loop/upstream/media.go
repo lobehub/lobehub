@@ -183,7 +183,8 @@ func (m *media) fitted(ctx context.Context, source provider.Media) *provider.Med
 		defer leave()
 		out, _, err := m.fit(source, provider.MaxImageEdge, provider.MaxImageBase64)
 		if err != nil {
-			m.warn("a picture was not resized", "type", source.MIME, "bytes", len(source.Data), "error", err)
+			width, height, _ := provider.ImageSize(source.Data)
+			m.warn("a picture was not resized", "why", picture.Why(err), "type", source.MIME, "bytes", len(source.Data), "width", width, "height", height, "error", err)
 		}
 		m.files.put(key, &out, len(out.Data))
 		return &out, nil
