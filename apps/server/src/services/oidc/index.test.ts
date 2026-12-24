@@ -118,10 +118,19 @@ describe('OIDCService', () => {
     vi.mocked(createContextForInteractionDetails).mockResolvedValue({ req: {}, res: {} } as any);
     const service = new OIDCService(provider as any);
 
-    provider.interactionDetails.mockRejectedValue(new errors.SessionNotFound('session not found'));
-    await expect(service.getInteractionDetails('uid-1')).rejects.toBeInstanceOf(
-      InteractionNotFoundError,
-    );
+    // `message` is only `invalid_request`, the reason sits in `error_description`. A crawler that
+    // opens an old link has no interaction cookie at all.
+    for (const reason of [
+      'interaction session id cookie not found',
+      'interaction session not found',
+      'session not found',
+      'session principal changed',
+    ]) {
+      provider.interactionDetails.mockRejectedValue(new errors.SessionNotFound(reason));
+      await expect(service.getInteractionDetails('uid-1'), reason).rejects.toBeInstanceOf(
+        InteractionNotFoundError,
+      );
+    }
 
     const failure = new Error('database exploded');
     provider.interactionDetails.mockRejectedValue(failure);

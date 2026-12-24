@@ -3,10 +3,10 @@ import { oidcClients, users } from '@lobechat/database/schemas';
 import { InteractionService } from '@lobechat/proto/oidc';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
-import { errors } from 'oidc-provider';
 
 import { defaultClients } from '@/libs/oidc-provider/config';
 import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-adapter';
+import { isInteractionSessionGone } from '@/libs/oidc-provider/interactionSession';
 import { API_AUDIENCE, type OIDCProvider } from '@/libs/oidc-provider/provider';
 import { oidcServiceClient } from '@/libs/oidc-provider/service';
 
@@ -45,8 +45,7 @@ export class OIDCService implements OidcBackend {
   async getInteractionDetails(uid: string) {
     const { req, res } = await createContextForInteractionDetails(uid);
     const details = await this.provider.interactionDetails(req, res).catch((error) => {
-      if (error instanceof errors.SessionNotFound)
-        throw new InteractionNotFoundError({ cause: error });
+      if (isInteractionSessionGone(error)) throw new InteractionNotFoundError({ cause: error });
       throw error;
     });
     // The provider only looks at the cookie, which another tab may have replaced. The page of one

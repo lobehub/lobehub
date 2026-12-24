@@ -86,7 +86,10 @@ async function interaction(request: RouteRequest, props: { params: Promise<{ uid
       uid,
     } satisfies OidcInteractionDetailsResponse);
   } catch (error) {
+    // An expired or foreign link (e.g. a crawler replaying an old consent URL): the consent page
+    // shows its "session expired" state for a 400.
     if (error instanceof InteractionNotFoundError) {
+      log('Interaction %s can no longer be resumed', uid);
       return Response.json({ error: 'session_invalid' } satisfies OidcInteractionErrorResponse, {
         status: 400,
       });

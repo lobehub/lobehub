@@ -1,5 +1,6 @@
 import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { builtinTools } from '@lobechat/builtin-tools';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
@@ -23,6 +24,7 @@ interface ToolPolicyContext {
   agentId: string;
   db: LobeChatDatabase;
   includeShareVisitor?: boolean;
+  isolatedVisitorUserId?: string;
   /**
    * Shared topic read already made in this request with the same user,
    * workspace and share-visitor scope as this policy check.
@@ -41,11 +43,20 @@ const loadPolicy = async (input: ToolPolicyContext) => {
       ? input.topic
         ? input.topic()
         : new TopicModel(input.db, input.userId, input.workspaceId, undefined, {
-            includeShareVisitor: input.includeShareVisitor,
+            includeShareVisitor: input.includeShareVisitor || !!input.isolatedVisitorUserId,
           }).findById(input.topicId)
       : undefined,
   ]);
   if (!policy || (input.topicId && !topic)) throw new Error('Conversation is no longer available');
+  if (
+    input.isolatedVisitorUserId &&
+    (topic?.senderId !== input.isolatedVisitorUserId ||
+      topic.agentId !== input.agentId ||
+      policy.userId !== input.userId ||
+      policy.workspaceId ||
+      input.workspaceId)
+  )
+    throw new Error('Conversation is no longer available');
   const workspaceId = policy.workspaceId ?? input.workspaceId;
   const [overrides, canManage] = await Promise.all([
     loadWorkspaceMemberOverrides(input, input.agentId),
@@ -92,6 +103,12 @@ export const assertCurrentToolDispatch = async (
     identifier: string;
   },
 ) => {
+  // A stale or malformed call must not inherit the owner's broader tool policy.
+  if (
+    input.isolatedVisitorUserId &&
+    (input.identifier !== ChannelIdentifier || input.apiName !== ChannelApiName.postMessage)
+  )
+    throw new Error('This tool is unavailable to this visitor');
   const loaded = await loadPolicy(input);
   const { policy, topic } = loaded;
   assertToolDispatchPolicy({

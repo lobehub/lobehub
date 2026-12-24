@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  */
+import { errors } from 'oidc-provider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InteractionNotFoundError } from '@/server/services/oidc/types';
@@ -220,11 +221,21 @@ describe('GET /oidc/interaction/[uid]', () => {
 
   it('returns 400 when the interaction session is not found', async () => {
     mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const response = await GET(createRequest('uid-5'), createProps('uid-5'));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: 'session_invalid' });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('keeps other errors of the provider a 500', async () => {
+    mocks.getInteractionDetails.mockRejectedValue(new errors.InvalidRequest('cookie parse'));
+
+    const response = await GET(createRequest('uid-5'), createProps('uid-5'));
+
+    expect(response.status).toBe(500);
   });
 
   it('returns 500 on unexpected errors', async () => {

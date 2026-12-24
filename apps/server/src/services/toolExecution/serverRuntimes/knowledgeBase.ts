@@ -212,13 +212,15 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
             updatedAt: kb.updatedAt,
           }));
         },
-        getKnowledgeItems: async ({ knowledgeBaseId, limit, offset }) => {
+        getKnowledgeItems: async ({ knowledgeBaseId, limit, offset, parentId }) => {
           await assertKnowledgeBaseReadable(knowledgeBaseId);
           const items = await knowledgeRepo.query({
             includeContent: false,
+            includePath: true,
             knowledgeBaseId,
             limit: limit + 1,
             offset,
+            parentId,
           });
           const hasMore = items.length > limit;
           const slice = hasMore ? items.slice(0, limit) : items;
@@ -228,6 +230,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
               fileType: item.fileType,
               id: item.id,
               name: item.name,
+              path: item.path,
               size: item.size,
               sourceType: item.sourceType,
               updatedAt: item.updatedAt,

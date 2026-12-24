@@ -2,11 +2,21 @@
  * @vitest-environment node
  */
 import type { AgentState } from '@lobechat/agent-runtime';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import { filesPrompts } from '@lobechat/prompts';
 import type { UIChatMessage } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type MessagesDeps, queryMessagesFromDB, queryStepEntryMessages } from '../messages';
+import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
+import { FileService } from '@/server/services/file';
+
+import {
+  type MessagesDeps,
+  queryMessagesFromDB,
+  queryStepEntryMessages,
+  queryUiMessages,
+  refreshMessagesFromDB,
+} from '../messages';
 
 // Storage signs a new URL each time it is asked (`X-Amz-Date` / `X-Amz-Signature`
 // move with the clock); the file proxy URL depends only on the file id.
@@ -73,6 +83,93 @@ interface QueryOptions {
 describe('agent runtime message reads keep <files_info> byte-stable across steps', () => {
   beforeEach(() => {
     signCount.value = 0;
+  });
+
+  it('keeps only text and this operation’s Channel exchange on isolated reloads', async () => {
+    const post = {
+      apiName: ChannelApiName.postMessage,
+      arguments: '{}',
+      id: 'call',
+      identifier: ChannelIdentifier,
+      type: 'builtin',
+    };
+    const exchange = (operationId: string, parentId: string, content: string) => [
+      {
+        content: '',
+        createdAt: 1,
+        id: operationId,
+        metadata: { operationId },
+        parentId,
+        role: 'assistant',
+        tools: [post],
+        updatedAt: 1,
+      },
+      {
+        content,
+        createdAt: 2,
+        id: `${operationId}-result`,
+        parentId: operationId,
+        plugin: post,
+        pluginState: { private: 'owner-only' },
+        role: 'tool',
+        tool_call_id: post.id,
+        updatedAt: 2,
+      },
+    ];
+    const rows = [
+      { ...userMessage(), metadata: { private: 'owner-only' } },
+      ...exchange('old', 'msg-user', 'old result'),
+      {
+        content: 'previous answer',
+        createdAt: 3,
+        id: 'answer',
+        parentId: 'old-result',
+        role: 'assistant',
+        updatedAt: 3,
+      },
+      {
+        content: 'send',
+        createdAt: 4,
+        id: 'prompt',
+        parentId: 'answer',
+        role: 'user',
+        updatedAt: 4,
+      },
+      ...exchange('current', 'prompt', 'message sent'),
+    ];
+    const query = vi.fn().mockResolvedValue(rows);
+    const deps = {
+      messageModel: { query },
+      messageService: { prepareUiMessages: vi.fn(async () => rows), queryMessages: query },
+      queryMessagesFromDB: (state: AgentState) => queryMessagesFromDB(deps, state),
+    } as unknown as MessagesDeps;
+    const state = createState();
+    state.operationId = 'current';
+    state.principal = { actor: { isolatedVisitorUserId: 'visitor' } };
+    vi.mocked(FileService).mockClear();
+
+    const entry = await queryStepEntryMessages(deps, state);
+    const refreshed = await refreshMessagesFromDB(deps, state);
+    const terminal = await queryUiMessages(deps, state);
+    const { messages: modelInput } = await serverMessagesEngine({
+      messages: state.messages,
+      model: 'gpt-4',
+      provider: 'openai',
+    });
+    expect(modelInput.filter(({ role }) => role === 'tool')).toEqual([
+      expect.objectContaining({ content: 'message sent', tool_call_id: 'call' }),
+    ]);
+    for (const messages of [modelInput, refreshed, entry.uiMessages, terminal]) {
+      const serialized = JSON.stringify(messages);
+      expect(serialized).toContain('compare these');
+      expect(serialized).toContain('previous answer');
+      expect(serialized).toContain('message sent');
+      expect(serialized).toContain(ChannelApiName.postMessage);
+      expect(serialized).not.toMatch(/old result|owner-only|chart.png|quarterly report/);
+    }
+    expect(FileService).not.toHaveBeenCalled();
+    expect(deps.messageService.prepareUiMessages).not.toHaveBeenCalled();
+    expect(query.mock.calls.every(([, options]) => !options.postProcessUrl)).toBe(true);
   });
 
   it('hydrates step-entry messages with the same file URLs on every step', async () => {

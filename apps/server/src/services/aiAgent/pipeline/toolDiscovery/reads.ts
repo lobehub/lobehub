@@ -710,3 +710,26 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
 };
 
 export type ToolReads = ReturnType<typeof startToolReads>;
+
+/** An isolated Channel turn needs the builtin rules, but no owner inventory. */
+export const emptyToolReads = (): ToolReads => ({
+  agentDocuments: Promise.resolve(false),
+  attachedFileTypes: Promise.resolve([]),
+  composioManifests: Promise.resolve([]),
+  connectors: Promise.resolve({
+    connectorGateKeeper: undefined,
+    connectors: [],
+    connectorsMcp: [],
+    connectorTools: [],
+    discoverableConnectorManifests: [],
+    discoverableConnectorsMcp: [],
+    discoverableConnectorTools: [],
+    hasEventConnector: false,
+  }),
+  devicePool: Promise.resolve({ online: [], sleepingCloud: [] }),
+  hasMailAccount: Promise.resolve(false),
+  installedPlugins: Promise.resolve([]),
+  lobehubSkillManifests: Promise.resolve([]),
+  oversizedFiles: Promise.resolve(false),
+  projectScope: Promise.resolve({ hasKnowledgeBases: false, isCoordinator: false }),
+});

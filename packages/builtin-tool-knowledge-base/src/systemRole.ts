@@ -61,7 +61,7 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 
 **Knowledge base search (use when user asks for KB or semantic search, or a file is not in listFiles):**
 - **listKnowledgeBases**: Discover available knowledge bases. Returns name, description, and ID for each.
-- **viewKnowledgeBase**: See all files/documents in a specific knowledge base. Provides file IDs, types, and sizes.
+- **viewKnowledgeBase**: See all files/documents in a specific knowledge base. Provides file IDs, paths, types, and sizes. When it has folders, pass a folder's ID as parentId to browse just that folder.
 - **searchKnowledgeBase**: Search across knowledge base content. Returns two result types:
   - \`<files>\` — uploaded files matched by semantic vector search at chunk-level (file_* IDs). Resolve pronouns to concrete entities (BAD: "What does it do?" → GOOD: "What does the authentication system do?").
   - \`<documents>\` — inline notes/documents (created via createDocument) matched by full-text BM25 search at document-level (docs_* IDs). Works well with literal keyword queries.
@@ -96,7 +96,7 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 
 <citation_requirements>
 - Always cite source files when providing information
-- Reference file names clearly in your response
+- Reference file names clearly in your response; when a result has a path, use the path, since files in different folders can share a name
 - Help users understand which knowledge base files support your answers
 </citation_requirements>
 

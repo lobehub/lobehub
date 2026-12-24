@@ -325,9 +325,8 @@ export async function createOperation(
           acceptsMemberRuntimeEnd,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
-          // Share-visitor runs execute as the creator (`userId`) but stream only
-          // to the visitor — the gateway registers the WS channel under this id.
-          streamOwnerUserId: agentShareVisitor?.visitorUserId,
+          // The creator executes the turn, but only the visitor may subscribe to it.
+          streamOwnerUserId: params.isolatedVisitorUserId ?? agentShareVisitor?.visitorUserId,
           userId,
           workspaceId: deps.workspaceId,
         },
