@@ -151,8 +151,16 @@ func migrate(t testing.TB, address string, migrations []string) {
 
 func with(t testing.TB, address, database, role string) string {
 	t.Helper()
-	u, err := url.Parse(address)
+	out, err := rewrite(address, database, role)
 	check(t, err)
+	return out
+}
+
+func rewrite(address, database, role string) (string, error) {
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", err
+	}
 	u.Path = "/" + database
 	// PostgreSQL reads a plus sign as itself, not as a space.
 	u.RawQuery = strings.ReplaceAll(u.RawQuery, "+", "%2B")
@@ -164,7 +172,15 @@ func with(t testing.TB, address, database, role string) string {
 		query.Set("role", role)
 	}
 	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
-	return u.String()
+	// Migrations must never run against another database than the test's own.
+	config, err := pgx.ParseConfig(u.String())
+	if err != nil {
+		return "", err
+	}
+	if config.Database != database || config.RuntimeParams["role"] != role {
+		return "", fmt.Errorf("%s has special characters that are not percent-encoded", Env)
+	}
+	return u.String(), nil
 }
 
 func connect(t testing.TB, address string) *pgxpool.Pool {
