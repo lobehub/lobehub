@@ -17,6 +17,7 @@ import { toolsEnv } from '@/envs/tools';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
+import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
 import {
   isLegacyPageCollabEnabled,
@@ -181,6 +182,8 @@ export const getServerGlobalConfig = async () => {
   const enableGatewayMode =
     ENABLE_BUSINESS_FEATURES || (!!appEnv.ENABLE_AGENT_GATEWAY && !!appEnv.AGENT_GATEWAY_URL);
 
+  const goDeviceGateway = goServesDevices();
+
   const config: GlobalServerConfig = {
     agentIdentityProviders:
       // A key alone cannot receive: the account secret is minted when
@@ -201,6 +204,8 @@ export const getServerGlobalConfig = async () => {
     ...(gatewayEnv.DEVICE_GATEWAY_PUBLIC_URL
       ? { deviceGatewayUrl: gatewayEnv.DEVICE_GATEWAY_PUBLIC_URL }
       : undefined),
+    // Clients log in to the Go gateway in another way.
+    ...(goDeviceGateway && { deviceGatewayEngine: 'go-v1', deviceGatewayUrl: goDeviceGateway }),
     disableEmailPassword: authEnv.AUTH_DISABLE_EMAIL_PASSWORD,
     enableBusinessFeatures: ENABLE_BUSINESS_FEATURES,
     enableEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,

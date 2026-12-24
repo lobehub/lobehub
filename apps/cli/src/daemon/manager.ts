@@ -44,8 +44,6 @@ export interface DaemonStatus {
   /** Where `gatewayUrl` came from: `server`, `manual`, `official` or `override`. */
   gatewaySource?: string;
   gatewayUrl: string;
-  /** The second connection of `--gateway-engine go-v1`. All other fields describe the first one. */
-  goGateway?: { connectionStatus: string; gatewayUrl?: string };
   lastRequestAt?: string;
   /** `external` when started by `lh connect external` to serve external agents only. */
   mode?: 'external';

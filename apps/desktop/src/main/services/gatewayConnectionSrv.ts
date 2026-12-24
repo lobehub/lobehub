@@ -18,6 +18,7 @@ import type {
   ToolCallRequestMessage,
 } from '@lobechat/device-gateway-client';
 import {
+  type DeviceGatewayEndpoint,
   type DeviceGatewayResolutionWithDefault,
   deviceGatewayServerKey,
   resolveDeviceGatewayEndpoint,
@@ -31,7 +32,7 @@ import type {
   GatewayEndpointInfo,
 } from '@lobechat/electron-client-ipc';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
-import { getFileVersion } from '@lobechat/local-file-shell/file';
+import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 import { powerSaveBlocker } from 'electron';
 
 import { isDev } from '@/const/env';
@@ -55,8 +56,8 @@ import type {
 import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
-import { GatewayLoopLinks } from './gatewayLoopLinks';
-import { describeResolutionFailure, type GatewaySession } from './gatewaySession';
+import { goGatewayLogin } from './gatewayGoLogin';
+import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
   extractUserIdFromJwt,
@@ -64,7 +65,6 @@ import {
   WorkspaceTokenTracker,
 } from './gatewayTokenFreshness';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
-import { dispatchGatewayTool } from './gatewayToolDispatch';
 import { ServiceModule } from './index';
 
 export type { WorkspaceDeviceRegistration } from './gatewayConnectionHandlers';
@@ -78,9 +78,38 @@ const logger = createLogger('services:GatewayConnectionSrv');
  */
 const RECONNECT_UI_GRACE_MS = 5000;
 
+/**
+ * The context a personal connection was opened in. Workspace share connections
+ * reuse it, so every socket of one session talks to the same gateway on behalf
+ * of the same account; anything resolved for an older session is discarded.
+ */
+interface GatewaySession {
+  /** `<serverKey>#<userId>`: scopes persisted workspace enrollments. */
+  accountKey?: string;
+  endpoint: DeviceGatewayEndpoint;
+  serverKey: string;
+  serverUrl: string;
+  userId: string | null;
+}
+
 const CANCELLED: GatewayConnectResult = {
   error: 'Connection attempt was superseded',
   success: false,
+};
+
+const describeResolutionFailure = (
+  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
+): GatewayConnectionError => {
+  switch (resolution.reason) {
+    case 'discovery_failed': {
+      return { code: 'config_unavailable', detail: resolution.detail };
+    }
+    case 'invalid_advertised_url':
+    case 'invalid_manual':
+    case 'invalid_override': {
+      return { code: 'invalid_gateway_url', detail: resolution.detail };
+    }
+  }
 };
 
 /**
@@ -141,19 +170,6 @@ export default class GatewayConnectionService extends ServiceModule {
   /** Live workspace-share connections, keyed by workspaceId. */
   private workspaceClients = new Map<string, GatewayClient>();
   private workspaceTokens = new WorkspaceTokenTracker();
-  /** The Go gateway connections next to `client` and `workspaceClients`, when switched on. */
-  private readonly loopLinks = new GatewayLoopLinks({
-    bindRequests: (client, { deviceId, workspaceId }) =>
-      this.bindRequests(client, workspaceId ? { deviceId, workspaceId } : undefined),
-    getConnectionId: () => this.getConnectionId(),
-    isCurrentSession: (session) => this.isCurrentSession(session),
-    serves: () => ({ rpc: !!this.rpcHandler, tools: !!this.toolCallHandler }),
-    // Once the main connection gave up, a refresh waits for the user here, too.
-    tokenParams: () => ({
-      ...this.getTokenParams(),
-      ...(this.status === 'disconnected' && { tokenRefresher: null }),
-    }),
-  });
   /** Serializes enrollment restores per session so reconnect churn can't double-open sockets. */
   private workspaceRestoreFor: GatewaySession | null = null;
   /**
@@ -194,10 +210,6 @@ export default class GatewayConnectionService extends ServiceModule {
   /** Set token refresher function (for auth_expired handling) */
   setTokenRefresher(refresher: () => Promise<{ error?: string; success: boolean }>) {
     this.tokenRefresher = refresher;
-  }
-
-  private getTokenParams() {
-    return { logger, tokenProvider: this.tokenProvider, tokenRefresher: this.tokenRefresher };
   }
 
   /**
@@ -446,7 +458,6 @@ export default class GatewayConnectionService extends ServiceModule {
   async disconnect(): Promise<{ success: boolean }> {
     this.invalidateAttempts();
     this.session = null;
-    this.loopLinks.closeAll();
     this.connectionError = null;
 
     // A user-initiated disconnect turns the device off, so stop sampling too —
@@ -520,7 +531,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const [serverUrl, token] = await Promise.all([
       this.serverUrlProvider(),
-      resolveFreshPersonalToken(this.getTokenParams()),
+      resolveFreshPersonalToken({
+        logger,
+        tokenProvider: this.tokenProvider,
+        tokenRefresher: this.tokenRefresher,
+      }),
     ]);
     if (this.isStale(generation)) return CANCELLED;
 
@@ -567,7 +582,6 @@ export default class GatewayConnectionService extends ServiceModule {
     // Share connections are only kept across a reconnect of the same login to
     // the same gateway; anything else belongs to the previous session.
     if (this.session && !this.isSameSession(this.session, session)) {
-      this.loopLinks.closeAll();
       await this.closeAllWorkspaceClients();
       if (this.isStale(generation)) return CANCELLED;
     }
@@ -594,28 +608,25 @@ export default class GatewayConnectionService extends ServiceModule {
       await this.startMetricsSampler(identity.deviceId);
     }
 
-    const gateway = await import('@lobechat/device-gateway-client');
+    const { GatewayClient } = await import('@lobechat/device-gateway-client');
     if (this.isStale(generation)) return CANCELLED;
 
-    const client = new gateway.GatewayClient({
+    const client = new GatewayClient({
       channel: isDev ? 'desktop-dev' : 'desktop',
       connectionId: this.getConnectionId(),
       deviceId: this.getDeviceId(),
       gatewayUrl,
-      getToken: () =>
-        this.isCurrentSession(session)
-          ? resolveFreshPersonalToken({ ...this.getTokenParams(), expectedUserId: session.userId })
-          : Promise.resolve(null),
+      getToken: () => this.resolvePersonalToken(session),
       logger,
       serverUrl: session.serverUrl,
       token,
       userAgent: getDesktopUserAgent(),
       userId: userId || undefined,
+      ...goGatewayLogin(session, () => this.resolvePersonalToken(session), this.getDeviceId()),
     });
 
     this.setupClientEvents(client);
     this.client = client;
-    this.loopLinks.ensure(gateway, session, { deviceId: this.getDeviceId() });
 
     await client.connect();
 
@@ -627,6 +638,16 @@ export default class GatewayConnectionService extends ServiceModule {
     });
 
     return { success: true };
+  }
+
+  private async resolvePersonalToken(session: GatewaySession): Promise<string | null> {
+    if (!this.isCurrentSession(session)) return null;
+    return resolveFreshPersonalToken({
+      expectedUserId: session.userId,
+      logger,
+      tokenProvider: this.tokenProvider,
+      tokenRefresher: this.tokenRefresher,
+    });
   }
 
   private failConnect(
@@ -643,29 +664,15 @@ export default class GatewayConnectionService extends ServiceModule {
     return { error: message, errorCode: error.code, success: false };
   }
 
-  /** Route the requests of one connection; identical for every connection of this device. */
-  private bindRequests(client: GatewayClient, scope?: RpcConnectionScope) {
-    client.on('tool_call_request', (request) => {
-      this.handleToolCallRequest(request, client);
-    });
-    client.on('message_api_request', (request) => this.handleMessageApiRequest(request, client));
-
-    client.on('system_info_request', (request) => {
-      void this.handleSystemInfoRequest(client, request);
-    });
-
-    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
-
-    client.on('agent_run_request', (request) => {
-      this.handleAgentRunRequest(client, request, scope?.workspaceId);
-    });
-  }
-
   /**
-   * Bind a device gateway connection. A workspace scope skips global status
-   * broadcasting and re-mints its connect token instead of refreshing the user's.
+   * Bind the shared request handlers. All request routing (tool calls / RPCs /
+   * agent runs / system info) is identical for the personal connection and a
+   * workspace share connection; only connection lifecycle differs — a workspace
+   * scope skips global status broadcasting and refreshes its token by
+   * re-minting a workspace connect token instead of refreshing the user token.
    */
   private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
+    if (this.session?.endpoint.engine === 'go-v1') client.setCapabilities({ terminalRpc: true });
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -678,7 +685,22 @@ export default class GatewayConnectionService extends ServiceModule {
       });
     }
 
-    this.bindRequests(client, scope);
+    client.on('tool_call_request', (request) => {
+      this.handleToolCallRequest(request, client);
+    });
+
+    client.on('message_api_request', (request) => this.handleMessageApiRequest(request, client));
+
+    client.on('system_info_request', (request) => {
+      void this.handleSystemInfoRequest(client, request);
+    });
+
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
+
+    client.on('agent_run_request', (request) => {
+      this.handleAgentRunRequest(client, request, scope?.workspaceId);
+    });
+
     serveDeviceSessionsOf(client, scope);
 
     client.on('auth_expired', () => {
@@ -765,7 +787,6 @@ export default class GatewayConnectionService extends ServiceModule {
    * arrive on the workspace connection or the personal one — both route here.
    */
   async unenrollWorkspace(params: UnenrollWorkspaceParams): Promise<{ success: boolean }> {
-    this.loopLinks.close(params.workspaceId);
     await this.closeWorkspaceClient(params.workspaceId);
     if (this.session?.accountKey) {
       this.removePersistedWorkspaceEnrollment(this.session.accountKey, params.workspaceId);
@@ -815,12 +836,12 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const identity = await this.resolveWorkspaceDeviceIdentity(workspaceId);
 
-    const gateway = await import('@lobechat/device-gateway-client');
+    const { GatewayClient } = await import('@lobechat/device-gateway-client');
     if (!this.isCurrentSession(session)) {
       throw new Error('Device gateway session changed while opening the share connection');
     }
 
-    const client = new gateway.GatewayClient({
+    const client = new GatewayClient({
       channel: isDev ? 'desktop-dev' : 'desktop',
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
@@ -838,12 +859,17 @@ export default class GatewayConnectionService extends ServiceModule {
       userAgent: getDesktopUserAgent(),
       userId: undefined,
       workspaceId,
+      ...goGatewayLogin(
+        session,
+        () => this.resolvePersonalToken(session),
+        identity.deviceId,
+        workspaceId,
+      ),
     });
     this.workspaceTokens.set(client, token);
 
     this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
-    this.loopLinks.ensure(gateway, session, { deviceId: identity.deviceId, workspaceId });
 
     await client.connect();
     return identity;
@@ -981,7 +1007,6 @@ export default class GatewayConnectionService extends ServiceModule {
               `Workspace share ${workspaceId} was revoked while offline, clearing local enrollment`,
             );
             this.removePersistedWorkspaceEnrollment(accountKey, workspaceId);
-            this.loopLinks.close(workspaceId);
             continue;
           }
 
@@ -1188,12 +1213,7 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     try {
-      if (method === 'getFileVersion' && !client.handlesFileVersions)
-        throw new Error('File inspection unavailable');
-      const data =
-        method === 'getFileVersion'
-          ? await getFileVersion(params)
-          : await this.rpcHandler(method, params, scope);
+      const data = await this.rpcHandler(method, params, scope);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));
@@ -1240,8 +1260,6 @@ export default class GatewayConnectionService extends ServiceModule {
 
   /** The live connection on `client`'s principal, after any reconnect or re-enroll. */
   private currentClientFor(client: GatewayClient): () => GatewayClient | null {
-    const loopLink = this.loopLinks.readerFor(client);
-    if (loopLink) return loopLink;
     for (const [workspaceId, current] of this.workspaceClients) {
       if (current === client) return () => this.workspaceClients.get(workspaceId) ?? null;
     }
@@ -1252,8 +1270,8 @@ export default class GatewayConnectionService extends ServiceModule {
     request: ToolCallRequestMessage,
     client: GatewayClient,
   ) => {
-    const { requestId, toolCall } = request;
-    const { apiName, type } = toolCall;
+    const { operationId, requestId, toolCall } = request;
+    const { apiName, arguments: argsStr, identifier, params, type } = toolCall;
 
     logger.info(
       `Received tool call: apiName=${apiName}, requestId=${requestId}, type=${type ?? 'tool'}`,
@@ -1263,12 +1281,22 @@ export default class GatewayConnectionService extends ServiceModule {
     const startedAt = performance.now();
 
     try {
-      const result = await dispatchGatewayTool(
-        request,
-        client,
-        this.toolCallHandler,
-        this.mcpCallHandler,
-      );
+      const result = await executeDeviceOperation({ apiName, operationId }, async () => {
+        if (type === 'mcp') {
+          // Tunneled stdio MCP call: route to the local MCP client (spawns the
+          // stdio server). Routing is driven by the explicit `type` discriminator,
+          // not by sniffing the payload — the builtin local-system tool switch
+          // keys on `apiName` and has no MCP server context.
+          const mcpCall = { apiName, arguments: argsStr, identifier, params };
+          return runGatewayMcpCall(this.mcpCallHandler, client, mcpCall);
+        } else {
+          if (!this.toolCallHandler) {
+            throw new Error('No tool call handler configured');
+          }
+          const args = JSON.parse(argsStr);
+          return this.toolCallHandler(identifier, apiName, args);
+        }
+      });
 
       const wireResult = toWireResult(result, Math.round(performance.now() - startedAt));
       const reply = await prepareToolCallReply({

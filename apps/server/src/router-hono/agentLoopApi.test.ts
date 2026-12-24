@@ -16,7 +16,17 @@ vi.mock('@/envs/gateway', () => ({
     },
   },
 }));
-vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(async () => ({})) }));
+const stored = vi.hoisted(() => ({ turns: [] as { metadata: unknown }[] }));
+vi.mock('@/database/core/db-adaptor', () => ({
+  getServerDB: vi.fn(async () => ({
+    select: () => ({ from: () => ({ where: async () => stored.turns }) }),
+  })),
+}));
+const redeemForGateway = vi.fn();
+vi.mock('@/server/services/agentLoop/toolSessions/device', async (original) => ({
+  ...(await original<object>()),
+  redeemForGateway: (...args: unknown[]) => redeemForGateway(...args),
+}));
 vi.mock('@/server/services/aiAgent', () => ({ AiAgentService: class {} }));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
 vi.mock('@/server/services/agentLoop/api', () => ({ loopHttpApi: {}, ticket: {} }));
@@ -48,7 +58,7 @@ const receipt = {
 const app = new Hono();
 app.post('/device-tool-completion', deviceReceiptAuth(), deviceToolCompletion);
 
-const post = (token?: string, overrides: Partial<typeof receipt> = {}) =>
+const post = (token?: string, overrides: { engine?: string; operationId?: string } = {}) =>
   app.request('/device-tool-completion', {
     body: JSON.stringify({ ...receipt, ...overrides }),
     headers: {
@@ -73,6 +83,7 @@ describe('device completion credentials on the shared callback', () => {
       LOOP_WORKER_URL: 'http://localhost:8002/',
     }))
       vi.stubEnv(key, value);
+    stored.turns = [];
     vi.mocked(withLockedTurn).mockRejectedValue(new TRPCError({ code: 'NOT_FOUND' }));
   });
 
@@ -98,8 +109,6 @@ describe('device completion credentials on the shared callback', () => {
   it.each([
     [undefined, {}, 401],
     ['s'.repeat(32), {}, 401],
-    [legacy, {}, 400],
-    [legacy, { engine: undefined }, 400],
     [go, { engine: 'legacy', operationId: 'op_old' }, 400],
     [go, { operationId: 'op_old' }, 400],
   ] as const)(
@@ -118,11 +127,58 @@ describe('device completion credentials on the shared callback', () => {
     expect(getServerDB).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Go', go, 'go-v1'],
+    ['the legacy path', legacy, undefined],
+  ])('hands a late result dispatched by %s to the turn', async (_name, token, engine) => {
+    stored.turns = [{ metadata: { loop: { ask: 'sealed' } } }];
+    expect((await post(token, { engine })).status).toBe(404);
+    expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      receipt.operationId,
+    );
+    expect(withLockedTurn).not.toHaveBeenCalled();
+  });
+
+  it('redeems an MCP call only for the device gateway', async () => {
+    const ticket = {
+      actionId: 'action',
+      deviceId: 'device',
+      dispatchId: 'dispatch',
+      expiresAtMs: 2,
+      proof: 'a'.repeat(64),
+      toolCallId: 'call',
+      turnId: 'op_go_local',
+      userId: 'owner',
+    };
+    const redeem = (token: string, body: object = ticket) =>
+      agentLoopApi.request('/internal/device-mcp', {
+        body: JSON.stringify(body),
+        headers: { 'authorization': 'Bearer ' + token, 'content-type': 'application/json' },
+        method: 'POST',
+      });
+    expect((await redeem(legacy)).status).toBe(403);
+    expect((await redeem(go, { ...ticket, userId: undefined })).status).toBe(400);
+    expect(redeemForGateway).not.toHaveBeenCalled();
+    const call = { apiName: 'ask', arguments: '{}', identifier: 'mcp', params: { type: 'http' } };
+    redeemForGateway.mockResolvedValueOnce(call);
+    const response = await redeem(go);
+    expect([response.status, await response.json()]).toEqual([200, call]);
+    expect(redeemForGateway).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ LOOP_DEPLOYMENT_ID: 'local' }),
+      ticket,
+    );
+    redeemForGateway.mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
+    expect((await redeem(go)).status).toBe(403);
+  });
+
   it('accepts only a Go receipt when legacy callbacks are disabled', async () => {
+    stored.turns = [{ metadata: {} }];
     vi.stubEnv('DEVICE_GATEWAY_SERVICE_TOKEN', undefined);
     expect((await post(go)).status).toBe(404);
     expect(withLockedTurn).toHaveBeenCalledExactlyOnceWith(
-      {},
+      expect.anything(),
       expect.objectContaining({ LOOP_DEPLOYMENT_ID: 'local' }),
       receipt.operationId,
       expect.any(Function),
@@ -132,7 +188,7 @@ describe('device completion credentials on the shared callback', () => {
 
   it('routes old callbacks without an engine only through legacy ownership checks', async () => {
     expect((await post(legacy, { engine: undefined, operationId: 'op_old' })).status).toBe(404);
-    expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith({}, 'op_old');
+    expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'op_old');
     expect(withLockedTurn).not.toHaveBeenCalled();
   });
 });

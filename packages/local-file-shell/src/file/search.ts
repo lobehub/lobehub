@@ -3,7 +3,6 @@ import path from 'node:path';
 
 import fg from 'fast-glob';
 
-import { directoryGlobOptions } from '../deviceDirectory';
 import type { SearchFilesParams, SearchFilesResult } from '../types';
 import { expandTilde } from './expandTilde';
 
@@ -26,7 +25,6 @@ export async function searchLocalFiles({
     // auto-enable hidden matching so the file/directory is actually reachable.
     const wantsHidden = keywords.startsWith('.');
     const files = await fg(`**/*${keywords}*`, {
-      ...directoryGlobOptions(),
       cwd,
       dot: wantsHidden,
       ignore: ['**/node_modules/**', '**/.git/**'],

@@ -10,8 +10,6 @@ import { type DeviceMcpCallResult, executeDeviceMcpCall } from './mcp';
 import { trustedMcpRoots } from './mcpRoots';
 
 function failureMessage(output: DeviceMcpCallResult) {
-  if (output.success)
-    return 'Device MCP result exceeded the authorized budget. Do not repeat the tool.';
   switch (output.preflightFailure) {
     case 'schema': {
       return 'Device MCP input schema changed. The tool did not run. Review the new parameters before approving a new request.';
@@ -32,7 +30,12 @@ function failureMessage(output: DeviceMcpCallResult) {
 
 const id = z.string().min(1).max(512);
 const ticket = z
-  .object({ actionId: id, dispatchId: id, proof: z.string().regex(/^[a-f0-9]{64}$/) })
+  .object({
+    actionId: id,
+    dispatchId: id,
+    expiresAtMs: z.number().int().positive().optional(),
+    proof: z.string().regex(/^[a-f0-9]{64}$/),
+  })
   .strict();
 const fields = z.record(z.string(), z.string());
 const invocation = z
@@ -40,7 +43,7 @@ const invocation = z
     apiName: id,
     expectedSchema: z.record(z.string(), z.unknown()),
     requireReadOnly: z.literal(true).optional(),
-    arguments: z.string().max(256 * 1024),
+    arguments: z.string(),
     params: z.discriminatedUnion('type', [
       z
         .object({
@@ -179,10 +182,9 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
       (options.cancel?.aborted && !output.success && !output.toolReportedError)
     )
       return;
-    const result =
-      output.success && Buffer.byteLength(output.content) <= 256 * 1024
-        ? { success: true, content: output.content }
-        : { success: false, content: failureMessage(output) };
+    const result = output.success
+      ? { success: true, content: output.content }
+      : { success: false, content: failureMessage(output) };
     if (waiting)
       await client.reportToolCallCompletion({
         operationId,

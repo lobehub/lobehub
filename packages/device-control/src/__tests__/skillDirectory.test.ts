@@ -1,11 +1,11 @@
-import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { prepareSkillDirectory, runLoopSkill } from '../skillDirectory';
+import { prepareSkillDirectory } from '../skillDirectory';
 
 let cacheRoot: string;
 
@@ -50,7 +50,6 @@ describe('prepareSkillDirectory', () => {
     ).resolves.toBe('echo hi');
     const marker = JSON.parse(await readFile(path.join(result.extractedDir, '.prepared'), 'utf8'));
     expect(marker.zipHash).toBe('hash-1');
-    expect(marker).not.toHaveProperty('url');
   });
 
   it('is idempotent on zipHash: second call skips the download', async () => {
@@ -152,66 +151,5 @@ describe('prepareSkillDirectory', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('404');
-  });
-});
-
-describe('approved device script', () => {
-  const grant = () => ({
-    command: 'pwd',
-    cwd: cacheRoot,
-    sandbox: true,
-    __loopDirectory: { root: cacheRoot, path: cacheRoot },
-    __loopSkill: [
-      { zipHash: 'a', url: 'https://example.com/a.zip?secret=1' },
-      { zipHash: 'b', url: 'https://example.com/b.zip?secret=2' },
-    ],
-  });
-  it('prepares only trusted archives in activation order with no URL or grant reaching the command', async () => {
-    const fetchSkillArchive = vi.fn(async () => okResponse(buildZip({ 'SKILL.md': 'Step' })));
-    const run = vi.fn(async (args: Record<string, unknown>) => args);
-    const result = await runLoopSkill(grant(), run, {
-      skillCacheRoot: cacheRoot,
-      fetchSkillArchive,
-    });
-    expect(fetchSkillArchive).toHaveBeenCalledTimes(2);
-    expect(run).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({
-      command: 'pwd',
-      sandbox: true,
-      cwd: path.join(cacheRoot, 'extracted', 'b'),
-    });
-    expect(result.sandboxRoot).toBe(await realpath(cacheRoot));
-    expect(JSON.stringify(result)).not.toContain('secret');
-    expect(result).not.toHaveProperty('__loopDirectory');
-    expect(result).not.toHaveProperty('__loopSkill');
-    expect(await readFile(path.join(result.cwd as string, 'SKILL.md'), 'utf8')).toBe('Step');
-    expect(await readFile(path.join(result.cwd as string, '.prepared'), 'utf8')).not.toContain(
-      'secret',
-    );
-  });
-  it('validates physical scope before download and does not try a second environment after failure', async () => {
-    const run = vi.fn();
-    const deps = {
-      skillCacheRoot: cacheRoot,
-      fetchSkillArchive: vi.fn(async (url: string) => {
-        throw new Error('failed ' + url);
-      }),
-    };
-    await expect(runLoopSkill({ ...grant(), cwd: '/elsewhere' }, run, deps)).rejects.toThrow();
-    await expect(
-      runLoopSkill({ ...grant(), __loopDirectory: undefined }, run, deps),
-    ).rejects.toThrow();
-    await expect(
-      runLoopSkill(
-        { ...grant(), __loopSkill: [{ url: 'file:///tmp/untrusted', zipHash: 'file' }] },
-        run,
-        deps,
-      ),
-    ).rejects.toThrow();
-    expect(deps.fetchSkillArchive).not.toHaveBeenCalled();
-    await expect(runLoopSkill(grant(), run, deps)).rejects.toThrow(
-      /^Device skill is unavailable\.$/,
-    );
-    expect(run).not.toHaveBeenCalled();
   });
 });

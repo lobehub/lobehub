@@ -3,6 +3,10 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { reportShell } from '@/server/services/agentLoop/host/shell';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
+import type { DeferredShellResult } from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import { resolveOperationOwner } from './resolveOperationOwner';
@@ -10,12 +14,10 @@ import { resolveOperationOwner } from './resolveOperationOwner';
 const log = debug('lobe-server:agent:device-tool-completion');
 
 const DeviceToolCompletionBodySchema = z.object({
-  engine: z.literal('legacy').optional(),
+  /** The engine that dispatched the call. The operation says which one it belongs to. */
+  engine: z.enum(['go-v1', 'legacy']).optional(),
   deviceId: z.string().min(1),
-  operationId: z
-    .string()
-    .min(1)
-    .refine((value) => !value.startsWith('op_go_')),
+  operationId: z.string().min(1),
   result: z.object({
     content: z.string().nullable().optional(),
     error: z.unknown().optional(),
@@ -96,22 +98,21 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
       return c.json({ error: 'Operation does not belong to this device principal' }, 403);
     }
 
-    const aiAgentService = new AiAgentService(serverDB, owner.userId, {
-      includeShareVisitor: Boolean(owner.streamOwnerUserId),
-      workspaceId: owner.workspaceId,
-    });
-
-    const outcome = await aiAgentService.completeDeferredShell({
-      operationId,
-      result: {
-        content: result.content ?? null,
-        error: toErrorPayload(result.error),
-        executionTimeMs: result.executionTimeMs,
-        state: result.state,
-        success: result.success,
-        toolCallId,
-      },
-    });
+    const answer: DeferredShellResult = {
+      content: result.content ?? null,
+      error: toErrorPayload(result.error),
+      executionTimeMs: result.executionTimeMs,
+      state: result.state,
+      success: result.success,
+      toolCallId,
+    };
+    // Either engine may have dispatched it: the host runs calls of a Go turn too.
+    const outcome = isTurn(operationId)
+      ? await reportShell(turnServices(serverDB), operationId, answer)
+      : await new AiAgentService(serverDB, owner.userId, {
+          includeShareVisitor: Boolean(owner.streamOwnerUserId),
+          workspaceId: owner.workspaceId,
+        }).completeDeferredShell({ operationId, result: answer });
 
     log('op=%s tool=%s handled=%s', operationId, toolCallId, String(outcome.handled));
 

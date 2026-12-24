@@ -30,7 +30,6 @@ import { getAllWorkSummaries } from '@/features/Conversation/store/slices/data/w
 import type { TopicPullRequestView } from '@/features/TopicPullRequests/pullRequestView';
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
-import { useDeviceEngine } from '@/hooks/useLoopBinding';
 import { gitService } from '@/services/git';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -138,7 +137,6 @@ const Overview = memo<OverviewProps>(
     const isThisDevice = isDesktop && (!deviceId || localDeviceIds.includes(deviceId));
     const otherDeviceId = isThisDevice ? undefined : deviceId;
     const topicId = useChatStore((s) => s.activeTopicId);
-    const engine = useDeviceEngine(agentId, topicId);
     const topicStatus = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.status);
     const topicMetadata = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.metadata);
     const threadId = useChatStore((s) => s.activeThreadId);
@@ -517,9 +515,7 @@ const Overview = memo<OverviewProps>(
         )}
 
         {/* The bound machine's live state, as its device card shows it. */}
-        {statusDeviceId && (
-          <DeviceStatusSection active={active} deviceId={statusDeviceId} engine={engine} />
-        )}
+        {statusDeviceId && <DeviceStatusSection active={active} deviceId={statusDeviceId} />}
 
         <TopicBackgroundActivity topicId={topicId} />
         {showEmptyWorkspace && (

@@ -23,11 +23,7 @@ export type BoundDeviceState =
  * that lacks the device proves nothing (it may be stale, or past the
  * persisted-row cap), so "absent" waits for the server's list.
  */
-export const useBoundDevice = (
-  deviceId: string,
-  active: boolean,
-  engine?: 'go-v1',
-): BoundDeviceState => {
+export const useBoundDevice = (deviceId: string, active: boolean): BoundDeviceState => {
   const {
     data: devices,
     error,
@@ -35,7 +31,6 @@ export const useBoundDevice = (
     isLoading,
     mutate,
   } = useDeviceList({
-    engine,
     refreshInterval: active ? PRESENCE_REFRESH_INTERVAL_MS : 0,
   });
 

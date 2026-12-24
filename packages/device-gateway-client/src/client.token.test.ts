@@ -1,10 +1,9 @@
 import { UnsecuredJWT } from 'jose';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayClient, isJwtExpired, parseJwtExpMs } from './client';
 
-const mockWsInstances: { options?: unknown; send: Mock<(data: string) => void>; url: string }[] =
-  [];
+const mockWsInstances: { options?: unknown; url: string }[] = [];
 
 vi.mock('ws', async () => {
   const { EventEmitter } = await import('node:events');
@@ -24,7 +23,7 @@ vi.mock('ws', async () => {
       setTimeout(() => this.emit('open'), 0);
     }
 
-    send = vi.fn<(data: string) => void>();
+    send = vi.fn();
     close = vi.fn();
     override removeAllListeners = vi.fn(() => this);
   }
@@ -65,83 +64,6 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       expect(isJwtExpired(makeJwt({ exp: nowSec + 120 }), 30_000)).toBe(false);
       expect(isJwtExpired('opaque-api-key')).toBe(false);
     });
-  });
-
-  it('does not let dynamic capabilities grant a legacy connection file or terminal RPCs', async () => {
-    const client = new GatewayClient({
-      autoReconnect: false,
-      token: 'test-only',
-      gatewayUrl: 'https://mock.test',
-      loopDirectoryV1: true,
-      loopFileVersionV1: true,
-      loopSkillV1: true,
-    });
-    client.setCapabilities({
-      loopFileVersionV1: true,
-      loopSkillV1: true,
-      loopDirectoryV1: true,
-      terminalRpc: true,
-    });
-    expect(client.handlesFileVersions).toBe(false);
-    await client.connect();
-    await vi.advanceTimersByTimeAsync(1);
-    const ws = mockWsInstances[0];
-    expect(JSON.parse(ws.send.mock.calls[0][0]).capabilities).toEqual({});
-    await client.disconnect();
-  });
-
-  it('dials only the ticket endpoint and never reuses a previous credential after a denial', async () => {
-    const issueLoopTicket = vi
-      .fn()
-      .mockResolvedValueOnce({
-        expiresAtMs: Date.now() + 60000,
-        gatewayUrl: 'https://go.test/ng',
-        token: 'scoped-token',
-      })
-      .mockRejectedValueOnce(new Error('denied'));
-    const getToken = vi.fn().mockResolvedValue('legacy');
-    const client = new GatewayClient({
-      autoReconnect: false,
-      deviceId: 'device-1',
-      gatewayUrl: 'https://old.test',
-      getToken,
-      issueLoopTicket,
-      loopDirectoryV1: true,
-      loopFileVersionV1: true,
-      loopSkillV1: true,
-      terminalRpc: true,
-      token: 'account-secret',
-      tokenType: 'apiKey',
-      workspaceId: 'ws-1',
-    });
-    client.setCapabilities({ loopMcpV1: true });
-    await client.connect();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(issueLoopTicket).toHaveBeenCalledWith('device-1', 'ws-1');
-    const ws = mockWsInstances[0];
-    const url = new URL(ws.url);
-    expect(url.origin + url.pathname).toBe('wss://go.test/ng/ws');
-    expect(url.searchParams.get('engine')).toBe('go-v1');
-    expect(url.searchParams.get('workspaceId')).toBe('ws-1');
-    expect(url.searchParams.has('userId')).toBe(false);
-    expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({
-      capabilities: {
-        loopDirectoryV1: true,
-        loopFileVersionV1: true,
-        loopSkillV1: true,
-        loopMcpV1: true,
-        terminalRpc: true,
-      },
-      token: 'scoped-token',
-      tokenType: 'jwt',
-      type: 'auth',
-    });
-    client.updateToken('replacement-account-token');
-    await client.reconnect();
-    expect(mockWsInstances).toHaveLength(1);
-    expect(issueLoopTicket).toHaveBeenCalledTimes(2);
-    expect(getToken).not.toHaveBeenCalled();
-    await client.disconnect();
   });
 
   describe('async getToken', () => {

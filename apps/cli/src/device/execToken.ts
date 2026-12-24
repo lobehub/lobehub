@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import { requestGoGatewayTicket } from '@lobechat/device-gateway-client';
 import { delay } from 'es-toolkit';
 import { decodeJwt } from 'jose';
 
@@ -101,12 +104,20 @@ async function awaitExecApproval(
  * A server older than that endpoint has no procedure for it; then the workspace
  * token of earlier CLIs is used, so exec keeps working against that server.
  * Any other refusal (a private device of another member, a viewer) is final.
+ *
+ * The Go gateway takes a ticket for one terminal instead (`target.engine`).
  */
 export async function resolveExecToken(
   auth: Auth,
-  target: { deviceId: string; workspaceId?: string },
+  target: { deviceId: string; engine?: 'go-v1'; workspaceId?: string },
   options: ApprovalOptions = {},
 ): Promise<string> {
+  if (target.engine === 'go-v1')
+    return requestGoGatewayTicket(
+      auth,
+      { access: 'write', deviceId: target.deviceId, kind: 'terminal', terminalId: randomUUID() },
+      target.workspaceId,
+    );
   if (!target.workspaceId) return auth.token;
 
   try {

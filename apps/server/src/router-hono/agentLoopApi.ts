@@ -3,11 +3,13 @@ import { timingSafeEqual } from 'node:crypto';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
+import { eq } from 'drizzle-orm';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { agentOperations } from '@/database/schemas';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
 import {
   type LoopDeployment,
@@ -19,11 +21,13 @@ import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
 import { loopHttpApi, ticket } from '@/server/services/agentLoop/api';
 import { appendCommand, replay, scheduleCommand } from '@/server/services/agentLoop/inbox';
+import { acceptedTurn } from '@/server/services/agentLoop/start/launch';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
 import {
   resolveTerminalGrant,
   terminalGrantInput,
 } from '@/server/services/agentLoop/terminalGrant';
+import { gatewayMcpInput, redeemForGateway } from '@/server/services/agentLoop/toolSessions/device';
 import { resolveTraceRequest, traceRequest } from '@/server/services/agentLoop/traceAccess';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
@@ -92,15 +96,31 @@ const deviceResult = z.object({
   }),
 });
 
-// Select the credential before parsing the body. A Go callback terminates
-// here. Only the legacy authenticator may advance to the legacy handler.
+/**
+ * The device gateway reports the late results of both engines here, each with
+ * the credential it got for that engine. The credential of Go only reaches the
+ * turns of Go.
+ */
 export function deviceReceiptAuth(): MiddlewareHandler {
   const authenticateLegacy = deviceGatewayServiceAuth();
   return async (c, next) => {
     const config = readLoopDeployment();
-    if (config && authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
-      return acceptLoopReceipt(c, config);
-    return authenticateLegacy(c, next);
+    if (!config || !authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
+      return authenticateLegacy(c, next);
+    try {
+      const { operationId } = deviceResult.parse(await c.req.json());
+      const [turn] = await (
+        await getServerDB()
+      )
+        .select({ metadata: agentOperations.metadata })
+        .from(agentOperations)
+        .where(eq(agentOperations.id, operationId));
+      // Turns whose actions this server keeps have their own way to take a result.
+      if (turn && !acceptedTurn(turn)?.ask) return await acceptLoopReceipt(c, config);
+    } catch (error) {
+      return failure(error, c);
+    }
+    return next();
   };
 }
 
@@ -184,6 +204,15 @@ app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
     return c.json({ error: 'Forbidden' }, 403);
   const input = terminalGrantInput.parse(await c.req.json());
   return c.json(await resolveTerminalGrant(await getServerDB(), input));
+});
+
+// The device gateway calls this for a client that cannot redeem an MCP call.
+app.post('/internal/device-mcp', bodyLimit({ maxSize: 8192 }), async (c) => {
+  const config = readLoopDeployment();
+  if (!config || !authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
+    return c.json({ error: 'Forbidden' }, 403);
+  const input = gatewayMcpInput.parse(await c.req.json());
+  return c.json(await redeemForGateway(await getServerDB(), config, input));
 });
 
 app.post('/admin/turns/:turnId/stop', async (c) => {

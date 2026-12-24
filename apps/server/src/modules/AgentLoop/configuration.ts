@@ -100,6 +100,17 @@ export function readLoopDeployment(env: Record<string, string | undefined> = pro
   return result.success ? result.data : undefined;
 }
 
+/**
+ * The Go gateway serves the devices of a deployment that has no other device gateway. When both
+ * are set, devices connect to `DEVICE_GATEWAY_URL` only, and both engines reach them there.
+ */
+export function goServesDevices(env: Record<string, string | undefined> = process.env) {
+  if (env.DEVICE_GATEWAY_URL?.trim()) return;
+  const deployment = readLoopDeployment(env);
+  if (!deployment?.LOOP_DEVICE_RECEIPT_TOKEN) return;
+  return deployment.LOOP_DEVICE_GATEWAY_URL;
+}
+
 export function requireLoopUser(userId: string, deployment = readLoopDeployment()) {
   if (!deployment?.LOOP_ENABLED_USERS.includes(userId)) {
     throw new TRPCError({
