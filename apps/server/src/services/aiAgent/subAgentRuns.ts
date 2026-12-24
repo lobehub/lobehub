@@ -54,10 +54,14 @@ const log = debug('lobe-server:ai-agent-service');
  */
 export type TurnChild = Omit<ChildSource, 'stopAtMs'>;
 
-/** Lets a repeated call find the external run it already started. */
+/** Lets a repeated or a cancelled call find the external run it started. */
 const bridgeOf = (hook: AgentHook, child: TurnChild | undefined): AgentHook => {
   if (child && hook.webhook)
-    hook.webhook.body = { ...hook.webhook.body, childTurnId: child.turnId };
+    hook.webhook.body = {
+      ...hook.webhook.body,
+      childTurnId: child.turnId,
+      parentDispatchId: child.dispatchId,
+    };
   return hook;
 };
 

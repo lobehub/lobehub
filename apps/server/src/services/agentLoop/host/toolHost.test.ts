@@ -44,7 +44,7 @@ import {
   toolRow,
 } from './host.testHelper';
 import { INTERNAL_IDENTIFIER } from './internalCalls';
-import { childAnchorId, childTurnId } from './operation';
+import { childAnchorId, childTurnId, type HostOperation } from './operation';
 import { materialsAfterChild } from './refresh';
 import { toolRunFacts } from './runtime';
 import { type HostServices, ToolHost } from './toolHost';
@@ -359,15 +359,16 @@ describe('a lost connection', () => {
 });
 
 describe('ending a call early', () => {
+  const parent = { id: ids.turn } as HostOperation;
   it('cancels it on the replica that runs it and returns the real result', async () => {
     const tool = slowTool({ obeys: false });
     const store = memoryStore();
     const host = new ToolHost(services(db, { store }));
     const result = executeResult(host, await request());
     await tool.started;
-    await new ToolHost(services(db, { store })).cancel(['other']);
+    await new ToolHost(services(db, { store })).cancel(parent, ['other']);
     expect(tool.signal()!.aborted).toBe(false);
-    await new ToolHost(services(db, { store })).cancel(['dispatch']);
+    await new ToolHost(services(db, { store })).cancel(parent, ['dispatch']);
     expect(tool.signal()!.aborted).toBe(true);
     tool.finish({ content: 'written half', success: true });
     const { content, metadataJson } = await result;
@@ -379,7 +380,7 @@ describe('ending a call early', () => {
     const tool = mockTool(() => ok);
     const store = memoryStore();
     const host = new ToolHost(services(db, { store }));
-    await host.cancel(['dispatch']);
+    await host.cancel(parent, ['dispatch']);
     const { content, metadataJson, success } = await executeResult(host, await request());
     expect(tool).not.toHaveBeenCalled();
     expect({ content, success }).toEqual({ content: ABORTED_TOOL_CONTENT, success: false });
@@ -445,6 +446,80 @@ describe('waiting for children', () => {
     expect((await toolRow(db)).state).toBeNull();
     await deferred(host, await request(undefined, { step: { attempt: 2 } }));
     expect(startSubAgent.mock.calls[1][0].turnId).toBe(childTurnId('dispatch'));
+  });
+
+  describe('of a call that is cancelled', () => {
+    const run = () =>
+      mockTool(async ({ subAgent }) => {
+        await subAgent!.run({ agentId: ids.agent, description: 'd', instruction: 'go' } as never);
+        return { content: '', deferred: true, state: { threadId: 'thread' }, success: true };
+      });
+    const parent = { id: ids.turn } as HostOperation;
+
+    it('stops what it started before, and is told again when that fails', async () => {
+      const stopStarted = vi.fn(async () => {});
+      const host = new ToolHost(services(db, { children: launcher({ stopStarted }) }));
+      await host.cancel(parent, ['dispatch']);
+      expect(stopStarted).toHaveBeenCalledExactlyOnceWith(parent, ['dispatch']);
+      stopStarted.mockRejectedValueOnce(new Error('down'));
+      await expect(host.cancel(parent, ['dispatch'])).rejects.toThrow('down');
+    });
+
+    it('stops a sub-agent whose start was under way', async () => {
+      run();
+      const starting = Promise.withResolvers<void>();
+      const row = Promise.withResolvers<void>();
+      const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => {
+        starting.resolve();
+        await row.promise;
+        return { operationId: turnId, success: true, threadId: 'thread' };
+      });
+      const stopStarted = vi.fn(async () => {});
+      const store = memoryStore();
+      const children = launcher({ startSubAgent, stopStarted } as never);
+      const host = new ToolHost(services(db, { children, store }));
+      const message = await request();
+      const reply = execute(host, message);
+      await starting.promise;
+      // The event reaches another replica, which cannot see the child yet.
+      await new ToolHost(services(db, { children, store })).cancel(parent, ['dispatch']);
+      expect(stopStarted).toHaveBeenCalledOnce();
+      stopStarted.mockRejectedValueOnce(new Error('down'));
+      row.resolve();
+      await reply;
+      await vi.waitFor(() => expect(stopStarted).toHaveBeenCalledTimes(3), 3000);
+      expect(stopStarted).toHaveBeenLastCalledWith(expect.objectContaining({ id: ids.turn }), [
+        'dispatch',
+      ]);
+    });
+
+    it('starts nothing once the call was cancelled', async () => {
+      const startSubAgent = vi.fn();
+      const store = memoryStore();
+      const values = services(db, { children: launcher({ startSubAgent } as never), store });
+      const host = new ToolHost(values);
+      mockTool(async ({ subAgent }) => {
+        await host.cancel(parent, ['dispatch']);
+        await subAgent!.run({ agentId: ids.agent, description: 'd', instruction: 'go' } as never);
+        return ok;
+      });
+      await execute(host, await request());
+      await drainAfterTasks();
+      expect(startSubAgent).not.toHaveBeenCalled();
+    });
+
+    it('leaves the child of a call alone that goes on', async () => {
+      run();
+      const startSubAgent = vi.fn(async ({ turnId }: { turnId: string }) => ({
+        operationId: turnId,
+        success: true,
+        threadId: 'thread',
+      }));
+      const stopStarted = vi.fn(async () => {});
+      const children = launcher({ startSubAgent, stopStarted } as never);
+      await deferred(new ToolHost(services(db, { children })), await request());
+      expect(stopStarted).not.toHaveBeenCalled();
+    });
   });
 
   it('counts background starts one at a time, over all replicas', async () => {
@@ -821,7 +896,7 @@ describe('questions of an MCP server', () => {
     );
     expect(content).toContain('Its outcome is unknown');
     expect(parse(errorJson)).toMatchObject({ code: 'MCP_ELICITATION_FAILED', kind: 'stop' });
-    await owner.cancel(['dispatch']);
+    await owner.cancel({ id: ids.turn } as HostOperation, ['dispatch']);
   }, 20_000);
 });
 

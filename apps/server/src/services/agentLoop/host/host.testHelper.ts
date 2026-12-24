@@ -174,6 +174,7 @@ export const noChildren: ChildLauncher = {
   cancelSubAgent: vi.fn(),
   startMember: vi.fn(),
   startSubAgent: vi.fn(),
+  stopStarted: vi.fn(),
 };
 
 export const services = (
