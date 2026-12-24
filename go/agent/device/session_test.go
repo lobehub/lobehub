@@ -3,6 +3,7 @@ package device
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -56,6 +57,62 @@ func TestNativeOfferProbeAndReceipt(t *testing.T) {
 	f.request(t, base+"receipt", newToken, newEpoch, `{"dispatchId":"disp","operationId":"op","toolCallId":"tc","result":{"content":"done","success":true}}`, 200)
 	if result, err := f.Probe(f.ctx, r); err != nil || result.Status != "completed" {
 		t.Fatal(result, err)
+	}
+}
+
+// A device that reads one stream after the other gets every task, however many.
+func TestATaskStreamNeverRunsFull(t *testing.T) {
+	f := start(t, setup(t, nil))
+	s, err := f.register(owner, nil, "", nil, link{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stream io.Closer
+	var tasks *json.Decoder
+	open := func(after uint64) {
+		t.Helper()
+		if stream != nil {
+			stream.Close()
+		}
+		req, _ := http.NewRequestWithContext(f.ctx, "GET", fmt.Sprint(f.BaseURL, "/loop/v1/devices/laptop/tasks?after=", after), nil)
+		req.Header.Set("Authorization", "Bearer "+s.id)
+		req.Header.Set("X-Session-Epoch", fmt.Sprint(s.SessionEpoch))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatal(res, err)
+		}
+		stream, tasks = res.Body, json.NewDecoder(res.Body)
+	}
+	read := func(want uint64) error {
+		t.Helper()
+		var got task
+		err := tasks.Decode(&got)
+		if err == nil && got.Seq != want {
+			t.Fatalf("got task %d, want %d", got.Seq, want)
+		}
+		return err
+	}
+	open(0)
+	defer func() { stream.Close() }()
+	ended := 0
+	for seq := uint64(1); seq <= 3*maxQueue; seq++ {
+		if !f.offer(s, Request{DispatchID: fmt.Sprint(seq)}, "offer") {
+			t.Fatalf("no room for task %d", seq)
+		}
+		if read(seq) == nil {
+			continue
+		}
+		// The stream ended. What did not arrive before that comes again.
+		ended++
+		open(seq - 2)
+		for again := seq - 1; again <= seq; again++ {
+			if err := read(again); err != nil {
+				t.Fatal(again, err)
+			}
+		}
+	}
+	if ended == 0 || ended > 6 {
+		t.Fatal("streams that ended", ended)
 	}
 }
 

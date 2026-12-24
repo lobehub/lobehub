@@ -159,7 +159,12 @@ func (h *Hub) nativeTasks(w http.ResponseWriter, r *http.Request) {
 				}
 				after = t.Seq
 			}
-			if stream.Flush() != nil || once {
+			// Only the next request tells what arrived. Without an end of the
+			// stream the queue would run full while the device reads.
+			h.mu.Lock()
+			full := after-(s.serial-uint64(len(s.queue))) >= maxQueue/2
+			h.mu.Unlock()
+			if stream.Flush() != nil || once || full {
 				return
 			}
 			_ = stream.SetWriteDeadline(time.Time{})
