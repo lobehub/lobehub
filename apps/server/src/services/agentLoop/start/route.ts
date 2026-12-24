@@ -126,7 +126,7 @@ export async function buildModelRoute(
   const runtime = resolveRuntimeProvider(provider, sdkType);
   const apiType = apiTypeOf(provider, sdkType);
 
-  let options: Record<string, string> = {};
+  let options: ReturnType<typeof describeProviderConnection>['options'] = {};
   let credential: { providerRowId?: string; sealed?: Uint8Array } = {};
   if (rotating.has(runtime)) {
     credential = { providerRowId: row?.id ?? '' };
