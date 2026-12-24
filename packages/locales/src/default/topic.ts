@@ -53,6 +53,7 @@ export default {
   'actions.copySessionId': 'Copy topic ID',
   'actions.copySessionIdSuccess': 'Topic ID copied',
   'actions.reportProblem': 'Report bug',
+  'actions.searchTopic': 'Search topics',
   'actions.copyTopicPrompt': 'Copy topic prompt',
   'actions.copyTopicPromptSuccess': 'Topic prompt copied',
   'actions.copyWorkingDirectory': 'Copy working directory',

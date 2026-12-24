@@ -11,6 +11,7 @@ export interface MergedTopicSearchResult {
   groupId: string | null;
   id: string;
   matchedMessage?: FtsSearchMessageResult;
+  matchedMessageCount: number;
   title: string;
   updatedAt: Date;
 }
@@ -53,6 +54,7 @@ export const mergeTopicSearchResults = ({
       groupId: topic.groupId,
       id: topic.id,
       matchedByTitle: true,
+      matchedMessageCount: 0,
       messageIndex: Number.POSITIVE_INFINITY,
       title: topic.title || untitledTopic,
       topicIndex,
@@ -66,6 +68,7 @@ export const mergeTopicSearchResults = ({
     const msgTime = toTime(message.createdAt);
     const existing = byTopicId.get(message.topicId);
     if (existing) {
+      existing.matchedMessageCount += 1;
       const shouldReplaceMessage =
         !existing.matchedMessage ||
         (sortMode === 'recent' && msgTime > toTime(existing.matchedMessage.createdAt));
@@ -87,6 +90,7 @@ export const mergeTopicSearchResults = ({
       id: message.topicId,
       matchedByTitle: false,
       matchedMessage: message,
+      matchedMessageCount: 1,
       messageIndex,
       title: message.topicTitle || untitledTopic,
       topicIndex: Number.POSITIVE_INFINITY,
@@ -109,13 +113,16 @@ export const mergeTopicSearchResults = ({
     return a.messageIndex - b.messageIndex;
   });
 
-  return entries.map(({ agent, agentId, groupId, id, matchedMessage, title, updatedAt }) => ({
-    agent,
-    agentId,
-    groupId,
-    id,
-    matchedMessage,
-    title,
-    updatedAt,
-  }));
+  return entries.map(
+    ({ agent, agentId, groupId, id, matchedMessage, matchedMessageCount, title, updatedAt }) => ({
+      agent,
+      agentId,
+      groupId,
+      id,
+      matchedMessage,
+      matchedMessageCount,
+      title,
+      updatedAt,
+    }),
+  );
 };

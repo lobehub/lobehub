@@ -29,6 +29,7 @@ import { isMobileSurface } from '@/utils/mobileSurface';
 import Actions from './Actions';
 import Filter from './Filter';
 import List from './List';
+import SearchAction from './SearchAction';
 import ToggleGroups from './ToggleGroups';
 import { useTopicActionsDropdownMenu } from './useDropdownMenu';
 import ViewAllAction from './ViewAllAction';
@@ -144,7 +145,6 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
             className={cx(
               'accordion-action',
               accordionStyles.action,
-              accordionStyles.actionBorderless,
               // Touch has no hover to reveal these, and the arrow is the only
               // entry to the full topic page.
               isMobileSurface() && accordionStyles.actionAlwaysVisible,
@@ -156,6 +156,17 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
               <Filter />
               <Actions />
             </Flexbox>
+          </div>
+          <div
+            style={{ marginInlineStart: 2 }}
+            className={cx(
+              'accordion-action',
+              accordionStyles.action,
+              accordionStyles.actionBorderless,
+              accordionStyles.actionAlwaysVisible,
+            )}
+          >
+            <SearchAction />
           </div>
         </AccordionHeader>
       </ContextMenuTrigger>

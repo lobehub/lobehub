@@ -2,20 +2,13 @@
 
 import { Flexbox } from '@lobehub/ui';
 import { BotPromptIcon, SkillsIcon } from '@lobehub/ui/icons';
-import {
-  CalendarClockIcon,
-  DnaIcon,
-  ListTodoIcon,
-  MessageSquarePlusIcon,
-  SearchIcon,
-} from 'lucide-react';
+import { CalendarClockIcon, DnaIcon, ListTodoIcon, MessageSquarePlusIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { buildAgentSkillPath } from '@/features/AgentDocumentPage/navigation';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import NavItem from '@/features/NavPanel/components/NavItem';
-import { isMacDesktop } from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate/useSelfLearningSurface';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
@@ -30,7 +23,6 @@ import {
 } from '@/store/agentOwnedSkill';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { useGlobalStore } from '@/store/global';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { resolveAgentTaskNavEntry } from './agentTaskNavEntry';
@@ -58,7 +50,6 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
   const taskNavEntry = resolveAgentTaskNavEntry({ pathname, search });
   const router = useQueryRoute();
   const { allowed: canCreateTopic } = usePermission('create_content');
-  const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
   const switchTopic = useChatStore((s) => s.switchTopic);
   const [openNewTopicOrSaveTopic] = useChatStore((s) => [s.openNewTopicOrSaveTopic]);
   const isNewTopicSendInFlight = useChatStore(topicSelectors.isNewTopicSendInFlight);
@@ -95,14 +86,6 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
         title={tTopic('actions.addNewTopic')}
         onClick={handleNewTopic}
       />
-      {/* The macOS app opens search from the header instead. */}
-      {!isMacDesktop && (
-        <NavItem
-          icon={SearchIcon}
-          title={t('tab.search')}
-          onClick={() => toggleCommandMenu(true, { mode: 'search', typeFilter: 'topic' })}
-        />
-      )}
       {showProfile && isMobileSurface() && (
         <NavItem
           active={isProfileActive}

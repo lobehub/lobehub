@@ -9,12 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Nav from './index';
 
 vi.mock('./Agent', () => ({ default: () => null }));
-const platformMock = vi.hoisted(() => ({ isMacDesktop: true }));
 vi.mock('@/features/NavPanel/ToggleLeftPanelButton', () => ({
   default: () => null,
-  get isMacDesktop() {
-    return platformMock.isMacDesktop;
-  },
 }));
 vi.mock('@lobehub/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof LobeUI>();
@@ -54,7 +50,6 @@ const mutateMock = vi.hoisted(() => vi.fn());
 const openNewTopicOrSaveTopicMock = vi.hoisted(() => vi.fn());
 const pushMock = vi.hoisted(() => vi.fn());
 const switchTopicMock = vi.hoisted(() => vi.fn());
-const toggleCommandMenuMock = vi.hoisted(() => vi.fn());
 const useParamsMock = vi.hoisted(() => vi.fn());
 const usePathnameMock = vi.hoisted(() => vi.fn());
 const locationMock = vi.hoisted(() => ({ search: '' }));
@@ -153,14 +148,6 @@ vi.mock('@/store/chat', () => ({
     }),
 }));
 
-vi.mock('@/store/global', () => ({
-  useGlobalStore: (
-    selector: (state: {
-      toggleCommandMenu: (open: boolean, options?: { mode?: string; typeFilter?: string }) => void;
-    }) => unknown,
-  ) => selector({ toggleCommandMenu: toggleCommandMenuMock }),
-}));
-
 interface ServerConfigTestState {
   featureFlags: { isAgentEditable: boolean | undefined };
   serverConfigInit: boolean;
@@ -200,7 +187,6 @@ describe('Agent sidebar header nav', () => {
     openNewTopicOrSaveTopicMock.mockReset();
     pushMock.mockReset();
     switchTopicMock.mockReset();
-    toggleCommandMenuMock.mockReset();
     useParamsMock.mockReset();
     usePathnameMock.mockReset();
     locationMock.search = '';
@@ -211,7 +197,6 @@ describe('Agent sidebar header nav', () => {
     labMock.enableGoals = true;
     resourceAccessMock.canEditResource = true;
     resourceAccessMock.isAccessResolved = true;
-    platformMock.isMacDesktop = true;
     ownedSkillsMock.list = undefined;
 
     useParamsMock.mockReturnValue({ aid: 'agt_eH4zL98zBx5u', topicId: 'tpc_2FCHvjS7d4CA' });
@@ -293,58 +278,23 @@ describe('Agent sidebar header nav', () => {
     expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/profile');
   });
 
-  it('opens search from the header, not from the nav list, in the macOS app', () => {
+  it('omits search from the sidebar header and nav list now that it lives on the Topics header', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
 
     render(<Nav />);
-    const searchButton = screen.getByRole('button', { name: 'tab.search' });
-    expect(screen.getByRole('banner')).toContainElement(searchButton);
-    expect(screen.getAllByRole('button', { name: 'tab.search' })).toHaveLength(1);
-    fireEvent.click(searchButton);
 
-    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true, {
-      mode: 'search',
-      typeFilter: 'topic',
-    });
+    expect(screen.queryByRole('button', { name: 'tab.search' })).toBeNull();
   });
 
-  // Web, mobile and the Windows app show the panel toggle in the header, which
-  // leaves no room for search there.
-  it('keeps search as a nav row outside the macOS app', () => {
-    platformMock.isMacDesktop = false;
-    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
-
-    render(<Nav />);
-    const searchButton = screen.getByRole('button', { name: 'tab.search' });
-    expect(screen.getByRole('banner')).not.toContainElement(searchButton);
-    expect(screen.getAllByRole('button', { name: 'tab.search' })).toHaveLength(1);
-    expect(searchButton).toHaveTextContent('tab.search');
-    fireEvent.click(searchButton);
-
-    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true, {
-      mode: 'search',
-      typeFilter: 'topic',
-    });
-  });
-
-  it('keeps header search for members who cannot open the profile', () => {
-    permissionMock.edit_own_content = false;
+  it('shows the tab.profile label on hover', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
 
     render(<Nav />);
 
-    expect(screen.getByRole('banner')).toContainElement(
-      screen.getByRole('button', { name: 'tab.search' }),
+    expect(screen.getByRole('button', { name: 'tab.profile' })).toHaveAttribute(
+      'data-hover-title',
+      'tab.profile',
     );
-    expect(screen.queryByRole('button', { name: 'tab.profile' })).toBeNull();
-  });
-
-  it.each(['tab.search', 'tab.profile'])('shows the %s label on hover', (label) => {
-    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
-
-    render(<Nav />);
-
-    expect(screen.getByRole('button', { name: label })).toHaveAttribute('data-hover-title', label);
   });
 
   it.each([
