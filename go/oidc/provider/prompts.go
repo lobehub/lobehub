@@ -218,13 +218,15 @@ func (r *request) pageFor(it *store.Interaction) string {
 				}
 			}
 		}
-	case r.session.temporary && it.Prompt.Name == "login" && !r.wantsLoginTime() &&
-		!r.params.has("id_token_hint") && !r.desktop() && !r.client.Native():
+	case r.session.temporary && it.Prompt.Name == "login":
 		// LobeHub knows who is signed in, so there is nothing to ask, unless the
 		// client wants to be sure that the user is there, or names the user: it may
 		// be another one. A program on the user's computer or phone cannot be told
 		// apart from another one that pretends to be it, so there the user confirms.
 		page = "/oidc/session-sign-in/"
+		if r.wantsLoginTime() || r.params.has("id_token_hint") || r.desktop() || r.client.Native() {
+			page = "/oidc/confirm-sign-in/"
+		}
 	}
 	page = r.site() + page + it.ID
 	if locale := pageLocale(r.params.get("ui_locales")); locale != "" {

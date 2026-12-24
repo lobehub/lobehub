@@ -55,6 +55,8 @@ import {
 import {
   findCurrentTurnPendingToolMessages,
   isFoldedAssistantGroup,
+  isPendingToolRow,
+  normalizeToolRow,
   pendingToolMessagesFromGroup,
 } from './pendingToolMessages';
 
@@ -500,7 +502,7 @@ export class GeneralChatAgent implements Agent {
 
     return messages.flatMap((m: any) => {
       if (this.isFoldedAssistantGroup(m)) return this.pendingToolMessagesFromGroup(m);
-      if (m.role === 'tool' && m.pluginIntervention?.status === 'pending') return [m];
+      if (isPendingToolRow(m)) return [normalizeToolRow(m)];
       return [];
     });
   }
