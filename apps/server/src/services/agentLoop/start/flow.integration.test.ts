@@ -11,11 +11,13 @@ import { join } from 'node:path';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { asc, eq } from 'drizzle-orm';
+import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   agentOperations,
   agents,
+  agentSkills,
   aiProviders,
   messagePlugins,
   messages,
@@ -28,6 +30,7 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { redisService } from '@/server/services/redis';
 
 import { openVendor, type Reply } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
@@ -60,6 +63,10 @@ type Engine = 'go-v1' | 'legacy';
 interface Stage {
   db: LobeChatDatabase;
   engine: Engine;
+  /** Lets an hour pass, after which nobody keeps what earlier requests added to the context. */
+  hourLater: () => Promise<void>;
+  /** Moves the conversation to the engine that is played. */
+  moveTopic: () => Promise<void>;
   /** Keeps what is stored at this moment for the comparison. */
   note: () => Promise<void>;
   operationId: string;
@@ -74,6 +81,8 @@ interface Stage {
 interface Scenario {
   act?: (stage: Stage) => Promise<unknown>;
   agent?: Partial<typeof agents.$inferInsert>;
+  /** The conversation starts on the previous engine, whichever is played. */
+  before?: true;
   end?: string;
   /** Adds rows to the conversation before the message is sent. */
   prepare?: (db: LobeChatDatabase) => Promise<unknown>;
@@ -84,12 +93,14 @@ interface Scenario {
 describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
   let db: LobeChatDatabase;
   let played = 0;
+  let redis: Redis;
   let vendor: Awaited<ReturnType<typeof openVendor>>;
   let worker: Awaited<ReturnType<typeof openWorker>>;
 
   beforeAll(async () => {
     db = await getTestDB();
     database.current = db;
+    redis = new Redis(redisUrl!);
     vendor = await openVendor();
     worker = await openWorker({
       databaseUrl: await getTestDatabaseUrl(),
@@ -104,6 +115,7 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
   afterAll(() => {
     worker?.close();
     vendor?.close();
+    redis?.disconnect();
   });
 
   const operations = () =>
@@ -225,7 +237,7 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
       agentId,
       createdAt: now,
       id: topicId,
-      metadata: engine === 'go-v1' ? { harness: 'go-v1' } : {},
+      metadata: engine === 'go-v1' && !scenario.before ? { harness: 'go-v1' } : {},
       title: 'A conversation',
       updatedAt: now,
       userId,
@@ -266,11 +278,29 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
       userInterventionConfig: { approvalMode: 'headless' },
       ...scenario.send,
     });
-    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
+    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1' && !scenario.before);
     const noted: unknown[] = [];
     await scenario.act?.({
       db,
       engine,
+      hourLater: async () => {
+        const rows = await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.topicId, topicId));
+        for (const { id } of rows) await redisService.contextReplay.discard(userId, id);
+        const kept = await redis.keys(`loop:context:*:${userId}:*`);
+        const [run] = (await operations()).slice(-1);
+        if (run.id.startsWith('op_go_')) expect(kept).not.toHaveLength(0);
+        if (kept.length > 0) await redis.del(...kept);
+      },
+      moveTopic: async () => {
+        if (engine === 'go-v1')
+          await db
+            .update(topics)
+            .set({ metadata: { harness: 'go-v1' } })
+            .where(eq(topics.id, topicId));
+      },
       note: async () => {
         noted.push(await stored());
       },
@@ -488,6 +518,66 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
           });
         },
         replies: [{ calls: [look('call_1')] }, { text: 'I can write.' }, { text: 'Nothing.' }],
+      }));
+    });
+
+    const todos = (id: string, name: string, args: unknown) => ({
+      calls: [{ args, id, name: `lobe-agent____${name}` }],
+    });
+    /** Three turns, between which the skills and the todos change. */
+    const later = (between: (stage: Stage) => Promise<void>): Scenario => ({
+      act: async (stage) => {
+        for (const prompt of ['And now?', 'And then?']) {
+          await stage.until('done');
+          await stage.db.insert(agentSkills).values({
+            content: 'Slowly.',
+            description: `How to answer ${prompt}`,
+            identifier: `skill-${prompt.length}`,
+            manifest: { description: `How to answer ${prompt}`, name: prompt } as never,
+            name: `skill-${prompt.length}`,
+            source: 'user',
+            userId,
+          });
+          await between(stage);
+          await stage.send({
+            clientIds: {
+              assistantMessageId: `msg_answer_${++played}`,
+              userMessageId: `msg_question_${played}`,
+            },
+            prompt,
+            userInterventionConfig: { approvalMode: 'headless' },
+          });
+        }
+      },
+      replies: [
+        todos('call_1', 'createTodos', { adds: ['Read', 'Write'] }),
+        { calls: [look('call_2')] },
+        { text: 'I can write.' },
+        todos('call_3', 'updateTodos', { operations: [{ index: 0, type: 'complete' }] }),
+        { text: 'One is done.' },
+        { text: 'Nothing.' },
+      ],
+    });
+
+    it('goes on with other skills and todos', async () => {
+      await compare(() => later(async () => {}));
+    });
+
+    it('goes on an hour later', async () => {
+      await compare(() => later(({ hourLater }) => hourLater()));
+    });
+
+    it('goes on after a turn of the previous engine', async () => {
+      await compare(() => ({ ...later(({ moveTopic }) => moveTopic()), before: true }));
+    });
+
+    it('goes on an hour after a turn of the previous engine', async () => {
+      await compare(() => ({
+        ...later(async ({ hourLater, moveTopic }) => {
+          await hourLater();
+          await moveTopic();
+        }),
+        before: true,
       }));
     });
 

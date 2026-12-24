@@ -56,8 +56,15 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 
-/** What Auto stands for. It may write more in one step than the engines allow. */
-const servedOf = (model: string) => (model === 'auto' ? 'claude-opus-4-6' : model);
+/**
+ * What serves a model of LobeHub. It may write more in one step than the engines
+ * allow. They limit it only when the selected model has a card that says the same.
+ */
+const served: Record<string, string> = {
+  'auto': 'claude-opus-4-6',
+  'claude-opus-4-7': 'claude-opus-4-6',
+};
+const servedOf = (model: string) => served[model] ?? model;
 const serving = { apiType: 'anthropic', baseURL: `http://localhost:${vendorPort}` };
 vi.mock('@/business/server/resolveExecutionModel', () => ({
   resolveExecutionModelId: async ({ model }: { model: string }) => servedOf(model),
@@ -284,11 +291,13 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
     await compare(vendors[0], scenario);
   });
 
-  it.each(Object.entries(basics))(
-    '%s with a model that stands for another one',
+  describe.each(Object.keys(served))(
+    '%s served by another model',
     { timeout: 120_000 },
-    async (_name, scenario) => {
-      await compare(['lobehub', 'auto'], scenario);
+    (model) => {
+      it.each(Object.entries(basics))('%s', async (_name, scenario) => {
+        await compare(['lobehub', model], scenario);
+      });
     },
   );
 });
