@@ -49,18 +49,21 @@ import { useActionsBarConfig } from './useActionsBarConfig';
 import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 
 const FLOATING_HEADER_SPACE = 44;
+const HEADER_CONTENT_GAP = 16;
 
 const styles = createStaticStyles(({ css }) => ({
   // When the chat column is wide enough for the header to float above the
   // full-bleed list (see Conversation/Header), this in-list spacer keeps the
   // first message clear of it while still letting content scroll underneath.
   // A list row is used instead of scroller padding, which breaks virtua's
-  // offset math. Height matches the 44px NavHeader.
+  // offset math. Height matches the 44px NavHeader plus a small gap so the
+  // first message never hugs the header; when the header sits in flow (narrow
+  // column) the spacer still leaves that gap under the header's bottom border.
   floatingHeaderSpacer: css`
-    height: 0;
+    height: ${HEADER_CONTENT_GAP}px;
 
     @container agent-chat-layout (min-width: 1200px) {
-      height: ${FLOATING_HEADER_SPACE}px;
+      height: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
     }
   `,
   // The standard scrollbar-width / scrollbar-color have no track inset, so the
@@ -78,7 +81,7 @@ const styles = createStaticStyles(({ css }) => ({
       }
 
       .${VLIST_CLASS_NAME}::-webkit-scrollbar-track {
-        margin-block-start: ${FLOATING_HEADER_SPACE}px;
+        margin-block-start: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
         background-color: transparent;
       }
 
