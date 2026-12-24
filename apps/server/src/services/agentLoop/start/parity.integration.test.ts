@@ -11,12 +11,14 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
+import type { ContextFactProviders } from '@lobechat/mecha';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import { basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
@@ -112,6 +114,31 @@ vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
     };
   },
 }));
+
+vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', async (original) => {
+  const module = await original<typeof SandboxContext>();
+  return {
+    ...module,
+    createSandboxContextResolver: (
+      options: Parameters<typeof module.createSandboxContextResolver>[0],
+    ) => {
+      const resolver = module.createSandboxContextResolver(options);
+      return {
+        ...resolver,
+        wrap: (providers: ContextFactProviders) =>
+          resolver.wrap({
+            ...providers,
+            // The query names no order. In another one the files are told again,
+            // by either engine, which would make a difference by chance.
+            listSandboxFiles: async (id) =>
+              ((await providers.listSandboxFiles?.(id)) ?? []).toSorted((a, b) =>
+                a.name.localeCompare(b.name),
+              ),
+          }),
+      };
+    },
+  };
+});
 
 const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
