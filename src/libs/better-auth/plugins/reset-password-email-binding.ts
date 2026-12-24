@@ -82,7 +82,8 @@ const invalidTokenError = () =>
  *
  * Runs before each step Better Auth takes from there: revoking the user's sessions, then writing
  * the new password. The database adapter has no transactions, so a rejection that waited for the
- * password write would leave the user signed out everywhere.
+ * password write would leave the user signed out everywhere. An address change landing between
+ * those two steps still does: the password must not be written, and the sessions are gone.
  */
 const assertResetBindingCurrent = async (ctx: HookContext | null) => {
   if (ctx?.path !== RESET_PASSWORD_PATH) return;
@@ -95,6 +96,16 @@ const assertResetBindingCurrent = async (ctx: HookContext | null) => {
   if (!binding) return;
 
   if (!(await isBindingCurrent(internalAdapter, binding))) throw invalidTokenError();
+};
+
+/** Better Auth calls the session hook once per revoked session; one check per request is enough. */
+const createRevocationCheck = () => {
+  const checked = new WeakSet<HookContext>();
+  return async (ctx: HookContext | null) => {
+    if (!ctx || checked.has(ctx)) return;
+    await assertResetBindingCurrent(ctx);
+    checked.add(ctx);
+  };
 };
 
 /**
@@ -134,6 +145,7 @@ export const resetPasswordEmailBinding = (): BetterAuthPlugin => ({
   },
   id: 'reset-password-email-binding',
   init() {
+    const assertBeforeRevocation = createRevocationCheck();
     return {
       options: {
         databaseHooks: {
@@ -142,7 +154,7 @@ export const resetPasswordEmailBinding = (): BetterAuthPlugin => ({
             update: { before: async (_account: unknown, ctx) => assertResetBindingCurrent(ctx) },
           },
           session: {
-            delete: { before: async (_session: unknown, ctx) => assertResetBindingCurrent(ctx) },
+            delete: { before: async (_session: unknown, ctx) => assertBeforeRevocation(ctx) },
           },
           verification: {
             create: {

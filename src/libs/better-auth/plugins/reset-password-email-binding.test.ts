@@ -208,6 +208,24 @@ describe.each([
     expect(response.headers.get('location')).toContain('error=INVALID_TOKEN');
   });
 
+  it('checks the address once however many sessions the reset revokes', async () => {
+    const userLookupsDuringReset = async (extraSessions: number) => {
+      const instance = createAuth({ secondaryStorage });
+      await signUp(instance, 'owner@example.com');
+      for (let i = 0; i < extraSessions; i++) await signIn(instance, 'owner@example.com', PASSWORD);
+      expect(instance.db.session).toHaveLength(extraSessions + 1);
+      const token = await requestReset(instance, 'owner@example.com');
+
+      const { internalAdapter } = await instance.auth.$context;
+      const findUserById = vi.spyOn(internalAdapter, 'findUserById');
+      await resetPassword(instance, token);
+      expect(instance.db.session).toHaveLength(0);
+      return findUserById.mock.calls.length;
+    };
+
+    expect(await userLookupsDuringReset(4)).toBe(await userLookupsDuringReset(0));
+  });
+
   it('binds a link requested by username to the account address', async () => {
     const instance = createAuth({
       plugins: [username(), usernameSignIn(), resetPasswordEmailBinding()],
