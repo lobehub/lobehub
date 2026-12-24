@@ -14,6 +14,13 @@ import {
 } from '../seed';
 
 const rows = vi.hoisted(() => new Map<string, any>());
+const { checkDocumentSizeLimit, isPageHeldBySingleWriter } = vi.hoisted(() => ({
+  checkDocumentSizeLimit: vi.fn(),
+  isPageHeldBySingleWriter: vi.fn(),
+}));
+
+vi.mock('@/business/server/document/writeLimit', () => ({ checkDocumentSizeLimit }));
+vi.mock('../singleWriter', () => ({ isPageHeldBySingleWriter }));
 
 vi.mock('@/server/services/resourcePermission', () => ({
   getResourceMeta: async (_db: unknown, _type: string, id: string) => {
@@ -106,7 +113,11 @@ describe('buildPageSeed', () => {
 });
 
 describe('buildPageSeed for a Loro room', () => {
-  beforeEach(() => rows.clear());
+  beforeEach(() => {
+    rows.clear();
+    checkDocumentSizeLimit.mockResolvedValue({ limit: null });
+    isPageHeldBySingleWriter.mockResolvedValue(false);
+  });
 
   it('moves the page to Loro and seeds the Loro room from the stored body and title', async () => {
     rows.set('doc_1', page({ editorData: editorDataOf('# Plan\n\nfirst paragraph\n') }));
@@ -133,10 +144,53 @@ describe('buildPageSeed for a Loro room', () => {
 
     expect(
       await buildPageSeed({} as any, 'doc_1', 'loro', { roomCapBytes: estimated - 1 }),
-    ).toEqual({ estimatedRoomBytes: estimated, roomCapBytes: estimated - 1, status: 'too_large' });
+    ).toEqual({
+      estimatedRoomBytes: estimated,
+      reason: 'room_cap',
+      roomCapBytes: estimated - 1,
+      status: 'too_large',
+    });
     expect(
       (await buildPageSeed({} as any, 'doc_1', 'loro', { roomCapBytes: estimated })).status,
     ).toBe('ok');
+  });
+
+  // A room would only refuse every edit: the page opens straight on its stored body.
+  it("refuses a page whose stored body is past its plan's limit and grace", async () => {
+    const editorData = editorDataOf('# Plan\n\nfirst paragraph\n');
+    const bodyBytes = Buffer.byteLength(JSON.stringify(editorData));
+    rows.set('doc_1', page({ editorData }));
+    checkDocumentSizeLimit.mockResolvedValue({ limit: Math.floor(bodyBytes / 1.2), plan: 'free' });
+
+    expect(await buildPageSeed({} as any, 'doc_1', 'loro')).toEqual({
+      reason: 'size_blocked',
+      status: 'too_large',
+    });
+    expect(checkDocumentSizeLimit).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyBytes, userId: 'u1', workspaceId: 'ws_1' }),
+    );
+  });
+
+  it('seeds a page in the grace like any other', async () => {
+    const editorData = editorDataOf('# Plan\n\nfirst paragraph\n');
+    const bodyBytes = Buffer.byteLength(JSON.stringify(editorData));
+    rows.set('doc_1', page({ editorData }));
+    checkDocumentSizeLimit.mockResolvedValue({ limit: bodyBytes - 1, plan: 'free' });
+
+    expect((await buildPageSeed({} as any, 'doc_1', 'loro')).status).toBe('ok');
+  });
+
+  // Its stored body may be back in the grace (the edits that blocked it lived only
+  // in the dropped room), yet someone is editing it alone: a new room would fork it.
+  it('refuses a page a member is trimming alone after leaving its blocked room', async () => {
+    rows.set('doc_1', page({ editorData: editorDataOf('# Plan\n') }));
+    isPageHeldBySingleWriter.mockResolvedValue(true);
+
+    expect(await buildPageSeed({} as any, 'doc_1', 'loro')).toEqual({
+      reason: 'single_writer',
+      status: 'too_large',
+    });
+    expect(isPageHeldBySingleWriter).toHaveBeenCalledWith('doc_1');
   });
 
   it('estimates against the 5 MiB room cap when the room sends none', async () => {

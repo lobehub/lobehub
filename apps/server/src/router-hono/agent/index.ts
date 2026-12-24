@@ -17,6 +17,7 @@ import {
   documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
+  documentSize,
 } from './handlers/documentCollab';
 import { execAgent } from './handlers/execAgent';
 import { finalizeAbandoned } from './handlers/finalizeAbandoned';
@@ -99,6 +100,7 @@ app.post('/document-projection', serviceTokenAuth(), documentProjection);
 app.post('/document-projection/upload-url', serviceTokenAuth(), documentProjectionUploadUrl);
 app.post('/document-seed', serviceTokenAuth(), documentSeed);
 app.get('/document-room-status', serviceTokenAuth(), documentRoomStatus);
+app.get('/document-size', serviceTokenAuth(), documentSize);
 
 // POST /api/agent/finalize-abandoned — watchdog reverse-trigger finalize
 app.post('/finalize-abandoned', serviceTokenAuth(), finalizeAbandoned);

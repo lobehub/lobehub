@@ -9,6 +9,7 @@ import {
   documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
+  documentSize,
 } from '../documentCollab';
 
 const { buildPageSeed, getPageRoomStatus, persistPageState, resolveRoomAccess } = vi.hoisted(
@@ -21,6 +22,9 @@ const { buildPageSeed, getPageRoomStatus, persistPageState, resolveRoomAccess } 
 );
 
 vi.mock('@/server/services/pageCollab/seed', () => ({ buildPageSeed, getPageRoomStatus }));
+
+const { getStoredPageSize } = vi.hoisted(() => ({ getStoredPageSize: vi.fn() }));
+vi.mock('@/server/services/pageCollab/size', () => ({ getStoredPageSize }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => ({}) }));
 
@@ -508,5 +512,36 @@ describe('documentRoomStatus', () => {
 
     expect(await res.json()).toEqual({ exists: true, inWorkspace: false, workspaceId: null });
     expect(getPageRoomStatus).toHaveBeenCalledWith({}, 'doc_1');
+  });
+});
+
+// The room asks again after a plan upgrade, when it has nothing to project.
+describe('documentSize', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('answers the stored page size against its plan', async () => {
+    const size = { bodyBytes: 600_000, limit: 524_288, plan: 'free', state: 'blocked' };
+    getStoredPageSize.mockResolvedValue(size);
+
+    const res = await documentSize(buildContext({ query: { documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ size });
+    expect(getStoredPageSize).toHaveBeenCalledWith({}, 'doc_1');
+  });
+
+  it('requires a document', async () => {
+    const res = await documentSize(buildContext({}));
+
+    expect(res.status).toBe(400);
+  });
+
+  it('answers 404 DOCUMENT_NOT_FOUND for a page that no longer exists', async () => {
+    getStoredPageSize.mockResolvedValue(undefined);
+
+    const res = await documentSize(buildContext({ query: { documentId: 'doc_1' } }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
   });
 });
