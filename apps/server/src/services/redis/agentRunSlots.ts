@@ -4,11 +4,8 @@ import { getRedisServiceClient } from './client';
 
 const getClient = () => getRedisServiceClient('agentRun');
 
-/** Whose runs one hash counts: a Workspace's, shared by its members, else the user's own. */
-export interface AgentRunSlotOwnerKey {
-  userId: string;
-  workspaceId?: string | null;
-}
+/** Whose runs one hash counts: a user id's own, or a Workspace's, shared by its members. */
+export type AgentRunSlotOwnerKey = string | { workspaceId: string };
 
 /** Field of a caller waiting for a slot, beside the leases; its value is `since:expiresAt`. */
 const WAITER_PREFIX = 'wait:';
@@ -185,7 +182,8 @@ export const agentRunSlots = {
   async renew(
     owner: AgentRunSlotOwnerKey,
     holderId: string,
-    { parked, ttlMs }: { parked?: boolean; ttlMs: number },
+    ttlMs: number,
+    { parked }: { parked?: boolean } = {},
   ): Promise<boolean> {
     const redis = await getClient();
     if (!redis) return true;

@@ -17,7 +17,7 @@ const {
 
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: { executeToolCall } }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee }));
-vi.mock('@/business/server/agent-run/runConcurrency', () => ({
+vi.mock('@/server/services/agentRuntime/runSlots', () => ({
   releaseAgentRunSlot,
   renewAgentRunSlot: vi.fn(async () => true),
 }));

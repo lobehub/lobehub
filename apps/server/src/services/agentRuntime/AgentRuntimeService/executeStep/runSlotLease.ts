@@ -1,9 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
-import {
-  type AgentRunSlotOwner,
-  renewAgentRunSlot,
-} from '@/business/server/agent-run/runConcurrency';
+import { type AgentRunSlotOwner, renewAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 
 /** Renewal cadence, well inside the lease lifetime so one missed tick does not drop it. */
 export const RUN_SLOT_RENEW_MS = 60_000;

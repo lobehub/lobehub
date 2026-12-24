@@ -3,7 +3,6 @@ import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { holdAgentRunFee, settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -16,6 +15,7 @@ import {
   endExternalRunSlot,
   signalExternalRunSlot,
 } from '@/server/services/agentRuntime/runSlotReport';
+import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import { resolveHeteroTopicWorkspace } from './guards';

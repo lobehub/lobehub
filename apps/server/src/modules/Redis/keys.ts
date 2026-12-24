@@ -280,8 +280,8 @@ export const RedisKeys = {
     heteroCallerToolsSettled: (operationId: string): string =>
       `hetero_caller_tools:v1:${operationId}:settled`,
     /** Runs in flight that count toward one cap: a user's personal runs, or a whole Workspace's. */
-    runSlots: ({ userId, workspaceId }: { userId: string; workspaceId?: string | null }): string =>
-      `run_slots:v1:${workspaceId ? `workspace:${workspaceId}` : userId}`,
+    runSlots: (owner: string | { workspaceId: string }): string =>
+      `run_slots:v1:${typeof owner === 'string' ? owner : `workspace:${owner.workspaceId}`}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
      * its Task run, so a redelivery is not applied a second time.

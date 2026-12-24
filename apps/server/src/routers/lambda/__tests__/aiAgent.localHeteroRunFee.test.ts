@@ -37,7 +37,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 
 vi.mock('@/business/server/agent-run/runFee', () => ({ holdAgentRunFee, settleAgentRunFee }));
 vi.mock('@/business/server/agent-run/runMeter', () => meter);
-vi.mock('@/business/server/agent-run/runConcurrency', () => slots);
+vi.mock('@/server/services/agentRuntime/runSlots', () => slots);
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async (importOriginal) => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
   return {

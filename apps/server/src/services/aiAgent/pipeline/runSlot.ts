@@ -3,14 +3,14 @@ import { ChatErrorType } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 
+import type { AgentConfigWithId } from '@/server/services/agent';
+import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import {
   acquireAgentRunSlot,
   type AgentRunSlotOwner,
   rebindAgentRunSlot,
   releaseAgentRunSlot,
-} from '@/business/server/agent-run/runConcurrency';
-import type { AgentConfigWithId } from '@/server/services/agent';
-import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
+} from '@/server/services/agentRuntime/runSlots';
 
 import type { InternalExecAgentParams } from '../types';
 

@@ -1,5 +1,5 @@
-import { releaseAgentRunSlot, renewAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import type { AgentRunMeterState } from '@/business/server/agent-run/runMeter';
+import { releaseAgentRunSlot, renewAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 
 export interface ExternalRunSlotSignal {
   operationId: string;

@@ -20,7 +20,7 @@ const slots = vi.hoisted(() => ({
   releaseAgentRunSlot: vi.fn(),
 }));
 
-vi.mock('@/business/server/agent-run/runConcurrency', () => slots);
+vi.mock('@/server/services/agentRuntime/runSlots', () => slots);
 
 const agentConfig = { id: 'agt_1', model: 'gpt-4o' } as AgentConfigWithId;
 const composerSend = {

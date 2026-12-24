@@ -4,7 +4,7 @@ import { endExternalRunSlot, signalExternalRunSlot } from './runSlotReport';
 
 const slots = vi.hoisted(() => ({ releaseAgentRunSlot: vi.fn(), renewAgentRunSlot: vi.fn() }));
 
-vi.mock('@/business/server/agent-run/runConcurrency', () => slots);
+vi.mock('@/server/services/agentRuntime/runSlots', () => slots);
 
 const owner = { userId: 'u1', workspaceId: 'ws_1' };
 const run = { ...owner, operationId: 'op_1' };

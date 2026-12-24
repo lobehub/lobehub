@@ -1,7 +1,6 @@
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
-import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -9,6 +8,7 @@ import { MessageModel } from '@/database/models/message';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
+import { releaseAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { recordShareRunResult } from '@/server/services/aiAgent/shareGate/runMetrics';
 import {
   instantiateVerifyPlanOnStart,

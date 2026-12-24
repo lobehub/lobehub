@@ -11,7 +11,7 @@ const { releaseAgentRunSlot, settleAgentRunFee } = vi.hoisted(() => ({
   settleAgentRunFee: vi.fn(async (_params: SettleAgentRunFeeParams) => {}),
 }));
 
-vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot }));
+vi.mock('@/server/services/agentRuntime/runSlots', () => ({ releaseAgentRunSlot }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee }));
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));

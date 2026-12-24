@@ -3,7 +3,6 @@ import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
-import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -14,6 +13,7 @@ import {
   type SupersedeRecord,
 } from '@/server/services/agentRuntime/foregroundOperation';
 import { isOperationLeaseFresh } from '@/server/services/agentRuntime/operationLease';
+import { releaseAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
