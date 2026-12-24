@@ -5,6 +5,7 @@ import debug from 'debug';
 
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { loopOperationStatus } from '@/server/services/agentLoop/operationStatus';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
@@ -117,6 +118,9 @@ export async function isOperationInterrupted(
   deps: OperationControlDeps,
   operationId: string,
 ): Promise<boolean> {
+  // A turn of the Go engine shows it once the stop took effect.
+  if (isTurn(operationId))
+    return (await deps.agentOperationModel.findById(operationId))?.status === 'interrupted';
   return deps.coordinator.isInterrupted(operationId);
 }
 
@@ -569,7 +573,7 @@ export async function getOperationStatus(
 
   try {
     log('Getting operation status for %s', operationId);
-    if (operationId.startsWith('op_go_')) {
+    if (isTurn(operationId)) {
       const deployment = readLoopDeployment();
       if (!deployment) return null;
       return await loopOperationStatus(

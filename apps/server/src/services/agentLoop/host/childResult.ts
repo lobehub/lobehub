@@ -6,7 +6,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
+import { type TurnScope, TurnScopeSchema } from '@/server/modules/AgentLoop/proto/input_pb';
 import {
   type SignalRequest,
   SignalRequestSchema,
@@ -18,6 +18,7 @@ import {
 import {
   completeGroupActionMember,
   completeGroupMemberBarrier,
+  GroupMemberAnchorNotFoundError,
   type GroupMemberDeps,
 } from '@/server/services/agentRuntime/AgentRuntimeService/groupMember';
 import { resolveLastAssistantContentFromThread } from '@/server/services/agentRuntime/AgentRuntimeService/messages';
@@ -30,7 +31,10 @@ import {
 import { SubAgentBridgeUndeliverableError } from '@/server/services/agentRuntime/AgentRuntimeService/subAgentBridgeError';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { controlDeferredToolResult } from '@/server/services/agentRuntime/hooks/deferredToolResultControl';
-import type { GroupActionMemberBridgeParams } from '@/server/services/agentRuntime/types';
+import type {
+  GroupActionMemberBridgeParams,
+  SubAgentBridgeParams,
+} from '@/server/services/agentRuntime/types';
 import type { HostStore } from '@/server/services/redis/loopHost';
 
 import { type HostOperation, isEnded } from './operation';
@@ -61,6 +65,8 @@ interface StartedGroup {
 }
 
 const keepMs = 7 * 24 * 60 * 60_000;
+/** Only the first end of a child counts, so a repeated one is no news. */
+const childSignal = (operationId: string) => `tool_result:child:${operationId}`;
 const groupKey = (dispatchId: string) => `group:${dispatchId}`;
 const memberKey = (anchorId: string) => `member:${anchorId}`;
 
@@ -189,6 +195,45 @@ async function hand(
   }
 }
 
+/** What every end of a child is told with. */
+interface EndedChild {
+  /** The call of the parent that started it. */
+  parentDispatchId: string;
+  /** Of the parent. */
+  scope: TurnScope;
+  startedAtMs: number;
+}
+
+async function reportMember(
+  services: ChildResultServices,
+  parent: HostOperation,
+  { parentDispatchId, scope, startedAtMs }: EndedChild,
+  member: GroupActionMemberBridgeParams,
+) {
+  const target = bridge(services, parent, scope);
+  await completeGroupActionMember(target.deps, member);
+  const { anchorMessageId, groupToolMessageId, operationId } = member;
+  const alone = anchorMessageId === groupToolMessageId;
+  const dispatchId = alone ? parentDispatchId : anchorMessageId;
+  const signalId = childSignal(operationId);
+  const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target);
+  if (!taken || alone) return;
+  await services.store.set(memberKey(anchorMessageId), '1', keepMs);
+  await finishGroup(services, parentDispatchId, scope);
+}
+
+async function reportSubAgent(
+  services: ChildResultServices,
+  parent: HostOperation,
+  { parentDispatchId, scope, startedAtMs }: EndedChild,
+  child: SubAgentBridgeParams,
+) {
+  const target = bridge(services, parent, scope);
+  await completeSubAgentBridge(target.deps, child);
+  const signalId = childSignal(child.operationId);
+  await hand(services, parent, signalId, parentDispatchId, startedAtMs, target);
+}
+
 /** The end of a child turn, told to the call of the parent that started it. */
 export async function reportChild(
   services: ChildResultServices,
@@ -198,33 +243,24 @@ export async function reportChild(
   /** Why the child ended, or `timeout` when Go stopped it at its time limit. */
   reason: string,
 ) {
-  const { db, store } = services;
+  const { db } = services;
   const { parentDispatchId } = scope;
   if (!operation.parentOperationId || !parentDispatchId) return;
   const parent = await readOperation(db, operation.parentOperationId);
   // The parent was deleted with its conversation.
   if (!parent?.topicId) return;
-  const target = bridge(services, parent, scope);
-  const signalId = `tool_result:child:${operation.id}`;
   const startedAtMs = (operation.startedAt ?? operation.createdAt).getTime();
+  const ended = { parentDispatchId, scope, startedAtMs };
 
   const member = operation.metadata?.groupMemberBridge as
     Omit<GroupActionMemberBridgeParams, 'operationId' | 'reason'> | undefined;
-  if (member) {
-    await completeGroupActionMember(target.deps, {
+  if (member)
+    return reportMember(services, parent, ended, {
       ...member,
       finalState,
       operationId: operation.id,
       reason,
     });
-    const alone = member.anchorMessageId === member.groupToolMessageId;
-    const dispatchId = alone ? parentDispatchId : member.anchorMessageId;
-    const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target);
-    if (!taken || alone) return;
-    await store.set(memberKey(member.anchorMessageId), '1', keepMs);
-    await finishGroup(services, parentDispatchId, scope);
-    return;
-  }
 
   if (!operation.threadId) return;
   const [call] = await db
@@ -241,7 +277,7 @@ export async function reportChild(
   if (!call) return;
   const { timeLimit } = finalState;
   try {
-    await completeSubAgentBridge(target.deps, {
+    await reportSubAgent(services, parent, ended, {
       errorMessage:
         reason === 'timeout' && timeLimit
           ? `Sub-agent timed out after ${formatTimeoutDuration(timeLimit.timeoutMs)}`
@@ -258,7 +294,44 @@ export async function reportChild(
     if (error instanceof SubAgentBridgeUndeliverableError) return;
     throw error;
   }
-  await hand(services, parent, signalId, parentDispatchId, startedAtMs, target);
+}
+
+/**
+ * The end of an external agent a turn started. The previous engine ran it, and
+ * tells its end to every kind of parent the same way.
+ */
+export async function reportExternalChild(
+  services: ChildResultServices,
+  child: GroupActionMemberBridgeParams | SubAgentBridgeParams,
+) {
+  const { db } = services;
+  const callId = 'toolMessageId' in child ? child.toolMessageId : child.groupToolMessageId;
+  const [parent, operation, [call]] = await Promise.all([
+    readOperation(db, child.parentOperationId),
+    readOperation(db, child.operationId),
+    db
+      .select({ dispatchId: sql<string>`${messages.metadata}->'loopAction'->>'dispatchId'` })
+      .from(messages)
+      .where(eq(messages.id, callId)),
+  ]);
+  const parentDispatchId = call?.dispatchId;
+  // A visitor's turn starts no children, so nothing about one is lost here.
+  const ended = parent?.topicId &&
+    parentDispatchId && {
+      parentDispatchId,
+      scope: create(TurnScopeSchema, { parentDispatchId }),
+      startedAtMs: (operation?.startedAt ?? operation?.createdAt ?? new Date()).getTime(),
+    };
+  if ('toolMessageId' in child) {
+    if (!ended)
+      throw new SubAgentBridgeUndeliverableError('placeholder_gone', {
+        parentOperationId: child.parentOperationId,
+        toolMessageId: callId,
+      });
+    return reportSubAgent(services, parent, ended, child);
+  }
+  if (!ended) throw new GroupMemberAnchorNotFoundError(callId, child.parentOperationId);
+  return reportMember(services, parent, ended, child);
 }
 
 /** Called once a group action started its members. Any of them may have ended by now. */

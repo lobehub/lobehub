@@ -12,6 +12,8 @@ import {
 } from '@/database/utils/loopBranch';
 import { conversationBusy } from '@/server/services/aiAgent/topicStartReservation';
 
+import { endedStatuses } from '../host/operation';
+
 /**
  * A turn gives its conversation back when it ends. One that ended in another
  * way, or was deleted, must not keep it.
@@ -21,10 +23,7 @@ const isGoing = async (db: LobeChatDatabase, turnId: string) => {
     .select({ id: agentOperations.id })
     .from(agentOperations)
     .where(
-      and(
-        eq(agentOperations.id, turnId),
-        notInArray(agentOperations.status, ['done', 'error', 'interrupted']),
-      ),
+      and(eq(agentOperations.id, turnId), notInArray(agentOperations.status, [...endedStatuses])),
     );
   return !!turn;
 };

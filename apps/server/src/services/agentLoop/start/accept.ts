@@ -336,7 +336,7 @@ export async function acceptTurn(
   // Awaited before anything can report a sign of life or the end.
   const metered = startMeter(operation, params.approvalSourceOperationId);
 
-  const hooks = callerHooks(params.hooks);
+  const hooks = callerHooks(params);
   registerLocalHooks(turnId, hooks);
   try {
     await params.onOperationCreated?.(turnId);
@@ -603,7 +603,7 @@ const write = async (
     };
     const { timeLimitMs } = params;
     const hooks = parseSerializedHooks(
-      callerHooks(params.hooks).flatMap(({ id, matcher, type, webhook }) =>
+      callerHooks(params).flatMap(({ id, matcher, type, webhook }) =>
         webhook ? [{ id, matcher, type, webhook }] : [],
       ),
     );

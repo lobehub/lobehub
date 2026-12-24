@@ -15,6 +15,7 @@ import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapte
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
@@ -25,10 +26,18 @@ import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 import { buildModelRoute, type RouteOwner, type RouteTarget } from './route';
 
-/** Hooks that only carry a child's result to its parent. The engine does that itself. */
-const bridgeHooks = new Set(['group-member-bridge', 'sub-agent-bridge']);
-export const callerHooks = (hooks: AgentHook[] | undefined) =>
-  (hooks ?? []).filter(({ id }) => !bridgeHooks.has(id));
+/** Hooks for what the engine does itself: a child's result for its parent, and its thread. */
+const childHooks = new Set([
+  'group-member-bridge',
+  'sub-agent-bridge',
+  'thread-completion',
+  'thread-metadata-update',
+]);
+export const callerHooks = ({
+  hooks = [],
+  loopSource,
+}: Pick<InternalExecAgentParams, 'hooks' | 'loopSource'>) =>
+  loopSource?.kind === 'child' ? hooks.filter(({ id }) => !childHooks.has(id)) : hooks;
 
 /** Where a turn belongs, as its rows were written. */
 export interface TurnPlace {

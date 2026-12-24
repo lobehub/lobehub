@@ -67,7 +67,9 @@ export const resolveRunEngine = async (
   const bound = topic?.metadata?.harness === 'go-v1';
   const opens = opensConversation(params);
 
-  if (params.loopSource?.kind === 'child') return { agent, engine: 'go-v1', replayOnly: false };
+  // A child has the engine of its parent, and was looked up before it got here.
+  if (params.loopSource?.kind === 'child')
+    return { agent, engine: external ? 'legacy' : 'go-v1', replayOnly: false };
   if (
     !external &&
     (bound || (!topic && opens && agentConfig.chatConfig?.newTopicHarness === 'go-v1'))

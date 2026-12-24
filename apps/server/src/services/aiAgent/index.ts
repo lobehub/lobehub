@@ -104,13 +104,14 @@ import { findOwnLiveRuns, isRunAlive } from './steerQueue/liveRuns';
 import { queueSubAgentSteer } from './steerQueue/subAgent';
 import type { SubAgentLlmRelayRequest } from './subAgentLlmRelay';
 import { closeSubAgentLlmRelay, openSubAgentLlmRelay } from './subAgentLlmRelay';
-import type { SubAgentRunDeps } from './subAgentRuns';
+import type { SubAgentRunDeps, TurnChild } from './subAgentRuns';
 import {
   armSubAgentTimeout,
   cancelSubAgentThreadRun,
   execAgentMember,
   execAgentThreadRun,
   execIsolatedAgentMember,
+  subAgentStopMs,
 } from './subAgentRuns';
 import type { InternalExecAgentParams } from './types';
 
@@ -945,10 +946,14 @@ export class AiAgentService {
    * sub-agent so it cannot recursively spawn more sub-agents, and it registers
    * the bridge that backfills the parent's placeholder tool message.
    */
-  execVirtualSubAgent = async (params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> => {
+  execVirtualSubAgent = async (
+    params: ExecVirtualSubAgentParams,
+    child?: TurnChild,
+  ): Promise<ExecSubAgentResult> => {
     const result = await execAgentThreadRun(this.subAgentRunDeps, params, {
       background: params.background,
       chatConfig: params.chatConfig,
+      child,
       deviceId: params.deviceId,
       isSubAgent: true,
       localDeviceId: params.localDeviceId,
@@ -959,6 +964,7 @@ export class AiAgentService {
       model: params.model,
       provider: params.provider,
       resumeParentOnComplete: true,
+      stopAfterMs: subAgentStopMs(params.timeout),
       timeLimitMs: params.timeout,
     });
     await armSubAgentTimeout(this.subAgentRunDeps, params, result);
@@ -1060,12 +1066,15 @@ export class AiAgentService {
    * Arrow field (not a method) so it stays bound when handed to the runtime
    * delegate.
    */
-  execGroupMember = async (params: ExecGroupMemberParams): Promise<ExecGroupMemberResult> => {
+  execGroupMember = async (
+    params: ExecGroupMemberParams,
+    child?: TurnChild,
+  ): Promise<ExecGroupMemberResult> => {
     if (params.mode === 'isolated') {
-      return execIsolatedAgentMember(this.subAgentRunDeps, params);
+      return execIsolatedAgentMember(this.subAgentRunDeps, params, child);
     }
 
-    return execAgentMember(this.subAgentRunDeps, params);
+    return execAgentMember(this.subAgentRunDeps, params, child);
   };
 
   /**

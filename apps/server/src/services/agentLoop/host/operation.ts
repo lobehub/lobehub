@@ -10,8 +10,10 @@ import { sha256 } from './seal';
 /** A turn Go runs. Its conversation may be gone by the time it ends. */
 export type HostOperation = AgentOperationItem;
 
-export const isEnded = (operation: Pick<HostOperation, 'status'>) =>
-  ['abandoned', 'done', 'error', 'interrupted'].includes(operation.status);
+export const endedStatuses = ['abandoned', 'done', 'error', 'interrupted'] as const;
+
+export const isEnded = ({ status }: Pick<HostOperation, 'status'>) =>
+  (endedStatuses as readonly string[]).includes(status);
 
 /**
  * Ownership always comes from the operation row. The scope in a request only

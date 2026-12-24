@@ -11,6 +11,7 @@ import { appEnv } from '@/envs/app';
 import { AgentRuntimeCoordinator, createStreamEventManager } from '@/server/modules/AgentRuntime';
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { type IStreamEventManager } from '@/server/modules/AgentRuntime/types';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { mcpService } from '@/server/services/mcp';
 import type { ClientMcpStep } from '@/server/services/mcp/elicitation/clientStep';
 import { expireMcpElicitation } from '@/server/services/mcp/elicitation/expire';
@@ -27,6 +28,7 @@ import { HumanInterventionHandler } from '../HumanInterventionHandler';
 import { isOperationLeaseFresh } from '../operationLease';
 import { OperationTraceRecorder } from '../OperationTraceRecorder';
 import { createDefaultSnapshotStore } from '../snapshotStore';
+import type { GroupActionMemberBridgeParams, SubAgentBridgeParams } from '../types';
 import type { DeferredShellWait } from './asyncShellResult';
 import {
   allPendingToolsFulfilled,
@@ -715,7 +717,18 @@ export class AgentRuntimeService {
   }
 
   completeSubAgentBridge(...args: MethodArgs<typeof completeSubAgentBridge>) {
+    if (isTurn(args[0].parentOperationId)) return this.reportToTurn(args[0]);
     return completeSubAgentBridge(this.context, ...args);
+  }
+
+  /** The parent is a turn of the Go engine, which holds its own tool calls. */
+  private async reportToTurn(child: GroupActionMemberBridgeParams | SubAgentBridgeParams) {
+    // Loaded late: it uses the bridges of this service.
+    const { reportExternalChildOf } = await import('@/server/services/agentLoop/host/service');
+    await reportExternalChildOf(this.serverDB, child, async (topicId) => {
+      await this.delegate.deliverBackgroundSubAgentResults?.({ topicId });
+    });
+    return false;
   }
 
   scheduleSubAgentTimeout(...args: MethodArgs<typeof scheduleSubAgentTimeout>) {
@@ -739,6 +752,7 @@ export class AgentRuntimeService {
   }
 
   completeGroupActionMember(...args: MethodArgs<typeof completeGroupActionMember>) {
+    if (isTurn(args[0].parentOperationId)) return this.reportToTurn(args[0]);
     return completeGroupActionMember(this.context, ...args);
   }
 
