@@ -17,7 +17,7 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, notExists, sql } from 'drizzle-orm';
 import isEqual from 'fast-deep-equal';
 import pMap from 'p-map';
 
@@ -702,17 +702,7 @@ export class DocumentService {
 
     // A page derived from an uploaded file goes with the file, below.
     if (document.sourceType !== 'file' && (await this.agentSpaceRepository.trash(document))) {
-      // A trashed parent stays in place, so anything left under it would be unreachable.
-      const nested = await this.db
-        .select({ id: documents.id })
-        .from(documents)
-        .where(
-          and(
-            eq(documents.parentId, id),
-            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-          ),
-        );
-      for (const child of nested) await this.deleteDocument(child.id, options);
+      await this.clearTrashedParent(id, options);
       if (document.workspaceId) dropPageRooms([id]);
       return;
     }
@@ -754,6 +744,51 @@ export class DocumentService {
     const deleted = await this.documentModel.delete(id);
     if (document.workspaceId) dropPageRooms([id]);
     return deleted;
+  }
+
+  /**
+   * Leaves nothing live under a document that went to an agent's trash. Its row stays, so
+   * unlike after a deletion the `set null` on `parentId` never frees what is still inside,
+   * and the library only opens folders it lists.
+   */
+  private async clearTrashedParent(id: string, options?: { restrictToCreator?: boolean }) {
+    const scope = { userId: this.userId, workspaceId: this.workspaceId };
+    const nested = and(eq(documents.parentId, id), buildWorkspaceWhere(scope, documents));
+    const nestedFiles = and(eq(files.parentId, id), buildWorkspaceWhere(scope, files));
+
+    const children = await this.db.select({ id: documents.id }).from(documents).where(nested);
+    for (const child of children) await this.deleteDocument(child.id, options);
+
+    // Uploads have no trash and are deleted with their folder, as in any other library. A
+    // page has a file row in the folder too: that one stays, for the page to be restored.
+    const uploads = await this.db
+      .select({ id: files.id })
+      .from(files)
+      .where(
+        and(
+          nestedFiles,
+          options?.restrictToCreator ? eq(files.userId, this.userId) : undefined,
+          notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(documents)
+              .where(and(eq(documents.fileId, files.id), ne(documents.sourceType, 'file'))),
+          ),
+        ),
+      );
+    for (const upload of uploads) await this.deleteFileRecordAndStorage(upload.id);
+
+    // What other members created was skipped above and moves to the root.
+    if (options?.restrictToCreator) {
+      await this.db
+        .update(documents)
+        .set({ parentId: null })
+        .where(and(nested, ne(documents.userId, this.userId)));
+      await this.db
+        .update(files)
+        .set({ parentId: null })
+        .where(and(nestedFiles, ne(files.userId, this.userId)));
+    }
   }
 
   /**
