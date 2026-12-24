@@ -2545,6 +2545,7 @@ When I am ___, I need ___
   'storageOverage.payOnce.subscribeTitle': 'Switch to a monthly or yearly plan',
   'storageOverage.quota.action': 'Get more storage',
   'storageOverage.quota.askOwner': 'Ask a workspace owner to get more storage.',
+  'storageOverage.quota.fileBilled': '{{size}} over the included storage, billed as pay-as-you-go.',
   'storageOverage.quota.fileFull':
     'File storage is full. New uploads will fail until you free up space or get more storage.',
   'storageOverage.quota.fileNearlyFull':

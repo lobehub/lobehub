@@ -2690,6 +2690,7 @@
   "storageOverage.payOnce.subscribeTitle": "改为按月或按年订阅",
   "storageOverage.quota.action": "扩容存储",
   "storageOverage.quota.askOwner": "请联系工作区所有者扩容存储。",
+  "storageOverage.quota.fileBilled": "超出 {{size}}，按量计费中。",
   "storageOverage.quota.fileFull": "文件存储已满。在释放空间或扩容存储之前，新文件将无法上传。",
   "storageOverage.quota.fileNearlyFull": "文件存储即将用尽。扩容存储后，超出套餐容量也能继续上传。",
   "storageOverage.quota.vectorFull": "向量存储已满。删除不再需要的文件之前，新文件将无法建立检索索引。",
