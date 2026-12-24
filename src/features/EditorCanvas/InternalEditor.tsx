@@ -21,6 +21,7 @@ import { Editor, useEditorState } from '@lobehub/editor/react';
 import { cx } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import { HISTORY_MERGE_TAG } from 'lexical';
 import type { CSSProperties, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -130,6 +131,11 @@ export interface InternalEditorProps extends EditorCanvasProps {
    * milliseconds per keystroke; the caller decides later whether anything
    * changed (the document store does at its deferred read), so an update that
    * leaves the tree as it was is reported too.
+   *
+   * Until the first edit after a load, updates tagged `history-merge` are not
+   * reported: they are plugins normalizing the loaded body (caret anchors, code
+   * highlight, image sizes, a virtualized island's write-back), and reporting
+   * them would read and save the whole body right after it opened.
    */
   deferContentCompare?: boolean;
 
@@ -418,6 +424,8 @@ const InternalEditor = memo<InternalEditorProps>(
 
     // Use refs for stable references across re-renders
     const previousDocumentSnapshotRef = useRef<unknown>(undefined);
+    // Whether no edit has been reported since the last load (see `deferContentCompare`).
+    const awaitingFirstEditRef = useRef(true);
     const onContentChangeRef = useRef(onContentChange);
     onContentChangeRef.current = onContentChange;
 
@@ -432,29 +440,37 @@ const InternalEditor = memo<InternalEditorProps>(
       // Initialize snapshot before registering listener
       if (!deferContentCompare) previousDocumentSnapshotRef.current = editor.getDocument('json');
 
-      const unregister = lexicalEditor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
-        // Skip selection-only / caret-movement updates — no content was mutated.
-        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+      const unregister = lexicalEditor.registerUpdateListener(
+        ({ dirtyElements, dirtyLeaves, tags }) => {
+          // Skip selection-only / caret-movement updates — no content was mutated.
+          if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
 
-        if (deferContentCompare) {
-          if (contentChangeLockRef?.current || disabled) return;
-          onContentChangeRef.current?.();
-          return;
-        }
+          if (deferContentCompare) {
+            if (contentChangeLockRef?.current) {
+              awaitingFirstEditRef.current = true;
+              return;
+            }
+            if (disabled) return;
+            if (awaitingFirstEditRef.current && tags.has(HISTORY_MERGE_TAG)) return;
+            awaitingFirstEditRef.current = false;
+            onContentChangeRef.current?.();
+            return;
+          }
 
-        const currentDocumentSnapshot = editor.getDocument('json');
+          const currentDocumentSnapshot = editor.getDocument('json');
 
-        if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
-          previousDocumentSnapshotRef.current = currentDocumentSnapshot;
+          if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
+            previousDocumentSnapshotRef.current = currentDocumentSnapshot;
 
-          // During document hydration (e.g. route switch), we only advance snapshot
-          // and skip external change callback to avoid false dirty checks.
-          if (contentChangeLockRef?.current) return;
-          if (disabled) return;
+            // During document hydration (e.g. route switch), we only advance snapshot
+            // and skip external change callback to avoid false dirty checks.
+            if (contentChangeLockRef?.current) return;
+            if (disabled) return;
 
-          onContentChangeRef.current?.();
-        }
-      });
+            onContentChangeRef.current?.();
+          }
+        },
+      );
 
       return () => {
         unregister();
