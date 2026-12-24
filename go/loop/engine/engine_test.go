@@ -1000,8 +1000,8 @@ func TestAStopKeepsWhatTheServerWroteOnTheCards(t *testing.T) {
 	w.is(`["aborted","aborted"]`, `SELECT jsonb_agg(intervention -> 'status') FROM message_plugins`)
 }
 
-func TestATurnThatAnswersAnEarlierOne(t *testing.T) {
-	w := newWorld(t)
+// earlier is a request to go on from an approval that an earlier turn asked for.
+func (w *world) earlier() *loopv1.StartRequest {
 	w.exec(`UPDATE messages SET created_at = now() - interval '1 hour', content = 'may I?', tools = '[{"id":"c1","identifier":"files","apiName":"remove","arguments":"{}","type":"builtin"}]' WHERE id = 'a1'`)
 	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, parent_id) VALUES ('t1', 'tool', '', 'u', 'tpc', 'a1'), ('a2', 'assistant', '...', 'u', 'tpc', 't1')`)
 	w.exec(`INSERT INTO message_plugins (id, user_id, tool_call_id, identifier, api_name, arguments, type, intervention) VALUES ('t1', 'u', 'c1', 'files', 'remove', '{}', 'builtin', '{"status":"pending"}')`)
@@ -1012,14 +1012,39 @@ func TestATurnThatAnswersAnEarlierOne(t *testing.T) {
 		{"id":"a1","role":"assistant","content":"may I?","parentId":"q","createdAt":1767323045001,"updatedAt":1767323045001,"tools":[`+call+`]},
 		{"id":"t1","role":"tool","content":"","parentId":"a1","createdAt":1767323045002,"updatedAt":1767323045002,"tool_call_id":"c1","plugin":`+call+`,"pluginIntervention":{"status":"pending"}}]`, 1)
 	r.Cause = &loopv1.Cause{ToolMessageId: "t1", OriginTurnId: "op0", Decision: &loopv1.Decision{Kind: "approve", ResolutionId: "r1"}}
+	return r
+}
+
+func TestATurnThatAnswersAnEarlierOne(t *testing.T) {
+	w := newWorld(t)
 	w.replies = []reply{says("done")}
 	w.tools["remove"] = gives("removed")
-	w.start(r)
+	w.start(w.earlier())
 	w.engine()
 	w.finished("done", "done")
 	w.equal(w.sent(0), "system: Be brief.\nuser: hi\nassistant: may I? +1\ntool: removed")
 	w.is(`{"c":"removed","s":"approved"}`, `SELECT jsonb_build_object('c', m.content, 's', p.intervention -> 'status') FROM messages m JOIN message_plugins p USING (id) WHERE m.id = 't1'`)
 	w.is(`"done"`, `SELECT content FROM messages WHERE id = 'a2'`)
+}
+
+// The result of the earlier call is still there for the next worker.
+func TestATurnThatAnswersAnEarlierOneChangesWorkers(t *testing.T) {
+	w := newWorld(t)
+	started := make(chan struct{})
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, says("done")}
+	w.tools["remove"] = gives("removed")
+	w.start(w.earlier())
+	_, kill := w.engine()
+	<-started
+	kill()
+	w.engine()
+	w.finished("done", "done")
+	w.equal(w.sent(0), "system: Be brief.\nuser: hi\nassistant: may I? +1\ntool: removed")
+	w.equal(w.sent(1), w.sent(0))
 }
 
 func TestLimits(t *testing.T) {

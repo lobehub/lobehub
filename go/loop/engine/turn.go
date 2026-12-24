@@ -114,19 +114,12 @@ func (t *turn) load(ctx context.Context) error {
 	if err := t.restore(); err != nil {
 		return unreadable(err)
 	}
-	if err := t.replan(ctx); err != nil {
-		return err
+	planned := t.replan(ctx)
+	if err := t.recall(start); err != nil {
+		return unreadable(err)
 	}
-	if t.claim.Parts[basePart] == nil {
-		first := t.plan.materials
-		if t.plan.start != start {
-			// Only the start has the conversation.
-			var err error
-			if first, err = parseObject(start.GetContext().GetMaterialsJson(), "materials"); err != nil {
-				return unreadable(err)
-			}
-		}
-		t.talk.Base = list(obj(first.Get("input")).Get("messages"))
+	if planned != nil {
+		return planned
 	}
 	if t.Next == "" {
 		t.activate()
@@ -139,6 +132,23 @@ func (t *turn) load(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// recall reads the conversation. Changes of its older rows need the history to
+// be there, which only the start has until a summary replaces it.
+func (t *turn) recall(start *loopv1.StartRequest) error {
+	if t.claim.Parts[basePart] == nil {
+		first := t.plan.materials
+		if t.plan.start != start {
+			// Only the start has the conversation.
+			var err error
+			if first, err = parseObject(start.GetContext().GetMaterialsJson(), "materials"); err != nil {
+				return err
+			}
+		}
+		t.talk.Base = list(obj(first.Get("input")).Get("messages"))
+	}
+	return t.restoreTalk()
 }
 
 // renew goes on with what a run started now would get. The previous engine

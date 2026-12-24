@@ -353,33 +353,37 @@ func refusedForGood(err error) bool {
 	return false
 }
 
-// restore reads the saved parts of a turn.
+// restore reads where the turn is, and what it still owes the database.
 func (t *turn) restore() error {
-	parts := t.claim.Parts
-	for _, name := range slices.Sorted(maps.Keys(parts)) {
+	if saved := t.claim.Parts[statePart]; saved != nil {
+		if err := unmarshal(saved, &t.state); err != nil {
+			return err
+		}
+	}
+	if saved := t.claim.Parts[writesPart]; saved != nil {
+		return unmarshal(saved, &t.writes)
+	}
+	return nil
+}
+
+// restoreTalk reads the saved parts of the conversation. In this order: base,
+// fixes, rows.
+func (t *turn) restoreTalk() error {
+	for _, name := range slices.Sorted(maps.Keys(t.claim.Parts)) {
+		if name != basePart && !strings.HasPrefix(name, rowPrefix) && !strings.HasPrefix(name, fixPrefix) {
+			continue
+		}
+		value, err := js.Parse(string(t.claim.Parts[name]))
+		if err != nil {
+			return err
+		}
 		switch {
-		case name == statePart:
-			if err := unmarshal(parts[name], &t.state); err != nil {
-				return err
-			}
-		case name == writesPart:
-			if err := unmarshal(parts[name], &t.writes); err != nil {
-				return err
-			}
-		case name == basePart, strings.HasPrefix(name, rowPrefix), strings.HasPrefix(name, fixPrefix):
-			value, err := js.Parse(string(parts[name]))
-			if err != nil {
-				return err
-			}
-			// In this order: base, fixes, rows.
-			switch {
-			case name == basePart:
-				t.talk.Base = list(value)
-			case strings.HasPrefix(name, fixPrefix):
-				t.talk.Settle(str(obj(value).Get("id")), obj(obj(value).Get("change")))
-			default:
-				t.talk.Rows = append(t.talk.Rows, value)
-			}
+		case name == basePart:
+			t.talk.Base = list(value)
+		case strings.HasPrefix(name, fixPrefix):
+			t.talk.Settle(str(obj(value).Get("id")), obj(obj(value).Get("change")))
+		default:
+			t.talk.Rows = append(t.talk.Rows, value)
 		}
 	}
 	return nil
