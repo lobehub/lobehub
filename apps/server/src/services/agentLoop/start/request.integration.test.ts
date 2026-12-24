@@ -604,6 +604,17 @@ describe('what a call changes', () => {
       expect((await finished(after(turn, patch), {}))!.input).toEqual({ sandboxTail: null });
     });
 
+    it('is told after any tool that ran here, which asks for nothing else', async () => {
+      const turn = await begin({}, { enableAgentMode: true }, agent);
+      await db.insert(agents).values({ id: otherId, title: 'Newly made', userId });
+      await upload(second);
+      const step = { activatedToolIds: ['lobe-agent-management'] };
+      const call = { identifier: 'a-server', source: 'mcp' };
+      const patch = await finished(turn, call, {}, step);
+      expect(Object.keys(patch!.input)).toEqual(['sandboxTail']);
+      expect(await finished(after(turn, patch), call, {}, step)).toBeUndefined();
+    });
+
     it('is not told again when the question says it', async () => {
       await db.insert(messages).values({
         agentId,

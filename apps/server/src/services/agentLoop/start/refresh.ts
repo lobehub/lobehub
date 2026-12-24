@@ -188,6 +188,8 @@ interface LiveQuestion {
   documents: boolean;
   /** Go shows the to-dos of the start until it is told otherwise. */
   plans: boolean;
+  /** Nothing else is looked up. */
+  sandboxOnly?: boolean;
 }
 
 /** Reads the live facts again, the way the next step of the previous engine would. */
@@ -195,7 +197,7 @@ async function readLive(
   db: LobeChatDatabase,
   turn: Turn,
   facts: LiveFacts,
-  { call, documents, plans }: LiveQuestion,
+  { call, documents, plans, sandboxOnly }: LiveQuestion,
 ): Promise<LiveInput> {
   const { operation, run, step } = turn;
   const { userId } = operation;
@@ -250,36 +252,39 @@ async function readLive(
   )
     wanted.editingGroupId = call.result.state.groupId;
 
+  const all = sandbox.wrap({
+    ...providers,
+    findAgentDocument: undefined,
+    listAgentDocumentChanges: undefined,
+    listAgentDocuments: async (agentId) => {
+      const { threadId, topicId } = operation;
+      const agentDocumentIndex =
+        topicId &&
+        (await redisService.agentDocumentIndex.get({
+          agentId,
+          threadId: threadId ?? undefined,
+          topicId,
+        }));
+      // Without the list the turn started with, a new one would change the
+      // beginning of the prompt.
+      if (!agentDocumentIndex) return;
+      const documents = await createServerContextFactProviders({
+        ctx,
+        documentIndexTurn: pinnedTurn(agentDocumentIndex),
+        state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
+      }).listAgentDocuments?.(agentId);
+      listed = true;
+      return documents;
+    },
+    ...(!plans && { getPlanDocument: undefined }),
+  });
+  const { listSandboxFiles, resolveSandboxPersistence } = all;
   const gathered = await gatherContextFacts(
     wanted,
-    sandbox.wrap({
-      ...providers,
-      findAgentDocument: undefined,
-      listAgentDocumentChanges: undefined,
-      listAgentDocuments: async (agentId) => {
-        const { threadId, topicId } = operation;
-        const agentDocumentIndex =
-          topicId &&
-          (await redisService.agentDocumentIndex.get({
-            agentId,
-            threadId: threadId ?? undefined,
-            topicId,
-          }));
-        // Without the list the turn started with, a new one would change the
-        // beginning of the prompt.
-        if (!agentDocumentIndex) return;
-        const documents = await createServerContextFactProviders({
-          ctx,
-          documentIndexTurn: pinnedTurn(agentDocumentIndex),
-          state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
-        }).listAgentDocuments?.(agentId);
-        listed = true;
-        return documents;
-      },
-      ...(!plans && { getPlanDocument: undefined }),
-    }),
+    sandboxOnly ? { listSandboxFiles, resolveSandboxPersistence } : all,
   );
   const { tail } = await sandbox.finish();
+  if (sandboxOnly) return { sandboxTail: tail };
   const input = contextInput(
     {
       ...factsInput(gathered, state),
@@ -330,7 +335,8 @@ async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveF
 /**
  * What a finished call changed in the materials of its turn. The previous
  * engine looks everything up again before each request. Only tools of LobeHub
- * change any of it, so it is read after those.
+ * change most of it, so all is read after those, and the sandbox after any tool
+ * that ran on this server.
  */
 export const materialsRefresher =
   (db: LobeChatDatabase): RefreshMaterials =>
@@ -352,7 +358,13 @@ export const materialsRefresher =
             // A child does not touch them, and others may have by the time it ends.
             plans: !late && (request.identifier === LobeAgentIdentifier || !!result.state?.todos),
           })
-        : ({} as LiveInput),
+        : // A person may add files to the sandbox at any time.
+          readLive(db, onDevice(call, device), facts, {
+            call,
+            documents: false,
+            plans: false,
+            sandboxOnly: true,
+          }),
       readPolicy(db, call, facts),
     ]);
 
