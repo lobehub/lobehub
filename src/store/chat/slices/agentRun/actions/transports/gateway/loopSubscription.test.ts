@@ -314,6 +314,60 @@ describe('loop subscription', () => {
     expect(sub.getSnapshot()?.attemptId).toBeUndefined();
     sub.dispose();
   });
+  describe('that shows a request before the stream gets to it', () => {
+    const shown = { ...base, attemptId: 'b', text: 'new' };
+    const texts = (sub: LoopSubscription) =>
+      vi
+        .mocked(sub.emit)
+        .mock.calls.map(([{ data, type }]) =>
+          type === 'stream_start' ? data.attemptId : data.content,
+        );
+    const join = async () => {
+      const { client, sub } = create();
+      client.view.mockResolvedValue(shown);
+      sub.connected();
+      await Promise.resolve();
+      return { client, sub };
+    };
+
+    it('stays there while earlier requests are replayed', async () => {
+      const { client, sub } = await join();
+      for (const sent of [start('a'), chunk('old', 0), start('b'), chunk('new', 0, 'b')])
+        sub.accept(sent);
+      sub.accept(chunk(' answer', 3, 'b'));
+      expect(texts(sub)).toEqual(['b', 'new', ' answer']);
+      client.view.mockResolvedValue({ ...shown, text: 'new answer.' });
+      sub.refresh();
+      await Promise.resolve();
+      expect(texts(sub).slice(3)).toEqual(['new answer.']);
+      // The next request comes after it.
+      sub.accept(start('c'));
+      sub.accept(chunk('old', 11, 'b'));
+      sub.accept(chunk('third', 0, 'c'));
+      expect(texts(sub).slice(4)).toEqual(['c', 'third']);
+      sub.dispose();
+    });
+
+    it('goes on with the next one when its start is no longer replayed', async () => {
+      const { sub } = await join();
+      sub.accept(chunk('ew answer', 1, 'b'));
+      sub.replayed();
+      sub.accept(start('c'));
+      sub.accept(chunk('third', 0, 'c'));
+      expect(texts(sub)).toEqual(['b', 'new', ' answer', 'c', 'third']);
+      sub.dispose();
+    });
+
+    it('goes back to it when the stream was only late', async () => {
+      const { sub } = await join();
+      sub.replayed();
+      for (const sent of [start('a'), chunk('old', 0), start('b'), chunk('new', 0, 'b')])
+        sub.accept(sent);
+      expect(texts(sub)).toEqual(['b', 'new', 'a', 'old', 'b', 'new']);
+      sub.dispose();
+    });
+  });
+
   it('does not poll an idle or abandoned view', async () => {
     vi.useFakeTimers();
     const { client, sub } = create();

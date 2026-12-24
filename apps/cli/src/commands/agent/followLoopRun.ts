@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   type AgentStreamEvent,
   GatewayMuxClient,
+  LoopAttempts,
   type OperationSubscription,
 } from '@lobechat/agent-gateway-client';
 import type { LoopViewSnapshot } from '@lobechat/types';
@@ -28,15 +29,20 @@ function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
 
 /** Render a continuous prefix only. Replay and snapshot recovery may overlap
  * UTF-8 wire offsets, or a model retry may start a different attempt. */
-function outputFor(operationId: string, options: Options) {
+function outputFor(operationId: string, options: Options, isReplaying: () => boolean) {
   const events: AgentStreamEvent[] = [];
   type Prefix = { attempt?: string; bytes: number; replace: boolean; text: string };
   const seen = new Map<string, Prefix>();
-  const retired = new Set<string>();
+  /** The requests made for each message. */
+  const requests = new Map<string, LoopAttempts>();
+  const requestsOf = (messageId: string) => {
+    const known = requests.get(messageId) ?? new LoopAttempts(isReplaying);
+    requests.set(messageId, known);
+    return known;
+  };
   const select = (messageId: string, attempt?: string) => {
     const previous = seen.get(messageId);
     if (previous && (!attempt || previous.attempt === attempt)) return previous;
-    if (previous?.attempt) retired.add(previous.attempt);
     const next = { attempt, bytes: 0, replace: !!previous?.text || !!previous?.replace, text: '' };
     seen.set(messageId, next);
     return next;
@@ -71,10 +77,12 @@ function outputFor(operationId: string, options: Options) {
   const forward = (wire: AgentStreamEvent) => {
     const data = wire.data ?? {};
     const attempt = data.attemptId;
-    if (attempt && retired.has(attempt)) return true;
-    if (wire.type === 'stream_start' && typeof data.assistantMessage?.id === 'string') {
-      select(data.assistantMessage.id, attempt);
-    }
+    const started = wire.type === 'stream_start' && data.assistantMessage?.id;
+    if (typeof started === 'string') {
+      if (attempt && !requestsOf(started).start(attempt)) return true;
+      select(started, attempt);
+    } else if (attempt && [...requests.values()].some((known) => known.isPast(attempt)))
+      return true;
     if (wire.type !== 'stream_chunk' || data.chunkType !== 'text') {
       emit(wire);
       return true;
@@ -92,6 +100,7 @@ function outputFor(operationId: string, options: Options) {
     // An unknown attempt needs a start marker or a host read. A late chunk
     // must not displace the currently displayed retry.
     if (existing?.attempt && attempt !== existing.attempt) return false;
+    if (attempt) requestsOf(messageId).see(attempt);
     const prefix = select(messageId, attempt);
     if (textOffset > prefix.bytes) return false;
     const overlap = prefix.bytes - textOffset;
@@ -108,7 +117,7 @@ function outputFor(operationId: string, options: Options) {
   return {
     forward,
     snapshot(view: LoopViewSnapshot, final?: AgentRunOutcome) {
-      if (view.messageId && (!view.attemptId || !retired.has(view.attemptId))) {
+      if (view.messageId && (!view.attemptId || requestsOf(view.messageId).see(view.attemptId))) {
         const prefix = select(view.messageId, view.attemptId);
         const text = view.text;
         if (text !== prefix.text && (text.startsWith(prefix.text) || final)) {
@@ -145,7 +154,8 @@ export async function followLoopRun(
   operationId: string,
   options: Options = {},
 ): Promise<AgentRunOutcome> {
-  const output = outputFor(operationId, options);
+  let replaying = true;
+  const output = outputFor(operationId, options, () => replaying);
   const signal = options.signal;
   let mux: GatewayMuxClient | undefined;
   let subscription: OperationSubscription | undefined;
@@ -179,8 +189,14 @@ export async function followLoopRun(
     });
     mux.on('unavailable', refresh);
     subscription = mux.subscribe(operationId);
-    subscription.on('connected', refresh);
-    subscription.on('resume_complete', refresh);
+    subscription.on('connected', () => {
+      replaying = true;
+      refresh();
+    });
+    subscription.on('resume_complete', ({ pending }) => {
+      if (!pending) replaying = false;
+      refresh();
+    });
     subscription.on('session_complete', refresh);
     subscription.on('auth_failed', refresh);
     subscription.on('agent_event', (event) => {

@@ -566,8 +566,10 @@ export class GatewayActionImpl {
     });
 
     // Mux resume with a gap: the DB is the only complete record.
-    muxClient?.on('resume_complete', ({ gap }) => {
-      if (superseded || !gap) return;
+    muxClient?.on('resume_complete', ({ gap, pending }) => {
+      if (superseded) return;
+      if (!pending) loop?.replayed();
+      if (!gap) return;
       loop?.refresh();
       resync.queue('resume_gap');
     });

@@ -36,7 +36,9 @@ export class LoopSubscription {
   #projection?: LoopProjection;
   readonly #listeners = new Set<() => void>();
   readonly #abort = new AbortController();
-  #text = new LoopText();
+  /** Until the gateway said that it replayed what it kept. */
+  #replaying = true;
+  #text = this.#newText();
   #pending: Pending[] = [];
   #fetching = false;
   #retry?: ReturnType<typeof setTimeout>;
@@ -77,8 +79,13 @@ export class LoopSubscription {
   };
 
   connected = () => {
+    this.#replaying = true;
     loopSocketReady(this.operationId);
     this.refresh();
+  };
+
+  replayed = () => {
+    this.#replaying = false;
   };
 
   refresh = () => {
@@ -122,6 +129,10 @@ export class LoopSubscription {
     if (!this.#text.forward(event, this.emit)) this.#queue({ chunk: event });
   };
 
+  #newText() {
+    return new LoopText(() => this.#replaying);
+  }
+
   #queue(pending: Pending) {
     if (this.#pending.length >= maxPending) {
       this.#pending = [];
@@ -149,7 +160,7 @@ export class LoopSubscription {
       }
       if (this.#projection && this.#projection.view.scope !== snapshot.scope) {
         this.#pending = [];
-        this.#text = new LoopText();
+        this.#text = this.#newText();
       }
       for (const id of this.#projection?.unknownCalls ?? []) this.#sought.add(id);
       this.#projection = new LoopProjection(snapshot);
@@ -171,7 +182,7 @@ export class LoopSubscription {
     } catch (error) {
       if (error instanceof LoopRequestError && [401, 403, 404, 410].includes(error.status)) {
         this.#projection = undefined;
-        this.#text = new LoopText();
+        this.#text = this.#newText();
         this.#pending = [];
         this.#notify();
         this.#resync = false;

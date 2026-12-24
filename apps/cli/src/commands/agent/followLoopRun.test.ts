@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('node:timers/promises', { spy: true });
 vi.mock('../../api/agentLoop', () => ({ readLoopView: mocks.read }));
-vi.mock('@lobechat/agent-gateway-client', () => ({
+vi.mock('@lobechat/agent-gateway-client', async (original) => ({
+  ...(await original<object>()),
   GatewayMuxClient: class {
     constructor(options: unknown) {
       mocks.options(options);
@@ -142,6 +143,8 @@ describe('followLoopRun', () => {
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
     const send = (type: string, data: unknown) =>
       mocks.listeners.get('agent_event')!({ type, data, operationId: 'op' });
+    // The gateway did not keep the start of the first one.
+    mocks.listeners.get('resume_complete')!({ gap: true });
     send('stream_start', { attemptId: 'b', assistantMessage: { id: 'msg' } });
     send('stream_chunk', { ...chunk('新答', 0).data, attemptId: 'b' });
     send('stream_chunk', { ...chunk('答案', 3).data, attemptId: 'b' });
@@ -179,6 +182,36 @@ describe('followLoopRun', () => {
     expect(events[3].data).toMatchObject({ content: '案', textOffset: 6 });
     expect(events[4].data.reasoning).toBe('summary');
     expect(events.at(-1).data.reason).toBe('done');
+  });
+
+  it('stays with the attempt of the snapshot while an earlier one is replayed', async () => {
+    mocks.read
+      .mockResolvedValueOnce({ ...view, attemptId: 'b', text: 'new' })
+      .mockResolvedValueOnce({ ...view, attemptId: 'b', status: 'done', text: 'new answer.' });
+    const following = follow();
+    await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
+    const send = (type: string, data: object, attemptId: string) =>
+      mocks.listeners.get('agent_event')!({
+        data: { ...data, attemptId },
+        operationId: 'op',
+        type,
+      });
+    const begin = { assistantMessage: { id: 'msg' } };
+    send('stream_start', begin, 'a');
+    send('stream_chunk', chunk('old', 0).data, 'a');
+    send('stream_start', begin, 'b');
+    send('stream_chunk', chunk('new', 0).data, 'b');
+    send('stream_chunk', chunk(' answer', 3).data, 'b');
+    mocks.listeners.get('resume_complete')!({ gap: false });
+    await following;
+    const events = JSON.parse(output[0]);
+    expect(events.map((e: any) => [e.data.attemptId, e.data.content])).toEqual([
+      ['b', 'new'],
+      ['b', undefined],
+      ['b', ' answer'],
+      ['b', '.'],
+      [undefined, undefined],
+    ]);
   });
 
   it('does not emit blank JSONL lines when a snapshot supersedes an attempt with the same prefix', async () => {

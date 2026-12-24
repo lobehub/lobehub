@@ -1,4 +1,4 @@
-import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import { type AgentStreamEvent, LoopAttempts } from '@lobechat/agent-gateway-client';
 import type { LoopViewSnapshot } from '@lobechat/types';
 
 const encoder = new TextEncoder();
@@ -9,11 +9,15 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
  * overtake a replay batch, or vice versa. Do not append an older prefix twice.
  */
 export class LoopText {
-  #attempt?: string;
+  readonly #attempts: LoopAttempts;
   #bytes = 0;
   #seq = 0;
   #shared?: { messageId: string; text: string };
-  #retired = new Set<string>();
+
+  /** While the gateway replays, a snapshot may be ahead of the stream. */
+  constructor(isReplaying?: () => boolean) {
+    this.#attempts = new LoopAttempts(isReplaying);
+  }
 
   /** Returns false for a missing prefix. A fresh snapshot must fill the gap. */
   forward(event: AgentStreamEvent, emit: (event: AgentStreamEvent) => void): boolean {
@@ -22,14 +26,14 @@ export class LoopText {
       emit(event);
       return true;
     }
-    if (this.#retired.has(attemptId)) return true;
     if (event.type === 'stream_start') {
-      if (this.#attempt === attemptId) return true;
-      this.#reset(attemptId);
-    }
+      const shown = this.#attempts.current;
+      if (!this.#attempts.start(attemptId) || shown === attemptId) return true;
+      this.#bytes = 0;
+    } else if (this.#attempts.isPast(attemptId)) return true;
     if (event.type === 'stream_chunk' && chunkType === 'text') {
       if (
-        attemptId !== this.#attempt ||
+        attemptId !== this.#attempts.current ||
         !Number.isSafeInteger(textOffset) ||
         textOffset < 0 ||
         textOffset > this.#bytes ||
@@ -62,9 +66,10 @@ export class LoopText {
     // corrections. The subscription filters stale revisions before this call.
     const owner = view.scope === 'owner';
     if (owner) {
-      if (!attemptId || this.#retired.has(attemptId)) return;
-      if (attemptId !== this.#attempt) {
-        this.#reset(attemptId);
+      const shown = this.#attempts.current;
+      if (!attemptId || !this.#attempts.see(attemptId)) return;
+      if (attemptId !== shown) {
+        this.#bytes = 0;
         emit({
           ...meta,
           data: { assistantMessage: { id: messageId }, attemptId },
@@ -92,11 +97,5 @@ export class LoopText {
       },
       type: 'stream_chunk',
     });
-  }
-
-  #reset(attemptId: string) {
-    if (this.#attempt) this.#retired.add(this.#attempt);
-    this.#attempt = attemptId;
-    this.#bytes = 0;
   }
 }
