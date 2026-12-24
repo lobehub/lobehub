@@ -28,6 +28,7 @@ import {
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { branchHead } from '@/database/utils/loopBranch';
 import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
@@ -40,6 +41,7 @@ import {
   queueFollowUp,
   withdrawFollowUp,
 } from '@/server/services/aiAgent/steerQueue/followUps';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { HeterogeneousAgentService } from '@/server/services/heterogeneousAgent';
 import * as deviceTunnel from '@/server/services/mcp/deviceTunnel';
@@ -51,6 +53,9 @@ import {
   McpInvocationRegistry,
   runProducedMcpCall,
 } from '../../../../../../packages/device-mcp/src';
+import type { HostOperation } from '../host/operation';
+import { openAsk } from '../start/ask';
+import { acceptedTurn } from '../start/launch';
 import { openVendor } from '../start/vendor.testHelper';
 import { openWorker } from '../start/worker.testHelper';
 import { contextSummary, previewContext } from './context';
@@ -109,7 +114,7 @@ const ended = (turnId: string) =>
 const asked = (times: number) =>
   vi.waitFor(() => expect(vendor.requests.length).toBeGreaterThanOrEqual(times), wait);
 const body = (index: number) => JSON.parse(vendor.requests[index].body);
-const send = async (prompt: string) => {
+const send = async (prompt: string, params: Partial<InternalExecAgentParams> = {}) => {
   const { operationId } = await new AiAgentService(db, userId).execAgent({
     agentId,
     appContext: { topicId },
@@ -118,6 +123,7 @@ const send = async (prompt: string) => {
     prompt,
     trigger: 'chat',
     userInterventionConfig: { approvalMode: 'headless' },
+    ...params,
   });
   expect(operationId).toMatch(/^op_go_/);
   return operationId;
@@ -282,6 +288,48 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
     const used = ['gpt-4o', 'gpt-4.1-mini'];
     expect(answers.map(({ model }) => model)).toEqual(used);
     expect(cost).toMatchObject({ llm: { byModel: used.map((model) => ({ model })) } });
+  });
+
+  it('remembers the last model, whatever command arrives again', async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    vendor.plan([{ calls: [listSkills], hold: promise }, { text: 'I can write.' }]);
+    const turnId = await send('What can you do?');
+    await asked(1);
+    const last = { ...chosen, commandId: 'switch-2', model: 'gpt-4.1' };
+    for (const choice of [chosen, last, chosen])
+      await switchModel(services(), caller, turnId, choice, worker.deployment);
+    const [operation] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    const { ask } = acceptedTurn(operation as HostOperation)!;
+    expect(await openAsk(worker.deployment, turnId, ask!)).toMatchObject({
+      chosen: { model: last.model },
+    });
+    resolve();
+    await ended(turnId);
+    expect(body(1).model).toBe(last.model);
+  });
+
+  it('makes way for who saw it, and goes on for who did not', async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    vendor.plan([{ hold: promise, text: 'I can write.' }, { text: 'A poem.' }]);
+    const revision = async () => (await branchHead(db, caller, topicId))?.historyRev ?? 0;
+    const before = await revision();
+    const first = await send('What can you do?');
+    await asked(1);
+    await expect(send('Stop that.', { historyRev: before })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    const statusOf = async (id: string) =>
+      (await db.select().from(agentOperations).where(eq(agentOperations.id, id)))[0].status;
+    expect(await statusOf(first)).toBe('running');
+
+    const second = await send('Write something.', { historyRev: await revision() });
+    await ended(second);
+    expect(await statusOf(first)).toBe('interrupted');
+    expect((await rows()).at(-1)).toMatchObject({ content: 'A poem.' });
+    resolve();
   });
 
   it('takes a message in once, and not one that was withdrawn', async () => {

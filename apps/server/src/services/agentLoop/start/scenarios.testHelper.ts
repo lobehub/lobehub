@@ -423,6 +423,10 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     prepare: () => earlier(place),
     replies: calculation,
   }),
+  'a tool the model asks for by what it does': () => ({
+    agent: agentMode,
+    replies: [activate('call_0', 'calculate'), calculate('call_1'), answer],
+  }),
   'a selected skill and more context': (place) => ({
     agent: { ...agentMode, plugins: ['multiply'] },
     prepare: () => addSkill(place).then(() => {}),

@@ -503,7 +503,7 @@ describe('a conversation that is busy', () => {
       const next = { ...loopBranch, activeTurnId: null, historyRev: loopBranch.historyRev + 1 };
       await db
         .update(topics)
-        .set({ metadata: { ...metadata, loopBranch: next, runningOperation: null } })
+        .set({ metadata: { ...metadata, loopBranch: next, runningOperation: null } as never })
         .where(eq(topics.id, topicId));
       await finish(id);
     };
