@@ -65,6 +65,7 @@ export interface ExecRunContext {
   /** Tri-state disabled plugin identifiers; mirrored on `world.disabledPluginIds`. */
   disabledPluginIds: string[];
   discordContext?: InternalExecAgentParams['discordContext'];
+  isolatedVisitorUserId?: string;
   /** Effective model for this run (topic-pinned model already applied). */
   model: string;
   parentMessageId?: string;
@@ -259,6 +260,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * and a refusal here destroys the message before it is ever persisted.
    */
   interactiveStart?: boolean;
+  /** Trusted server dispatch only: isolate an existing visitor topic from owner context. Grants no access. */
+  isolatedVisitorUserId?: string;
   /** Only the server's Redis drain can mark an already accepted legacy entry.
    * An ordinary non-superseding CLI send also sets queuedSuccessor. */
   legacySteerDelivery?: true;

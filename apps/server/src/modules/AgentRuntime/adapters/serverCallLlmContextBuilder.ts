@@ -180,6 +180,8 @@ export const buildServerCallLlmContext = async ({
   } = contextHints;
 
   const agentId = state.origin?.agentId;
+  const isolatedVisitorUserId = state.principal?.actor?.isolatedVisitorUserId;
+  const replayContext = isolatedVisitorUserId ? undefined : contextReplay;
   const indexTurn = {
     cacheTtlMs: cacheEconomicsForProvider(provider).ttlMs,
     messages: messagesForContext,
@@ -211,8 +213,22 @@ export const buildServerCallLlmContext = async ({
       messages: messagesForContext,
       state,
       toolDiscoveryConfig,
-    }).then((request) => gatherContextFacts(request, sandboxContext.wrap(factProviders))),
-    enableAgentMode !== false
+    }).then((request) =>
+      gatherContextFacts(
+        request,
+        // The providers otherwise read live owner documents, account details,
+        // references and credentials on every step, outside the agent snapshot.
+        isolatedVisitorUserId
+          ? {
+              getUserInfo: async () => {
+                const info = await factProviders.getUserInfo?.(isolatedVisitorUserId);
+                return { language: info?.language };
+              },
+            }
+          : sandboxContext.wrap(factProviders),
+      ),
+    ),
+    !isolatedVisitorUserId && enableAgentMode !== false
       ? resolveServerSkillIndex({
           agentId,
           ctx,
@@ -237,7 +253,7 @@ export const buildServerCallLlmContext = async ({
     invalidatedBy,
     snapshots,
     storeFailed: contextReplayStoreFailed,
-  } = contextReplay
+  } = replayContext
     ? await time('loadContextReplays', () =>
         loadContextReplays(
           {
@@ -248,20 +264,26 @@ export const buildServerCallLlmContext = async ({
             shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
             topicId,
           },
-          [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+          [...contextReplayMessageIds(messagesForContext), replayContext.invocationId],
           readSnapshots,
         ),
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
   const runTopicLoader =
-    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
+    !isolatedVisitorUserId &&
+    !ctx.agentShareVisitor &&
+    !!topicId &&
+    topicId === (state.origin?.topicId ?? ctx.topicId)
       ? factProviders.readRunTopic
       : undefined;
+  const replayExecutionBinding = replayContext
+    ? (snapshots[replayContext.invocationId]?.executionBinding ??
+      replayContext.committedSnapshot?.executionBinding ??
+      state.binding?.executionBinding)
+    : undefined;
   const executionBinding =
-    contextReplay &&
-    (snapshots[contextReplay.invocationId]?.executionBinding ??
-      contextReplay.committedSnapshot?.executionBinding ??
-      state.binding?.executionBinding ??
+    (contextReplay || isolatedVisitorUserId) &&
+    (replayExecutionBinding ??
       (await getCurrentExecutionBinding({
         db: ctx.serverDB,
         userId: ctx.userId!,
@@ -269,13 +291,14 @@ export const buildServerCallLlmContext = async ({
         agentId: agentId!,
         topicId,
         includeShareVisitor: !!ctx.agentShareVisitor,
+        isolatedVisitorUserId,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
   const contextEngineInput = {
-    ...(contextReplay && {
+    ...(replayContext && {
       contextReplay: {
-        ...contextReplay,
+        ...replayContext,
         actorId: agentId,
         executionBinding: executionBinding || undefined,
 
@@ -297,7 +320,7 @@ export const buildServerCallLlmContext = async ({
             },
             ids,
           ),
-        committedSnapshot: snapshots[contextReplay.invocationId],
+        committedSnapshot: snapshots[replayContext.invocationId],
         onHistoryReset: (reset: ContextReplayHistoryReset) =>
           logContextLoss({
             agentId,
@@ -384,7 +407,7 @@ export const buildServerCallLlmContext = async ({
           name: knowledgeBase.name ?? '',
         })),
     },
-    messages: contextReplay
+    messages: replayContext
       ? withContextReplays(messagesForContext, snapshots)
       : messagesForContext,
     model,
@@ -483,7 +506,7 @@ export const buildServerCallLlmContext = async ({
 
   return {
     contextEngineInput,
-    contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
+    ...(!isolatedVisitorUserId && { contextReplaySnapshot: ceMetadata.contextReplaySnapshot }),
     ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,

@@ -42,6 +42,7 @@ import type { ApprovalClaimState } from './approvalResume';
 import { claimApprovalResume, tryReuseInterventionContinuation } from './approvalResume';
 import { shouldDeferOperationInit } from './deferInitGate';
 import { dispatchHeteroAgent } from './heteroDispatch';
+import { narrowIsolatedVisitorRun } from './isolatedVisitor';
 import { toPersistedInitRequest } from './operationInit';
 import { loadResumeParentMessage } from './resumeParent';
 import { resolveRunEngine, type RunEngine } from './runEngine';
@@ -103,19 +104,21 @@ export interface ExecAgentTurnDeps {
  */
 export const execAgentTurn = async (
   deps: ExecAgentTurnDeps,
-  params: InternalExecAgentParams,
+  requested: InternalExecAgentParams,
   approvalClaim: ApprovalClaimState,
   runSlot: RunSlotClaim = {},
   runFee: RunFeeClaim = {},
   sharedRunFacts?: RunFacts,
   resolvedEngine?: RunEngine,
 ): Promise<ExecAgentResult> => {
+  const params = narrowIsolatedVisitorRun(deps, requested);
   const {
     [webhookRouteGrantKey]: webhookRouteGrant,
     agentId,
     slug,
     prompt,
     appContext,
+    isolatedVisitorUserId,
     autoStart = true,
     botContext,
     botSender,
@@ -175,6 +178,7 @@ export const execAgentTurn = async (
     mentionedAgents,
     suppressUserMessage,
   } = params;
+
   // The moment this turn was sent, stamped on its user message as `sentAt`.
   const sentAtClock = params.sentAt ?? new Date();
 
@@ -305,7 +309,7 @@ export const execAgentTurn = async (
   // Each run brings part of the agent's documents into its dedicated space, in
   // the background (see `services/agentSpace`). A share visitor runs someone
   // else's agent, so their runs leave its documents alone.
-  if (!requestedShareGate) {
+  if (!requestedShareGate && !isolatedVisitorUserId) {
     scheduleAgentSpaceMigration({
       agentId: resolvedAgentId,
       db: deps.db,
@@ -534,7 +538,10 @@ export const execAgentTurn = async (
   // case clock, in the case timezone.
   const sentAt = evalContext?.sessionDate
     ? Promise.resolve(buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'))
-    : resolveSentAt(() => runFacts.userSettings(shareGate?.visitorUserId), sentAtClock);
+    : resolveSentAt(
+        () => runFacts.userSettings(isolatedVisitorUserId ?? shareGate?.visitorUserId),
+        sentAtClock,
+      );
 
   // A continuation (an approval, an answered question) carries on the run it
   // replaces, so it stays on that run's machine. The request names no device
@@ -583,6 +590,7 @@ export const execAgentTurn = async (
         extensions,
         files,
         hasMentionedAgents,
+        isolatedVisitorUserId,
         modelOverride,
         operationTaskId,
         parentMessageId,
@@ -638,6 +646,7 @@ export const execAgentTurn = async (
     discordContext ||
     evalContext ||
     evalRuntime ||
+    isolatedVisitorUserId ||
     params.reservedOperationId ||
     params.topicStartOwnerOperationId ||
     parentOperationId ||

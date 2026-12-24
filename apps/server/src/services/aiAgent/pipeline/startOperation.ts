@@ -320,7 +320,7 @@ export const startOperation = async (
     // registered under the visitor's id (`streamOwnerUserId`), so the
     // visitor's own `sub` matches.
     let gatewayToken: string | undefined;
-    if (!deps.withholdGatewayToken) {
+    if (!deps.withholdGatewayToken && !ctx.isolatedVisitorUserId) {
       try {
         gatewayToken = await traceStartStage('sign_gateway_token', () =>
           signUserJWT(shareGate?.visitorUserId ?? deps.userId),

@@ -152,6 +152,8 @@ export interface AgentRunPrincipal {
      * run was routed to the caller's own device via a per-user `local` override.
      */
     deviceScope?: 'personal' | 'workspace';
+    /** Server-only restrictions for a visitor turn without an Agent Share grant. */
+    isolatedVisitorUserId?: string;
     /** Shared-agent visitor marker. Present only for a share-visitor run. */
     shareVisitor?: AgentShareVisitorContext;
   };

@@ -1,0 +1,30 @@
+version: '2'
+sql:
+  - engine: postgresql
+    # Every table of LobeHub, exported from the Drizzle schema. What a service
+    # may touch is decided by its grants.sql, not here.
+    schema: schema.sql
+    queries: hello/store/queries
+    gen:
+      go:
+        package: db
+        out: hello/store/db
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - db_type: pg_catalog.timestamptz
+            go_type: time.Time
+          - db_type: pg_catalog.timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: pg_catalog.numeric
+            go_type: float64
+          - db_type: pg_catalog.numeric
+            nullable: true
+            go_type: { type: float64, pointer: true }
+          - db_type: uuid
+            go_type: string
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }

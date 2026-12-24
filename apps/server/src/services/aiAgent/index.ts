@@ -612,6 +612,7 @@ export class AiAgentService {
     const requestedTopic = inputParams.appContext?.topicId;
     if (
       requestedTopic &&
+      !inputParams.isolatedVisitorUserId &&
       (inputParams.commandId ||
         inputParams.appContext?.newThread ||
         inputParams.loopSource ||

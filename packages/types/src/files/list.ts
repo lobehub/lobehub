@@ -47,6 +47,8 @@ export interface FileListItem {
    * Parent folder ID (for folder hierarchy)
    */
   parentId?: string | null;
+  /** Location from the library root. Only with `includePath`, and absent at the root. */
+  path?: string;
   size: number;
   slug?: string | null;
   sourceType: string;
@@ -97,6 +99,8 @@ export const QueryFileListSchema = z.object({
   filesOnly: z.boolean().optional(),
   /** Return a bounded server-generated plain-text preview for preview surfaces. */
   includeContentPreview: z.boolean().optional(),
+  /** Report where each item sits (`path`), for callers that show no folder tree. */
+  includePath: z.boolean().optional(),
   knowledgeBaseId: z.string().optional(),
   limit: z.number().int().positive().max(MAX_RESOURCE_LIST_PAGE_SIZE).default(50),
   offset: z.number().int().min(0).default(0),
@@ -125,6 +129,7 @@ export interface QueryFileListParams {
   category?: string;
   filesOnly?: boolean;
   includeContentPreview?: boolean;
+  includePath?: boolean;
   knowledgeBaseId?: string;
   limit?: number;
   offset?: number;

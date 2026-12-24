@@ -104,6 +104,7 @@ export interface RuntimeExecutorContext {
   execVirtualSubAgent?: (params: ExecVirtualSubAgentParams) => Promise<ExecSubAgentResult>;
   hookDispatcher?: HookDispatcher;
   isInterrupted?: (operationId: string) => Promise<boolean>;
+  isolatedVisitorUserId?: string;
   loadAgentState?: (operationId: string) => Promise<AgentState | null>;
   messageModel: MessageModel;
   modelRuntimeConfig?: AgentState['modelRuntimeConfig'];

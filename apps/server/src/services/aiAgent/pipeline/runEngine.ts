@@ -43,6 +43,8 @@ const opensConversation = (params: InternalExecAgentParams) =>
  * external agent (Claude Code, Codex, …) decides its own steps, so there is no
  * loop to run for it: it always takes the previous engine's path, also on a
  * topic bound to the Go engine, whose binding stays for the agents that need it.
+ * So does a turn isolated from the context of its owner: only that engine keeps
+ * everything of the owner out of it.
  */
 export const resolveRunEngine = async (
   deps: ExecAgentTurnDeps,
@@ -52,6 +54,7 @@ export const resolveRunEngine = async (
   const agent = await resolveRunAgent(deps, params, stage);
   const { agentConfig, resolvedAgentId, shareGate } = agent;
   const topicId = params.appContext?.topicId;
+  if (params.isolatedVisitorUserId) return { agent, engine: 'legacy', replayOnly: false };
 
   // Read an existing topic from the same user-scoped facts as its model pin.
   // A bound topic stays bound even if its deployment goes offline.

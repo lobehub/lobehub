@@ -21,6 +21,7 @@ import { resolveShareAutoAgentGrants } from '../shareGate/autoGrants';
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ClaimedApprovalResume } from './approvalResume';
 import type { ExecAgentTurnDeps } from './execTurn';
+import { resolveIsolatedAgentConfig } from './isolatedVisitor';
 import {
   buildOperationInitRequest,
   type OperationInitRequest,
@@ -58,7 +59,9 @@ export const resolveRunAgent = async (
         db: deps.db,
         includeShareVisitor: !!deps.topicModel.includesShareVisitors,
         resolveAgentConfigOrThrow: (identifier) =>
-          deps.resolveAgentConfigOrThrow(identifier, runFacts),
+          params.isolatedVisitorUserId
+            ? resolveIsolatedAgentConfig(deps, params, identifier, runFacts)
+            : deps.resolveAgentConfigOrThrow(identifier, runFacts),
         runFacts,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
@@ -71,6 +74,7 @@ export const resolveRunAgent = async (
         snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
         identifier: (params.agentId || params.slug)!,
         instructions: params.instructions,
+        isolatedVisitorUserId: params.isolatedVisitorUserId,
         modelOverride: params.model,
         providerOverride: params.provider,
         shareVisitorUserId: requestedShareGate?.visitorUserId,
@@ -83,13 +87,14 @@ export const resolveRunAgent = async (
   // Routed webhook delivery requires tool execution; fail fast if tools are disabled.
   if (params[webhookRouteGrantKey] && params.disableTools)
     throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
-  if (!requestedShareGate) return agent;
+  if (!requestedShareGate && !params.isolatedVisitorUserId) return agent;
 
   const { agentConfig } = agent;
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
   applyShareGateToAgentConfig(agentConfig);
+  if (!requestedShareGate) return agent;
 
   // Resolve `autoGrantAgentTools` against this run's Agent config before any
   // stage reads the share's grants. Use `shareGrantChatConfig` so the forced
@@ -167,6 +172,7 @@ export const buildRunContext = (
     deviceAccessReason: turn.deviceAccessReason,
     disabledPluginIds: agent.disabledPluginIds,
     discordContext: params.discordContext,
+    isolatedVisitorUserId: params.isolatedVisitorUserId,
     model: turn.model,
     parentMessageId: params.parentMessageId,
     persistAgentId: agent.persistAgentId,
@@ -233,7 +239,13 @@ export const prepareRunInit = async (
   }: RunInitInput,
 ): Promise<RunInit> => {
   const { agentConfig, disabledPluginIds, shareGate } = agent;
-  const { appContext, evalRuntime, existingMessageIds = [], parentMessageId } = params;
+  const {
+    appContext,
+    evalRuntime,
+    existingMessageIds = [],
+    isolatedVisitorUserId,
+    parentMessageId,
+  } = params;
   const effectiveResume =
     !!params.resume ||
     !!params.resumeApproval ||
@@ -243,7 +255,13 @@ export const prepareRunInit = async (
   // 4. Fetch user settings (memory config + timezone)
   const { enableExpertise, globalMemoryEnabled, uninstalledBuiltinIds, userTimezone } =
     await traceSendStage('run_settings', () =>
-      resolveRunSettings({ agentConfig, runFacts, shareGate, workspaceId: deps.workspaceId }),
+      resolveRunSettings({
+        agentConfig,
+        isolatedVisitorUserId,
+        runFacts,
+        shareGate,
+        workspaceId: deps.workspaceId,
+      }),
     );
   if (!shareGate && !params.exclusivePluginIds) {
     disabledPluginIds.push(
@@ -262,6 +280,7 @@ export const prepareRunInit = async (
   const loadHistoryMessages = createHistoryMessagesLoader(
     {
       db: deps.db,
+      isolatedVisitorUserId,
       // Loads a visitor topic's history for a share run, and for a server entry
       // point whose models were opted in to visitor topics.
       isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,

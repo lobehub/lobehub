@@ -77,7 +77,7 @@ import {
 } from './connectors';
 import { resolveDevicePlan } from './devicePlan';
 import { resolveModelContext, startModelMetadataRead } from './modelFacts';
-import { readCredentialFacts, startToolReads } from './reads';
+import { emptyToolReads, readCredentialFacts, startToolReads } from './reads';
 import {
   collectSelectedToolIds,
   resolveOperationGroup,
@@ -330,10 +330,12 @@ export const discoverTools = async (
   const deviceGatewayConfigured =
     deviceGateway.isConfigured || (!!ctx.runByGo && !!goServesDevices());
 
-  // Every other read this send needs, started together; see `startToolReads`.
+  // Isolated turns still need the model and builtin capability gates. Never
+  // start owner reads just to filter their results out of the exact toolset.
+  const readInventory = ctx.isolatedVisitorUserId ? emptyToolReads : startToolReads;
   const toolReads = disableTools
     ? undefined
-    : startToolReads(deps, {
+    : readInventory(deps, {
         agentConfig,
         attachedFileIds,
         deviceGatewayConfigured,
@@ -436,22 +438,24 @@ export const discoverTools = async (
       !!shareGate,
     );
 
-    connectorManifests = [
-      ...buildConnectorManifests(
+    if (!ctx.isolatedVisitorUserId) {
+      connectorManifests = [
+        ...buildConnectorManifests(
+          connectorsMcp,
+          connectorTools,
+          await isMcpAppsEnabled(deps.userId),
+        ),
+        ...boundConnectorManifests,
+      ];
+
+      scheduleConnectorRefresh(deps, {
+        connectorGateKeeper,
         connectorsMcp,
         connectorTools,
-        await isMcpAppsEnabled(deps.userId),
-      ),
-      ...boundConnectorManifests,
-    ];
-
-    scheduleConnectorRefresh(deps, {
-      connectorGateKeeper,
-      connectorsMcp,
-      connectorTools,
-      discoverableConnectorsMcp,
-      discoverableConnectorTools,
-    });
+        discoverableConnectorsMcp,
+        discoverableConnectorTools,
+      });
+    }
 
     // Only connectors that ACTUALLY produced a manifest (enabled + with synced
     // tools) replace a same-named plugin. Deriving the set from connectorsMcp

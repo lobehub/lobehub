@@ -68,7 +68,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'View a specific knowledge base and list its files and documents with pagination. Returns the knowledge base metadata along with a page of items.',
+        'View a specific knowledge base and list its files, documents and folders with pagination. Items inside a folder are listed by path (e.g. "okx/rest.md"). Pass parentId to browse one folder instead of every level.',
       name: KnowledgeBaseApiName.viewKnowledgeBase,
       parameters: {
         properties: {
@@ -88,6 +88,11 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
             description: 'Offset for pagination (default: 0).',
             minimum: 0,
             type: 'number',
+          },
+          parentId: {
+            description:
+              'List only the direct children of this folder: the ID of a custom/folder item from a previous listing of the same knowledge base. Omit to list items at every level.',
+            type: 'string',
           },
         },
         required: ['id'],

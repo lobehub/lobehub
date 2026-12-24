@@ -8,6 +8,7 @@ import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
 import type { MessageRowCache } from '@/database/models/message';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
+import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -15,6 +16,7 @@ import { resolveMessageFileUrls } from '../../message/resolveMessageFileUrls';
 import {
   extractTextFromMessage,
   findLastAssistantMessage,
+  isVisitorRun,
   normalizeCompletionMessages,
 } from '../CompletionLifecycle';
 import type { AgentRuntimeServiceContext } from './types';
@@ -88,6 +90,9 @@ export async function queryUiMessages(
   const includeFileWorks = isShareVisitorRun || agentState?.host?.acceptsFileWorks === true;
 
   try {
+    if (agentState.principal?.actor?.isolatedVisitorUserId)
+      return await queryIsolatedMessages(deps, agentState, options?.rowCache);
+
     const messages = await deps.messageService.queryMessages(
       {
         agentId,
@@ -132,15 +137,31 @@ export async function queryUiMessages(
  * delivered to whatever bundle that client is, and a desktop build older than
  * `message_patch` would drop every mid-run reconciliation it was sent.
  *
- * A share visitor is always excluded — the visitor surface has no
+ * A visitor is always excluded — the visitor surface has no
  * owner-scoped read to reconcile against.
  */
 export function usesGatewayMessagePatch(agentState: AgentState): boolean {
-  if (agentState.principal?.actor?.shareVisitor) return false;
+  if (isVisitorRun(agentState)) return false;
   return agentState.host?.clientProtocol === 2;
 }
 
+async function queryIsolatedMessages(
+  deps: MessagesDeps,
+  state: AgentState,
+  rowCache?: MessageRowCache,
+) {
+  const { agentId, topicId } = state.origin ?? {};
+  if (!agentId || !topicId) return [];
+  const rows = await deps.messageModel.query(
+    { ...RUNTIME_HISTORY_WINDOW, agentId, skipWorks: true, topicId },
+    { allowShareVisitor: true, rowCache },
+  );
+  return projectIsolatedVisitorMessages(rows, state.operationId);
+}
+
 export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState) {
+  if (state.principal?.actor?.isolatedVisitorUserId) return queryIsolatedMessages(deps, state);
+
   let postProcessUrl:
     ((path: string | null, file: { id?: string | null }) => Promise<string>) | undefined;
   try {
@@ -272,6 +293,15 @@ export async function queryStepEntryMessages(
 
   let messages: UIChatMessage[];
   try {
+    if (state.principal?.actor?.isolatedVisitorUserId) {
+      messages = await queryIsolatedMessages(deps, state, rowCache);
+      if (messages.length && !hasNonPersistedMessage(state.messages)) {
+        state.messages = parse(messages).flatList;
+        delete state.messagesStale;
+      }
+      return { messages, uiMessages: messages };
+    }
+
     // Keep full tool payloads and raw attachment paths. Each consumer derives
     // its own view; mid-stream Work summaries are not used by the runtime.
     //

@@ -118,6 +118,7 @@ export const buildOperationParams = (
     includeFinalState: input.includeFinalState,
     llmExecutor: inherited.llmExecutor,
     agentConfig,
+    isolatedVisitorUserId: ctx.isolatedVisitorUserId,
     agentShareVisitor: shareGate
       ? {
           agentId: shareGate.agentId,

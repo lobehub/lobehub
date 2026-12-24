@@ -225,6 +225,7 @@ export class ToolExecutionService {
           expectedDeviceId: context.activeDeviceId,
           grantedToolIds: context.grantedToolIds,
           includeShareVisitor: !!context.agentShareVisitor,
+          isolatedVisitorUserId: context.isolatedVisitorUserId,
         });
       } catch (error) {
         const message = getThrownErrorText(error);

@@ -338,6 +338,7 @@ export async function createAgentRuntime(
     onGroupMemberResult: (params) => deps.completeGroupMemberBarrier(params),
     hookDispatcher,
     isInterrupted: deps.coordinator.isInterrupted.bind(deps.coordinator),
+    isolatedVisitorUserId: principal?.actor?.isolatedVisitorUserId,
     loadAgentState: deps.coordinator.loadAgentState.bind(deps.coordinator),
     messageModel: deps.messageModel,
     modelRuntimeConfig,
