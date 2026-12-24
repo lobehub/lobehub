@@ -285,6 +285,7 @@ export const prepareRunInit = async (
       // point whose models were opted in to visitor topics.
       isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,
       messageModel: deps.messageModel,
+      shareGate,
       userId: deps.userId,
       workspaceId: deps.workspaceId,
     },

@@ -690,11 +690,8 @@ export class AiAgentService {
         engine,
       );
     } finally {
-      await releaseUnstartedRunSlot(runSlot, {
-        userId: this.userId,
-        workspaceId: this.workspaceId,
-      });
-      await releaseUnstartedRunFee(runFee, this.userId);
+      await releaseUnstartedRunSlot(runSlot);
+      await releaseUnstartedRunFee(runFee);
       if (
         !approvalClaim.continuationPrepared &&
         !approvalClaim.continuationStarted &&

@@ -165,6 +165,8 @@ export interface AgentShareVisitorContext {
    * already enforces.
    */
   toolGrants?: AgentShareToolGrant[];
+  /** Server-resolved scope for visitor-funded work. Absence keeps creator funding. */
+  visitorScope?: { provider: string; workspaceId: string | null };
   /** The visitor's user id, under which the run's spend is attributed. */
   visitorUserId: string;
 }
@@ -202,7 +204,7 @@ export const toAgentShareVisitorIds = (ctx: AgentShareVisitorContext): AgentShar
  */
 export interface SpendOrigin {
   /**
-   * Present only for a shared-agent visitor run. The JSON key `agentShare` is
+   * Present only for a creator-funded visitor run. The JSON key `agentShare` is
    * persisted into spend-log / budget-reservation metadata and queried by
    * `SpendLogModel` — do NOT rename it.
    */
@@ -215,7 +217,16 @@ export interface SpendOrigin {
   billingAgentId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
+  /** Attribution only. Funding follows this visitor's ordinary account in the named scope. */
+  visitorShare?: AgentShareVisitorIds & { workspaceId: string | null };
 }
+
+export const shareSpendOrigin = (ctx: AgentShareVisitorContext): SpendOrigin => {
+  const ids = toAgentShareVisitorIds(ctx);
+  return ctx.visitorScope
+    ? { visitorShare: { ...ids, workspaceId: ctx.visitorScope.workspaceId } }
+    : { agentShare: ids };
+};
 
 /**
  * Drop the server-only {@link SpendOrigin} attribution keys from metadata a
@@ -225,9 +236,14 @@ export interface SpendOrigin {
  */
 export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
   metadata: T | undefined,
-): Omit<T, 'agentShare' | 'billingAgentId'> | undefined => {
+): Omit<T, 'agentShare' | 'billingAgentId' | 'visitorShare'> | undefined => {
   if (!metadata) return undefined;
-  const { agentShare: _agentShare, billingAgentId: _billingAgentId, ...rest } = metadata;
+  const {
+    agentShare: _agentShare,
+    billingAgentId: _billingAgentId,
+    visitorShare: _visitorShare,
+    ...rest
+  } = metadata;
   return rest;
 };
 

@@ -1,5 +1,5 @@
 import type { LobeToolManifest, ToolExecutor, ToolSource } from '@lobechat/context-engine';
-import type { AgentShareToolGrant } from '@lobechat/types';
+import type { AgentShareToolGrant, AgentShareVisitorContext } from '@lobechat/types';
 
 import type { AgentShareConfig } from '@/database/schemas';
 
@@ -40,6 +40,7 @@ export interface AgentShareGate {
    * (`AgentShareModel.deleteByAgentId`) or an agent delete + recreate.
    */
   shareId: string;
+  visitorScope?: AgentShareVisitorContext['visitorScope'];
   /**
    * The signed-in visitor driving this run. Recorded on `topics.senderId` and
    * spend-log metadata; the run itself executes as the creator.

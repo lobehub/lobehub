@@ -44,7 +44,8 @@ const opensConversation = (params: InternalExecAgentParams) =>
  * loop to run for it: it always takes the previous engine's path, also on a
  * topic bound to the Go engine, whose binding stays for the agents that need it.
  * So does a turn isolated from the context of its owner: only that engine keeps
- * everything of the owner out of it.
+ * everything of the owner out of it. And so does one that its visitor pays for:
+ * the Go engine takes the models, files and fees of a run from its owner.
  */
 export const resolveRunEngine = async (
   deps: ExecAgentTurnDeps,
@@ -54,7 +55,8 @@ export const resolveRunEngine = async (
   const agent = await resolveRunAgent(deps, params, stage);
   const { agentConfig, resolvedAgentId, shareGate } = agent;
   const topicId = params.appContext?.topicId;
-  if (params.isolatedVisitorUserId) return { agent, engine: 'legacy', replayOnly: false };
+  if (params.isolatedVisitorUserId || shareGate?.visitorScope)
+    return { agent, engine: 'legacy', replayOnly: false };
 
   // Read an existing topic from the same user-scoped facts as its model pin.
   // A bound topic stays bound even if its deployment goes offline.

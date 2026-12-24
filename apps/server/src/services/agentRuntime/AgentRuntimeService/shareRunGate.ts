@@ -1,5 +1,8 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import { toAgentShareVisitorIds } from '@lobechat/types';
 import debug from 'debug';
+
+import { assertVisitorBilling } from '@/business/server/agent-share/visitorBilling';
 
 import { type AgentExecutionResult } from '../types';
 import type { AgentRuntimeDelegate, AgentRuntimeServiceContext } from './types';
@@ -22,11 +25,14 @@ export async function isShareRunRevoked(
   stepIndex: number,
   agentState: AgentState,
 ): Promise<boolean> {
-  if (!verify) return false;
-  const shareMarker = agentState.principal?.actor?.shareVisitor as
-    { agentId?: string; shareId?: string; visitorUserId?: string } | undefined;
+  const shareMarker = agentState.principal?.actor?.shareVisitor;
   if (!shareMarker?.agentId || !shareMarker.shareId) return false;
   try {
+    if (shareMarker.visitorScope) {
+      const { provider, workspaceId } = shareMarker.visitorScope;
+      await assertVisitorBilling({ ...toAgentShareVisitorIds(shareMarker), workspaceId }, provider);
+    }
+    if (!verify) return false;
     return !(await verify({
       agentId: shareMarker.agentId,
       shareId: shareMarker.shareId,

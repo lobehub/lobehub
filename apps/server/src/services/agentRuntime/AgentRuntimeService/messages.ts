@@ -7,6 +7,7 @@ import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
 import type { MessageRowCache } from '@/database/models/message';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import { FileService } from '@/server/services/file';
@@ -162,14 +163,22 @@ async function queryIsolatedMessages(
 export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState) {
   if (state.principal?.actor?.isolatedVisitorUserId) return queryIsolatedMessages(deps, state);
 
+  const attachmentOwner = visitorFileOwner(state.principal?.actor?.shareVisitor);
   let postProcessUrl:
     ((path: string | null, file: { id?: string | null }) => Promise<string>) | undefined;
   try {
-    const fileService = new FileService(deps.serverDB, deps.userId);
+    const fileService = new FileService(
+      deps.serverDB,
+      attachmentOwner?.userId ?? deps.userId,
+      attachmentOwner?.workspaceId,
+    );
     // The file access URL (the `/f/:id` proxy in production) depends only on the file id. A
     // signed storage URL is re-signed once its cache entry lapses, which rewrites the message's
     // `<files_info>` mid-operation and busts the provider prompt cache from there on.
-    postProcessUrl = (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path });
+    postProcessUrl = (path, file) =>
+      attachmentOwner
+        ? fileService.createCachedPreSignedUrlForPreview(path)
+        : fileService.getFileAccessUrl({ id: file.id, url: path });
   } catch {
     postProcessUrl = undefined;
   }
@@ -195,7 +204,7 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
     // The run's own topic is already resolved and authorized; an agent-share
     // visitor run executes under the CREATOR's identity, so it must opt out
     // of `query()`'s creator-facing agent-share exclusion.
-    { allowShareVisitor: true, postProcessUrl },
+    { allowShareVisitor: true, attachmentOwner, postProcessUrl },
   );
   return messages.map(omitToolWorkRegistration);
 }
@@ -291,6 +300,7 @@ export async function queryStepEntryMessages(
   if (!Array.isArray(state.messages)) state.messages = [];
   if (!state.origin?.agentId || !state.origin?.topicId) return {};
 
+  const attachmentOwner = visitorFileOwner(state.principal?.actor?.shareVisitor);
   let messages: UIChatMessage[];
   try {
     if (state.principal?.actor?.isolatedVisitorUserId) {
@@ -329,7 +339,7 @@ export async function queryStepEntryMessages(
         topicId: state.origin.topicId,
         viewModelPluginState: messagePatch,
       },
-      { allowShareVisitor: true, rowCache },
+      { allowShareVisitor: true, attachmentOwner, rowCache },
     );
     messages = messages.map(omitToolWorkRegistration);
   } catch (error) {
@@ -352,13 +362,21 @@ export async function queryStepEntryMessages(
       try {
         let fileService: FileService | undefined;
         try {
-          fileService = new FileService(deps.serverDB, deps.userId);
+          fileService = new FileService(
+            deps.serverDB,
+            attachmentOwner?.userId ?? deps.userId,
+            attachmentOwner?.workspaceId,
+          );
         } catch (error) {
           // Match the model read's fallback when file storage is unavailable.
           console.error('[queryStepEntryMessages] File service unavailable: %O', error);
         }
         const resolved = fileService
-          ? await resolveMessageFileUrls(messages, (file) => fileService!.getFileAccessUrl(file))
+          ? await resolveMessageFileUrls(messages, (file) =>
+              attachmentOwner
+                ? fileService!.createCachedPreSignedUrlForPreview(file.url)
+                : fileService!.getFileAccessUrl(file),
+            )
           : messages;
         const { flatList } = parse(resolved, undefined, { threadId: state.origin?.threadId });
         if (flatList.length > 0) {

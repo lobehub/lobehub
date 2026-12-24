@@ -32,6 +32,7 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import type { ServerUserMemoryConfig } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -89,6 +90,7 @@ export const createHistoryMessagesLoader = (
     isolatedVisitorUserId?: string;
     isShareVisitorRun: boolean;
     messageModel: MessageModel;
+    shareGate?: InternalExecAgentParams['shareGate'];
     userId: string;
     workspaceId?: string;
   },
@@ -137,10 +139,14 @@ export const createHistoryMessagesLoader = (
     }
 
     // Resolve file URLs before visual tool activation checks and context build.
-    const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
+    const attachmentOwner = visitorFileOwner(deps.shareGate);
+    const owner = attachmentOwner ?? deps;
+    const fileService = new FileService(deps.db, owner.userId, owner.workspaceId);
     const postProcessUrl = (path: string | null, file: { id?: string | null }) =>
-      fileService.getFileAccessUrl({ id: file.id, url: path });
-    const historyQueryOptions = { allowShareVisitor, postProcessUrl };
+      attachmentOwner
+        ? fileService.createCachedPreSignedUrlForPreview(path)
+        : fileService.getFileAccessUrl({ id: file.id, url: path });
+    const historyQueryOptions = { allowShareVisitor, attachmentOwner, postProcessUrl };
     // Group runs must scope the query by `groupId`: without it `query()` falls
     // into its standard branch (`groupId IS NULL`) and returns none of the group
     // conversation, so a group supervisor's run starts with no history and loses
@@ -164,7 +170,7 @@ export const createHistoryMessagesLoader = (
       // must be the PRIOR turns only; the current prompt is appended separately
       // as the in-memory `userMessage`, so leaving it in would double-count it.
       const messages = priorMessages
-        ? await resolveMessageFileUrls(priorMessages, (file) => fileService.getFileAccessUrl(file))
+        ? await resolveMessageFileUrls(priorMessages, (file) => postProcessUrl(file.url, file))
         : await deps.messageModel.query(
             {
               groupId: appContext?.groupId ?? undefined,

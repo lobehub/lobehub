@@ -2,6 +2,7 @@ import type { SandboxStorageClaim } from '@lobechat/builtin-tool-cloud-sandbox';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { buildSentAt } from '@lobechat/prompts';
 import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
+import { shareSpendOrigin } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -25,6 +26,7 @@ import { acceptTurn } from '@/server/services/agentLoop/start/accept';
 import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
+import { visitorRunOwnerOf } from '@/server/services/agentRuntime/runOwner';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
 import type { ComposioService } from '@/server/services/composio';
 import {
@@ -339,11 +341,14 @@ export const execAgentTurn = async (
   if (reservedForGo) await assertReserved();
 
   // Before the turn writes any row: a refused send leaves nothing behind.
-  const slotOwner = { userId: deps.userId, workspaceId: deps.workspaceId };
+  const runOwner = visitorRunOwnerOf(shareGate) ?? {
+    userId: deps.userId,
+    workspaceId: deps.workspaceId,
+  };
   await claimRunSlot(runSlot, {
     heldBy: params.runSlotHolderId,
-    owner: slotOwner,
-    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: deps.workspaceId }),
+    owner: runOwner,
+    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
   });
   // The fee is judged on the model this turn runs on, which a reused topic may pin
   // over the agent's default; turn setup reuses the topic read here.
@@ -356,17 +361,11 @@ export const execAgentTurn = async (
     topicId: appContext?.topicId,
   });
   await claimRunFee(runFee, {
-    agentShare: requestedShareGate
-      ? {
-          agentId: requestedShareGate.agentId,
-          shareId: requestedShareGate.shareId,
-          visitorUserId: requestedShareGate.visitorUserId,
-        }
-      : undefined,
-    hold: shouldHoldRunFee(params, { workspaceId: deps.workspaceId }),
+    ...(shareGate && shareSpendOrigin(shareGate)),
+    hold: shouldHoldRunFee(params, runOwner),
     model: startingModel.model,
-    provider: startingModel.provider,
-    userId: deps.userId,
+    provider: shareGate?.visitorScope?.provider ?? startingModel.provider,
+    userId: runOwner.userId,
   });
 
   let resumeParentMessage: Awaited<ReturnType<MessageModel['findById']>>;
@@ -697,8 +696,8 @@ export const execAgentTurn = async (
           // this id, so both move to it as soon as the durable operation row exists.
           markTopicRunning: params.markTopicRunning,
           onOperationCreated: async (operationId) => {
-            await bindRunSlot(runSlot, slotOwner, operationId);
-            await bindRunFee(runFee, deps.userId, operationId);
+            await bindRunSlot(runSlot, operationId);
+            await bindRunFee(runFee, operationId);
             await onOperationCreated(operationId);
           },
           reservedOperationId: params.reservedOperationId,
@@ -749,8 +748,8 @@ export const execAgentTurn = async (
     params.reservedOperationId ??
     continuationOperationId ??
     `op_${Date.now()}_${resolvedAgentId}_${topicId}_${nanoid(8)}`;
-  await bindRunSlot(runSlot, slotOwner, operationId);
-  await bindRunFee(runFee, deps.userId, operationId);
+  await bindRunSlot(runSlot, operationId);
+  await bindRunFee(runFee, operationId);
 
   // A plain chat send returns here and leaves the init to the step-0 worker.
   const deferInit = shouldDeferOperationInit({

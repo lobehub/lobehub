@@ -5,10 +5,25 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { files } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { VISITOR_EXPORT_PREFIX, type VisitorFileOwner } from './visitorFile';
+import { buildWorkspaceWhere } from './workspace';
 
 /** Agent-share provenance is an access boundary, not a file origin. */
 export const notAgentShareFile = (metadata: AnyPgColumn) =>
   sql<boolean>`NOT COALESCE(${metadata} ? 'agentShare', false)`;
+
+/** A withdrawn message or a removed generation must not make its file public by id. */
+export const visitorFileId = () =>
+  sql<string | null>`CASE WHEN starts_with(${files.url}, ${VISITOR_EXPORT_PREFIX})
+    OR ${files.metadata} @> '{"visitorFile":true}'::jsonb THEN ${files.id} END`;
+
+/** Pair with explicit attachment / output ids. Workspace visibility alone admits other members. */
+export const visitorOwnsFile = (owner: VisitorFileOwner) =>
+  and(
+    buildWorkspaceWhere(owner, files),
+    eq(files.userId, owner.userId),
+    notAgentShareFile(files.metadata),
+  );
 
 /** Files whose source belongs in ordinary library surfaces. */
 export const libraryVisibleFileSource = (source: AnyPgColumn) =>

@@ -227,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "This message is longer than a shared agent accepts. Shorten it and send it again.",
   "receipt.errorShareSpendLimit": "This shared agent reached the monthly usage limit its creator set. It will be available again next month.",
   "receipt.errorUnavailable": "No detailed reason was recorded. Check the agent’s model and device settings before sending again.",
+  "receipt.errorVisitorBillingUnavailable": "The agent couldn’t reply. Check the credits and permissions in your current space and make sure the agent is authorized.",
   "receipt.failedHint": "Mention it again to retry.",
   "receipt.worktree": "Working in its own worktree · {{branch}}",
   "recipients.all": "All {{count}} agents will reply",
@@ -393,5 +394,8 @@
   "userCard.unavailable.title": "Contacts unavailable",
   "userCard.unnamed": "LobeHub user",
   "visibilityFailed": "Could not change who can see the channel. Try again.",
-  "visibilityForbidden": "Only the channel owner or an administrator can change who can see it."
+  "visibilityForbidden": "Only the channel owner or an administrator can change who can see it.",
+  "visitorBilling.personal": "Uses your personal credits",
+  "visitorBilling.unconfirmed": "Couldn’t verify which credits to use. Refresh before sending.",
+  "visitorBilling.workspace": "Uses credits from the “{{name}}” workspace"
 }

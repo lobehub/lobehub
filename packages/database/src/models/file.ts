@@ -12,6 +12,7 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   ilike,
   inArray,
   isNull,
@@ -53,7 +54,10 @@ import {
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
+  visitorFileId,
+  visitorOwnsFile,
 } from '../utils/fileVisibility';
+import type { VisitorFileOwner } from '../utils/visitorFile';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -97,6 +101,14 @@ export class FileModel {
     return db.query.files.findFirst({
       where: eq(files.id, id),
     });
+  }
+
+  static async getFileForProxy(db: LobeChatDatabase, id: string) {
+    const [file] = await db
+      .select({ ...getTableColumns(files), visitorFileId: visitorFileId() })
+      .from(files)
+      .where(eq(files.id, id));
+    return file;
   }
 
   create = async (
@@ -617,8 +629,13 @@ export class FileModel {
    * the given topic. Combines two associations and de-duplicates by file id:
    * - files attached to messages inside the topic (`messages_files`)
    * - files attached to the session that owns the topic (`files_to_sessions`)
+   * A visitor-funded run can only mount the visitor's attachments on that topic,
+   * never the creator's session or the rest of the visitor's workspace.
    */
-  findFilesToInitInSandbox = async (topicId: string): Promise<SandboxInitFileItem[]> => {
+  findFilesToInitInSandbox = async (
+    topicId: string,
+    attachmentOwner?: VisitorFileOwner,
+  ): Promise<SandboxInitFileItem[]> => {
     const columns = {
       fileType: files.fileType,
       id: files.id,
@@ -633,13 +650,27 @@ export class FileModel {
         .from(messagesFiles)
         .innerJoin(messages, eq(messagesFiles.messageId, messages.id))
         .innerJoin(files, eq(messagesFiles.fileId, files.id))
-        .where(and(eq(messages.topicId, topicId), eq(messagesFiles.userId, this.userId))),
-      this.db
-        .select(columns)
-        .from(filesToSessions)
-        .innerJoin(topics, eq(topics.sessionId, filesToSessions.sessionId))
-        .innerJoin(files, eq(filesToSessions.fileId, files.id))
-        .where(and(eq(topics.id, topicId), eq(filesToSessions.userId, this.userId))),
+        .where(
+          and(
+            eq(messages.topicId, topicId),
+            eq(messagesFiles.userId, this.userId),
+            // A creator-owned relation is not a grant to read the visitor's file.
+            attachmentOwner
+              ? visitorOwnsFile(attachmentOwner)
+              : or(
+                  eq(files.userId, this.userId),
+                  and(eq(files.workspaceId, messages.workspaceId), eq(files.visibility, 'public')),
+                ),
+          ),
+        ),
+      attachmentOwner
+        ? []
+        : this.db
+            .select(columns)
+            .from(filesToSessions)
+            .innerJoin(topics, eq(topics.sessionId, filesToSessions.sessionId))
+            .innerJoin(files, eq(filesToSessions.fileId, files.id))
+            .where(and(eq(topics.id, topicId), eq(filesToSessions.userId, this.userId))),
     ]);
 
     const deduped = new Map<string, SandboxInitFileItem>();

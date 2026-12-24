@@ -79,7 +79,7 @@ const createAttempt = (
   runCallbacks: (options: ChatMethodOptions) => Promise<void>,
   blobStore?: BlobStore,
   attemptOverrides?: {
-    agentShareVisitorIds?: { agentId: string; shareId: string; visitorUserId: string };
+    agentShare?: { agentId: string; shareId: string; visitorUserId: string };
     billingAgentId?: string;
     clientIp?: string;
     enforceInvocationDeadline?: boolean;
@@ -351,7 +351,7 @@ describe('ServerCallLlmAttempt', () => {
       },
       undefined,
       {
-        agentShareVisitorIds: {
+        agentShare: {
           agentId: 'agt_shared',
           shareId: 'share-1',
           visitorUserId: 'visitor-1',

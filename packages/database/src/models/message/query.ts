@@ -27,6 +27,7 @@ import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
 import type {
   ModelTimingContext,
+  QueryMessagesOptions,
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
   TopicTranscriptMessage,
@@ -130,6 +131,7 @@ export class MessageConversationQueries extends MessageScope {
        * share-scoped read path ({@link MessageModel.queryForVisitor}) sets it.
        */
       allowShareVisitor?: boolean;
+      attachmentOwner?: QueryMessagesOptions['attachmentOwner'];
       postProcessUrl?: (
         path: string | null,
         file: { fileType: string; id?: string | null },
@@ -147,6 +149,7 @@ export class MessageConversationQueries extends MessageScope {
     // on a default-scoped instance (its explicit param overrides), AND a
     // share-runtime instance stops needing the param at every call site.
     const includeVisitor = options.allowShareVisitor || this.includeShareVisitor;
+    const attachmentOwner = topicId && includeVisitor ? options.attachmentOwner : undefined;
     const timing = options.timing;
 
     // Topic-scope shortcut: when the caller pins a `topicId` and hasn't opted
@@ -216,6 +219,7 @@ export class MessageConversationQueries extends MessageScope {
       const threadScopeCondition = topicId ? this.matchTopic(topicId) : agentCondition;
       const messageItems = await this.page.queryWithWhere({
         allowShareVisitor: effectiveIncludeVisitor,
+        attachmentOwner,
         before,
         current,
         groupMemberScope: threadCondition,
@@ -254,6 +258,7 @@ export class MessageConversationQueries extends MessageScope {
 
       const messageItems = await this.page.queryWithWhere({
         allowShareVisitor: effectiveIncludeVisitor,
+        attachmentOwner,
         before,
         current,
         // Main-conversation page: leave out the groups of the topic's threads.
@@ -297,6 +302,7 @@ export class MessageConversationQueries extends MessageScope {
 
     const messageItems = await this.page.queryWithWhere({
       allowShareVisitor: effectiveIncludeVisitor,
+      attachmentOwner,
       before,
       current,
       // Main-conversation page: leave out the groups of the topic's threads.

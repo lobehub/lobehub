@@ -39,4 +39,17 @@ describe('resolveRunEngine', () => {
   it('gives a turn of an isolated visitor to the previous engine', async () => {
     expect(await engineOf({ isolatedVisitorUserId: 'visitor' })).toBe('legacy');
   });
+
+  // The Go engine takes the models, files and fees of a run from the owner of the agent.
+  it.each([
+    ['legacy', 'the visitor', { provider: 'lobehub', workspaceId: null }],
+    ['go-v1', 'the owner', undefined],
+  ])('uses %s for a shared agent whose runs %s pays for', async (engine, _payer, visitorScope) => {
+    vi.mocked(resolveRunAgent).mockResolvedValue({
+      agentConfig: { chatConfig: { newTopicHarness: 'go-v1' } },
+      resolvedAgentId: 'agt',
+      shareGate: { agentId: 'agt', shareId: 'share', visitorScope, visitorUserId: 'visitor' },
+    } as never);
+    expect(await engineOf({})).toBe(engine);
+  });
 });

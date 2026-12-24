@@ -563,6 +563,14 @@ class LobeAgentExecutionRuntime {
   };
 
   analyzeMedia = async (params: AnalyzeMediaParams): Promise<BuiltinServerRuntimeOutput> => {
+    // The analysis runtime couples message lookup and the provider account. A
+    // visitor's payment authorization grants neither account's media library.
+    if (this.spendOrigin?.visitorShare) {
+      return buildError(
+        'Media analysis is unavailable for this run.',
+        'MEDIA_ANALYSIS_UNAVAILABLE',
+      );
+    }
     const provider = toolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER;
     const model = toolsEnv.MULTIMODAL_UNDERSTANDING_MODEL;
 
