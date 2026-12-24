@@ -314,14 +314,21 @@ describe('topic action', () => {
       type: (typeof TOPIC_VISIBLY_RUNNING_OPERATION_TYPES)[number],
       {
         opAgentId = agentId,
+        serverId = serverOperationId,
         serverOwned = true,
-      }: { opAgentId?: string; serverOwned?: boolean } = {},
+        threadId,
+      }: {
+        opAgentId?: string;
+        serverId?: string;
+        serverOwned?: boolean;
+        threadId?: string;
+      } = {},
     ) => {
       let operationId = '';
       act(() => {
         operationId = useChatStore.getState().startOperation({
-          context: { agentId: opAgentId, topicId },
-          metadata: serverOwned ? { serverOperationId } : {},
+          context: { agentId: opAgentId, threadId, topicId },
+          metadata: serverOwned ? { serverOperationId: serverId } : {},
           type,
         }).operationId;
       });
@@ -382,6 +389,36 @@ describe('topic action', () => {
       expect(state.operations[operationId].status).toBe('running');
       expect(operationSelectors.isTopicVisiblyRunning(topicId)(state)).toBe(true);
       expect(state.topicDataMap[key].items[0].status).toBe('running');
+    });
+
+    // A Go turn on a thread keeps its marker on the thread, so an idle topic says nothing
+    // about it. Losing its last event is noticed by its own subscription.
+    it('leaves a Go run on a thread alone, and still retires what the topic itself leaked', async () => {
+      const { serverRow } = seedLeakedRow();
+      const disconnect = vi.fn();
+      const onThread = seedLeakedOp('execServerAgentRuntime', {
+        serverId: 'op_go_thread',
+        threadId: 'thread-1',
+      });
+      useChatStore.setState({
+        gatewayConnections: {
+          op_go_thread: { client: { disconnect }, status: 'connected' } as never,
+        },
+      });
+      const detail = vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(serverRow);
+
+      expect(await useChatStore.getState().settleAllUnbackedTopicRuns()).toBe(0);
+      expect(detail).not.toHaveBeenCalled();
+
+      const onTopic = seedLeakedOp('execServerAgentRuntime', { serverId: 'op_go_topic' });
+      const ofPreviousEngine = seedLeakedOp('execServerAgentRuntime', { threadId: 'thread-2' });
+      expect(await useChatStore.getState().settleAllUnbackedTopicRuns()).toBe(2);
+      const { gatewayConnections, operations } = useChatStore.getState();
+      expect(operations[onThread].status).toBe('running');
+      expect(gatewayConnections.op_go_thread).toBeDefined();
+      expect(disconnect).not.toHaveBeenCalled();
+      expect(operations[onTopic].status).toBe('completed');
+      expect(operations[ofPreviousEngine].status).toBe('completed');
     });
 
     it('reads no server row at all when there is no local candidate', async () => {

@@ -91,7 +91,11 @@ import {
 } from './muxRegistry';
 import { flagQueuedMessagesOnRunStart, syncQueuedMessagesFlag } from './queuedMessagesFlag';
 import { watchQuietRun } from './quietRunWatch';
-import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMetadata';
+import {
+  gatewayRunOperationMetadata,
+  isIndependentThreadRun,
+  isLocalStopNotice,
+} from './runOperationMetadata';
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
 import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
@@ -2193,7 +2197,7 @@ export class GatewayActionImpl {
 
   /**
    * Whether `op` is one the topic row reports as running AND the sweep is
-   * allowed to retire. Three independent requirements, each closing a distinct
+   * allowed to retire. Four independent requirements, each closing a distinct
    * way of killing a live turn:
    *
    * 1. Its type must be one the row reads ({@link
@@ -2212,6 +2216,8 @@ export class GatewayActionImpl {
    *    continuation. `autoRetryPending` is the same shape (see
    *    LOCAL_ONLY_TOPIC_RUN_OPERATION_TYPES).
    * 3. It must not already be on its way out (`isAborting`).
+   * 4. It must have marked the topic. A Go turn on a thread marks the thread, so
+   *    an idle topic says nothing about it (see {@link isIndependentThreadRun}).
    *
    * The leaked op this exists for is a gateway `execServerAgentRuntime`, which
    * does carry `serverOperationId` — so requirement 2 costs nothing there.
@@ -2220,7 +2226,8 @@ export class GatewayActionImpl {
     SETTLEABLE_TOPIC_RUN_OPERATION_TYPES.includes(op.type) &&
     op.status === 'running' &&
     !op.metadata.isAborting &&
-    !!op.metadata.serverOperationId;
+    !!op.metadata.serverOperationId &&
+    !isIndependentThreadRun(op);
 
   /**
    * Whether this tab has a live turn on `topicId` that belongs to a run other
