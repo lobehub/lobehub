@@ -310,7 +310,11 @@ type GetInteractionResponse struct {
 	Client         *ClientInfo `protobuf:"bytes,6,opt,name=client,proto3" json:"client,omitempty"`
 	// Belongs to a device code, so there is no authorization request that could
 	// be started over.
-	ForDevice     bool `protobuf:"varint,7,opt,name=for_device,json=forDevice,proto3" json:"for_device,omitempty"`
+	ForDevice bool `protobuf:"varint,7,opt,name=for_device,json=forDevice,proto3" json:"for_device,omitempty"`
+	// Where the endpoints are when the authorization started on the service's own
+	// domain, such as "https://oidc.example.com". Empty when it started below
+	// /oidc of the main service: then the browser stays on the domain it is on.
+	DirectUrl     string `protobuf:"bytes,8,opt,name=direct_url,json=directUrl,proto3" json:"direct_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -392,6 +396,13 @@ func (x *GetInteractionResponse) GetForDevice() bool {
 		return x.ForDevice
 	}
 	return false
+}
+
+func (x *GetInteractionResponse) GetDirectUrl() string {
+	if x != nil {
+		return x.DirectUrl
+	}
+	return ""
 }
 
 type CompleteInteractionRequest struct {
@@ -1088,7 +1099,7 @@ const file_lobehub_oidc_v1_interaction_proto_rawDesc = "" +
 	"\bbuilt_in\x18\x05 \x01(\bR\abuiltIn\x12\x19\n" +
 	"\bowner_id\x18\x06 \x01(\tR\aownerId\"`\n" +
 	"\x15GetInteractionRequest\x12G\n" +
-	"\vinteraction\x18\x01 \x01(\v2%.lobehub.oidc.v1.InteractionReferenceR\vinteraction\"\x9e\x02\n" +
+	"\vinteraction\x18\x01 \x01(\v2%.lobehub.oidc.v1.InteractionReferenceR\vinteraction\"\xbd\x02\n" +
 	"\x16GetInteractionResponse\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\tR\x03uid\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12/\n" +
@@ -1097,7 +1108,9 @@ const file_lobehub_oidc_v1_interaction_proto_rawDesc = "" +
 	"\x0flogin_submitted\x18\x05 \x01(\bR\x0eloginSubmitted\x123\n" +
 	"\x06client\x18\x06 \x01(\v2\x1b.lobehub.oidc.v1.ClientInfoR\x06client\x12\x1d\n" +
 	"\n" +
-	"for_device\x18\a \x01(\bR\tforDevice\"\x97\x02\n" +
+	"for_device\x18\a \x01(\bR\tforDevice\x12\x1d\n" +
+	"\n" +
+	"direct_url\x18\b \x01(\tR\tdirectUrl\"\x97\x02\n" +
 	"\x1aCompleteInteractionRequest\x12G\n" +
 	"\vinteraction\x18\x01 \x01(\v2%.lobehub.oidc.v1.InteractionReferenceR\vinteraction\x124\n" +
 	"\x05login\x18\x02 \x01(\v2\x1c.lobehub.oidc.v1.LoginAnswerH\x00R\x05login\x12:\n" +

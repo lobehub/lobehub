@@ -5,7 +5,8 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 import type { Browser, RequestOptions } from './browser';
 import { codeOf, insertAccessToken, insertApp, redeem, refresh, signIn, tokensOf } from './flows';
-import { APP_URL, describeParity, type Scenario } from './parity';
+import { describeParity, type Scenario } from './parity';
+import { APP_URL } from './services';
 
 const ask = (
   b: Browser,

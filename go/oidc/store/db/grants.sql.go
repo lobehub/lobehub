@@ -58,6 +58,46 @@ func (q *Queries) GetGrant(ctx context.Context, id string) (OidcGrant, error) {
 	return i, err
 }
 
+const listGrantsOfClient = `-- name: ListGrantsOfClient :many
+SELECT id, data, expires_at, consumed_at, user_id, client_id, accessed_at, created_at, updated_at FROM oidc_grants WHERE user_id = $1 AND client_id = $2 AND expires_at > now()
+ORDER BY created_at DESC LIMIT 20
+`
+
+type ListGrantsOfClientParams struct {
+	UserID   string
+	ClientID string
+}
+
+func (q *Queries) ListGrantsOfClient(ctx context.Context, arg ListGrantsOfClientParams) ([]OidcGrant, error) {
+	rows, err := q.db.Query(ctx, listGrantsOfClient, arg.UserID, arg.ClientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OidcGrant
+	for rows.Next() {
+		var i OidcGrant
+		if err := rows.Scan(
+			&i.ID,
+			&i.Data,
+			&i.ExpiresAt,
+			&i.ConsumedAt,
+			&i.UserID,
+			&i.ClientID,
+			&i.AccessedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGrantsOfUser = `-- name: ListGrantsOfUser :many
 SELECT id, data, expires_at, consumed_at, user_id, client_id, accessed_at, created_at, updated_at FROM oidc_grants WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC
 `

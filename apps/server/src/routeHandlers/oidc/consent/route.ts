@@ -4,14 +4,18 @@ import debug from 'debug';
 import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
-import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
+import { restartAuthorizationUrl, resumeLocation } from '@/libs/oidc-provider/restartAuthorization';
 import {
   clearCurrentOIDCSession,
   type OIDCSessionCookieContext,
 } from '@/libs/oidc-provider/session-cleanup';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
-import { InteractionNotFoundError, type OidcInteractionResult } from '@/server/services/oidc/types';
+import {
+  InteractionNotFoundError,
+  type OidcInteraction,
+  type OidcInteractionResult,
+} from '@/server/services/oidc/types';
 import { appendSetCookie, type RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-oidc:consent');
@@ -41,7 +45,7 @@ const WRONG_ORIGIN = {
  */
 const restartWithoutStaleSession = async (
   request: RouteRequest,
-  params: Record<string, unknown>,
+  details: Pick<OidcInteraction, 'directUrl' | 'params'>,
 ) => {
   const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
   await clearCurrentOIDCSession(await getServerDB(), {
@@ -51,7 +55,7 @@ const restartWithoutStaleSession = async (
   log('Restarting the authorization without the stale OIDC session');
 
   const response = new Response(null, {
-    headers: { location: restartAuthorizationUrl(params) },
+    headers: { location: restartAuthorizationUrl(details) },
     status: 303,
   });
   for (const cookieWrite of cookieWrites) appendSetCookie(response, ...cookieWrite);
@@ -114,7 +118,7 @@ export async function POST(request: RouteRequest) {
       log('Obtained userId: %s', userId);
 
       if (userId && details.session?.accountId && details.session.accountId !== userId) {
-        return await restartWithoutStaleSession(request, details.params);
+        return await restartWithoutStaleSession(request, details);
       }
 
       if (details.prompt.name === 'login') {
@@ -129,9 +133,8 @@ export async function POST(request: RouteRequest) {
             error: 'access_denied',
             error_description: 'No access to this acceptance',
           });
-          const { pathname, search, hash } = new URL(denied);
           return new Response(null, {
-            headers: { location: `${pathname}${search}${hash}` },
+            headers: { location: resumeLocation(denied, details) },
             status: 303,
           });
         }
@@ -173,11 +176,7 @@ export async function POST(request: RouteRequest) {
       : await oidcService.getInteractionResult(uid, result!);
     log('OIDC Provider internal redirect URL string: %s', internalRedirectUrlString);
 
-    // The gateway rewrites Host on the way to the origin, so the server cannot tell which
-    // public origin the browser is on. A relative Location keeps it on the origin that holds
-    // the interaction cookies.
-    const { pathname, search, hash } = new URL(internalRedirectUrlString);
-    const location = `${pathname}${search}${hash}`;
+    const location = resumeLocation(internalRedirectUrlString, details);
 
     log('Redirecting to: %s', location);
     return new Response(null, { headers: { location }, status: 303 });

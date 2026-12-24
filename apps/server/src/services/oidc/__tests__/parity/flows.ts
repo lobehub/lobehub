@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import type { Browser, Exchange } from './browser';
-import { APP_URL } from './parity';
+import { APP_URL } from './services';
 
 export const VERIFIER = 'v'.repeat(50);
 export const DESKTOP_REDIRECT = `${APP_URL}/oidc/callback/desktop`;

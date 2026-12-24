@@ -251,6 +251,16 @@ func (s *Store) Grant(ctx context.Context, id string) (*Grant, error) {
 // GrantsOfUser returns what an account has authorized, the newest first.
 func (s *Store) GrantsOfUser(ctx context.Context, account string) ([]*Grant, error) {
 	rows, err := s.q.ListGrantsOfUser(ctx, account)
+	return grants(rows, err)
+}
+
+// GrantsOfClient returns the latest grants of an account for one client.
+func (s *Store) GrantsOfClient(ctx context.Context, account, client string) ([]*Grant, error) {
+	rows, err := s.q.ListGrantsOfClient(ctx, db.ListGrantsOfClientParams{UserID: account, ClientID: client})
+	return grants(rows, err)
+}
+
+func grants(rows []db.OidcGrant, err error) ([]*Grant, error) {
 	if err != nil {
 		return nil, err
 	}

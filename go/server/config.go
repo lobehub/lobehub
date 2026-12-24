@@ -81,9 +81,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Deployment: business.Deployment{
 			AppURL:       address("APP_URL", need("APP_URL")),
 			IssuerOrigin: address("OIDC_ISSUER_ORIGIN", getenv("OIDC_ISSUER_ORIGIN")),
+			PublicURL:    address("OIDC_PUBLIC_URL", getenv("OIDC_PUBLIC_URL")),
 		},
 		MarketURL: address("MARKET_BASE_URL", first(getenv("MARKET_BASE_URL"), "https://market.lobehub.com")),
-		PublicURL: address("OIDC_PUBLIC_URL", getenv("OIDC_PUBLIC_URL")),
 		Cookies:   keys.Keygrip{secret},
 		Flags: provider.Flags{
 			APIScopes:            on("OIDC_ENABLE_API_SCOPES"),

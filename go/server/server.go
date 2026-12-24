@@ -149,7 +149,10 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 		return nil, err
 	}
 	forwarded.Handle("/", oidc.Forwarded())
-	public.Handle("/", http.NotFoundHandler())
+	if config.Provider.Deployment.PublicURL != nil {
+		public.Handle("/", oidc.Direct())
+	}
+	public.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 
 	calls, requests := config.Credentials.Require(internal), config.Credentials.RequireForwarder(forwarded)
 	mux := http.NewServeMux()
@@ -170,5 +173,17 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 			http.Error(w, "the database did not answer", http.StatusServiceUnavailable)
 		}
 	})
-	return &Handlers{Internal: mux, Public: public}, nil
+	return &Handlers{Internal: mux, Public: withoutOwnHeaders(public)}, nil
+}
+
+// withoutOwnHeaders removes what only the main service may say about a request.
+func withoutOwnHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name := range r.Header {
+			if strings.HasPrefix(name, "X-Lobe-Oidc-") {
+				r.Header.Del(name)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

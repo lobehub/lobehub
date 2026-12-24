@@ -1,18 +1,10 @@
-import { exportJWK, generateKeyPair } from 'jose';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
-
 import { Browser, type Exchange } from './browser';
-import { openDatabase, type ParityDatabase } from './database';
-import { buildGoService, freePort, startGoService } from './goService';
 import { type MainService, startMainService } from './mainService';
 import { Normalizer } from './normalize';
-
-export const APP_URL = 'https://lobehub.test';
-export const SERVICE_TOKEN = 'main-service-credential-of-32-characters';
-const HOST_TOKEN = 'oidc-service-credential-of-32-characters';
+import { startServices } from './services';
 
 export interface World {
   /** Opens a browser, signed in to the web app as `userId`. */
@@ -66,55 +58,23 @@ export const describeParity = (
   const serverUrl = process.env.OIDC_PARITY_DATABASE_URL;
 
   describe.skipIf(!serverUrl)(`${name}: Go answers as Node does`, () => {
-    let database: ParityDatabase;
-    let services: MainService[] = [];
-    let go: Awaited<ReturnType<typeof startGoService>>;
+    let running: Awaited<ReturnType<typeof startServices>>;
+    let node: MainService;
 
     beforeAll(async () => {
-      database = await openDatabase(serverUrl!, `oidc_parity_${name.replaceAll(/\W+/g, '_')}`);
-      const { privateKey } = await generateKeyPair('RS256', { extractable: true });
-      const jwk = { ...(await exportJWK(privateKey)), alg: 'RS256', kid: 'key-1', use: 'sig' };
-      const env = {
-        APP_URL,
-        AUTH_SECRET: 'x'.repeat(32),
-        JWKS_KEY: JSON.stringify({ keys: [jwk] }),
-        KEY_VAULTS_SECRET: Buffer.alloc(32, 7).toString('base64'),
-        OIDC_ENABLE_API_SCOPES: '1',
-        OIDC_ENABLE_CLIENT_CREDENTIALS: '1',
-        OIDC_ENABLE_DYNAMIC_REGISTRATION: '1',
-        ...extra,
-      };
-      const port = await freePort();
-      const node = await startMainService(database.db, env);
-      const forwarding = await startMainService(database.db, {
-        ...env,
-        OIDC_SERVICE_HOST_TOKEN: HOST_TOKEN,
-        OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
-        OIDC_SERVICE_TOKEN_TYPES: Object.keys(TOKEN_TYPES).join(','),
-        OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
-      });
-      services = [node, forwarding];
-      go = await startGoService(buildGoService(), port, {
-        ...env,
-        DATABASE_URL: database.serviceUrl,
-        OIDC_HOST_TOKEN: HOST_TOKEN,
-        OIDC_HOST_URL: `${forwarding.origin}/api/oidc-host`,
-        OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}`,
-      });
+      running = await startServices(serverUrl!, name, extra);
+      node = await startMainService(running.database.db, running.env);
     }, 180_000);
 
     afterAll(async () => {
-      await go?.stop();
-      await Promise.all(services.map((it) => it.close()));
-      await database?.close();
+      await node?.close();
+      await running?.stop();
     });
 
     const run = async (scenario: Scenario, serviceOf: (index: number) => number) => {
+      const { database, main } = running;
+      const services = [node, main];
       await database.reset();
-      await database.pool.query(
-        `INSERT INTO users (id, email, full_name, email_verified) VALUES
-          ('user_a', 'a@example.com', 'Ann A', true), ('user_b', 'b@example.com', NULL, false)`,
-      );
       const log: Exchange[] = [];
       const browser = (userId?: string) =>
         new Browser(() => services[serviceOf(log.length)].origin, userId, log);
@@ -123,7 +83,7 @@ export const describeParity = (
         log.push({ body: answer, headers: {}, request: name, setCookie: [], status: 200 });
         return answer;
       };
-      await scenario({ browser, call, encrypt: services[0].encrypt, pool: database.pool });
+      await scenario({ browser, call, encrypt: node.encrypt, pool: database.pool });
 
       const normalizer = new Normalizer();
       return {
@@ -141,11 +101,11 @@ export const describeParity = (
       it.each(Object.entries(MODES))(
         '%s',
         async (_mode, serviceOf) => {
-          const from = go.logs.length;
+          const from = running.go.logs.length;
           try {
             expect(await run(scenario, serviceOf)).toEqual(expected);
           } catch (error) {
-            const logs = go.logs.slice(from).join('');
+            const logs = running.go.logs.slice(from).join('');
             if (error instanceof Error && logs)
               error.message += `\n\nThe Go service said:\n${logs}`;
             throw error;

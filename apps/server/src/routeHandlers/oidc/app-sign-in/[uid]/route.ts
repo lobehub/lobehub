@@ -9,6 +9,7 @@ import {
   hasAppSignIn,
   signedInDuringAppAuthorization,
 } from '@/libs/oidc-provider/appSignIn';
+import { resumeLocation } from '@/libs/oidc-provider/restartAuthorization';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
 import { OIDCService } from '@/server/services/oidc';
 import type { RouteRequest } from '@/server/utils/routeRequest';
@@ -57,10 +58,7 @@ const finishFreshSignIn = async (request: RouteRequest, uid: string) => {
     return;
   }
 
-  // The gateway rewrites Host on the way to the origin, so only a relative Location keeps the
-  // browser on the origin that holds the interaction cookies.
-  const { hash, pathname, search } = new URL(resume);
-  const response = seeOther(`${pathname}${search}${hash}`);
+  const response = seeOther(resumeLocation(resume, details));
   // Consent is the last step; the record has done its job.
   return details.prompt.name === 'consent' ? clearAppSignInStarted(response) : response;
 };

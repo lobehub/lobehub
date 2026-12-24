@@ -65,8 +65,6 @@ type Config struct {
 	Deployment business.Deployment
 	// MarketURL is where the marketplace client returns to.
 	MarketURL *url.URL
-	// PublicURL is the service's own domain. Nil when it has none.
-	PublicURL *url.URL
 	Cookies   keys.Keygrip
 	Vault     *keys.Vault
 	Flags     Flags

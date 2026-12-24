@@ -18,6 +18,11 @@ export interface ConsentClientMetadata {
 export interface OidcInteraction {
   /** Set when a device code asked for it, so no authorization request can be started over. */
   deviceCode?: unknown;
+  /**
+   * Where the endpoints are when the authorization started on the OIDC service's own domain, e.g.
+   * `https://oidc.example.com`. The browser goes on there, not on this server's domain.
+   */
+  directUrl?: string;
   /** What the user has already answered in this authorization. */
   lastSubmission?: { login?: unknown };
   params: Record<string, unknown>;

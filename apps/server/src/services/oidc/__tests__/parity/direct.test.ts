@@ -1,0 +1,304 @@
+// @vitest-environment node
+import { decodeJwt } from 'jose';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { Browser, type Exchange, type RequestOptions } from './browser';
+import {
+  authorizeUrl,
+  codeOf,
+  insertApp,
+  interactionOf,
+  redeem,
+  type Tokens,
+  tokensOf,
+} from './flows';
+import { APP_URL, DIRECT_URL, startServices } from './services';
+
+const serverUrl = process.env.OIDC_PARITY_DATABASE_URL;
+const REDIRECT = 'https://app.test/callback';
+const app = { client_id: 'lca_app', redirect_uri: REDIRECT };
+
+describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
+  let running: Awaited<ReturnType<typeof startServices>>;
+
+  beforeAll(async () => {
+    running = await startServices(serverUrl!, 'direct');
+  }, 180_000);
+
+  afterAll(async () => {
+    await running?.stop();
+  });
+
+  beforeEach(async () => {
+    await running.database.reset();
+    await insertApp(running.database.pool);
+  });
+
+  /** One person's browser. It keeps the cookies of the two domains apart. */
+  const openBrowser = (userId?: string) => {
+    const web = new Browser(() => running.main.origin, userId, []);
+    const direct = new Browser(() => running.go.publicOrigin, undefined, []);
+    /** Follows redirects until a page has to be answered or the client gets its answer. */
+    const goOn = async (first: Exchange): Promise<Exchange> => {
+      const to = new URL(first.headers.location ?? '', APP_URL);
+      if (to.origin === DIRECT_URL) return goOn(await direct.follow(first));
+      const silent = /^\/oidc\/[\w-]+-sign-in\//.test(to.pathname);
+      return to.origin === APP_URL && silent ? goOn(await web.follow(first)) : first;
+    };
+    return {
+      answer: async (page: Exchange, consent = 'accept') => {
+        const uid = interactionOf(page);
+        if (!uid) throw new Error(`not a page: ${page.headers.location}`);
+        return goOn(await web.send('/oidc/consent', { form: { consent, uid } }));
+      },
+      authorize: async (changes: Record<string, string | undefined> = {}) =>
+        goOn(await direct.send(authorizeUrl({ ...app, ...changes }).replace('/oidc', ''))),
+      direct,
+      goOn,
+      web,
+    };
+  };
+  type Person = ReturnType<typeof openBrowser>;
+
+  const redeemDirectly = (person: Person, code: string) =>
+    person.direct.send('/token', {
+      form: {
+        ...app,
+        code,
+        code_verifier: 'v'.repeat(50),
+        grant_type: 'authorization_code',
+      },
+    });
+  const signIn = async (person: Person, changes?: Record<string, string>) => {
+    const page = await person.authorize(changes);
+    return tokensOf(await redeemDirectly(person, codeOf(await person.answer(page))));
+  };
+  const issuerOf = ({ access_token }: Tokens) => decodeJwt(access_token).iss;
+
+  it('describes itself where clients look for the issuer', async () => {
+    const { direct } = openBrowser();
+    for (const name of ['openid-configuration', 'oauth-authorization-server']) {
+      const { body } = await direct.send(`/.well-known/${name}`);
+      expect(body).toMatchObject({
+        authorization_endpoint: `${DIRECT_URL}/auth`,
+        device_authorization_endpoint: `${DIRECT_URL}/device/auth`,
+        issuer: DIRECT_URL,
+        jwks_uri: `${DIRECT_URL}/jwks`,
+        token_endpoint: `${DIRECT_URL}/token`,
+      });
+    }
+  });
+
+  it('asks for consent in LobeHub and issues tokens of its own issuer', async () => {
+    const person = openBrowser('user_a');
+    const page = await person.authorize();
+    expect(page.headers.location).toMatch(`${APP_URL}/oauth/consent/`);
+
+    const uid = interactionOf(page)!;
+    const details = await person.web.send(`/oidc/interaction/${uid}`);
+    expect(details.body).toMatchObject({ clientId: 'lca_app', prompt: 'consent', uid });
+
+    const end = await person.answer(page);
+    expect(end.headers.location).toMatch(REDIRECT);
+    expect(new URL(end.headers.location).searchParams.get('iss')).toBe(DIRECT_URL);
+
+    const tokens = tokensOf(await redeemDirectly(person, codeOf(end)));
+    expect(issuerOf(tokens)).toBe(DIRECT_URL);
+    expect(decodeJwt(tokens.id_token).iss).toBe(DIRECT_URL);
+    const accepted = await running.main.loginTokens.validateOIDCJWT(tokens.access_token);
+    expect(accepted).toMatchObject({ clientId: 'lca_app', userId: 'user_a' });
+    expect(person.direct.cookies.has('_session')).toBe(false);
+  });
+
+  it('keeps the issuer of a login, wherever it is renewed', async () => {
+    const person = openBrowser('user_a');
+    // A web app only gets a refresh token when it asks for consent.
+    const direct = await signIn(person, { prompt: 'consent' });
+    const form = { ...app, grant_type: 'refresh_token' };
+    const renewed = tokensOf(
+      await person.web.send('/oidc/token', {
+        form: { ...form, refresh_token: direct.refresh_token },
+      }),
+    );
+    expect(issuerOf(renewed)).toBe(DIRECT_URL);
+
+    // And the other way round.
+    const page = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+    let current = page;
+    while (interactionOf(current)) {
+      const answered = await person.web.send('/oidc/consent', {
+        form: { consent: 'accept', uid: interactionOf(current)! },
+      });
+      current = await person.web.follow(answered);
+    }
+    const forwarded = tokensOf(await redeem(person.web, codeOf(current), app));
+    expect(issuerOf(forwarded)).toBe(`${APP_URL}/oidc`);
+    const later = await person.direct.send('/token', {
+      form: { ...form, refresh_token: forwarded.refresh_token },
+    });
+    expect(issuerOf(tokensOf(later))).toBe(`${APP_URL}/oidc`);
+  });
+
+  it('lets a user pass who has allowed the client all of it before', async () => {
+    const person = openBrowser('user_a');
+    const less = { scope: 'openid profile' };
+    await signIn(person, less);
+
+    expect((await person.authorize(less)).headers.location).toMatch(REDIRECT);
+    // Each login has a grant of its own, so one can be revoked without the other.
+    const { rows } = await running.database.pool.query('SELECT id FROM oidc_grants');
+    expect(rows).toHaveLength(2);
+
+    expect((await openBrowser('user_a').authorize(less)).headers.location).toMatch(REDIRECT);
+    for (const [who, changes] of [
+      ['user_a', { ...less, prompt: 'consent' }],
+      ['user_a', { ...less, prompt: 'login' }],
+      ['user_a', { scope: 'openid profile email' }],
+      ['user_b', less],
+    ] as const) {
+      const page = await openBrowser(who).authorize(changes);
+      expect(interactionOf(page) ?? page.headers.location, JSON.stringify([who, changes])).toMatch(
+        /^[\w-]{43}$/,
+      );
+    }
+
+    await running.database.pool.query('DELETE FROM oidc_grants');
+    expect(interactionOf(await person.authorize(less))).toBeDefined();
+  });
+
+  it('makes the user confirm a program that anyone could pretend to be', async () => {
+    const person = openBrowser('user_a');
+    for (let round = 0; round < 2; round++) {
+      const page = await person.authorize({
+        client_id: 'lobehub-desktop',
+        redirect_uri: `${APP_URL}/oidc/callback/desktop`,
+      });
+      const { body } = await person.web.send(`/oidc/interaction/${interactionOf(page)}`);
+      expect(body).toMatchObject({ prompt: 'login' });
+      await person.answer(page);
+    }
+  });
+
+  it('only takes an answer from the browser that started the authorization', async () => {
+    const victim = openBrowser('user_a');
+    await signIn(victim); // so nothing would be asked any more
+
+    // The attacker starts, and makes the victim open the link.
+    const attacker = openBrowser();
+    const started = await attacker.direct.send(authorizeUrl(app).replace('/oidc', ''));
+    const answered = await victim.web.follow(started);
+    const back = answered.headers.location;
+    expect(back).toMatch(`${DIRECT_URL}/auth/`);
+
+    // The victim's browser has not started it.
+    const refused = await victim.direct.send(back);
+    expect(refused.headers.location).toMatch('/oauth/error');
+
+    // The attacker's browser has, but does not know the answer.
+    const uid = new URL(back).pathname;
+    for (const guess of [uid, `${uid}?answer=`, `${uid}?answer=${'a'.repeat(43)}`]) {
+      const stolen = await attacker.direct.send(guess);
+      expect(stolen.headers.location, guess).toMatch('/oauth/error');
+    }
+  });
+
+  it('starts over on the same domain when the account has changed meanwhile', async () => {
+    const person = openBrowser('user_a');
+    const page = await person.authorize();
+    person.web.userId = 'user_b';
+    const restarted = await person.web.send('/oidc/consent', {
+      form: { consent: 'accept', uid: interactionOf(page)! },
+    });
+    expect(restarted.headers.location).toMatch(`${DIRECT_URL}/auth?`);
+
+    const end = await person.answer(await person.goOn(restarted));
+    const { access_token } = tokensOf(await redeemDirectly(person, codeOf(end)));
+    expect(decodeJwt(access_token).sub).toBe('user_b');
+  });
+
+  it('sends a signed-out user to sign in first', async () => {
+    const page = await openBrowser().authorize();
+    const { pathname, searchParams } = new URL(page.headers.location, APP_URL);
+    expect(pathname).toBe('/signin');
+    expect(searchParams.get('callbackUrl')).toMatch('/oidc/session-sign-in/');
+  });
+
+  it('tells the client what the user or the request does not allow', async () => {
+    const person = openBrowser('user_a');
+    const errorOf = ({ headers }: Exchange) => new URL(headers.location).searchParams.get('error');
+
+    const page = await person.authorize();
+    expect(errorOf(await person.answer(page, 'deny'))).toBe('access_denied');
+    expect(errorOf(await person.authorize({ prompt: 'none' }))).toBe('login_required');
+  });
+
+  it('shows a device the page in LobeHub', async () => {
+    const person = openBrowser('user_a');
+    const ask = (target: string, options: RequestOptions) => person.direct.send(target, options);
+    const { body } = await ask('/device/auth', {
+      form: { client_id: 'lobehub-cli', scope: 'openid profile offline_access' },
+    });
+    const code = body as Record<string, string>;
+    expect(code.verification_uri).toBe(`${APP_URL}/oidc/device`);
+
+    let page = await person.web.send(`/oidc/device?user_code=${code.user_code}`);
+    page = await person.web.submitForm(page);
+    const { searchParams } = new URL(page.headers.location, APP_URL);
+    page = await person.web.send('/oidc/device', {
+      form: { confirm: 'yes', user_code: code.user_code, xsrf: searchParams.get('xsrf')! },
+    });
+    while (page.headers.location) {
+      const uid = interactionOf(page);
+      page = uid
+        ? await person.web.send('/oidc/consent', { form: { consent: 'accept', uid } })
+        : await person.web.follow(page);
+      if (page.headers.location?.includes('/device/success')) break;
+    }
+
+    const tokens = await ask('/token', {
+      form: {
+        client_id: 'lobehub-cli',
+        device_code: code.device_code,
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      },
+    });
+    expect(issuerOf(tokensOf(tokens))).toBe(DIRECT_URL);
+  });
+
+  it('believes nothing that only the main service may say', async () => {
+    const { direct } = openBrowser();
+    const headers = {
+      'x-lobe-oidc-credential': 'main-service-credential-of-32-characters',
+      'x-lobe-oidc-entry': 'lobehub.test',
+      'x-lobe-oidc-user': 'user_a',
+    };
+    const started = await direct.send(authorizeUrl(app).replace('/oidc', ''), { headers });
+    expect(started.headers.location).toMatch(`${APP_URL}/oidc/session-sign-in/`);
+    const { rows } = await running.database.pool.query('SELECT data FROM oidc_interactions');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].data).toMatchObject({ lobeHost: 'id.test' });
+    expect(JSON.stringify(rows)).not.toContain('user_a');
+
+    for (const path of [
+      '/oidc/auth',
+      '/oidc/token',
+      '/device',
+      '/',
+      '/lobehub.oidc.v1.TokenService/GetInternalKeys',
+    ])
+      expect((await direct.send(path, { headers })).status, path).toBe(404);
+  });
+
+  it('does not open an authorization of the main domain by its id', async () => {
+    const started = await openBrowser('user_a').web.send(authorizeUrl(app));
+    const uid = interactionOf(started)!;
+    const other = await openBrowser('user_b').web.send(`/oidc/interaction/${uid}`);
+    expect(other.status).toBe(400);
+  });
+
+  it('has nobody to sign out', async () => {
+    const { direct } = openBrowser();
+    const end = await direct.send('/session/end');
+    expect(end.headers.location).toBe(`${DIRECT_URL}/session/end/success`);
+  });
+});

@@ -59,6 +59,9 @@ func (s *interactions) GetInteraction(ctx context.Context, r *oidcv1.GetInteract
 	out := &oidcv1.GetInteractionResponse{
 		Uid: it.ID, Prompt: it.Prompt.Name, Params: params, Client: client, ForDevice: it.DeviceCode != "",
 	}
+	if it.Host != "" {
+		out.DirectUrl = s.oidc.DirectURL()
+	}
 	if it.Session != nil {
 		out.SessionAccountId = it.Session.AccountID
 	}

@@ -23,6 +23,8 @@ type Deployment struct {
 	// IssuerOrigin replaces the origin of AppURL in the issuer. Nil when the
 	// two are the same.
 	IssuerOrigin *url.URL
+	// PublicURL is the service's own domain. Nil when it has none.
+	PublicURL *url.URL
 	// Keys sign logins and internal tokens.
 	Keys *keys.Set
 }
@@ -187,7 +189,9 @@ type singleIssuer struct {
 	legacy string
 	// legacyHost still describes the legacy issuer to clients that ask there.
 	legacyHost string
-	keys       *keys.Set
+	// direct belongs to logins on the service's own domain. Empty without one.
+	direct string
+	keys   *keys.Set
 }
 
 func oneIssuer(d Deployment) (RulePolicy, error) {
@@ -195,15 +199,22 @@ func oneIssuer(d Deployment) (RulePolicy, error) {
 	if origin == nil {
 		origin = d.AppURL
 	}
-	return singleIssuer{
+	out := singleIssuer{
 		current:    clients.Origin(origin) + "/oidc",
 		legacy:     clients.Origin(d.AppURL) + "/oidc",
 		legacyHost: d.AppURL.Host,
 		keys:       d.Keys,
-	}, nil
+	}
+	if d.PublicURL != nil {
+		out.direct = clients.Origin(d.PublicURL)
+	}
+	return out, nil
 }
 
 func (p singleIssuer) ForNewGrant(_ context.Context, entry Entry, client *clients.Client) (Rules, error) {
+	if !entry.Forwarded {
+		return Rules{Issuer: p.direct, Keys: p.keys}, nil
+	}
 	if client == nil && entry.Host == p.legacyHost {
 		return Rules{Issuer: p.legacy, Keys: p.keys}, nil
 	}
@@ -219,8 +230,10 @@ func (p singleIssuer) ForRefresh(_ context.Context, grant *store.Grant) (Rules, 
 
 func (p singleIssuer) Issuers() []Rules {
 	out := []Rules{{Issuer: p.current, Keys: p.keys}}
-	if p.legacy != p.current {
-		out = append(out, Rules{Issuer: p.legacy, Keys: p.keys})
+	for _, issuer := range []string{p.legacy, p.direct} {
+		if issuer != "" && issuer != p.current {
+			out = append(out, Rules{Issuer: issuer, Keys: p.keys})
+		}
 	}
 	return out
 }

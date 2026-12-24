@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
 
@@ -19,6 +20,14 @@ type Reference struct {
 	Value     string
 	Signature string
 	UID       string
+}
+
+// DirectURL is where the endpoints are on the service's own domain, or "".
+func (p *Provider) DirectURL() string {
+	if p.config.Deployment.PublicURL == nil {
+		return ""
+	}
+	return clients.Origin(p.config.Deployment.PublicURL)
 }
 
 // Interaction returns what the user is asked.
@@ -49,8 +58,16 @@ func (p *Provider) Interaction(ctx context.Context, ref Reference) (*store.Inter
 	return it, nil
 }
 
+// answerParam carries the secret of an answer.
+const answerParam = "answer"
+
 // Answer records what the user answered, and returns where the browser goes on.
 // account is the user of the web app.
+//
+// On the service's own domain a cookie tells which browser started the
+// authorization, but not that the same one answered: somebody could start one,
+// have another user open the link, and go on with the answer. So the answer is
+// only good together with a secret that the answering browser takes along.
 func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result store.Result, account string) (string, error) {
 	if last := it.LastSubmission; last != nil && result.Error == "" {
 		if result.Login == nil {
@@ -61,7 +78,12 @@ func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result sto
 		}
 	}
 	it.Result = &result
-	return it.ReturnTo, p.store.SaveInteraction(ctx, it, account)
+	next := it.ReturnTo
+	if it.Host != "" {
+		it.Secret = newID()
+		next += "?" + encode([]pair{{answerParam, it.Secret}})
+	}
+	return next, p.store.SaveInteraction(ctx, it, account)
 }
 
 // Approve grants an account everything that an interaction asks for, and

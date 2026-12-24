@@ -120,11 +120,14 @@ func (r *request) consentPrompt() *openPrompt {
 	}
 	// Nothing tells which program receives the code of a desktop app, so the
 	// user has to confirm each one.
-	desktop := r.client.ID == desktopClientID || r.client.ID == lobotClientID
-	if desktop && !answered && (r.result == nil || r.result.Login == nil) {
+	if r.desktop() && !answered && (r.result == nil || r.result.Login == nil) {
 		it.add("desktop_client_prompt", "interaction_required", "desktop clients require End-User interaction")
 	}
 	return it
+}
+
+func (r *request) desktop() bool {
+	return r.client.ID == desktopClientID || r.client.ID == lobotClientID
 }
 
 // ask sends the user to the page for a question.
@@ -157,6 +160,10 @@ func (r *request) ask(open *openPrompt) error {
 	}
 	if r.session.temporary {
 		it.Host = r.entry.Host
+		if r.session.AccountID != "" {
+			// Tells the main service when another user answers the next question.
+			it.Session = &store.InteractionSession{AccountID: r.session.AccountID}
+		}
 	} else if r.session.AccountID != "" {
 		it.Session = &store.InteractionSession{
 			AccountID: r.session.AccountID, UID: r.session.UID, Cookie: r.session.ID, ACR: r.session.ACR, AMR: r.session.AMR,
@@ -165,7 +172,11 @@ func (r *request) ask(open *openPrompt) error {
 	if err := r.store.SaveInteraction(r.r.Context(), it, r.signedIn); err != nil {
 		return err
 	}
-	r.setCookie(interactionCookie, it.ID, "/")
+	if !r.session.temporary {
+		// It proves to the main service that this browser asks. On another domain
+		// it would not get there.
+		r.setCookie(interactionCookie, it.ID, "/")
+	}
 	r.setCookie(resumeCookie, it.ID, r.cookiePath()+path+it.ID)
 	return r.redirect(http.StatusSeeOther, r.pageFor(it))
 }
@@ -187,6 +198,11 @@ func (r *request) pageFor(it *store.Interaction) string {
 		page = "/oidc/extension-sign-in/"
 	case r.client.OwnSignIn:
 		page = "/oidc/app-sign-in/"
+	case r.session.temporary && it.Prompt.Name == "login" && !r.pending("login") && !r.desktop() && !r.client.Native():
+		// LobeHub knows who is signed in, so there is nothing to ask. A program on
+		// the user's computer or phone cannot be told apart from another one that
+		// pretends to be it, so there the user confirms.
+		page = "/oidc/session-sign-in/"
 	}
 	page = r.site() + page + it.ID
 	if locale := pageLocale(r.params.get("ui_locales")); locale != "" {

@@ -101,6 +101,7 @@ export class RemoteOidcBackend implements OidcBackend {
     const { response } = await this.find(uid);
     return {
       deviceCode: response.forDevice || undefined,
+      directUrl: response.directUrl || undefined,
       lastSubmission: response.loginSubmitted ? { login: true } : undefined,
       params: response.params ?? {},
       prompt: { name: response.prompt },

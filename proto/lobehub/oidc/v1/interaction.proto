@@ -76,6 +76,10 @@ message GetInteractionResponse {
   // Belongs to a device code, so there is no authorization request that could
   // be started over.
   bool for_device = 7;
+  // Where the endpoints are when the authorization started on the service's own
+  // domain, such as "https://oidc.example.com". Empty when it started below
+  // /oidc of the main service: then the browser stays on the domain it is on.
+  string direct_url = 8;
 }
 
 message CompleteInteractionRequest {

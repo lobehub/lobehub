@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -78,6 +79,15 @@ func (r *request) decide(done func() error) error {
 	open, err := r.openPrompt()
 	if err != nil {
 		return err
+	}
+	if open != nil && open.Name == "consent" {
+		allowed, err := r.allowedBefore()
+		if err != nil {
+			return err
+		}
+		if allowed {
+			open = nil
+		}
 	}
 	if open != nil {
 		return r.ask(open)
@@ -427,6 +437,39 @@ func (r *request) earlierGrant() (*store.Grant, error) {
 	return grant, r.store.SaveGrant(ctx, grant)
 }
 
+// allowedBefore tells whether the user has already allowed the client all that
+// it asks for now. In LobeHub's domain the session remembers the grant. Here an
+// earlier one counts, and the new authorization gets a grant of its own, so
+// that one can be revoked without the other.
+func (r *request) allowedBefore() (bool, error) {
+	if !r.session.temporary || r.account == nil || r.result != nil && r.result.Consent != nil {
+		return false, nil
+	}
+	ctx, fresh := r.r.Context(), r.grant
+	defer func() { r.grant = fresh }()
+	earlier, err := r.store.GrantsOfClient(ctx, r.account.ID, r.client.ID)
+	if err != nil {
+		return false, err
+	}
+	covers := func(it *store.Grant) bool {
+		r.grant = it
+		return it.Issuer == fresh.Issuer && len(r.consentPrompt().Reasons) == 0
+	}
+	if !slices.ContainsFunc(earlier, covers) {
+		return false, nil
+	}
+	allowed, err := r.host.ClientAccess(ctx, r.client.ID, r.account.ID)
+	if err != nil || !allowed {
+		return false, err
+	}
+	fresh.Meta = meta("Grant", newID(), grantTTL)
+	fresh.AddScope(r.knownScopes()...)
+	for _, target := range r.requested {
+		fresh.AddResourceScope(target.id, strings.Fields(within(r.params.scopes(), strings.Fields(target.scope)))...)
+	}
+	return true, r.store.SaveGrant(ctx, fresh)
+}
+
 // checkGranted refuses an authorization that would allow nothing.
 func (r *request) checkGranted() error {
 	denied := func(detail string) error {
@@ -488,6 +531,12 @@ func (r *request) takeAnswer(path string) (bool, error) {
 	}
 	if it == nil || (it.Host == "") != r.entry.Forwarded {
 		return false, invalidRequest("interaction session not found")
+	}
+	if it.Host != "" {
+		secret := r.r.URL.Query().Get(answerParam)
+		if it.Secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(it.Secret)) != 1 {
+			return false, invalidRequest("the answer is from another browser")
+		}
 	}
 	r.interaction = it
 	if it.Session != nil && it.Session.UID != "" && it.Session.UID != r.session.UID {

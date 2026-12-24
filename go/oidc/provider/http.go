@@ -143,6 +143,26 @@ func (p *Provider) Forwarded() http.Handler {
 	})
 }
 
+// Direct answers requests on the service's own domain, where the endpoints are
+// at the root. Nobody is signed in there: every authorization asks LobeHub who
+// the user is.
+func (p *Provider) Direct() http.Handler {
+	endpoints := p.endpoints()
+	endpoints["/.well-known/oauth-authorization-server"] = endpoints["/.well-known/openid-configuration"]
+	// The user enters the code of a device in LobeHub.
+	delete(endpoints, "/device")
+	delete(endpoints, "/device/:uid")
+	public := p.config.Deployment.PublicURL
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request := &request{
+			Provider: p, w: w, r: r,
+			entry: business.Entry{Host: public.Host},
+			base:  clients.Origin(public),
+		}
+		request.serve(endpoints, r.URL.Path)
+	})
+}
+
 // Headers that the main service adds to a request that it passes on.
 const (
 	// EntryHeader is the domain that the client used.

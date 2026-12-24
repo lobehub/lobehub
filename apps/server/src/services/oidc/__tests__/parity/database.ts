@@ -93,7 +93,19 @@ export const openDatabase = async (serverUrl: string, name: string) => {
       return state;
     },
     pool,
-    reset: () => pool.query(`TRUNCATE users, workspaces, ${TABLES.join(', ')} CASCADE`),
+    /**
+     * Leaves two users and nothing else. It goes without the foreign keys: they would lock nearly
+     * every table, which is too much for a server when several test files do it at once.
+     */
+    reset: () =>
+      pool.query(`BEGIN;
+        SET LOCAL session_replication_role = replica;
+        TRUNCATE ${TABLES.join(', ')};
+        DELETE FROM workspaces;
+        DELETE FROM users;
+        INSERT INTO users (id, email, full_name, email_verified) VALUES
+          ('user_a', 'a@example.com', 'Ann A', true), ('user_b', 'b@example.com', NULL, false);
+        COMMIT`),
     serviceUrl: service.toString(),
   };
 };

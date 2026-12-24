@@ -162,6 +162,8 @@ type Interaction struct {
 	// Host is the domain of an authorization that started on the service's own
 	// domain. Node never writes it.
 	Host string `json:"lobeHost,omitempty"`
+	// Secret is known to the browser that answered. Only with Host.
+	Secret string `json:"lobeSecret,omitempty"`
 }
 
 type InteractionSession struct {

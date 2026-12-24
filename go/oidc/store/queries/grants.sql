@@ -7,6 +7,10 @@ DELETE FROM oidc_grants WHERE id = $1;
 -- name: ListGrantsOfUser :many
 SELECT * FROM oidc_grants WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC;
 
+-- name: ListGrantsOfClient :many
+SELECT * FROM oidc_grants WHERE user_id = $1 AND client_id = $2 AND expires_at > now()
+ORDER BY created_at DESC LIMIT 20;
+
 -- name: SaveGrant :exec
 INSERT INTO oidc_grants (id, data, expires_at, user_id, client_id)
 VALUES (@id, @data, @expires_at, @user_id, @client_id)
