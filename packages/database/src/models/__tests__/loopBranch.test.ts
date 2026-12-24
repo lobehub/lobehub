@@ -53,4 +53,27 @@ describe('branch ownership', () => {
     expect(await branchHead(db, owner, topicId)).toEqual(head);
     expect(await branchHead(db, owner, topicId, threadId)).toEqual(head);
   });
+
+  // Its output is only stored while the mark of the topic names its run.
+  it('adds an external agent in a thread to the mark of a running turn, and keeps the turn', async () => {
+    const model = new TopicModel(db, userId);
+    const turn = { assistantMessageId: 'a', engine: 'go-v1' as const, operationId: 'op_go_turn' };
+    const mark = async (patch: object) => {
+      await model.updateMetadata(topicId, patch as never);
+      return (await model.findById(topicId))?.metadata?.runningOperation;
+    };
+    await model.updateMetadata(topicId, { runningOperation: turn });
+    const child = { assistantMessageId: 'b', operationId: 'op_external', threadId };
+
+    expect(await mark({ runningOperation: child })).toEqual({ ...turn, childOperations: [child] });
+    expect(await mark({ runningOperation: null })).toEqual({ ...turn, childOperations: [child] });
+    expect(
+      await mark({ runningOperation: { assistantMessageId: 'c', operationId: 'op_main' } }),
+    ).toEqual({ ...turn, childOperations: [child] });
+    expect(await model.settleRunningOperation(topicId, 'op_external')).toMatchObject({
+      status: 'settled',
+      threadId,
+    });
+    expect(await mark({})).toEqual({ ...turn, childOperations: [] });
+  });
 });
