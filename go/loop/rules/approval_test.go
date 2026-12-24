@@ -29,6 +29,8 @@ func policyOf(in *js.Object) *Policy {
 		HoldEmail:        in.Get("holdEmail") == true,
 		Widgets:          map[DryRun]*js.Object{},
 		WidgetGrants:     array(in.Get("grants")),
+		Renamed:          js.AsObject(in.Get("renamedTools")),
+		Manifests:        js.AsObject(in.Get("manifests")),
 	}
 	if widget := js.AsObject(in.Get("widget")); widget != nil {
 		policy.Widgets[DryRun{"w1", "v1"}] = widget

@@ -70,6 +70,22 @@ func TestAnswersNobodyWroteToAreDropped(t *testing.T) {
 	same(t, s.read(t, `SELECT jsonb_agg(id) FROM messages WHERE id IN ('host', 'own', 'said')`), `["said"]`)
 }
 
+// A file belongs to the first message that shows it, unless it is part of
+// something else or of somebody else.
+func TestFilesBelongToTheirMessage(t *testing.T) {
+	s := open(t)
+	s.seed(t)
+	turn := s.claim(t, 1)
+	s.exec(t, `INSERT INTO users (id) VALUES ('other')`)
+	s.exec(t, `INSERT INTO files (id, user_id, file_type, name, size, url, ref_type, ref_id) VALUES
+		('new', 'u', 'image/png', 'a', 1, 'a', 'message', NULL), ('sent', 'u', 'image/png', 'a', 1, 'a', 'message', 'q'),
+		('library', 'u', 'image/png', 'a', 1, 'a', 'library', NULL), ('old', 'u', 'image/png', 'a', 1, 'a', NULL, NULL),
+		('foreign', 'other', 'image/png', 'a', 1, 'a', 'message', NULL)`)
+	check(t, s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Files: []string{"new", "sent", "library", "old", "foreign"}}, &Progress{}, nil))
+	same(t, s.read(t, `SELECT jsonb_agg(file_id ORDER BY file_id) FROM messages_files WHERE message_id = 'a1'`), `["library","new","old","sent"]`)
+	same(t, s.read(t, `SELECT jsonb_object_agg(id, ref_id) FROM files`), `{"new":"a1","sent":"q","library":null,"old":null,"foreign":null}`)
+}
+
 // Every column a tool or a model can put cut text in.
 func TestCutTextDoesNotFailAWrite(t *testing.T) {
 	s := open(t)

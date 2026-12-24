@@ -29,6 +29,11 @@ WHERE f.id = ANY(@file_ids::text[]) AND f.user_id = @user_id
   AND f.workspace_id IS NOT DISTINCT FROM sqlc.narg(workspace_id)
 ON CONFLICT DO NOTHING;
 
+-- name: BindFiles :exec
+-- A file that was made for a message belongs to the first one that shows it.
+UPDATE files SET ref_id = @message_id, updated_at = now()
+WHERE id = ANY(@file_ids::text[]) AND user_id = @user_id AND ref_type = 'message' AND ref_id IS NULL;
+
 -- name: OpenToolMessages :exec
 INSERT INTO messages (id, role, content, parent_id, user_id, workspace_id, agent_id, group_id,
   topic_id, thread_id, metadata, created_at)

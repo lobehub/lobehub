@@ -3,6 +3,7 @@ package rules
 import (
 	"errors"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -22,7 +23,12 @@ var audits = map[string]func(arguments any, policy *Policy) (bool, error){
 	"pathScopeAudit":          auditPaths,
 }
 
-// auditActivation lets a run ask again for tools it already has.
+// approvalFree are built-in tools that anyone may activate: they read, compute,
+// or ask when they are called.
+var approvalFree = []string{"builtin-calculator", "builtin-knowledge-base", "builtin-skill-store"}
+
+// auditActivation lets a run ask again for tools it already has, and for those
+// that need no approval.
 func auditActivation(arguments any, policy *Policy) (bool, error) {
 	identifiers := array(get(arguments, "identifiers"))
 	enabled := map[string]bool{}
@@ -32,11 +38,17 @@ func auditActivation(arguments any, policy *Policy) (bool, error) {
 	for _, item := range identifiers {
 		identifier, ok := item.(string)
 		tool, _, _ := strings.Cut(identifier, nameSeparator)
-		if !ok || !enabled[identifier] && !enabled[tool] {
+		if !ok || !enabled[identifier] && !enabled[tool] && !slices.Contains(approvalFree, policy.tool(identifier)) && !policy.libraries(identifier) {
 			return true, nil
 		}
 	}
 	return len(identifiers) == 0, nil
+}
+
+// libraries reports whether this is the tool for documents and it also serves
+// the knowledge bases of this run.
+func (p *Policy) libraries(identifier string) bool {
+	return identifier == "lobe-agent-documents" && find(array(get(p.Manifests.Get(identifier), "api")), "name", "searchKnowledgeBase") != nil
 }
 
 // auditEmail lets a run answer in a thread, but not write to anyone else.

@@ -46,6 +46,8 @@ type Policy struct {
 	// Renamed maps the former identifiers of tools to the present ones. An
 	// approval remembered under either name counts.
 	Renamed *js.Object
+	// Manifests are the tools the run has or may activate, by identifier.
+	Manifests *js.Object
 }
 
 // Approval is the decision on one call.
@@ -165,11 +167,18 @@ func (p *Policy) remembered(call *js.Object) bool {
 
 // present is an `identifier/apiName` key under the tool's present identifier.
 func (p *Policy) present(key string) string {
-	identifier, api, found := strings.Cut(key, "/")
-	if name, ok := p.Renamed.Get(identifier).(string); ok && found {
-		return name + "/" + api
+	if identifier, api, found := strings.Cut(key, "/"); found {
+		return p.tool(identifier) + "/" + api
 	}
 	return key
+}
+
+// tool is the present identifier of a tool.
+func (p *Policy) tool(identifier string) string {
+	if name, ok := p.Renamed.Get(identifier).(string); ok {
+		return name
+	}
+	return identifier
 }
 
 func blacklisted(blacklist []any, policy string, arguments any) (bool, error) {

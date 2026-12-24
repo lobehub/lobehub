@@ -36,6 +36,23 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) error 
 	return err
 }
 
+const bindFiles = `-- name: BindFiles :exec
+UPDATE files SET ref_id = $1, updated_at = now()
+WHERE id = ANY($2::text[]) AND user_id = $3 AND ref_type = 'message' AND ref_id IS NULL
+`
+
+type BindFilesParams struct {
+	MessageID *string
+	FileIds   []string
+	UserID    string
+}
+
+// A file that was made for a message belongs to the first one that shows it.
+func (q *Queries) BindFiles(ctx context.Context, arg BindFilesParams) error {
+	_, err := q.db.Exec(ctx, bindFiles, arg.MessageID, arg.FileIds, arg.UserID)
+	return err
+}
+
 const correctCall = `-- name: CorrectCall :exec
 UPDATE messages SET tools = (
   SELECT jsonb_agg(CASE WHEN tool ->> 'id' = $1::text

@@ -195,6 +195,7 @@ func (p *plan) policy() *rules.Policy {
 		HoldEmail:        more.Get("holdEmail") == true,
 		WidgetGrants:     list(more.Get("widgetGrants")),
 		Renamed:          obj(p.input().Get("renamedTools")),
+		Manifests:        obj(p.tools.Get("manifestMap")),
 	}
 	if approval.BlacklistJson != nil {
 		value, _ := js.Parse(approval.GetBlacklistJson())

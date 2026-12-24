@@ -5,8 +5,10 @@ const { GeneralChatAgent } = load('packages/agent-runtime/src/agents/GeneralChat
 const { DEFAULT_SECURITY_BLACKLIST } = load('packages/agent-runtime/src/audit/defaultSecurityBlacklist.ts');
 const { InterventionChecker } = load('packages/agent-runtime/src/core/InterventionChecker.ts');
 const { dynamicInterventionAudits } = load('packages/builtin-tools/src/dynamicInterventionAudits.ts');
+const { APPROVAL_FREE_TOOL_IDS } = load('packages/builtin-tool-activator/src/index.ts');
 const { createAgentEmailOutboundAudit } = load('packages/builtin-tool-agent-email/src/index.ts');
 const { createDryRunAudit } = load('packages/builtin-tool-dashboard/src/index.ts');
+const { renamedBuiltinTools } = load('packages/types/src/index.ts');
 const { normalizePathForScope } = load('packages/tool-runtime/src/pathScope.ts');
 
 const PIECES = [
@@ -103,6 +105,14 @@ const base = (call: any, humanIntervention: unknown, userConfig: any) => ({ call
   for (const holdEmail of [true, false]) for (const given of [{ threadKey: 't' }, { threadKey: ' ' }, {}, null]) await audit('agentEmailOutboundAudit', given, { holdEmail });
   for (const regenerableOnly of [true, false, 'true', undefined]) await audit('cloudSandboxDeleteAudit', { regenerableOnly });
   for (const identifiers of [['files'], ['files____read'], ['files', 'web'], ['web'], [], undefined, [5]]) await audit('activateToolsAudit', { identifiers });
+  const renamedTools = renamedBuiltinTools();
+  const documents = (...names: string[]) => ({ api: names.map((name) => ({ name })) });
+  for (const identifiers of [
+    ...[...APPROVAL_FREE_TOOL_IDS, ...Object.keys(renamedTools), 'builtin-calculator____calculate', 'builtin-calculators', 'lobe-agent-documents', 'lobe-agent-documents____listDocuments'].map((id) => [id]),
+    ['builtin-calculator', 'files'], ['builtin-calculator', 'web'], ['lobe-agent-documents', 'builtin-knowledge-base'], ['builtin-calculator', 5],
+  ])
+    for (const own of [undefined, {}, documents(), documents('listDocuments'), documents('listDocuments', 'searchKnowledgeBase')])
+      await record('approval', { ...base({ arguments: JSON.stringify({ identifiers }) }, {}, { approvalMode: 'manual' }), manifests: { shell: { api: [{ name: 'run', humanIntervention: { dynamic: { type: 'activateToolsAudit', policy: 'required' } } }] }, ...(own && { 'lobe-agent-documents': own }) }, securityBlacklist: [], enabledToolIds: ['files'], renamedTools }, approve);
   const env = [{ connector: 'github' }, { name: 'N' }];
   const network = { allow: ['API.github.com ', ' '] };
   for (const manifest of [{}, { env }, { network }, { env, network }, { env: [{ connector: ' ' }] }, { network: { allow: [''] } }])

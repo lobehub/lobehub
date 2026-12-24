@@ -207,7 +207,10 @@ func attach(ctx context.Context, q *db.Queries, t Turn, id string, files []strin
 	if len(files) == 0 {
 		return nil
 	}
-	return q.AttachFiles(ctx, db.AttachFilesParams{MessageID: id, UserID: t.UserID, WorkspaceID: t.WorkspaceID, FileIds: files})
+	if err := q.AttachFiles(ctx, db.AttachFilesParams{MessageID: id, UserID: t.UserID, WorkspaceID: t.WorkspaceID, FileIds: files}); err != nil {
+		return err
+	}
+	return q.BindFiles(ctx, db.BindFilesParams{MessageID: &id, UserID: t.UserID, FileIds: files})
 }
 
 func saveProgress(ctx context.Context, q *db.Queries, t Turn, p Progress) error {
