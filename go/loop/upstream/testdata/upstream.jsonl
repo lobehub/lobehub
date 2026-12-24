@@ -1,0 +1,1231 @@
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":0}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":0}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":0}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":0}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":200}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":200}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":200}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":200}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":401}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":401}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":401}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":401}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":403}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":403}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":403}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":403}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":404}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":404}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":404}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":404}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":408}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":408}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":408}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":408}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":409}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":409}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":409}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":409}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":413}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":413}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":413}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":413}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":422}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":422}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":422}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":422}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":424}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":424}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":424}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":424}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"status":425}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":425}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":425}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":425}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":429}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":429}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":429}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":500}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":500}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":500}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":501}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":501}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":501}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":501}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":502}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":502}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":502}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":502}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":503}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":503}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":503}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":504}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":504}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":504}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":504}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":505}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":505}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":505}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":505}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":529}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":529}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":529}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":529}],"waits":[437.5,875,1750,3500]}
+{"client":"anthropic","headers":[["0",null],["1",null]],"kind":"retry","script":[{"status":500},{"status":200}],"waits":[437.5]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":429},{"status":0},{"status":401}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":400}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":429}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":503}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":500}],"waits":[]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":429}],"waits":[3000,3000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":503}],"waits":[3000,3000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":500}],"waits":[3000,3000]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":429}],"waits":[1500,1500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":503}],"waits":[1500,1500]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":500}],"waits":[1500,1500]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":429}],"waits":[7000,7000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":503}],"waits":[7000,7000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":500}],"waits":[7000,7000]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":429}],"waits":[20000,20000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":503}],"waits":[20000,20000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":500}],"waits":[20000,20000]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":429}],"waits":[1234,1234]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":503}],"waits":[1234,1234]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":500}],"waits":[1234,1234]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":429}],"waits":[2000,2000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":503}],"waits":[2000,2000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":500}],"waits":[2000,2000]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":429}],"waits":[2000,2000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":503}],"waits":[2000,2000]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":500}],"waits":[2000,2000]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":400}],"waits":[]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":429}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":503}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":500}],"waits":[437.5,875]}
+{"client":"anthropic","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":0}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":0}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":1,"script":[{"status":0}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":4,"script":[{"status":0}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":200}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":200}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":200}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":200}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":401}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":401}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":401}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":401}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":403}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":403}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":403}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":403}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":404}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":404}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":404}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":404}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":408}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":408}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":408}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":408}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":409}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":409}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":409}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":409}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":413}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":413}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":413}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":413}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":422}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":422}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":422}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":422}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":424}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":424}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":424}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":424}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":425}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":425}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":425}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":425}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":429}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":1,"script":[{"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":4,"script":[{"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":500}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":1,"script":[{"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":4,"script":[{"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":501}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":501}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":501}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":501}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":502}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":502}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":1,"script":[{"status":502}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":4,"script":[{"status":502}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":503}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":1,"script":[{"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":4,"script":[{"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":504}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":504}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":1,"script":[{"status":504}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","most":4,"script":[{"status":504}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":505}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":505}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":505}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":505}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"status":529}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=1"]],"kind":"retry","most":0,"script":[{"status":529}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":1,"script":[{"status":529}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","most":4,"script":[{"status":529}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"]],"kind":"retry","script":[{"status":500},{"status":200}],"waits":[25]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"status":429},{"status":0},{"status":401}],"waits":[500,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":429}],"waits":[3000,3000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":503}],"waits":[3000,3000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":500}],"waits":[3000,3000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":429}],"waits":[1500,1500]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":503}],"waits":[1500,1500]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":500}],"waits":[1500,1500]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":429}],"waits":[5500,6000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":503}],"waits":[5025,5050]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":500}],"waits":[5025,5050]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":429}],"waits":[5500,6000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":503}],"waits":[5025,5050]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":500}],"waits":[5025,5050]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":429}],"waits":[2000,2000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":503}],"waits":[2000,2000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":500}],"waits":[2000,2000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":429}],"waits":[2000,2000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":503}],"waits":[2000,2000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":500}],"waits":[2000,2000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":503}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":500}],"waits":[25,50]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":429}],"waits":[2222,2222]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":503}],"waits":[2222,2222]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":500}],"waits":[2222,2222]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":429}],"waits":[5500,6000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":503}],"waits":[5025,5050]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":500}],"waits":[5025,5050]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":400}],"waits":[]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":429}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":503}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":500}],"waits":[500,1000]}
+{"client":"aws","headers":[[null,"attempt=1; max=3"],[null,"attempt=2; max=3"],[null,"attempt=3; max=3"]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":400}],"waits":[500,1000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":0}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":0}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":0}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":0}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":200}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":200}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":200}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":200}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":401}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":401}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":401}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":401}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":403}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":403}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":403}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":403}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":404}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":404}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":404}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":404}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":408}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":408}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":408}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":408}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":409}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":409}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":409}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":409}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":413}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":413}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":413}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":413}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":422}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":422}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":422}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":422}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":424}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":424}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":424}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":424}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":425}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":425}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":425}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":425}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":500}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":501}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":501}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":501}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":501}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":502}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":502}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":502}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":502}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":503}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":504}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":504}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":504}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":504}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":505}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":505}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":505}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":505}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"status":529}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":529}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":1,"script":[{"status":529}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","most":4,"script":[{"status":529}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null]],"kind":"retry","script":[{"status":500},{"status":200}],"waits":[750]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"status":429},{"status":0},{"status":401}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":429}],"waits":[3000,3000,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":503}],"waits":[3000,3000,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":429}],"waits":[1500,1500,1500]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":503}],"waits":[1500,1500,1500]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":429}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":503}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":429}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":503}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":429}],"waits":[90000,90000,90000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":503}],"waits":[90000,90000,90000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":429}],"waits":[20000,20000,20000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":503}],"waits":[20000,20000,20000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":429}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":503}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":429}],"waits":[1234,1234,1234]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":503}],"waits":[1234,1234,1234]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":429}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":503}],"waits":[0,0,0]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":429}],"waits":[2000,2000,2000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":503}],"waits":[2000,2000,2000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":429}],"waits":[70000,70000,70000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":503}],"waits":[70000,70000,70000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":429}],"waits":[321,321,321]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":503}],"waits":[321,321,321]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":400}],"waits":[]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":429}],"waits":[]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":503}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null],[null,null],[null,null],[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":500}],"waits":[750,1500,3000]}
+{"client":"azure","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":0}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":0}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":0}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":0}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":200}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":200}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":200}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":200}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":401}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":401}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":401}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":401}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":403}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":403}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":403}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":403}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":404}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":404}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":404}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":404}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":408}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":408}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":408}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":408}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":409}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":409}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":409}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":409}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":413}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":413}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":413}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":413}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":422}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":422}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":422}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":422}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":424}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":424}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":424}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":424}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":425}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":425}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":425}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":425}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":501}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":501}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":501}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":501}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":502}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":502}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":502}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":502}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":504}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":504}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":504}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":504}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":505}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":505}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":505}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":505}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":529}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":0,"script":[{"status":529}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":1,"script":[{"status":529}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","most":4,"script":[{"status":529}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":500},{"status":200}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"status":429},{"status":0},{"status":401}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":400}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":429}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":503}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":500}],"waits":[]}
+{"client":"google","headers":[[null,null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":0}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":0}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":0}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":0}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":200}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":200}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":200}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":200}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":401}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":401}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":401}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":401}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":403}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":403}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":403}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":403}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":404}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":404}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":404}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":404}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":408}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":408}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":408}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":408}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":409}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":409}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":409}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":409}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":413}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":413}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":413}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":413}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":422}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":422}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":422}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":422}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":424}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":424}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":424}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":424}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"status":425}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":425}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":1,"script":[{"status":425}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":4,"script":[{"status":425}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":429}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":429}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":429}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":429}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":500}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":500}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":500}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":500}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":501}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":501}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":501}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":501}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":502}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":502}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":502}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":502}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":503}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":503}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":503}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":503}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":504}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":504}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":504}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":504}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":505}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":505}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":505}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":505}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":529}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","most":0,"script":[{"status":529}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","most":1,"script":[{"status":529}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null],["3",null],["4",null]],"kind":"retry","most":4,"script":[{"status":529}],"waits":[437.5,875,1750,3500]}
+{"client":"openai","headers":[["0",null],["1",null]],"kind":"retry","script":[{"status":500},{"status":200}],"waits":[437.5]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"status":429},{"status":0},{"status":401}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":429}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":503}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":500}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"true"},"status":400}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":429}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":503}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":500}],"waits":[]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-should-retry":"false"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":429}],"waits":[3000,3000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":503}],"waits":[3000,3000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":500}],"waits":[3000,3000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"3"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":429}],"waits":[1500,1500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":503}],"waits":[1500,1500]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":500}],"waits":[1500,1500]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"1.5"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":429}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":503}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":500}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"0"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":429}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":503}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":500}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"-4"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":429}],"waits":[90000,90000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":503}],"waits":[90000,90000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":500}],"waits":[90000,90000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"90"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":429}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":503}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":500}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"soon"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":429}],"waits":[7000,7000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":503}],"waits":[7000,7000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":500}],"waits":[7000,7000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"7 s"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":429}],"waits":[20000,20000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":503}],"waits":[20000,20000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":500}],"waits":[20000,20000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:09:04 GMT"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":429}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":503}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":500}],"waits":[0,0]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after":"Tue, 23 Dec 2025 12:08:24 GMT"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":429}],"waits":[1234,1234]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":503}],"waits":[1234,1234]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":500}],"waits":[1234,1234]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"1234"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":429}],"waits":[2000,2000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":503}],"waits":[2000,2000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":500}],"waits":[2000,2000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"0","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":429}],"waits":[2000,2000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":503}],"waits":[2000,2000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":500}],"waits":[2000,2000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"x","retry-after":"2"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":429}],"waits":[70000,70000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":503}],"waits":[70000,70000]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":500}],"waits":[70000,70000]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"retry-after-ms":"70000"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":429}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":503}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":500}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-ms-retry-after-ms":"321"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":429}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":503}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":500}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"2222"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":429}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":503}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":500}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-amz-retry-after":"9999"},"status":400}],"waits":[]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":429}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":503}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null],["1",null],["2",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":500}],"waits":[437.5,875]}
+{"client":"openai","headers":[["0",null]],"kind":"retry","script":[{"headers":{"x-amzn-errortype":"ThrottlingException:http://x"},"status":400}],"waits":[]}
+{"failure":{"errorType":"InvalidProviderAPIKey"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidProviderAPIKey"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InvalidGithubToken"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidGithubToken"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InvalidGithubCopilotToken"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidGithubCopilotToken"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InvalidBedrockCredentials"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidBedrockCredentials"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InvalidVertexCredentials"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidVertexCredentials"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"PermissionDenied"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"PermissionDenied"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"AccountDeactivated"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"AccountDeactivated"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"LocationNotSupportError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"LocationNotSupportError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"WorkspaceModelRestricted"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"WorkspaceModelRestricted"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"WorkspaceFrozenByAdmin"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"WorkspaceFrozenByAdmin"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"WorkspaceFrozenByRiskControl"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"WorkspaceFrozenByRiskControl"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InsufficientQuota"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InsufficientQuota"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"FreePlanLimit"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"FreePlanLimit"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InsufficientBudgetForModel"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InsufficientBudgetForModel"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"SubscriptionPlanLimit"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"SubscriptionPlanLimit"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InsufficientBudgetForAgentRunFee"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InsufficientBudgetForAgentRunFee"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"WorkspaceSubscriptionInactive"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"WorkspaceSubscriptionInactive"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareSpendLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareSpendLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareFundingExhausted"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareFundingExhausted"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareMessageLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareMessageLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareFileStorageExceeded"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareFileStorageExceeded"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ManagedDeviceEnded"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ManagedDeviceEnded"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ManagedDeviceFrozen"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ManagedDeviceFrozen"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"RateLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"RateLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderServiceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderServiceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"NoAvailableChannel"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"NoAvailableChannel"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"OllamaServiceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"OllamaServiceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ComfyUIServiceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ComfyUIServiceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"AgentConcurrencyLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"AgentConcurrencyLimitExceeded"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ModelNotFound"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ModelNotFound"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ExceededContextWindow"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ExceededContextWindow"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"ExceededToolLimit"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ExceededToolLimit"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"CapabilityNotSupported"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"CapabilityNotSupported"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InvalidRequestFormat"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidRequestFormat"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"RequestBodyTooLarge"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"RequestBodyTooLarge"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"ExceededImageLimit"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ExceededImageLimit"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InputFileTooLarge"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InputFileTooLarge"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"LobeHubModelDeprecated"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"LobeHubModelDeprecated"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"SharePromptTooLong"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"SharePromptTooLong"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareAttachmentTooLarge"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareAttachmentTooLarge"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareHeterogeneousAgentUnsupported"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareHeterogeneousAgentUnsupported"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"AgentShareProviderNotSupported"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"AgentShareProviderNotSupported"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ChannelAttachmentUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ChannelAttachmentUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ContentModeration"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ContentModeration"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderNetworkError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderNetworkError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"RemoteMediaDownloadTimeout"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"RemoteMediaDownloadTimeout"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ClientLlmExecutorLost"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ClientLlmExecutorLost"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ClientLlmTimeout"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ClientLlmTimeout"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderStreamInterrupted"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderStreamInterrupted"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ShareHeteroDeviceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ShareHeteroDeviceUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"StreamChunkError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"StreamChunkError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"OperationInactivityTimeout"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"OperationInactivityTimeout"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ConversationParentMissing"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ConversationParentMissing"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"DatabasePersistError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"DatabasePersistError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"StateStorePersistError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"StateStorePersistError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ContextEnginePipelineError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ContextEnginePipelineError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"StateStoreReadError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"StateStoreReadError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"HarnessJsonParseError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"HarnessJsonParseError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"LlmStepTimeout"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"LlmStepTimeout"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"AgentRuntimeError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"AgentRuntimeError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderBizError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderBizError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderNoImageGenerated"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderNoImageGenerated"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"OllamaBizError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"OllamaBizError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ComfyUIBizError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ComfyUIBizError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ComfyUIEmptyResult"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ComfyUIEmptyResult"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ComfyUIUploadFailed"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ComfyUIUploadFailed"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ComfyUIWorkflowError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ComfyUIWorkflowError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ComfyUIModelError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ComfyUIModelError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderContentPolicyViolation"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderContentPolicyViolation"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"UpstreamGatewayError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"UpstreamGatewayError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"UpstreamMalformedResponse"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"UpstreamMalformedResponse"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"UpstreamHttpError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"UpstreamHttpError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ModelEmptyCompletion"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ModelEmptyCompletion"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ModelRefusal"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ModelRefusal"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ModelOutputLimitReached"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ModelOutputLimitReached"},"kind":"fallback","stop":true}
+{"failure":{"errorType":"InvalidOllamaArgs"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidOllamaArgs"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"InvalidComfyUIArgs"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"InvalidComfyUIArgs"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"UserConfigError"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"UserConfigError"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"NoAvailableProvider"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"NoAvailableProvider"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ConnectionCheckFailed"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ConnectionCheckFailed"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ProviderBaseURLBlocked"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ProviderBaseURLBlocked"},"kind":"fallback","stop":false}
+{"failure":{"errorType":"ClientLlmExecutorUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota","status":429},"errorType":"ClientLlmExecutorUnavailable"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"no"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"no","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"no","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Your API key is wrong"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Your API key is wrong","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Your API key is wrong","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"BILLING hard limit"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"BILLING hard limit","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"BILLING hard limit","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"at capacity"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"at capacity","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"at capacity","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"403 Forbidden"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"403 Forbidden","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"403 Forbidden","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"rate limit reached"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"rate limit reached","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"rate limit reached","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Request timed out."},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Request timed out.","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Request timed out.","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"connection timeout"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"connection timeout","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"connection timeout","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"the engine is overloaded"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"the engine is overloaded","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"the engine is overloaded","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Permission Denied"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Permission Denied","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Permission Denied","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota used up"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota used up","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"quota used up","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"model not found"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"model not found","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"model not found","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"temporarily unavailable"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"temporarily unavailable","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"temporarily unavailable","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"too many requests"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"too many requests","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"too many requests","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"unauthorized"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"unauthorized","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"unauthorized","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"unable to process input image"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"unable to process input image","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"unable to process input image","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Failed to decode image data"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Failed to decode image data","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Failed to decode image data","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"prompt is too long: 9 tokens"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"prompt is too long: 9 tokens","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"prompt is too long: 9 tokens","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"maximum context length is 8"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"maximum context length is 8","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"maximum context length is 8","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid schema for response_format"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid schema for response_format","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid schema for response_format","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Invalid input"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Invalid input","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Invalid input","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"messages with role tool"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"messages with role tool","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"messages with role tool","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"missing required parameter: x"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"missing required parameter: x","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"missing required parameter: x","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"tool_choice"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"tool_choice","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"tool_choice","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"unsupported parameter"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"unsupported parameter","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"unsupported parameter","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"request too large for model"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"request too large for model","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"request too large for model","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"does not support parameter"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"does not support parameter","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"does not support parameter","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"assistant message prefill"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"assistant message prefill","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"assistant message prefill","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"conversation must end with a user message"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"conversation must end with a user message","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"conversation must end with a user message","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"expected a string"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"expected a string","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"expected a string","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"input is too long"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"input is too long","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"input is too long","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"input tokens exceed 5"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"input tokens exceed 5","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"input tokens exceed 5","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid type for x"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid type for x","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid type for x","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"maximum allowed number of input tokens"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"maximum allowed number of input tokens","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"maximum allowed number of input tokens","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"maximum input length"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"maximum input length","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"maximum input length","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"request body too large"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"request body too large","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"request body too large","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"schema validation error"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"schema validation error","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"schema validation error","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"too many input tokens"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"too many input tokens","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"too many input tokens","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"unrecognized request argument"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"unrecognized request argument","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"unrecognized request argument","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"prompt is too long, quota used up"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"prompt is too long, quota used up","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"prompt is too long, quota used up","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"accountdeactivated"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"accountdeactivated"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"accountdeactivated","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"accountdeactivated","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["accountdeactivated"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"DeploymentNotFound"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"DeploymentNotFound"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"DeploymentNotFound","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"DeploymentNotFound","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["DeploymentNotFound"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"invalid_api_key"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"invalid_api_key"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"invalid_api_key","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"invalid_api_key","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["invalid_api_key"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"InvalidAPIKey"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"InvalidAPIKey"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"InvalidAPIKey","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"InvalidAPIKey","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["InvalidAPIKey"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"insufficient_quota"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"insufficient_quota"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"insufficient_quota","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"insufficient_quota","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["insufficient_quota"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"model_not_found"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"model_not_found"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"model_not_found","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"model_not_found","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["model_not_found"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"quota_exceeded"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"quota_exceeded"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"quota_exceeded","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"quota_exceeded","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["quota_exceeded"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"rate_limit_exceeded"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"rate_limit_exceeded"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"rate_limit_exceeded","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"rate_limit_exceeded","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["rate_limit_exceeded"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"InsufficientQuota"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"InsufficientQuota"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"InsufficientQuota","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"InsufficientQuota","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["InsufficientQuota"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"context_length_exceeded"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"context_length_exceeded"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"context_length_exceeded","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"context_length_exceeded","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["context_length_exceeded"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_request_error"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"invalid_request_error"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_request_error","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_request_error","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["invalid_request_error"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_schema"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"invalid_schema"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_schema","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_schema","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["invalid_schema"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_type"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"invalid_type"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_type","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_type","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["invalid_type"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_value"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"invalid_value"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_value","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"invalid_value","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["invalid_value"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"json_schema_validation_error"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"json_schema_validation_error"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"json_schema_validation_error","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"json_schema_validation_error","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["json_schema_validation_error"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"string_above_max_length"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"string_above_max_length"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"string_above_max_length","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"string_above_max_length","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["string_above_max_length"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"content_filter"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"content_filter"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"content_filter","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"content_filter","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":["content_filter"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"Content_Policy_Violation"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"type":"Content_Policy_Violation"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"Content_Policy_Violation","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"Content_Policy_Violation","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":["Content_Policy_Violation"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"rate_limit_exceeded_x"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"type":"rate_limit_exceeded_x"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"code":"rate_limit_exceeded_x","message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"code":"rate_limit_exceeded_x","statusCode":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":["rate_limit_exceeded_x"],"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":400,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":400,"code":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":401,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":401,"code":401},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":402},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":402,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":402,"code":402},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":403},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":403,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":403,"code":403},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":404},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":404,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":404,"code":404},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":408},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":408,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":408,"code":408},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":409},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":409,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":409,"code":409},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":413},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":413,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":413,"code":413},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":422},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":422,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":422,"code":422},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":423},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":423,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":423,"code":423},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":425},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":425,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":425,"code":425},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"error":{"httpStatusCode":429,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","statuscode":429,"code":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"invalid request","status":500},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":500,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":500,"code":500},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":503},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":503,"message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":503,"code":503},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","status":"429"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"error":{"httpStatusCode":"429","message":"invalid request"}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","statuscode":"429","code":"429"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"choices":[{"finish_reason":"content_filter"}],"status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"a":{"b":{"c":"quota","d":"invalid request"}}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"a":{"b":{"c":{"d":"quota"}}}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"a":{"b":{"c":"invalid request"}}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"a":{"b":{"c":{"d":"invalid request"}}}},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"headers":{"x":"quota"},"message":"invalid request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","stack":"quota"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid request","quota":1},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"invalid","other":"request"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":null,"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":"invalid request","errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"64b927a24b0147309a59ea9f:bab5718bd89b1a4eda4a461849302cf7:a032bdc3b8aa54351fbfb822a8c465d30d14023ba66094826dc27e9ff86b9ca255ef54833ecf89946ef94c146ec2a531831d8a1ca8","secret":"EBAQEBAQEBAQEBAQEBAQEA=="}
+{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"17b257d3a489d9a5cbd9c35d:704f2f106d157072c6301e7a2eec367d:b64764ae1de350f9830583369f028fe9c58053b30ed26baf5c6185ab814f33fb8525e0f8f2840ad3b38468cbbf53669cee1d3416e8","secret":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY"}
+{"fields":"{\"apiKey\":\"fake-密钥-🔑\",\"baseURL\":\"http://x/\\\"\"}","kind":"vault","sealed":"f10efa63aa3d7b280809dc09:ddb8a52d8aad5f0f909897581466d24f:61e1a621af557502d787b2af35dc91ec795c448f16183f96d0966fddd43a09f69895b994918f2302136396508153d840b2a6927bd4","secret":"ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA="}

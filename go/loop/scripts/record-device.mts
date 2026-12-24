@@ -1,0 +1,249 @@
+/**
+ * Records how LobeHub's TypeScript engine calls a tool on a device: what the
+ * device gets, and what the model and the database get back.
+ *
+ *   tsx --tsconfig ../tsconfig.json loop/scripts/record-device.mts <seed> <rounds> > calls.jsonl.gz
+ *
+ * The device gateway is the only part that is replaced: `fetch` answers for it.
+ */
+import { createRequire } from 'node:module';
+
+// The gateway only has to exist. Nothing is sent to it.
+process.env.DEVICE_GATEWAY_URL = 'http://device-gateway.test';
+process.env.DEVICE_GATEWAY_SERVICE_TOKEN = 'service';
+const { chance, int, load, maybe, pick, record, rounds, some } = createRequire(import.meta.url)('./rules/kit.cts');
+
+const server = 'apps/server/src/services';
+const { ToolExecutionService } = load(`${server}/toolExecution/index.ts`);
+const { BuiltinToolsExecutor } = load(`${server}/toolExecution/builtin.ts`);
+const { detectUnboundedSearch, buildUnboundedSearchResult } = load(`${server}/toolExecution/serverRuntimes/unboundedSearch.ts`);
+const { buildAgentFileScanRequest } = load(`${server}/toolExecution/serverRuntimes/agentFileDiscovery.ts`);
+const { completeDeferredShell } = load(`${server}/agentRuntime/AgentRuntimeService/asyncShellResult.ts`);
+const { parkAsyncShell } = load('apps/server/src/modules/AgentRuntime/asyncShellPark.ts');
+const { resolveRunAgentFiles } = load('apps/server/src/modules/AgentRuntime/executors/resolveRunProjectSkills.ts');
+const { describeGatewayResponseFailure } = load('packages/device-gateway-client/src/deviceTransportError.ts');
+const { extractCommandFileTargets } = load('packages/tool-runtime/src/commandFileTargets.ts');
+const { checkToolArguments } = load('packages/utils/src/checkToolArguments.ts');
+const { LocalSystemManifest } = load('packages/builtin-tool-local-system/src/index.ts');
+const { BrowserManifest } = load('packages/builtin-tool-browser/src/index.ts');
+const { AuvManifest } = load('packages/builtin-tool-auv/src/index.ts');
+
+const MANIFESTS: any[] = [LocalSystemManifest, BrowserManifest, AuvManifest];
+/** A database that only holds the device of the workspace, which is still shared. */
+const serverDB = { query: { devices: { findFirst: async () => ({}) } } };
+
+let sent: any;
+let reply: { body?: unknown; status?: number };
+globalThis.fetch = (async (target: any, init: any) => {
+  const url = String(target);
+  const body = init?.body ? JSON.parse(init.body) : {};
+  if (url.endsWith('/api/device/tool-call')) {
+    sent = body.toolCall;
+    return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
+  }
+  // Both tools are offered by whichever client is asked for its abilities.
+  const systemInfo = { supportedTools: ['lobe-browser', 'lobe-computer-use'] };
+  if (url.includes('system-info')) return Response.json({ success: true, systemInfo });
+  return Response.json({ devices: [{ channels: [{ channel: 'desktop', connectedAt: 1 }], connectedAt: 1, deviceId: 'd1' }], success: true });
+}) as typeof fetch;
+
+const POSIX = ['/work/app', '/work/app/', '/work', '/', '/Users/me', '/home/me/code', '/work/my app'];
+const WINDOWS = ['C:\\work\\app', 'C:\\', 'c:/work', 'C:\\Users\\me', '\\\\host\\share\\dir'];
+const DIRECTORIES = [...POSIX, ...POSIX, ...WINDOWS, undefined];
+const FILES = [
+  'a.txt', 'pkg/a.txt', './a.txt', '../other/b.md', '/work/app/a.txt', '/work/app/pkg/b.ts', '/etc/hosts', '~/notes.md', 'src\\main.c', 'C:\\work\\app\\x.c',
+  'c:/work/y.c', 'C:rel.txt', '/work//app/./z', '..', '/', '', '  ', 'dir/', '\\\\host\\share\\dir\\f', '$HOME/x', 'a*.txt', '/dev/null', '-', 'file with space', 'ünï/é.txt', '/a.txt', '//x/y',
+];
+const quote = (text: string) => pick([text, `'${text}'`, `"${text}"`, text.replaceAll(' ', '\\ ')]);
+const file = () => quote(pick(FILES));
+const ROOTS = ['.', './', '~', '~/', '/', '/Users/me', '/Users', '/home/me/', '$HOME', '${HOME}', '/root', '~bob', 'C:\\Users\\me', 'C:/', '%USERPROFILE%', 'src', '/work/app', '/work/app/', '..', '/Volumes', '-', '~/code', '/Users/me/code', '\\~'];
+const root = () => pick([(x: string) => x, (x: string) => x, quote])(pick(ROOTS));
+
+/** Commands put together from the parts the two command readers look at. */
+const word = () => pick(['foo', "'a b'", '"x$y"', '-n', '20', '-e', 's/a/b/', '-c', '*.ts', '&&', 'x;', '-', '--', "it's", '"open', 'a\\', '\\', '#', '🙂', 'é', '\u00a0', '=', 'A=1', '1', '+5', '<<<', '$(date)', '`x`', '{}', '\\;', '!']);
+const redirect = () => pick([() => `> ${file()}`, () => `>>${file()}`, () => '2>&1', () => `2> ${file()}`, () => `< ${file()}`, () => `<${file()}`, () => `&>${file()}`, () => '>', () => '> /dev/null', () => '>&2'])();
+const search = () => pick([
+  () => `grep ${pick(['-r', '-R', '-rn', '-n', '--recursive', '-rl', '-rnE', '-d recurse', '--directories=recurse', '-rne', '-nr -A 3', '-rA3', '-ri --include=*.ts', '--exclude-dir=node_modules -r', '--exclude-dir node_modules -rn', '-r --exclude-dir={a,b}', '-rh', '-rf pats', ''])} ${pick(['foo', "'a b'", '-e foo', '--regexp=foo', '', '-- -x'])} ${some(2, root).join(' ')}`,
+  () => `${pick(['rgrep', 'egrep -r', 'fgrep -R', '/usr/bin/grep -r', 'ggrep -r'])} foo ${some(2, root).join(' ')}`,
+  () => `${pick(['find', 'gfind', '/usr/bin/find'])} ${pick(['', '-L', '-H', '-O3', '-D tree', '-D'])} ${some(2, root).join(' ')} ${pick(['', '-name x', '-maxdepth 1', '-maxdepth 2 -name x', '-maxdepth 3', '-maxdepth', '-maxdepth 0x1', '-maxdepth ""', '\\( -name a \\)', '! -name x', '-type f -exec grep foo {} \\;', '-maxdepth -1'])}`,
+  () => `${pick(['rg', 'ag'])} ${pick(['', '-n', '-i', '--files', '-g "*.ts"', '-e foo', '-t ts', '-C 3', '-C', '--context 3', '-A3', '-g', '--glob=!x', '-l', '-uu', '--type-list', '-G ts', '--ignore', '--hidden', '-e', '-f pats', '--regexp', '--max-depth 1', '-tn', '-nC2'])} ${pick(['foo', "'a b'", ''])} ${some(2, root).join(' ')}`,
+  () => `${pick(['fd', 'fdfind'])} ${pick(['', '-e ts', '-t f', '-h', '--help', '-V', '-H', '-x echo', '--exec echo', '-X rm', '-C ~', '--base-directory /', '--base-directory=~ ', '--search-path ~', '--search-path=/', '-d 1', '-He', '-C src'])} ${pick(['foo', '', "'.*'", '.'])} ${some(2, root).join(' ')}`,
+])();
+const read = () => `${pick(['cat', 'head', 'tail', 'less', 'sed', 'nl', 'tee', 'bat', '/bin/cat', 'more'])} ${some(4, () => pick([file, file, word])()).join(' ')}`;
+const wrap = (command: string) => pick([
+  () => command, () => command, () => command, () => `sudo ${command}`, () => `sudo -u bob ${command}`, () => `FOO=1 ${command}`, () => `time ${command}`, () => `env -i A=1 ${command}`, () => `nohup ${command} &`, () => `(${command})`,
+  () => `bash -c '${command.replaceAll("'", '"')}'`, () => `sh -lc "${command.replaceAll('"', "'")}"`, () => `/bin/zsh -c ${command.split(' ')[0]}`, () => `bash -c "sh -c '${command.replaceAll(/["']/g, '')}'"`, () => `$(${command})`, () => `\`${command}\``, () => `caffeinate -i ${command}`, () => `nice -n 5 ${command}`, () => `command ${command}`, () => `bash script.sh ${command}`,
+])();
+const part = (): string => pick([search, search, read, read, () => `cd ${root()}`, () => `cd ${file()}`, () => `pushd ${file()}`, () => 'cd', () => 'cd -', () => `cd -P ${file()}`, () => 'cd $X', () => `echo ${word()} ${redirect()}`, () => `${read()} ${redirect()}`, () => some(5, word).join(' '), () => `cat <<${pick(['EOF', "'EOF'", '-EOF', '"EOF"', ' EOF', '-  EOF', 'EOF > a.txt'])}\n${pick(['cat x', '\tcat ~/y\n', 'grep -r foo ~', ''])}\n${pick(['EOF', '\tEOF', 'EOF ', ''])}\n${read()}`, () => 'ls -la', () => 'pwd', () => 'git status'])();
+const command = () => {
+  let text = wrap(part());
+  for (let n = pick([0, 0, 1, 1, 2, 3]); n > 0; n--) text += pick([' && ', ' || ', '; ', ' | ', '\n', ' & ', ' |& ', '&&', '|', ' ; ', '\r\n', '\\\n', '\t']) + wrap(part());
+  return text;
+};
+
+const known = () => ({
+  instructionPaths: some(3, () => pick(['/work/app/AGENTS.md', '/work/CLAUDE.md', 'C:\\work\\AGENTS.md', '/AGENTS.md', 'AGENTS.md'])),
+  skillNames: some(2, () => pick(['deploy', 'Review', 'écrit'])),
+  ...maybe({ disabledSkillIds: () => some(2, () => pick(['project:lint', 'project:deploy', 'other'])) }),
+});
+const discovered = () => ({
+  deviceId: pick(['d1', 'd1', 'd2']),
+  dirs: some(2, () => pick(['/work/app/pkg', '/etc', '/work/other'])),
+  instructionPaths: some(2, () => pick(['/work/app/pkg/AGENTS.md', '/etc/AGENTS.md'])),
+  skills: some(2, () => ({ description: 'd', location: '/x/SKILL.md', name: pick(['lint', 'Pack']) })),
+});
+/** What a run knows of the files of its device, by the function that says so. */
+const runFiles = (input: any) => resolveRunAgentFiles({
+  binding: { device: { systemInfo: { workingDirectory: input.device.workingDirectory } } },
+  discoveredAgentFiles: input.step.discoveredAgentFiles,
+  plan: { skills: { skills: (input.device.skillNames ?? []).map((name: string) => ({ name })) } },
+  world: { disabledPluginIds: input.device.disabledSkillIds, projectInstructions: (input.device.instructionPaths ?? []).map((path: string) => ({ path })) },
+}, input.device.id);
+
+const scan = () => pick([
+  null, 'x', {}, { dirs: [] }, { dirs: 'x' },
+  {
+    dirs: ['/work/app/pkg', ...some(1, () => pick([1, '/etc']))], outcome: 'ok', durationMs: 3,
+    ...maybe({
+      instructions: () => some(3, () => ({ ...maybe({ content: () => pick(['Be kind', '', 7]), path: () => pick(['/work/app/AGENTS.md', '/work/app/pkg/AGENTS.md', '/etc/CLAUDE.md', 1]), source: () => pick(['CLAUDE.md', 2]) }, 0.85) })),
+      skills: () => some(4, () => ({ ...maybe({ description: () => pick(['Does it', '  padded ', ' ', 3]), name: () => pick(['lint', 'LINT', 'deploy', 'Pack', 'new', 5]), path: () => pick(['/s/SKILL.md', 1]) }, 0.9), ...maybe({ disableModelInvocation: () => pick([true, false]), scope: () => pick(['device', 'project']) }, 0.2) })),
+    }, 0.9),
+  },
+]);
+const shellState = () => ({
+  ...maybe({ commandId: () => pick(['sh_1', 'sh_1', 'sh_1', '', 7]) }, 0.8),
+  ...maybe({ shell_id: () => 'sh_2', exitCode: () => pick([0, 1, 127, null, '1']), exit_code: () => pick([0, 2]), error: () => pick(['boom', '', null, 'Shell ID sh_1 not found', 'shell id sh_1 belongs to another running app', { a: 1 }]), success: () => chance(0.5), signal: () => pick(['SIGKILL', '']), outputFiles: () => pick([{ stdout: { path: '/tmp/out' } }, { stdout: 'x' }, []]), output_files: () => ({ stdout: { path: '/tmp/out2' } }), stdout: () => 'text' }, 0.15),
+  ...maybe({ completionWatch: () => pick([true, true, 'yes', false]), isBackground: () => pick([true, true, false]), running: () => pick([true, true, false, 'x']) }, 0.6),
+});
+const answer = (api: string) => {
+  const state = pick([undefined, null, 'text', 3, [], {}, { a: 1, b: null }, { mcpApp: { resourceUri: 'ui://x' }, content: [] }, ...(api === 'runCommand' ? [shellState(), shellState(), shellState(), shellState(), shellState()] : [])]);
+  const scanned = state && typeof state === 'object' && !Array.isArray(state) && chance(0.6) ? { ...state, agentFileScan: scan() } : state;
+  return {
+    content: pick(['done', 'done', '', 'Shell command timed out', 'fetch failed: ECONNRESET', '403', ...(chance(0.3) ? [null, { a: [1, 'é<>'] }, 5, undefined] : [])]),
+    ...(chance(0.35) ? { error: pick(['boom', '', 'timed out after 3s', 'Forbidden', null, { code: 'ENOENT', message: 'no such file' }, { message: 'rate limit' }, { status: 403 }, 7]) } : {}),
+    state: scanned,
+    success: pick([true, true, true, false, false, ...(chance(0.1) ? [undefined] : [])]),
+  };
+};
+
+const ARGUMENTS: Record<string, () => any> = {
+  editFile: () => ({ file_path: pick(FILES), old_string: 'a', new_string: 'b' }),
+  readFile: () => ({ path: pick(FILES), ...maybe({ loc: () => [0, 10] }) }),
+  writeFile: () => ({ path: pick(FILES), content: 'x <y> & "z" \u2028 🙂' }),
+  runCommand: () => ({
+    command: chance(0.9) ? command() : pick([undefined, 5, null]),
+    ...maybe({ description: () => pick(['Say hi', '  ', '']), run_in_background: () => pick([true, false, 'true']), timeout: () => 5000 }, 0.4),
+    ...maybe({ env: () => pick([{ A: '1', LOBEHUB_TOPIC_ID: 'mine' }, 'ab', null, []]), sandbox: () => pick([true, false]), sandboxNetwork: () => true, sandboxRoot: () => '/', topicId: () => 'mine', agentId: () => 'x' }, 0.08),
+  }),
+  globFiles: () => ({ pattern: '**/*.ts', ...maybe({ scope: () => pick(['.', 'src', null, '', '/etc']) }) }),
+};
+const argumentsOf = (api: string) => {
+  const made = (ARGUMENTS[api] ?? (() => maybe({ path: () => 'a', scope: () => pick(['.', 'src', null, '', '/etc']), shell_id: () => 'sh_1', items: () => [{ oldPath: 'a', newPath: 'b' }] })))();
+  if (chance(0.15)) Object.assign(made, maybe({ cwd: () => '/etc', agentFileScan: () => ({ knownDirs: ['/'] }), '2': () => 'two', '1': () => 'one' }));
+  const text = JSON.stringify(made);
+  if (chance(0.9)) return text;
+  return pick(['', '  ', 'null', '0', '5', '"abc"', '"é🙂"', 'true', 'false', '[]', '[1,{"a":2}]', '{}', text.slice(0, int(text.length)), text + '}', '{"a":1,"a":2}', "{'a':1}", '{"a":{"b":1}', '{"a":[1,2', '{"path":"x\\', '\ufeff{}', '{"__proto__":{"a":1}}']);
+};
+
+const contextOf = (input: any, more: any) => ({
+  activeDeviceId: input.device.id, activeDeviceScope: input.device.scope, agentFiles: runFiles(input), agentId: input.scope.agentId, topicId: input.scope.topicId, workspaceId: input.scope.workspaceId, userId: 'u1',
+  agentShareVisitor: input.scope.visitor, executionTimeoutMs: 60_000, localSandbox: input.device.sandbox ?? undefined, localSandboxNetwork: input.device.sandboxNetwork, model: input.step.model, provider: input.step.provider,
+  operationId: 'op1', skipResultTruncation: true, toolCallId: 'tc1', toolManifestMap: { ...Object.fromEntries((input.device.knownToolIds ?? []).map((id: string) => [id, {}])), [input.identifier]: input.manifest }, workingDirectory: input.device.workingDirectory, ...more,
+});
+
+const call = async (input: any) => {
+  sent = undefined;
+  reply = input.reply;
+  const payload = { apiName: input.api, arguments: input.arguments, id: 'tc1', identifier: input.identifier, type: input.identifier.startsWith('lobe-') ? 'builtin' : 'mcp' };
+  const builtins = new BuiltinToolsExecutor(undefined, 'u1');
+  // With a database the whole service would want a whole conversation in it.
+  const shared = input.scope.workspaceId && input.shared && input.device.id;
+  const executor = shared ? { execute: (tool: any, context: any) => builtins.execute(tool, { ...context, serverDB }) } : builtins;
+  const service = new ToolExecutionService({ builtinToolsExecutor: executor, mcpService: undefined });
+  const result = await service.executeTool(payload, contextOf(input, {}));
+  const { content, error, state, success } = result;
+  return { result: { content, error, state, success }, sent: sent && { apiName: sent.apiName, arguments: JSON.parse(sent.arguments.trim() || 'null'), identifier: sent.identifier } };
+};
+
+const scopeOf = () => ({ agentId: 'a1', topicId: 't1', ...(chance(0.3) ? { workspaceId: 'w1' } : {}), ...(chance(0.12) ? { visitor: { canUseDevice: chance(0.5) } } : {}) });
+const deviceOf = () => ({
+  ...(chance(0.95) ? { id: 'd1' } : {}), workingDirectory: pick(DIRECTORIES), knownToolIds: pick([[], ['lobe-remote-device']]),
+  sandbox: pick([true, false, null]), sandboxNetwork: chance(0.5), ...known(), ...(chance(0.3) ? { scope: 'personal' } : {}),
+});
+const stepOf = () => ({ ...maybe({ model: () => 'gpt', provider: () => 'openai', discoveredAgentFiles: discovered }, 0.5) });
+
+const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object' } }], identifier: 'tools', mcpParams: { args: [], command: 'server', name: 'tools', type: 'stdio' } };
+
+(async () => {
+  for (let i = 0; i < rounds * 100; i++) {
+    const manifest = pick([LocalSystemManifest, LocalSystemManifest, LocalSystemManifest, LocalSystemManifest, BrowserManifest, AuvManifest, mcp]);
+    const api = chance(0.03) ? 'nothing' : manifest === LocalSystemManifest && chance(0.45) ? 'runCommand' : pick(manifest.api as any[]).name;
+    const scope = scopeOf();
+    const device = deviceOf();
+    // Without a device MCP calls look for another one, which the host does.
+    if (manifest === mcp) device.id = 'd1';
+    const input = {
+      api, arguments: argumentsOf(api), device, identifier: manifest.identifier, manifest: { api: manifest.api.map(({ name, parameters }: any) => ({ name, parameters: { required: parameters?.required } })), ...(manifest === mcp ? { mcpParams: mcp.mcpParams } : {}) },
+      reply: chance(0.06) && manifest !== mcp ? { status: 503, body: { content: '桌面设备不在线', error: 'DEVICE_OFFLINE', success: false } } : { body: answer(api) },
+      scope: manifest === mcp && scope.workspaceId ? { agentId: 'a1', topicId: 't1' } : scope, shared: chance(0.8), step: stepOf(),
+    };
+    // The type of an MCP error is text. Another one makes the old engine throw.
+    if (manifest === mcp && typeof (input.reply.body as any).error !== 'string') delete (input.reply.body as any).error;
+    // With a database an offline device is waited for.
+    if (input.reply.status) input.shared = false;
+    await record('call', input, call);
+
+    const directory = pick(DIRECTORIES);
+    await record('search', { command: command(), directory }, (one: any) => {
+      const found = detectUnboundedSearch(one.command, { workingDirectory: one.directory });
+      return found ? buildUnboundedSearchResult(found, { workingDirectory: one.directory }) : null;
+    });
+    await record('targets', { command: command() }, (one: any) => extractCommandFileTargets(one.command));
+    const target = pick(['editFile', 'readFile', 'writeFile', 'runCommand']);
+    await record('scan', { api: target, args: ARGUMENTS[target](), device: { ...known(), id: 'd1', workingDirectory: directory }, step: { discoveredAgentFiles: discovered() } }, (one: any) =>
+      buildAgentFileScanRequest({ agentFiles: runFiles(one), apiName: one.api, args: one.args, workingDirectory: one.device.workingDirectory })?.knownDirs ?? null);
+    await record('arguments', { text: argumentsOf(target) }, (one: any) => {
+      const wrong = checkToolArguments(one.text);
+      return wrong ? { content: wrong.content, error: { code: wrong.code, message: wrong.message }, success: false } : null;
+    });
+
+    // A command that outlives its call: the card while it runs, and its result.
+    const shell = { ...shellState(), ...(chance(0.8) ? { commandId: 'sh_1', completionWatch: true, running: true } : {}) };
+    const late = { ...answer('runCommand'), ...maybe({ executionTimeMs: () => 1234 }), content: pick(['done', '', '  ', null, undefined]), state: pick([undefined, shellState(), { exitCode: 0 }, { exitCode: 3, stdout: 'x' }]) };
+    await record('shell', {
+      device: { ...maybe({ enabledToolIds: () => pick([['lobe-agent-documents'], ['x']]), resultMaxLength: () => 500 }) }, scope: scopeOf(), ended: chance(0.85) ? late : null,
+      state: { ...shell, ...maybe({ backgroundTask: () => ({ description: 'x', host: { kind: 'device' }, startedAt: 1, status: pick(['running', 'running', 'stopped']), taskId: 'sh_1' }) }) },
+    }, async (one: any) => {
+      let card: any;
+      let ended: any;
+      const { agentId, topicId, workspaceId } = one.scope;
+      const parked = await parkAsyncShell(
+        { messageModel: { create: async (row: any) => ((card = row.pluginState), { id: 'row' }) }, operationId: 'op1', streamManager: {}, topicId } as any,
+        { parentMessageId: 'm', resultLimit: { canReadArchive: (one.device.enabledToolIds ?? []).includes('lobe-agent-documents'), maxLength: one.device.resultMaxLength }, state: { origin: { agentId, workspaceId } } as any, toolCall: { apiName: 'runCommand', id: 'tc1', identifier: 'lobe-local-system' } as any },
+        { state: one.state },
+      );
+      if (!parked) return null;
+      card = JSON.parse(JSON.stringify(card));
+      const error = one.ended?.error;
+      // The route gives the error this form before it hands the result over.
+      const payload = error === undefined || error === null ? undefined : typeof error === 'string' ? { message: error, type: 'device_error' } : typeof error.message === 'string' ? error : { message: String(error), type: 'device_error' };
+      await completeDeferredShell({
+        controlCompletedToolResult: async ({ result }: any) => ((ended = result), { blocked: false, cancelled: false, result }),
+        findParkedToolMessageId: async () => 'row',
+        messageModel: { findMessagePlugin: async () => ({ id: 'row', state: card }), updateToolMessage: async () => ({ applied: true, success: true }) } as any,
+        tryResumeParentFromAsyncTool: async () => true,
+      } as any, {
+        operationId: 'op1', reason: one.ended ? 'device_result' : 'timeout',
+        result: one.ended ? { content: one.ended.content ?? null, error: payload, executionTimeMs: one.ended.executionTimeMs, state: one.ended.state, success: one.ended.success, toolCallId: 'tc1' } : { content: null, success: false, toolCallId: 'tc1' },
+      });
+      return { card, ended };
+    });
+  }
+  for (const status of [400, 404, 413, 503, 504])
+    for (const body of ['', ' DEVICE_NOT_FOUND ', JSON.stringify({ content: '工具调用超时（60s）', error: 'TIMEOUT', success: false })])
+      await record('refusal', { body, status }, (one: any) => {
+        const { content, error } = describeGatewayResponseFailure(one.status, one.body, 'tool call');
+        return { content, error, success: false };
+      });
+  process.exit(0);
+})();

@@ -1,0 +1,157 @@
+/** Limits, usage and the stored form of a finished or broken model reply. */
+const { FALSY, chance, int, load, maybe, pick, record, rounds, some } = require('./kit.cts');
+
+const { finalizeCallLlmTurn, persistInterruptedCallLlmResult } = load('packages/agent-runtime/src/executors/callLlmFinalizer.ts');
+const { UsageCounter } = load('packages/agent-runtime/src/core/UsageCounter.ts');
+const { isBlockedBeforeExecution, toolResultMetadata } = load('packages/agent-runtime/src/executors/toolPersistence.ts');
+const { resetToolCallRepeatGuardOnSteer, updateToolCallRepeatGuard } = load('packages/agent-runtime/src/utils/toolCallRepeatGuard.ts');
+console.error = () => {};
+
+const NUMBERS = [0, 1, 7, 120, 0.1, 0.2, 3.3e-7, 1e9];
+const FIELDS = ['inputCachedTokens', 'inputCacheMissTokens', 'inputWriteCacheTokens', 'inputWriteCacheTokens1h', 'inputTextTokens', 'inputImageTokens', 'inputAudioTokens', 'inputVideoTokens', 'inputCitationTokens', 'inputToolTokens', 'outputTextTokens', 'outputImageTokens', 'outputAudioTokens', 'outputReasoningTokens', 'acceptedPredictionTokens', 'rejectedPredictionTokens', 'totalInputTokens', 'totalOutputTokens', 'totalTokens', 'cost'];
+const modelUsage = () => ({ ...Object.fromEntries(some(20, () => [pick(FIELDS), pick(NUMBERS)])), ...maybe({ totalInputTokens: () => int(999), totalTokens: () => int(999), cost: () => pick(NUMBERS), extra: () => 1 }, 0.6) });
+const IDS = ['c0', 'c1', 'c2', 'c3', 'c4'];
+const TOOLS = [['web', 'search'], ['web', 'open'], ['files', 'read'], ['none', 'x'], ['web', 'once']];
+const ARGS = ['{"b":1,"a":2}', '{"a":2,"b":1}', '{"q":"x"}', '{}', ' oops ', 'oops', '', '{"é":1,"e":2,"E":3,"_":4,"-":5,"10":6,"9":7,"f":[{"b":1,"a":2}]}'];
+const call = (id: string) => {
+  const [identifier, apiName] = pick(TOOLS);
+  return { id, identifier, apiName, arguments: pick(ARGS), type: 'builtin' };
+};
+const calls = (max: number) => some(max, () => 0).map((_, i) => call(IDS[i % 5]));
+const sent = (list: any[]) => list.map((c) => ({ id: c.id, type: 'function', function: { name: chance(0.95) ? `${c.identifier}____${c.apiName}` : '', arguments: c.arguments }, ...maybe({ thoughtSignature: () => 's' }, 0.1) }));
+const text = () => pick(['', 'answer', 'é\n"q"']);
+const parts = () => some(2, () => pick([{ type: 'text', text: 'a' }, { type: 'image', image: 'u' }]));
+const output = (toolsCalling: any[]) => ({
+  answerSalvagedFromReasoning: chance(0.1), content: text(), contentParts: parts(), hasContentImages: chance(0.15), hasReasoningImages: chance(0.1), reasoningParts: parts(), thinkingContent: text(), grounding: pick([null, { citations: [] }]), imageList: chance(0.2) ? [{ id: 'i', url: 'u' }] : [],
+  toolsCalling, toolCalls: sent(toolsCalling),
+  ...maybe({ finishReason: () => pick(['stop', 'tool_calls', 'abort', '']) }, 0.8), ...maybe({ reasoning: () => maybe({ content: text, signature: () => 'sig' }, 0.7), usage: modelUsage }, 0.6), ...maybe({ executionSite: () => 'client', observationId: () => 'o', traceId: () => 't', speed: () => ({ tps: 12.5, ttft: 3 }), promptCache: () => ({ ttl: '5m' }), usageEstimated: () => true }, 0.3),
+});
+
+const MANIFESTS = { web: { api: [{ name: 'search', maxCallsPerOperation: 3 }, { name: 'open', maxCallsPerOperation: 0 }, { name: 'once', maxCallsPerOperation: 1 }] }, files: { api: [{ name: 'read' }, { name: 'write', maxCallsPerOperation: 2.5 }] } };
+const host = (messages: Record<string, unknown>) => ({
+  operation: { operationId: 'op', stepIndex: 1, agentId: 'agent' },
+  transports: { messages, stream: { publishChunk: async () => {}, publishEvent: async () => {} } },
+});
+const finalize = async (input: any) => {
+  let update: any;
+  const { state, output, attempts, contextAccounting } = input;
+  const { newState, nextContext } = await finalizeCallLlmTurn({
+    assistantMessageId: 'a', attempts, contextAccounting, events: [], host: host({ update: async (_: string, value: any) => void (update = value) }), model: 'm', output, provider: 'p', state,
+  });
+  const { toolCallRepeatGuard: guard, usage, cost, messages } = newState;
+  return { update, guard, message: messages.at(-1), usage, cost, refused: nextContext.payload.overBudgetToolCalls ?? [] };
+};
+const limits = async (input: any) => {
+  const { guard, refused, message, update } = await finalize({ ...input, output: { ...output([]), content: 'kept', finishReason: input.finishReason, toolsCalling: input.calls, toolCalls: sent(input.calls) } });
+  return { guard, refused, stop: update.metadata.finishType === 'tool_call_repeat_limit' ? message.content : null };
+};
+const stateOf = (guard: any, messages: any[]) => ({ messages, operationToolSet: { manifestMap: MANIFESTS }, toolCallRepeatGuard: guard });
+
+/** One run whose tools answer the same or something new, flat or folded. */
+const simulate = async (turns: number, settings: { calls: () => any[]; news: number; share: number; steady?: boolean; shown?: number }) => {
+  let guard: any;
+  const messages: any[] = [{ id: 'u', role: 'user', content: 'go' }];
+  for (let turn = 0; turn < turns; turn++) {
+    const input = { state: stateOf(guard, messages.slice(-(settings.shown ?? 5))), calls: settings.calls(), finishReason: chance(0.97) ? 'tool_calls' : 'abort' };
+    const result = await limits(JSON.parse(JSON.stringify(input)));
+    if (result.stop || result.refused.length > 0 || chance(settings.share)) await record('limits', input, limits);
+    if (result.stop) return;
+    guard = result.guard;
+    const refused = new Set(result.refused.map((r: any) => r.id));
+    const rows = input.calls.map((c, i) => {
+      const id = `m${turn}-${i}`;
+      if (settings.steady) return { row: id, call: c, content: 'same', images: { images: [{ url: 'img' }] }, steady: true };
+      const images = chance(0.1) ? { images: [{ url: chance(settings.news) ? id : 'img' }, { url: 5 }, null] } : {};
+      return { row: id, call: c, content: refused.has(c.id) ? 'refused' : chance(settings.news) ? id : pick(['same', 'same', 'same', '', { a: 1 }]), images };
+    });
+    if (chance(0.5)) messages.push({ id: `a${turn}`, role: 'assistant', tools: input.calls }, ...rows.map(({ row, call: c, content, images, steady }: any) => ({ role: 'tool', plugin: c, tool_call_id: c.id, content, pluginState: images, ...maybe({ id: () => row }, steady ? 1 : 0.95), ...maybe({ contentLength: () => 9 }, 0.1) })));
+    else
+      messages.push({ id: `a${turn}`, role: 'assistantGroup', children: [{ id: 'x' }, { id: 'y', tools: rows.map(({ row, call: c, content, images, steady }: any) => ({ ...c, ...maybe({ result: () => ({ content, ...maybe({ id: () => `r${row}`, contentLength: () => 4 }, 0.2), [pick(['state', 'pluginState'])]: images }) }, steady ? 1 : 0.95), ...maybe({ result_msg_id: () => row }, steady ? 1 : 0.9) })) }] });
+  }
+};
+
+(async () => {
+  // Limits, run after run.
+  for (let i = 0; i < rounds; i++) {
+    const repeated = call('c0');
+    const [a, b] = [call('c0'), { ...call('c0'), arguments: '{"other":1}' }];
+    let odd = false;
+    await simulate(24, { calls: () => [{ ...repeated, id: pick(IDS) }], news: 0.5, share: 0.01 });
+    await simulate(70, { calls: () => [(odd = !odd) ? a : b], news: 0, share: 0.01, steady: chance(0.8) });
+    await simulate(12, { calls: () => calls(3), news: 0.3, share: 0.08 });
+    await simulate(9, { calls: () => [{ ...call('c0'), identifier: 'web', apiName: 'search', arguments: `{"q":${int(999)}}` }, ...calls(2)], news: 1, share: 0.03 });
+  }
+  for (const size of [50, 51]) await record('limits', { state: stateOf(undefined, []), calls: Array.from({ length: size }, (_, i) => ({ id: `n${i}`, identifier: 'f', apiName: 'r', arguments: `${i}` })), finishReason: 'tool_calls' }, limits);
+  for (const size of [19, 20]) for (const finishReason of ['stop', 'abort']) await record('limits', { state: stateOf(undefined, []), calls: Array.from({ length: size }, () => ({ id: 'n', identifier: 'f', apiName: 'r', arguments: '{}' })), finishReason }, limits);
+  // A call over its budget next to one that keeps returning the same.
+  const [spent, dull] = [{ id: 's', identifier: 'web', apiName: 'open', arguments: '{}' }, { id: 'd', identifier: 'files', apiName: 'read', arguments: '{}' }];
+  for (const order of [[spent, dull], [dull, spent], [dull, { ...dull, id: 'e' }]]) await simulate(16, { calls: () => order, news: 0, share: 0.2, steady: true });
+  // The same result counts while it is visible and nothing new came in.
+  {
+    const messages: any[] = [];
+    let guard: any;
+    for (let turn = 0; turn < 60; turn++) {
+      const next = turn % 2 ? { ...dull, arguments: '{"n":1}' } : dull;
+      const input = { state: stateOf(guard, messages), calls: [{ ...next, id: `d${turn}` }], finishReason: 'tool_calls' };
+      const result = await limits(JSON.parse(JSON.stringify(input)));
+      if (result.refused.length > 0) {
+        for (const novelResults of [guard.novelResults, guard.novelResults + 1]) for (const shown of [messages, messages.slice(0, -1), []]) await record('limits', { ...input, state: stateOf({ ...guard, novelResults }, shown) }, limits);
+        await record('limits', { ...input, calls: [{ id: 's', identifier: 'web', apiName: 'search', arguments: '{}' }, ...input.calls], state: stateOf({ ...guard, apiCalls: { '["web","search"]': 3 } }, messages) }, limits);
+        for (const shown of [messages, []]) await record('limits', { ...input, state: stateOf({ ...result.guard, pendingCallIds: [] }, shown) }, limits);
+        break;
+      }
+      guard = result.guard;
+      messages.push({ id: `m${turn}`, role: 'tool', tool_call_id: `d${turn}`, plugin: next, content: 'same' });
+    }
+  }
+  // What the history no longer shows does not count as seen.
+  for (const shown of [1, 2, 3]) await simulate(30, { calls: () => [pick([dull, { ...dull, id: 'e', arguments: '{"n":1}' }])], news: 0, share: 0.1, steady: true, shown });
+  for (const row of [{ role: 'tool' }, { role: 'assistant', tools: [{}] }, { role: 'assistant', tool_calls: [{}] }, { role: 'assistantGroup', children: [{ tools: [{}] }] }, { role: 'assistant' }]) await record('final', { state: { ...stateOf(undefined, [{ id: 'u', role: 'user' }, row]), origin: { sourceMessageId: 'u' } }, output: output([]) }, async (input: any) => ({ ...(await finalize(input)), message: undefined }));
+  for (const stoppedByRepeatLimit of [true, false]) await record('limits', { state: stateOf({ counts: {}, stoppedByRepeatLimit }, []), calls: [dull], finishReason: 'tool_calls' }, limits);
+  // Only a complete row of a call of the previous reply is a result.
+  for (const row of [{}, { tool_call_id: 'd' }, { plugin: dull }, { tool_call_id: 'd', plugin: dull }]) await record('limits', { state: stateOf({ counts: {}, pendingCallIds: ['d'] }, [{ id: 'm', role: 'tool', content: 'x', ...row }]), calls: [dull], finishReason: 'tool_calls' }, limits);
+  for (const role of ['assistantGroup', 'supervisor', 'assistant']) for (const tool of [{ id: 'd' }, { result: { content: 'x' } }, { ...dull, result: { content: 'x' } }]) await record('limits', { state: stateOf({ counts: {}, pendingCallIds: ['d'] }, [{ role, children: [{ tools: [tool] }] }]), calls: [dull], finishReason: 'tool_calls' }, limits);
+  for (const [toolsCalling, toolCalls] of [[[], []], [[], sent([dull])], [[dull], sent([dull])], [[dull], []], [[dull, dull], []]]) await record('final', { state: { ...stateOf(undefined, [{ id: 'u', role: 'user' }, { role: 'tool' }]), origin: { sourceMessageId: 'u' } }, output: { ...output([]), toolsCalling, toolCalls } }, async (input: any) => ({ ...(await finalize(input)), message: undefined }));
+  // Values that are there but count as missing.
+  for (const empty of FALSY) {
+    const pendingCallIds = ['d', empty];
+    for (const row of [{ tool_call_id: empty, plugin: dull }, { tool_call_id: 'd', plugin: empty }, { id: empty, tool_call_id: 'd', plugin: dull }]) await record('limits', { state: stateOf({ counts: {}, pendingCallIds }, [{ id: 'm', role: 'tool', content: 'x', ...row }]), calls: [dull], finishReason: 'tool_calls' }, limits);
+    for (const tool of [{ ...dull, id: empty, result: { content: 'x' } }, { ...dull, result: empty }, { ...dull, result: { id: empty, content: 'x' }, result_msg_id: empty }]) await record('limits', { state: stateOf({ counts: {}, pendingCallIds }, [{ role: 'assistantGroup', children: [{ tools: [tool] }] }]), calls: [dull], finishReason: 'tool_calls' }, limits);
+    const kept: any = await limits({ state: stateOf({ counts: {}, pendingCallIds: ['d'] }, [{ id: 'm', role: 'tool', content: 'x', tool_call_id: 'd', plugin: dull }]), calls: [dull], finishReason: 'tool_calls' });
+    const staleResults = Object.fromEntries(Object.entries(kept.guard.staleResults).map(([key, entry]: any) => [key, { ...entry, resultKey: empty, stale: 30 }]));
+    await record('limits', { state: stateOf({ ...kept.guard, pendingCallIds: [], staleResults }, [{ id: empty, role: 'tool', content: 'x', tool_call_id: 'z', plugin: dull }]), calls: [dull], finishReason: 'tool_calls' }, limits);
+  }
+  const guard = { counts: {}, apiCalls: { '["web","search"]': 3 }, overBudgetRounds: 2 };
+  for (const finishReason of ['tool_calls', 'abort']) for (const rounds of [1, 2]) await record('limits', { state: stateOf({ ...guard, overBudgetRounds: rounds }, []), calls: [{ id: 'c', identifier: 'web', apiName: 'search', arguments: '{}' }], finishReason }, limits);
+  // The order localeCompare gives the keys of the arguments.
+  const letters = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+  const keys = () => Array.from({ length: 14 }, () => some(3, () => pick(letters)).join(''));
+  const keysOf = (names: string[]) => record('signature', { id: 'c', identifier: 'web', apiName: 'x', arguments: JSON.stringify(Object.fromEntries(names.map((k, n) => [k, n]))) }, (input: any) => Object.keys(updateToolCallRepeatGuard(undefined, [input]).counts)[0]);
+  for (const names of [['é', 'e', 'f', 'É', 'E'], ['ä', 'z', 'a', 'ö', 'o'], ['ß', 'ss', 's', 'st'], ['中', '文', 'a', '件'], ['я', 'а', 'Я', 'б', 'z'], ['ñ', 'n', 'o', 'Ñ'], ['😀', 'a', '1', '_'], ['か', 'カ', 'が', 'ア'], ['한', '가', 'a']]) await keysOf(names);
+  for (let i = 0; i < rounds * 4; i++) await record('signature', { id: 'c', identifier: 'web', apiName: 'x', arguments: JSON.stringify(Object.fromEntries((i === 0 ? letters : keys()).map((k: string, n: number) => [k, n]))) }, (input: any) => Object.keys(updateToolCallRepeatGuard(undefined, [input]).counts)[0]);
+  for (const guard of [undefined, { counts: { a: 1 } }, { counts: { a: 1 }, stoppedByRepeatLimit: true }, { counts: {}, stoppedByRepeatLimit: false }]) await record('resetLimits', { guard }, (input: any) => resetToolCallRepeatGuardOnSteer(input.guard));
+
+  for (let i = 0; i < rounds * 5; i++) {
+    let usage: any;
+    let cost: any;
+    for (let n = 0; n < int(3); n++) ({ usage, cost } = UsageCounter.accumulateLLM({ usage, cost, provider: 'p', model: pick(['m', 'n']), modelUsage: modelUsage() }));
+    if (chance(0.4)) ({ usage, cost } = UsageCounter.accumulateTool({ usage, cost, toolName: 'web/search', executionTime: 5, success: false, toolCost: pick([0, 0.5]) }));
+    if (cost) cost.calculatedAt = 'before';
+
+    const list = chance(0.5) ? [] : calls(3);
+    const messages = some(5, () => pick([{ id: 'u', role: 'user' }, { id: 'u', role: 'user' }, { id: 'x', role: 'assistant' }, { role: 'tool' }, { role: 'tool' }, { role: 'assistant', tools: [{}] }, { role: 'assistant', tools: [], tool_calls: [{}] }, { role: 'assistantGroup', children: [{ id: 'y' }, { tools: [{}] }] }, { role: 'supervisor', children: [{ children: [{ tool_calls: [] }] }] }]));
+    const state = { ...stateOf(undefined, messages), usage, cost, origin: maybe({ sourceMessageId: () => pick(['u', 'u', 'gone']) }, 0.9) };
+    const contextAccounting = pick([undefined, { total: 5 }]);
+    await record('final', { state, output: output(list), attempts: pick([undefined, 1, 3]), contextAccounting }, async (input: any) => ({ ...(await finalize(input)), message: undefined }));
+    if (i % 10 === 0) await record('final', { state: stateOf({ counts: {}, apiCalls: { '["web","search"]': 3 }, overBudgetRounds: 2 }, []), output: output([{ id: 'c', identifier: 'web', apiName: 'search', arguments: '{}' }]) }, async (input: any) => ({ ...(await finalize(input)), message: undefined }));
+    await record('interrupted', { output: output(calls(1)), contextAccounting }, async (input: any) => {
+      let update: any = null;
+      await persistInterruptedCallLlmResult({ ...input, assistantMessageId: 'a', host: host({ update: async (_: string, value: any) => void (update = value) }) });
+      return update;
+    });
+    await record('toolUsage', { usage, cost, toolName: pick(['web/search', 'files/read']), executionTime: pick(NUMBERS), success: chance(0.5), toolCost: pick([0, 0.25, 0.1]) }, (input: any) => UsageCounter.accumulateTool(input));
+    const result = { content: 'x', success: chance(0.5), ...maybe({ executionTime: () => pick([0, 12, null]), stop: () => pick([true, false]), workRegistration: () => ({ type: 'skill' }), state: () => maybe({ type: () => 'blocked', phase: () => pick(['afterToolCall', 'beforeToolCall']) }, 0.8) }) };
+    await record('resultMetadata', result, (input: any) => ({ blocked: isBlockedBeforeExecution(input) === true, metadata: toolResultMetadata(input) }));
+  }
+  process.exit(0);
+})();

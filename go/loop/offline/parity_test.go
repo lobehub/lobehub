@@ -1,0 +1,127 @@
+package offline
+
+import (
+	"bufio"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+// recordedVersion is LobeHub's version at the revision the requests were recorded from.
+const recordedVersion = "2.3.11"
+
+func readLines(t *testing.T, name string) []string {
+	t.Helper()
+	file, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(nil, 256<<20)
+	var lines []string
+	for scanner.Scan() {
+		lines = append(lines, scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
+
+// TestRequestsMatchTypeScript compares every byte with what the TypeScript
+// runtime sent for the same call. loop/scripts/record-parity.sh writes the files.
+// LOOP_PARITY_DIR points it at a larger generated set.
+func TestRequestsMatchTypeScript(t *testing.T) {
+	dir := "testdata"
+	if other := os.Getenv("LOOP_PARITY_DIR"); other != "" {
+		dir = other
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.calls.jsonl"))
+	if len(files) == 0 {
+		t.Fatal("no recorded calls")
+	}
+	for _, file := range files {
+		t.Run(strings.TrimSuffix(filepath.Base(file), ".calls.jsonl"), func(t *testing.T) {
+			calls := readLines(t, file)
+			want := readLines(t, strings.TrimSuffix(file, ".calls.jsonl")+".requests.jsonl")
+			if len(calls) != len(want) {
+				t.Fatalf("%d calls, %d requests", len(calls), len(want))
+			}
+			failed := 0
+			for i, line := range calls {
+				if diff := compare(t, line, want[i]); diff != "" {
+					if failed++; failed <= 10 {
+						t.Errorf("line %d: %s", i+1, diff)
+					}
+				}
+			}
+			t.Logf("%d of %d differ", failed, len(calls))
+		})
+	}
+}
+
+func compare(t *testing.T, line, wantLine string) string {
+	in, err := ParseInput(line, "testdata/blobs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Request.Version = recordedVersion
+	value, err := js.Parse(wantLine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := js.AsObject(value)
+	got, err := provider.Convert(&in.Request)
+	if record.Has("refused") {
+		refused := js.AsString(record.Get("refused"))
+		var refusal *provider.RefusedError
+		if errors.As(err, &refusal) && refused == "" && in.Request.Route.APIType == "huggingface" {
+			// Asked for a whole answer, the runtime loses the reason and reports an empty one.
+			return ""
+		}
+		if !errors.As(err, &refusal) || refusal.Type != refused {
+			return "TypeScript refuses with " + refused + ", Go returned " + describe(err)
+		}
+		return ""
+	}
+	if err != nil {
+		return describe(err)
+	}
+	want := js.AsObject(record.Get("request"))
+	if got.URL != want.Get("url") || got.Method != want.Get("method") {
+		return "sends to " + got.Method + " " + got.URL + ", want " + js.AsString(want.Get("url"))
+	}
+	headers := js.AsObject(want.Get("headers"))
+	for name, value := range headers.All() {
+		if got.Header(name) != value {
+			return "header " + name + ": " + got.Header(name) + ", want " + js.AsString(value)
+		}
+	}
+	if len(got.Headers) != headers.Len() {
+		return "sends extra headers"
+	}
+	if body := js.AsString(want.Get("body")); string(got.Body) != body {
+		at := 0
+		for at < len(body) && at < len(got.Body) && body[at] == got.Body[at] {
+			at++
+		}
+		from := max(0, at-120)
+		return "body differs at " + body[from:at] + "\n   go: " + clip(string(got.Body[at:])) + "\n want: " + clip(body[at:])
+	}
+	return ""
+}
+
+func describe(err error) string {
+	if err == nil {
+		return "a request"
+	}
+	return err.Error()
+}
+
+func clip(s string) string { return s[:min(len(s), 200)] }

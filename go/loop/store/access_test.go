@@ -1,0 +1,188 @@
+package store
+
+import (
+	"compress/gzip"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+)
+
+// The cases were recorded from the check of the TypeScript server, which does not
+// exist any more. ACCESS_CASES replaces them with a larger set.
+func TestAccessMatchesLobeHub(t *testing.T) {
+	s := open(t)
+	cases, n, passed := recorded(t, "ACCESS_CASES", "testdata/access.jsonl.gz"), 0, 0
+	s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer'), ('visitor')`)
+	s.exec(t, `INSERT INTO rbac_permissions (id, code, name, category, is_active) SELECT c, c, c, 'c', c <> 'ai_model:invoke:owner' FROM unnest(ARRAY[
+		'ai_model:invoke:all', 'ai_model:invoke:owner', 'agent:update:all', 'agent:update:owner', 'agent:read:all']) c`)
+	tables := []string{
+		"workspaces", "workspace_members", "agents", "chat_groups", "chat_groups_agents", "topics", "threads", "agent_shares",
+		"resource_permissions", "rbac_roles", "rbac_role_permissions", "rbac_user_roles", "devices",
+	}
+	for ; cases.More(); n++ {
+		var c struct {
+			Allowed  bool
+			Device   string
+			Enrolled []string
+			Scope    json.RawMessage
+			Tables   map[string][]map[string]any
+		}
+		check(t, cases.Decode(&c))
+		s.exec(t, `DELETE FROM rbac_user_roles`)
+		s.fill(t, tables, c.Tables)
+		scope := &loopv1.TurnScope{}
+		check(t, protojson.Unmarshal(c.Scope, scope))
+		reason, err := s.Allowed(t.Context(), &loopv1.StartRequest{Scope: scope})
+		check(t, err)
+		if (reason == "") != c.Allowed {
+			t.Errorf("case %d: allowed = %v, got %q\n%s", n, c.Allowed, reason, dump(c))
+		}
+		if c.Allowed {
+			passed++
+		}
+		owner, found, err := s.Device(t.Context(), scope, c.Device)
+		check(t, err)
+		if found != (c.Enrolled != nil) || found && !slices.Equal(c.Enrolled, []string{owner.UserID, owner.WorkspaceID}) {
+			t.Errorf("case %d: device is %v, got %v %v", n, c.Enrolled, owner, found)
+		}
+		if t.Failed() {
+			return
+		}
+	}
+	if n < 200 || passed < n/5 || passed > n*4/5 {
+		t.Fatalf("%d of %d cases are allowed", passed, n)
+	}
+}
+
+// recorded opens the cases of a recorder in scripts. A larger set can be named
+// in the environment.
+func recorded(t *testing.T, env, path string) *json.Decoder {
+	if larger := os.Getenv(env); larger != "" {
+		path = larger
+	}
+	file, err := os.Open(path)
+	check(t, err)
+	t.Cleanup(func() { file.Close() })
+	unzipped, err := gzip.NewReader(file)
+	check(t, err)
+	return json.NewDecoder(unzipped)
+}
+
+func (s *Store) fill(t *testing.T, order []string, tables map[string][]map[string]any) {
+	for _, table := range order {
+		if len(tables[table]) == 0 {
+			continue
+		}
+		var columns []string
+		for name := range tables[table][0] {
+			columns = append(columns, `"`+name+`"`)
+		}
+		list := strings.Join(columns, ", ")
+		s.exec(t, fmt.Sprintf(`INSERT INTO %s (%s) SELECT %[2]s FROM jsonb_populate_recordset(NULL::%[1]s, $1)`, table, list), tables[table])
+	}
+}
+
+// The cases were recorded by loop/scripts/record-tool-checks.mts.
+func TestToolChecksMatchLobeHub(t *testing.T) {
+	s := open(t)
+	s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer')`)
+	tables := []string{"workspaces", "workspace_members", "workspace_user_settings", "agents", "topics", "topic_shares", "user_connectors", "user_connector_tools"}
+	cases, n, disabled, refused, needless := recorded(t, "TOOL_CHECK_CASES", "testdata/tool_checks.jsonl.gz"), 0, 0, 0, 0
+	for ; cases.More(); n++ {
+		var c struct {
+			Identifier, Permission, Refusal string
+			Binding, Scope                  json.RawMessage
+			Tables                          map[string][]map[string]any
+		}
+		check(t, cases.Decode(&c))
+		// The personal ones count for every case.
+		s.exec(t, `DELETE FROM user_connectors`)
+		s.fill(t, tables, c.Tables)
+		scope := &loopv1.TurnScope{}
+		check(t, protojson.Unmarshal(c.Scope, scope))
+		off, err := s.Disabled(t.Context(), scope, c.Identifier, "runCommand")
+		check(t, err)
+		if off != (c.Permission == "disabled") {
+			t.Fatalf("case %d: the permission is %q, got disabled = %v\n%s", n, c.Permission, off, dump(c))
+		}
+		if off {
+			disabled++
+		}
+		var began *js.Object
+		if len(c.Binding) > 0 {
+			value, err := js.Parse(string(c.Binding))
+			check(t, err)
+			began = js.AsObject(value)
+		}
+		changed, err := s.Changed(t.Context(), scope, c.Identifier, "laptop", began)
+		check(t, err)
+		// The other refusals are about the people, whom the engine checks before.
+		// A run without a visitor is never in the topic of one.
+		if c.Refusal != "" && !changed && c.Tables["topics"][0]["sender_id"] == nil {
+			reason, err := s.Allowed(t.Context(), &loopv1.StartRequest{Scope: scope})
+			check(t, err)
+			if reason == "" {
+				t.Errorf("case %d: refused as %s\n%s", n, c.Refusal, dump(c))
+			}
+		}
+		switch custom := c.Tables["agents"][0]["chat_config"]; {
+		case strings.HasSuffix(c.Refusal, "_changed") || strings.HasSuffix(c.Refusal, "_disabled") || c.Refusal == "custom_tool_set":
+			refused++
+			if !changed {
+				t.Fatalf("case %d: refused as %s\n%s", n, c.Refusal, dump(c))
+			}
+		case c.Refusal == "" && changed && !strings.Contains(dump(custom), "custom"):
+			t.Fatalf("case %d: reported for nothing\n%s", n, dump(c))
+		case c.Refusal == "" && changed:
+			needless++
+		}
+	}
+	if n < 200 || disabled < n/10 || refused < n/10 || needless > n/10 {
+		t.Fatalf("of %d cases %d are disabled, %d refused and %d reported for nothing", n, disabled, refused, needless)
+	}
+}
+
+func dump(value any) string {
+	text, _ := json.Marshal(value)
+	return string(text)
+}
+
+func TestAVisitorNeedsTheDeviceGrant(t *testing.T) {
+	s := open(t)
+	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
+	s.exec(t, `INSERT INTO devices (user_id, device_id, identity_source) VALUES ('me', 'd', 'machine-id')`)
+	for _, may := range []bool{true, false} {
+		scope := &loopv1.TurnScope{UserId: "me", Visitor: &loopv1.Visitor{UserId: "visitor", CanUseDevice: may}}
+		if _, found, err := s.Device(t.Context(), scope, "d"); err != nil || found != may {
+			t.Fatalf("found = %v, %v, want %v", found, err, may)
+		}
+	}
+}
+
+// Mentioning another agent runs it in a thread of the topic it was mentioned in.
+func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
+	s := open(t)
+	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
+	s.exec(t, `INSERT INTO agents (id, user_id) VALUES ('host', 'me'), ('guest', 'me'), ('other', 'me')`)
+	s.exec(t, `INSERT INTO topics (id, user_id, agent_id) VALUES ('t', 'me', 'host')`)
+	s.exec(t, `INSERT INTO threads (id, user_id, topic_id, agent_id, type) VALUES ('th', 'me', 't', 'guest', 'isolation')`)
+	for _, c := range []struct {
+		agent, thread string
+		allowed       bool
+	}{{"host", "", true}, {"guest", "th", true}, {"guest", "", false}, {"other", "th", false}} {
+		scope := &loopv1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: "t", UserId: "me"}
+		reason, err := s.Allowed(t.Context(), &loopv1.StartRequest{Scope: scope})
+		check(t, err)
+		if (reason == "") != c.allowed {
+			t.Errorf("%s in thread %q: %q", c.agent, c.thread, reason)
+		}
+	}
+}
