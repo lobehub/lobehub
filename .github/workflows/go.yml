@@ -14,8 +14,11 @@ on:
       - 'apps/server/src/services/oidc/**'
       - 'go/**'
       - 'package.json'
+      # Some defaults of the schema come from here.
+      - 'packages/const/src/**'
       - 'packages/database/migrations/**'
       - 'packages/database/src/schemas/**'
+      - 'packages/database/src/types/**'
       - 'packages/proto/**'
       - 'proto/**'
       - 'scripts/exportGoSchema.mts'
@@ -100,7 +103,7 @@ jobs:
       - name: Committed copies are current
         run: |
           git add --intent-to-add go packages/proto
-          git diff --exit-code -- go packages/proto || {
+          git diff --exit-code HEAD -- go packages/proto || {
             echo '::error::Run "bun run go:generate" and commit the result.'
             exit 1
           }

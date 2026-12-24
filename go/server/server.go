@@ -34,11 +34,14 @@ type timeouts struct {
 	// handle bounds the answer, so a query cannot hold a database connection
 	// forever for a caller that set no deadline.
 	handle time.Duration
+	// write bounds the time until the answer is sent, so a client cannot hold a
+	// connection by not reading it.
+	write time.Duration
 	// grace is how long requests may go on after the process is told to stop.
 	grace time.Duration
 }
 
-var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, grace: 10 * time.Second}
+var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, write: time.Minute, grace: 10 * time.Second}
 
 // Run serves until the process is told to stop. A main package calls it with
 // the slots of its deployment.
@@ -66,9 +69,10 @@ func run(ctx context.Context, slots business.Slots) error {
 	}
 	pool, err := pgxpool.New(ctx, config.DatabaseURL)
 	if err != nil {
+		// The cause can repeat the password.
 		return errors.New("the address of the database is not valid")
 	}
-	defer pool.Close()
+	defer closePool(pool)
 	handlers, err := New(slots, config, pool)
 	if err != nil {
 		return err
@@ -105,6 +109,20 @@ func serveAll(ctx context.Context, ports map[string]http.Handler) error {
 	return err
 }
 
+// closePool ends the connections to the database. The pool waits for one that
+// is being opened, however long the database takes, and the process does not.
+func closePool(pool *pgxpool.Pool) {
+	closed := make(chan struct{})
+	go func() {
+		pool.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+	}
+}
+
 // serve cancels requests that take too long. It lets the others finish when ctx
 // ends, for as long as the grace period.
 func serve(ctx context.Context, listener net.Listener, handler http.Handler, limits timeouts) error {
@@ -113,7 +131,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 		defer cancel()
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
-	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, IdleTimeout: 2 * time.Minute}
+	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, WriteTimeout: limits.write, IdleTimeout: 2 * time.Minute}
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
