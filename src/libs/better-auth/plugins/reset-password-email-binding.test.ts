@@ -25,6 +25,11 @@ const createMemoryStorage = () => {
       store.delete(key);
       return value;
     },
+    increment: async (key: string) => {
+      const value = Number(store.get(key) ?? 0) + 1;
+      store.set(key, String(value));
+      return value;
+    },
     set: async (key: string, value: string) => {
       store.set(key, value);
     },
