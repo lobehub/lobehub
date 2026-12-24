@@ -19,6 +19,17 @@ interface CapturedMenuItem {
   type?: string;
 }
 
+const { isDesktopRef } = vi.hoisted(() => ({ isDesktopRef: { value: false } }));
+
+// `isDesktop` is read once when the drawer module is evaluated (it decides the
+// panel height), so the desktop case re-imports the module after flipping this.
+vi.mock('@/const/version', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return isDesktopRef.value;
+  },
+}));
+
 const mocks = vi.hoisted(() => ({
   dropdownItems: [] as CapturedMenuItem[],
   agentState: {
@@ -483,6 +494,28 @@ describe('TopicChatDrawer', () => {
     );
     expect(getByTestId('topic-panel')).toHaveAttribute('data-height', 'calc(100dvh - 16px)');
     expect(getByTitle('taskDetail.topicDrawer.collapse')).toBeInTheDocument();
+  });
+
+  // The drawer is portalled onto the window: without a reserve the desktop
+  // title bar's window controls sit right under the panel header actions
+  // (expand / share / close), so the panel has to stop below the title bar.
+  it('keeps the expanded panel clear of the desktop title bar', async () => {
+    isDesktopRef.value = true;
+    vi.resetModules();
+
+    try {
+      const [{ default: DesktopDrawer }, { render: renderDesktop }] = await Promise.all([
+        import('./index'),
+        import('@testing-library/react'),
+      ]);
+
+      const { getByTestId } = renderDesktop(<DesktopDrawer defaultExpanded />);
+
+      expect(getByTestId('topic-panel')).toHaveAttribute('data-height', 'calc(100dvh - 54px)');
+    } finally {
+      isDesktopRef.value = false;
+      vi.resetModules();
+    }
   });
 
   it('restores the host default size each time the drawer reopens', () => {
