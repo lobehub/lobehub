@@ -182,7 +182,7 @@ func (e *engine) read(input Input) error {
 			clock = time.UnixMilli(int64(millis))
 		}
 		if manifests != nil {
-			zone, ok := location(timezone)
+			zone, ok := js.Zone(timezone)
 			if !ok {
 				return fmt.Errorf("Invalid time zone specified: %s", timezone)
 			}

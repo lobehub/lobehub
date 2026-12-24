@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	_ "time/tzdata"
 
 	"google.golang.org/protobuf/proto"
 
@@ -184,8 +183,8 @@ func (t *turn) head() string {
 
 // sentAt is when a message was sent, on the clock of its sender.
 func sentAt(millis int64, zone string) object {
-	place, err := time.LoadLocation(zone)
-	if err != nil || zone == "" || zone == "Local" {
+	place, ok := js.Zone(zone)
+	if !ok {
 		place, zone = time.UTC, "UTC"
 	}
 	return js.Obj("time", time.UnixMilli(millis).In(place).Format("2006-01-02T15:04:05-07:00"), "timezone", zone)

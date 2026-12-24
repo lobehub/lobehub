@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
@@ -250,5 +251,19 @@ func TestAMessageWithdrawnWhileItJoins(t *testing.T) {
 			w.is(`0`, `SELECT count(*) FROM messages WHERE content LIKE '%back%'`)
 			w.is(fmt.Sprint(len(one.sent)-1), `SELECT count(*) FROM messages WHERE role = 'user' AND id <> 'q'`)
 		})
+	}
+}
+
+func TestSentAtInAnyZone(t *testing.T) {
+	for zone, want := range map[string]string{
+		"Asia/Singapore": `{"time":"2025-06-15T18:46:40+08:00","timezone":"Asia/Singapore"}`,
+		"asia/singapore": `{"time":"2025-06-15T18:46:40+08:00","timezone":"asia/singapore"}`,
+		"-03:30":         `{"time":"2025-06-15T07:16:40-03:30","timezone":"-03:30"}`,
+		"Mars/Base":      `{"time":"2025-06-15T10:46:40+00:00","timezone":"UTC"}`,
+		"":               `{"time":"2025-06-15T10:46:40+00:00","timezone":"UTC"}`,
+	} {
+		if got := string(js.Stringify(sentAt(1_749_984_400_000, zone))); got != want {
+			t.Errorf("%s: %s", zone, got)
+		}
 	}
 }

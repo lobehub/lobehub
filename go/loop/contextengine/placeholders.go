@@ -1,11 +1,9 @@
 package contextengine
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	_ "time/tzdata" // The container may have no zone files.
 
 	"github.com/lobehub/lobehub/go/agent/js"
 )
@@ -66,7 +64,7 @@ func (v *variables) get(name string) (value any, throws bool) {
 			whole := name == "date" || name == "datetime" || name == "time" || name == "weekday"
 			return "Invalid Date", !whole
 		}
-		zone, ok := location(v.timezone)
+		zone, ok := js.Zone(v.timezone)
 		if !ok {
 			return nil, true
 		}
@@ -107,26 +105,6 @@ func (v *variables) get(name string) (value any, throws bool) {
 		return nil, true
 	}
 	return js.Undefined, false
-}
-
-var zoneOffset = regexp.MustCompile(`^([+-])([01]\d|2[0-3])(?::?([0-5]\d))?$`)
-
-// location finds a zone the way Intl does: an IANA name or a fixed offset.
-func location(name string) (*time.Location, bool) {
-	if m := zoneOffset.FindStringSubmatch(name); m != nil {
-		hours, _ := strconv.Atoi(m[2])
-		minutes, _ := strconv.Atoi(m[3])
-		seconds := (hours*60 + minutes) * 60
-		if m[1] == "-" {
-			seconds = -seconds
-		}
-		return time.FixedZone(name, seconds), true
-	}
-	if name == "" || name == "Local" {
-		return nil, false
-	}
-	zone, err := time.LoadLocation(name)
-	return zone, err == nil
 }
 
 type token struct {
