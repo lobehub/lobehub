@@ -54,6 +54,7 @@ Code that a deployment needs must not be in an `internal` package.
 | `APP_URL`, `JWKS_KEY`, `KEY_VAULTS_SECRET` | Required. The same values as in the main server, as with every other variable it reads for OIDC: `KEY_VAULTS_FALLBACK_SECRET`, `MARKET_BASE_URL`, `OIDC_ISSUER_ORIGIN`, `OIDC_ENABLE_*`, `OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL` |
 | `OIDC_PUBLIC_ADDR`, `OIDC_PUBLIC_URL`      | The port and the address of the service's own domain. Leave both out when it has none                                                                                                                                                 |
 | `OIDC_INTERNAL_ADDR`                       | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                                                                        |
+| `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`. It asks for no credential, so do not expose it. Off when empty                                                                                                                    |
 | `KEEP_ALIVE_TIMEOUT`                       | How long an idle connection stays open, in milliseconds, 120000 by default. Behind a load balancer it has to be longer than the idle timeout there. The main service reads the same variable                                          |
 
 The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
@@ -63,6 +64,8 @@ The main server signs internal tokens itself. `OIDC_SERVICE_TOKEN_TYPES` there l
 To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for ten minutes, so that whoever checks tokens has it. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
+
+Prometheus finds under `/metrics` how long requests took and how they ended (`lobehub_oidc_http_request_duration_seconds`, by port, route and status code), what was issued (`lobehub_oidc_tokens_total`), and whether requests wait for a database connection (`lobehub_oidc_db_*`), besides the usual numbers of the Go runtime and the process.
 
 ## Tests
 

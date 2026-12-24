@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/metrics"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
@@ -196,12 +197,12 @@ func (r *request) serve(endpoints map[string][]endpoint, path string) {
 	method := r.r.Method
 	for _, it := range found {
 		if method == http.MethodOptions && it.cors.methods != "" {
-			r.route = it.name
+			r.at(it)
 			r.preflight(it)
 			return
 		}
 		if method == it.methods || method == http.MethodHead && it.methods == http.MethodGet {
-			r.route = it.name
+			r.at(it)
 			r.r.SetPathValue("uid", variable)
 			r.allowOrigin(it.cors)
 			if err := it.handle(r); err != nil {
@@ -213,6 +214,11 @@ func (r *request) serve(endpoints map[string][]endpoint, path string) {
 	}
 	r.unknown()
 	r.send()
+}
+
+func (r *request) at(it endpoint) {
+	r.route = it.name
+	metrics.Route(r.r.Context(), it.name)
 }
 
 // send writes the answer.
