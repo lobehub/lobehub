@@ -430,13 +430,12 @@ export class ToolHost {
         reason: 'remote',
         row: reply.row,
       });
-    const members = reply.row.anchors.filter((anchor) => !anchor.settled);
+    const { anchors: members } = reply.row;
     // Before the reply, so that a lost process cannot leave a group without an end.
-    if (members.length)
+    if (members.some(({ settled }) => !settled))
       await untilDone(() =>
         groupStarted(this.services, dispatchId, request.scope!, {
-          anchorIds: members.map(({ id }) => id),
-          expectedMembers: reply.row.anchors.length,
+          members,
           parentOperationId: operation.id,
           toolMessageId: request.toolMessageId,
         }),

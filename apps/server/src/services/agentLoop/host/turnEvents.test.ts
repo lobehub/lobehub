@@ -824,16 +824,23 @@ describe('children', () => {
     await end(1);
     expect(signalled(values).map(({ dispatchId }) => dispatchId)).toEqual(['anchor-0', 'anchor-1']);
     await groupStarted(values, 'dispatch', childScope as never, {
-      anchorIds: ['anchor-0', 'anchor-1'],
-      expectedMembers: 2,
+      members: ['anchor-0', 'anchor-1'].map((id, index) => ({
+        id,
+        metadata: { groupMemberAnchor: { agentId: `member-${index}`, index } },
+        toolCallId: `call::m${index}`,
+      })),
       parentOperationId: ids.turn,
       toolMessageId: ids.tool,
     });
     expect(signalled(values)).toMatchObject([
-      { content: `Agent ${ids.agent} responded in the group.`, success: true },
+      { content: 'Result of op_go_m0', success: true },
       { content: 'Result of op_go_m1', success: true },
       {
-        content: 'All 2 agent members completed.',
+        content: [
+          "All 2 agent members completed. Each member's result follows.",
+          '<member_result index="1" agentId="member-0" status="completed">\nResult of op_go_m0\n</member_result>',
+          '<member_result index="2" agentId="member-1" status="completed">\nResult of op_go_m1\n</member_result>',
+        ].join('\n\n'),
         dispatchId: 'dispatch',
         merge: true,
         signalId: 'tool_result:group:dispatch',

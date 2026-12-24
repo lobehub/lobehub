@@ -492,7 +492,7 @@ describe('a group action', () => {
       },
       parentOperationId: ids.turn,
     };
-    const state = { messages: [], origin: { agentId: 'member' } };
+    const state = { messages: [], origin: { agentId: 'member', topicId: ids.topic } };
     const childScope = { ...scope, parentDispatchId: 'dispatch' };
     await reportChild(
       { db, signal, store },
@@ -507,6 +507,13 @@ describe('a group action', () => {
 
   beforeEach(async () => {
     await db.insert(chatGroups).values({ id: 'host-group', userId: ids.user });
+    await db.insert(messages).values({
+      content: 'What the first one said',
+      metadata: { operationId: childTurnId('dispatch', 0) } as never,
+      role: 'assistant',
+      topicId: ids.topic,
+      userId: ids.user,
+    });
   });
 
   it('ends after its last member, whichever comes last', async () => {
@@ -515,12 +522,21 @@ describe('a group action', () => {
 
     // One member ends before the action has started them all.
     const store = memoryStore();
-    const signal = vi.fn(accepted);
+    const signal = vi.fn((_request: any) => accepted());
     const reply = await start(store, signal, () => report(store, signal, 0));
     expect(reply.case).toBe('deferred');
     expect(sent(signal)).toEqual([first]);
     await report(store, signal, 2);
     expect(sent(signal)).toEqual([first, last, 'dispatch']);
+    // Go has written none of the members' rows yet.
+    const { content } = signal.mock.calls.at(-1)![0].kind.value;
+    expect(content).toContain('2 of 3 agent members completed; 1 did not.');
+    expect(content.match(/<member_result .*>/g)).toEqual([
+      '<member_result index="1" agentId="a" status="completed">',
+      '<member_result index="2" agentId="b" status="error">',
+      '<member_result index="3" agentId="c" status="completed">',
+    ]);
+    expect(content).toContain('What the first one said');
 
     // All of them do.
     const other = memoryStore();
