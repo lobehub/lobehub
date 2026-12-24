@@ -7,6 +7,7 @@ import type { ServerCallLlmContextBuildResult } from '@/server/modules/AgentRunt
 
 import { withoutConnection } from '../host/runtime';
 import type { CollectedRun } from './collect';
+import { messagesBefore } from './conversation';
 import type { buildPolicy } from './policy';
 import { restrictedInstructions } from './policy';
 
@@ -157,7 +158,11 @@ export function buildMaterials(options: MaterialsInput) {
       ),
     deviceRun: deviceRun(state, { hosted }),
     execution: state.plan?.execution,
-    input: contextInput(built.contextEngineInput, state.messages, tooling.toolDiscoveryConfig),
+    input: contextInput(
+      built.contextEngineInput,
+      messagesBefore(state),
+      tooling.toolDiscoveryConfig,
+    ),
     model: modelMaterials(options),
     payload: { apiMode, toolChoice: state.toolChoice },
     policy,

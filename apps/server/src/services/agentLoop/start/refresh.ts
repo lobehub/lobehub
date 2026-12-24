@@ -20,10 +20,6 @@ import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { createServerContextFactProviders } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
-import {
-  queryMessagesFromDB,
-  refreshMessagesFromDB,
-} from '@/server/services/agentRuntime/AgentRuntimeService/messages';
 import { stepChangedCredentials } from '@/server/services/agentRuntime/credentialFacts';
 import { redisService } from '@/server/services/redis';
 
@@ -32,6 +28,7 @@ import { type LiveFacts, sealToolRun, type ToolRunFacts } from '../host/runtime'
 import { sha256 } from '../host/seal';
 import { toolState } from '../host/toolRun';
 import type { CollectedRun } from './collect';
+import { readConversation } from './conversation';
 import { type ContextInput, contextInput, type Materials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 
@@ -165,15 +162,7 @@ async function readLive(
   // A document that is gone takes back what the conversation read of it.
   const documents = request.identifier === AgentDocumentsIdentifier;
   const messages = [
-    ...(documents
-      ? await refreshMessagesFromDB(
-          {
-            queryMessagesFromDB: (from: AgentState) =>
-              queryMessagesFromDB({ messageModel, serverDB: db, userId } as never, from),
-          } as never,
-          state,
-        )
-      : []),
+    ...(documents ? await readConversation({ db, messageModel, userId }, state) : []),
     ...(step.currentTodos
       ? [{ content: '', pluginState: { todos: { items: step.currentTodos } }, role: 'tool' }]
       : []),

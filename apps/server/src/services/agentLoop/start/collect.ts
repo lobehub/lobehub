@@ -42,6 +42,8 @@ import type { RunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { ReadContextSnapshots } from '@/server/services/contextReplay';
 
+import { hydrateConversation } from './conversation';
+
 export interface RunSource {
   agent: RunAgent;
   deps: ExecAgentTurnDeps;
@@ -138,6 +140,7 @@ export async function buildRunState(source: RunSource): Promise<AgentState> {
     }),
     slots,
   ) as AgentState;
+  await hydrateConversation(deps, state);
   await bindActivatedDevice(
     {
       computeDeviceContext: (current: AgentState, messages?: UIChatMessage[]) =>

@@ -15,6 +15,8 @@ import {
   agentOperations,
   agents,
   aiProviders,
+  messagePlugins,
+  messages,
   topics,
   users,
   widgets,
@@ -208,6 +210,59 @@ describe('what the engine gets', () => {
     errors.mockRestore();
     const vault = await KeyVaultsGateKeeper.initWithEnvKey();
     expect((await vault.decrypt(Buffer.from(sealed!).toString())).plaintext).toContain(secret);
+  });
+});
+
+describe('the conversation the engine goes on with', () => {
+  it('has an answer and its tools as one message, and no empty answer', async () => {
+    const at = (index: number) => {
+      const time = new Date(Date.now() - 60_000 + index * 1000);
+      return {
+        agentId,
+        createdAt: time,
+        id: `msg_request_${index}`,
+        topicId,
+        updatedAt: time,
+        userId,
+      };
+    };
+    const call = {
+      apiName: 'calculate',
+      arguments: '{}',
+      id: 'call_old',
+      identifier: 'lobe-calculator',
+      type: 'builtin' as const,
+    };
+    await db.insert(messages).values([
+      { ...at(1), content: 'What is 1 + 1?', role: 'user' },
+      { ...at(2), content: '', parentId: at(1).id, role: 'assistant', tools: [call] },
+      { ...at(3), content: '2', parentId: at(2).id, role: 'tool' },
+      { ...at(4), content: 'It is 2.', parentId: at(3).id, role: 'assistant' },
+    ]);
+    await db.insert(messagePlugins).values({ ...call, id: at(3).id, toolCallId: call.id, userId });
+
+    const { materials, request } = await begin();
+    expect(materials.input.messages).toMatchObject([
+      { id: at(1).id, role: 'user' },
+      { children: [{ id: at(2).id }, { id: at(4).id }], role: 'assistantGroup' },
+      { content: 'Hello', id: request.userMessageId, role: 'user' },
+    ]);
+  });
+
+  it('ends with an instruction that is not stored', async () => {
+    const [{ id }] = await db
+      .insert(messages)
+      .values({ agentId, content: 'What is 1 + 1?', role: 'user', topicId, userId })
+      .returning({ id: messages.id });
+    const { materials } = await begin({
+      ephemeralUserMessage: 'Answer the user.',
+      parentMessageId: id,
+      suppressUserMessage: true,
+    });
+    expect(materials.input.messages).toMatchObject([
+      { content: 'What is 1 + 1?', role: 'user' },
+      { content: 'Answer the user.', role: 'user' },
+    ]);
   });
 });
 
