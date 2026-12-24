@@ -660,6 +660,32 @@ describe('DeviceGateway RPC surface', () => {
     await expectFailure(c.call(new DeviceGateway()), c.failure, NET_DOWN);
   });
 
+  describe('runManagedCredentialCommand', () => {
+    const run = () => new DeviceGateway().runManagedCredentialCommand(base, 'ticket-1');
+
+    it('returns a fixed code, never the words of the device, when it refuses', async () => {
+      configureGateway();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockClient.invokeRpc.mockResolvedValue({
+        error: 'This is not a managed device: secret-value',
+        success: false,
+      });
+
+      expect(await run()).toEqual({ reason: 'unmanaged', success: false });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-value');
+    });
+
+    it('passes the answer of the device through', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({
+        data: { exitCode: 0, success: true },
+        success: true,
+      });
+
+      expect(await run()).toEqual({ exitCode: 0, success: true });
+    });
+  });
+
   describe('PR actions with an explicit URL', () => {
     const url = 'https://github.com/owner/repo/pull/5';
     const run = () =>

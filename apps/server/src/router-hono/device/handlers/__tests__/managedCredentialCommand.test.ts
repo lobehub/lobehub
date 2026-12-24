@@ -47,7 +47,7 @@ vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: { isAvailable: async () => true },
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
-  deviceGateway: { queryDeviceList: mock.online, runManagedCredentialCommand: mock.run },
+  deviceGateway: { readDeviceList: mock.online, runManagedCredentialCommand: mock.run },
 }));
 vi.mock('@/server/services/managedDeviceCredential/market', () => ({
   lookupManagedCredential: mock.lookup,
@@ -334,6 +334,11 @@ describe('managed credential command exchange', () => {
       ['start', 'was not started'],
       ['timeout', '20-second limit'],
       ['output', '64 KB'],
+      ['offline', 'not connected right now'],
+      ['no_cli', 'restart this computer'],
+      ['outdated', 'CLI on this computer is too old'],
+      ['unmanaged', 'cannot use saved credentials'],
+      ['no_answer', 'did not answer in time'],
       [undefined, 'no exit code or reason'],
       ['device-text', 'no exit code or reason'],
     ] as const) {
@@ -346,6 +351,16 @@ describe('managed credential command exchange', () => {
       });
       expect(JSON.stringify(failure)).not.toContain('device-text');
     }
+    // The usual case of an offline computer: it is noticed before the command is sent.
+    mock.run.mockClear();
+    mock.online.mockResolvedValueOnce([{ deviceId, online: false }]);
+    expect(await shell.runCommand(args)).toMatchObject({
+      content: expect.stringContaining('not connected right now'),
+      success: false,
+    });
+    mock.online.mockResolvedValueOnce(null);
+    expect((await shell.runCommand(args)).content).not.toContain('not connected');
+    expect(mock.run).not.toHaveBeenCalled();
     mock.run.mockResolvedValueOnce({ exitCode: 7, stderr: 'fixture stderr', success: false });
     expect((await shell.runCommand(args)).content).toBe(
       'Command failed with exit code 7\n\nStderr:\nfixture stderr',
