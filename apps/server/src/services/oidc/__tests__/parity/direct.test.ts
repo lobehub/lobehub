@@ -197,37 +197,49 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(errorOf(await person.authorize({ prompt: 'none' }))).toBe('login_required');
   });
 
-  it('shows a device the page in LobeHub', async () => {
-    const person = openBrowser('user_a');
-    const ask = (target: string, options: RequestOptions) => person.direct.send(target, options);
+  /** Signs in the CLI, which reaches the service by `ask`, in the person's browser. */
+  const signInDevice = async (
+    { web }: Person,
+    ask: (path: string, options: RequestOptions) => Promise<Exchange>,
+  ) => {
     const { body } = await ask('/device/auth', {
       form: { client_id: 'lobehub-cli', scope: 'openid profile offline_access' },
     });
     const code = body as Record<string, string>;
     expect(code.verification_uri).toBe(`${APP_URL}/oidc/device`);
 
-    let page = await person.web.send(`/oidc/device?user_code=${code.user_code}`);
-    page = await person.web.submitForm(page);
+    let page = await web.send(`/oidc/device?user_code=${code.user_code}`);
+    page = await web.submitForm(page);
     const { searchParams } = new URL(page.headers.location, APP_URL);
-    page = await person.web.send('/oidc/device', {
+    page = await web.send('/oidc/device', {
       form: { confirm: 'yes', user_code: code.user_code, xsrf: searchParams.get('xsrf')! },
     });
-    while (page.headers.location) {
+    while (!page.headers.location?.includes('/device/success')) {
       const uid = interactionOf(page);
       page = uid
-        ? await person.web.send('/oidc/consent', { form: { consent: 'accept', uid } })
-        : await person.web.follow(page);
-      if (page.headers.location?.includes('/device/success')) break;
+        ? await web.send('/oidc/consent', { form: { consent: 'accept', uid } })
+        : await web.follow(page);
     }
+    return tokensOf(
+      await ask('/token', {
+        form: {
+          client_id: 'lobehub-cli',
+          device_code: code.device_code,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        },
+      }),
+    );
+  };
 
-    const tokens = await ask('/token', {
-      form: {
-        client_id: 'lobehub-cli',
-        device_code: code.device_code,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      },
-    });
-    expect(issuerOf(tokensOf(tokens))).toBe(DIRECT_URL);
+  it('shows a device the page in LobeHub, and answers it as the domain that it asked', async () => {
+    const person = openBrowser('user_a');
+    const onDirect = () => signInDevice(person, (path, it) => person.direct.send(path, it));
+    const onMain = () => signInDevice(person, (path, it) => person.web.send(`/oidc${path}`, it));
+
+    // The browser remembers what the user allowed the CLI, whichever domain it was for.
+    const issuers = [];
+    for (const start of [onDirect, onMain, onDirect]) issuers.push(issuerOf(await start()));
+    expect(issuers).toEqual([DIRECT_URL, `${APP_URL}/oidc`, DIRECT_URL]);
   });
 
   it('believes nothing that only the main service may say', async () => {

@@ -80,6 +80,9 @@ type RulePolicy interface {
 	// ForNewGrant decides for a new authorization, and with a nil client what
 	// the metadata of the entry says.
 	ForNewGrant(ctx context.Context, entry Entry, client *clients.Client) (Rules, error)
+	// MayContinue tells whether a new authorization may use a grant that the
+	// browser remembers. If not, what the user allowed moves on to a new grant.
+	MayContinue(ctx context.Context, entry Entry, grant *store.Grant) (bool, error)
 	// ForRefresh decides for a grant that exists.
 	ForRefresh(ctx context.Context, grant *store.Grant) (Rules, error)
 	// Issuers returns every issuer whose logins are still accepted.
@@ -228,6 +231,14 @@ func (p singleIssuer) ForNewGrant(_ context.Context, entry Entry, client *client
 		return Rules{Issuer: p.legacy, Keys: p.keys}, nil
 	}
 	return Rules{Issuer: p.current, Keys: p.keys}, nil
+}
+
+// MayContinue keeps logins of the two domains apart, because the client knows
+// the issuer of the one that it asked. A grant from before the issuer moved is
+// used further, as in Node.
+func (p singleIssuer) MayContinue(_ context.Context, entry Entry, grant *store.Grant) (bool, error) {
+	direct := p.direct != "" && grant.Issuer == p.direct
+	return entry.Forwarded != direct, nil
 }
 
 func (p singleIssuer) ForRefresh(_ context.Context, grant *store.Grant) (Rules, error) {

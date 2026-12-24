@@ -393,6 +393,9 @@ func (r *request) useSessionGrant() error {
 			Detail: "the grant belongs to another account or client",
 		}
 	}
+	if grant, err = r.underPresentRules(grant); err != nil {
+		return err
+	}
 	known := r.session.Client(r.client.ID)
 	if known.SID == "" {
 		known.SID = newID()
@@ -401,6 +404,24 @@ func (r *request) useSessionGrant() error {
 	r.session.touched = true
 	r.grant = grant
 	return nil
+}
+
+// underPresentRules returns the grant, or a copy with the present rules when a
+// new authorization may not use it. The earlier grant stays, because the tokens
+// of the logins before depend on it.
+func (r *request) underPresentRules(grant *store.Grant) (*store.Grant, error) {
+	ctx := r.r.Context()
+	ok, err := r.rules.MayContinue(ctx, grantEntry(r.entry, r.deviceCode), grant)
+	if err != nil || ok {
+		return grant, err
+	}
+	fresh, err := r.newGrant()
+	if err != nil {
+		return nil, err
+	}
+	fresh.Meta = meta("Grant", newID(), grantTTL)
+	fresh.OpenID, fresh.Resources, fresh.Rejected, fresh.RAR = grant.OpenID, grant.Resources, grant.Rejected, grant.RAR
+	return fresh, r.store.SaveGrant(ctx, fresh)
 }
 
 func (r *request) earlierGrant() (*store.Grant, error) {
