@@ -106,18 +106,9 @@ export const buildPageSeed = async (
     }
   }
 
-  return withHeadlessEditorLock(async () => {
-    const seed = await roomCrdtOf(crdt).openFork(
-      undefined,
-      editorDataFromRow(stored) ?? emptyEditorData(),
-    );
-    try {
-      if (stored.title) seed.setTitle(stored.title);
-      return { status: 'ok', update: seed.encodeSeed(), workspaceId };
-    } finally {
-      seed.destroy();
-    }
-  });
+  const editorData = await withHeadlessEditorLock(() => editorDataFromRow(stored));
+  const update = await roomCrdtOf(crdt).buildSeed(editorData ?? emptyEditorData(), stored.title);
+  return { status: 'ok', update, workspaceId };
 };
 
 export const getPageRoomStatus = async (

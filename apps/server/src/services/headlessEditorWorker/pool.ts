@@ -5,7 +5,7 @@ import pMap from 'p-map';
 import { AgentDocumentEditRejectedError } from '@/server/services/agentDocuments/editRejectedError';
 import type {
   HeadlessEditorJob,
-  HeadlessEditorJobResult,
+  HeadlessEditorJobResults,
 } from '@/server/services/agentDocuments/headlessEditorJobs';
 
 import type { HeadlessEditorWorkerRequest, HeadlessEditorWorkerResponse } from './protocol';
@@ -41,13 +41,20 @@ export interface HeadlessEditorPoolRunOptions {
   timeoutMs?: number;
 }
 
-export interface HeadlessEditorPool {
+/**
+ * A pool runs the jobs of one worker artifact. The default is the headless editor worker; another
+ * artifact (the Loro room worker) passes its own job and result types.
+ */
+export interface HeadlessEditorPool<
+  TJob extends { kind: string } = HeadlessEditorJob,
+  TResults = HeadlessEditorJobResults,
+> {
   /** Terminates every thread; jobs still running or waiting are rejected. */
   close: () => Promise<void>;
-  run: <J extends HeadlessEditorJob>(
+  run: <J extends TJob>(
     job: J,
     options?: HeadlessEditorPoolRunOptions,
-  ) => Promise<HeadlessEditorJobResult<J['kind']>>;
+  ) => Promise<TResults[J['kind'] & keyof TResults]>;
   stats: () => { busy: number; queued: number; workers: number };
 }
 
@@ -74,7 +81,7 @@ const toJobError = ({ message, name }: { message: string; name: string }): Error
 interface Job {
   deadline: number;
   reject: (error: Error) => void;
-  request: HeadlessEditorWorkerRequest;
+  request: HeadlessEditorWorkerRequest<{ kind: string }>;
   resolve: (value: any) => void;
   timeoutMs: number;
 }
@@ -98,10 +105,13 @@ interface PoolThread {
  * thread that crashes or runs out of memory, and a full queue all reject with
  * `HeadlessEditorUnavailableError`; nothing falls back to the request thread here.
  */
-export const createHeadlessEditorPool = (
+export const createHeadlessEditorPool = <
+  TJob extends { kind: string } = HeadlessEditorJob,
+  TResults = HeadlessEditorJobResults,
+>(
   options: Partial<Omit<HeadlessEditorPoolOptions, 'workerPath'>> &
     Pick<HeadlessEditorPoolOptions, 'workerPath'>,
-): HeadlessEditorPool => {
+): HeadlessEditorPool<TJob, TResults> => {
   const config: HeadlessEditorPoolOptions = { ...DEFAULT_HEADLESS_EDITOR_POOL_OPTIONS, ...options };
   const threads = new Set<PoolThread>();
   const queue: Array<Job & { timer: NodeJS.Timeout }> = [];
@@ -234,11 +244,11 @@ export const createHeadlessEditorPool = (
       await pMap([...threads], retire, { concurrency: config.maxWorkers });
     },
 
-    run<J extends HeadlessEditorJob>(
+    run<J extends TJob>(
       job: J,
       { timeoutMs = config.timeoutMs }: HeadlessEditorPoolRunOptions = {},
     ) {
-      return new Promise<HeadlessEditorJobResult<J['kind']>>((resolve, reject) => {
+      return new Promise<TResults[J['kind'] & keyof TResults]>((resolve, reject) => {
         if (closed) return reject(unavailable('worker_failed', 'Headless editor pool closed'));
 
         nextId += 1;

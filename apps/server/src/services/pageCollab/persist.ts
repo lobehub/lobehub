@@ -4,7 +4,6 @@ import type { DocumentWriteSource } from '@lobechat/types';
 import debug from 'debug';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { withHeadlessEditorLock } from '@/server/services/agentDocuments/headlessEditor';
 import { DocumentService } from '@/server/services/document';
 import type {
   DocumentHistoryAttribution,
@@ -94,8 +93,9 @@ export const persistPageState = async (
     );
   }
 
+  // Each CRDT takes the editor lock itself, if it reads the room on this thread.
   const { editorData, erasedBody, lostBlocks, markdown, title, version } =
-    await withHeadlessEditorLock(() => roomCrdtOf(crdt).project(state));
+    await roomCrdtOf(crdt).project(state);
   // A binding that fails to read the room exports an empty page; writing it
   // would erase the stored body and the version history's latest state.
   if (lostBlocks) throw new PageProjectionRejectedError(documentId);
