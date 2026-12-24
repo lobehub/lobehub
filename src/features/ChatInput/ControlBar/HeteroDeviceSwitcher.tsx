@@ -49,6 +49,7 @@ import {
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
+import { useLoopBinding } from '@/hooks/useLoopBinding';
 import { deviceService } from '@/services/device';
 import { localFileService } from '@/services/electron/localFileService';
 import { useAgentStore } from '@/store/agent';
@@ -240,7 +241,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     agencyConfig,
     canDisplayExecutionTarget,
     canSelectExecutionTarget,
-    deviceEngine: engine,
     isPreferenceLoading: isWorkspacePreferenceLoading,
     topicDeviceUnknown,
     workspaceScoped,
@@ -265,7 +265,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     isConfirmed: isDeviceListConfirmed,
     isValidating: isDeviceListValidating,
     mutate: refreshDevices,
-  } = useDeviceList({ engine });
+  } = useDeviceList();
 
   // The current machine's own gateway deviceId (desktop only): what a `local`
   // pick resolves to, so the topic tag can tell whether this topic runs here.
@@ -313,8 +313,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // A member's explicit target override may resolve `local`; without one the
   // raw shared fallback stays workspace-scoped so a legacy `local` value keeps
   // routing to its bound workspace device rather than this member's desktop.
-  const gatewayEnabled = useIsGatewayModeEnabled(agentId);
-  const deviceRoutingAvailable = !!engine || gatewayEnabled;
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId);
+  // A Go turn always runs behind a gateway.
+  const deviceRoutingAvailable = useLoopBinding(agentId, topicId) || gatewayModeEnabled;
   // This machine's own row in a workspace agent's pool. Once it exists, "run on
   // this machine" goes through the gateway on that row — which Tasks and other
   // surfaces can resolve — rather than the in-app `local` path. Only when the
@@ -895,8 +896,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
           devices={workspaceCloudDevices}
-          kind={'cloud'}
           footer={cloudMachineCreateFooter}
+          kind={'cloud'}
           label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={(d) =>
             renderDeviceRow(d, {

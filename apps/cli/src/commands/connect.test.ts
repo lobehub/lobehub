@@ -182,7 +182,6 @@ let connectCalled = false;
 let lastSentToolResponse: any = null;
 let lastSentSystemInfoResponse: any = null;
 const clientReportMetrics = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const clientSetCapabilities = vi.hoisted(() => vi.fn());
 const metricsSampler = vi.hoisted(() => ({
   flush: vi.fn().mockResolvedValue(undefined),
   options: undefined as any,
@@ -212,14 +211,13 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
         connectCalled = true;
       }),
       currentDeviceId: 'mock-device-id',
-      getGatewayUrl: () => opts.gatewayUrl,
       disconnect: vi.fn(),
       on: vi.fn().mockImplementation((event: string, handler: (...args: any[]) => any) => {
         clientEventHandlers[event] = handler;
       }),
       reconnect: vi.fn().mockResolvedValue(undefined),
       reportMetrics: clientReportMetrics,
-      setCapabilities: clientSetCapabilities,
+      setCapabilities: vi.fn(),
       sendRpcResponse: vi.fn(),
       sendSystemInfoResponse: vi.fn().mockImplementation((data: any) => {
         lastSentSystemInfoResponse = data;
@@ -249,7 +247,6 @@ describe('connect command', () => {
     mockSpawnedPid = 0;
     mockStatus = null;
     clientOptions = {};
-    clientSetCapabilities.mockClear();
     vi.mocked(resolveToken).mockResolvedValue(OFFICIAL_AUTH);
     vi.mocked(loadDeviceGatewayUrl).mockReturnValue(undefined);
     getGlobalConfig.mockResolvedValue({ serverConfig: {} });
@@ -643,6 +640,35 @@ describe('connect command', () => {
       expect(client.disconnect).toHaveBeenCalledOnce();
       expect(client.reconnect).not.toHaveBeenCalled();
     });
+  });
+
+  it('dials with a ticket when the only device gateway of the server is the Go one', async () => {
+    vi.mocked(resolveToken).mockResolvedValueOnce({
+      serverUrl: 'https://self-hosted.example.com',
+      token: 'login',
+      tokenType: 'apiKey',
+      userId: 'user',
+    });
+    getGlobalConfig.mockResolvedValue({
+      serverConfig: { deviceGatewayEngine: 'go-v1', deviceGatewayUrl: 'https://go.example.com' },
+    });
+    const fetchMock = vi.fn(async () => Response.json({ token: 'ticket' }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await createProgram().parseAsync(['node', 'test', 'connect', '--device-id', 'laptop']);
+      expect(clientOptions).toMatchObject({
+        deviceId: 'laptop',
+        gatewayUrl: 'https://go.example.com',
+        tokenType: 'jwt',
+      });
+      await expect(clientOptions.getToken()).resolves.toBe('ticket');
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        'https://self-hosted.example.com/api/loop/v1/tickets/device',
+        expect.objectContaining({ body: '{"deviceId":"laptop"}' }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('should ignore auth_expired for api key auth', async () => {

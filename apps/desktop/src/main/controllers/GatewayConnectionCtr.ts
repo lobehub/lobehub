@@ -16,15 +16,13 @@ import type {
 } from '@lobechat/electron-client-ipc';
 import { readExternalAgentRegistration } from '@lobechat/heterogeneous-agents/externalAgentRegistry';
 import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
-import {
-  type HeterogeneousAgentCancellationSignal,
-  stripInheritedRunIdentity,
-} from '@lobechat/heterogeneous-agents/protocol';
+import type { HeterogeneousAgentCancellationSignal } from '@lobechat/heterogeneous-agents/protocol';
+import { stripInheritedRunIdentity } from '@lobechat/heterogeneous-agents/protocol';
+import type { ExternalAgentCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
 import {
   buildExternalAgentCommandLine,
   captureExternalAgentSessionId,
   CUSTOM_EXTERNAL_AGENT_TYPE,
-  type ExternalAgentCommandRuntime,
   isExternalAgentType,
   readExternalAgentReply,
   resolveExternalAgent,
@@ -32,7 +30,6 @@ import {
   resolveExternalAgentPresetRuntime,
 } from '@lobechat/heterogeneous-agents/scanHost';
 import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
-import { withDeviceDirectory } from '@lobechat/local-file-shell/file';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
@@ -429,18 +426,6 @@ export default class GatewayConnectionCtr extends ControllerModule {
     apiName: string,
     args: unknown,
   ): Promise<BuiltinServerRuntimeOutput> {
-    if (identifier === 'lobe-device-skill') {
-      if (apiName !== 'runCommand') throw new Error('Invalid device skill.');
-      const { runLoopSkill } = await import('@lobechat/device-control/skill-directory');
-      const output = await runLoopSkill(
-        args as Record<string, unknown>,
-        (checked) =>
-          this.getLocalSystemRuntime().executeToolCall(apiName, checked, { trustArgsCwd: true }),
-        this.localFileCtr.getSkillDirectoryDeps(),
-      );
-      if (!output) throw new Error('Device skill is unavailable.');
-      return output;
-    }
     if (identifier === AuvIdentifier) return this.executeAuvToolCall(apiName, args);
 
     // Browser is a renderer-resident tool: forward to the client executor via
@@ -457,13 +442,16 @@ export default class GatewayConnectionCtr extends ControllerModule {
       };
     }
 
-    // The host supplies cwd or scope. Validate the physical directory on
-    // this device before the runtime maps tool arguments to IPC methods.
-    const localSystemOutput = await withDeviceDirectory(
+    // Local-system tools: one dispatch through the shared runtime entry, which
+    // owns legacy alias normalization and IPC field mapping. The server runtime
+    // already stripped any model-supplied `cwd` and injected the device-bound
+    // `cwd`/`scope` into `args` (see its `WORKING_DIR_ARG` map), so the values
+    // here are server-controlled — `trustArgsCwd` lets them ride through to the
+    // IPC layer instead of being dropped like the previous per-tool switch did.
+    const localSystemOutput = await this.getLocalSystemRuntime().executeToolCall(
       apiName,
       (args ?? {}) as Record<string, unknown>,
-      (checked) =>
-        this.getLocalSystemRuntime().executeToolCall(apiName, checked, { trustArgsCwd: true }),
+      { trustArgsCwd: true },
     );
     if (localSystemOutput) return localSystemOutput;
 

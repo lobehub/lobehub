@@ -1,7 +1,6 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { assertDeviceSearchResult } from '../deviceDirectory';
 import { expandTilde } from '../file/expandTilde';
 import { isMissingPath } from '../file/isMissingPath';
 import type { ToolDetector } from '../toolDetector';
@@ -37,7 +36,6 @@ const CONTENT_TYPE_MAP: Record<string, string> = {
   'jpg': 'image',
   'js': 'code',
   'json': 'code',
-  'md': 'text',
   'mkv': 'video',
   'mov': 'video',
   'mp3': 'audio',
@@ -106,7 +104,6 @@ export abstract class BaseFileSearch {
 
     for (const filePath of filePaths) {
       try {
-        await assertDeviceSearchResult(filePath);
         const stats = await stat(filePath);
         const ext = path.extname(filePath).toLowerCase().replace('.', '');
 

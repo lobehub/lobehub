@@ -113,8 +113,8 @@ describe('terminal relay errors', () => {
 describe('Go terminal relay', () => {
   const secret = randomBytes(32).toString('hex');
   const deviceId = 'device-1';
-  const session = { deviceId, engine: 'go-v1', id: 'pty_123', client: 'cli' } as const;
-  const open = { cols: 80, rows: 24, engine: 'go-v1', deviceId } as const;
+  const session = { deviceId, id: 'pty_123', client: 'cli' } as const;
+  const open = { cols: 80, rows: 24, deviceId } as const;
   const message = { chunk: '', exited: false, nextCursor: 9 };
   const created = { client: 'cli', cwd: '/virtual', id: session.id, pid: 42, shell: '/bin/sh' };
   const replies = new Map<string, unknown>([
@@ -154,6 +154,7 @@ describe('Go terminal relay', () => {
     vi.clearAllMocks();
     for (const [key, value] of Object.entries({
       APP_URL: 'http://localhost:5000',
+      DEVICE_GATEWAY_URL: '',
       LOOP_DEVICE_GATEWAY_URL: origin,
       LOOP_GATEWAY_URL: origin,
       LOOP_WORKER_URL: origin,
@@ -196,6 +197,13 @@ describe('Go terminal relay', () => {
     });
     return payload;
   }
+  it('uses the device gateway for either engine when the deployment has one', async () => {
+    vi.stubEnv('DEVICE_GATEWAY_URL', 'https://devices.test');
+    mocks.readTerminal.mockResolvedValue(message);
+    await expect(caller().readTerminal({ ...session, cursor: 0 })).resolves.toEqual(message);
+    expect(mocks.readTerminal).toHaveBeenCalledOnce();
+    expect(records).toHaveLength(0);
+  });
   it('signs only the selected RPC bytes and never puts selectors inside device parameters', async () => {
     const api = caller();
     await expect(api.createTerminalSession({ ...open, cwd: '/virtual' })).resolves.toEqual(created);
@@ -238,7 +246,7 @@ describe('Go terminal relay', () => {
     expect(records).toHaveLength(1);
     expect(mocks.readTerminal).not.toHaveBeenCalled();
   });
-  it('requires enrollment, canonical input and a configured device endpoint before sending', async () => {
+  it('requires enrollment and canonical input before sending', async () => {
     await expect(caller().writeTerminal({ ...session, data: 'not base64' })).rejects.toMatchObject({
       code: 'BAD_REQUEST',
     });
@@ -253,10 +261,6 @@ describe('Go terminal relay', () => {
     });
     mocks.personal.mockResolvedValueOnce(undefined);
     await expect(caller().closeTerminal(session)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    vi.stubEnv('LOOP_DEVICE_GATEWAY_URL', undefined);
-    await expect(caller().closeTerminal(session)).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
     expect(records).toHaveLength(0);
     expect(mocks.closeTerminal).not.toHaveBeenCalled();
   });

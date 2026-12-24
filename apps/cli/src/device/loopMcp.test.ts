@@ -36,6 +36,7 @@ function fixture() {
       arguments: JSON.stringify({
         actionId: 'action',
         dispatchId: 'dispatch',
+        expiresAtMs: 1_800_000_000_000,
         proof: '1'.repeat(64),
       }),
     },
@@ -60,6 +61,7 @@ describe('authorized device MCP dispatch', () => {
           req.headers['x-api-key'] !== 'local' ||
           req.headers['x-workspace-id'] !== 'workspace' ||
           body.dispatchId !== 'dispatch' ||
+          body.expiresAtMs !== 1_800_000_000_000 ||
           body.turnId !== 'op_go_mcp' ||
           body.deviceId !== 'device' ||
           body.toolCallId !== 'call' ||

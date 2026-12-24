@@ -6,7 +6,7 @@ import {
 } from '@/helpers/agentOwnDevice';
 import { projectWorkingDirectoryService } from '@/services/projectWorkingDirectory';
 import { type PendingNewTopicDirectory } from '@/store/chat/slices/topic/initialState';
-import { deviceSelectors, getDeviceStoreState, loopDeviceSelectors } from '@/store/device';
+import { deviceSelectors, getDeviceStoreState } from '@/store/device';
 import { findProjectDirectory, useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 interface DeviceRouting {
@@ -27,11 +27,8 @@ export interface BoundProjectTopic {
 }
 
 /** The agent's own device's presence in the device replica; `unknown` before it is confirmed. */
-const ownDevicePresence = (
-  ownDevice: AgentOwnDevice,
-  go?: boolean,
-): 'offline' | 'online' | 'unknown' => {
-  const device = (go ? loopDeviceSelectors : deviceSelectors)
+const ownDevicePresence = (ownDevice: AgentOwnDevice): 'offline' | 'online' | 'unknown' => {
+  const device = deviceSelectors
     .deviceList(getDeviceStoreState())
     .find((item) => item.deviceId === ownDevice.deviceId);
   if (!device || device.onlineUnknown) return 'unknown';
@@ -49,12 +46,11 @@ const ownDevicePresence = (
 const retargetAutoDraft = (
   staged: PendingNewTopicDirectory | undefined,
   ownDevice: AgentOwnDevice | undefined,
-  go?: boolean,
 ): PendingNewTopicDirectory | undefined => {
   if (!staged?.auto || !ownDevice || !staged.projectWorkingDirectoryId) return staged;
   const directory = findProjectDirectory(staged.projectWorkingDirectoryId);
   if (!directory) return staged;
-  const presence = ownDevicePresence(ownDevice, go);
+  const presence = ownDevicePresence(ownDevice);
   if (directory.deviceId === ownDevice.deviceId && presence !== 'offline') return staged;
   const own =
     presence === 'online'
@@ -97,19 +93,18 @@ export const resolveProjectDirectoryRun = async <T extends DeviceRouting>(params
   boundDirectoryId: string | null | undefined;
   /** The started conversation's project binding; omitted for a new topic. */
   boundTopic?: BoundProjectTopic;
-  go?: boolean;
   isGatewayMode: boolean;
   staged: PendingNewTopicDirectory | undefined;
 }) => {
   const { agencyConfig, boundDirectoryId, boundTopic, isGatewayMode } = params;
   const ownDevice = getAgentOwnDevice(agencyConfig);
-  const staged = retargetAutoDraft(params.staged, ownDevice, params.go);
+  const staged = retargetAutoDraft(params.staged, ownDevice);
   const stagedDirectoryId = staged?.projectWorkingDirectoryId;
   const directoryId = boundDirectoryId ?? stagedDirectoryId;
   if (!directoryId) {
     const stagedProjectId = staged?.projectId;
     const autoDraft = !!staged?.auto && !!stagedProjectId;
-    const presence = ownDevice && ownDevicePresence(ownDevice, params.go);
+    const presence = ownDevice && ownDevicePresence(ownDevice);
     const newTopicProject = stagedProjectId ? { projectId: stagedProjectId } : undefined;
     if (autoDraft && ownDevice) {
       // Its own device, in its own working directory: the agent's own target.

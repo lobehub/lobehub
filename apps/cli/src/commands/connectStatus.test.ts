@@ -5,12 +5,7 @@ import { readConnectRuntimes } from '../daemon/connectStatus';
 import { getCliInstallationPath, getConnectorInstallationPath } from '../daemon/installation';
 import { cliVersion } from '../pkg';
 import { log } from '../utils/logger';
-import {
-  describeStaleConnector,
-  printConnectStatus,
-  reportGoGateway,
-  warnStaleConnectors,
-} from './connectStatus';
+import { describeStaleConnector, printConnectStatus, warnStaleConnectors } from './connectStatus';
 
 vi.mock('../daemon/connectStatus', () => ({ readConnectRuntimes: vi.fn() }));
 vi.mock('../daemon/installation', () => ({
@@ -199,41 +194,5 @@ describe('stale connector warnings', () => {
     expect(log.warn).toHaveBeenCalledTimes(3);
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('did not report its version'));
     expect(log.info).not.toHaveBeenCalled();
-  });
-});
-
-describe('Go gateway connection', () => {
-  afterEach(() => vi.clearAllMocks());
-
-  const lines = () => vi.mocked(log.info).mock.calls.map(([line]) => line);
-  const withGoGateway = (goGateway?: { connectionStatus: string; gatewayUrl?: string }) => {
-    const connector = runtime(cliVersion);
-    connector.status!.goGateway = goGateway;
-    vi.mocked(readConnectRuntimes).mockResolvedValue({
-      runtimes: [connector],
-      unavailableScopes: [],
-    });
-  };
-
-  it('is shown next to the connection it does not change', async () => {
-    withGoGateway({ connectionStatus: 'reconnecting', gatewayUrl: 'https://go.test' });
-    await printConnectStatus();
-    expect(lines()).toContain('  Connection       : connected');
-    expect(lines()).toContain('  Go gateway       : reconnecting');
-
-    await printConnectStatus({ verbose: true });
-    expect(lines()).toContain('  Go gateway       : reconnecting (https://go.test)');
-    expect(lines()).toContain('  Gateway          : wss://gw');
-
-    vi.mocked(log.info).mockClear();
-    await reportGoGateway();
-    expect(lines()).toEqual(['Go gateway: reconnecting (as reported by connector PID 42)']);
-  });
-
-  it('is not mentioned by a connector without one', async () => {
-    withGoGateway();
-    await printConnectStatus({ verbose: true });
-    await reportGoGateway();
-    expect(lines().join('\n')).not.toContain('Go gateway');
   });
 });

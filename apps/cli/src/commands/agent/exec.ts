@@ -129,7 +129,6 @@ export function registerAgentExecCommand(agent: Command) {
       deviceId,
       env,
       gateway: options.gateway,
-      ...(options.gatewayEngine && { gatewayEngine: options.gatewayEngine }),
       tty: options.tty,
       workspaceId: execWorkspaceId,
     });

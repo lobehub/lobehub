@@ -170,7 +170,8 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     userId: 'owner',
   });
   const client = new GatewayClient({
-    token: '',
+    token: 'local',
+    tokenType: 'apiKey',
     deviceId: 'device',
     userId: 'owner',
     serverUrl: owner,
@@ -178,11 +179,6 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     autoReconnect: false,
     tunnel: false,
     gatewayUrl: owner,
-    issueLoopTicket: async () => ({
-      gatewayUrl: owner,
-      token: 'ticket',
-      expiresAtMs: Date.now() + 60_000,
-    }),
     logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() },
   });
   const done = vi.fn();
@@ -193,7 +189,6 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     'tunnel': () => 0,
   });
   const ctx = {
-    goGateway: true,
     getAuth,
     getToolAuth: getAuth,
     info: vi.fn(),

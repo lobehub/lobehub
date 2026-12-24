@@ -1,4 +1,5 @@
 import { GatewayClient } from '@lobechat/device-gateway-client';
+import { deriveDeviceId } from '@lobechat/device-identity';
 import type { Command } from 'commander';
 
 import { resolveToken } from '../auth/resolveToken';
@@ -10,9 +11,10 @@ import {
   rememberGatewayOverride,
   resolveCliDeviceGateway,
 } from '../device/gatewayEndpoint';
+import { goGatewayLogin } from '../device/goGateway';
 import { cliVersion } from '../pkg';
 import { log, setVerbose } from '../utils/logger';
-import { reportGoGateway, warnStaleConnectors } from './connectStatus';
+import { warnStaleConnectors } from './connectStatus';
 
 /**
  * `status` answers one question — does the gateway accept this machine. When it
@@ -48,9 +50,6 @@ export function registerStatusCommand(program: Command) {
       await warnStaleConnectors().catch((error) =>
         log.debug(`Connector version check skipped: ${(error as Error).message}`),
       );
-      await reportGoGateway().catch((error) =>
-        log.debug(`Go gateway report skipped: ${(error as Error).message}`),
-      );
 
       const auth = await resolveToken(options);
       // Same resolution as `connect`, against the server this token belongs to.
@@ -84,6 +83,11 @@ export function registerStatusCommand(program: Command) {
         tokenType: auth.tokenType,
         userAgent: CLI_USER_AGENT,
         userId: auth.userId,
+        ...(gateway.endpoint.engine === 'go-v1' &&
+          goGatewayLogin({
+            deviceId: deriveDeviceId(auth.userId).deviceId,
+            getAuth: () => auth,
+          })),
       });
 
       const timer = setTimeout(() => {

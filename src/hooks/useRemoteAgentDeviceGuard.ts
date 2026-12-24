@@ -7,7 +7,6 @@ import { deviceService } from '@/services/device';
 import {
   deviceSelectors,
   isDevicePresenceUnknown,
-  loopDeviceSelectors,
   useDeviceList,
   useDeviceStore,
 } from '@/store/device';
@@ -47,33 +46,23 @@ export const useRemoteAgentDeviceGuard = ({
   //. Checking the raw shared `boundDeviceId` would probe whichever
   // machine landed on the shared row (usually the creator's, often offline)
   // instead of the device THIS member picked — a false "device offline".
-  const {
-    agencyConfig,
-    deviceEngine: engine,
-    isPreferenceLoading,
-  } = useEffectiveAgencyConfig(agentId, { topicId });
+  const { agencyConfig, isPreferenceLoading } = useEffectiveAgencyConfig(agentId, { topicId });
 
   const boundDeviceId = agencyConfig?.boundDeviceId;
   const providerType = agencyConfig?.heterogeneousProvider?.type;
 
   // The device list is the shared replica every device surface reads — one
   // request per scope, revalidated on focus — not a request of this guard's own.
-  const {
-    data: devices,
-    error: deviceListError,
-    mutate: refreshDevices,
-  } = useDeviceList({ engine });
+  const { data: devices, error: deviceListError, mutate: refreshDevices } = useDeviceList();
   const device = boundDeviceId ? devices?.find((d) => d.deviceId === boundDeviceId) : undefined;
   // A persisted copy painted before the server answered: its rows say nothing
   // about presence, and a device missing from it may simply be newer than it.
-  const isListConfirmed = useDeviceStore(
-    engine ? loopDeviceSelectors.isDeviceListConfirmed : deviceSelectors.isDeviceListConfirmed,
-  );
+  const isListConfirmed = useDeviceStore(deviceSelectors.isDeviceListConfirmed);
   // Notify-based platforms must also be available on the device.
   const remoteType = providerType && isExternalAgentType(providerType) ? providerType : undefined;
   // A registered agent is found by the device scan, not this per-type probe; its run reports a
   // missing registration itself, so only the built-in ones are probed before sending.
-  const probedType = !engine && remoteType ? getExternalAgentPreset(remoteType)?.type : undefined;
+  const probedType = remoteType ? getExternalAgentPreset(remoteType)?.type : undefined;
 
   const listStatus = ((): RemoteAgentDeviceStatus | 'capability' => {
     // Disabled, or the override hasn't loaded yet — `boundDeviceId` may still

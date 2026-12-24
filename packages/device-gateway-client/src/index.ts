@@ -20,6 +20,8 @@ export {
   DeviceTransportErrorCode,
 } from './deviceTransportError';
 export * from './endpoint';
+export type { GoGatewayCredential, GoGatewayTicketRequest } from './goTicket';
+export { requestGoGatewayTicket } from './goTicket';
 export type {
   DeviceMessageApiResult,
   DeviceRpcResult,
@@ -29,9 +31,6 @@ export type {
   GatewayHttpClientOptions,
 } from './http';
 export { GatewayHttpClient } from './http';
-export type { LoopConnection } from './loopConnection';
-export { keepLoopConnection } from './loopConnection';
-export * from './loopTickets';
 export type { DeviceTunnelHostOptions } from './tunnel';
 export { DeviceTunnelHost } from './tunnel';
 export * from './types';

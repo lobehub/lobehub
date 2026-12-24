@@ -15,6 +15,13 @@ const createFileStats = (isDirectory: boolean, size: number) => ({
   size,
 });
 
+const createEditFileInput = () => ({
+  file_path: '/test/file.txt',
+  old_string: 'Hello',
+  new_string: 'Hi',
+  replace_all: false,
+});
+
 const { getProjectFileIndexMock, ipcMainHandleMock, fetchMock } = vi.hoisted(() => ({
   getProjectFileIndexMock: vi.fn(),
   ipcMainHandleMock: vi.fn(),
@@ -133,8 +140,32 @@ describe('LocalFileCtr', () => {
     localFileCtr = new LocalFileCtr(mockApp);
   });
 
+  /**
+   * Back the fs mock with an in-memory disk. editLocalFile / writeLocalFile
+   * write a sibling temp file, rename it over the target and read the target
+   * back before reporting success, so a write has to be visible to later reads.
+   * Returns the disk so a test can assert what actually landed at a path.
+   */
+  const useDisk = (files: Record<string, string> = {}) => {
+    const disk = new Map(Object.entries(files));
+    vi.mocked(mockFsPromises.readFile).mockImplementation(async (filePath: string) => {
+      if (!disk.has(filePath)) throw new Error(`ENOENT: ${filePath}`);
+      return disk.get(filePath);
+    });
+    vi.mocked(mockFsPromises.writeFile).mockImplementation(
+      async (filePath: string, content: string) => {
+        disk.set(filePath, content);
+      },
+    );
+    vi.mocked(mockFsPromises.rename).mockImplementation(async (from: string, to: string) => {
+      disk.set(to, disk.get(from)!);
+      disk.delete(from);
+    });
+    return disk;
+  };
+
   afterEach(() => {
-    // clearAllMocks keeps implementations. Drop the per-test
+    // clearAllMocks keeps implementations; drop the disk and the per-test
     // existence probes so they cannot leak into later tests.
     for (const fn of ['readFile', 'writeFile', 'rename', 'lstat', 'cp', 'mkdir'] as const) {
       vi.mocked(mockFsPromises[fn]).mockReset();
@@ -627,6 +658,51 @@ describe('LocalFileCtr', () => {
     });
   });
 
+  describe('handleWriteFile', () => {
+    it('should write file successfully', async () => {
+      vi.mocked(mockFsPromises.mkdir).mockResolvedValue(undefined);
+      const disk = useDisk();
+
+      const result = await localFileCtr.handleWriteFile({
+        path: '/test/file.txt',
+        content: 'test content',
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(disk.get('/test/file.txt')).toBe('test content');
+    });
+
+    it('should return error when path is empty', async () => {
+      const result = await localFileCtr.handleWriteFile({
+        path: '',
+        content: 'test content',
+      });
+
+      expect(result).toEqual({ success: false, error: 'Path cannot be empty' });
+    });
+
+    it('should return error when content is undefined', async () => {
+      const result = await localFileCtr.handleWriteFile({
+        path: '/test/file.txt',
+        content: undefined as any,
+      });
+
+      expect(result).toEqual({ success: false, error: 'Content cannot be empty' });
+    });
+
+    it('should handle write error', async () => {
+      vi.mocked(mockFsPromises.mkdir).mockResolvedValue(undefined);
+      vi.mocked(mockFsPromises.writeFile).mockRejectedValue(new Error('Write failed'));
+
+      const result = await localFileCtr.handleWriteFile({
+        path: '/test/file.txt',
+        content: 'test content',
+      });
+
+      expect(result).toEqual({ success: false, error: 'Failed to write file: Write failed' });
+    });
+  });
+
   describe('handleMoveFiles', () => {
     it('should refuse to move onto an existing entry', async () => {
       vi.mocked(mockFsPromises.access).mockResolvedValue(undefined);
@@ -1113,6 +1189,126 @@ describe('LocalFileCtr', () => {
         total_files: 0,
         error: 'Glob failed',
       });
+    });
+  });
+
+  describe('handleEditFile', () => {
+    it('should replace a unique occurrence successfully', async () => {
+      const disk = useDisk({ '/test/file.txt': 'Hello world\nGreetings again\nGoodbye world' });
+
+      const result = await localFileCtr.handleEditFile(createEditFileInput());
+
+      expect(result.success).toBe(true);
+      expect(result.replacements).toBe(1);
+      expect(result.linesAdded).toBe(1);
+      expect(result.linesDeleted).toBe(1);
+      expect(result.diffText).toContain('diff --git a/test/file.txt b/test/file.txt');
+      expect(disk.get('/test/file.txt')).toBe('Hi world\nGreetings again\nGoodbye world');
+    });
+
+    // Editing an arbitrary one of several matches is worse than not editing:
+    // the caller was told "replaced 1 occurrence(s)" either way, so a wrong
+    // target went unnoticed.
+    it('should refuse an ambiguous old_string instead of editing the first match', async () => {
+      const originalContent = 'Hello world\nHello again\nGoodbye world';
+      vi.mocked(mockFsPromises.readFile).mockResolvedValue(originalContent);
+
+      const result = await localFileCtr.handleEditFile(createEditFileInput());
+
+      expect(result.success).toBe(false);
+      expect(result.replacements).toBe(0);
+      expect(result.error).toContain('not unique');
+      expect(result.error).toContain('L1, L2');
+      expect(mockFsPromises.writeFile).not.toHaveBeenCalled();
+    });
+
+    it('should replace all occurrences when replace_all is true', async () => {
+      const disk = useDisk({ '/test/file.txt': 'Hello world\nHello again\nHello there' });
+
+      const result = await localFileCtr.handleEditFile({
+        file_path: '/test/file.txt',
+        old_string: 'Hello',
+        new_string: 'Hi',
+        replace_all: true,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.replacements).toBe(3);
+      expect(result.linesAdded).toBe(3);
+      expect(result.linesDeleted).toBe(3);
+      expect(disk.get('/test/file.txt')).toBe('Hi world\nHi again\nHi there');
+    });
+
+    it('should handle multiline replacement correctly', async () => {
+      useDisk({ '/test/file.js': 'function test() {\n  console.log("old");\n}' });
+
+      const result = await localFileCtr.handleEditFile({
+        file_path: '/test/file.js',
+        old_string: 'console.log("old");',
+        new_string: 'console.log("new");\n  console.log("added");',
+        replace_all: false,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.replacements).toBe(1);
+      expect(result.linesAdded).toBe(2);
+      expect(result.linesDeleted).toBe(1);
+    });
+
+    it('should return error when old_string is not found', async () => {
+      const originalContent = 'Hello world';
+      vi.mocked(mockFsPromises.readFile).mockResolvedValue(originalContent);
+
+      const result = await localFileCtr.handleEditFile({
+        file_path: '/test/file.txt',
+        old_string: 'NonExistent',
+        new_string: 'New',
+        replace_all: false,
+      });
+
+      expect(result.success).toBe(false);
+      // The message now names the file and why the match failed.
+      expect(result.error).toContain('The specified old_string was not found in /test/file.txt');
+      expect(result.error).toContain('None of it appears in the file');
+      expect(result.replacements).toBe(0);
+      expect(mockFsPromises.writeFile).not.toHaveBeenCalled();
+    });
+
+    it('should handle file read error', async () => {
+      vi.mocked(mockFsPromises.readFile).mockRejectedValue(new Error('Permission denied'));
+
+      const result = await localFileCtr.handleEditFile(createEditFileInput());
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Permission denied');
+      expect(result.replacements).toBe(0);
+    });
+
+    it('should handle file write error', async () => {
+      const originalContent = 'Hello world';
+      vi.mocked(mockFsPromises.readFile).mockResolvedValue(originalContent);
+      vi.mocked(mockFsPromises.writeFile).mockRejectedValue(new Error('Disk full'));
+
+      const result = await localFileCtr.handleEditFile(createEditFileInput());
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Disk full');
+    });
+
+    it('should generate correct diff format', async () => {
+      useDisk({ '/test/file.txt': 'line 1\nline 2\nline 3' });
+
+      const result = await localFileCtr.handleEditFile({
+        file_path: '/test/file.txt',
+        old_string: 'line 2',
+        new_string: 'modified line 2',
+        replace_all: false,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.diffText).toContain('diff --git a/test/file.txt b/test/file.txt');
+      expect(result.diffText).toContain('-line 2');
+      expect(result.diffText).toContain('+modified line 2');
     });
   });
 

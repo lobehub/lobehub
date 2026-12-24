@@ -82,7 +82,7 @@ function expected(): Array<
     ['killShellCommand', 'mutation', 12],
     ['listClaudeCodeMemory', 'query', 14],
     ['listDeviceExecGrants', 'query', 13],
-    ['listDevices', 'query', 12],
+    ['listDevices', 'query', 11],
     ['listGitBranches', 'query', 12],
     ['listGitRemoteBranches', 'query', 12],
     ['listGitWorktrees', 'query', 12],

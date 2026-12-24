@@ -16,6 +16,12 @@ vi.mock('@/server/services/aiAgent', () => ({
   },
 }));
 
+const mockReportShell = vi.fn(async (..._args: unknown[]) => ({ handled: true, resumed: true }));
+vi.mock('@/server/services/agentLoop/host/shell', () => ({
+  reportShell: (...args: unknown[]) => mockReportShell(...args),
+}));
+vi.mock('@/server/services/agentLoop/turn/services', () => ({ turnServices: () => 'services' }));
+
 vi.mock('../resolveOperationOwner', () => ({
   resolveOperationOwner: () => mockResolveOwner(),
 }));
@@ -62,6 +68,23 @@ describe('deviceToolCompletion', () => {
       }),
     });
   });
+
+  it.each([undefined, 'legacy', 'go-v1'])(
+    'hands a command of a Go turn to that turn, whoever dispatched it (%s)',
+    async (engine) => {
+      const body = { ...completion, engine, operationId: 'op_go_1' };
+      expect((await deviceToolCompletion(buildContext(body))).status).toBe(200);
+      expect(mockReportShell).toHaveBeenCalledExactlyOnceWith(
+        'services',
+        'op_go_1',
+        expect.objectContaining({ success: true, toolCallId: 'call_1' }),
+      );
+      expect(mockCompleteDeferredShell).not.toHaveBeenCalled();
+      const other = await deviceToolCompletion(buildContext({ ...body, userId: 'user_2' }));
+      expect(other.status).toBe(403);
+      expect(mockReportShell).toHaveBeenCalledOnce();
+    },
+  );
 
   it('normalizes a device error string into a tool error', async () => {
     await deviceToolCompletion(

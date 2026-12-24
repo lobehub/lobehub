@@ -19,13 +19,18 @@
 export type DeviceGatewayUrlSource = 'manual' | 'official' | 'override' | 'server';
 
 export interface DeviceGatewayEndpoint {
+  /**
+   * `go-v1` when the server says that its only device gateway is the Go one. That gateway admits
+   * a device with a ticket of the server instead of the login token.
+   */
+  engine?: 'go-v1';
   source: DeviceGatewayUrlSource;
   url: string;
 }
 
 export type DeviceGatewayDiscovery =
   | { status: 'absent' }
-  | { status: 'advertised'; url: string }
+  | { engine?: 'go-v1'; status: 'advertised'; url: string }
   /** The request failed, answered non-2xx, or the body is not a global config. */
   | { reason: string; status: 'failed' }
   /** The server advertised a value that is not a usable gateway base URL. */
@@ -108,7 +113,11 @@ export const parseDeviceGatewayDiscovery = (globalConfig: unknown): DeviceGatewa
 
   const url = normalizeDeviceGatewayUrl(serverConfig.deviceGatewayUrl);
   return url
-    ? { status: 'advertised', url }
+    ? {
+        ...(serverConfig.deviceGatewayEngine === 'go-v1' && { engine: 'go-v1' as const }),
+        status: 'advertised',
+        url,
+      }
     : { reason: 'the advertised device gateway URL is not a valid http(s) URL', status: 'invalid' };
 };
 
@@ -167,7 +176,8 @@ export async function resolveDeviceGatewayEndpoint({
   const discovery = await discover();
   switch (discovery.status) {
     case 'advertised': {
-      return { endpoint: { source: 'server', url: discovery.url }, ok: true };
+      const { engine, url } = discovery;
+      return { endpoint: { ...(engine && { engine }), source: 'server', url }, ok: true };
     }
     case 'failed': {
       return { detail: discovery.reason, ok: false, reason: 'discovery_failed' };
