@@ -7,20 +7,14 @@ import { getResourceMeta } from '@/server/services/resourcePermission';
 import { type PageCollabCrdt, pageCrdtOf, roomCrdtOf } from './crdt';
 import { editorDataFromRow, type SerializedEditor } from './editorData';
 import { movePageToLoro, PageMoveBusyError } from './migrate';
-import { ROOM_BYTES_PER_BODY_BYTE } from './roomBytes';
+import { DEFAULT_ROOM_CAP_BYTES, ROOM_BYTES_PER_BODY_BYTE } from './roomBytes';
 
 export type PageSeed =
   | { status: 'ok'; update: Uint8Array; workspaceId: string }
   | { estimatedRoomBytes: number; roomCapBytes: number; status: 'too_large' }
   | { status: 'busy' | 'not_allowed' | 'not_found' };
 
-export { ROOM_BYTES_PER_BODY_BYTE } from './roomBytes';
-
-/**
- * The Loro room cap assumed when the room does not send its own
- * (`X-Room-Cap-Bytes`): the key-path cap. The room still refuses past its real cap.
- */
-export const DEFAULT_ROOM_CAP_BYTES = 5 * 1024 * 1024;
+export { DEFAULT_ROOM_CAP_BYTES, ROOM_BYTES_PER_BODY_BYTE } from './roomBytes';
 
 export interface BuildPageSeedOptions {
   /** The cap of the room asking (`X-Room-Cap-Bytes`); see {@link DEFAULT_ROOM_CAP_BYTES}. */
