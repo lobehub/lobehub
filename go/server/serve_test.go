@@ -146,3 +146,25 @@ func TestAClientThatDoesNotReadDoesNotHoldTheConnection(t *testing.T) {
 		t.Error("the whole answer was sent")
 	}
 }
+
+// A load balancer keeps connections for its next request. It has to be the one
+// that closes them, so this side can be told to wait longer.
+func TestAnIdleConnectionStaysAsLongAsConfigured(t *testing.T) {
+	for _, idle := range []time.Duration{50 * time.Millisecond, time.Minute} {
+		address, _, _ := startServe(t, timeouts{read: time.Minute, handle: time.Minute, write: time.Minute, grace: time.Minute, idle: idle}, func(http.ResponseWriter, *http.Request) {})
+		conn, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: test\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(conn); (err == nil) != (idle < time.Second) {
+			t.Errorf("idle for %s: %v", idle, err)
+		}
+	}
+}

@@ -60,7 +60,7 @@ func TestThePortsAreNotTheSame(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
 	defer stop()
 	ok := http.NotFoundHandler()
-	if err := serveAll(ctx, []port{{addr, ok}, {addr, ok}}); err == nil {
+	if err := serveAll(ctx, []port{{addr, ok}, {addr, ok}}, defaultTimeouts); err == nil {
 		t.Error("started with one port for both")
 	}
 }

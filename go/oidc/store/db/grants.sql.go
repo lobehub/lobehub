@@ -60,17 +60,23 @@ func (q *Queries) GetGrant(ctx context.Context, id string) (OidcGrant, error) {
 
 const listGrantsOfClient = `-- name: ListGrantsOfClient :many
 SELECT id, data, expires_at, consumed_at, user_id, client_id, accessed_at, created_at, updated_at FROM oidc_grants WHERE user_id = $1 AND client_id = $2 AND expires_at > now()
-ORDER BY created_at DESC, id LIMIT 20 OFFSET $3
+ORDER BY created_at DESC, id LIMIT $4 OFFSET $3
 `
 
 type ListGrantsOfClientParams struct {
 	UserID   string
 	ClientID string
 	Skip     int32
+	Most     int32
 }
 
 func (q *Queries) ListGrantsOfClient(ctx context.Context, arg ListGrantsOfClientParams) ([]OidcGrant, error) {
-	rows, err := q.db.Query(ctx, listGrantsOfClient, arg.UserID, arg.ClientID, arg.Skip)
+	rows, err := q.db.Query(ctx, listGrantsOfClient,
+		arg.UserID,
+		arg.ClientID,
+		arg.Skip,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}

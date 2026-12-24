@@ -65,9 +65,10 @@ type Token struct {
 	DeviceInfo       json.RawMessage `json:"deviceInfo,omitempty"`
 	Error            string          `json:"error,omitempty"`
 	ErrorDescription string          `json:"errorDescription,omitempty"`
-	// Host is the domain where the device asked, when that was the service's own.
-	// Node never writes it.
-	Host string `json:"lobeHost,omitempty"`
+	// Host is the domain where the device asked, and Direct is true when that was
+	// the service's own. Node writes neither.
+	Direct bool   `json:"lobeDirect,omitempty"`
+	Host   string `json:"lobeHost,omitempty"`
 }
 
 // Scopes returns the granted scopes in their order.
@@ -150,18 +151,21 @@ func (s *Session) GrantOf(client string) string {
 type Interaction struct {
 	Meta
 	// AccountID is the user of the web app who started it. Node records it.
-	AccountID      string              `json:"accountId,omitempty"`
-	ReturnTo       string              `json:"returnTo,omitempty"`
-	Prompt         Prompt              `json:"prompt"`
-	Params         map[string]any      `json:"params"`
-	Session        *InteractionSession `json:"session,omitempty"`
-	GrantID        string              `json:"grantId,omitempty"`
-	CID            string              `json:"cid,omitempty"`
-	DeviceCode     string              `json:"deviceCode,omitempty"`
-	LastSubmission *Result             `json:"lastSubmission,omitempty"`
-	Result         *Result             `json:"result,omitempty"`
-	Trusted        json.RawMessage     `json:"trusted,omitempty"`
-	ParentID       string              `json:"parJti,omitempty"`
+	AccountID  string              `json:"accountId,omitempty"`
+	ReturnTo   string              `json:"returnTo,omitempty"`
+	Prompt     Prompt              `json:"prompt"`
+	Params     map[string]any      `json:"params"`
+	Session    *InteractionSession `json:"session,omitempty"`
+	GrantID    string              `json:"grantId,omitempty"`
+	CID        string              `json:"cid,omitempty"`
+	DeviceCode string              `json:"deviceCode,omitempty"`
+	// DeviceClaim is the claim of the code that the answer is for. Node never
+	// writes it.
+	DeviceClaim    string          `json:"lobeClaim,omitempty"`
+	LastSubmission *Result         `json:"lastSubmission,omitempty"`
+	Result         *Result         `json:"result,omitempty"`
+	Trusted        json.RawMessage `json:"trusted,omitempty"`
+	ParentID       string          `json:"parJti,omitempty"`
 	// Direct is true for an authorization that started on the service's own
 	// domain, and Host is the domain that it started on. Node writes neither.
 	Direct bool   `json:"lobeDirect,omitempty"`

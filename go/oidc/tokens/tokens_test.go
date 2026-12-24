@@ -222,7 +222,7 @@ func TestFixedClaimsOfEveryKind(t *testing.T) {
 	with := func(value any) (*tokens.Registry, error) {
 		return registry(t, func(all types) {
 			it := all["device-exec"]
-			it.Keys, it.Fixed = shared, map[string]any{"extra": value}
+			it.Issuer, it.Keys, it.Fixed = tokens.InternalIssuer, shared, map[string]any{"extra": value}
 			all["device-exec"] = it
 		})
 	}
@@ -254,16 +254,27 @@ func TestFixedClaimsOfEveryKind(t *testing.T) {
 }
 
 func TestAWrongRegistrationStopsTheStart(t *testing.T) {
+	own := newKeys(t, "own")
 	for want, change := range map[string]func(*business.TokenType){
 		"no keys":         func(it *business.TokenType) { it.Keys = nil },
 		"belong together": func(it *business.TokenType) { it.Next = &business.TokenType{} },
 		"next: it has no k": func(it *business.TokenType) {
 			it.Next, it.UseNext = &business.TokenType{}, func() bool { return false }
 		},
-		"nobody":             func(it *business.TokenType) { it.Callers = nil },
-		"lifetime":           func(it *business.TokenType) { it.MaxTTL = time.Second },
-		"sub is set by":      func(it *business.TokenType) { it.Optional = []string{"sub"} },
-		"listed twice":       func(it *business.TokenType) { it.Optional = it.Required },
+		"nobody":        func(it *business.TokenType) { it.Callers = nil },
+		"lifetime":      func(it *business.TokenType) { it.MaxTTL = time.Second },
+		"sub is set by": func(it *business.TokenType) { it.Optional = []string{"sub"} },
+		"listed twice":  func(it *business.TokenType) { it.Optional = it.Required },
+		// The main service only trusts such a key for tokens that say what they are.
+		"needs the issuer": func(it *business.TokenType) { it.Keys = own },
+		"and a purpose": func(it *business.TokenType) {
+			it.Keys, it.Issuer, it.Purpose = own, tokens.InternalIssuer, ""
+		},
+		"needs the issuer urn": func(it *business.TokenType) {
+			next := *it
+			next.Keys = own
+			it.Next, it.UseNext = &next, func() bool { return false }
+		},
 		"named by the calle": func(it *business.TokenType) { it.Audiences = func(string) bool { return true } },
 	} {
 		_, err := registry(t, func(all types) {

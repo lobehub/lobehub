@@ -403,7 +403,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(started.headers.location).toMatch(`${APP_URL}/oidc/session-sign-in/`);
     const { rows } = await running.database.pool.query('SELECT data FROM oidc_interactions');
     expect(rows).toHaveLength(1);
-    expect(rows[0].data).toMatchObject({ lobeHost: 'id.test' });
+    expect(rows[0].data).toMatchObject({ lobeDirect: true, lobeHost: 'id.test' });
     expect(JSON.stringify(rows)).not.toContain('user_a');
 
     for (const path of [

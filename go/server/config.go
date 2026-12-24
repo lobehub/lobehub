@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
@@ -25,6 +27,8 @@ type Config struct {
 	// HostURL and HostToken reach HostService in the main service.
 	HostURL   string
 	HostToken string
+	// KeepAlive is how long a connection may wait for its next request.
+	KeepAlive time.Duration
 	Provider  provider.Config
 }
 
@@ -66,6 +70,14 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		DatabaseURL: first(getenv("OIDC_DATABASE_URL"), getenv("DATABASE_URL")),
 		HostURL:     need("OIDC_HOST_URL"),
 		HostToken:   strings.TrimSpace(need("OIDC_HOST_TOKEN")),
+		KeepAlive:   defaultTimeouts.idle,
+	}
+	if value := getenv("KEEP_ALIVE_TIMEOUT"); value != "" {
+		ms, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || ms <= 0 {
+			problems = append(problems, errors.New("KEEP_ALIVE_TIMEOUT is not a number of milliseconds"))
+		}
+		c.KeepAlive = time.Duration(ms) * time.Millisecond
 	}
 	address("OIDC_HOST_URL", c.HostURL)
 	if c.DatabaseURL == "" {

@@ -42,3 +42,31 @@ func TestAnAnswerKeepsHowTheClientReachedTheService(t *testing.T) {
 		}
 	}
 }
+
+// The automatic page signs the user in without them. A client that wants to
+// know when the user signed in must not get the time of that.
+func TestTheUserIsAskedWhenTheClientWantsTheTime(t *testing.T) {
+	app, _ := url.Parse("https://lobehub.test")
+	for _, it := range []struct {
+		client clients.Client
+		params Params
+		page   string
+	}{
+		{page: "/oidc/session-sign-in/"},
+		{client: clients.Client{RequireAuthTime: true}, page: "/oauth/consent/"},
+		{params: Params{"max_age": "60"}, page: "/oauth/consent/"},
+		{params: Params{"prompt": "login"}, page: "/oauth/consent/"},
+	} {
+		it.client.ID, it.client.ApplicationType = "app", "web"
+		r := &request{
+			Provider: &Provider{config: Config{Deployment: business.Deployment{AppURL: app}}},
+			client:   &it.client,
+			params:   it.params,
+			session:  &browserSession{Session: newSession(), temporary: true},
+		}
+		got := r.pageFor(&store.Interaction{Meta: store.Meta{ID: "uid"}, Prompt: store.Prompt{Name: "login"}})
+		if got != "https://lobehub.test"+it.page+"uid" {
+			t.Errorf("%+v %v: %s", it.client, it.params, got)
+		}
+	}
+}

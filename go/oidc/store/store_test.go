@@ -1,10 +1,14 @@
 package store_test
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/oidc/store"
 	queries "github.com/lobehub/lobehub/go/oidc/store/db"
@@ -259,5 +263,57 @@ func TestAnAnswerThatIsTooLateApprovesNothing(t *testing.T) {
 	}
 	if saved, err := s.Grant(t.Context(), grant.ID); err != nil || saved != nil {
 		t.Errorf("got %v, %v", saved, err)
+	}
+}
+
+// counter counts what a store asks the database.
+type counter struct{ count int }
+
+func (c *counter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.count++
+	return ctx
+}
+func (*counter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Every login on the service's own domain adds a grant, and the database sorts
+// all of them for each page. The pages grow, so that a user with many of them
+// does not wait for hundreds of queries.
+func TestManyGrantsTakeFewQueries(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	if _, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Owner.Exec(t.Context(), `INSERT INTO oidc_grants (id, data, expires_at, user_id, client_id, created_at)
+		SELECT 'g' || i, jsonb_build_object('jti', 'g' || i), now() + interval '1 day', 'user_a', 'c', now() - i * interval '1 minute'
+		FROM generate_series(1, 5000) i`); err != nil {
+		t.Fatal(err)
+	}
+	config, err := pgxpool.ParseConfig(db.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := &counter{}
+	config.ConnConfig.Tracer = asked
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for want, most := range map[string]int{"g1": 1, "g5000": 5, "none": 6} {
+		asked.count = 0
+		var seen []string
+		found, err := store.New(pool).HasGrant(t.Context(), "user_a", "c", func(it *store.Grant) bool {
+			seen = append(seen, it.ID)
+			return it.ID == want
+		})
+		if err != nil || found != (want != "none") {
+			t.Fatalf("%s: %v, %v", want, found, err)
+		}
+		if asked.count > most {
+			t.Errorf("%s took %d queries", want, asked.count)
+		}
+		if want != "g1" && (len(seen) != 5000 || seen[0] != "g1" || seen[4999] != "g5000") {
+			t.Errorf("%s: read %d grants", want, len(seen))
+		}
 	}
 }

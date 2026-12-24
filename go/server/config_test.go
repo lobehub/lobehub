@@ -3,6 +3,7 @@ package server_test
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConfigFromEnv(t *testing.T) {
@@ -24,6 +25,15 @@ func TestConfigFromEnv(t *testing.T) {
 		delete(env, name)
 		if _, err := configure(env); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("without %s: %v", name, err)
+		}
+	}
+
+	for value, want := range map[string]time.Duration{"": 2 * time.Minute, "1830000": 1830 * time.Second, "0": 0, "soon": 0, "-1": 0} {
+		env := environment("shared")
+		env["KEEP_ALIVE_TIMEOUT"] = value
+		if config, err := configure(env); err != nil && !strings.Contains(err.Error(), "KEEP_ALIVE_TIMEOUT") ||
+			(err == nil) != (want > 0) || err == nil && config.KeepAlive != want {
+			t.Errorf("KEEP_ALIVE_TIMEOUT=%q: %v, %v", value, config.KeepAlive, err)
 		}
 	}
 

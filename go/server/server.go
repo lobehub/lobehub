@@ -41,9 +41,11 @@ type timeouts struct {
 	write time.Duration
 	// grace is how long requests may go on after the process is told to stop.
 	grace time.Duration
+	// idle is how long a connection may wait for its next request.
+	idle time.Duration
 }
 
-var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, write: time.Minute, grace: 10 * time.Second}
+var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, write: time.Minute, grace: 10 * time.Second, idle: 2 * time.Minute}
 
 // Run serves until the process is told to stop. A main package calls it with
 // the slots of its deployment.
@@ -83,7 +85,9 @@ func run(ctx context.Context, slots business.Slots) error {
 	if config.PublicAddr != "" {
 		ports = append(ports, port{config.PublicAddr, handlers.Public})
 	}
-	return serveAll(ctx, ports)
+	limits := defaultTimeouts
+	limits.idle = config.KeepAlive
+	return serveAll(ctx, ports, limits)
 }
 
 type port struct {
@@ -92,7 +96,7 @@ type port struct {
 }
 
 // serveAll serves until ctx ends or one port fails, and then stops all.
-func serveAll(ctx context.Context, ports []port) error {
+func serveAll(ctx context.Context, ports []port, limits timeouts) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopped := make(chan error, len(ports))
@@ -104,7 +108,7 @@ func serveAll(ctx context.Context, ports []port) error {
 			break
 		}
 		started++
-		go func() { stopped <- serve(ctx, listener, it.handler, defaultTimeouts) }()
+		go func() { stopped <- serve(ctx, listener, it.handler, limits) }()
 	}
 	if err != nil {
 		cancel()
@@ -138,7 +142,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 		defer cancel()
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
-	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, WriteTimeout: limits.write, IdleTimeout: 2 * time.Minute}
+	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, WriteTimeout: limits.write, IdleTimeout: limits.idle}
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()

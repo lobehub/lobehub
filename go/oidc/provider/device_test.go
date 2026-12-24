@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/store"
 	"github.com/lobehub/lobehub/go/testdb"
 )
@@ -26,5 +27,39 @@ func TestACodeIsReleasedWhenTheBrowserIsGone(t *testing.T) {
 	}
 	if left, err := state.Token(t.Context(), store.DeviceCode, code.ID); err != nil || left == nil || *left.InFlight {
 		t.Errorf("got %+v, %v", left, err)
+	}
+}
+
+// The code can be released and claimed by another browser while the first one
+// still has its question. Its answer is not for that claim.
+func TestAnAnswerIsOnlyForItsOwnClaimOfACode(t *testing.T) {
+	db := testdb.Open(t, "../store/grants.sql", "lobehub_oidc")
+	state := store.New(db.Service(t))
+	code := &store.Token{Meta: meta(store.DeviceCode, "code", shortTTL), ClientID: "c", InFlight: pointer(true), Claim: "second"}
+	if err := state.SaveToken(t.Context(), code, ""); err != nil {
+		t.Fatal(err)
+	}
+	for claim, ok := range map[string]bool{"first": false, "": false, "second": true} {
+		r := &request{
+			Provider: &Provider{store: state}, r: httptest.NewRequest("GET", "/device/uid", nil),
+			interaction: &store.Interaction{DeviceCode: code.ID, DeviceClaim: claim},
+		}
+		if got, err := r.interactionCode(); err != nil || (got != nil) != ok {
+			t.Errorf("claim %q: got %+v, %v", claim, got, err)
+		}
+	}
+}
+
+// The user can answer on another domain than the one that the device asked.
+func TestAGrantKeepsWhereTheDeviceAsked(t *testing.T) {
+	browser := business.Entry{Forwarded: true, Host: "app.lobehub.test"}
+	for _, asked := range []business.Entry{{Forwarded: true, Host: "api.lobehub.test"}, {Host: "id.test"}} {
+		if got := grantEntry(browser, &store.Token{Direct: !asked.Forwarded, Host: asked.Host}); got != asked {
+			t.Errorf("got %+v, want %+v", got, asked)
+		}
+	}
+	// A code that Node has saved does not say.
+	if got := grantEntry(browser, &store.Token{}); got != browser {
+		t.Errorf("got %+v", got)
 	}
 }

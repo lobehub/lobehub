@@ -293,10 +293,11 @@ func (s *Store) GrantsOfUser(ctx context.Context, account string) ([]*Grant, err
 }
 
 // HasGrant tells whether one of the grants of an account for a client fits. It
-// starts with the newest, and reads no more of them than it needs.
+// starts with the newest, which nearly always decides. Every page costs a scan
+// of all of them, so the next pages are larger.
 func (s *Store) HasGrant(ctx context.Context, account, client string, fits func(*Grant) bool) (bool, error) {
-	for skip := 0; ; {
-		rows, err := s.q.ListGrantsOfClient(ctx, db.ListGrantsOfClientParams{UserID: account, ClientID: client, Skip: int32(skip)})
+	for skip, most := 0, 20; ; most = min(most*10, 2000) {
+		rows, err := s.q.ListGrantsOfClient(ctx, db.ListGrantsOfClientParams{UserID: account, ClientID: client, Skip: int32(skip), Most: int32(most)})
 		if err != nil || len(rows) == 0 {
 			return false, err
 		}

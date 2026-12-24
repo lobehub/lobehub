@@ -47,6 +47,11 @@ func New(deployment business.Deployment, change func(business.Deployment, map[st
 			return nil, fmt.Errorf("token type %s: %w", name, err)
 		}
 		for _, variant := range variants(it) {
+			// The main service trusts a key that is not in JWKS_KEY only for tokens
+			// that say what they are (src/libs/oidc-provider/tokenKeys.ts).
+			if (variant.Issuer != InternalIssuer || variant.Purpose == "") && !within(variant.Keys, deployment.Keys) {
+				return nil, fmt.Errorf("token type %s: a key of its own needs the issuer %s and a purpose", name, InternalIssuer)
+			}
 			var err error
 			if r.keys, err = keys.Merge(r.keys, variant.Keys.Public()); err != nil {
 				return nil, fmt.Errorf("token type %s: %w", name, err)
@@ -54,6 +59,12 @@ func New(deployment business.Deployment, change func(business.Deployment, map[st
 		}
 	}
 	return r, nil
+}
+
+// within tells whether a deployment verifies all keys of a set with its own.
+func within(set, own *keys.Set) bool {
+	known := own.Public()
+	return !slices.ContainsFunc(set.Public().Keys, func(key jose.JSONWebKey) bool { return len(known.Key(key.KeyID)) == 0 })
 }
 
 // variants returns the rules that valid tokens of a type can follow.

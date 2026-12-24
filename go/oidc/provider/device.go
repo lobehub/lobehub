@@ -104,9 +104,7 @@ func (r *request) authorizeDevice() error {
 	}
 	// The user answers in LobeHub, wherever the device asked.
 	page := r.forwardedBase() + "/device"
-	if !r.entry.Forwarded {
-		code.Host = r.entry.Host
-	}
+	code.Direct, code.Host = !r.entry.Forwarded, r.entry.Host
 	if err := r.store.SaveToken(r.r.Context(), code, r.signedIn); err != nil {
 		return err
 	}
@@ -252,11 +250,17 @@ func (r *request) resumeCode() error {
 	return r.decideCode()
 }
 
+// interactionCode returns the code that the user is answering for, or nil when
+// another browser has claimed it since the question.
 func (r *request) interactionCode() (*store.Token, error) {
 	if r.interaction == nil || r.interaction.DeviceCode == "" {
 		return nil, nil
 	}
-	return r.store.Token(r.r.Context(), store.DeviceCode, r.interaction.DeviceCode)
+	code, err := r.store.Token(r.r.Context(), store.DeviceCode, r.interaction.DeviceCode)
+	if err != nil || code == nil || code.Claim != r.interaction.DeviceClaim {
+		return nil, err
+	}
+	return code, nil
 }
 
 func (r *request) decideCode() error {
@@ -364,11 +368,11 @@ func (r *request) codeError(answer *Error) {
 	_ = r.redirect(http.StatusFound, r.site()+devicePage+"?"+encode(pairs))
 }
 
-// grantEntry is how the client reached the service. A device can ask on the
-// service's own domain, while the user always answers in LobeHub.
+// grantEntry is how the client reached the service. The user always answers in
+// LobeHub, while the device can ask on another domain or on the service's own.
 func grantEntry(entry business.Entry, code *store.Token) business.Entry {
 	if code != nil && code.Host != "" {
-		return business.Entry{Host: code.Host}
+		return business.Entry{Forwarded: !code.Direct, Host: code.Host}
 	}
 	return entry
 }

@@ -138,7 +138,9 @@ type TokenType struct {
 	MaxTTL time.Duration
 	// Callers may ask for the type. They are the names of the credentials.
 	Callers []string
-	Keys    *keys.Set
+	// Keys sign the tokens. Keys other than Deployment.Keys need the issuer
+	// tokens.InternalIssuer and a Purpose: services trust them for nothing else.
+	Keys *keys.Set
 	// Next is the same type with stricter rules, such as a key of its own and an
 	// issuer. New tokens follow it while UseNext says so. Tokens of both are
 	// accepted all the time, so a deployment can move a type and take that back.

@@ -9,7 +9,7 @@ SELECT * FROM oidc_grants WHERE user_id = $1 AND expires_at > now() ORDER BY cre
 
 -- name: ListGrantsOfClient :many
 SELECT * FROM oidc_grants WHERE user_id = $1 AND client_id = $2 AND expires_at > now()
-ORDER BY created_at DESC, id LIMIT 20 OFFSET @skip;
+ORDER BY created_at DESC, id LIMIT @most OFFSET @skip;
 
 -- name: SaveGrant :exec
 INSERT INTO oidc_grants (id, data, expires_at, user_id, client_id)
