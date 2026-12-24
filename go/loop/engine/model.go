@@ -190,7 +190,7 @@ func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt
 			return nil, nil, err
 		}
 	}
-	if text := plan.start.GetContext().GetFirstMessagesJson(); text != "" && !summary && t.Steps == 1 && len(t.talk.Rows) == 0 && t.claim.Parts[planPart] == nil {
+	if text := plan.start.GetContext().GetFirstMessagesJson(); text != "" && !summary && t.Steps == 1 && len(t.talk.Rows) == 0 && !t.replanned() {
 		// The first request is what LobeHub assembled itself.
 		first, err := js.Parse(text)
 		if err != nil {

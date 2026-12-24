@@ -474,6 +474,11 @@ func (t *turn) keepPlan() error {
 	return err
 }
 
+// replanned reports whether the plan changed since the start, saved or not.
+func (t *turn) replanned() bool {
+	return t.claim.Parts[planPart] != nil || t.change.Set[planPart] != nil
+}
+
 // switchModel goes on with the model that somebody chose since the last
 // request.
 func (t *turn) switchModel(ctx context.Context) error {

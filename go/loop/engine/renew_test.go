@@ -97,3 +97,17 @@ func TestAModelChosenAfterTheDecisionCounts(t *testing.T) {
 	w.equal(w.requests[1].Route.GetModel(), "m2")
 	w.equal(w.sent(1), "system: Be loud.\nuser: hi\nassistant:  +1\ntool: User reject this tool calling without reason")
 }
+
+// LobeHub built the first request for the model of the start.
+func TestAModelChosenBeforeTheFirstRequest(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("done")}
+	r := w.request()
+	r.Context.FirstMessagesJson = `[{"role":"system","content":"for m"},{"role":"user","content":"hi for m"}]`
+	w.start(r)
+	w.signal("s", choose("m2"))
+	w.engine()
+	w.finished("done", "done")
+	w.equal(w.requests[0].Route.GetModel(), "m2")
+	w.equal(w.sent(0), "system: Be brief.\nuser: hi")
+}
