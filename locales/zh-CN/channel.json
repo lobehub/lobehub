@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "手头的任务在等人处理，处理完再回复",
   "blocked.topic_busy": "忙完手头的任务后回复",
   "blocked.unavailable": "Agent 暂不可用",
+  "blocked.workspace_busy": "工作区同时运行的任务已满，有空位后自动开始",
   "blocked.workspace_changed": "工作空间已变更",
   "browse.empty": "暂时没有可加入的公开频道。",
   "browse.join": "加入",

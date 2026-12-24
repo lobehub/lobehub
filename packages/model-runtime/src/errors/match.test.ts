@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { isUserSideError, matchErrorPattern } from './match';
 import { ERROR_CODE_SPECS, formatErrorRef, parseErrorRef } from './specs';
-import { CATEGORY_NUMERIC_PREFIX, CLOUD_TIER_DIGIT } from './taxonomy';
+import { CATEGORY_NUMERIC_PREFIX } from './taxonomy';
 
 describe('matchErrorPattern', () => {
   it('returns undefined for empty input', () => {
@@ -213,9 +213,9 @@ describe('numericId contract', () => {
     }
   });
 
-  it('numericIds are globally unique', () => {
-    const ids = specs.map((s) => s.numericId);
-    expect(new Set(ids).size).toBe(ids.length);
+  it('references are globally unique', () => {
+    const refs = specs.map((spec) => formatErrorRef(spec.code));
+    expect(new Set(refs).size).toBe(refs.length);
   });
 
   it('leading digit matches category prefix', () => {
@@ -229,20 +229,11 @@ describe('numericId contract', () => {
     }
   });
 
-  it('tier digit is 0 (OSS) or the cloud digit', () => {
-    for (const spec of specs) {
-      const tier = Math.floor(spec.numericId / 100) % 10;
-      expect([0, CLOUD_TIER_DIGIT], `${spec.code} numericId ${spec.numericId}`).toContain(tier);
-    }
-  });
-
-  it('puts exactly the Cloud-only ChatErrorType codes under the cloud tier', () => {
+  it('gives C references to exactly the codes only LobeHub Cloud emits', () => {
     // `ChatErrorType` also lists runtime codes the open-source build raises itself.
     const ossCodes = new Set<string>(Object.values(AgentRuntimeErrorType));
     for (const spec of specs)
-      expect(Math.floor(spec.numericId / 100) % 10 === CLOUD_TIER_DIGIT, spec.code).toBe(
-        !ossCodes.has(spec.code),
-      );
+      expect(formatErrorRef(spec.code)?.[0], spec.code).toBe(ossCodes.has(spec.code) ? 'E' : 'C');
 
     const shareCodes = Object.values(ChatErrorType).filter(
       (code) => typeof code === 'string' && /^(?:Share|AgentShare|WorkspaceFrozen)/.test(code),
@@ -268,17 +259,18 @@ describe('formatErrorRef / parseErrorRef', () => {
     expect(formatErrorRef('NotARealCode')).toBeUndefined();
   });
 
-  it('shows Cloud-only codes with a C prefix', () => {
-    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForModel)).toBe('C2902');
-    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForAgentRunFee)).toBe('C2904');
-    // The leading 9 is the config category, not the cloud tier.
-    expect(formatErrorRef(AgentRuntimeErrorType.InvalidOllamaArgs)).toBe('E9001');
+  it('counts Cloud-only codes in a series of their own', () => {
+    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForModel)).toBe('C2002');
+    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForAgentRunFee)).toBe('C2004');
+    expect(parseErrorRef('E2001')).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    expect(parseErrorRef('C2001')).toBe(ChatErrorType.FreePlanLimit);
+    expect(parseErrorRef('C9001')).toBeUndefined();
   });
 
-  it('parseErrorRef finds a Cloud-only code by its C ref and by the E ref published before', () => {
-    expect(parseErrorRef('C2902')).toBe(ChatErrorType.InsufficientBudgetForModel);
+  it('parseErrorRef still finds a Cloud-only code by the E ref it had before', () => {
+    expect(parseErrorRef('E1901')).toBe(ChatErrorType.WorkspaceModelRestricted);
     expect(parseErrorRef('E2902')).toBe(ChatErrorType.InsufficientBudgetForModel);
-    expect(parseErrorRef('C1001')).toBeUndefined();
+    expect(parseErrorRef('E2904')).toBeUndefined();
   });
 
   it('parseErrorRef inverts formatErrorRef', () => {

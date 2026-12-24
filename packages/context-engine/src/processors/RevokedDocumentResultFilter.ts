@@ -1,3 +1,4 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -19,12 +20,18 @@ const log = debug('context-engine:processor:RevokedDocumentResultFilter');
  * and `AgentDocumentsIdentifier` (@lobechat/builtin-tool-agent-documents): they are
  * persisted in message rows and not importable here without tool-package deps.
  */
-const KNOWLEDGE_BASE_IDENTIFIER = 'lobe-knowledge-base';
+const KNOWLEDGE_BASE_IDENTIFIER = 'builtin-knowledge-base';
 const AGENT_DOCUMENTS_IDENTIFIER = 'lobe-agent-documents';
 
-const isDocumentReadTool = (identifier?: string, apiName?: string) =>
-  (identifier === KNOWLEDGE_BASE_IDENTIFIER && apiName === 'readKnowledge') ||
-  (identifier === AGENT_DOCUMENTS_IDENTIFIER && apiName === 'readDocument');
+// History written before a tool was renamed carries its old id; missing it here
+// would let a deleted document's text back into the context.
+const isDocumentReadTool = (calledIdentifier?: string, apiName?: string) => {
+  const identifier = calledIdentifier && normalizeBuiltinToolIdentifier(calledIdentifier);
+  return (
+    (identifier === KNOWLEDGE_BASE_IDENTIFIER && apiName === 'readKnowledge') ||
+    (identifier === AGENT_DOCUMENTS_IDENTIFIER && apiName === 'readDocument')
+  );
+};
 
 interface ToolLike {
   apiName?: string;

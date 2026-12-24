@@ -1,5 +1,9 @@
+import {
+  KnowledgeBaseApiName,
+  KnowledgeBaseIdentifier,
+} from '@lobechat/builtin-tool-knowledge-base';
 import { getVideoCitations, type VideoCitation } from '@lobechat/tool-view-model';
-import type { UIChatMessage } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier, type UIChatMessage } from '@lobechat/types';
 import { SKIP, visit } from 'unist-util-visit';
 
 export const VIDEO_TIMESTAMP_TAG = 'video-timestamp';
@@ -41,8 +45,9 @@ export const findVideoCitation = (
   for (const message of results.values()) {
     if (
       message.role === 'tool' &&
-      message.plugin?.identifier === 'lobe-knowledge-base' &&
-      message.plugin.apiName === 'searchKnowledgeBase' &&
+      message.plugin?.identifier &&
+      normalizeBuiltinToolIdentifier(message.plugin.identifier) === KnowledgeBaseIdentifier &&
+      message.plugin.apiName === KnowledgeBaseApiName.searchKnowledgeBase &&
       !message.pluginError
     ) {
       for (const item of getVideoCitations(message.pluginState)) {

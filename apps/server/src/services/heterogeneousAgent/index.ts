@@ -45,7 +45,6 @@ import { type IStreamEventManager } from '@/server/modules/AgentRuntime/types';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import type { OperationCompletionShareVisitor } from '@/server/services/agentRuntime/CompletionLifecycle/types';
 import type { SerializedHook } from '@/server/services/agentRuntime/hooks/types';
-import { endRunMeter, signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { createDefaultSnapshotStore } from '@/server/services/agentRuntime/snapshotStore';
 import { releaseHeteroSteers } from '@/server/services/aiAgent/steerQueue/hetero';
 import { redisService } from '@/server/services/redis';
@@ -66,6 +65,7 @@ import {
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 import { resolveRunMeterSignal } from './runMeterSignal';
+import { endHeteroRun, signalHeteroRun } from './runReport';
 
 const log = debug('lobe-server:hetero-agent-service');
 
@@ -373,7 +373,11 @@ export class HeterogeneousAgentService {
     }
 
     const meterSignal = resolveRunMeterSignal(events);
-    if (meterSignal) void signalRunMeter({ ...meterSignal, operationId, userId: this.userId });
+    if (meterSignal) {
+      const { userId, workspaceId } = this;
+      const signal = { ...meterSignal, operationId, userId, workspaceId };
+      void signalHeteroRun(signal, this.agentOperationModel);
+    }
 
     await this.trackCallerToolCalls(operationId, events);
 
@@ -797,7 +801,8 @@ export class HeterogeneousAgentService {
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }
-      await endRunMeter({ operationId, reason: completionReason, userId: this.userId });
+      const { userId, workspaceId } = this;
+      await endHeteroRun({ operationId, reason: completionReason, userId, workspaceId });
       const stalePrepared = await tracePrepared;
       if (stalePrepared)
         await writePreparedHeteroTrace(this.operationOwner(operationId), stalePrepared);

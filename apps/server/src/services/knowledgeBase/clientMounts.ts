@@ -2,7 +2,7 @@ import {
   KnowledgeBaseApiName,
   KnowledgeBaseIdentifier,
 } from '@lobechat/builtin-tool-knowledge-base';
-import type { SemanticSearchSchemaType } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier, type SemanticSearchSchemaType } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
@@ -40,7 +40,8 @@ export const resolveClientSearchMounts = async (
     !plugin ||
     plugin.userId !== userId ||
     plugin.workspaceId !== workspaceId ||
-    plugin.identifier !== KnowledgeBaseIdentifier ||
+    !plugin.identifier ||
+    normalizeBuiltinToolIdentifier(plugin.identifier) !== KnowledgeBaseIdentifier ||
     plugin.apiName !== KnowledgeBaseApiName.searchKnowledgeBase ||
     !plugin.arguments
   )

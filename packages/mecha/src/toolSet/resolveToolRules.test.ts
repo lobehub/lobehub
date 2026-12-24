@@ -35,7 +35,7 @@ describe('resolveToolRules', () => {
 
     const { rules } = resolveToolRules(request({ hasOversizedFiles: true }));
     expect(rules['builtin-attachments']).toBe(true);
-    expect(rules['lobe-knowledge-base']).toBe(false);
+    expect(rules['builtin-knowledge-base']).toBe(false);
 
     const chatMode = resolveToolRules(
       request({ agent: { chatConfig: { enableAgentMode: false } }, hasOversizedFiles: true }),
@@ -53,7 +53,7 @@ describe('resolveToolRules', () => {
     expect(resolved.allowExplicitActivation).toBe(true);
     expect(resolved.rules['my-plugin']).toBe(true);
     expect(resolved.rules['lobe-activator']).toBe(true);
-    expect(resolved.rules['lobe-knowledge-base']).toBe(true);
+    expect(resolved.rules['builtin-knowledge-base']).toBe(true);
     expect(resolved.rules['lobe-web-browsing']).toBe(true);
   });
 
@@ -75,7 +75,7 @@ describe('resolveToolRules', () => {
     expect(resolved.rules['scope-plugin']).toBe(true);
     expect(resolved.rules['lobe-activator']).toBe(true);
     expect(resolved.rules['lobe-agent']).toBeUndefined();
-    expect(resolved.rules['lobe-skill-store']).toBeUndefined();
+    expect(resolved.rules['builtin-skill-store']).toBeUndefined();
     for (const id of groupSupervisorToolIds) {
       expect(resolved.rules[id]).toBe(true);
       expect(resolved.defaultToolIds).toContain(id);
@@ -117,19 +117,19 @@ describe('resolveToolRules', () => {
   it('lets an agent with no bound knowledge base activate the tool to create one', () => {
     const unbound = resolveToolRules(request());
     // Not injected by default, but left in the discovery pool for the activator.
-    expect(unbound.rules['lobe-knowledge-base']).toBe(false);
-    expect(unbound.defaultToolIds).toContain('lobe-knowledge-base');
-    expect(unbound.excludedIdentifiers.has('lobe-knowledge-base')).toBe(false);
+    expect(unbound.rules['builtin-knowledge-base']).toBe(false);
+    expect(unbound.defaultToolIds).toContain('builtin-knowledge-base');
+    expect(unbound.excludedIdentifiers.has('builtin-knowledge-base')).toBe(false);
     expect(unbound.allowExplicitActivation).toBe(true);
     // Other runtime-managed tools keep their walls.
     expect(unbound.excludedIdentifiers.has('lobe-user-memory')).toBe(true);
 
     expect(
-      resolveToolRules(request({ hasEnabledKnowledgeBases: true })).rules['lobe-knowledge-base'],
+      resolveToolRules(request({ hasEnabledKnowledgeBases: true })).rules['builtin-knowledge-base'],
     ).toBe(true);
     // A user's explicit disable still wins.
-    const disabled = resolveToolRules(request({ disabledPluginIds: ['lobe-knowledge-base'] }));
-    expect(disabled.excludedIdentifiers.has('lobe-knowledge-base')).toBe(true);
+    const disabled = resolveToolRules(request({ disabledPluginIds: ['builtin-knowledge-base'] }));
+    expect(disabled.excludedIdentifiers.has('builtin-knowledge-base')).toBe(true);
   });
 
   it('gates the sandbox, local and device tools on the execution target', () => {

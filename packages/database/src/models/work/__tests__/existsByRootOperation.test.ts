@@ -143,7 +143,7 @@ describe('WorkModel · existsByRootOperation', () => {
         operationId: 'op-exists-collection',
         threadId,
         toolCallId: 'call-exists-collection',
-        toolIdentifier: 'lobe-work',
+        toolIdentifier: 'builtin-work',
         topicId,
         userId,
       },

@@ -8,7 +8,7 @@ const result = {
   id: 't',
   parentId: 'u',
   role: 'tool',
-  plugin: { apiName: 'searchKnowledgeBase', identifier: 'lobe-knowledge-base' },
+  plugin: { apiName: 'searchKnowledgeBase', identifier: 'builtin-knowledge-base' },
   pluginState: { videoCitations: [citation] },
 };
 
@@ -18,13 +18,20 @@ const find = (text: string, tools: unknown[] = [result]) => {
 };
 
 describe('answer video timestamps', () => {
+  it('resolves citations in messages stored before the knowledge base tool rename', () => {
+    const plugin = { ...result.plugin, identifier: 'lobe-knowledge-base' };
+    expect(find('30:21', [{ ...result, plugin }])).toEqual(citation);
+  });
+
   it('resolves only real search hits from this turn, including rounded display seconds', () => {
     expect(find('00:30:21–00:30:52')).toEqual(citation);
     expect(find('30:21 - 30:52')).toEqual(citation);
     expect(find('30:21')).toEqual(citation);
     expect(find('30:21–31:59')).toBeUndefined();
     expect(find('30:22')).toBeUndefined();
-    expect(find('30:21', [{ ...result, plugin: { identifier: 'unrelated' } }])).toBeUndefined();
+    expect(
+      find('30:21', [{ ...result, plugin: { ...result.plugin, identifier: 'unrelated' } }]),
+    ).toBeUndefined();
     expect(
       find('30:21', [
         { ...result, id: 'old' },

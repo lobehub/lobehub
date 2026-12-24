@@ -150,12 +150,12 @@ describe('projectToolViewModels', () => {
 describe('registry', () => {
   it('projects exactly the tools that were measured and audited', () => {
     expect(listProjectedTools().sort()).toEqual([
+      'builtin-knowledge-base/searchKnowledgeBase',
       'claude-code/Bash',
       'codex/command_execution',
       'lobe-agent-documents/listDocuments',
       'lobe-agent-documents/readDocument',
       'lobe-cloud-sandbox/grepContent',
-      'lobe-knowledge-base/searchKnowledgeBase',
       'lobe-local-system/grepContent',
       'lobe-local-system/readFile',
       'lobe-local-system/runCommand',
@@ -340,64 +340,71 @@ describe('search-result projectors', () => {
     expect(projected.payloadOmitted).toBe('render');
   });
 
-  it('retains only file and time references for video citations after a reload', () => {
-    const [projected] = projectToolViewModels(
-      [
-        searchMessage('lobe-knowledge-base', 'searchKnowledgeBase', {
-          chunks: [
-            {
-              id: 'c',
-              fileName: 'lesson.ts',
-              fileId: 'file_a',
-              metadata: { startTime: 0, endTime: 29.8 },
-              text: 'Transcript',
-            },
-            {
-              id: 'other',
-              fileName: 'lesson.ts',
-              fileId: 'file_b',
-              text: 'Source code',
-              metadata: { startTime: 0, endTime: 29.8 },
-            },
-            {
-              id: 'hidden',
-              fileId: 'file_a',
-              fileName: 'lesson.ts',
-              metadata: { startTime: 0, endTime: 29.8 },
-            },
-          ],
-          fileResults: [{ fileId: 'file_a', topChunks: [{ id: 'c' }] }],
-        }),
-      ],
-      getToolProjector,
-    );
-    expect(projected.pluginState).toEqual({
-      resultCount: 1,
-      videoCitations: [{ chunkId: 'c', fileId: 'file_a', startTime: 0, endTime: 29.8 }],
-    });
-  });
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
+    'retains only file and time references for %s video citations after a reload',
+    (identifier) => {
+      const [projected] = projectToolViewModels(
+        [
+          searchMessage(identifier, 'searchKnowledgeBase', {
+            chunks: [
+              {
+                id: 'c',
+                fileName: 'lesson.ts',
+                fileId: 'file_a',
+                metadata: { startTime: 0, endTime: 29.8 },
+                text: 'Transcript',
+              },
+              {
+                id: 'other',
+                fileName: 'lesson.ts',
+                fileId: 'file_b',
+                text: 'Source code',
+                metadata: { startTime: 0, endTime: 29.8 },
+              },
+              {
+                id: 'hidden',
+                fileId: 'file_a',
+                fileName: 'lesson.ts',
+                metadata: { startTime: 0, endTime: 29.8 },
+              },
+            ],
+            fileResults: [{ fileId: 'file_a', topChunks: [{ id: 'c' }] }],
+          }),
+        ],
+        getToolProjector,
+      );
+      expect(projected.pluginState).toEqual({
+        resultCount: 1,
+        videoCitations: [{ chunkId: 'c', fileId: 'file_a', startTime: 0, endTime: 29.8 }],
+      });
+    },
+  );
 
-  it('drops all three knowledge-base hit lists and counts the one the chip shows', () => {
-    const [projected] = projectToolViewModels(
-      [
-        searchMessage('lobe-knowledge-base', 'searchKnowledgeBase', {
-          chunks: [{ text: 'x'.repeat(2000) }, { text: 'y' }],
-          documents: [{ id: 'd1' }],
-          fileResults: [{ id: 'f1' }, { id: 'f2' }, { id: 'f3' }],
-          totalResults: 3,
-        }),
-      ],
-      getToolProjector,
-    );
+  // The second id is the one rows written before the tool's rename carry.
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
+    'drops all three %s hit lists and counts the one the chip shows',
+    (identifier) => {
+      const [projected] = projectToolViewModels(
+        [
+          searchMessage(identifier, 'searchKnowledgeBase', {
+            chunks: [{ text: 'x'.repeat(2000) }, { text: 'y' }],
+            documents: [{ id: 'd1' }],
+            fileResults: [{ id: 'f1' }, { id: 'f2' }, { id: 'f3' }],
+            totalResults: 3,
+          }),
+        ],
+        getToolProjector,
+      );
 
-    expect(projected.pluginState).toEqual({ resultCount: 3, totalResults: 3 });
-  });
+      expect(projected.pluginState).toEqual({ resultCount: 3, totalResults: 3 });
+    },
+  );
 
   // An empty search still has to read as settled, or the chip cannot tell
   // "found nothing" from "still running".
   it.each([
     ['lobe-web-browsing', 'search', { query: 'nothing', results: [] }, { query: 'nothing' }],
-    ['lobe-knowledge-base', 'searchKnowledgeBase', { fileResults: [] }, {}],
+    ['builtin-knowledge-base', 'searchKnowledgeBase', { fileResults: [] }, {}],
   ])('reports zero hits for an empty %s/%s', (identifier, apiName, state, rest) => {
     const [projected] = projectToolViewModels(
       [searchMessage(identifier, apiName, state)],

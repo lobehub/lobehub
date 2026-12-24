@@ -3,23 +3,25 @@ import { ChatErrorType } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 
-import {
-  acquireAgentRunSlot,
-  rebindAgentRunSlot,
-  releaseAgentRunSlot,
-} from '@/business/server/agent-run/runConcurrency';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
+import {
+  acquireAgentRunSlot,
+  type AgentRunSlotOwner,
+  rebindAgentRunSlot,
+  releaseAgentRunSlot,
+} from '@/server/services/agentRuntime/runSlots';
 
 import type { InternalExecAgentParams } from '../types';
 
 /**
- * How a run counts toward its user's concurrent-run cap.
+ * How a run counts toward its concurrent-run cap: the Workspace's, shared by
+ * every member, else the user's own.
  *
  * - `exempt`: takes no slot. A sub-agent or group member rides its root's
- *   slot; Workspace, shared-visitor and background runs are capped elsewhere
- *   or must not fail; an external agent (Claude Code, Codex, …) runs on a
- *   device that never renews a lease.
+ *   slot; shared-visitor and background runs are capped elsewhere or must not
+ *   fail; the personal cap leaves out external agents (Claude Code, Codex, …),
+ *   while a Workspace's counts them.
  * - `counted`: takes a slot without being refused — it continues a run the
  *   user already started (an approval or tool-result resume, a queued
  *   follow-up, a regeneration), or no composer is there to tell.
@@ -32,7 +34,7 @@ export const resolveRunSlotPolicy = (
   { agentConfig, workspaceId }: { agentConfig: AgentConfigWithId; workspaceId?: string },
 ): RunSlotPolicy => {
   const { appContext } = params;
-  if (workspaceId || params.shareGate) return 'exempt';
+  if (params.shareGate) return 'exempt';
   if (
     params.parentOperationId ||
     appContext?.isSubAgent ||
@@ -41,8 +43,9 @@ export const resolveRunSlotPolicy = (
     return 'exempt';
   if (!isForegroundOperationTrigger(params.trigger)) return 'exempt';
   if (
-    agentConfig.agencyConfig?.heterogeneousProvider?.type ||
-    isHeterogeneousAgentModelId(agentConfig.model)
+    !workspaceId &&
+    (agentConfig.agencyConfig?.heterogeneousProvider?.type ||
+      isHeterogeneousAgentModelId(agentConfig.model))
   )
     return 'exempt';
 
@@ -72,18 +75,21 @@ export interface RunSlotClaim {
 /**
  * Takes the run's slot, or throws `TOO_MANY_REQUESTS` before the turn writes
  * anything, so the refused message stays in the composer.
+ *
+ * @param heldBy the holder of a slot the caller already took for this run,
+ *   which the run then keeps instead of taking another
  */
 export const claimRunSlot = async (
   claim: RunSlotClaim,
-  { policy, userId }: { policy: RunSlotPolicy; userId: string },
+  { heldBy, owner, policy }: { heldBy?: string; owner: AgentRunSlotOwner; policy: RunSlotPolicy },
 ): Promise<void> => {
   if (policy === 'exempt') return;
 
-  const holderId = `pending_${nanoid()}`;
+  const holderId = heldBy ?? `pending_${nanoid()}`;
   const result = await acquireAgentRunSlot({
     enforce: policy === 'enforced',
     holderId,
-    userId,
+    owner,
   });
   if (!result.acquired) {
     throw new TRPCError({
@@ -95,14 +101,18 @@ export const claimRunSlot = async (
 };
 
 /** Moves the claimed slot to the operation that will hold it for the rest of the run. */
-export const bindRunSlot = async (claim: RunSlotClaim, userId: string, operationId: string) => {
+export const bindRunSlot = async (
+  claim: RunSlotClaim,
+  owner: AgentRunSlotOwner,
+  operationId: string,
+) => {
   if (!claim.holderId || claim.holderId === operationId) return;
-  await rebindAgentRunSlot(userId, claim.holderId, operationId);
+  await rebindAgentRunSlot(owner, claim.holderId, operationId);
   claim.holderId = operationId;
 };
 
 /** Frees a slot whose operation never started. */
-export const releaseUnstartedRunSlot = async (claim: RunSlotClaim, userId: string) => {
+export const releaseUnstartedRunSlot = async (claim: RunSlotClaim, owner: AgentRunSlotOwner) => {
   if (!claim.holderId || claim.handedOff) return;
-  await releaseAgentRunSlot(userId, claim.holderId);
+  await releaseAgentRunSlot(owner, claim.holderId);
 };

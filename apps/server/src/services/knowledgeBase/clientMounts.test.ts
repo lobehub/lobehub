@@ -29,7 +29,7 @@ describe('client search mount authorization', () => {
   const message = { ...scope, role: 'tool', agentId: 'agent', id: 'tool' };
   const plugin = {
     ...scope,
-    identifier: 'lobe-knowledge-base',
+    identifier: 'builtin-knowledge-base',
     apiName: 'searchKnowledgeBase',
     arguments: '{"query":"test"}',
   };
@@ -54,17 +54,21 @@ describe('client search mount authorization', () => {
     vi.mocked(getKnowledgeBaseIdsMountedByBrowsers).mockResolvedValue(['mounted']);
   });
 
-  it('requires a browser-authorized mount on the persisted agent', async () => {
-    expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual(['mounted']);
-    expect(exists).toHaveBeenCalledWith('agent');
-    expect(getKnowledgeBaseIdsMountedByBrowsers).toHaveBeenCalledWith(
-      expect.anything(),
-      { agentId: 'agent' },
-      ['mounted'],
-    );
-    vi.mocked(getKnowledgeBaseIdsMountedByBrowsers).mockResolvedValue([]);
-    expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual([]);
-  });
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
+    'requires a browser-authorized mount on the persisted agent for %s',
+    async (identifier) => {
+      findFirst.mockResolvedValue({ ...plugin, identifier });
+      expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual(['mounted']);
+      expect(exists).toHaveBeenCalledWith('agent');
+      expect(getKnowledgeBaseIdsMountedByBrowsers).toHaveBeenCalledWith(
+        expect.anything(),
+        { agentId: 'agent' },
+        ['mounted'],
+      );
+      vi.mocked(getKnowledgeBaseIdsMountedByBrowsers).mockResolvedValue([]);
+      expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual([]);
+    },
+  );
 
   it.each([
     { toolMessageId: undefined },
@@ -76,13 +80,21 @@ describe('client search mount authorization', () => {
     expect(getKnowledgeBaseIdsMountedByBrowsers).not.toHaveBeenCalled();
   });
 
-  it('rejects foreign messages, unrelated tools and inaccessible agents', async () => {
+  it.each([{ apiName: 'readKnowledge' }, { identifier: 'unrelated' }, { identifier: null }])(
+    'rejects a different or missing search tool %o',
+    async (change) => {
+      findFirst.mockResolvedValueOnce({ ...plugin, ...change });
+      expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual([]);
+      expect(getKnowledgeBaseIdsMountedByBrowsers).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects foreign messages and inaccessible agents', async () => {
     findById
       .mockResolvedValueOnce({ ...message, userId: 'other' })
       .mockResolvedValueOnce({ ...message, workspaceId: 'other' });
-    findFirst.mockResolvedValueOnce({ ...plugin, apiName: 'readKnowledge' });
     exists.mockResolvedValue(false);
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 3; i++)
       expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual([]);
     expect(getKnowledgeBaseIdsMountedByBrowsers).not.toHaveBeenCalled();
   });

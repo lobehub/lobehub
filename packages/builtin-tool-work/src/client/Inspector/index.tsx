@@ -44,7 +44,7 @@ const WorkInspector = ({
 
   return (
     <div className={cx(inspectorTextStyles.root, pending && shinyTextStyles.shinyText)}>
-      <span>{t(`builtins.lobe-work.apiName.${apiName}` as any)}</span>
+      <span>{t(`builtins.builtin-work.apiName.${apiName}` as any)}</span>
       {subject && <span className={highlightTextStyles.primary}>{subject}</span>}
       {typeof imageCount === 'number' && !failed && (
         <Text
@@ -53,12 +53,12 @@ const WorkInspector = ({
           fontSize={12}
           style={{ marginInlineStart: 6 }}
         >
-          {t('builtins.lobe-work.inspector.images', { count: imageCount })}
+          {t('builtins.builtin-work.inspector.images', { count: imageCount })}
         </Text>
       )}
       {failed && (
         <Text as={'span'} color={cssVar.colorError} fontSize={12} style={{ marginInlineStart: 6 }}>
-          {t('builtins.lobe-work.inspector.failed')}
+          {t('builtins.builtin-work.inspector.failed')}
         </Text>
       )}
     </div>

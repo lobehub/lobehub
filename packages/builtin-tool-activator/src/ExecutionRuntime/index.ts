@@ -1,4 +1,5 @@
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { Md5 } from 'ts-md5';
 
 import type {
@@ -209,6 +210,15 @@ const resolveActivationIdentifier = (
  * - separator-free bare names (`search`) — no identifier to probe, and the
  *   unique bare-API match needs the full list's `apiDescriptions`.
  */
+/**
+ * A prompt, skill or earlier message may still name a builtin tool by the id it
+ * had before a rename, alone or as the first segment of a wire name.
+ */
+const toCurrentRequest = (requested: string): string => {
+  const [identifier, ...rest] = requested.split(TOOL_NAME_SEPARATOR);
+  return [normalizeBuiltinToolIdentifier(identifier), ...rest].join(TOOL_NAME_SEPARATOR);
+};
+
 const needsDiscoveryList = (identifiers: string[]): boolean =>
   identifiers.some((id) => {
     const separatorIndex = id.indexOf(TOOL_NAME_SEPARATOR);
@@ -238,7 +248,7 @@ export class ActivatorExecutionRuntime {
     args: ActivateToolsParams,
     run?: ActivatorRun,
   ): Promise<BuiltinServerRuntimeOutput> {
-    const { identifiers } = args;
+    const identifiers = args.identifiers?.map(toCurrentRequest);
 
     if (!identifiers || identifiers.length === 0) {
       return {

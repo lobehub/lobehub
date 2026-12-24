@@ -153,7 +153,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: ['lobe-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-knowledge-base', 'lobe-user-memory', 'lobe-web-browsing'],
+      explicitlyActivatable: ['builtin-knowledge-base', 'lobe-user-memory', 'lobe-web-browsing'],
       memory: true,
       offeredCount: 14,
       search: true,
@@ -161,7 +161,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: ['lobe-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: ['lobe-knowledge-base', 'lobe-user-memory'],
+      explicitlyActivatable: ['builtin-knowledge-base', 'lobe-user-memory'],
       memory: true,
       offeredCount: 11,
       search: false,
@@ -169,7 +169,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: [],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-knowledge-base', 'lobe-web-browsing'],
+      explicitlyActivatable: ['builtin-knowledge-base', 'lobe-web-browsing'],
       memory: false,
       offeredCount: 14,
       search: true,
@@ -177,7 +177,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: [],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: ['lobe-knowledge-base'],
+      explicitlyActivatable: ['builtin-knowledge-base'],
       memory: false,
       offeredCount: 11,
       search: false,
@@ -207,7 +207,7 @@ describe('Agent first-turn tool payload', () => {
           'builtin-attachments',
           'builtin-agent-mail',
           'lobe-browser',
-          'lobe-knowledge-base',
+          'builtin-knowledge-base',
           'builtin-mcp-events',
         ],
       });

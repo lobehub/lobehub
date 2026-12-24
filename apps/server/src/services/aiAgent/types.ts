@@ -359,6 +359,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     rejectionReason?: string;
     toolCallId: string;
   };
+  /**
+   * Holder of the concurrency slot the dispatcher already took for this run, so
+   * it could wait for a free one before starting. The run keeps that slot.
+   */
+  runSlotHolderId?: string;
   runtimePrompt?: 'none';
   /**
    * Skill identifiers the user selected for this message. Persisted on the
