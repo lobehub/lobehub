@@ -133,6 +133,5 @@ message TurnLimits {
 message TracePolicy {
   bool record = 1;
   string prefix = 2;
-  uint32 retention_days = 3;
-  bool capture_signals = 4;
+  bool capture_signals = 3;
 }

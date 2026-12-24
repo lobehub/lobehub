@@ -20,7 +20,6 @@ import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
 import { inlineManifest, toolCatalog } from '../toolCatalog';
-import { retentionDays } from '../traceDestination';
 import type { CollectedRun } from './collect';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
@@ -263,7 +262,6 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
       captureSignals: true,
       prefix: place.traceRef,
       record: place.tracePolicy === 'full',
-      retentionDays: retentionDays(),
     },
     turnId,
     userMessageId: origin?.sourceMessageId,
