@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, threads, topics, users } from '@/database/schemas';
+import { agentOperations, agents, agentShares, threads, topics, users } from '@/database/schemas';
 
 import { AiAgentService } from '../index';
 import type * as TopicStartReservation from '../topicStartReservation';
@@ -18,6 +18,10 @@ const { acceptTurn, dispatchHeteroAgent, wasAccepted } = vi.hoisted(() => ({
 vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent }));
 vi.mock('@/server/services/agentLoop/start/accept', () => ({ acceptTurn }));
 vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted }));
+vi.mock('@/server/services/deviceGateway/scopedDevices', async (original) => ({
+  ...(await original<object>()),
+  getScopedOnlineDevices: async () => [{ deviceId: 'dev-1', online: true }],
+}));
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
 vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
 
@@ -104,6 +108,50 @@ describe('external agents on a topic of the Go engine', () => {
     // The creator answers the agent's permission requests; only a visitor is denied.
     expect(dispatched().context.shareGate).toBeUndefined();
     expect((await metadataOf()).harness).toBe('go-v1');
+  });
+
+  it('dispatches the turn of a visitor as the previous engine does, still as one', async () => {
+    const shareGate = {
+      agentId,
+      canUseDevice: true,
+      shareConfig: {},
+      shareId: randomUUID(),
+      visitorUserId: userId,
+    };
+    const visit = async () => {
+      await db
+        .insert(agentShares)
+        .values({ agentId, id: shareGate.shareId, shareConfig: {}, visibility: 'link' });
+      await db
+        .update(topics)
+        .set({ senderId: userId, trigger: 'agent-share' })
+        .where(eq(topics.id, topicId));
+      const visited = new AiAgentService(db, userId, { includeShareVisitor: true });
+      await visited.execAgent({
+        agentId,
+        appContext: { topicId },
+        prompt: 'Hello',
+        shareGate,
+        trigger: 'agent-share',
+      } as never);
+      return dispatched();
+    };
+    const onDevice = {
+      agencyConfig: {
+        ...externalAgent.agencyConfig,
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device' as const,
+      },
+    };
+    await seed({}, onDevice);
+    const legacy = await visit();
+    await clean();
+
+    await seed({ harness: 'go-v1' }, onDevice);
+    expect(await visit()).toEqual(legacy);
+    expect(acceptTurn).not.toHaveBeenCalled();
+    // The dispatch denies the agent's permission requests by this alone.
+    expect(legacy.context.shareGate).toMatchObject(shareGate);
   });
 
   it('recognises the topic model of an agent that names no provider', async () => {
