@@ -24,8 +24,11 @@ import {
   agents,
   agentShares,
   aiProviders,
+  files,
   messagePlugins,
   messages,
+  messagesFiles,
+  threads,
   topics,
   users,
   widgets,
@@ -547,6 +550,85 @@ describe('what a call changes', () => {
     expect(planned!.input.planTodo).toMatchObject({
       plan: { goal: 'The goal' },
       todos: { items: todos.items },
+    });
+  });
+
+  describe('of the sandbox', () => {
+    const agent = {
+      agencyConfig: { executionTarget: 'sandbox' as const },
+      plugins: ['lobe-cloud-sandbox'],
+    };
+    const first = { name: 'first.txt', size: 1 };
+    const second = { name: 'second.txt', size: 1 };
+    const [messageId, threadId] = ['msg_start_request_files', 'thd_start_request_files'];
+    const upload = async ({ name, size }: typeof first) => {
+      const fileId = 'file_start_request_' + name;
+      await db
+        .insert(files)
+        .values({ fileType: 'text/plain', id: fileId, name, size, url: name, userId });
+      await db.insert(messagesFiles).values({ fileId, messageId, userId });
+    };
+    const forget = ({ name }: typeof first) =>
+      db.delete(files).where(eq(files.id, 'file_start_request_' + name));
+    let snapshot: unknown;
+    beforeEach(async () => {
+      snapshot = undefined;
+      await db.insert(threads).values({ id: threadId, topicId, type: 'standalone', userId });
+      await db
+        .insert(messages)
+        .values({ agentId, id: messageId, role: 'user', threadId, topicId, userId });
+      await upload(first);
+      vi.spyOn(redisService.sandboxContext, 'get').mockImplementation(async () => snapshot);
+      vi.spyOn(redisService.sandboxContext, 'set').mockImplementation(async (_, value) => {
+        snapshot = value;
+      });
+    });
+
+    it('is told after everything else until it is undone', async () => {
+      const turn = await begin({}, { enableAgentMode: true }, agent);
+      expect(await finished(turn, {})).toBeUndefined();
+
+      await upload(second);
+      const patch = await finished(turn, {});
+      expect(patch!.input).toEqual({
+        sandboxTail: {
+          content: { text: expect.stringContaining('second.txt'), type: 'text' },
+          placement: 'virtual_tail',
+          wrapper: { tag: 'sandbox_changes' },
+        },
+      });
+      expect((await merged(turn, [patch!, patch!], {})).input).toEqual(patch!.input);
+      expect(await finished(after(turn, patch), {})).toBeUndefined();
+
+      await forget(second);
+      expect((await finished(after(turn, patch), {}))!.input).toEqual({ sandboxTail: null });
+    });
+
+    it('is not told again when the question says it', async () => {
+      await db.insert(messages).values({
+        agentId,
+        content: 'Before',
+        createdAt: new Date(Date.now() - 1000),
+        id: 'msg_start_request_before',
+        role: 'user',
+        topicId,
+        userId,
+      });
+      snapshot = {
+        takenAt: new Date().toISOString(),
+        uploadedFiles: { notes: [], value: [first] },
+      };
+      await upload(second);
+      const turn = await begin({}, { enableAgentMode: true }, agent);
+      expect(Object.values(turn.materials.input.sandboxChanges!)).toEqual([
+        expect.stringContaining('second.txt'),
+      ]);
+      expect(await finished(turn, {})).toBeUndefined();
+
+      await forget(second);
+      expect((await finished(turn, {}))!.input.sandboxTail.content.text).not.toContain(
+        'second.txt',
+      );
     });
   });
 

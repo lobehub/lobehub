@@ -151,6 +151,9 @@ func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt
 	if todo := obj(input.Get("planTodo")); todo != nil {
 		input.Set("planTodo", todo.With("injectTodos", contextengine.InjectTodos(shown, t.Step-1)))
 	}
+	if tail := obj(input.Get("sandboxTail")); tail != nil {
+		input.Set("additionalContexts", append(slices.Clone(list(input.Get("additionalContexts"))), tail))
+	}
 	env := contextengine.Env{
 		Now: t.Now(), LiteralMark: t.Mark, ToolNameMaxLength: t.Names.MaxLength,
 		ValidateSources: func(ctx context.Context, ids []string) ([]string, error) {

@@ -96,6 +96,8 @@ export interface ServerCallLlmContextBuildResult {
   preserveThinkingForPayload?: boolean;
   processedMessages: ChatStreamPayload['messages'];
   resolvedExtendParams?: ServerCallLlmContextHints['resolvedExtendParams'];
+  /** The last of `contextEngineInput.additionalContexts`, when it tells what changed in the sandbox. */
+  sandboxTail?: RuntimeAdditionalContextFragment;
   shouldReplayAssistantReasoning: boolean;
   /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
   stream?: boolean;
@@ -517,6 +519,7 @@ export const buildServerCallLlmContext = async ({
     preserveThinkingForPayload,
     processedMessages,
     resolvedExtendParams,
+    ...(sandboxOutcome.tail && { sandboxTail: sandboxOutcome.tail }),
     shouldReplayAssistantReasoning,
     stream: ctx.stream ?? contextHints.stream,
   };

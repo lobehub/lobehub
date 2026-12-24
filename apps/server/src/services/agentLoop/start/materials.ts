@@ -1,6 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { ToolDiscoveryConfig } from '@lobechat/context-engine';
-import { renamedBuiltinTools } from '@lobechat/types';
+import { renamedBuiltinTools, type RuntimeAdditionalContextFragment } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
 import { isLocalSandboxEnabled } from '@/helpers/executionTarget';
@@ -47,8 +47,11 @@ export function contextInput(
   input: ContextInput,
   messages: unknown[],
   plainDiscovery: ToolDiscoveryConfig | undefined,
+  /** Not one of the contexts of the run: it changes with the sandbox. */
+  sandboxTail?: RuntimeAdditionalContextFragment,
 ) {
   const {
+    additionalContexts,
     additionalVariables,
     attachmentPreviewFileIds: _previews,
     capabilities: _capabilities,
@@ -70,6 +73,7 @@ export function contextInput(
 
   return {
     ...facts,
+    additionalContexts: additionalContexts?.filter((context) => context !== sandboxTail),
     additionalVariables: evaluated(additionalVariables),
     contextReplay: contextReplay && {
       actorId: contextReplay.actorId,
@@ -81,6 +85,7 @@ export function contextInput(
     ...(planTodo && { planTodo: plan }),
     // Messages and remembered permissions keep the names they were stored with.
     renamedTools: renamedBuiltinTools(),
+    sandboxTail,
     toolDiscoveryNotes: discoveryNotes(toolDiscoveryConfig, plainDiscovery),
   };
 }
@@ -167,6 +172,7 @@ export function buildMaterials(options: MaterialsInput) {
       built.contextEngineInput,
       messagesBefore(state),
       tooling.toolDiscoveryConfig,
+      built.sandboxTail,
     ),
     model: modelMaterials(options),
     payload: { apiMode, toolChoice: state.toolChoice },

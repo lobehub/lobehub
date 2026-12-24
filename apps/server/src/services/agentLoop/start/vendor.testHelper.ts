@@ -8,6 +8,8 @@ export interface Reply {
   cut?: number;
   /** Holds the rest of the answer back, after its first event. */
   hold?: Promise<unknown>;
+  /** What else happens while the model answers. */
+  meanwhile?: () => Promise<unknown>;
   /** Refuses the request with this status and the text as its message. */
   status?: number;
   text?: string;
@@ -273,6 +275,7 @@ export async function openVendor(port?: number) {
       return response
         .writeHead(reply.status, { 'content-type': 'application/json' })
         .end(JSON.stringify({ error: { message: reply.text, type: 'server_error' } }));
+    await reply.meanwhile?.();
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const [index, [event, data]] of format(reply).entries()) {
       if (index === 1) await reply.hold;

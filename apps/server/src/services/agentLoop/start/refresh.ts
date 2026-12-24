@@ -7,6 +7,7 @@ import {
   GroupAgentBuilderIdentifier,
 } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import { getSlicedMessages } from '@lobechat/context-engine';
 import { gatherContextFacts } from '@lobechat/mecha';
 import type { UIChatMessage } from '@lobechat/types';
 
@@ -49,6 +50,7 @@ const live = [
   'groupAgentBuilderContext',
   'planTodo',
   'revokedDocumentReads',
+  'sandboxTail',
   'toolDiscoveryNotes',
   'workspaceContext',
 ] as const satisfies (keyof Input)[];
@@ -56,9 +58,18 @@ type LiveInput = Partial<Pick<Input, (typeof live)[number]>>;
 
 const digest = (value: unknown) => sha256(JSON.stringify(value ?? null)).slice(0, 16);
 
+/** A change that was noted on a message the history limit cut off never reached the model. */
+const sandboxNotes = (input: ContextInput | undefined) => {
+  if (!input?.sandboxChanges) return;
+  const { enableHistoryCount, historyCount, messages, sandboxChanges } = input;
+  return getSlicedMessages(messages, { enableHistoryCount, historyCount }).flatMap(({ id }) =>
+    id in sandboxChanges ? [id as string] : [],
+  );
+};
+
 /** What a later look at the live facts needs to find out what is new. */
 export function liveFacts(
-  { state, tooling }: CollectedRun,
+  { built, state, tooling }: CollectedRun,
   input: Input,
   policy: Policy,
 ): LiveFacts {
@@ -75,6 +86,7 @@ export function liveFacts(
     },
     enabledIds: tooling.resolved.enabledToolIds,
     mentionedAgents: (state as any).initialContext?.initialContext?.mentionedAgents,
+    sandboxNotedOn: sandboxNotes(built.contextEngineInput),
     sent: {
       ...Object.fromEntries(live.map((name) => [name, digest(input[name])])),
       policy: digest(policy),
@@ -84,9 +96,15 @@ export function liveFacts(
 }
 
 /** A snapshot is only used again while no newer summary replaced the history. */
-const pinnedTurn = (snapshot: unknown) => {
+const pinnedTurn = (snapshot: unknown, noted: string[] = []) => {
   const id = (snapshot as { compressionId?: string } | undefined)?.compressionId;
-  return { cacheTtlMs: 0, messages: id ? [{ id, role: 'compressedGroup' }] : [] };
+  return {
+    cacheTtlMs: 0,
+    messages: [
+      ...(id ? [{ id, role: 'compressedGroup' }] : []),
+      ...noted.map((message) => ({ id: message, role: 'user' })),
+    ],
+  };
 };
 
 /** What the rules of the context look for in a finished call. */
@@ -212,7 +230,7 @@ async function readLive(
     agentId: operation.agentId ?? undefined,
     ctx,
     state,
-    turn: pinnedTurn(state.binding?.sandboxContext),
+    turn: pinnedTurn(state.binding?.sandboxContext, facts.sandboxNotedOn),
   });
   const wanted = await contextFactRequest({
     activeDeviceId: resolveRunActiveDeviceId(state),
@@ -261,6 +279,7 @@ async function readLive(
       ...(!plans && { getPlanDocument: undefined }),
     }),
   );
+  const { tail } = await sandbox.finish();
   const input = contextInput(
     {
       ...factsInput(gathered, state),
@@ -269,6 +288,7 @@ async function readLive(
     } as unknown as ContextInput,
     [],
     facts.discovery,
+    tail,
   );
   const { agentDocuments, planTodo, revokedDocumentReads, ...others } = Object.fromEntries(
     live.map((name) => [name, input[name]]),

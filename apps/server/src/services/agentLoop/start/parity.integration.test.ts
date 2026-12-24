@@ -215,32 +215,37 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const prepared = await scenario.prepare?.();
 
     vendor.plan(scenario.replies);
-    const { operationId } = await new AiAgentService(db, userId, scenario.service).execAgent({
-      agentId,
-      appContext: { topicId },
-      clientCapabilities: ['go-v1'],
-      clientIds: { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') },
-      interactiveStart: true,
-      prompt: 'How much is 6 times 7?',
-      sentAt: now,
-      trigger: 'chat',
-      userInterventionConfig: { approvalMode: 'headless' },
-      ...scenario.send,
-      ...prepared,
-    });
-    expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
-    await vi.waitFor(
-      async () => {
-        const [operation] = await db
-          .select()
-          .from(agentOperations)
-          .where(eq(agentOperations.id, operationId));
-        if (['error', 'interrupted'].includes(operation.status))
-          throw new Error(`${operation.status}: ${JSON.stringify(operation.error)}`);
-        expect(operation.status).toBe('done');
-      },
-      { interval: 100, timeout: 30_000 },
-    );
+    const ids = { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') };
+    const sends = [
+      { clientIds: ids, ...scenario.send, ...prepared },
+      ...(scenario.next ? [scenario.next] : []),
+    ];
+    for (const send of sends) {
+      const { operationId } = await new AiAgentService(db, userId, scenario.service).execAgent({
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1'],
+        interactiveStart: true,
+        prompt: 'How much is 6 times 7?',
+        sentAt: now,
+        trigger: 'chat',
+        userInterventionConfig: { approvalMode: 'headless' },
+        ...send,
+      });
+      expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
+      await vi.waitFor(
+        async () => {
+          const [operation] = await db
+            .select()
+            .from(agentOperations)
+            .where(eq(agentOperations.id, operationId));
+          if (['error', 'interrupted'].includes(operation.status))
+            throw new Error(`${operation.status}: ${JSON.stringify(operation.error)}`);
+          expect(operation.status).toBe('done');
+        },
+        { interval: 100, timeout: 30_000 },
+      );
+    }
     const bodies = comparable(vendor.requests.map(({ body }) => body.replaceAll(`_${unique}`, '')));
     expect(bodies).toHaveLength(scenario.replies.length);
     // What the interface shows of an answer, and what usage is counted by.

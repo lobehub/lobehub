@@ -19,6 +19,7 @@ import {
   messages,
   messagesFiles,
   tasks,
+  threads,
   topics,
   users,
 } from '@/database/schemas';
@@ -45,6 +46,8 @@ export interface Place {
 
 export interface Scenario {
   agent?: Partial<typeof agents.$inferInsert>;
+  /** A second message, sent once the first one is answered. */
+  next?: Partial<InternalExecAgentParams>;
   /** Adds rows before the message is sent, and says what is sent with it. */
   prepare?: () => Promise<Partial<InternalExecAgentParams> | void>;
   replies: Reply[];
@@ -213,6 +216,18 @@ const addFile = async ({ db, id, userId, vendor }: Place, name: string, content?
       userId,
     });
   return fileId;
+};
+
+/** Another tab adds a file to the conversation, aside from its main branch. */
+const upload = async (place: Place, name: string) => {
+  const { agentId, db, id, topicId, userId } = place;
+  const fileId = await addFile(place, name);
+  const [threadId, messageId] = [id(`thd_${name}`), id(`msg_${name}`)];
+  await db.insert(threads).values({ ...dates, id: threadId, topicId, type: 'standalone', userId });
+  await db
+    .insert(messages)
+    .values({ ...dates, agentId, id: messageId, role: 'user', threadId, topicId, userId });
+  await db.insert(messagesFiles).values({ fileId, messageId, userId });
 };
 
 const addSkill = ({ db, userId }: Place) =>
@@ -426,6 +441,26 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
   'a tool the model asks for by what it does': () => ({
     agent: agentMode,
     replies: [activate('call_0', 'calculate'), calculate('call_1'), answer],
+  }),
+  'a sandbox that gets files meanwhile': (place) => ({
+    agent: {
+      ...agentMode,
+      agencyConfig: { executionTarget: 'sandbox' },
+      plugins: ['lobe-cloud-sandbox', 'builtin-calculator'],
+    },
+    prepare: () => upload(place, 'first.png'),
+    replies: [
+      {
+        ...activate('call_0', 'builtin-calculator'),
+        meanwhile: () => upload(place, 'second.png'),
+      },
+      calculate('call_1'),
+      answer,
+      calculate('call_2'),
+      { ...calculate('call_3'), meanwhile: () => upload(place, 'third.png') },
+      answer,
+    ],
+    next: { prompt: 'And 7 times 6?' },
   }),
   'a selected skill and more context': (place) => ({
     agent: { ...agentMode, plugins: ['multiply'] },
