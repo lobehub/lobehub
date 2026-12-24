@@ -259,6 +259,18 @@ describe('runScheduleTick', () => {
       expect(mockRunner.runTask).not.toHaveBeenCalled();
     });
 
+    it('runs a tick the sweep starts itself without checking its occurrence again', async () => {
+      mockSelectTask.mockResolvedValue([task]);
+      mockRunner.runTask.mockResolvedValue(undefined);
+      const automationOccurrence = '2026-09-21T09:17:00.000Z';
+      await runScheduleTick(taskId, userId, { automationOccurrence });
+      expect(mockRunner.runTask).toHaveBeenCalledWith({
+        automationOccurrence,
+        taskId,
+        trigger: 'schedule',
+      });
+    });
+
     it('forwards the canonical occurrence to admission for deterministic retries', async () => {
       mockSelectTask.mockResolvedValue([task]);
       mockRunner.runTask.mockResolvedValue(undefined);

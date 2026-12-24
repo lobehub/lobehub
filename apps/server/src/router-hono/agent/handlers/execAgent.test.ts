@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
+import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
 
 import { execAgent } from './execAgent';
@@ -27,6 +28,11 @@ describe('internal legacy execAgent HTTP boundary', () => {
     const response = await request();
     expect(response.status).toBe(412);
     expect(await response.json()).toMatchObject({ error: 'Use the Go agent gateway.' });
+  });
+  it('refuses a Go conversation on a server without the Go gateway', async () => {
+    run.mockImplementationOnce(async () => requireLoopDeployment(undefined));
+    const response = await request();
+    expect(response.status).toBe(412);
   });
   it('reports any other refusal as a failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});

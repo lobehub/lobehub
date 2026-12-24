@@ -49,7 +49,11 @@ export type ScheduleTickSkipReason =
 export async function runScheduleTick(
   taskId: string,
   userId: string,
-  options: { occurrence?: string } = {},
+  options: {
+    /** Names the occurrence to the Go engine only, which runs it once. Checks nothing. */
+    automationOccurrence?: string;
+    occurrence?: string;
+  } = {},
 ): Promise<ScheduleTickOutcome> {
   const db = await getServerDB();
 
@@ -150,12 +154,13 @@ export async function runScheduleTick(
   }
 
   const runner = new TaskRunnerService(db, userId, wsId);
+  const automationOccurrence = options.occurrence ?? options.automationOccurrence;
   try {
     await runner.runTask({
       taskId,
       trigger: 'schedule',
-      ...(options.occurrence && {
-        automationOccurrence: new Date(options.occurrence).toISOString(),
+      ...(automationOccurrence && {
+        automationOccurrence: new Date(automationOccurrence).toISOString(),
       }),
     });
   } catch (e) {

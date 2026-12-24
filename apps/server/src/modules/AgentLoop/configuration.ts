@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isLoopDeploymentAllowed } from '@/business/server/agent-run/loopDeployment';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agents } from '@/database/schemas';
+import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
 
 const endpoint = z
   .url({ abort: true, protocol: /^https?$/ })
@@ -135,11 +136,7 @@ export function requireLoopConfiguration(userId: string, agentId: string) {
 
 /** A persisted topic is owned by its selected engine across Lab and user changes. */
 export function requireLoopDeployment(deployment = readLoopDeployment()) {
-  if (!deployment)
-    throw new TRPCError({
-      code: 'PRECONDITION_FAILED',
-      message: 'This conversation requires the Go agent gateway.',
-    });
+  if (!deployment) throw new LoopRefusedError('This conversation requires the Go agent gateway.');
   return deployment;
 }
 
