@@ -71,6 +71,8 @@ interface RunOptions {
   disabledPluginIds?: string[];
   /** A device gateway is configured for the deployment. */
   gatewayConfigured?: boolean;
+  /** Knowledge bases linked to the agent. */
+  knowledgeBases?: { enabled: boolean; id: string }[];
   memoryEnabled?: boolean;
   /** The agent's legacy pinned entries, which also read as on. */
   plugins?: string[];
@@ -106,7 +108,11 @@ const run = (options: RunOptions = {}) => {
       userId: 'user-1',
     } as never,
     {
-      agentConfig: { chatConfig: options.chatConfig ?? {}, plugins: options.plugins ?? [] },
+      agentConfig: {
+        chatConfig: options.chatConfig ?? {},
+        knowledgeBases: options.knowledgeBases,
+        plugins: options.plugins ?? [],
+      },
       appContext: undefined,
       autoSkillIds: options.autoSkillIds ?? [],
       canUseDevice: false,
@@ -216,6 +222,41 @@ describe('Agent first-turn tool payload', () => {
       expect(activated.enabledToolIds.toSorted()).toEqual(explicitlyActivatable);
     },
   );
+});
+
+describe('Agent first turn with a knowledge base', () => {
+  const SEARCH = 'builtin-knowledge-base____searchKnowledgeBase';
+
+  it('offers knowledge base search without an activation step when one is linked and on', async () => {
+    const result = await run({ knowledgeBases: [{ enabled: true, id: 'kb-1' }] });
+
+    expect(result.toolsResult.enabledToolIds).toContain('builtin-knowledge-base');
+    expect(offeredToolNames(result)).toContain(SEARCH);
+    expect(
+      availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds),
+    ).not.toContain('builtin-knowledge-base');
+  });
+
+  it.each([
+    ['none is linked', undefined],
+    ['the linked one is off', [{ enabled: false, id: 'kb-1' }]],
+  ])('keeps the tool on demand when %s', async (_, knowledgeBases) => {
+    const result = await run({ knowledgeBases });
+
+    expect(offeredToolNames(result)).not.toContain(SEARCH);
+    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+      'builtin-knowledge-base',
+    );
+  });
+
+  it('respects an agent that turned the tool off', async () => {
+    const result = await run({
+      disabledPluginIds: ['builtin-knowledge-base'],
+      knowledgeBases: [{ enabled: true, id: 'kb-1' }],
+    });
+
+    expect(offeredToolNames(result)).not.toContain(SEARCH);
+  });
 });
 
 describe('discoverTools — installed plugin discovery', () => {

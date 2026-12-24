@@ -185,12 +185,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
     // for every tool. A tool may define "similar" itself (its own remember
     // step); otherwise the tool joins the allow-list, which only helps when
     // this call is not one that must always ask.
-    const interventionConfig = useToolStore(
-      (s) =>
-        toolSelectors
-          .getManifestById(identifier)(s)
-          ?.api?.find((api) => api.name === apiName)?.humanIntervention,
-    );
+    const interventionConfig = useToolStore(toolSelectors.getApiIntervention(identifier, apiName));
     const allowListRememberable = useMemo(
       () => canRememberViaAllowList({ apiName, config: interventionConfig, identifier, toolArgs }),
       [apiName, identifier, interventionConfig, toolArgs],

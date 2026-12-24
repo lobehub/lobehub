@@ -710,8 +710,18 @@ export default {
   'builtins.lobe-agent.todos.completedStep': 'Completed',
   'builtins.lobe-agent.todos.currentStep': 'Current step',
   'builtins.lobe-agent.todos.todos': 'Todos',
+  'builtins.builtin-knowledge-base.apiName.deleteKnowledgeBase': 'Delete knowledge base',
   'builtins.builtin-knowledge-base.apiName.readKnowledge': 'Read knowledge base content',
   'builtins.builtin-knowledge-base.apiName.searchKnowledgeBase': 'Search knowledge base',
+  'builtins.builtin-knowledge-base.approve.deleteKnowledgeBase': 'Delete permanently',
+  'builtins.builtin-knowledge-base.deleteKnowledgeBase.desc':
+    '<danger>This can’t be undone.</danger> Files only in this knowledge base are deleted with it. Files also in other knowledge bases are kept.',
+  'builtins.builtin-knowledge-base.deleteKnowledgeBase.title':
+    'Delete the knowledge base “{{name}}”?',
+  'builtins.builtin-knowledge-base.deleteKnowledgeBase.unavailable':
+    'Couldn’t load this knowledge base',
+  'builtins.builtin-knowledge-base.deleteKnowledgeBase.unavailableDesc':
+    'It may have been deleted already, or you may not have access to it.',
   'builtins.builtin-knowledge-base.inspector.andMoreFiles': 'and {{count}} more',
   'builtins.builtin-knowledge-base.inspector.noResults': 'No results',
   'builtins.builtin-knowledge-base.inspector.noScope': 'No enabled knowledge base',
@@ -761,6 +771,7 @@ export default {
   'builtins.lobe-agent-documents.apiName.replaceDocumentContent': 'Replace document content',
   'builtins.lobe-agent-documents.apiName.searchKnowledgeBase': 'Search knowledge bases',
   'builtins.lobe-agent-documents.apiName.updateLoadRule': 'Update load rule',
+  'builtins.lobe-agent-documents.approve.deleteKnowledgeBase': 'Delete permanently',
   'builtins.lobe-agent-documents.createFolder.created': 'Created',
   'builtins.lobe-agent-documents.createFolder.reused': 'Already existed, reused',
   'builtins.lobe-agent-documents.moveDocuments.destination': 'Move to',

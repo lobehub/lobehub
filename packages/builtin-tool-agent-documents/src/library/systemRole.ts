@@ -38,7 +38,7 @@ Files elsewhere belong to other tools: a \`<file>\` preview in this conversation
 - Skills and web pages cannot be parents, and skills cannot be moved.
 - removeDocument works in your own library only, and refuses a document with children unless withChildren is true; set that only when the user wants the children gone too. removeFiles takes an item out of another knowledge base without deleting it.
 - updateLoadRule changes how a document of your own library is loaded into your context. Say what the change does.
-- Ask before deleteKnowledgeBase.
+- deleteKnowledgeBase is permanent and also deletes the files only that knowledge base has. The user is always asked to confirm it, so say what you are deleting and why.
 </organizing>
 
 ${documentBlocksPrompt}
