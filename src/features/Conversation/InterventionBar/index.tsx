@@ -4,7 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useChatStore } from '@/store/chat';
+import { useStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { useDensity } from '@/styles/density';
 
 import { useConversationResourceAccess } from '../hooks/useConversationResourceAccess';
@@ -30,7 +30,7 @@ const InterventionBar = memo<InterventionBarProps>(({ interventions }) => {
 
   const { t } = useTranslation('chat');
   const approveAllToolCalls = useConversationStore((s) => s.approveAllToolCalls);
-  const stagedToolArguments = useChatStore((s) => s.stagedToolArguments);
+  const stagedToolArguments = useStagedToolArguments();
   // Workspace topics are shared: a view-only member can be looking at a
   // teammate's run and must not drive its approvals — same gate the per-card
   // actions apply.

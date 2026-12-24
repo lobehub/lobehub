@@ -21,7 +21,6 @@ vi.mock('@/store/chat', () => ({
       dbMessagesMap: {},
       messagesMap: {},
       operations: {},
-      stagedToolArguments,
       approveToolCalling: mockApproveToolCalling,
       approveAllToolCalls: mockApproveAllToolCalls,
       rejectToolCalling: mockRejectToolCalling,
@@ -40,6 +39,10 @@ vi.mock('@/store/chat', () => ({
     })),
     setState: vi.fn(),
   },
+}));
+
+vi.mock('@/store/chat/slices/agentRun/stagedToolArguments', () => ({
+  getStagedToolArguments: () => stagedToolArguments,
 }));
 
 vi.mock('@/store/user', () => ({

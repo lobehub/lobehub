@@ -22,6 +22,7 @@ import {
 } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import { type AgentRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
+import { discardStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type OptimisticUpdateContext } from '@/store/chat/slices/message/actions/optimisticUpdate';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
@@ -115,7 +116,6 @@ export const conversationControl = (set: Setter, get: () => ChatStore, _api?: un
 export class ConversationControlActionImpl {
   readonly #get: () => ChatStore;
   /** Stable generic claim key shared by retries of one active Web action. */
-  readonly #set: Setter;
   readonly #interventionResolutionRequestIds = new Map<string, string>();
   /** Stable per-intervention idempotency key reused by transport retries. */
   readonly #heteroResolutionRequestIds = new Map<string, string>();
@@ -125,15 +125,9 @@ export class ConversationControlActionImpl {
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
     void _api;
-    this.#set = set;
+    void set;
     this.#get = get;
   }
-
-  /** Keep arguments edited on an approval card until its approval sends them. */
-  stageToolArguments = (toolMessageId: string, args?: Record<string, unknown>): void => {
-    const { [toolMessageId]: _previous, ...others } = this.#get().stagedToolArguments;
-    this.#set({ stagedToolArguments: args ? { ...others, [toolMessageId]: args } : others });
-  };
 
   /**
    * Resolve an active Gateway card through the same durable generic claim as
@@ -208,6 +202,7 @@ export class ConversationControlActionImpl {
       // The server owns the decision now: keep a claimed one, undo a lost one before the refresh.
       if (result.state === 'claimed') this.#interventions.settle(params.toolMessageIds);
       else this.#interventions.rollback(params.toolMessageIds);
+      discardStagedToolArguments(params.toolMessageIds);
       if (result.state === 'claimed' && params.context) {
         for (const id of params.toolMessageIds) {
           this.#get().internal_confirmQuestionSubmission(id, params.action, params.context);
@@ -650,6 +645,7 @@ export class ConversationControlActionImpl {
         await settleStopped();
         return true;
       }
+      discardStagedToolArguments(toolMessageIds);
       this.#get().completeOperation(operationId);
       return true;
     } catch (error) {
@@ -901,6 +897,7 @@ export class ConversationControlActionImpl {
       for (const id of addressable) {
         this.#interventions.dispatch(id, { status: 'aborted' }, { context: effectiveContext });
       }
+      discardStagedToolArguments(addressable);
       this.#completeOpsById(pausedOpIds);
     } catch (error) {
       console.error('[stopPendingApproval] failed:', error);
@@ -1921,6 +1918,7 @@ export class ConversationControlActionImpl {
           }
           this.#writeTopicStatus(effectiveContext, 'active');
           this.#completeOpsById(pausedOpIds);
+          discardStagedToolArguments([messageId]);
           completeOperation(operationId);
           return;
         }
@@ -2044,6 +2042,7 @@ export class ConversationControlActionImpl {
           }
           this.#writeTopicStatus(effectiveContext, 'active');
           this.#completeOpsById(pausedOpIds);
+          discardStagedToolArguments([messageId]);
           completeOperation(operationId);
           return;
         }

@@ -100,9 +100,11 @@ vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (state: unknown) => unknown) =>
     selector({
       runQuestionSubmission: vi.fn(),
-      stagedToolArguments: {},
-      stageToolArguments: vi.fn(),
     }),
+}));
+
+vi.mock('./useStagedArguments', () => ({
+  useStagedArguments: () => ({ getStagedArguments: vi.fn(), stageArguments: vi.fn() }),
 }));
 
 vi.mock('@/store/user', () => ({

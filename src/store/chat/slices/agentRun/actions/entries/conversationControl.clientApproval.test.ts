@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { messageService } from '@/services/message';
 import type * as ClientExecutors from '@/store/chat/agents/transports/createClientRuntimeExecutors';
+import {
+  getStagedToolArguments,
+  stageToolArguments,
+} from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
@@ -283,6 +287,23 @@ describe('approving a tool of a browser-run conversation', () => {
     expect(llm.call).not.toHaveBeenCalled();
     expect(rowOf('tool-a').pluginIntervention?.status).toBe('pending');
     expect(shownStatus('tool-a')).toBe('pending');
+  });
+
+  it('drops the edits of a decided card, and keeps those of an open one', async () => {
+    seed(['a', 'b', 'c']);
+    for (const name of ['a', 'b', 'c']) stageToolArguments(`tool-${name}`, { path: 'edited' });
+    const store = useChatStore.getState();
+
+    await store.approveToolCalling('tool-a', '', context);
+    await store.rejectAndContinueToolCalling('tool-b', 'no', context);
+    await expect(
+      store.approveToolCalling('tool-c', '', context, {
+        editedArguments: { path: 'edited' },
+        onLegacyEditFallback: () => Promise.reject(new Error('offline')),
+      }),
+    ).rejects.toThrow('offline');
+
+    expect(getStagedToolArguments()).toEqual({ 'tool-c': { path: 'edited' } });
   });
 
   it('continues the model after the only pending call is rejected', async () => {
