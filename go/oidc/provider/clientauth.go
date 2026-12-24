@@ -249,6 +249,9 @@ func (r *request) checkAssertion(assertion string, algorithms []jose.SignatureAl
 		return invalidClient("iss (JWT issuer) must be the client_id")
 	}
 	audiences := map[string]bool{r.issuer(): true, r.base + "/token": true, r.base + r.path(): true}
+	for _, rules := range r.rules.Issuers() {
+		audiences[rules.Issuer] = true
+	}
 	var one string
 	var many []string
 	if json.Unmarshal(claims.Audience, &one) == nil {

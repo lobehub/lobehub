@@ -3,6 +3,7 @@ package provider
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"slices"
@@ -325,33 +326,35 @@ func (r *request) checkHint() error {
 	return err
 }
 
-// hint returns the user of an ID token that this client got. It may be expired.
+// hint returns the user of an ID token that this client got from any of our
+// issuers. It may be expired.
 func (r *request) hint(token string) (string, error) {
 	invalid := func(detail string) error {
 		err := invalidRequest("could not validate id_token_hint")
 		err.Detail = detail
 		return err
 	}
-	rules, err := r.currentRules()
-	if err != nil {
-		return "", err
-	}
-	_, raw, err := rules.Keys.Verify(token)
-	if err != nil {
-		return "", invalid(err.Error())
-	}
 	var claims struct {
 		Issuer   string         `json:"iss"`
 		Subject  *string        `json:"sub"`
 		Audience store.Resource `json:"aud"`
 	}
-	if err := json.Unmarshal(raw, &claims); err != nil || claims.Subject == nil {
-		return "", invalid("the claims are not those of an ID token")
+	failure := error(errors.New("no key matches the signature"))
+	for _, rules := range r.rules.Issuers() {
+		_, raw, err := rules.Keys.Verify(token)
+		if err != nil {
+			failure = err
+			continue
+		}
+		if err := json.Unmarshal(raw, &claims); err != nil || claims.Subject == nil {
+			return "", invalid("the claims are not those of an ID token")
+		}
+		if claims.Issuer == rules.Issuer && slices.Contains(claims.Audience, r.client.ID) {
+			return *claims.Subject, nil
+		}
+		failure = errors.New("the token has another issuer or audience")
 	}
-	if claims.Issuer != rules.Issuer || !slices.Contains(claims.Audience, r.client.ID) {
-		return "", invalid("the token has another issuer or audience")
-	}
-	return *claims.Subject, nil
+	return "", invalid(failure.Error())
 }
 
 // useSessionAccount loads the user who is signed in.
