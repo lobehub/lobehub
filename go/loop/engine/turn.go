@@ -37,6 +37,8 @@ type turn struct {
 	talk  transcript.Transcript
 	// snapshots are what earlier requests added to the context, by answer.
 	snapshots map[string]object
+	// withdrawn is set once the turn lost access to something in its context.
+	withdrawn bool
 	// change is what the next save records, writes what it owes the database.
 	change ledger.Change
 	writes []write

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -111,6 +112,22 @@ func TestAModelChosenBeforeTheFirstRequest(t *testing.T) {
 	w.finished("done", "done")
 	w.equal(w.requests[0].Route.GetModel(), "m2")
 	w.equal(w.sent(0), "system: Be brief.\nuser: hi")
+}
+
+// LobeHub built the first request before the access was taken away.
+func TestAccessRevokedBeforeTheFirstRequest(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("done")}
+	r := w.request()
+	first := `[{"role":"system","content":"Be brief."},{"role":"user","content":"hi secret"}]`
+	r.Context.FirstMessagesJson = first
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`,
+		`"input":{"contextReplay":{"actorId":"u","sourceIdsByProvider":{"KnowledgeInjector":["file:gone"]}},`, 1)
+	w.revoked = []string{"file:gone"}
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(strings.Contains(w.sent(0), "secret"), false)
 }
 
 // A model that is offered no tools still has none after its worker is gone.

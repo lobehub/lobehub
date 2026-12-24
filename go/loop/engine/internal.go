@@ -64,6 +64,7 @@ func (t *turn) revoked(ctx context.Context, sources []string) (out []string, err
 	for _, id := range list(state.Get("revoked")) {
 		out = append(out, str(id))
 	}
+	t.withdrawn = t.withdrawn || len(out) > 0
 	return out, err
 }
 
