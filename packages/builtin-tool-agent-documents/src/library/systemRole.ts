@@ -44,7 +44,7 @@ Files elsewhere belong to other tools: a \`<file>\` preview in this conversation
 ${documentBlocksPrompt}
 
 <reply>
-- When a result includes a document link, give it to the user as [title](url).
+- When a result includes a document link, give it to the user as [title](url). Never build a link yourself: without one, name the document by its title.
 - Never show the user an internal ID.
 - Say so plainly when something is not found or fails. "Nothing in scope" from a search does not mean the content does not exist.
 </reply>

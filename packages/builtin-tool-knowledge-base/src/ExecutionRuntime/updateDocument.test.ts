@@ -59,7 +59,7 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const result = await runtime.updateDocument({ content: '# v2\nbody', documentId: 'docs_a' });
 
     expect(result.success).toBe(true);
-    expect(result.state).toEqual({ id: 'docs_a' });
+    expect(result.state).toMatchObject({ id: 'docs_a', title: 'Roadmap' });
     expect(result.content).toContain('content replaced (9 characters)');
     expect(documentService.updateDocument).toHaveBeenCalledWith({
       content: '# v2\nbody',

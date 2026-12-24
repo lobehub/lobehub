@@ -393,6 +393,8 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
       {
         getDocumentUrl: async ({ agentId, documentId }) =>
           (await getWorkRegistrar()).buildRegisteredDocumentUrl(agentId, documentId),
+        getLibraryDocumentUrl: async ({ documentId, knowledgeBaseId }) =>
+          (await getWorkRegistrar()).buildKnowledgeBaseDocumentUrl(knowledgeBaseId, documentId),
         // Deleted from this agent or turned off for it, and in no knowledge base of the user.
         isReadableElsewhere: async ({ agentId, id }) => {
           const model = new AgentDocumentModel(db, userId, await resolveWorkspaceId());

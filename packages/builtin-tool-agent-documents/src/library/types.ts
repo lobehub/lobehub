@@ -1,7 +1,10 @@
-import { KnowledgeBaseApiName } from '@lobechat/builtin-tool-knowledge-base';
+import {
+  KnowledgeBaseApiName,
+  KnowledgeBaseIdentifier,
+} from '@lobechat/builtin-tool-knowledge-base';
 
 import type { CreateDocumentArgs, ListDocumentsArgs } from '../types';
-import { AgentDocumentsApiName } from '../types';
+import { AgentDocumentsApiName, AgentDocumentsIdentifier } from '../types';
 
 /**
  * What the documents tool takes over from the knowledge-base tool. Viewing a knowledge base,
@@ -19,6 +22,15 @@ export const LibraryKnowledgeApiName = {
   removeFiles: KnowledgeBaseApiName.removeFiles,
   searchKnowledgeBase: KnowledgeBaseApiName.searchKnowledgeBase,
 } as const;
+
+/**
+ * The tool whose settings govern a call. What the documents tool took over still follows the
+ * switches the user set on the knowledge-base tool, the only place they are shown.
+ */
+export const resolveToolSettingsIdentifier = (identifier: string, apiName: string): string =>
+  identifier === AgentDocumentsIdentifier && Object.hasOwn(LibraryKnowledgeApiName, apiName)
+    ? KnowledgeBaseIdentifier
+    : identifier;
 
 /** Every API of the merged tool. */
 export const LibraryApiName = { ...AgentDocumentsApiName, ...LibraryKnowledgeApiName } as const;

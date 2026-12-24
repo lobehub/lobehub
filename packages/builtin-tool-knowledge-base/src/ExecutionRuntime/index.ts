@@ -686,6 +686,7 @@ export class KnowledgeBaseExecutionRuntime {
         };
       }
 
+      let parentTitle: string | undefined;
       if (parentId) {
         if (parentId === documentId) {
           return { content: 'Error: A document cannot be moved under itself.', success: false };
@@ -705,6 +706,8 @@ export class KnowledgeBaseExecutionRuntime {
             success: false,
           };
         }
+
+        parentTitle = parent.title ?? undefined;
 
         // The shared write flow rejects a loop as well; walking here first turns
         // that refusal into a message naming the document that is in the way.
@@ -744,7 +747,12 @@ export class KnowledgeBaseExecutionRuntime {
       if (title !== undefined) changes.push(`renamed to "${title}"`);
       if (parentId !== undefined) changes.push(`moved under \`${parentId}\``);
 
-      const state: UpdateDocumentState = { id: result.id };
+      const state: UpdateDocumentState = {
+        id: result.id,
+        knowledgeBaseId: document.knowledgeBaseId,
+        parentTitle,
+        title: title ?? document.title ?? undefined,
+      };
 
       return {
         content: `Document "${title ?? document.title ?? documentId}" (\`${result.id}\`) updated: ${changes.join('; ')}.`,

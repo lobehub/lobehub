@@ -1,10 +1,14 @@
-import { KnowledgeBaseManifest } from '@lobechat/builtin-tool-knowledge-base';
+import {
+  KnowledgeBaseIdentifier,
+  KnowledgeBaseManifest,
+} from '@lobechat/builtin-tool-knowledge-base';
 import { describe, expect, it } from 'vitest';
 
 import { AgentDocumentsManifest } from '../manifest';
+import { AgentDocumentsIdentifier } from '../types';
 import { LibraryManifest } from './manifest';
 import { resolveAgentDocumentsManifest } from './resolveManifest';
-import { LibraryApiName } from './types';
+import { LibraryApiName, resolveToolSettingsIdentifier } from './types';
 
 const promptText = (manifest: typeof LibraryManifest) =>
   JSON.stringify(manifest.api) + manifest.systemRole;
@@ -40,5 +44,16 @@ describe('LibraryManifest', () => {
   it('is used only when the run merges the two tools', () => {
     expect(resolveAgentDocumentsManifest({ libraryToolsMerged: true })).toBe(LibraryManifest);
     expect(resolveAgentDocumentsManifest({})).toBe(AgentDocumentsManifest);
+  });
+});
+
+describe('resolveToolSettingsIdentifier', () => {
+  it('keeps the knowledge-base switches in charge of what the documents tool took over', () => {
+    const resolve = (apiName: string) =>
+      resolveToolSettingsIdentifier(AgentDocumentsIdentifier, apiName);
+
+    expect(resolve('deleteKnowledgeBase')).toBe(KnowledgeBaseIdentifier);
+    expect(resolve('removeDocument')).toBe(AgentDocumentsIdentifier);
+    expect(resolveToolSettingsIdentifier('some-tool', 'addFiles')).toBe('some-tool');
   });
 });

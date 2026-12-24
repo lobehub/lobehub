@@ -763,6 +763,7 @@ export class AgentDocumentsExecutionRuntime {
         agentId,
         documentId: doc.documentId ?? existing.documentId,
         id: args.id,
+        title: doc.title ?? existing.title,
         updated: true,
       },
       success: true,

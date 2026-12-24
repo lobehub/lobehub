@@ -48,8 +48,8 @@ export interface SearchKnowledgeBaseState {
   errors?: { bm25?: string; vector?: string };
   fileResults: FileSearchResult[];
   /**
-   * How many hits `fileResults` held, pinned by the read-path projector before
-   * it drops the three lists. The collapsed chip shows only this number; the
+   * How many hits the card lists (`listSearchHits`), pinned by the read-path projector
+   * before it drops the three lists. The collapsed chip shows only this number; the
    * card hydrates the real hits when the row is expanded.
    */
   resultCount?: number;
@@ -177,6 +177,10 @@ export interface UpdateDocumentArgs {
 
 export interface UpdateDocumentState {
   id: string;
+  knowledgeBaseId?: string;
+  /** The folder it was moved into, by name. */
+  parentTitle?: string;
+  title?: string;
 }
 
 export interface AddFilesArgs {

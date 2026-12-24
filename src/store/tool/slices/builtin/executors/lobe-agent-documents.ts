@@ -1,5 +1,8 @@
 import type { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
-import { buildAgentDocumentUrl } from '@lobechat/builtin-tool-agent-documents';
+import {
+  buildAgentDocumentUrl,
+  buildLibraryDocumentUrl,
+} from '@lobechat/builtin-tool-agent-documents';
 import { LibraryExecutor } from '@lobechat/builtin-tool-agent-documents/libraryExecutor';
 import {
   LIBRARY_RUNTIME_WORDING,
@@ -320,6 +323,10 @@ const runtime = new LibraryExecutionRuntime(
   createKnowledge,
   {
     getDocumentUrl: ({ agentId, documentId }) => buildDocumentShareUrl(agentId, documentId),
+    getLibraryDocumentUrl: ({ documentId, knowledgeBaseId }) =>
+      buildLibraryDocumentUrl(getAppOrigin(), knowledgeBaseId, documentId, {
+        workspaceSlug: getActiveWorkspaceSlug(),
+      }),
     // Same rule as the server runtime: deleted from this agent or turned off for it, and in no
     // knowledge base of the user.
     isReadableElsewhere: async ({ agentId, id }) => {

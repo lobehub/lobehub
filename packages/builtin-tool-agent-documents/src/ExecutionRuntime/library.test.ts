@@ -170,6 +170,32 @@ describe('LibraryExecutionRuntime', () => {
       expect(service.replaceDocumentContent).not.toHaveBeenCalled();
     });
 
+    // Without it the model builds a link of its own, and that page never loads.
+    it('gives the link into the knowledge base with every document created, edited or listed there', async () => {
+      const linked = new LibraryExecutionRuntime(
+        service as unknown as AgentDocumentsRuntimeService,
+        () => knowledge as any,
+        {
+          getLibraryDocumentUrl: ({ documentId, knowledgeBaseId }) =>
+            `https://app/resource/library/${knowledgeBaseId}/docs/${documentId}`,
+          isReadableElsewhere,
+        },
+      );
+      const state = { id: 'docs_team', knowledgeBaseId: 'kb_team' };
+      knowledge.createDocument.mockResolvedValue({ content: 'ok', state, success: true });
+      knowledge.updateDocument.mockResolvedValue({ content: 'ok', state, success: true });
+      knowledge.viewKnowledgeBase.mockResolvedValue({ content: 'rows', state: {}, success: true });
+
+      const link = 'https://app/resource/library/kb_team/docs/docs_team';
+      const args = { content: 'x', knowledgeBaseId: 'kb_team', title: 'T' };
+      const edit = { content: 'new', id: 'docs_team' };
+      expect((await linked.createDocument(args, context)).content).toContain(link);
+      expect((await linked.replaceDocumentContent(edit, context)).content).toContain(link);
+      expect(
+        (await linked.listDocuments({ knowledgeBaseId: 'kb_team' }, context)).content,
+      ).toContain('https://app/resource/library/kb_team/docs/');
+    });
+
     it("does not register a document created there as the agent's output", async () => {
       knowledge.createDocument.mockResolvedValue({
         content: 'ok',
@@ -209,7 +235,11 @@ describe('LibraryExecutionRuntime', () => {
 
     it('moves into a folder there and reports each document', async () => {
       knowledge.updateDocument
-        .mockResolvedValueOnce({ content: 'moved', success: true })
+        .mockResolvedValueOnce({
+          content: 'moved',
+          state: { id: 'docs_a', parentTitle: 'Archive', title: 'Pricing' },
+          success: true,
+        })
         .mockResolvedValueOnce({ content: 'not a note', success: false });
 
       const result = await runtime.moveDocuments(
@@ -217,7 +247,12 @@ describe('LibraryExecutionRuntime', () => {
         context,
       );
 
-      expect(result.state).toMatchObject({ failedCount: 1, movedCount: 1 });
+      expect(result.state).toMatchObject({
+        failedCount: 1,
+        movedCount: 1,
+        parentTitle: 'Archive',
+        results: [{ status: 'moved', title: 'Pricing' }, { status: 'failed' }],
+      });
       expect(service.moveDocuments).not.toHaveBeenCalled();
     });
 
