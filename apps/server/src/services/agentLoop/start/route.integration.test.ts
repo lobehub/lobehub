@@ -7,7 +7,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { aiProviders, users, workspaces } from '@/database/schemas';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
-import { apiTypeOf, buildModelRoute } from './route';
+import { apiTypeOf, buildModelRoute, modelCard } from './route';
 
 const { resolveBilledRoute, resolveExecutionModelId } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
@@ -76,6 +76,17 @@ describe('a model the deployment pays for', () => {
     expect(route).toMatchObject({ apiType: 'openai', model: 'served', provider: 'vendor' });
     // The card the deployment left out.
     expect(JSON.parse(route.cardJson)).toBeTypeOf('object');
+  });
+
+  it('is compressed by the window and the price of what the user selected', async () => {
+    resolveBilledRoute.mockResolvedValue({ ...billed, model: 'claude-opus-4-6' });
+    const target = { executionModel: 'claude-opus-4-6', model: 'gpt-4o', provider: 'lobehub' };
+    const { cardJson } = await buildModelRoute({ db, userId }, target, metadata);
+    const [selected, serving] = await Promise.all(
+      ['gpt-4o', 'claude-opus-4-6'].map((model) => modelCard({ model, provider: 'lobehub' })),
+    );
+    expect(serving.contextWindowTokens).not.toBe(selected.contextWindowTokens);
+    expect(JSON.parse(cardJson)).toEqual(selected);
   });
 
   it('is looked up when nothing was built for it yet, as for summaries', async () => {
