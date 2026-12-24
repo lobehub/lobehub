@@ -52,4 +52,13 @@ describe('resolveRunEngine', () => {
     } as never);
     expect(await engineOf({})).toBe(engine);
   });
+
+  // Only the previous engine hands a call back to whoever started the run.
+  it('starts a conversation on the previous engine when the caller brings its own tools', async () => {
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({ model: 'gpt-4o' } as never);
+    const run = { appContext: undefined, trigger: 'api' };
+    expect(await engineOf(run)).toBe('go-v1');
+    expect(await engineOf({ ...run, functionTools: [] })).toBe('go-v1');
+    expect(await engineOf({ ...run, functionTools: [{ name: 'look' }] })).toBe('legacy');
+  });
 });

@@ -403,6 +403,18 @@ describe('a refused turn', () => {
     if (!('parentMessageId' in extra)) expect(holdAgentRunFee).not.toHaveBeenCalled();
   });
 
+  it('does not run tools its caller has to answer', async () => {
+    await bindTopic();
+    const functionTools = [{ name: 'look' }];
+    const trigger = RequestTrigger.Api;
+    await expect(send({ ...inTopic, functionTools, trigger })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(await operations()).toEqual([]);
+    expect(await messagesOf(topicId)).toEqual([]);
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+  });
+
   it('does not run a graph', async () => {
     await db
       .update(agents)

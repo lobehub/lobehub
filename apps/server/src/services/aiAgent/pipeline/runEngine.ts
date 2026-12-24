@@ -46,6 +46,10 @@ const opensConversation = (params: InternalExecAgentParams) =>
  * So does a turn isolated from the context of its owner: only that engine keeps
  * everything of the owner out of it. And so does one that its visitor pays for:
  * the Go engine takes the models, files and fees of a run from its owner.
+ *
+ * A caller that brings its own tools answers their calls itself, which only the
+ * previous engine waits for. A new topic goes there. A bound topic cannot, and
+ * its turn is refused.
  */
 export const resolveRunEngine = async (
   deps: ExecAgentTurnDeps,
@@ -77,7 +81,11 @@ export const resolveRunEngine = async (
     return { agent, engine: external ? 'legacy' : 'go-v1', replayOnly: false };
   if (
     !external &&
-    (bound || (!topic && opens && agentConfig.chatConfig?.newTopicHarness === 'go-v1'))
+    (bound ||
+      (!topic &&
+        opens &&
+        agentConfig.chatConfig?.newTopicHarness === 'go-v1' &&
+        !params.functionTools?.length))
   )
     return { agent, engine: 'go-v1', replayOnly: false };
 

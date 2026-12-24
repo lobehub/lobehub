@@ -112,6 +112,9 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
     unsupported('This answer belongs to a turn that is not running any more.');
   // Every accepted turn is handed over. There is no second call to start one.
   if (params.autoStart === false) unsupported();
+  // Nothing hands a tool call back to the caller who brought the tool.
+  if (params.functionTools?.length)
+    unsupported('Tools of the caller cannot run in this conversation. Start a new one.');
   if (params.interactiveStart && !loopSource && !params.clientCapabilities?.includes('go-v1'))
     unsupported('Update the client to send messages in this conversation.');
   if (

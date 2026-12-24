@@ -547,6 +547,41 @@ describe('runs: client tool results with images, on an overridden model', () => 
   );
 
   it(
+    'gives the calls back to the caller for an agent that starts conversations on the Go engine',
+    async () => {
+      modelCall.mockImplementation(() => Promise.resolve(screenshotTurn() as any) as any);
+      await db
+        .update(agents)
+        .set({ chatConfig: { newTopicHarness: 'go-v1' } })
+        .where(eq(agents.id, agentId));
+      const start = (topicId?: string) =>
+        request('/', {
+          body: {
+            agentId,
+            input: 'Look.',
+            tools: [{ name: 'take_screenshot', type: 'function' }],
+            topicId,
+          },
+          method: 'POST',
+        });
+
+      const started = await start();
+      expect(started.status).toBe(202);
+      const { id, topicId } = await json(started);
+      expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+      // The conversation stays with the engine that began it.
+      const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
+      expect(topic.metadata?.harness).toBeUndefined();
+
+      await db
+        .insert(topics)
+        .values({ agentId, id: 'tpc_bound_tools', metadata: { harness: 'go-v1' }, userId: USER });
+      expect((await start('tpc_bound_tools')).status).toBe(412);
+    },
+    TIMEOUT,
+  );
+
+  it(
     'refuses a tool result image the caller cannot see, without resuming the run',
     async () => {
       modelCall.mockImplementation(() => Promise.resolve(screenshotTurn() as any) as any);
