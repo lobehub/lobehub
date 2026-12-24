@@ -206,6 +206,15 @@ describe('sending into a new conversation', () => {
     expect(errorLogged()).toContain('is not online');
   });
 
+  it('names the offline device even when the agent cannot be read', async () => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'offline', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockRejectedValue(new Error('no access'));
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
+    expect(errorLogged()).toContain('is not online');
+  });
+
   describe('a sleeping cloud device', () => {
     it('opens the conversation on it and leaves the wake to the server', async () => {
       await run('topic', 'send', '--new', '-c', 'Run the suite', '--device', 'dev-cloud', '--json');

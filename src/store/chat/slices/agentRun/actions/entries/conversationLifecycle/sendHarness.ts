@@ -18,7 +18,6 @@ import {
 import type { ChatStore } from '@/store/chat/store';
 
 import { pageConversationNeedsGateway } from '../pageConversation';
-import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 
 export function resolveComposerRuntime(options: {
   agencyConfig?: LobeAgentAgencyConfig;
@@ -92,37 +91,42 @@ export const shouldUseGateway = (
   get().isGatewayModeEnabled(agentId, context.topicId) ||
   pageConversationNeedsGateway(context);
 
-/** A deep link may name a topic outside the paginated sidebar. Resolve its
- * owner before a local runner (or a direct mention) can write a legacy turn.
+/**
+ * The engine of a run, as far as this client knows. A topic it has not loaded
+ * counts as one of the previous engine: a send to it is corrected by the server
+ * (see {@link acceptsGatewayHandoff}).
  *
  * @param executorId the agent that answers: another one when it is mentioned directly
  */
-export const resolveSendHarness = async (
+export const resolveSendHarness = (
   get: () => ChatStore,
   context: ConversationContext,
   executorId: string = context.agentId,
 ) => {
   const { agentId, agentShareId, topicId } = context;
-  const config = getGatewayServerConfig();
-  let boundTopic: ChatTopic | undefined = topicId
+  const boundTopic: ChatTopic | undefined = topicId
     ? topicSelectors.getTopicById(topicId)(get())
     : undefined;
-
-  if (topicId && !boundTopic && !agentShareId && config?.goAgentGatewayUrl) {
-    boundTopic = await resolveExistingTopicForRun({
-      fetchTopicDetail: (id) => topicService.getTopicDetail(id),
-      isHetero: false,
-      storeTopic: undefined,
-      topicId,
-    });
-    if (!boundTopic) return { boundTopic, go: false, unavailable: true };
-  }
-
   const bound = topicId
     ? boundTopic?.metadata?.harness === 'go-v1'
     : // Its own agent creates the topic, whoever answers in it.
       usesGoHarness(agentId, undefined, undefined);
   const go =
     !agentShareId && bound && !runsExternalAgent(getAgentStoreState().agentMap[executorId]);
-  return { boundTopic, go, unavailable: go && !config?.goAgentGatewayUrl };
+  return { boundTopic, go, unavailable: go && !getGatewayServerConfig()?.goAgentGatewayUrl };
+};
+
+/**
+ * Asks the server about a topic this client has not loaded, before a run that
+ * would otherwise start on this device. Returns it only when it belongs to Go.
+ */
+export const findUnlistedGoTopic = async (
+  get: () => ChatStore,
+  { agentId, agentShareId, topicId }: ConversationContext,
+): Promise<ChatTopic | undefined> => {
+  if (!topicId || agentShareId || !getGatewayServerConfig()?.goAgentGatewayUrl) return;
+  if (topicSelectors.getTopicById(topicId)(get())) return;
+  if (runsExternalAgent(getAgentStoreState().agentMap[agentId])) return;
+  const topic = await topicService.getTopicDetail(topicId).catch(() => undefined);
+  return topic?.metadata?.harness === 'go-v1' ? topic : undefined;
 };

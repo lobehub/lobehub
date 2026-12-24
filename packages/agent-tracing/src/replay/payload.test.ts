@@ -111,6 +111,7 @@ describe('selectFrozenCall', () => {
     const original = JSON.stringify(snap);
     const call = selectFrozenCall(snap)!;
     expect(call).toEqual({
+      loop: true,
       tools,
       messages: [first, next],
       stepIndex: 2,
@@ -150,6 +151,7 @@ describe('selectFrozenCall', () => {
     ]);
     expect(selectFrozenCall(snap, 0)).toMatchObject({ tools, params: { temperature: 1 } });
     expect(selectFrozenCall(snap, 1)).toEqual({
+      loop: true,
       tools: [],
       params: undefined,
       messages: [{ role: 'user', content: 'msg2' }],
@@ -174,6 +176,25 @@ describe('selectFrozenCall', () => {
       tools,
       params: { max_tokens: 123, reasoning_effort: 'medium' },
     });
+  });
+
+  it('takes no controls from the context engine input of the previous engine', () => {
+    const snap = snapshot([
+      {
+        context: { payload: { temperature: 0.4, tool_choice: 'auto' }, phase: 'user_input' },
+        contextEngine: {
+          input: { max_tokens: 9, model: 'legacy', tools: [{ name: 'config' }] },
+          output: [{ content: 'a', role: 'user' }],
+        },
+      },
+    ]);
+    expect(selectFrozenCall(snap)).toEqual({
+      messages: [{ content: 'a', role: 'user' }],
+      params: { temperature: 0.4 },
+      stepIndex: 0,
+      tools: undefined,
+    });
+    expect(toolFingerprintAt(snap.steps, 0)).toEqual({});
   });
 
   it('retains the legacy context payload when recorder fields are absent', () => {

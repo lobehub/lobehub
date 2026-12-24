@@ -1,5 +1,7 @@
 import { renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { useChatStore } from '@/store/chat';
 
 import { useRestoreServerQueue } from './useRestoreServerQueue';
 
@@ -12,16 +14,6 @@ vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/serverSteerQueu
 
 describe('useRestoreServerQueue', () => {
   beforeEach(() => restoreServerQueuedMessages.mockClear());
-  afterEach(() => vi.restoreAllMocks());
-
-  it('restores a thread independently of its main conversation or engine', () => {
-    const context = { agentId: 'agt-1', threadId: 'thd-1', topicId: 'tpc-1' };
-    renderHook(() => useRestoreServerQueue(context, true));
-    expect(restoreServerQueuedMessages).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Function),
-      context,
-    );
-  });
 
   // ROOT CAUSE:
   //
@@ -45,9 +37,24 @@ describe('useRestoreServerQueue', () => {
     expect(restoreServerQueuedMessages).toHaveBeenCalledTimes(2);
   });
 
-  it('skips new conversations and surfaces without a queue', () => {
+  it('skips threads, new conversations and surfaces without a queue', () => {
+    renderHook(() =>
+      useRestoreServerQueue({ agentId: 'agt-1', threadId: 'thd-1', topicId: 'tpc-1' }, true),
+    );
     renderHook(() => useRestoreServerQueue({ agentId: 'agt-1', topicId: null }, true));
     renderHook(() => useRestoreServerQueue({ agentId: 'agt-1', topicId: 'tpc-1' }, false));
     expect(restoreServerQueuedMessages).not.toHaveBeenCalled();
+  });
+
+  it('reads the queue of a thread in a Go topic', () => {
+    useChatStore.setState({
+      topicDetailMap: { 'tpc-go': { id: 'tpc-go', metadata: { harness: 'go-v1' } } as any },
+    });
+    const context = { agentId: 'agt-1', threadId: 'thd-1', topicId: 'tpc-go' };
+    renderHook(() => useRestoreServerQueue(context, true));
+    expect(restoreServerQueuedMessages).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Function),
+      context,
+    );
   });
 });

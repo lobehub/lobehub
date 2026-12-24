@@ -7,11 +7,44 @@ const tool = {
   type: 'function',
   function: { name: 'readFile', description: 'Read a fixture', parameters: { type: 'object' } },
 };
-const call = { messages: [{ role: 'user', content: 'example' }], stepIndex: 2, tools: [tool] };
+const call = {
+  loop: true as const,
+  messages: [{ role: 'user', content: 'example' }],
+  stepIndex: 2,
+  tools: [tool],
+};
 const connection = (fetcher: typeof fetch) => ({
   fetch: fetcher,
   headers: { 'X-Test': 'fixture' },
   serverUrl: 'https://local.example',
+});
+
+describe('replay of a call of the previous engine', () => {
+  it('sends the recorded tools and reports only the input and output of the model', async () => {
+    const completion = {
+      choices: [{ message: { content: '{"score":1}' } }],
+      usage: { completion_tokens: 1, prompt_tokens: 5, total_tokens: 6 },
+    };
+    const fetcher = vi.fn().mockImplementation(async () => Response.json(completion));
+    const route = connection(fetcher);
+    const tools = [{ ...tool, extra: 1 }];
+    const attempt = await replayFrozenCall({
+      call: { ...call, loop: undefined, tools },
+      connection: route,
+      target,
+    });
+    const judge = await judgeReplay({
+      actual: attempt.content,
+      connection: route,
+      criteria: 'test',
+      judgeModel: target,
+    });
+
+    expect(JSON.parse(fetcher.mock.calls[0][1].body).tools).toEqual(tools);
+    expect(attempt.usage).toEqual({ completionTokens: 1, promptTokens: 5 });
+    expect(judge).not.toHaveProperty('usage');
+    for (const [, init] of fetcher.mock.calls) expect(init).not.toHaveProperty('redirect');
+  });
 });
 
 describe('model-only replay', () => {
@@ -37,6 +70,7 @@ describe('model-only replay', () => {
       criteria: 'test',
       connection: route,
       judgeModel: { ...target, provider: 'grader' },
+      loop: true,
     });
     expect(attempt.usage).toEqual({ promptTokens: 3, completionTokens: 0 });
     expect(judge?.usage).toEqual({ promptTokens: 5, completionTokens: 1, totalTokens: 6 });

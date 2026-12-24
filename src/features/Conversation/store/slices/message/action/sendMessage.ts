@@ -1,6 +1,7 @@
 import { type ConversationContext, type SendMessageParams } from '@lobechat/types';
 
 import { useChatStore } from '@/store/chat';
+import { resolveSendHarness } from '@/store/chat/slices/agentRun/actions/entries/conversationLifecycle/sendHarness';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { mcpAppContext } from '@/store/mcpApp/context';
@@ -16,7 +17,7 @@ const throwIfAborted = (signal?: AbortSignal) => {
 };
 
 export interface ConversationSendMessageParams extends SendMessageParams {
-  /** One immutable store snapshot taken before asynchronous composer preflight. */
+  /** The branch seen when a send to a Go topic was submitted, before the composer's checks. */
   branchAtSend?: Pick<ConversationStore, 'context' | 'dbMessages' | 'displayMessages'>;
   /** Monotonic composer submission time, kept only in this tab. */
   browserSubmittedAt?: number;
@@ -90,12 +91,15 @@ export const sendMessage = (
     // Upload transactions can migrate to a new topic. A prior branch is usable
     // only when the target still matches that exact conversation bucket.
     const key = messageMapKey(targetContext);
-    const branch =
-      branchAtSend && messageMapKey(branchAtSend.context) === key
-        ? branchAtSend
-        : messageMapKey(context) === key
-          ? state
-          : undefined;
+    const usesSubmittedBranch =
+      !!branchAtSend &&
+      messageMapKey(branchAtSend.context) === key &&
+      resolveSendHarness(useChatStore.getState, targetContext).go;
+    const branch = usesSubmittedBranch
+      ? branchAtSend
+      : messageMapKey(context) === key
+        ? state
+        : undefined;
     const sourceMessages = sendParams.messages ?? branch?.displayMessages;
     const messages = sourceMessages?.filter((message) => !isLocalOnlyMessage(message));
 

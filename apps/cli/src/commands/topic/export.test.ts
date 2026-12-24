@@ -63,6 +63,14 @@ describe('topic export', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('writes ATIF as before, also for a page that repeats a row', async () => {
+    query
+      .mockResolvedValueOnce({ items: [item], topic, total: 2 })
+      .mockResolvedValueOnce({ items: [item], topic, total: 2 });
+    await run();
+    expect(write).toHaveBeenCalledExactlyOnceWith('export.json', expect.any(String), 'utf8');
+  });
+
   it('exports a paged conversation with sibling and thread links, withholding private fields', async () => {
     query
       .mockResolvedValueOnce({ ...transcript, items: [item] })

@@ -6,7 +6,7 @@ import { topicService } from '@/services/topic';
 import * as agentStore from '@/store/agent';
 import type { ChatStore } from '@/store/chat/store';
 
-import { acceptsGatewayHandoff, resolveSendHarness } from './sendHarness';
+import { acceptsGatewayHandoff, findUnlistedGoTopic, resolveSendHarness } from './sendHarness';
 
 const context = { agentId: 'a', scope: 'main' as const, topicId: 't' };
 const bound = { id: 't', metadata: { harness: 'go-v1' } } as ChatTopic;
@@ -70,7 +70,7 @@ describe('resolveSendHarness', () => {
     vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
       agentMap: { a: { chatConfig: { newTopicHarness: 'go-v1' } } },
     } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
-    expect(await resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
+    expect(resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
       go: true,
       unavailable: false,
     });
@@ -85,11 +85,11 @@ describe('resolveSendHarness', () => {
     vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
       agentMap: { a: { ...agent, chatConfig: { newTopicHarness: 'go-v1' } } },
     } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
-    expect(await resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
+    expect(resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
       go: false,
       unavailable: false,
     });
-    expect(await resolveSendHarness(store(bound), context)).toEqual({
+    expect(resolveSendHarness(store(bound), context)).toEqual({
       boundTopic: bound,
       go: false,
       unavailable: false,
@@ -111,30 +111,25 @@ describe('resolveSendHarness', () => {
       agentMap: { a: c.owner, b: c.mentioned },
     } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
     expect(
-      await resolveSendHarness(store(c.topic), { ...context, topicId: c.topic?.id ?? null }, 'b'),
+      resolveSendHarness(store(c.topic), { ...context, topicId: c.topic?.id ?? null }, 'b'),
     ).toMatchObject({ go: c.go, unavailable: false });
   });
 
-  it('resolves a deep link before choosing an execution transport', async () => {
+  it('leaves a topic it has not loaded to the server, without a lookup', async () => {
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
-    vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(bound);
-    expect(await resolveSendHarness(store(), context)).toEqual({
-      boundTopic: bound,
-      go: true,
+    const read = vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(legacyTopic);
+    expect(resolveSendHarness(store(), context)).toEqual({
+      boundTopic: undefined,
+      go: false,
       unavailable: false,
     });
-  });
-
-  it('does not dispatch an unknown deep link through legacy if the lookup fails', async () => {
-    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
-    vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(null);
-    expect((await resolveSendHarness(store(), context)).unavailable).toBe(true);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('preserves a cached binding without a gateway endpoint', async () => {
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({} as GlobalServerConfig);
     const read = vi.spyOn(topicService, 'getTopicDetail');
-    expect(await resolveSendHarness(store(bound), context)).toMatchObject({
+    expect(resolveSendHarness(store(bound), context)).toMatchObject({
       go: true,
       unavailable: true,
     });
@@ -144,8 +139,36 @@ describe('resolveSendHarness', () => {
   it('does not enable a private rollout for a visitor', async () => {
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
     expect(
-      (await resolveSendHarness(store(), { ...context, agentShareId: 'visitor', topicId: null }))
-        .go,
+      resolveSendHarness(store(), { ...context, agentShareId: 'visitor', topicId: null }).go,
     ).toBe(false);
+  });
+});
+
+describe('findUnlistedGoTopic', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('finds a Go topic this client has not loaded', async () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(bound);
+    expect(await findUnlistedGoTopic(store(), context)).toEqual(bound);
+  });
+
+  it.each([
+    ['belongs to the previous engine', () => Promise.resolve(legacyTopic)],
+    ['cannot be found', () => Promise.resolve(null)],
+    ['cannot be read', () => Promise.reject(new Error('offline'))],
+  ])('does not stop a run whose topic %s', async (_label, answer) => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    vi.spyOn(topicService, 'getTopicDetail').mockImplementation(answer);
+    expect(await findUnlistedGoTopic(store(), context)).toBeUndefined();
+  });
+
+  it('asks nothing about a loaded topic or without a Go gateway', async () => {
+    const config = vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    const read = vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(bound);
+    expect(await findUnlistedGoTopic(store(legacyTopic), context)).toBeUndefined();
+    config.mockReturnValue({} as GlobalServerConfig);
+    expect(await findUnlistedGoTopic(store(), context)).toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
   });
 });

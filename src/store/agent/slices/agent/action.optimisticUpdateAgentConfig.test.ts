@@ -47,6 +47,21 @@ describe('AgentSlice Actions', () => {
       expect(useAgentStore.getState().agentMap['agent-1']?.chatConfig).toMatchObject(chatConfig);
     });
 
+    it('shows other chat settings at once when the edit repeats the engine', async () => {
+      const chatConfig = { historyCount: 3, newTopicHarness: 'legacy' as const };
+      useAgentStore.setState({
+        agentMap: { 'agent-1': { chatConfig: { historyCount: 8, newTopicHarness: 'legacy' } } },
+      });
+      vi.mocked(agentService.updateAgentConfig).mockImplementationOnce(async () => {
+        expect(useAgentStore.getState().agentMap['agent-1']?.chatConfig).toMatchObject(chatConfig);
+        return { success: true };
+      });
+
+      await useAgentStore.getState().updateAgentConfigById('agent-1', { chatConfig });
+
+      expect(agentService.updateAgentConfig).toHaveBeenCalledOnce();
+    });
+
     it.each([
       { executionTarget: 'sandbox' as const },
       { heterogeneousProvider: { apiConfig: { model: 'new-model', providerId: 'openai' } } },

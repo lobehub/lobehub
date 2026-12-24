@@ -392,7 +392,6 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     // to retrying this message on our own, but only advertise it when that can
     // actually run: a block that isn't a top-level displayMessage, or one with no
     // parent user turn, would delete itself and regenerate nothing.
-    const canCompact = canCreate && !isStaticTranscript && !isSharedTopic && !isSharedAgent;
     const canRetry = !isStaticTranscript && canCreate && (!!onRegenerate || !!ownParentId);
 
     const handleRetryAgentMessage = useCallback(() => {
@@ -679,16 +678,15 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         }
 
         case AgentRuntimeErrorType.ExceededContextWindow: {
+          // The Go engine measured the context itself and says what does not fit.
+          const measured = sessionErrorBody?.code === 'context_budget';
+          const writable = canCreate && !isStaticTranscript && !isSharedTopic && !isSharedAgent;
           return (
             <ExceededContextWindowError
-              canCompact={canCompact}
+              budgetFeedback={measured && writable ? rawErrorMessage : undefined}
+              canCompact={measured ? writable : canCreate}
               id={data.id}
               parentId={retryScopeId}
-              budgetFeedback={
-                canCompact && sessionErrorBody?.code === 'context_budget'
-                  ? rawErrorMessage
-                  : undefined
-              }
             />
           );
         }
@@ -696,7 +694,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         case AgentRuntimeErrorType.RequestBodyTooLarge: {
           return (
             <ExceededContextWindowError
-              canCompact={canCompact}
+              canCompact={canCreate}
               id={data.id}
               parentId={retryScopeId}
               reason={'requestBodyTooLarge'}

@@ -29,8 +29,15 @@ export const useFetchActiveTopicDetail = () => {
       !topicSelectors.currentTopics(s)?.some((topic) => topic.id === s.activeTopicId),
     s.useFetchTopicDetail,
   ]);
+  const persistedLoop = useChatStore(
+    (s) =>
+      !!s.activeTopicId &&
+      !s.creatingTopicIds.includes(s.activeTopicId) &&
+      topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness === 'go-v1',
+  );
   const gatewayEnabled = useServerConfigStore(
-    (s) => !!(s.serverConfig.agentGatewayUrl || s.serverConfig.goAgentGatewayUrl),
+    (s) =>
+      !!(s.serverConfig.agentGatewayUrl || (persistedLoop && s.serverConfig.goAgentGatewayUrl)),
   );
   const idle = useChatStore(
     (s) =>
@@ -38,12 +45,6 @@ export const useFetchActiveTopicDetail = () => {
       gatewayEnabled &&
       !s.creatingTopicIds.includes(s.activeTopicId) &&
       !hasLocalTopicRun(s, s.activeTopicId),
-  );
-  const persistedLoop = useChatStore(
-    (s) =>
-      !!s.activeTopicId &&
-      !s.creatingTopicIds.includes(s.activeTopicId) &&
-      topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness === 'go-v1',
   );
   useEffect(() => {
     if (!persistedLoop || !activeTopicId) return;

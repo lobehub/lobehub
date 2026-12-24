@@ -31,7 +31,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type Store as ConversationStore } from '../../action';
 import { dataSelectors } from '../data/selectors';
 import { continueHeteroAfterError } from './continueHeteroAfterError';
-import { generationTarget } from './generationTarget';
+import { canGenerate, generationTarget } from './generationTarget';
 import { MAX_HETERO_AUTO_RETRIES } from './heteroRetryConfig';
 import { runHeterogeneousFromExistingMessage, settleGenerationEntry } from './heteroRun';
 
@@ -164,12 +164,10 @@ const regenerateUserMessageFromSource = async (
       }
     }
 
-    const target = await generationTarget(context);
-    if (!target) {
+    if (!canGenerate(context)) {
       chatStore.completeOperation(operationId);
       return;
     }
-    const { runtimeType, heterogeneousProvider } = target;
 
     // If the user hit Stop during the preflight awaits above, stopGenerating has
     // already cancelled this interim op (cancelOperation flips its status but
@@ -198,6 +196,8 @@ const regenerateUserMessageFromSource = async (
     // already switched, which is harmless — no assistant turn has started yet.
     const postSwitchOp = operationSelectors.getOperationById(operationId)(useChatStore.getState());
     if (postSwitchOp && postSwitchOp.status !== 'running') return;
+
+    const { runtimeType, heterogeneousProvider } = await generationTarget(context);
 
     // ── Gateway mode: trigger server-side regeneration ──
     if (runtimeType === 'gateway') {
@@ -319,9 +319,6 @@ const editCodexUserMessage = async (
   if (!context.agentId || !context.topicId)
     throw new Error(t('messageAction.codexEdit.sourceUnavailable', { ns: 'chat' }));
 
-  // A delegated prompt is immutable. Stop before making a legacy Codex
-  // session copy that could be resumed by this desktop.
-  if (!(await generationTarget(context))) return;
   let branch = edit.preparedTopic;
   if (branch?.sourceMessageId !== messageId || branch.sourceTopicId !== context.topicId) {
     const created = await topicService
@@ -682,9 +679,8 @@ export const generationSlice: StateCreator<
       if (shouldProceed === false) return false;
     }
 
-    const target = await generationTarget(context);
-    if (!target) return false;
-    const { runtimeType } = target;
+    if (!canGenerate(context)) return false;
+    const { runtimeType } = await generationTarget(context);
 
     // Hetero CLIs (CC / Codex) have no "continue a cut-off response" primitive
     // — each prompt is a fresh user turn from their perspective. Bail out
@@ -820,9 +816,8 @@ export const generationSlice: StateCreator<
     });
 
     try {
-      // Refuse an unavailable or unsupported engine before mutating history.
-      // Re-resolve after deletion in case the topic was upgraded meanwhile.
-      if (!(await generationTarget(context))) {
+      // Refuse an unavailable engine before the old answer is deleted.
+      if (!canGenerate(context)) {
         chatStore.completeOperation(operationId);
         return;
       }
@@ -862,7 +857,7 @@ export const generationSlice: StateCreator<
     });
 
     try {
-      if (!(await generationTarget(context))) {
+      if (!canGenerate(context)) {
         chatStore.completeOperation(operationId);
         return;
       }

@@ -1,6 +1,7 @@
 import type { ConversationContext } from '@lobechat/types';
 import { useEffect, useRef } from 'react';
 
+import { useLoopBinding } from '@/hooks/useLoopBinding';
 import { useChatStore } from '@/store/chat';
 import { restoreServerQueuedMessages } from '@/store/chat/slices/agentRun/actions/transports/gateway/serverSteerQueue';
 
@@ -15,8 +16,10 @@ export const useRestoreServerQueue = (context: ConversationContext, enabled: boo
   // Read once per conversation: the object's identity changes on unrelated updates.
   const contextRef = useRef(context);
   contextRef.current = context;
+  // Threads share the queue of their topic, except in a Go topic.
+  const hasQueue = useLoopBinding(agentId, topicId) || !threadId;
   useEffect(() => {
-    if (!enabled || !agentId || !topicId) return;
+    if (!enabled || !agentId || !topicId || !hasQueue) return;
     void restoreServerQueuedMessages(useChatStore.getState, contextRef.current);
-  }, [enabled, agentId, threadId, topicId]);
+  }, [enabled, agentId, hasQueue, threadId, topicId]);
 };

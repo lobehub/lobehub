@@ -591,6 +591,17 @@ describe('ErrorMessageExtra', () => {
     },
   );
 
+  it.each([AgentRuntimeErrorType.ExceededContextWindow, AgentRuntimeErrorType.RequestBodyTooLarge])(
+    'leaves the compaction of %s to the write permission alone on a shared topic',
+    (type) => {
+      shareContextMock.topicShareId = 'share-1';
+      render(<ErrorMessageExtra data={{ error: { type } as any, id: 'msg-shared' }} />);
+      expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ canCompact: true }),
+      );
+    },
+  );
+
   it('offers context compaction for an oversized request body', () => {
     render(
       <ErrorMessageExtra

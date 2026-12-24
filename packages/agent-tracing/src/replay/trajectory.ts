@@ -2,6 +2,7 @@ import { resolvePayloads } from '../analysis/contextLint';
 import type { ExecutionSnapshot } from '../types';
 import {
   type FrozenCall,
+  recordedByGo,
   requireFrozenRequest,
   resolveStepParams,
   resolveStepTools,
@@ -26,6 +27,7 @@ export const listFrozenCalls = (snapshot: ExecutionSnapshot): FrozenCall[] => {
   // Validate the entire selection before the first billable model request.
   for (const step of snapshot.steps) requireFrozenRequest(step);
   return resolvePayloads(snapshot).payloads.map(({ messages, stepIndex }) => ({
+    ...recordedByGo(snapshot, stepIndex),
     messages,
     params: resolveStepParams(snapshot, stepIndex),
     stepIndex,

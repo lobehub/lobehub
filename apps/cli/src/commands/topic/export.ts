@@ -13,12 +13,12 @@ export function registerTopicExportCommand(topic: Command) {
   topic
     .command('export <id>')
     .description(
-      'Export a single linear run as ATIF, or use --format json for all branches and subtopics',
+      'Export text-only topic interactions as an ATIF trajectory (single agent, no threads or branches)',
     )
     .addOption(
       new Option(
         '--format <format>',
-        'JSON includes visible attachment references and omits file bytes and execution credentials',
+        'Export format. json keeps all branches and subtopics, with references to visible attachments',
       )
         .choices(['atif', 'json'])
         .default('atif'),
@@ -48,7 +48,7 @@ export function registerTopicExportCommand(topic: Command) {
           }
           transcript ??= page;
           for (const row of page.items) {
-            if (ids.has(row.id))
+            if (json && ids.has(row.id))
               throw new Error('Topic changed during export. Retry after the run finishes.');
             ids.add(row.id);
             items.push(row);
@@ -62,7 +62,11 @@ export function registerTopicExportCommand(topic: Command) {
         const data = { ...transcript, items };
         const output = `${JSON.stringify(json ? toTopicJson(data) : toAtif(data), null, 2)}\n`;
         if (options.output && options.output !== '-') {
-          await writeFile(options.output, output, { encoding: 'utf8', mode: 0o600 });
+          await writeFile(
+            options.output,
+            output,
+            json ? { encoding: 'utf8', mode: 0o600 } : 'utf8',
+          );
         } else {
           process.stdout.write(output);
         }

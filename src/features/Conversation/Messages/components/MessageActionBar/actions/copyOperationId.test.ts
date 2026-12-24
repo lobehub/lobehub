@@ -94,8 +94,16 @@ describe('copyOperationIdAction', () => {
     expect(build()).toBeNull();
   });
 
-  it('does not surface the source operation of a copied transcript', () => {
-    expect(build({ metadata: { copied: true, operationId: 'source' } })).toBeNull();
+  it('does not surface the source operation of a copied Go transcript', () => {
+    expect(build({ metadata: { copied: true, operationId: 'op_go_1' } })).toBeNull();
+  });
+
+  it('keeps the source operation of a copied transcript', async () => {
+    const action = build({ metadata: { copied: true, operationId: 'op-source' } });
+
+    await act(async () => action?.handleClick?.());
+
+    expect(mocks.copyToClipboard).toHaveBeenCalledWith('op-source');
   });
 
   it('copies the provenance stamp persisted on the message', async () => {

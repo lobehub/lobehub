@@ -232,7 +232,11 @@ export const executeContextCompression = async (
 
     const reason = error instanceof Error ? error.message : String(error);
     get().failOperation(operationId, { message: reason, type: 'compression_failed' });
-    if ((error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED') {
+    // The history of a Go topic moved on, so the same request would be refused again.
+    if (
+      topicSelectors.getTopicById(topicId)(get())?.metadata?.harness === 'go-v1' &&
+      (error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED'
+    ) {
       toast.error(t('loop.compact.refresh', { ns: 'chat' }));
       return false;
     }

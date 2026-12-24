@@ -38,8 +38,9 @@ export function registerOpInspectCommand(parent: Command) {
     .option('-j, --json', 'Output as JSON')
     .action(async (target: string | undefined, opts: InspectOptions & { operation?: string }) => {
       try {
-        const query = inspectStepQuery(opts);
         const source = await resolveTraceTarget(target, opts.operation);
+        // Only a Go operation is read by step. Others need their whole snapshot.
+        const query = source?.startsWith('op_go_') ? inspectStepQuery(opts) : undefined;
         const steps = await loadTraceSelection(source, query);
         if (steps && query) {
           console.log(inspectSteps(steps, opts, query));

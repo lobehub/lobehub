@@ -24,6 +24,19 @@ export const MODEL_GENERATION_KEYS = [
   'top_p',
 ] as const;
 
+/** The controls the previous engine may record on `context.payload`. */
+const RUNTIME_PARAM_KEYS = [
+  'frequency_penalty',
+  'max_tokens',
+  'presence_penalty',
+  'reasoning',
+  'reasoning_effort',
+  'stop',
+  'temperature',
+  'top_k',
+  'top_p',
+] as const;
+
 type ModelPayload = {
   /** Definitions actually present on this step, before legacy inheritance. */
   currentTools?: unknown[];
@@ -55,12 +68,12 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
       tools = undefined;
       continue;
     }
-    const input = record(engines.get(step)?.input);
+    const input = step.loop ? record(engines.get(step)?.input) : {};
     const runtime = record(step.context?.payload);
     const complete =
       !!step.loop && step.stepType === 'call_llm' && engines.get(step)?.input !== undefined;
     const params: Record<string, unknown> = {};
-    for (const key of MODEL_GENERATION_KEYS) {
+    for (const key of step.loop ? MODEL_GENERATION_KEYS : RUNTIME_PARAM_KEYS) {
       const source = complete || runtime[key] === undefined ? input : runtime;
       if (source[key] !== undefined) params[key] = source[key];
     }
@@ -79,10 +92,17 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
   return payloads.get(stepIndex) ?? {};
 }
 
-/** A detached step has no preceding pool. Materialize its model parameters
+/** The function definitions to show for one step. The previous engine records
+ * them only on the steps that rebuilt them, and only those steps show them. */
+export const shownTools = (step: StepSnapshot, steps: readonly StepSnapshot[]) =>
+  step.loop
+    ? modelPayloadAt(steps, step.stepIndex).tools
+    : (step.context?.payload as { tools?: unknown[] } | undefined)?.tools;
+
+/** A detached Go step has no preceding pool. Materialize its model parameters
  * without expanding or editing the archived snapshot. */
 export function resolvedContext(step: StepSnapshot, steps: readonly StepSnapshot[]) {
-  if (step.stepType !== 'call_llm') return step.context;
+  if (!step.loop || step.stepType !== 'call_llm') return step.context;
   const { params, tools } = modelPayloadAt(steps, step.stepIndex);
   if (!params && !tools) return step.context;
   return {

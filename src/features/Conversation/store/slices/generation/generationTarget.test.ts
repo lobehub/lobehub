@@ -14,7 +14,7 @@ import {
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
-import { generationTarget } from './generationTarget';
+import { canGenerate, generationTarget } from './generationTarget';
 import * as runtime from './heteroRun';
 
 const context = { agentId: 'a', topicId: 't' } as ConversationContext;
@@ -48,8 +48,15 @@ describe('an existing topic keeps its engine across retry and approval entry poi
   });
   it('refuses to switch engines silently when Go is disabled', async () => {
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(undefined);
-    expect(await generationTarget(context)).toBeUndefined();
+    expect(canGenerate(context)).toBe(false);
     expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+  it('retries in a topic of the previous engine even when it cannot be looked up', async () => {
+    vi.spyOn(useChatStore, 'getState').mockReturnValue(store());
+    vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(null);
+    expect(await generationTarget(context)).toMatchObject({ runtimeType: 'client' });
+    expect(await shouldUseConfiguredGatewayResume(context, useChatStore.getState)).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
   });
   it('retries an external agent where the previous engine runs it, also in a Go topic', async () => {
     vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
