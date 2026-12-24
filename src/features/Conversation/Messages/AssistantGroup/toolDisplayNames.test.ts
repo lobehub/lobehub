@@ -184,7 +184,14 @@ describe('tool display names', () => {
     expect(headline({ apiName: 'execute', intervention: { status: 'rejected' } })).toMatchObject({
       fallbackTool: 'Run SQL',
     });
-    // An API it registered nothing for keeps the shared copy.
+    expect(headline({ apiName: 'execute', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    // An API it registered nothing for keeps the shared copy, which must not read as done
+    // while the call waits for approval.
+    expect(headline({ apiName: 'search', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Searching the web',
+    });
     expect(headline({ apiName: 'search' })).toMatchObject({ fallbackTool: 'Searching the web' });
   });
 

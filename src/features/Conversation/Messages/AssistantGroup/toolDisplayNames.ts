@@ -126,12 +126,23 @@ export const getWorkflowCompletionStatus = (
   return 'partial';
 };
 
-/** Where a call stands; `action` is one that waits for approval or was never run. */
-type ToolCallPhase = keyof BuiltinToolApiCopy;
+/** Where a call stands. `notRun` was declined or stopped, `pending` waits for approval. */
+type ToolCallPhase = 'notRun' | 'pending' | 'running' | 'settled';
+
+const REGISTERED_COPY_KEY: Record<ToolCallPhase, keyof BuiltinToolApiCopy> = {
+  notRun: 'action',
+  pending: 'action',
+  running: 'running',
+  settled: 'settled',
+};
+
+/** Shared copy has no wording for a pending call, so it reads as in progress, never as done. */
+const isInProgress = (phase: ToolCallPhase) => phase === 'running' || phase === 'pending';
 
 const getToolCallPhase = (tool: ChatToolPayloadWithResult): ToolCallPhase => {
   const status = tool.intervention?.status;
-  if (status === 'pending' || status === 'aborted' || status === 'rejected') return 'action';
+  if (status === 'aborted' || status === 'rejected') return 'notRun';
+  if (status === 'pending') return 'pending';
   const isRunning =
     tool.result == null ||
     tool.result.content === LOADING_FLAT ||
@@ -152,10 +163,10 @@ export const getBuiltinApiLabel = (
   phase: ToolCallPhase,
 ): string => {
   const registered = getBuiltinToolCopy(identifier, i18next.language)?.apis[apiName];
-  if (registered) return registered[phase];
+  if (registered) return registered[REGISTERED_COPY_KEY[phase]];
 
   const prefix = `builtins.${normalizeBuiltinToolIdentifier(identifier)}`;
-  const running = phase === 'running' ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
+  const running = isInProgress(phase) ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
   return running || translate(`${prefix}.apiName.${apiName}`);
 };
 
@@ -178,7 +189,7 @@ const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
     builtinLabel ||
     getToolDisplayName(tool.apiName, {
       identifier: tool.identifier,
-      isRunning: phase === 'running',
+      isRunning: isInProgress(phase),
     })
   );
 };

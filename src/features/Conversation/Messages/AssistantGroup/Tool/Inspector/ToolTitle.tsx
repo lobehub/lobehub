@@ -100,7 +100,7 @@ const ToolTitle = memo<ToolTitleProps>(
       (key) => t(key as any, { defaultValue: '' }) as string,
       identifier,
       apiName,
-      isLoading ? 'running' : isNotRun || isAborted ? 'action' : 'settled',
+      isLoading ? 'running' : isNotRun || isAborted ? 'notRun' : 'settled',
     );
 
     const effectiveArgs = args ?? partialArgs;
