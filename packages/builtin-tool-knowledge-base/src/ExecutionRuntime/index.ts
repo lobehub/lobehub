@@ -107,7 +107,7 @@ const MAX_PARENT_DEPTH = 64;
 interface RagService {
   getFileContents: (fileIds: string[], signal?: AbortSignal) => Promise<FileContentResult[]>;
   semanticSearchForChat: (
-    params: { knowledgeIds?: string[]; query: string; topK: number },
+    params: { agentId?: string; knowledgeIds?: string[]; query: string; topK: number },
     signal?: AbortSignal,
   ) => Promise<{
     chunks: any[];
@@ -347,6 +347,8 @@ export class KnowledgeBaseExecutionRuntime {
   async searchKnowledgeBase(
     args: SearchKnowledgeBaseArgs,
     options?: {
+      /** The agent this run belongs to, for a host that resolves the scope from it. */
+      agentId?: string;
       knowledgeBaseIds?: string[];
       messageId?: string;
       signal?: AbortSignal;
@@ -378,7 +380,12 @@ export class KnowledgeBaseExecutionRuntime {
       }
 
       const result = await this.ragService.semanticSearchForChat(
-        { knowledgeIds: options?.knowledgeBaseIds, query, topK },
+        {
+          ...(options?.agentId && { agentId: options.agentId }),
+          knowledgeIds: options?.knowledgeBaseIds,
+          query,
+          topK,
+        },
         options?.signal,
       );
 

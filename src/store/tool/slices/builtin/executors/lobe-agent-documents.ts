@@ -14,7 +14,7 @@ import { invalidateDocumentMutation } from '@/services/document/invalidation';
 import { ragService } from '@/services/rag';
 import { workService } from '@/services/work';
 import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
 import { stashWorkIntent } from '@/utils/clientWorkIntentStash';
@@ -107,16 +107,20 @@ const toListedDocument = (d: {
   updatedAt: d.updatedAt,
 });
 
-/** The knowledge bases enabled for the open agent, plus its own library. */
+/**
+ * The knowledge bases enabled for the agent whose run this is, plus its own library. The run keeps
+ * going when the user opens another agent, so the open agent only stands in when none is given.
+ */
 const createKnowledge = () =>
   createClientKnowledgeBaseRuntime({
     semanticSearchForChat: (params, signal) => {
       const state = useAgentStore.getState();
-      const { knowledgeBaseIds } = agentSelectors.currentKnowledgeIds(state);
-      return ragService.semanticSearchForChat(
-        { ...params, agentId: state.activeAgentId, knowledgeIds: knowledgeBaseIds },
-        signal,
-      );
+      const agentId = params.agentId ?? state.activeAgentId ?? '';
+      const knowledgeIds = agentByIdSelectors
+        .getAgentKnowledgeBasesById(agentId)(state)
+        .filter(({ enabled }) => enabled)
+        .map(({ id }) => id);
+      return ragService.semanticSearchForChat({ ...params, agentId, knowledgeIds }, signal);
     },
     wording: LIBRARY_RUNTIME_WORDING,
   });

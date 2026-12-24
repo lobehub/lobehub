@@ -45,5 +45,9 @@ export class LibraryExecutor extends AgentDocumentsExecutor {
     params: SearchKnowledgeBaseArgs,
     ctx: BuiltinToolContext,
   ): Promise<BuiltinToolResult> =>
-    this.library.searchKnowledgeBase(params, { messageId: ctx.messageId, signal: ctx.signal });
+    this.library.searchKnowledgeBase(params, {
+      agentId: ctx.agentId,
+      messageId: ctx.messageId,
+      signal: ctx.signal,
+    });
 }
