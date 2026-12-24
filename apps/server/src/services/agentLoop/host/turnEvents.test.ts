@@ -220,47 +220,10 @@ describe('every event', () => {
   });
 });
 
-describe('finished before the row has ended', () => {
-  const inFlight = { completedAt: null, completionReason: null, status: 'running' as const };
-  const row = async () => {
-    const [found] = await db.select().from(agentOperations).where(eq(agentOperations.id, ids.turn));
-    return found;
-  };
-
-  it('is refused while the conversation exists', async () => {
-    await seedTurn(inFlight);
-    expect(await codeOf(new TurnEvents(services()).handle(finished()))).toBe(Code.Unavailable);
-    expect((await row()).status).toBe('running');
-    expect(settleAgentRunFee).not.toHaveBeenCalled();
-  });
-
-  it('ends the row once the conversation was deleted, where Go stores nothing', async () => {
-    await seedTurn(inFlight);
-    await db.delete(topics).where(eq(topics.id, ids.topic));
-    await new TurnEvents(services()).handle(finished({ reason: 'timeout', status: 'interrupted' }));
-    expect(await row()).toMatchObject({
-      completedAt: new Date(5000),
-      completionReason: 'interrupted',
-      error: null,
-      processingTimeMs: 4000,
-      status: 'interrupted',
-      topicId: null,
-    });
-    expect(settleAgentRunFee).toHaveBeenCalledWith(
-      expect.objectContaining({ operationId: ids.turn, reason: 'interrupted' }),
-    );
-    expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the error of a turn that failed after its conversation was deleted', async () => {
-    await seedTurn(inFlight);
-    await db.delete(topics).where(eq(topics.id, ids.topic));
-    const error = { message: 'No credit', type: 'InsufficientBudget' };
-    await new TurnEvents(services()).handle(
-      finished({ errorJson: JSON.stringify(error), reason: 'error', status: 'error' }),
-    );
-    expect(await row()).toMatchObject({ completionReason: 'error', error, status: 'error' });
-  });
+it('refuses the end of a turn that is not stored yet', async () => {
+  await seedTurn({ completedAt: null, completionReason: null, status: 'running' });
+  expect(await codeOf(new TurnEvents(services()).handle(finished()))).toBe(Code.Unavailable);
+  expect(settleAgentRunFee).not.toHaveBeenCalled();
 });
 
 describe('finished, compared with the previous engine', () => {

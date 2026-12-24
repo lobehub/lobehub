@@ -282,9 +282,8 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
   `NotFound`, `PermissionDenied` and `InvalidArgument` will not change.
 - Give a call at least 60 seconds. It goes on here when Go stops waiting, and
   the next try joins it.
-- `finished` is refused with `unavailable` until the operation has ended. When the
-  topic or thread was deleted meanwhile, Go stores no end and this server ends
-  the row from `status`, `error_json` and `elapsed_ms`.
+- `finished` is refused with `unavailable` until the operation has ended. Go ends
+  it also when the conversation was deleted.
 - `Finished.reason` is the `completion_reason` of the operation, except
   `"timeout"` when Go stopped a child at its own time limit.
 - `Finished.final_message_id` is the last assistant message of the turn.
