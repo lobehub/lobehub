@@ -129,6 +129,7 @@ export const childLauncher = (db: LobeChatDatabase): ChildLauncher => ({
     if (earlier)
       return {
         assistantMessageId: acceptedTurn(earlier)?.assistantMessageId ?? '',
+        ...(isTurn(earlier.id) && { engine: 'go-v1' }),
         operationId: earlier.id,
         success: true,
         threadId: earlier.threadId ?? '',
