@@ -2,9 +2,13 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
+import type { RunningOperation } from '@/database/models/topic/types';
+import { topicWriteTime } from '@/database/models/topic/writeTime';
+import { topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Finished, Parked, TurnEvent } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
@@ -26,6 +30,7 @@ import {
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
+import { acceptedTurn } from '../start/launch';
 import { keepApproval } from '../turn/approval';
 import { announceHeldCalls, closeReviews, requestReviews } from './approvals';
 import { reportChild } from './childResult';
@@ -74,6 +79,43 @@ export const holdsSlot = (operation: HostOperation, scope: TurnScope) =>
   isForegroundOperationTrigger(operation.trigger) &&
   !isHeterogeneousAgentModelId(operation.model) &&
   !('heterogeneousRuntimeConfig' in (operation.metadata ?? {}));
+
+/**
+ * A client that sees a turn wait for its user takes the running mark off the
+ * topic, since the answer started another operation on the previous engine.
+ * Here the same turn goes on, so it shows itself again.
+ */
+const showRunning = async (db: LobeChatDatabase, operation: HostOperation) => {
+  const { appContext, id, startedAt, threadId, topicId } = operation;
+  const accepted = acceptedTurn(operation);
+  if (!topicId || threadId || !accepted) return;
+  const running: RunningOperation = {
+    assistantMessageId: accepted.assistantMessageId,
+    engine: 'go-v1',
+    generation: accepted.generation,
+    heteroType: null,
+    operationId: id,
+    scope: appContext?.scope ?? undefined,
+    startedAt: startedAt?.toISOString(),
+    turnId: id,
+  };
+  await db
+    .update(topics)
+    .set({
+      metadata: sql`(${topics.metadata} - 'lastSettledOperationId')
+        || ${JSON.stringify({ runningOperation: running })}::jsonb`,
+      status: 'running',
+      updatedAt: topicWriteTime(),
+    })
+    .where(
+      and(
+        eq(topics.id, topicId),
+        // The turn still holds the conversation, so it has not ended meanwhile.
+        sql`${topics.metadata} #>> '{loopBranch,activeTurnId}' = ${id}`,
+        sql`${topics.metadata} ->> 'runningOperation' is null`,
+      ),
+    );
+};
 
 /**
  * `HostService.OnTurnEvent`. Go stores each event and repeats it until it is
@@ -206,6 +248,7 @@ export class TurnEvents {
   /** The user already started this turn, so a full cap does not stop it. */
   private async resume(operation: HostOperation, scope: TurnScope) {
     if (operation.status !== 'running') return;
+    await showRunning(this.services.db, operation);
     if (holdsSlot(operation, scope))
       await acquireAgentRunSlot({
         enforce: false,

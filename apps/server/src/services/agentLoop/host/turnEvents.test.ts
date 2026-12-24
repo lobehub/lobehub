@@ -13,12 +13,14 @@ import {
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { finishAgentRunMeter, signalAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { MessageModel } from '@/database/models/message';
+import { TopicModel } from '@/database/models/topic';
 import {
   agentInterventions,
   agentOperations,
   messagePlugins,
   messages,
   threads,
+  topics,
 } from '@/database/schemas';
 import { TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
 import { SignalResponseSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
@@ -453,6 +455,65 @@ describe('parked and resumed', () => {
       userId: ids.user,
     });
     expect(signalAgentRunMeter).toHaveBeenCalledWith(expect.objectContaining({ state: 'working' }));
+  });
+
+  describe('the running mark of the topic', () => {
+    const resume = () =>
+      new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));
+    const topic = async () => {
+      const [row] = await db.select().from(topics).where(eq(topics.id, ids.topic));
+      return row;
+    };
+    const answered = async (activeTurnId: string | null, metadata: object = {}) => {
+      await db.update(agentOperations).set({
+        appContext: { scope: 'main' },
+        metadata: { loop: { assistantMessageId: ids.assistant, generation: 3 } } as never,
+        startedAt: new Date('2026-01-01T00:00:00Z'),
+        status: 'running',
+      });
+      await db.update(topics).set({
+        metadata: { loopBranch: { activeTurnId }, workingDirectory: '/work', ...metadata } as never,
+        status: 'active',
+      });
+    };
+    const mark = {
+      assistantMessageId: ids.assistant,
+      engine: 'go-v1',
+      generation: 3,
+      heteroType: null,
+      operationId: ids.turn,
+      scope: 'main',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      turnId: ids.turn,
+    };
+
+    it('comes back after the browser took it off while the turn waited', async () => {
+      await answered(ids.turn, { runningOperation: { operationId: ids.turn } });
+      await db.update(agentOperations).set({ status: 'waiting_for_human' });
+      const model = new TopicModel(db, ids.user);
+      const settled = await model.settleRunningOperation(ids.topic, ids.turn, 'active', {
+        rejectInFlightOperation: true,
+      });
+      expect(settled.status).toBe('settled');
+      await db.update(agentOperations).set({ status: 'running' });
+      await resume();
+      expect(await topic()).toMatchObject({
+        metadata: { runningOperation: mark, workingDirectory: '/work' },
+        status: 'running',
+      });
+      expect((await topic()).metadata).not.toHaveProperty('lastSettledOperationId');
+    });
+
+    it.each([
+      ['a turn that let go of the conversation', null, {}],
+      ['a member of a group', 'op_supervisor', {}],
+      ['a topic that shows another run', ids.turn, { runningOperation: { operationId: 'other' } }],
+    ])('is left alone for %s', async (_, active, metadata) => {
+      await answered(active, metadata);
+      const before = await topic();
+      await resume();
+      expect(await topic()).toEqual(before);
+    });
   });
 
   it('takes no slot for a turn that is over, or for one that never held it', async () => {
