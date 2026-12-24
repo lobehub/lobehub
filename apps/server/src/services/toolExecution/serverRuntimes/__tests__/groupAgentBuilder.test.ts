@@ -96,7 +96,7 @@ vi.mock('../agentBuilder', () => ({
       installPlugin: mockBuilderInstallPlugin,
       updateConfig: mockBuilderUpdateConfig,
     }),
-    identifier: 'lobe-agent-builder',
+    identifier: 'builtin-agent-builder',
   },
 }));
 
@@ -126,7 +126,7 @@ describe('groupAgentBuilderRuntime', () => {
   // registry entry makes `executeBuiltinTool` throw "is not implemented", so no
   // member ever reaches the group.
   it('is registered in the server runtime registry', () => {
-    expect(hasServerRuntime('lobe-group-agent-builder')).toBe(true);
+    expect(hasServerRuntime('builtin-group-agent-builder')).toBe(true);
   });
 
   describe('createAgent', () => {

@@ -271,7 +271,7 @@ async function resolveMemberReplyByOperation(
 
 /**
  * Completion bridge for the group orchestration "call agent member" path
- * (`lobe-group-management`: speak / broadcast / delegate / executeAgentTask(s)).
+ * (`builtin-group-management`: speak / broadcast / delegate / executeAgentTask(s)).
  * Mirrors {@link completeSubAgentBridge} but enforces a K=N member barrier:
  *
  *   1. Backfill this member's anchor tool message (single in_group speak → a

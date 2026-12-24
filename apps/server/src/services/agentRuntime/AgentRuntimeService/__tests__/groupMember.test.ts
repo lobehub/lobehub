@@ -687,7 +687,7 @@ describe('AgentRuntimeService', () => {
       (service as any).messageModel.findMessagePlugin = vi.fn(async (id) => ({
         id,
         toolCallId: 'group-call',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'executeAgentTasks',
         arguments: '{}',
       }));
