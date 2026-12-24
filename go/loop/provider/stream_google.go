@@ -88,15 +88,15 @@ func incomplete(b []byte) int {
 // googleEvents is ApiClient.processStreamResponse. It only knows events whose
 // first line is the data. An error can also be a whole read of its own.
 func (s *modelStream) googleEvents(yield func(document any)) *ModelError {
-	var held []byte
-	buffer, started := "", false
+	var held, buffer []byte
+	started, scanned := false, 0
 	for {
 		read, lost := s.body.source.next()
 		if lost != nil {
 			return lost
 		}
 		if read == nil {
-			if js.Trim(buffer) != "" {
+			if js.Trim(string(buffer)) != "" {
 				return &ModelError{Name: "Error", Message: "Incomplete JSON segment at the end"}
 			}
 			return nil
@@ -114,19 +114,15 @@ func (s *modelStream) googleEvents(yield func(document any)) *ModelError {
 		if reported := reportedGoogleError(text); reported != nil {
 			return reported
 		}
-		buffer += text
+		buffer = append(buffer, text...)
 		for {
-			at, length := -1, 0
-			for _, end := range []string{"\n\n", "\r\r", "\r\n\r\n"} {
-				if i := strings.Index(buffer, end); i >= 0 && (at < 0 || i < at) {
-					at, length = i, len(end)
-				}
-			}
-			if at < 0 {
+			end := afterBlankLine(buffer, scanned)
+			if end < 0 {
+				scanned = max(0, len(buffer)-3)
 				break
 			}
-			event := js.Trim(buffer[:at])
-			buffer = buffer[at+length:]
+			event := js.Trim(string(buffer[:end]))
+			buffer, scanned = buffer[end:], 0
 			data, ok := strings.CutPrefix(event, "data:")
 			if !ok {
 				continue
