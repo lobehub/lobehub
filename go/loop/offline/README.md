@@ -180,3 +180,7 @@ loop/scripts/record-parity.sh
 loop/scripts/record-contexts.sh
 loop/scripts/record-rules.sh
 ```
+
+The first two also write what is built into the services: the model catalog, the
+error patterns and the fixed texts. Commit these too. CI compares with the
+committed ones, and names those that are out of date.
