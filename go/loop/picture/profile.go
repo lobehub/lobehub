@@ -35,7 +35,7 @@ import (
 // The colors of screenshots and photos are often those of a display. sharp
 // makes sRGB of them with Little CMS, and this repeats its fixed point numbers
 // for profiles of three curves and a matrix. Profiles with tables, those of
-// gray images and those of TIFF files are ignored.
+// gray images, of images with 16 bits and of TIFF files are ignored.
 
 // conversion turns the colors of a profile into sRGB. Without a matrix only
 // the curves count.

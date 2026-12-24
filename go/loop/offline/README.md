@@ -34,11 +34,15 @@ unsupported, otherwise 2 when inputs are missing, otherwise 0.
 
 Images over the size limits are encoded again. The worker repeats the numbers of
 sharp 0.34.5 on x86-64, so PNG, GIF, TIFF and lossless WebP images get the same
-bytes as in LobeHub, unless they have a rare color profile (one with tables, for
-gray, for 16 bits or in a TIFF file). The bytes still differ for JPEG images,
-which Go decodes with other rounding, and for lossy WebP images that shrink below
-three quarters. Their size is mostly within a few percent. So such calls are
-compared in two runs:
+bytes as in LobeHub. Known exceptions:
+
+- JPEG images, which Go decodes with other rounding, and lossy WebP images that
+  shrink below three quarters. Their size is mostly within a few percent.
+- Color profiles that are not applied: those with tables, for gray images, for
+  images of 16 bits, and in a TIFF file. The colors differ then.
+- Damaged files that sharp reads as far as it can. Go keeps the original.
+
+So such calls are compared in two runs:
 
 - `-pictures recorded` sends the bytes LobeHub sent, which the input has to name
   as `sent`. The whole request has to be the same.

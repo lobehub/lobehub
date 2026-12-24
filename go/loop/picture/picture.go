@@ -201,7 +201,8 @@ func placed(m image.Image, at image.Point, width, height int) image.Image {
 	return out
 }
 
-// pngChunks walks the chunks of a PNG.
+// pngChunks walks the chunks of a PNG before its pixels. sharp has no regard
+// for what comes after them.
 func pngChunks(data []byte) func(yield func(string, []byte) bool) {
 	return func(yield func(string, []byte) bool) {
 		if !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
@@ -209,7 +210,7 @@ func pngChunks(data []byte) func(yield func(string, []byte) bool) {
 		}
 		for rest := data[8:]; len(rest) >= 12; {
 			size := int(binary.BigEndian.Uint32(rest))
-			if size > len(rest)-12 || !yield(string(rest[4:8]), rest[8:8+size]) {
+			if size > len(rest)-12 || !yield(string(rest[4:8]), rest[8:8+size]) || string(rest[4:8]) == "IDAT" {
 				return
 			}
 			rest = rest[12+size:]
@@ -231,57 +232,4 @@ func jpegSegments(data []byte) func(yield func(byte, []byte) bool) {
 			rest = rest[2+size:]
 		}
 	}
-}
-
-// orientation reads how a picture has to be turned, 1 when nothing says so.
-func orientation(data []byte) int {
-	block := exifOf(data)
-	if len(block) < 8 {
-		return 1
-	}
-	var order binary.ByteOrder = binary.LittleEndian
-	if block[0] == 'M' {
-		order = binary.BigEndian
-	}
-	at := int(order.Uint32(block[4:]))
-	if at < 8 || at+2 > len(block) {
-		return 1
-	}
-	entries := block[at+2:]
-	for range order.Uint16(block[at:]) {
-		if len(entries) < 12 {
-			return 1
-		}
-		if order.Uint16(entries) == 0x0112 {
-			return int(order.Uint16(entries[8:]))
-		}
-		entries = entries[12:]
-	}
-	return 1
-}
-
-// exifOf finds the TIFF block with the EXIF data of a file.
-func exifOf(data []byte) []byte {
-	switch {
-	case bytes.HasPrefix(data, []byte("II*\x00")), bytes.HasPrefix(data, []byte("MM\x00*")):
-		return data
-	case bytes.HasPrefix(data, []byte("\xff\xd8")):
-		for marker, segment := range jpegSegments(data) {
-			if block, found := bytes.CutPrefix(segment, []byte("Exif\x00\x00")); found && marker == 0xe1 {
-				return block
-			}
-		}
-	default:
-		for name, chunk := range pngChunks(data) {
-			if name == "eXIf" {
-				return chunk
-			}
-		}
-		for name, chunk := range webPChunks(data) {
-			if name == "EXIF" {
-				return bytes.TrimPrefix(chunk, []byte("Exif\x00\x00"))
-			}
-		}
-	}
-	return nil
 }

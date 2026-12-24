@@ -2,7 +2,11 @@
 // TypeScript runtime does with sharp.
 //
 // It gives the numbers of the libraries inside sharp 0.34.5, so that a PNG
-// becomes the same bytes. Not all of its code has the same origin.
+// becomes the same bytes as on x86-64. That holds for every type, bit depth and
+// interlaced files. Not the same are images of 16 bits or of gray that have a
+// color profile, and profiles with tables: profile.go ignores those.
+//
+// Not all of its code has the same origin.
 //
 // Translated from C, or based on it, under the licenses in NOTICE:
 //
@@ -20,7 +24,7 @@
 //     places of the samples, 64 phases, weights of 12 bits, the means of whole
 //     samples, the factors of the alpha channel, and how each step rounds.
 //   - Also like libvips: the alpha channel and the size of an animated WebP, the
-//     resolution in a PNG, and an image without its alpha channel.
+//     density in a PNG (exif.go), and an image without its alpha channel.
 //   - png.go cuts the data like libspng 0.7.4.
 //   - The size in which a file is read, and the size of the result, follow sharp.
 //

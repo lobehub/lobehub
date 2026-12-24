@@ -1,7 +1,6 @@
 package picture
 
 import (
-	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
@@ -384,9 +383,6 @@ func hasAlpha(data []byte, format string, m image.Image) bool {
 			if name == "tRNS" {
 				return true
 			}
-			if name == "IDAT" {
-				return false
-			}
 		}
 		return false
 	}
@@ -428,18 +424,4 @@ func gifHasAlpha(data []byte) bool {
 		skip(1)
 	}
 	return false
-}
-
-// density is the resolution of a file for the pHYs chunk of a PNG.
-func density(data []byte) uint32 {
-	for name, chunk := range pngChunks(data) {
-		if name == "pHYs" && len(chunk) == 9 {
-			value := binary.BigEndian.Uint32(chunk)
-			if chunk[8] != 1 {
-				value *= 1000
-			}
-			return value
-		}
-	}
-	return 1000
 }

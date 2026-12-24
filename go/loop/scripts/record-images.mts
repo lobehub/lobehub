@@ -6,8 +6,9 @@
  *
  *   tsx loop/scripts/record-images.mts > images.jsonl
  *
- * It has to run on x86-64, for example in a container, because the libraries
- * inside sharp round differently on arm64.
+ * It has to run on x86-64, for example in a container or with Rosetta, because
+ * the libraries inside sharp round differently on arm64. They have code for
+ * several instruction sets. The results were the same with SSE4 and with AVX2.
  */
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -15,6 +16,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import zlib from 'node:zlib';
 
 if (process.arch !== 'x64') throw new Error('Record the images on x86-64: sharp rounds differently elsewhere.');
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -40,11 +42,16 @@ const noise = (width: number, height: number) => {
   return sharp(data, { raw: { channels: 3, height, width } });
 };
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+/** The pixels per meter in a PNG, the same in both directions. */
+const density = (file: Buffer) => {
+  const at = file.indexOf('pHYs');
+  return at < 0 ? {} : { density: file.readUInt32BE(at + 4) };
+};
 const describe = async (base64: string) => {
   const file = Buffer.from(base64, 'base64');
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const at = (x: number, y: number) => [...data.subarray((Math.floor(info.height * y) * info.width + Math.floor(info.width * x)) * 4).subarray(0, 4)];
-  return { colors: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], bytes: file.length, height: info.height, pixels: hash(data), sha256: hash(file), width: info.width };
+  return { colors: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], bytes: file.length, ...density(file), height: info.height, pixels: hash(data), sha256: hash(file), width: info.width };
 };
 const record = async (name: string, mime: string, source: Buffer, maxLongEdge: number, maxBase64Bytes = 1e9, quiet = false, drawing?: object) => {
   const image = { base64: source.toString('base64'), mimeType: mime };
@@ -203,3 +210,161 @@ for (const [name, [format, image]] of Object.entries(sources)) {
   for (const edge of [251, 88, 31]) await record(`${name} to ${edge}`, `image/${format}`, source, edge);
 }
 await rm(folder, { recursive: true });
+
+// What sharp wrote always states a density and has no chunks of others. So these
+// files are put together here.
+const u16 = (value: number) => Buffer.from([value >> 8, value & 255]);
+const u32 = (value: number) => Buffer.from([value >>> 24, (value >> 16) & 255, (value >> 8) & 255, value & 255]);
+const chunk = (type: string, data: Buffer) => {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  return Buffer.concat([u32(data.length), body, u32(zlib.crc32(body))]);
+};
+const phys = (x: number, y: number, unit: number) => chunk('pHYs', Buffer.concat([u32(x), u32(y), Buffer.from([unit])]));
+interface Plain {
+  at: (x: number, y: number) => number[];
+  before?: Buffer[];
+  behind?: Buffer[];
+  depth?: number;
+  height: number;
+  interlaced?: boolean;
+  type?: 0 | 2 | 3 | 4 | 6;
+  width: number;
+}
+/** A PNG whose rows use all filters in turn. */
+const plainPNG = ({ width, height, type = 2, depth = 8, interlaced = false, before = [], behind = [], at }: Plain) => {
+  const bands = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type];
+  const size = Math.max(1, (bands * depth) >> 3);
+  const rows: Buffer[] = [];
+  const passes = interlaced ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] : [[0, 0, 1, 1]];
+  for (const [left, top, right, down] of passes) {
+    if (left >= width) continue;
+    const across = Math.ceil((width - left) / right);
+    let above = Buffer.alloc(Math.ceil((across * bands * depth) / 8));
+    for (let y = top; y < height; y += down) {
+      const row = Buffer.alloc(above.length);
+      for (let x = 0; x < across; x++)
+        for (const [k, value] of at(left + x * right, y).entries()) {
+          const i = x * bands + k;
+          if (depth === 16) row.writeUInt16BE(value, 2 * i);
+          else row[(i * depth) >> 3] |= value << (8 - depth - ((i * depth) & 7));
+        }
+      const filter = depth < 8 || type === 3 ? 0 : rows.length % 5;
+      const out = Buffer.alloc(1 + row.length, filter);
+      for (let i = 0; i < row.length; i++) {
+        const [a, b, c] = [row[i - size] ?? 0, above[i], above[i - size] ?? 0];
+        const [pa, pb, pc] = [Math.abs(b - c), Math.abs(a - c), Math.abs(a + b - 2 * c)];
+        out[1 + i] = row[i] - [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter];
+      }
+      rows.push(out);
+      above = row;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from('\x89PNG\r\n\x1A\n', 'latin1'),
+    chunk('IHDR', Buffer.concat([u32(width), u32(height), Buffer.from([depth, type, 0, 0, interlaced ? 1 : 0])])),
+    ...before, chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), ...behind, chunk('IEND', Buffer.alloc(0)),
+  ]);
+};
+/** Letters on a page, in which the last band is clear, half clear and not clear. */
+const page = (width: number, bands: number, most: number) => (x: number, y: number) =>
+  Array.from({ length: bands }, (_, k) => {
+    if (bands % 2 === 0 && k === bands - 1) return x < width / 3 ? 0 : x < width / 2 ? most >> 1 : most;
+    return ((x * 7919) ^ (y * 104_729)) % 176 < 16 ? most >> (k + 1) : most - (x < width / 5 ? most >> 1 : (k * y * most) >> 9);
+  });
+const palette = (depth: number) => chunk('PLTE', Buffer.from(Array.from({ length: 3 << depth }, (_, i) => (i * 53 + 17) & 255)));
+
+// The two images with which the comparison of whole requests found the density.
+for (const width of [2400, 2500])
+  await record(`plain ${width}x40`, 'image/png', plainPNG({ at: (x) => [0, 1, 2].map((k) => ((x * 3 + k) * 7) % 256), height: 40, width }), 2000);
+for (const [width, height, edge] of [[4000, 7, 2000], [7000, 1, 2000], [1, 3000, 2000], [2001, 60, 2000], [77, 1503, 1500], [640, 480, 100], [64, 64, 33]])
+  await record(`plain ${width}x${height}`, 'image/png', plainPNG({ at: page(width, 3, 255), height, width }), edge);
+const kinds: [0 | 2 | 3 | 4 | 6, number, number[]][] = [[0, 1, [1, 2, 4, 8, 16]], [2, 3, [8, 16]], [3, 1, [1, 2, 4, 8]], [4, 2, [8, 16]], [6, 4, [8, 16]]];
+for (const [type, bands, depths] of kinds)
+  for (const depth of depths) {
+    const plain: Plain = { at: page(97, bands, 2 ** depth - 1), before: type === 3 ? [palette(depth)] : [], depth, height: 61, type, width: 97 };
+    const name = `plain ${{ 0: 'gray', 2: 'colors', 3: 'palette', 4: 'gray and alpha', 6: 'colors and alpha' }[type]} of ${depth} bits`;
+    for (const edge of [80, 23]) await record(`${name} to ${edge}`, 'image/png', plainPNG(plain), edge);
+    await record(`${name}, interlaced`, 'image/png', plainPNG({ ...plain, interlaced: true }), 41);
+    if (type === 4 || type === 6) continue;
+    const clear = type === 3 ? Buffer.from([0, 128, 255, 7].slice(0, 2 ** depth)) : Buffer.concat(plain.at(90, 1).map(u16));
+    await record(`${name}, one clear`, 'image/png', plainPNG({ ...plain, before: [...plain.before!, chunk('tRNS', clear)] }), 41);
+  }
+
+/** Resolution and orientation as in a camera's file: a TIFF without a picture. */
+const exif = (x?: number[], y?: number[], unit?: number, orientation?: number) => {
+  const [entries, values]: Buffer[][] = [[], []];
+  const count = [x, y, unit, orientation].filter(Boolean).length;
+  const entry = (tag: number, type: number, value: Buffer) => entries.push(Buffer.concat([u16(tag), u16(type), u32(1), value]));
+  if (orientation) entry(0x112, 3, Buffer.concat([u16(orientation), u16(0)]));
+  for (const [tag, value] of [[0x11A, x], [0x11B, y]] as const)
+    if (value) {
+      entry(tag, 5, u32(14 + 12 * count + 8 * values.length));
+      values.push(Buffer.concat(value.map(u32)));
+    }
+  if (unit) entry(0x128, 3, Buffer.concat([u16(unit), u16(0)]));
+  return Buffer.concat([Buffer.from('MM\0*\0\0\0\x08', 'latin1'), u16(count), ...entries, u32(0), ...values]);
+};
+const exifs: Record<string, Buffer> = {
+  'an EXIF resolution': exif([300, 1], [200, 1], 2),
+  'an EXIF resolution per centimeter': exif([118, 1], [118, 1], 3),
+  'an EXIF resolution without a unit': exif([721, 10], [721, 10]),
+  'an EXIF resolution of pixels': exif([300, 1], [300, 1], 1),
+  'an EXIF resolution of zero': exif([0, 1], [0, 1], 2),
+  'an EXIF resolution divided by zero': exif([72, 0], [72, 0], 2),
+  'half an EXIF resolution': exif([300, 1], undefined, 2),
+  'an EXIF orientation': exif(undefined, undefined, undefined, 6),
+};
+const small31 = { at: page(31, 3, 255), height: 17, width: 31 };
+const dense: Record<string, Partial<Plain>> = {
+  'the density of a screen': { before: [phys(5669, 5669, 1)] },
+  'two densities': { before: [phys(2835, 5000, 1)] },
+  'a density without a unit': { before: [phys(3, 3, 0)] },
+  'a density of zero': { before: [phys(0, 6000, 1)] },
+  'a density out of range': { before: [phys(4_000_000_000, 4_000_000_000, 1)] },
+  'a density that overflows': { before: [phys(5_000_000, 5_000_000, 0)] },
+  'a density of an unknown unit': { before: [phys(7, 7, 2)] },
+  'a density behind the pixels': { behind: [phys(5000, 5000, 1)] },
+  'an EXIF orientation behind the pixels': { behind: [chunk('eXIf', exifs['an EXIF orientation'])] },
+  'other chunks': { before: [chunk('sRGB', Buffer.from([0])), chunk('gAMA', u32(100_000)), chunk('tEXt', Buffer.from('a\0b'))] },
+};
+for (const [name, block] of Object.entries(exifs)) {
+  dense[name] = { before: [chunk('eXIf', block)] };
+  dense[`a density and ${name}`] = { before: [phys(5000, 5000, 1), chunk('eXIf', block)] };
+}
+for (const [name, more] of Object.entries(dense)) await record(`png with ${name}`, 'image/png', plainPNG({ ...small31, ...more }), 20);
+
+// The type that comes with an image is not always its own. sharp then writes a PNG.
+const segment = (marker: number, data: Buffer) => Buffer.concat([Buffer.from([0xFF, marker]), u16(data.length + 2), data]);
+const jfif = (unit: number, x: number, y: number) => segment(0xE0, Buffer.concat([Buffer.from('JFIF\0\x01\x01', 'latin1'), Buffer.from([unit]), u16(x), u16(y), u16(0)]));
+const app1 = (block: Buffer) => segment(0xE1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), block]));
+let bareJPEG: Buffer = await sharp({ create: { background: '#456', channels: 3, height: 17, width: 31 } }).jpeg().toBuffer();
+while (bareJPEG[3] >> 4 === 0xE) bareJPEG = Buffer.concat([bareJPEG.subarray(0, 2), bareJPEG.subarray(4 + bareJPEG.readUInt16BE(4))]);
+const headed: Record<string, Buffer[]> = {
+  'no density': [],
+  'a density without a unit': [jfif(0, 2, 3)],
+  'a density per inch': [jfif(1, 300, 200)],
+  'a density per centimeter': [jfif(2, 118, 118)],
+  'a density of one': [jfif(1, 1, 300)],
+  'a density of zero': [jfif(1, 0, 0)],
+};
+for (const [name, block] of Object.entries(exifs)) headed[`a density and ${name}`] = [jfif(1, 96, 96), app1(block)];
+for (const [name, segments] of Object.entries(headed))
+  await record(`jpeg called png with ${name}`, 'image/png', Buffer.concat([Buffer.from([0xFF, 0xD8]), ...segments, bareJPEG.subarray(2)]), 20);
+const tiffs: Record<string, [number, number, 'cm' | 'inch']> = { 'a density per centimeter': [3, 4, 'cm'], 'a density per inch': [11.811, 11.811, 'inch'] };
+for (const [name, [xres, yres, resolutionUnit]] of Object.entries(tiffs))
+  await record(`tiff with ${name}`, 'image/tiff', await sharp(plainPNG(small31)).tiff({ compression: 'lzw', resolutionUnit, xres, yres }).toBuffer(), 20);
+await record('webp called png with an EXIF resolution', 'image/png', await sharp(plainPNG(small31)).withExif({ IFD0: { ResolutionUnit: '2', XResolution: '300/1', YResolution: '300/1' } }).webp({ lossless: true }).toBuffer(), 20);
+
+// The ladder for a PNG with and without an alpha channel, and one that only has too many bytes.
+for (const type of [2, 6] as const) {
+  const plain = plainPNG({ at: page(150, type === 6 ? 4 : 3, 255), height: 101, type, width: 150 });
+  const sizes = [await record('', 'image/png', plain, 100, 1e9, true)];
+  for (let step = 0; step < 5; step++) {
+    const size = await record('', 'image/png', plain, 100, sizes.at(-1)! - 1, true);
+    if (size >= sizes.at(-1)!) break;
+    sizes.push(size);
+  }
+  for (const [step, size] of sizes.entries()) await record(`png of type ${type}, step ${step}`, 'image/png', plain, 100, size);
+}
+const grain = plainPNG({ at: (x, y) => [0, 1, 2].map((k) => (Math.imul(x * 3 + k + y * 1009, 48_271) >>> 7) & 255), height: 50, width: 80 });
+for (const limit of [9000, 5000]) await record(`png of ${limit} bytes`, 'image/png', grain, 100, limit);

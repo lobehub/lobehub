@@ -131,7 +131,10 @@ func drawing(t testing.TB, row *js.Object) []byte {
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&out, m); err != nil {
 		t.Fatal(err)
 	}
-	return out.Bytes()
+	// sharp drew the recorded ones, and states a density in every PNG.
+	data := out.Bytes()
+	stated := []byte("\x00\x00\x00\x09pHYs\x00\x00\x03\xe8\x00\x00\x03\xe8\x01\xb5\x7b\x52\x6b")
+	return slices.Concat(data[:33], stated, data[33:])
 }
 
 // exact tells whether the result has the bytes of sharp. Go decodes a JPEG with
@@ -177,6 +180,9 @@ func TestImagesLikeSharp(t *testing.T) {
 			}
 		} else if difference := max(len(out.Data)-bytes, bytes-len(out.Data)); difference > 20 && difference*50 > bytes {
 			t.Errorf("%s: %d bytes instead of %d", name, len(out.Data), bytes)
+		}
+		if want.Has("density") && out.MIME == "image/png" && float64(density(out.Data)) != want.Get("density") {
+			t.Errorf("%s: %d pixels per meter, not %v", name, density(out.Data), want.Get("density"))
 		}
 		// The size of the recorded image gives away the step sharp stopped at.
 		if steps := Steps(source, number(row.Get("maxLongEdge")), js.AsString(want.Get("mime")), size); want.Get("same") != (step == Untouched) || step != Untouched && !slices.Contains(steps, step) {
