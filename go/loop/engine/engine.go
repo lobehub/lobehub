@@ -131,6 +131,9 @@ type Awaited struct{ Dispatch, Row, Executor string }
 type Claimed struct {
 	Start *loopv1.StartRequest
 	Epoch uint64
+	// Open are the calls that already wait for a browser, as the updates that
+	// announced them, with their kind.
+	Open []*js.Object
 }
 
 type Config struct {

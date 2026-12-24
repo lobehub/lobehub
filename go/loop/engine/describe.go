@@ -25,35 +25,46 @@ func Describe(saved string) (view *js.Object, open []*loopv1.OpenDispatch, err e
 	if s.Waiting != nil {
 		status = "waiting"
 	}
-	calls := []any{}
-	if s.Round != nil {
-		if answer == "" {
-			answer = s.Round.Answer
-		}
-		for _, step := range s.Round.Steps {
-			for i, r := range step.Runs {
-				if r.Status != sent && r.Status != waits {
-					continue
-				}
-				one := &loopv1.OpenDispatch{DispatchId: r.Action, Executor: "server", State: "running", ToolMessageId: r.Row}
-				if r.Reason != "" {
-					one.Executor = r.Reason
-				}
-				open = append(open, one)
-				call := js.Obj("dispatchId", r.Action, "toolMessageId", r.Row)
-				switch r.Reason {
-				case "client":
-					call.Set("call", step.Calls[i]).Set("deadline", float64(r.Deadline)).Set("kind", "tool_execute")
-				case "input":
-					call.Set("toolCallId", obj(step.Calls[i]).Get("id")).Set("kind", "tool_input_required")
-				default:
-					continue
-				}
-				calls = append(calls, call)
-			}
-		}
+	if s.Round != nil && answer == "" {
+		answer = s.Round.Answer
+	}
+	open, shown := s.openCalls()
+	calls := make([]any, len(shown))
+	for i, call := range shown {
+		calls[i] = call
 	}
 	return js.Obj("status", status, "messageId", answer, "stepIndex", float64(max(s.Steps-1, 0)), "openCalls", calls), open, nil
+}
+
+// openCalls are the calls without a result, and as a browser is shown them
+// those that it may run or answer.
+func (s *state) openCalls() (all []*loopv1.OpenDispatch, shown []*js.Object) {
+	if s.Round == nil {
+		return nil, nil
+	}
+	for _, step := range s.Round.Steps {
+		for i, r := range step.Runs {
+			if r.Status != sent && r.Status != waits {
+				continue
+			}
+			one := &loopv1.OpenDispatch{DispatchId: r.Action, Executor: "server", State: "running", ToolMessageId: r.Row}
+			if r.Reason != "" {
+				one.Executor = r.Reason
+			}
+			all = append(all, one)
+			call := js.Obj("dispatchId", r.Action, "toolMessageId", r.Row)
+			switch r.Reason {
+			case "client":
+				call.Set("call", step.Calls[i]).Set("deadline", float64(r.Deadline)).Set("kind", "tool_execute")
+			case "input":
+				call.Set("toolCallId", obj(step.Calls[i]).Get("id")).Set("kind", "tool_input_required")
+			default:
+				continue
+			}
+			shown = append(shown, call)
+		}
+	}
+	return all, shown
 }
 
 // trial takes the size of a request that is not going to be sent.

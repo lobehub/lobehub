@@ -278,7 +278,8 @@ func (t *turn) resume(ctx context.Context) error {
 	if err := t.load(ctx); err != nil {
 		return err
 	}
-	t.show("claimed", &Claimed{Start: t.plan.start, Epoch: t.claim.Epoch})
+	_, open := t.state.openCalls()
+	t.show("claimed", &Claimed{Start: t.plan.start, Epoch: t.claim.Epoch, Open: open})
 	if t.claim.Phase == ledger.Sealed {
 		return t.commitEnd(ctx)
 	}

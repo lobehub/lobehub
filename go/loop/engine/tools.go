@@ -86,7 +86,7 @@ type outcome struct {
 func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) {
 	t.openStep(toolStep)
 	if s.Runs == nil {
-		t.openCalls(s)
+		t.openRows(s)
 	}
 	if err = t.useResults(s); err != nil {
 		return false, err
@@ -244,8 +244,8 @@ func (t *turn) settledAll(s *step) bool {
 	return !slices.ContainsFunc(s.Runs, func(r *run) bool { return r.Status != settled })
 }
 
-// openCalls adds the rows of the calls before any of them starts.
-func (t *turn) openCalls(s *step) {
+// openRows adds the rows of the calls before any of them starts.
+func (t *turn) openRows(s *step) {
 	s.Usage, s.Cost = t.Usage, t.Cost
 	var rows []store.NewTool
 	for _, item := range s.Calls {

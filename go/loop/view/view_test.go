@@ -364,6 +364,24 @@ func TestRead(t *testing.T) {
 	h.Show("op", engine.Update{Kind: "left"})
 }
 
+// The worker before this one had opened a call. It is there until its result.
+func TestReadAfterATakeover(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	begun := claimed(scope())
+	begun.Data.(*engine.Claimed).Open = []*js.Object{js.Obj("dispatchId", "d", "call", js.Obj("id", "t1"), "kind", "tool_execute")}
+	h.Show("op", begun)
+	if view := h.Read("op", "owner", 0).GetViewJson(); !strings.Contains(view, `"openCalls":[{"dispatchId":"d","call":{"id":"t1"},"kind":"tool_execute"}]`) {
+		t.Fatal(view)
+	}
+	h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("payload", js.Obj("toolCalling", js.Obj("id", "t1")))})
+	if view := h.Read("op", "owner", 0).GetViewJson(); !strings.Contains(view, `"openCalls":[]`) {
+		t.Fatal(view)
+	}
+	h.Show("op", engine.Update{Kind: "left"})
+}
+
 // A view is written out while the turn goes on.
 func TestReadTimesDoNotChange(t *testing.T) {
 	t.Parallel()

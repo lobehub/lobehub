@@ -109,7 +109,7 @@ func (h *Hub) Show(turn string, u engine.Update) {
 
 func (h *Hub) begin(turn string, c *engine.Claimed) {
 	l := &live{id: turn, epoch: c.Epoch, start: c.Start, visitor: c.Start.GetScope().GetVisitor() != nil, over: make(chan struct{})}
-	l.state.status, l.state.answer = "running", c.Start.GetAssistantMessageId()
+	l.state.status, l.state.answer, l.state.open = "running", c.Start.GetAssistantMessageId(), c.Open
 	l.out = newSender(h, l)
 	h.mu.Lock()
 	h.turns[turn] = l

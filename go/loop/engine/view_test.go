@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -102,4 +103,41 @@ func (w *world) kinds() string {
 		out = append(out, u.Kind)
 	}
 	return strings.Join(out, " ")
+}
+
+// A worker that takes the turn over shows the calls that wait for a browser as
+// the one before did.
+func TestOpenCallsAfterATakeover(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `read {}`), says("done")}
+	r := w.request()
+	r.Toolset.Tools[0].Executor = "client"
+	w.start(r)
+	_, kill := w.engine()
+	last := func(kind string) *Update {
+		for _, u := range slices.Backward(w.shown) {
+			if u.Kind == kind {
+				return &u
+			}
+		}
+		return nil
+	}
+	w.until("an open call", func() bool { return last("tool_execute") != nil })
+	kill()
+	w.engine()
+	w.until("a takeover", func() bool { return last("claimed").Data.(*Claimed).Epoch == 2 })
+	open := last("claimed").Data.(*Claimed).Open
+	w.equal(len(open), 1)
+	want := obj(last("tool_execute").Data).With("kind", "tool_execute")
+	w.equal(open[0].Len(), want.Len())
+	for key, value := range want.All() {
+		w.equal(string(js.Stringify(open[0].Get(key))), string(js.Stringify(value)))
+	}
+	saved, err := w.ledger("").Inspect(t.Context(), "op", StatePart)
+	w.ok(err)
+	view, _, err := Describe(saved.Parts[StatePart])
+	w.ok(err)
+	w.equal(string(js.Stringify(view.Get("openCalls"))), string(js.Stringify([]any{open[0]})))
+	w.childSays(`{}`)
+	w.finished("done", "done")
 }
