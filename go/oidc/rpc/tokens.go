@@ -36,13 +36,17 @@ func (s *tokenService) IssueToken(ctx context.Context, q *oidcv1.IssueTokenReque
 		request.TTL = &ttl
 	}
 	token, expires, err := s.registry.Issue(request)
+	failed := func(code connect.Code) error {
+		s.usage(ctx, business.Usage{Kind: "failure", TokenType: q.GetType(), Verifier: "issue-token", Problem: code.String(), Count: 1})
+		return refuse(code, err)
+	}
 	switch {
 	case errors.Is(err, tokens.ErrUnknownType):
 		return nil, notFound("token type")
 	case errors.Is(err, tokens.ErrCaller):
-		return nil, refuse(connect.CodePermissionDenied, err)
+		return nil, failed(connect.CodePermissionDenied)
 	case err != nil:
-		return nil, refuse(connect.CodeInvalidArgument, err)
+		return nil, failed(connect.CodeInvalidArgument)
 	}
 	s.usage(ctx, business.Usage{Kind: "internal-token", TokenType: q.GetType(), Count: 1})
 	return &oidcv1.IssueTokenResponse{Token: token, ExpiresAt: timestamppb.New(expires)}, nil
@@ -104,6 +108,7 @@ func (s *tokenService) ReportTokenUsage(ctx context.Context, q *oidcv1.ReportTok
 			Audience: strings.Join(slices.Sorted(slices.Values(it.GetAudiences())), " "),
 			Purpose:  it.GetPurpose(),
 			Problem:  s.registry.Problem(accepted, issuers, audiences),
+			KeyID:    it.GetKeyId(),
 			Count:    it.GetCount(),
 		})
 	}

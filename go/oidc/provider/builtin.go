@@ -86,7 +86,8 @@ const (
 	mobileLogo = "https://hub-apac-1.lobeobjects.space/docs/73f69adfa1b802a0e250f6ff9d62f70b.png"
 )
 
-func builtinClients(config Config) []clients.Client {
+// BuiltinClients are LobeHub's own apps.
+func BuiltinClients(config Config) []clients.Client {
 	app := clients.Origin(config.Deployment.AppURL)
 	market := clients.Origin(config.MarketURL)
 	// LobeHub Cloud answers on two domains, and a user starts on either.

@@ -98,7 +98,7 @@ func New(config Config, state *store.Store, host Host, slots business.Slots) (*P
 		scopes:    supportedScopes(config.Flags),
 	}
 	p.documents = newDocuments(slots.Documents(), p.limits())
-	for _, client := range append(builtinClients(config), slots.Clients()...) {
+	for _, client := range append(BuiltinClients(config), slots.Clients()...) {
 		if p.builtin[client.ID] != nil {
 			return nil, errors.New("client " + client.ID + " is registered more than once")
 		}

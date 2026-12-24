@@ -127,7 +127,8 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
   const publicKeys = await getVerificationKeys();
 
   try {
-    const { payload } = await verifyJwt(token, publicKeys);
+    const verified = await verifyJwt(token, publicKeys);
+    const { payload } = verified;
 
     log('JWT validation successful, payload: %O', payload);
 
@@ -204,7 +205,7 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       });
     }
 
-    countAcceptedToken(payload, options.verifier);
+    countAcceptedToken(verified, options.verifier);
 
     return {
       clientId,
@@ -243,7 +244,8 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
 
 export const verifyAcceptanceReviewJWT = async (token: string) => {
   const publicKeys = await getVerificationKeys();
-  const { payload } = await verifyJwt(token, publicKeys);
+  const verified = await verifyJwt(token, publicKeys);
+  const { payload } = verified;
   const acceptance = acceptanceReviewFromResource(payload.aud);
   const acceptanceId = acceptance?.acceptanceId;
   const site = siteReviewFromResource(payload.aud);
@@ -254,7 +256,7 @@ export const verifyAcceptanceReviewJWT = async (token: string) => {
     !payload.sub
   )
     throw new Error('Not an acceptance review token');
-  countAcceptedToken(payload, 'acceptance-review');
+  countAcceptedToken(verified, 'acceptance-review');
   return {
     acceptanceId,
     acceptanceOrigin: acceptance?.origin,
@@ -267,14 +269,15 @@ export const verifyAcceptanceReviewJWT = async (token: string) => {
 
 export const verifyAcceptanceExtensionJWT = async (token: string) => {
   const publicKeys = await getVerificationKeys();
-  const { payload } = await verifyJwt(token, publicKeys);
+  const verified = await verifyJwt(token, publicKeys);
+  const { payload } = verified;
   if (
     !isAcceptanceExtensionClient(payload.client_id as string | undefined) ||
     payload.aud !== ACCEPTANCE_EXTENSION_RESOURCE ||
     !payload.sub
   )
     throw new Error('Not an acceptance extension token');
-  countAcceptedToken(payload, 'acceptance-review');
+  countAcceptedToken(verified, 'acceptance-review');
   return { userId: payload.sub };
 };
 

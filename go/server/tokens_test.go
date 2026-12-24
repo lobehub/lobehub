@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/caller"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/server"
@@ -76,7 +79,7 @@ func TestTokenService(t *testing.T) {
 	}
 
 	if _, err := other.ReportTokenUsage(t.Context(), &oidcv1.ReportTokenUsageRequest{Usages: []*oidcv1.TokenUsage{
-		{Verifier: "trpc", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:chat"}, ClientId: "lobehub-cli", Count: 3},
+		{Verifier: "trpc", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:chat"}, ClientId: "lobehub-cli", KeyId: "key-1", Count: 3},
 		{Verifier: "trpc", Purpose: "cli-sandbox", Count: 2},
 		{Verifier: "trpc"},
 		{Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audiences: []string{"urn:lobehub:acceptance"}, Count: 1},
@@ -87,13 +90,67 @@ func TestTokenService(t *testing.T) {
 	}
 	if want := []business.Usage{
 		{Kind: "internal-token", TokenType: "device-exec", Count: 1},
-		{Kind: "token-check", Verifier: "trpc", ClientID: "lobehub-cli", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:chat", Count: 3},
+		{Kind: "failure", TokenType: "device-exec", Verifier: "issue-token", Problem: "permission_denied", Count: 1},
+		{Kind: "token-check", Verifier: "trpc", ClientID: "lobehub-cli", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:chat", KeyID: "key-1", Count: 3},
 		{Kind: "token-check", Verifier: "trpc", Purpose: "cli-sandbox", Problem: "issuer-missing", Count: 2},
 		{Kind: "token-check", Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:acceptance", Count: 1},
 		{Kind: "token-check", Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:site", Count: 1},
 		{Kind: "token-check", Verifier: "acceptance-review", Issuer: "https://lobehub.test/oidc", Audience: "urn:lobehub:acceptance-extension", Count: 1},
 	}; !slices.Equal(usages, want) {
 		t.Errorf("got %+v", usages)
+	}
+}
+
+// What a client is refused is counted, but not that it has to wait for the user.
+func TestFailuresAreCounted(t *testing.T) {
+	db := open(t)
+	config, err := configure(environment(db.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usages []business.Usage
+	slots := business.Default()
+	slots.Usage = func(_ context.Context, usage business.Usage) { usages = append(usages, usage) }
+	handlers, err := server.New(slots, config, db.Service(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(path string, form url.Values) map[string]any {
+		r := httptest.NewRequest(http.MethodPost, "/oidc"+path, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set(caller.CredentialHeader, token)
+		w := httptest.NewRecorder()
+		handlers.Internal.ServeHTTP(w, r)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		return out
+	}
+	const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
+	started := post("/device/auth", url.Values{"client_id": {"lobehub-cli"}, "scope": {"openid"}})
+	for _, it := range []struct {
+		form          url.Values
+		client, route string
+		problem       string
+	}{
+		{url.Values{"client_id": {"lobehub-cli"}, "grant_type": {deviceGrant}, "device_code": {started["device_code"].(string)}}, "", "", ""},
+		{url.Values{"client_id": {"lobehub-cli"}, "grant_type": {"refresh_token"}, "refresh_token": {"x"}}, "lobehub-cli", "token/refresh_token", "invalid_grant"},
+		{url.Values{"client_id": {"lobehub-cli"}, "grant_type": {"made up"}}, "lobehub-cli", "token", "unsupported_grant_type"},
+		{url.Values{"client_id": {"made up"}, "grant_type": {"refresh_token"}}, "", "token/refresh_token", "invalid_client"},
+	} {
+		usages = nil
+		post("/token", it.form)
+		var want []business.Usage
+		if it.problem != "" {
+			want = []business.Usage{{Kind: "failure", ClientID: it.client, Verifier: it.route, Problem: it.problem, Count: 1}}
+		}
+		for i := range usages {
+			usages[i].Host = ""
+		}
+		if !slices.Equal(usages, want) {
+			t.Errorf("%v: got %+v", it.form, usages)
+		}
 	}
 }
 

@@ -217,13 +217,14 @@ export const validateHeteroOperationJWT = async (
   token: string,
 ): Promise<HeteroOperationJwtClaims | null> => {
   try {
-    const { payload } = await verifyJwt(token, {
+    const verified = await verifyJwt(token, {
       algorithms: ['RS256'],
       audience: HETERO_OPERATION_JWT_AUDIENCE,
       issuer: HETERO_OPERATION_JWT_ISSUER,
     });
+    const { payload } = verified;
     const claims = validateHeteroOperationClaims(payload);
-    if (claims) countAcceptedToken(payload, 'agent-callback');
+    if (claims) countAcceptedToken(verified, 'agent-callback');
     return claims;
   } catch (error) {
     if (error instanceof TokenKeysUnavailableError) throw error;
@@ -316,10 +317,11 @@ export const validateManagedDeviceJWT = async (
   token: string,
 ): Promise<ManagedDevicePrincipal | null> => {
   try {
-    const { payload } = await verifyJwt(token, {
+    const verified = await verifyJwt(token, {
       algorithms: ['RS256'],
       requiredClaims: ['exp', 'sub', 'purpose', 'device_id'],
     });
+    const { payload } = verified;
     const { device_id: deviceId, exp, sub, workspace_id: workspaceId } = payload;
     if (
       payload.purpose !== TOKEN_TYPES['managed-device'].purpose ||
@@ -334,7 +336,7 @@ export const validateManagedDeviceJWT = async (
     )
       return null;
 
-    countAcceptedToken(payload, 'managed-device');
+    countAcceptedToken(verified, 'managed-device');
     return { deviceId, expiresAt: exp * 1000, sub, workspaceId };
   } catch (error) {
     if (error instanceof TokenKeysUnavailableError) throw error;
@@ -388,9 +390,10 @@ export const validateInternalJWT = async (token: string): Promise<boolean> => {
   try {
     log('Validating internal JWT token');
 
-    const { payload } = await verifyJwt(token, {
+    const verified = await verifyJwt(token, {
       algorithms: ['RS256'],
     });
+    const { payload } = verified;
 
     // Verify this is an internal call token, not a user's OIDC token
     const { purpose } = TOKEN_TYPES['lobe-internal-call'];
@@ -398,7 +401,7 @@ export const validateInternalJWT = async (token: string): Promise<boolean> => {
       log('JWT purpose mismatch: expected %s, got %s', purpose, payload.purpose);
       return false;
     }
-    countAcceptedToken(payload, 'internal-call');
+    countAcceptedToken(verified, 'internal-call');
 
     log('Internal JWT validation successful');
     return true;
@@ -456,11 +459,12 @@ export async function validateMcpDeviceGrant(
   token: string,
 ): Promise<(McpDeviceGrant & { deadline: number }) | null> {
   try {
-    const { payload } = await verifyJwt(token, {
+    const verified = await verifyJwt(token, {
       algorithms: ['RS256'],
       audience: MCP_DEVICE_GRANT.audience,
       issuer: MCP_DEVICE_GRANT.issuer,
     });
+    const { payload } = verified;
     if (
       payload.purpose !== MCP_DEVICE_GRANT.purpose ||
       !payload.grant ||
@@ -486,7 +490,7 @@ export async function validateMcpDeviceGrant(
       (grant.toolMessageId !== undefined && typeof grant.toolMessageId !== 'string')
     )
       return null;
-    countAcceptedToken(payload, 'device-callback');
+    countAcceptedToken(verified, 'device-callback');
     return grant as unknown as McpDeviceGrant & { deadline: number };
   } catch (error) {
     if (error instanceof TokenKeysUnavailableError) throw error;

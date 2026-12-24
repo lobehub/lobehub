@@ -152,23 +152,27 @@ type TokenType struct {
 // Usage is something that a stricter rule would affect.
 type Usage struct {
 	// Kind is what was counted: "login" for a new one, "refresh" for a renewed
-	// one, "internal-token" for an issued internal token, or "token-check" for
-	// tokens that a service has accepted.
+	// one, "internal-token" for an issued internal token, "token-check" for
+	// tokens that a service has accepted, or "failure" for a request that the
+	// service has refused.
 	Kind string
 	// TokenType is the kind of internal token.
 	TokenType string
 	ClientID  string
 	Issuer    string
-	// Host is the domain of a login or a renewal.
+	// Host is the domain of a login, a renewal or a failure.
 	Host string
-	// Verifier is the code that accepted a token.
+	// Verifier is the code that accepted a token, or the endpoint that refused a
+	// request.
 	Verifier string
 	Audience string
 	Purpose  string
 	// Problem says which stricter check would refuse the token. Empty when none
-	// would.
+	// would. Of a failure it is the error code.
 	Problem string
-	Count   int64
+	// KeyID is the key that signed an accepted token.
+	KeyID string
+	Count int64
 }
 
 // Default returns the slots of the open-source program.

@@ -315,12 +315,29 @@ func (r *request) noStore() { r.w.Header().Set("Cache-Control", "no-store") }
 func (r *request) fail(it endpoint, err error) {
 	answer := answerOf(err)
 	r.log(it, answer, err)
+	r.countFailure(it, answer)
 	switch {
 	case it.answerError != nil:
 		it.answerError(r, answer)
 	default:
 		r.plainError(answer)
 	}
+}
+
+// countFailure leaves out what is no failure: nobody waits any more, the user
+// has not answered yet, or has mistyped a code.
+func (r *request) countFailure(it endpoint, answer *Error) {
+	if r.r.Context().Err() != nil || answer.AskAgain || answer.Code == "authorization_pending" {
+		return
+	}
+	usage := business.Usage{Kind: "failure", Verifier: it.name, Problem: answer.Code, Host: r.entry.Host, Count: 1}
+	if r.client != nil {
+		usage.ClientID = r.client.ID
+	}
+	if grantType := r.params.get("grant_type"); it.name == "token" && r.grantHandlers()[grantType].handle != nil {
+		usage.Verifier += "/" + grantType
+	}
+	r.slots.Usage(r.r.Context(), usage)
 }
 
 func (r *request) plainError(answer *Error) {

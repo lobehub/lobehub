@@ -79,6 +79,8 @@ message TokenUsage {
   int64 count = 5;
   // The app of a login.
   string client_id = 6;
+  // The key that signed the token. Empty for an old token that does not say.
+  string key_id = 7;
 }
 
 message ReportTokenUsageRequest {

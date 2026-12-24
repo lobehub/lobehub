@@ -1,5 +1,5 @@
 import { TokenService } from '@lobechat/proto/oidc';
-import type { JWTPayload } from 'jose';
+import type { JWTVerifyResult } from 'jose';
 
 import { oidcServiceClient } from './service';
 
@@ -25,6 +25,7 @@ interface Usage {
   clientId: string;
   count: bigint;
   issuer: string;
+  keyId: string;
   purpose: string;
   verifier: TokenVerifier;
 }
@@ -51,7 +52,10 @@ const generalAudience = (audience: string) =>
  * Counts an accepted token for the OIDC service, which knows what a stricter check would refuse.
  * It only watches. Neither the token nor the account is reported.
  */
-export const countAcceptedToken = (payload: JWTPayload, verifier: TokenVerifier = 'unknown') => {
+export const countAcceptedToken = (
+  { payload, protectedHeader }: Pick<JWTVerifyResult, 'payload' | 'protectedHeader'>,
+  verifier: TokenVerifier = 'unknown',
+) => {
   try {
     if (!oidcServiceClient(TokenService)) return;
     const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -59,6 +63,7 @@ export const countAcceptedToken = (payload: JWTPayload, verifier: TokenVerifier 
       audiences: [payload.aud ?? []].flat().map(generalAudience),
       clientId: text(payload.client_id),
       issuer: text(payload.iss),
+      keyId: text(protectedHeader.kid),
       purpose: text(payload.purpose),
       verifier,
     };

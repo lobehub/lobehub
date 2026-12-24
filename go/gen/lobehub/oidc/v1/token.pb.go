@@ -476,7 +476,9 @@ type TokenUsage struct {
 	Purpose string `protobuf:"bytes,4,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	Count   int64  `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
 	// The app of a login.
-	ClientId      string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	ClientId string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// The key that signed the token. Empty for an old token that does not say.
+	KeyId         string `protobuf:"bytes,7,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -549,6 +551,13 @@ func (x *TokenUsage) GetCount() int64 {
 func (x *TokenUsage) GetClientId() string {
 	if x != nil {
 		return x.ClientId
+	}
+	return ""
+}
+
+func (x *TokenUsage) GetKeyId() string {
+	if x != nil {
+		return x.KeyId
 	}
 	return ""
 }
@@ -661,7 +670,7 @@ const file_lobehub_oidc_v1_token_proto_rawDesc = "" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x12\n" +
 	"\x04jwks\x18\x02 \x01(\tR\x04jwks\"N\n" +
 	"\x14GetLoginKeysResponse\x126\n" +
-	"\aissuers\x18\x01 \x03(\v2\x1c.lobehub.oidc.v1.LoginIssuerR\aissuers\"\xab\x01\n" +
+	"\aissuers\x18\x01 \x03(\v2\x1c.lobehub.oidc.v1.LoginIssuerR\aissuers\"\xc2\x01\n" +
 	"\n" +
 	"TokenUsage\x12\x1a\n" +
 	"\bverifier\x18\x01 \x01(\tR\bverifier\x12\x16\n" +
@@ -669,7 +678,8 @@ const file_lobehub_oidc_v1_token_proto_rawDesc = "" +
 	"\taudiences\x18\x03 \x03(\tR\taudiences\x12\x18\n" +
 	"\apurpose\x18\x04 \x01(\tR\apurpose\x12\x14\n" +
 	"\x05count\x18\x05 \x01(\x03R\x05count\x12\x1b\n" +
-	"\tclient_id\x18\x06 \x01(\tR\bclientId\"N\n" +
+	"\tclient_id\x18\x06 \x01(\tR\bclientId\x12\x15\n" +
+	"\x06key_id\x18\a \x01(\tR\x05keyId\"N\n" +
 	"\x17ReportTokenUsageRequest\x123\n" +
 	"\x06usages\x18\x01 \x03(\v2\x1b.lobehub.oidc.v1.TokenUsageR\x06usages\"\x1a\n" +
 	"\x18ReportTokenUsageResponse2\xe8\x03\n" +
