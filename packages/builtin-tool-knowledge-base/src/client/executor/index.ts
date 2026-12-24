@@ -75,11 +75,13 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
           updatedAt: kb.updatedAt,
         }));
       },
-      getKnowledgeItems: async ({ knowledgeBaseId, limit, offset }) => {
+      getKnowledgeItems: async ({ knowledgeBaseId, limit, offset, parentId }) => {
         const result = await lambdaClient.file.getKnowledgeItems.query({
+          includePath: true,
           knowledgeBaseId,
           limit,
           offset,
+          parentId,
         });
         return {
           hasMore: result.hasMore,
@@ -87,6 +89,7 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
             fileType: item.fileType,
             id: item.id,
             name: item.name,
+            path: item.path,
             size: item.size,
             sourceType: item.sourceType,
             updatedAt: item.updatedAt,
