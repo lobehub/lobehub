@@ -1,4 +1,5 @@
 import type {
+  ChatTopicMetadata,
   HeteroSessionImportMessage,
   HeteroSessionImportPayload,
   HeteroSessionImportResult,
@@ -14,6 +15,13 @@ import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 import { buildWorkspaceWhere } from '../../utils/workspace';
+
+/** Topic metadata of a source without the binding to a turn of the Go engine. */
+const withoutEngine = (metadata: Record<string, any> = {}): ChatTopicMetadata => {
+  const { harness: _harness, loopBranch: _branch, ...rest } = metadata;
+  if (String(rest.runningOperation?.operationId).startsWith('op_go_')) delete rest.runningOperation;
+  return rest;
+};
 
 /** topic clientId convention of an imported session: `<source>-session-<sessionId>` */
 const IMPORT_CLIENT_ID_PREFIXES = ['claude-code-session-', 'codex-session-'];
@@ -81,7 +89,7 @@ export class HeteroSessionImporterRepo {
     const [agent] = await this.db
       .select({ agencyConfig: agents.agencyConfig })
       .from(agents)
-      .where(and(eq(agents.id, agentId), this.scopeWhere(agents)));
+      .where(eq(agents.id, agentId));
 
     return agent?.agencyConfig?.heterogeneousProvider?.type ?? null;
   };
@@ -124,24 +132,9 @@ export class HeteroSessionImporterRepo {
 
       // 1. find or create the topic by clientId within the active scope
       const [existingTopic] = await tx
-        .select({
-          agentId: topics.agentId,
-          id: topics.id,
-          isDeleted: topics.isDeleted,
-          senderId: topics.senderId,
-        })
+        .select({ id: topics.id, isDeleted: topics.isDeleted })
         .from(topics)
-        .where(
-          and(
-            eq(topics.clientId, session.topicClientId),
-            eq(topics.userId, this.userId),
-            this.identityScopeWhere(topics),
-          ),
-        )
-        .for('update');
-      if (existingTopic && (existingTopic.agentId !== agentId || existingTopic.senderId)) {
-        throw new Error('Session does not belong to the selected agent');
-      }
+        .where(and(eq(topics.clientId, session.topicClientId), this.identityScopeWhere(topics)));
 
       // the user deleted the imported topic: honor that instead of reviving it
       // or failing every later sync — report it as skipped
@@ -192,22 +185,11 @@ export class HeteroSessionImporterRepo {
           clientId: session.topicClientId,
           groupId: groupId || null,
           id: topicId,
-          // Reconstruct transcript identifiers from the normalized source.
-          // The optional metadata bag cannot authorize a live operation, a
-          // device, credentials or the choice of execution engine.
+          // The agent picks the engine of the topic, not the imported metadata.
           metadata: newTopicMetadata(
             { userId: this.userId, workspaceId: this.workspaceId },
             agentId,
-            {
-              ...metadataPatch,
-              heteroSessionId: session.sessionId,
-              ...(session.workingDirectory && {
-                heteroSessionIdByWorkingDirectory: {
-                  [session.workingDirectory]: session.sessionId,
-                },
-              }),
-              importedFrom: session.source + '-local',
-            },
+            { ...withoutEngine(session.metadata), ...metadataPatch },
           ),
           // An imported CLI session has no pinned model — the transcript's own
           // records carry it per message — but the runtime is known, and a topic

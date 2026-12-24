@@ -122,7 +122,7 @@ describe('Creation-time topic harness', () => {
     expect(teamRows.map((t) => t.metadata?.harness)).toEqual(['go-v1', undefined, undefined]);
   });
 
-  it('imports the transcript into a new branch, never importing a live operation or a revision', async () => {
+  it('imports the metadata of a message without what belongs to the Go engine', async () => {
     const repo = new TopicImporterRepo(db, userId);
     for (const id of [agentId, legacy]) {
       const result = await repo.importTopic({
@@ -139,7 +139,8 @@ describe('Creation-time topic harness', () => {
               role: 'assistant',
               content: 'Imported text',
               metadata: {
-                operationId: 'foreign',
+                agentSender: { agentId: 'sender' },
+                operationId: 'op_foreign',
                 loopHistoryRev: 90,
                 loopRoute: { model: 'external' },
                 displayModel: 'preserved',
@@ -155,71 +156,69 @@ describe('Creation-time topic harness', () => {
         .select({ metadata: messages.metadata })
         .from(messages)
         .where(eq(messages.topicId, result.topicId));
-      expect(row.metadata).toEqual({ displayModel: 'preserved' });
+      expect(row.metadata).toEqual({
+        agentSender: { agentId: 'sender' },
+        displayModel: 'preserved',
+        operationId: 'op_foreign',
+      });
     }
   });
 
-  it('keeps equal CLI session IDs independent for two Workspace members', async () => {
+  it('syncs a CLI session into the topic the workspace already has for it', async () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, name: 'Shared', primaryOwnerId: userId, slug: workspaceId });
-    const sharedId = 'shared-transcript-agent';
-    await db.insert(agents).values({ id: sharedId, userId, workspaceId, visibility: 'public' });
-    const owner = new HeteroSessionImporterRepo(db, userId, workspaceId);
-    const colleague = new HeteroSessionImporterRepo(db, member, workspaceId);
+    await db.insert(agents).values([
+      { id: 'shared-transcript-agent', userId, visibility: 'public', workspaceId },
+      { id: 'other-transcript-agent', userId, visibility: 'public', workspaceId },
+    ]);
     const session = {
-      source: 'codex' as const,
-      sessionId: 'same',
-      topicClientId: 'codex-session-same',
       messages: [],
+      sessionId: 'same',
+      source: 'codex' as const,
+      topicClientId: 'codex-session-same',
     };
-    const [first] = await owner.importSessions({ agentId: sharedId, sessions: [session] });
-    await db.update(agents).set({ chatConfig: go }).where(eq(agents.id, sharedId));
-    const [second] = await colleague.importSessions({
-      agentId: sharedId,
+    const [first] = await new HeteroSessionImporterRepo(db, userId, workspaceId).importSessions({
+      agentId: 'shared-transcript-agent',
+      sessions: [session],
+    });
+    const [second] = await new HeteroSessionImporterRepo(db, member, workspaceId).importSessions({
+      agentId: 'other-transcript-agent',
       sessions: [{ ...session, workingDirectory: '/member' }],
     });
-    expect(second.created).toBe(true);
-    expect(second.topicId).not.toBe(first.topicId);
-    const original = await topicMetadata(first.topicId);
-    expect(original?.harness).toBeUndefined();
-    expect(original?.workingDirectory).toBeUndefined();
-    expect(await topicMetadata(second.topicId)).toMatchObject({
-      harness: 'go-v1',
-      workingDirectory: '/member',
-    });
+
+    expect(second).toMatchObject({ created: false, topicId: first.topicId });
+    expect(await topicMetadata(first.topicId)).toEqual({ workingDirectory: '/member' });
   });
 
-  it('does not accept caller routing, device or operation metadata in imported CLI sessions', async () => {
+  it('keeps the metadata of an imported CLI session, and lets the agent pick the engine', async () => {
     const repo = new HeteroSessionImporterRepo(db, userId);
     for (const id of [agentId, legacy]) {
       const session = {
-        source: 'codex' as const,
-        sessionId: id,
-        topicClientId: 'codex-session-' + id,
-        workingDirectory: '/repo',
-        metadata: {
-          harness: id === legacy ? 'go-v1' : 'legacy',
-          boundDeviceId: 'untrusted',
-          runningOperation: { operationId: 'untrusted' },
-          heteroSessionId: 'spoofed',
-        },
         messages: [
           {
             clientId: 'prompt-' + id,
             content: 'Imported',
             createdAt: '2026-10-01T12:00:00Z',
+            metadata: { heteroSessionId: id, loopHistoryRev: 87, operationId: 'op_foreign' },
             role: 'user' as const,
-            metadata: { operationId: 'untrusted', loopHistoryRev: 87, heteroSessionId: id },
           },
         ],
+        metadata: {
+          boundDeviceId: 'device',
+          harness: id === legacy ? 'go-v1' : 'legacy',
+          heteroSessionId: 'recorded',
+        },
+        sessionId: id,
+        source: 'codex' as const,
+        topicClientId: 'codex-session-' + id,
+        workingDirectory: '/repo',
       };
       const [created] = await repo.importSessions({ agentId: id, sessions: [session] });
       const expected = {
         ...(id === agentId ? { harness: 'go-v1' } : {}),
-        heteroSessionId: id,
-        heteroSessionIdByWorkingDirectory: { '/repo': id },
-        importedFrom: 'codex-local',
+        boundDeviceId: 'device',
+        heteroSessionId: 'recorded',
         workingDirectory: '/repo',
       };
       expect(await topicMetadata(created.topicId)).toEqual(expected);
@@ -227,7 +226,7 @@ describe('Creation-time topic harness', () => {
         .select({ metadata: messages.metadata })
         .from(messages)
         .where(eq(messages.topicId, created.topicId));
-      expect(row.metadata).toEqual({ heteroSessionId: id });
+      expect(row.metadata).toEqual({ heteroSessionId: id, operationId: 'op_foreign' });
       await db
         .update(agents)
         .set({ chatConfig: id === agentId ? { newTopicHarness: 'legacy' } : go })
