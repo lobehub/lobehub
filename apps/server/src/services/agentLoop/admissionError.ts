@@ -14,14 +14,21 @@ export class ClientRelayUnavailable extends ConnectError {
   }
 }
 
+/** The Go engine cannot take the request, however often it is sent. */
+export class LoopRefusedError extends TRPCError {
+  constructor(message: string) {
+    super({ code: 'PRECONDITION_FAILED', message });
+    this.name = 'LoopRefusedError';
+  }
+}
+
 /** Keeps internal RPC details, file IDs and provider messages on the server. */
 export function rethrowLoopAdmissionError(error: unknown): never {
   if (!(error instanceof ConnectError)) throw error;
   if (error instanceof ClientRelayUnavailable)
-    throw new TRPCError({
-      code: 'PRECONDITION_FAILED',
-      message: 'Client model relay is unavailable on this engine. Choose a server-side model.',
-    });
+    throw new LoopRefusedError(
+      'Client model relay is unavailable on this engine. Choose a server-side model.',
+    );
   switch (error.code) {
     case Code.PermissionDenied: {
       throw new TRPCError({

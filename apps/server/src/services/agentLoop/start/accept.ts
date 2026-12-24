@@ -47,7 +47,7 @@ import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { ClientRelayUnavailable } from '../admissionError';
+import { ClientRelayUnavailable, LoopRefusedError } from '../admissionError';
 import { verifyFiles } from '../attachments';
 import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
@@ -88,7 +88,7 @@ interface Accepted {
 const threadFenceWaitMs = 3000;
 
 function unsupported(message = 'This conversation does not support the request.'): never {
-  throw new TRPCError({ code: 'PRECONDITION_FAILED', message });
+  throw new LoopRefusedError(message);
 }
 
 function conflict(

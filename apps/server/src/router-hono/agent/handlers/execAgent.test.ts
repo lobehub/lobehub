@@ -2,6 +2,8 @@ import { TRPCError } from '@trpc/server';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
+
 import { execAgent } from './execAgent';
 
 const { run } = vi.hoisted(() => ({ run: vi.fn() }));
@@ -21,12 +23,19 @@ describe('internal legacy execAgent HTTP boundary', () => {
       body: JSON.stringify({ userId: 'u', agentId: 'a', prompt: 'test' }),
     });
   it('propagates a negotiation refusal without converting it to a retryable 500', async () => {
-    run.mockRejectedValueOnce(
-      new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Use the Go agent gateway.' }),
-    );
+    run.mockRejectedValueOnce(new LoopRefusedError('Use the Go agent gateway.'));
     const response = await request();
     expect(response.status).toBe(412);
     expect(await response.json()).toMatchObject({ error: 'Use the Go agent gateway.' });
+  });
+  it('reports any other refusal as a failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    run.mockRejectedValueOnce(
+      new TRPCError({ code: 'PRECONDITION_FAILED', message: 'The device is not available.' }),
+    );
+    const response = await request();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error: 'The device is not available.' });
   });
   it('preserves an accepted legacy operation', async () => {
     run.mockResolvedValueOnce({ operationId: 'op_legacy', success: true });
