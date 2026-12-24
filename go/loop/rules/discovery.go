@@ -162,6 +162,27 @@ func Unlock(state *js.Object, results []ToolDone, step int) (activated []any, di
 	return activated, discovered
 }
 
+// ActivatorFacts are what the activator reads of every tool of the run, which it
+// finds by any name the model saw. Nil for a call of another tool.
+func ActivatorFacts(state *js.Object, identifier string) *js.Object {
+	if identifier != activatorTool {
+		return nil
+	}
+	known := js.Obj()
+	for id, manifest := range EffectiveManifests(state).All() {
+		apis := []any{}
+		for _, api := range array(get(manifest, "api")) {
+			apis = append(apis, js.Obj("name", get(api, "name")))
+		}
+		known.Set(id, js.Obj(
+			"api", apis, "identifier", get(manifest, "identifier"),
+			"meta", js.Obj("title", coalesce(get(manifest, "meta", "title"), js.Undefined)),
+			"type", coalesce(get(manifest, "type"), js.Undefined),
+		))
+	}
+	return known
+}
+
 // opensSkills reports a call after which the run needs the skills tool.
 func opensSkills(done ToolDone) bool {
 	if !js.Truthy(done.Result.Get("success")) {

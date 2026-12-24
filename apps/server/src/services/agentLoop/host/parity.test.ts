@@ -5,6 +5,7 @@ import {
   type ToolRunResult,
 } from '@lobechat/agent-runtime';
 import { eq } from 'drizzle-orm';
+import { pick } from 'es-toolkit';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
@@ -14,6 +15,7 @@ import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/conte
 import * as executorHelpers from '@/server/modules/AgentRuntime/executorHelpers';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { ToolExecutionService } from '@/server/services/toolExecution';
+import { activatorRuntime } from '@/server/services/toolExecution/serverRuntimes/activator';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -284,6 +286,51 @@ describe('ExecuteTool against the previous engine', () => {
     expect(after.contexts[0].toolManifestMap.remote).toEqual(
       before.contexts[0].toolManifestMap.remote,
     );
+  });
+
+  it('lets the activator find a tool by any name the model saw', async () => {
+    const activator = 'lobe-activator';
+    const api = (name: string) => ({ description: name, name, parameters: {} });
+    const remote = {
+      api: [api('look_up'), api('note')],
+      identifier: 'remote.notes',
+      meta: { title: 'Notes' },
+      systemRole: 'Long.',
+      type: 'mcp',
+    };
+    const manifestMap = {
+      [activator]: { api: [api('activateTools')], identifier: activator, meta: {} },
+      [remote.identifier]: remote,
+    };
+    const { operationToolSet } = fullState();
+    const state = fullState({
+      activatedStepTools: [],
+      operationToolSet: { ...operationToolSet!, manifestMap } as never,
+    });
+    const run: Execute = async (context) =>
+      (await activatorRuntime.factory(context)).activateTools(JSON.parse(tool.arguments));
+    const tool = {
+      ...call,
+      apiName: 'activateTools',
+      arguments: JSON.stringify({ identifiers: ['look_up'] }),
+      identifier: activator,
+    };
+    // As the engine sends it: what the activator reads, and no more.
+    const knownTools = Object.fromEntries(
+      Object.values(manifestMap).map(({ api, identifier, meta, ...rest }) => [
+        identifier,
+        {
+          api: api.map(({ name }) => ({ name })),
+          identifier,
+          meta,
+          ...pick(rest as { type?: string }, ['type']),
+        },
+      ]),
+    );
+    const before = await previous(state, run, undefined, tool);
+    const after = await current(state, run, { step: { knownTools } as never, tool });
+    expect(before.row!.content).toContain('remote.notes.look_up, remote.notes.note');
+    expect(comparableRow(after.row)).toEqual(comparableRow(before.row));
   });
 
   const work = { externalId: 'doc', type: 'unsupported' } as never;

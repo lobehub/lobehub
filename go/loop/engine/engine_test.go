@@ -346,6 +346,40 @@ func TestTheModelPicksADevice(t *testing.T) {
 		`[{"id":"laptop","platform":"linux","systemInfo":{"homePath":"/me","workingDirectory":"/work"}},"personal"]`)
 }
 
+// The activator finds a tool by the names the model saw, also one that is not
+// offered yet. No other tool needs to know the rest.
+func TestTheActivatorKnowsTheOtherTools(t *testing.T) {
+	w := newWorld(t)
+	r := w.request()
+	add := func(manifest string) {
+		id := str(must(js.Parse(manifest)).(object).Get("identifier"))
+		r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{Identifier: id, ManifestJson: manifest, Source: "builtin", Executor: "server"})
+	}
+	add(`{"identifier":"lobe-activator","type":"builtin","meta":{"title":"Activator"},"api":[{"name":"activateTools","description":"Activates","parameters":{"type":"object","properties":{}}}]}`)
+	add(`{"identifier":"remote","type":"mcp","meta":{"title":"Remote","avatar":"R"},"systemRole":"Long.","api":[{"name":"look_up","description":"Looks","parameters":{"type":"object","properties":{"q":{"type":"string"}}}}]}`)
+	r.Toolset.Tools[0].ManifestJson = `{"identifier":"files","api":[{"name":"read","description":"Reads","parameters":{"type":"object","properties":{}}}]}`
+	r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, "lobe-activator")
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", `{"deferredManifests":{"later":{"identifier":"later","type":"builtin","meta":{},"api":[]}},`, 1)
+	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		c, err := says("", `write {"identifiers":["look_up"]}`)(ctx, r)
+		obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "lobe-activator____activateTools____builtin")
+		return c, err
+	}, says("", `read {}`), says("done")}
+	w.tools["activateTools"], w.tools["read"] = gives("x"), gives("x")
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.calls), 2)
+	known := func(i int) any {
+		return obj(must(js.Parse(w.calls[i].GetRuntimeJson())).(object).Get("step")).Get("knownTools")
+	}
+	w.equal(string(js.Stringify(known(0))), `{"files":{"api":[{"name":"read"}],"identifier":"files","meta":{}},`+
+		`"lobe-activator":{"api":[{"name":"activateTools"}],"identifier":"lobe-activator","meta":{"title":"Activator"},"type":"builtin"},`+
+		`"remote":{"api":[{"name":"look_up"}],"identifier":"remote","meta":{"title":"Remote"},"type":"mcp"},`+
+		`"later":{"api":[],"identifier":"later","meta":{},"type":"builtin"}}`)
+	w.equal(js.IsUndefined(known(1)), true)
+}
+
 func TestADeviceCallMovesToAnotherWorker(t *testing.T) {
 	w := newWorld(t)
 	r := w.request()

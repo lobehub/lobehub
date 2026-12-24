@@ -391,7 +391,11 @@ func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
 	if tool := t.plan.known[identifier]; onDevice || tool == nil || tool.GetManifestJson() != "" {
 		manifest = string(js.Stringify(t.manifest(call)))
 	}
-	runtime := js.Obj("run", js.Coalesce(t.plan.materials.Get("toolRun"), js.Undefined), "step", t.toolFacts(s, i))
+	facts := t.toolFacts(s, i)
+	if known := rules.ActivatorFacts(t.runState(), identifier); known != nil {
+		facts.Set("knownTools", known)
+	}
+	runtime := js.Obj("run", js.Coalesce(t.plan.materials.Get("toolRun"), js.Undefined), "step", facts)
 	if onDevice {
 		runtime.Set("device", t.deviceFacts(call))
 	}

@@ -162,14 +162,17 @@ export function toolState(call: Pick<ToolCall, 'operation' | 'run' | 'step'>): A
 
 /**
  * Definitions a tool may look at. Only its own is complete. Of the others,
- * tools only ask whether the run knows them.
+ * tools only ask whether the run knows them. The activator also finds them by
+ * the names of their APIs, which the engine sends with its calls.
  */
 function manifestMap(call: ToolCall): Record<string, LobeToolManifest> {
   const { request, run, step } = call;
   const known = [...run.tools.knownIds, ...(step.activatedToolIds ?? [])];
-  const map = Object.fromEntries(
-    known.map((id) => [id, builtinManifest(id) ?? { api: [], identifier: id, meta: {} }]),
-  ) as Record<string, LobeToolManifest>;
+  const map: Record<string, LobeToolManifest> = step.knownTools
+    ? { ...step.knownTools }
+    : Object.fromEntries(
+        known.map((id) => [id, builtinManifest(id) ?? { api: [], identifier: id, meta: {} }]),
+      );
 
   const own: LobeToolManifest | undefined = request.manifestJson
     ? JSON.parse(request.manifestJson)

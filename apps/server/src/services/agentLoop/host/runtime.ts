@@ -95,6 +95,11 @@ export interface ToolStepFacts {
   /** Whose device that is. Only read together with `device`. */
   deviceScope?: 'personal' | 'workspace';
   discoveredAgentFiles?: DiscoveredAgentFiles;
+  /**
+   * Every tool the run knows, as far as the activator looks at one. Only sent
+   * with its calls, and complete there.
+   */
+  knownTools?: Record<string, LobeToolManifest>;
   /** `batch` when the model asked for several server tools at once. */
   mode: 'batch' | 'single';
   model: string;
@@ -129,6 +134,17 @@ const runtimeSchema = z.object({
         instructionPaths: z.array(z.string()),
         skills: z.array(object),
       })
+      .optional(),
+    knownTools: z
+      .record(
+        z.string(),
+        z.looseObject({
+          api: z.array(z.looseObject({ name: z.string() })),
+          identifier: z.string(),
+          meta: object,
+          type: z.string().optional(),
+        }),
+      )
       .optional(),
     mode: z.enum(['single', 'batch']),
     model: z.string(),
