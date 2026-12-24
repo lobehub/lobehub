@@ -12,7 +12,6 @@ import { log } from '../utils/logger';
 import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/account';
 import { registerAgentConnectCommand } from './agent/connect';
 import { registerAgentExecCommand } from './agent/exec';
-import { registerAgentInputCommand } from './agent/input';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
 import { registerAgentRunCommand } from './agent/run';
@@ -468,7 +467,6 @@ export function registerAgentCommand(program: Command) {
   // ── exec ─────────────────────────────────────────────
 
   registerAgentExecCommand(agent);
-  registerAgentInputCommand(agent);
 
   // ── pin / unpin ─────────────────────────────────────
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { chatTopicMetadataUpdateSchema } from '../topic/topic';
 import {
-  loopActionClaimInputSchema,
+  loopClaimInputSchema,
   loopCommandInputSchema,
   loopContextSchema,
   loopViewEventSchema,
@@ -63,29 +63,21 @@ describe('loop v1 input validation', () => {
     expect(chatTopicMetadataUpdateSchema.safeParse({ harness: 'legacy' }).success).toBe(false);
     expect(chatTopicMetadataUpdateSchema.safeParse({ harness: null }).success).toBe(false);
   });
-  it('requires command input appropriate to the command', () => {
-    const key = { commandId: 'c', generation: 2 };
-    expect(loopCommandInputSchema.safeParse({ ...key, kind: 'switch', model: 'm' }).success).toBe(
-      false,
-    );
-    expect(
-      loopCommandInputSchema.safeParse({ ...key, kind: 'switch', model: 'm', provider: 'p' })
-        .success,
-    ).toBe(true);
-    expect(
-      loopCommandInputSchema.safeParse({ ...key, kind: 'steer', text: 'try this' }).success,
-    ).toBe(false);
-    expect(
-      loopCommandInputSchema.safeParse({ ...key, kind: 'followUp', text: 'please continue' })
-        .success,
-    ).toBe(false);
+  it('only accepts commands about the turn itself', () => {
+    const commandId = 'c';
+    const accepts = (command: object) =>
+      loopCommandInputSchema.safeParse({ commandId, ...command }).success;
+    expect(accepts({ kind: 'stop' })).toBe(true);
+    expect(accepts({ kind: 'switch', model: 'm', provider: 'p' })).toBe(true);
+    expect(accepts({ kind: 'switch', model: 'm' })).toBe(false);
+    // Messages reach a turn in the way they reach the previous engine.
+    expect(accepts({ kind: 'steer', text: 'try this' })).toBe(false);
+    expect(accepts({ kind: 'followUp', text: 'please continue' })).toBe(false);
   });
-  it('requires the original argument digest to claim an action', () => {
-    const key = { claimId: 'c', target: 'tab', version: 1 };
-    expect(loopActionClaimInputSchema.safeParse({ ...key, argsDigest: 'abc' }).success).toBe(false);
-    expect(
-      loopActionClaimInputSchema.safeParse({ ...key, argsDigest: '0'.repeat(64) }).success,
-    ).toBe(true);
+  it('requires a window to name itself to claim a call', () => {
+    const claim = { clientId: 'window', dispatchId: 'answer/0', turnId: 't' };
+    expect(loopClaimInputSchema.safeParse(claim).success).toBe(true);
+    expect(loopClaimInputSchema.safeParse({ ...claim, clientId: '' }).success).toBe(false);
   });
   it('rejects replay cursors with lossy precision', () => {
     const frame = {

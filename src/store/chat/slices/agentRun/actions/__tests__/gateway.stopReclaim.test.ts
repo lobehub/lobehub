@@ -7,7 +7,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { GatewayConnection } from '../transports/gateway/gateway';
 import { GatewayActionImpl } from '../transports/gateway/gateway';
 
-const loop = vi.hoisted(() => ({ view: vi.fn(), command: vi.fn() }));
+const loop = vi.hoisted(() => ({ command: vi.fn() }));
 vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => loop }));
 
 const reclaimServerQueuedMessages = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -228,10 +228,9 @@ const startRun = async (
     success: true,
   });
   const run = go
-    ? { ...serverResult, engine: 'go-v1' as const, generation: 2, turnId: 'turn-1' }
+    ? { ...serverResult, engine: 'go-v1' as const, generation: 2, turnId: serverResult.operationId }
     : serverResult;
   vi.mocked(aiAgentService.execAgentTask).mockResolvedValue(run);
-  loop.view.mockResolvedValue({ ...run, scope: 'owner' });
 
   if (stoppedApproval) {
     await action.executeGatewayAgent({
@@ -291,10 +290,10 @@ describe('stopping a Gateway run', () => {
     async (reconnect) => {
       const { handler } = await startRun({}, { go: true, reconnect });
       await handler();
-      expect(loop.command).toHaveBeenCalledWith(
-        'turn-1',
-        expect.objectContaining({ kind: 'stop', generation: 2 }),
-      );
+      expect(loop.command).toHaveBeenCalledExactlyOnceWith(serverResult.operationId, {
+        commandId: expect.any(String),
+        kind: 'stop',
+      });
       expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
       expect(reclaimServerQueuedMessages).not.toHaveBeenCalled();
     },

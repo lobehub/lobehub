@@ -81,7 +81,6 @@ import {
   waitForGatewayConnected,
 } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
-import { notifyLoopSuccessor } from './loopApprovalHints';
 import { createLoopSession, measureLoopStart } from './loopSession';
 import { createVisitorLoop } from './loopVisitor';
 import {
@@ -197,7 +196,7 @@ export class GatewayActionImpl {
    * Mirror the hub's `op_lifecycle` notices into `gatewayFeed`. Attached once
    * per mux: the feed is connection-level, not per subscription.
    */
-  #attachGatewayFeed = (mux: GatewayMuxClient, owner?: GatewayMuxIdentity): void => {
+  #attachGatewayFeed = (mux: GatewayMuxClient): void => {
     if (this.#feedAttachedMuxes.has(mux)) return;
     this.#feedAttachedMuxes.add(mux);
     mux.on('lifecycle', (lifecycle: MuxOpLifecycleMessage) => {
@@ -219,10 +218,6 @@ export class GatewayActionImpl {
         false,
         'gateway/lifecycle',
       );
-      if (lifecycle.meta?.originActionId) {
-        if (owner) notifyLoopSuccessor(lifecycle.meta, owner.workspaceId);
-        return;
-      }
       // The hub repeats a status on every stored change; act on transitions only.
       if (lifecycle.status !== previousStatus) this.#followUnownedRun(lifecycle);
     });
@@ -417,10 +412,7 @@ export class GatewayActionImpl {
     let muxClient: OperationClient | undefined;
     if (useGatewayMux) {
       const mux = this.resolveGatewayMux(muxIdentity);
-      this.#attachGatewayFeed(
-        mux,
-        go && !muxIdentity.observedOperationId && !agentShareId ? muxIdentity : undefined,
-      );
+      this.#attachGatewayFeed(mux);
       if (!go) this.#attachMuxFallback(mux, muxIdentity);
       // The mux mints its own token via `getToken` on every dial, so `token`
       // is unused here and `auth_expired` never fires on this client.
@@ -454,12 +446,34 @@ export class GatewayActionImpl {
         token,
       });
 
+    // Track whether a terminal agent event was received (agent_runtime_end or error),
+    // so we can fire onSessionComplete from the subsequent disconnect.
+    // session_complete is handled separately as an explicit server signal.
+    let receivedTerminalEvent = false;
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
+    // The previous engine ends a run that waits for a person, and starts another
+    // one for the answer. A Go turn goes on, so its stream is ended here.
+    const onParked = () => {
+      if (superseded || receivedTerminalEvent) return;
+      receivedTerminalEvent = true;
+      eventBuffer.push({
+        data: { reason: 'waiting_for_human' },
+        operationId,
+        stepIndex: 0,
+        timestamp: Date.now(),
+        type: 'agent_runtime_end',
+      });
+      client.disconnect();
+    };
     const loop =
-      go && !agentShareId ? createLoopSession(this.#get, params, eventBuffer.push) : undefined;
+      go && !agentShareId
+        ? createLoopSession(this.#get, params, eventBuffer.push, onParked)
+        : undefined;
     if (loop) client.on('connected', loop.connected);
     const visitor =
-      go && agentShareId ? createVisitorLoop(this.#get, params, eventBuffer.push) : undefined;
+      go && agentShareId
+        ? createVisitorLoop(this.#get, params, eventBuffer.push, onParked)
+        : undefined;
 
     // Track connection in store
     this.#set(
@@ -497,10 +511,6 @@ export class GatewayActionImpl {
       );
     });
 
-    // Track whether a terminal agent event was received (agent_runtime_end or error),
-    // so we can fire onSessionComplete from the subsequent disconnect.
-    // session_complete is handled separately as an explicit server signal.
-    let receivedTerminalEvent = false;
     let terminalSucceeded = false;
     let sessionCompleted = false;
     const resync = createSessionEndResync(operationId, (event) => eventBuffer.push(event));
@@ -1310,6 +1320,7 @@ export class GatewayActionImpl {
     this.#get().connectToGateway({
       engine: result.engine,
       threadId: resolvedMessageContext.threadId,
+      answered: !!(precreatedResult || resumeApproval || resumeApprovals || resumeToolResult),
       // This tab started the run: it owns the run's local tool execution.
       executor: true,
       gatewayUrl: agentGatewayUrl,

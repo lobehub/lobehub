@@ -50,7 +50,6 @@ describe('scoped context preview', () => {
         model: 'model',
         provider: 'local',
         topicId: 'topic',
-        parentMessageId: 'first',
       },
     };
     client.context.mockReset().mockImplementation(async (operationId: string) => ({
@@ -83,7 +82,7 @@ describe('scoped context preview', () => {
     const { result, rerender, unmount } = renderBudget();
     await waitFor(() => expect(client.preview).toHaveBeenCalledOnce());
     const signal = client.preview.mock.calls[0][1] as AbortSignal;
-    request = { ...request, query: { ...request.query, parentMessageId: 'other' } };
+    request = { ...request, query: { ...request.query, threadId: 'other' } };
     rerender();
     await waitFor(() => expect(result.current.data?.preview.model).toBe('active-preview'));
     expect(signal.aborted).toBe(true);
@@ -91,7 +90,7 @@ describe('scoped context preview', () => {
       first.resolve(budget('late'));
     });
     expect(result.current.data?.preview.model).toBe('active-preview');
-    expect(client.preview.mock.calls[1][0]).toMatchObject({ parentMessageId: 'other' });
+    expect(client.preview.mock.calls[1][0]).toMatchObject({ threadId: 'other' });
     request = { ...request, operationId: 'next' };
     client.preview.mockImplementationOnce(() => new Promise(() => {}));
     rerender();
@@ -131,7 +130,7 @@ describe('scoped context preview', () => {
     }
   });
 
-  it.each(['agentId', 'topicId', 'threadId', 'parentMessageId', 'model', 'provider'])(
+  it.each(['agentId', 'topicId', 'threadId', 'model', 'provider'])(
     'isolates changes to %s',
     (field) => {
       expect(

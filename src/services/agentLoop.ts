@@ -1,27 +1,15 @@
 import {
-  type LoopActionClaimInput,
-  loopActionClaimInputSchema,
-  loopActionClaimResultSchema,
-  type LoopActionDecision,
-  loopActionDecisionSchema,
   type LoopBrowserTiming,
   loopBrowserTimingSchema,
+  type LoopClaimInput,
+  type LoopClientResult,
+  loopClientResultSchema,
+  loopClientToolSchema,
   type LoopCommandInput,
   loopCommandInputSchema,
-  loopCommandResultSchema,
-  type LoopCompactionInput,
-  loopCompactionInputSchema,
-  loopCompactionResultSchema,
   loopContextSchema,
   loopContextSummarySchema,
-  loopPendingActionsSchema,
-  type LoopReceiptInput,
-  loopReceiptInputSchema,
-  loopReceiptResultSchema,
-  type LoopToolAnswer,
-  loopToolAnswerResultSchema,
-  loopToolAnswerSchema,
-  loopToolInputSchema,
+  loopThreadOperationSchema,
   loopViewSnapshotSchema,
 } from '@lobechat/types';
 import { z } from 'zod';
@@ -31,12 +19,9 @@ import { scopedLambdaClient } from '@/libs/trpc/client';
 
 import { createClientHeaders, createHeaderWithAuth } from './_auth';
 
-export type PendingLoopAction = z.infer<typeof loopPendingActionsSchema>['items'][number];
-
 export interface LoopPreviewQuery {
   agentId: string;
   model: string;
-  parentMessageId?: string;
   provider: string;
   threadId?: string | null;
   topicId?: string | null;
@@ -48,13 +33,12 @@ export class LoopRequestError extends Error {
   }
 }
 
-// Collapse tRPC transport errors to status only. An input challenge can
-// contain a private URL or schema, neither belongs in a displayed error.
+// Collapse tRPC transport errors to status only. What the engine answered
+// does not belong in a displayed error.
 async function request<T>(
   send: () => Promise<unknown>,
   schema: z.ZodType<T>,
   signal?: AbortSignal,
-  retry = true,
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     let result: unknown;
@@ -74,7 +58,7 @@ async function request<T>(
       const transient = status
         ? [502, 503, 504].includes(status)
         : error instanceof TypeError || transport?.cause instanceof TypeError;
-      if (!attempt && retry && transient) continue;
+      if (!attempt && transient) continue;
       throw new LoopRequestError(status ?? 503);
     }
     return schema.parse(result);
@@ -123,51 +107,18 @@ export const createLoopClient = (workspaceId?: string | null) => {
   return {
     timing: (operationId: string, timing: LoopBrowserTiming) =>
       sendTiming(workspaceId, operationId, loopBrowserTimingSchema.parse(timing)),
-    actions: (topicId: string, threadId?: string | null, signal?: AbortSignal) =>
+    claim: (input: LoopClaimInput, signal?: AbortSignal) =>
       request(
-        () =>
-          agentLoop.pendingActions.query({ topicId, threadId: threadId ?? undefined }, { signal }),
-        loopPendingActionsSchema,
+        () => agentLoop.claim.mutate(input, { signal }),
+        loopClientToolSchema.nullable(),
         signal,
       ),
-    toolInput: (actionId: string, signal?: AbortSignal) =>
-      request(
-        () => agentLoop.getInput.query({ actionId }, { signal }),
-        loopToolInputSchema,
-        signal,
-      ),
-    answer: (actionId: string, input: LoopToolAnswer, signal?: AbortSignal) => {
-      const body = loopToolAnswerSchema.parse(input);
-      return request(
-        () => agentLoop.answerInput.mutate({ actionId, body }, { signal }),
-        loopToolAnswerResultSchema,
-        signal,
-      );
-    },
-    claim: (actionId: string, input: LoopActionClaimInput, signal?: AbortSignal) => {
-      const body = loopActionClaimInputSchema.parse(input);
-      return request(
-        () => agentLoop.claim.mutate({ actionId, body }, { signal }),
-        loopActionClaimResultSchema,
-        signal,
-      );
-    },
     command: (turnId: string, input: LoopCommandInput, signal?: AbortSignal) => {
       const body = loopCommandInputSchema.parse(input);
       return request(
         () => agentLoop.command.mutate({ turnId, body }, { signal }),
-        loopCommandResultSchema,
+        z.object({ turnId: z.string() }),
         signal,
-      );
-    },
-    compact: (input: LoopCompactionInput, signal?: AbortSignal) => {
-      const body = loopCompactionInputSchema.parse(input);
-      // Manual compaction has no stable command ID.
-      return request(
-        () => agentLoop.compactContext.mutate(body, { signal }),
-        loopCompactionResultSchema,
-        signal,
-        false,
       );
     },
     context: (operationId: string, signal?: AbortSignal) =>
@@ -177,7 +128,7 @@ export const createLoopClient = (workspaceId?: string | null) => {
         signal,
       ),
     preview: (
-      { agentId, model, provider, topicId, threadId, parentMessageId }: LoopPreviewQuery,
+      { agentId, model, provider, topicId, threadId }: LoopPreviewQuery,
       signal?: AbortSignal,
     ) => {
       // Keep the unsent prompt and attachment contents in the editor.
@@ -187,7 +138,6 @@ export const createLoopClient = (workspaceId?: string | null) => {
         provider,
         topicId: topicId || undefined,
         threadId: threadId || undefined,
-        parentMessageId: topicId ? parentMessageId : undefined,
       };
       return request(
         () => agentLoop.previewContext.query(query, { signal }),
@@ -195,22 +145,20 @@ export const createLoopClient = (workspaceId?: string | null) => {
         signal,
       );
     },
-    decide: (actionId: string, input: LoopActionDecision, signal?: AbortSignal) => {
-      const body = loopActionDecisionSchema.parse(input);
+    receipt: (input: LoopClientResult, signal?: AbortSignal) => {
+      const body = loopClientResultSchema.parse(input);
       return request(
-        () => agentLoop.decision.mutate({ actionId, body }, { signal }),
-        loopCommandResultSchema,
+        () => agentLoop.receipt.mutate(body, { signal }),
+        z.object({ taken: z.boolean() }),
         signal,
       );
     },
-    receipt: (actionId: string, input: LoopReceiptInput, signal?: AbortSignal) => {
-      const body = loopReceiptInputSchema.parse(input);
-      return request(
-        () => agentLoop.receipt.mutate({ actionId, body }, { signal }),
-        loopReceiptResultSchema,
+    threadRun: (thread: { threadId: string; topicId: string }, signal?: AbortSignal) =>
+      request(
+        () => agentLoop.threadRun.query(thread, { signal }),
+        z.object({ runningOperation: loopThreadOperationSchema.optional() }),
         signal,
-      );
-    },
+      ),
     view: (operationId: string, signal?: AbortSignal) =>
       request(() => agentLoop.view.query(operationId, { signal }), loopViewSnapshotSchema, signal),
   };

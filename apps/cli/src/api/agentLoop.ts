@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { LoopToolAnswer, LoopViewSnapshot } from '@lobechat/types';
-import {
-  loopToolAnswerResultSchema,
-  loopToolInputSchema,
-  loopViewSnapshotSchema,
-} from '@lobechat/types';
+import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
 
 import { getTrpcClient, type TrpcClient } from './client';
 
@@ -53,20 +48,4 @@ export async function readLoopView(
   );
   if (view.operationId !== operationId) throw new Error('Unexpected operation in turn snapshot.');
   return view;
-}
-
-export async function readOrAnswerToolInput(
-  actionId: string,
-  workspaceId?: string,
-  body?: LoopToolAnswer,
-) {
-  if (!actionId || actionId === '.' || actionId === '..' || actionId.length > 512)
-    throw new Error('Invalid action ID.');
-  const { agentLoop } = await getTrpcClient(workspaceId);
-  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  return body
-    ? loopToolAnswerResultSchema.parse(
-        await agentLoop.answerInput.mutate({ actionId, body }, { signal }),
-      )
-    : loopToolInputSchema.parse(await agentLoop.getInput.query({ actionId }, { signal }));
 }

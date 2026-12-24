@@ -94,6 +94,7 @@ import {
   mergeAgentRuntimeInitialContexts,
   resolveActiveTopicDocumentInitialContext,
 } from '@/store/chat/utils/activeTopicDocumentContext';
+import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { branchPrecondition, renderedTail } from '@/store/chat/utils/loopBranch';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -404,7 +405,13 @@ export class ConversationLifecycleActionImpl {
 
     // /compact — directly compress context without sending any message
     if (commandOverrides.triggerCompression) {
-      await this.executeCompression(context, '');
+      const compressContext = { ...context };
+      if (
+        compressContext.topicId &&
+        !hasRunningCompressionOperation(Object.values(this.#get().operations), compressContext)
+      ) {
+        await this.executeCompression(compressContext, '');
+      }
       return;
     }
 

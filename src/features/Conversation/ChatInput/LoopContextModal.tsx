@@ -17,7 +17,7 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
-import { dataSelectors, messageStateSelectors, useConversationStore } from '../store';
+import { dataSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
 import { LoopAttempts } from './LoopAttempts';
 import { includeDraft, inputCapacity, type LoopBudgetDetails } from './loopContext';
@@ -288,19 +288,18 @@ const LoopContextModal = ({
     if (running?.engine === 'go-v1' && (running.threadId ?? null) === (threadId ?? null))
       return running.operationId;
   });
-  const { parentMessageId, operationId } = useConversationStore((s) =>
+  const { operationId } = useConversationStore((s) =>
     visibleLoopBranch(
       dataSelectors.dbMessages(s),
       dataSelectors.displayMessages(s),
       context,
-      (id) => messageStateSelectors.isMessageCreating(id)(s),
       liveId,
     ),
   );
   const loop = session?.operationId === operationId ? session : undefined;
   const view = loop ? snapshot : undefined;
-  const model = view?.context?.model ?? selected.model;
-  const provider = view?.context?.provider ?? selected.provider;
+  const model = view?.model ?? selected.model;
+  const provider = view?.provider ?? selected.provider;
   const client = useMemo(() => loop?.client ?? createLoopClient(workspaceId), [loop, workspaceId]);
   const draft = useChatInputStore((s) => s.markdownContent ?? '');
   const key = messageMapKey(context);
@@ -312,15 +311,12 @@ const LoopContextModal = ({
   const accountId = useUserStore(userProfileSelectors.userId);
   const scope = snapshot?.scope;
   const active = !!loop;
-  const pendingActions = view?.pendingActions ?? [];
   const evidence = JSON.stringify([
     active,
     view?.generation,
     view?.historyRev,
-    view?.context?.attemptId,
-    view?.context?.disposition,
-    view?.context?.evidenceVersion,
-    pendingActions.map((action) => [action.actionId, action.version]),
+    view?.attemptId,
+    view?.openCalls.map(({ dispatchId }) => dispatchId),
   ]);
   const request: LoopBudgetRequest | undefined =
     accountId &&
@@ -335,7 +331,7 @@ const LoopContextModal = ({
           client,
           evidence,
           operationId,
-          query: { agentId, model, provider, topicId, threadId, parentMessageId },
+          query: { agentId, model, provider, topicId, threadId },
         }
       : undefined;
   return (
@@ -381,12 +377,6 @@ const LoopContextModal = ({
                     <Text type={'secondary'}>{t('loop.context.empty')}</Text>
                   )}
                   <LoopAttempts attempts={result.attempts} more={result.moreAttempts} />
-                  {view?.context?.disposition === 'unknown' && (
-                    <Text type={'warning'}>{t('loop.context.unconfirmed')}</Text>
-                  )}
-                  {view?.context?.disposition === 'prepared' && (
-                    <Text type={'secondary'}>{t('loop.context.prepared')}</Text>
-                  )}
                 </>
               )}
             </ScopedBudget>

@@ -3,7 +3,6 @@ import './runtime.testHelper';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { LOADING_FLAT } from '@lobechat/const';
-import type { LoopViewSnapshot } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,7 +27,7 @@ import { modelRequests, registerRequest } from './execution/modelRequests';
 import { releaseWait, waitRecord } from './execution/waits';
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
-import { parkedView, readParkedView } from './parkedView';
+import { type LoopViewSnapshot, parkedView, readParkedView } from './parkedView';
 import { type LoopState, loopState, sha256 } from './state';
 import { archiveRoot } from './traceDestination';
 import { withLockedTurn, writeState } from './transaction';

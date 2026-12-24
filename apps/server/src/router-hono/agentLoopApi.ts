@@ -1,6 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
 
-import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
@@ -14,18 +13,19 @@ import {
   readLoopDeployment,
   traceReadService,
 } from '@/server/modules/AgentLoop/configuration';
-import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
 import { loopHttpApi, ticket } from '@/server/services/agentLoop/api';
-import { appendCommand, replay, scheduleCommand } from '@/server/services/agentLoop/inbox';
-import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
+import { scheduleCommand } from '@/server/services/agentLoop/inbox';
+import { revoked } from '@/server/services/agentLoop/state';
 import {
   resolveTerminalGrant,
   terminalGrantInput,
 } from '@/server/services/agentLoop/terminalGrant';
 import { resolveTraceRequest, traceRequest } from '@/server/services/agentLoop/traceAccess';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
+import { stopTurn } from '@/server/services/agentLoop/turn/stop';
 import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
 import { deviceGatewayServiceAuth } from './agent/middlewares/deviceGatewayServiceAuth';
@@ -149,7 +149,6 @@ const adminInput = z.object({
   deploymentId: z.string().min(1),
   commandId: z.string().min(1).max(128),
   actorId: z.string().min(1).max(256),
-  generation: z.number().int().positive().optional(),
   reason: z.string().trim().min(1).max(512),
 });
 
@@ -193,25 +192,13 @@ app.post('/admin/turns/:turnId/stop', async (c) => {
   const input = adminInput.parse(await c.req.json());
   if (input.deploymentId !== config.LOOP_DEPLOYMENT_ID) revoked();
   const db = await getServerDB();
-  const accepted = await withLockedTurn(db, config, c.req.param('turnId'), async (turn) => {
-    const digest = sha256(JSON.stringify(input));
-    const commandId = 'admin:' + input.commandId;
-    const prior = await replay(turn, commandId, digest);
-    if (prior) return { eventId: undefined, result: prior };
-    if (input.generation !== undefined && input.generation !== turn.state.generation) fenced();
-    return appendCommand(
-      turn,
-      create(CommandSchema, {
-        actorId: 'admin:' + input.actorId,
-        commandId,
-        kind: 'stop',
-        text: input.reason,
-      }),
-      digest,
-    );
+  const turnId = c.req.param('turnId');
+  await stopTurn(turnServices(db, config), turnId, {
+    actorId: 'admin:' + input.actorId,
+    reason: input.reason,
+    signalId: 'admin:' + input.commandId,
   });
-  scheduleCommand(db, config, accepted.eventId);
-  return c.json(accepted.result);
+  return c.json({ turnId });
 });
 
 async function caller(c: Context) {

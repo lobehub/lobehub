@@ -2,6 +2,7 @@ import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-node';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { SignalResponse } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { TurnService } from '@/server/modules/AgentLoop/proto/turn_pb';
 
 /**
@@ -54,3 +55,7 @@ export async function insist<T>(call: () => Promise<T>): Promise<T | undefined> 
       });
     }
 }
+
+/** Why a signal with the status `CONFLICT` was refused. */
+export const conflictOf = ({ currentJson }: Pick<SignalResponse, 'currentJson'>) =>
+  (JSON.parse(currentJson || '{}') as { conflict?: string }).conflict;

@@ -145,7 +145,7 @@ const ownerOf = (db: LobeChatDatabase, { origin }: AgentState): RouteOwner => ({
   workspaceId: origin?.workspaceId ?? undefined,
 });
 
-const mainModel = ({ built, state }: CollectedRun): RouteTarget => {
+export const mainModel = ({ built, state }: CollectedRun): RouteTarget => {
   const { model, provider } = state.modelRuntimeConfig!;
   return { executionModel: built.executionModel ?? model, model, provider };
 };
@@ -258,6 +258,8 @@ export async function buildEstimateRequest(
   input: Omit<RequestInput, 'cause' | 'hookTypes' | 'limits'> & { pendingActions?: number },
 ): Promise<EstimateContextRequest> {
   const { db, pendingActions, place, run } = input;
+  // A conversation that has not begun has no topic yet.
+  const origin = { ...run.state.origin, topicId: run.state.origin?.topicId || 'new' };
   const [context, route] = await Promise.all([
     contextOf({ ...input, hookTypes: [] }),
     routeOf(db, run.state, mainModel(run)),
@@ -266,7 +268,7 @@ export async function buildEstimateRequest(
     context,
     pendingActions: pendingActions ?? 0,
     route,
-    scope: scopeOf(run.state, place),
+    scope: scopeOf({ ...run.state, origin }, place),
     toolset: toolsetOf(run.state),
   });
 }
