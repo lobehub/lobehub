@@ -35,6 +35,7 @@ export enum PortalViewType {
   TaskDetail = 'taskDetail',
   TaskResult = 'taskResult',
   Thread = 'thread',
+  ToolCall = 'toolCall',
   ToolUI = 'toolUI',
   Topic = 'topic',
   TopicComments = 'topicComments',
@@ -145,6 +146,13 @@ export type PortalViewData =
   /** `id` is the layer-specific row id (e.g. a preference id), not the base memory id. */
   | { id: string; layer: LayersEnum; type: PortalViewType.MemoryDetail }
   | { messageId: string; type: PortalViewType.MessageDetail }
+  /** A call that may still be running; `messageId` is the assistant message that made it. */
+  | {
+      identifier: string;
+      messageId: string;
+      toolCallId: string;
+      type: PortalViewType.ToolCall;
+    }
   | {
       identifier: string;
       messageId: string;

@@ -826,6 +826,11 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ messageId, topicId, type: PortalViewType.TopicComments });
   };
 
+  /** Watch a call beside the conversation while it runs. */
+  openToolCall = (call: { identifier: string; messageId: string; toolCallId: string }): void => {
+    this.#get().pushPortalView({ ...call, type: PortalViewType.ToolCall });
+  };
+
   openToolUI = (messageId: string, identifier: string, params?: Record<string, any>): void => {
     this.#get().pushPortalView({ identifier, messageId, params, type: PortalViewType.ToolUI });
   };

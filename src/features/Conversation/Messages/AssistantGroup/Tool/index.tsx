@@ -17,6 +17,8 @@ import { useDensity } from '@/styles/density';
 
 import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { dataSelectors, useConversationStore } from '../../../store';
+import LiveViewButton from '../components/LiveViewButton';
+import { resolveLiveView } from '../liveView';
 import { isImageReadTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
@@ -133,6 +135,8 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   if (!tool) return null;
 
   const isToolDetailExpand = forceShowStreamingRender || showToolRender || showDebug;
+  // Once the call is done, its result has its own way into the panel.
+  const canWatch = isAssistantMessageBusy && !hasFinishedResult && !!resolveLiveView(tool);
   const mountActions = !disableEditing && (actionsArmed || isToolDetailExpand);
 
   const detail = (
@@ -197,16 +201,22 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
         value={isToolDetailExpand ? [id] : []}
         items={[
           {
-            action: mountActions && (
-              <Actions
-                assistantMessageId={assistantMessageId}
-                canToggleCustomToolRender={canToggleCustomToolRender}
-                setShowCustomToolRender={setShowCustomToolRender}
-                setShowDebug={setShowDebug}
-                showCustomToolRender={showCustomToolRender}
-                showDebug={showDebug}
-              />
+            action: (canWatch || mountActions) && (
+              <>
+                {canWatch && <LiveViewButton messageId={assistantMessageId} tool={tool} />}
+                {mountActions && (
+                  <Actions
+                    assistantMessageId={assistantMessageId}
+                    canToggleCustomToolRender={canToggleCustomToolRender}
+                    setShowCustomToolRender={setShowCustomToolRender}
+                    setShowDebug={setShowDebug}
+                    showCustomToolRender={showCustomToolRender}
+                    showDebug={showDebug}
+                  />
+                )}
+              </>
             ),
+            alwaysShowAction: canWatch,
             children: (
               <Flexbox gap={8} paddingBlock={8}>
                 {showDebug && (
