@@ -1,0 +1,95 @@
+// Package caller identifies which internal service sent a request.
+package caller
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"connectrpc.com/connect"
+)
+
+const minTokenLength = 32
+
+type credential struct {
+	name   string
+	digest [sha256.Size]byte
+}
+
+// Credentials are the tokens that callers present.
+type Credentials []credential
+
+// ParseCredentials reads "name=token" pairs separated by commas. Every caller
+// has a token of its own. To replace one without downtime, list the caller
+// twice, with the old and the new token.
+func ParseCredentials(value string) (Credentials, error) {
+	var out Credentials
+	owners := map[[sha256.Size]byte]string{}
+	for i, pair := range strings.Split(value, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		name, token, ok := strings.Cut(pair, "=")
+		name, token = strings.TrimSpace(name), strings.TrimSpace(token)
+		if !ok || name == "" {
+			// The entry can be a bare token, so do not repeat it.
+			return nil, fmt.Errorf("entry %d is not name=token", i+1)
+		}
+		if len(token) < minTokenLength {
+			return nil, fmt.Errorf("the token of %q is shorter than %d characters", name, minTokenLength)
+		}
+		digest := sha256.Sum256([]byte(token))
+		if owner, taken := owners[digest]; taken && owner != name {
+			return nil, fmt.Errorf("%q and %q have the same token", owner, name)
+		}
+		owners[digest] = name
+		out = append(out, credential{name: name, digest: digest})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no caller is configured")
+	}
+	return out, nil
+}
+
+func (c Credentials) identify(token string) (string, bool) {
+	digest := sha256.Sum256([]byte(token))
+	name, found := "", false
+	for _, it := range c {
+		if subtle.ConstantTimeCompare(it.digest[:], digest[:]) == 1 {
+			name, found = it.name, true
+		}
+	}
+	return name, found
+}
+
+type key struct{}
+
+// Name returns the caller of the request, or "" outside of one.
+func Name(ctx context.Context) string {
+	name, _ := ctx.Value(key{}).(string)
+	return name
+}
+
+// Require refuses a request without the token of a known caller.
+func (c Credentials) Require(next http.Handler) http.Handler {
+	errs := connect.NewErrorWriter()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		name, known := c.identify(token)
+		if !ok || !known {
+			err := connect.NewError(connect.CodeUnauthenticated, errors.New("unknown caller"))
+			if errs.IsSupported(r) {
+				_ = errs.Write(w, r, err)
+			} else {
+				http.Error(w, err.Message(), http.StatusUnauthorized)
+			}
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
+	})
+}
