@@ -70,6 +70,8 @@ interface Scenario {
   act?: (stage: Stage) => Promise<unknown>;
   agent?: Partial<typeof agents.$inferInsert>;
   end?: string;
+  /** Adds rows to the conversation before the message is sent. */
+  prepare?: (db: LobeChatDatabase) => Promise<unknown>;
   replies: Reply[];
   send?: Partial<InternalExecAgentParams>;
 }
@@ -197,6 +199,7 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
       updatedAt: now,
       userId,
     });
+    await scenario.prepare?.(db);
     vendor.plan(scenario.replies);
 
     const service = new AiAgentService(db, userId);
@@ -402,6 +405,90 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
           send: { userInterventionConfig: { approvalMode: 'auto-run' } },
         }));
       });
+  });
+
+  describe('answers', { timeout: 120_000 }, () => {
+    it('asks again after the vendor failed', async () => {
+      await compare(() => ({
+        replies: [{ status: 503, text: 'Overloaded' }, { text: 'I can write.' }],
+      }));
+    });
+
+    it('asks again after an answer broke off', async () => {
+      await compare(() => ({
+        replies: [{ cut: 1, text: 'I can' }, { text: 'I can write.' }],
+      }));
+    });
+
+    it('ends with the error of a vendor that refuses', async () => {
+      await compare(() => ({
+        end: 'error',
+        replies: Array.from({ length: 12 }, () => ({ status: 400, text: 'Bad request' })),
+      }));
+    });
+
+    it('ends when the vendor keeps failing', async () => {
+      await compare(() => ({
+        end: 'error',
+        replies: Array.from({ length: 60 }, () => ({ status: 503, text: 'Overloaded' })),
+      }));
+    });
+
+    it('goes on in the next turn', async () => {
+      await compare(() => ({
+        act: async ({ send, until }) => {
+          await until('done');
+          await send({
+            clientIds: {
+              assistantMessageId: `msg_answer_${++played}`,
+              userMessageId: `msg_question_${played}`,
+            },
+            prompt: 'And now?',
+            userInterventionConfig: { approvalMode: 'headless' },
+          });
+        },
+        replies: [{ calls: [look('call_1')] }, { text: 'I can write.' }, { text: 'Nothing.' }],
+      }));
+    });
+
+    it('runs several tools, some of which nobody knows', async () => {
+      await compare(() => ({
+        replies: [
+          {
+            calls: [
+              look('call_1'),
+              { args: {}, id: 'call_2', name: 'nothing____here' },
+              { args: { name: 'x' }, id: 'call_3', name: 'builtin-skills____getSkill' },
+            ],
+          },
+          { calls: [look('call_4')], text: 'Once more.' },
+          { text: 'I can write.' },
+        ],
+      }));
+    });
+
+    it('summarizes a long conversation', async () => {
+      await compare(() => ({
+        prepare: async (db) => {
+          const at = (seconds: number) => ({
+            agentId,
+            createdAt: new Date(now.getTime() - 600_000 + seconds * 1000),
+            topicId,
+            updatedAt: new Date(now.getTime() - 600_000 + seconds * 1000),
+            userId,
+          });
+          for (let index = 0; index < 12; index++)
+            await db.insert(messages).values({
+              ...at(index),
+              content: `Part ${index}. ${'Some words that fill the window. '.repeat(1500)}`,
+              id: `msg_old_${played}_${index}`,
+              parentId: index ? `msg_old_${played}_${index - 1}` : null,
+              role: index % 2 ? 'assistant' : 'user',
+            });
+        },
+        replies: [{ text: 'They talked about words.' }, { text: 'I can write.' }],
+      }));
+    });
   });
 
   describe('control', { timeout: 120_000 }, () => {
