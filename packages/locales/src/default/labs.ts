@@ -57,7 +57,7 @@ export default {
   'features.nightlyReview.desc':
     'Each night, agents look back at the day: they save repeated work as skills, remember your lasting preferences and suggest changes to their prompts. On by default.',
   'features.nightlyReview.note':
-    'Runs model calls each night for agents you used that day and uses a little quota. Each night covers up to 50 conversations. If you turned Self-evolving off, it only saves repeated work as skills.',
+    'Paid plans only. Runs model calls each night for agents you used that day and uses a little quota. Each night covers up to 50 conversations. If you turned Self-evolving off, it only saves repeated work as skills.',
   'features.nightlyReview.title': 'Nightly review',
   'features.selfLearning.desc':
     'Agents learn from your conversations in the background and review their day each night. See the results under Memory → Self-evolving.',
