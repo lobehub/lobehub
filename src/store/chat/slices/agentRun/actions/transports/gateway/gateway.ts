@@ -1480,7 +1480,7 @@ export class GatewayActionImpl {
   watchSubAgentRun = (params: WatchSubAgentRunParams): (() => void) =>
     watchSubAgentRun(this.#get, params, {
       disconnect: this.disconnectFromGateway,
-      gatewayUrl: getGatewayServerConfig()?.agentGatewayUrl,
+      gatewayUrl: operationGatewayUrl(getGatewayServerConfig(), params.engine),
     });
 
   /**

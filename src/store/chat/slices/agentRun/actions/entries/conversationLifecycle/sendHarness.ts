@@ -1,4 +1,4 @@
-import { isHeterogeneousAgentModelId } from '@lobechat/const';
+import { isHeterogeneousAgentModelId, runsExternalAgent } from '@lobechat/const';
 import {
   type ChatTopic,
   type ConversationContext,
@@ -9,6 +9,7 @@ import {
 import { usesGoHarness } from '@/helpers/agentHarness';
 import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { topicService } from '@/services/topic';
+import { getAgentStoreState } from '@/store/agent';
 import { topicSelectors } from '@/store/chat/selectors';
 import {
   type RuntimeSelectionContext,
@@ -93,8 +94,14 @@ export const shouldUseGateway = (
 
 /** A deep link may name a topic outside the paginated sidebar. Resolve its
  * owner before a local runner (or a direct mention) can write a legacy turn.
+ *
+ * @param executorId the agent that answers: another one when it is mentioned directly
  */
-export const resolveSendHarness = async (get: () => ChatStore, context: ConversationContext) => {
+export const resolveSendHarness = async (
+  get: () => ChatStore,
+  context: ConversationContext,
+  executorId: string = context.agentId,
+) => {
   const { agentId, agentShareId, topicId } = context;
   const config = getGatewayServerConfig();
   let boundTopic: ChatTopic | undefined = topicId
@@ -111,6 +118,11 @@ export const resolveSendHarness = async (get: () => ChatStore, context: Conversa
     if (!boundTopic) return { boundTopic, go: false, unavailable: true };
   }
 
-  const go = !agentShareId && usesGoHarness(agentId, topicId, boundTopic?.metadata?.harness);
+  const bound = topicId
+    ? boundTopic?.metadata?.harness === 'go-v1'
+    : // Its own agent creates the topic, whoever answers in it.
+      usesGoHarness(agentId, undefined, undefined);
+  const go =
+    !agentShareId && bound && !runsExternalAgent(getAgentStoreState().agentMap[executorId]);
   return { boundTopic, go, unavailable: go && !config?.goAgentGatewayUrl };
 };

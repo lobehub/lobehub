@@ -800,6 +800,8 @@ export interface ExecVirtualSubAgentParams {
 export interface ExecSubAgentResult {
   /** The assistant message ID created for this run */
   assistantMessageId: string;
+  /** The engine that runs it, absent for the previous one */
+  engine?: AgentHarness;
   /** Error message if execution failed to start */
   error?: string;
   /** Operation ID for tracking execution status */

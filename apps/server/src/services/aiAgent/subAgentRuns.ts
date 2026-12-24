@@ -854,6 +854,7 @@ export const execAgentThreadRun = async (
 
   return {
     assistantMessageId: result.assistantMessageId,
+    ...(result.engine === 'go-v1' && { engine: result.engine }),
     error: result.error,
     operationId: result.operationId,
     success: result.success ?? false,

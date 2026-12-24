@@ -10,6 +10,8 @@ import { acceptsGatewayHandoff, resolveSendHarness } from './sendHarness';
 
 const context = { agentId: 'a', scope: 'main' as const, topicId: 't' };
 const bound = { id: 't', metadata: { harness: 'go-v1' } } as ChatTopic;
+const legacyTopic = { id: 't', metadata: {} } as ChatTopic;
+const onGo = { chatConfig: { newTopicHarness: 'go-v1' } };
 const goConfig = {
   goAgentGatewayAgentIds: ['a'],
   goAgentGatewayUrl: 'https://go.example',
@@ -92,6 +94,25 @@ describe('resolveSendHarness', () => {
       go: false,
       unavailable: false,
     });
+  });
+
+  // The topic decides, whoever owns it: only an external agent leaves the engine.
+  it.each([
+    { go: true, mentioned: {}, owner: {}, topic: bound },
+    { go: false, mentioned: { model: 'codex' }, owner: {}, topic: bound },
+    { go: true, mentioned: {}, owner: { model: 'codex' }, topic: bound },
+    { go: false, mentioned: onGo, owner: onGo, topic: legacyTopic },
+    { go: true, mentioned: {}, owner: onGo, topic: undefined },
+    { go: false, mentioned: onGo, owner: {}, topic: undefined },
+    { go: false, mentioned: { model: 'codex' }, owner: onGo, topic: undefined },
+  ])('runs a mentioned agent on the engine of the topic %#', async (c) => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
+      agentMap: { a: c.owner, b: c.mentioned },
+    } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
+    expect(
+      await resolveSendHarness(store(c.topic), { ...context, topicId: c.topic?.id ?? null }, 'b'),
+    ).toMatchObject({ go: c.go, unavailable: false });
   });
 
   it('resolves a deep link before choosing an execution transport', async () => {
