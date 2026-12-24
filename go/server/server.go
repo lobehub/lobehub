@@ -30,11 +30,14 @@ type timeouts struct {
 	// handle bounds the answer, so a query cannot hold a database connection
 	// forever for a caller that set no deadline.
 	handle time.Duration
+	// write bounds the time until the answer is sent, so a client cannot hold a
+	// connection by not reading it.
+	write time.Duration
 	// grace is how long requests may go on after the process is told to stop.
 	grace time.Duration
 }
 
-var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, grace: 10 * time.Second}
+var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, write: time.Minute, grace: 10 * time.Second}
 
 // Run serves until the process is told to stop. A main package calls it with
 // the slots of its deployment.
@@ -62,7 +65,8 @@ func run(ctx context.Context, slots business.Slots) error {
 	}
 	pool, err := pgxpool.New(ctx, config.DatabaseURL)
 	if err != nil {
-		return err
+		// The cause can repeat the password.
+		return errors.New("the address of the database is not valid")
 	}
 	defer pool.Close()
 	handler, err := Handler(slots, config.Credentials, pool)
@@ -84,7 +88,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 		defer cancel()
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
-	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, IdleTimeout: 2 * time.Minute}
+	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, WriteTimeout: limits.write, IdleTimeout: 2 * time.Minute}
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()

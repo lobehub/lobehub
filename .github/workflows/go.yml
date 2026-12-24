@@ -11,8 +11,11 @@ on:
       - '.github/workflows/go.yml'
       - 'go/**'
       - 'package.json'
+      # Some defaults of the schema come from here.
+      - 'packages/const/src/**'
       - 'packages/database/migrations/**'
       - 'packages/database/src/schemas/**'
+      - 'packages/database/src/types/**'
       - 'packages/proto/**'
       - 'proto/**'
       - 'scripts/exportGoSchema.mts'

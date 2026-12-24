@@ -40,7 +40,7 @@ func receive[T any](t *testing.T, what string, from <-chan T) T {
 
 func TestStopLetsARequestFinish(t *testing.T) {
 	started, finish := make(chan struct{}), make(chan struct{})
-	address, stop, stopped := startServe(t, timeouts{read: time.Minute, handle: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
+	address, stop, stopped := startServe(t, timeouts{read: time.Minute, handle: time.Minute, write: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
 		<-finish
 		_, _ = io.WriteString(w, "done")
@@ -71,7 +71,7 @@ func TestStopLetsARequestFinish(t *testing.T) {
 // waits for it forever.
 func TestStopCancelsARequestThatDoesNotFinish(t *testing.T) {
 	started, canceled := make(chan struct{}), make(chan struct{})
-	address, stop, stopped := startServe(t, timeouts{read: time.Minute, handle: time.Minute, grace: 50 * time.Millisecond}, func(_ http.ResponseWriter, r *http.Request) {
+	address, stop, stopped := startServe(t, timeouts{read: time.Minute, handle: time.Minute, write: time.Minute, grace: 50 * time.Millisecond}, func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-r.Context().Done()
 		close(canceled)
@@ -90,7 +90,7 @@ func TestStopCancelsARequestThatDoesNotFinish(t *testing.T) {
 }
 
 func TestAnUnfinishedBodyDoesNotHoldTheConnection(t *testing.T) {
-	address, _, _ := startServe(t, timeouts{read: 50 * time.Millisecond, handle: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
+	address, _, _ := startServe(t, timeouts{read: 50 * time.Millisecond, handle: time.Minute, write: time.Minute, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	conn, err := net.Dial("tcp", address)
@@ -113,7 +113,7 @@ func TestAnUnfinishedBodyDoesNotHoldTheConnection(t *testing.T) {
 // connection for as long as a lock lasts.
 func TestARequestThatTakesTooLongIsCanceled(t *testing.T) {
 	canceled := make(chan error, 1)
-	address, _, _ := startServe(t, timeouts{read: time.Minute, handle: 50 * time.Millisecond, grace: time.Minute}, func(_ http.ResponseWriter, r *http.Request) {
+	address, _, _ := startServe(t, timeouts{read: time.Minute, handle: 50 * time.Millisecond, write: time.Minute, grace: time.Minute}, func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		canceled <- r.Context().Err()
 	})
@@ -124,5 +124,25 @@ func TestARequestThatTakesTooLongIsCanceled(t *testing.T) {
 	}()
 	if err := receive(t, "cancellation", canceled); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestAClientThatDoesNotReadDoesNotHoldTheConnection(t *testing.T) {
+	gaveUp := make(chan error, 1)
+	address, _, _ := startServe(t, timeouts{read: time.Minute, handle: time.Minute, write: 100 * time.Millisecond, grace: time.Minute}, func(w http.ResponseWriter, _ *http.Request) {
+		// More than the buffers between the two hold.
+		_, err := w.Write(make([]byte, 64<<20))
+		gaveUp <- err
+	})
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: test\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := receive(t, "end of the answer", gaveUp); err == nil {
+		t.Error("the whole answer was sent")
 	}
 }

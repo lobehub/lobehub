@@ -154,6 +154,8 @@ func with(t testing.TB, address, database, role string) string {
 	u, err := url.Parse(address)
 	check(t, err)
 	u.Path = "/" + database
+	// PostgreSQL reads a plus sign as itself, not as a space.
+	u.RawQuery = strings.ReplaceAll(u.RawQuery, "+", "%2B")
 	query := u.Query()
 	// Either of them would win over the path.
 	query.Del("database")
@@ -161,7 +163,6 @@ func with(t testing.TB, address, database, role string) string {
 	if role != "" {
 		query.Set("role", role)
 	}
-	// PostgreSQL reads a plus sign as itself, not as a space.
 	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	return u.String()
 }

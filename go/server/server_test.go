@@ -125,25 +125,16 @@ func TestASlotThatIsNotSetStopsTheStart(t *testing.T) {
 	}
 }
 
-func TestASlotError(t *testing.T) {
-	db := open(t)
-	for _, test := range []struct {
-		name    string
-		err     error
-		code    connect.Code
-		message string
-	}{
-		{"meant for the caller", connect.NewError(connect.CodePermissionDenied, errors.New("not today")), connect.CodePermissionDenied, "not today"},
-		{"unexpected", errors.New("dial tcp 10.0.0.1:5432: refused"), connect.CodeInternal, "the greeting failed"},
-	} {
-		slots := business.Default()
-		slots.Greeting = func(context.Context, string) (string, error) { return "", test.err }
-		address, _ := start(t, db, slots)
-		_, err := say(t.Context(), address, token, "Go")
-		var got *connect.Error
-		if !errors.As(err, &got) || got.Code() != test.code || got.Message() != test.message {
-			t.Errorf("%s: got %v", test.name, err)
-		}
+// The cause can name addresses, also when it is an error of Connect's client.
+func TestASlotErrorStaysHere(t *testing.T) {
+	slots := business.Default()
+	slots.Greeting = func(context.Context, string) (string, error) {
+		return "", connect.NewError(connect.CodeUnavailable, errors.New("dial tcp 10.0.0.1:5432: refused"))
+	}
+	address, _ := start(t, open(t), slots)
+	_, err := say(t.Context(), address, token, "Go")
+	if connect.CodeOf(err) != connect.CodeInternal || strings.Contains(err.Error(), "10.0.0.1") {
+		t.Errorf("got %v", err)
 	}
 }
 

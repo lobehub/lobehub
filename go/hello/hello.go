@@ -30,10 +30,7 @@ func (s *Service) SayHello(ctx context.Context, req *hellov1.SayHelloRequest) (*
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the database did not answer"))
 	}
 	message, err := s.Slots.Greeting(ctx, req.GetName())
-	if refusal := (*connect.Error)(nil); errors.As(err, &refusal) && !connect.IsWireError(err) {
-		return nil, refusal
-	} else if err != nil {
-		// Only a refusal that the slot itself made is written for the caller.
+	if err != nil {
 		slog.ErrorContext(ctx, "greeting", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("the greeting failed"))
 	}

@@ -21,11 +21,14 @@ func TestURLNamesTheDatabaseOfTheTest(t *testing.T) {
 }
 
 func TestURLKeepsTheOtherOptions(t *testing.T) {
-	config, err := pgx.ParseConfig(with(t, "postgres://localhost/postgres?options=-c%20search_path%3Da%2Bb", "test_own", "service"))
+	config, err := pgx.ParseConfig(with(t, "postgres://localhost/postgres?options=-c%20search_path%3Da%2Bb&password=a+b", "test_own", "service"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := config.RuntimeParams["options"]; got != "-c search_path=a+b" {
 		t.Errorf("options: %q", got)
+	}
+	if config.Password != "a+b" {
+		t.Errorf("password: %q", config.Password)
 	}
 }
