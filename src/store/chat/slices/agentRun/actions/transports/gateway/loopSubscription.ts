@@ -13,7 +13,7 @@ const maxPending = 128;
 
 /** What a model request started with. */
 interface Requested {
-  attemptId: string;
+  llmCallId: string;
   model: string;
   provider: string;
 }
@@ -140,9 +140,9 @@ export class LoopSubscription {
 
   /** A turn can change its model between two requests, and no frame of the view tells so. */
   #started({ data }: AgentStreamEvent) {
-    const { attemptId, model, provider } = data ?? {};
-    if (!attemptId || attemptId !== this.#text.attempt || !model || !provider) return;
-    this.#requested = { attemptId, model, provider };
+    const { llmCallId, model, provider } = data ?? {};
+    if (!llmCallId || llmCallId !== this.#text.llmCallId || !model || !provider) return;
+    this.#requested = { llmCallId, model, provider };
     if (this.#showRequested()) this.#notify();
   }
 
@@ -192,7 +192,7 @@ export class LoopSubscription {
       this.#projection = new LoopProjection(snapshot);
       this.#text.seed(this.#projection.view, this.emit);
       // The read may have begun before the request that is shown.
-      if (snapshot.attemptId && this.#text.isPast(snapshot.attemptId)) this.#showRequested();
+      if (snapshot.llmCallId && this.#text.isPast(snapshot.llmCallId)) this.#showRequested();
       const pending = this.#pending;
       this.#pending = [];
       for (const item of pending) {

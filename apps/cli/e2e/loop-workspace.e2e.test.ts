@@ -44,12 +44,12 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
       const summary = await context.json();
       if (scope === 'owner') {
         expect(data.scope).toBe('owner');
-        expect(data.context?.attemptId).toBeTruthy();
-        expect(summary.last?.attemptId).toEqual(data.context?.attemptId);
+        expect(data.context?.llmCallId).toBeTruthy();
+        expect(summary.last?.llmCallId).toEqual(data.context?.llmCallId);
       } else {
         if (scope === 'workspace') expect(data.scope).toBe('workspace');
         expect(data).not.toHaveProperty('context');
-        expect(data).not.toHaveProperty('attemptId');
+        expect(data).not.toHaveProperty('llmCallId');
         expect(summary).not.toHaveProperty('last');
       }
     };

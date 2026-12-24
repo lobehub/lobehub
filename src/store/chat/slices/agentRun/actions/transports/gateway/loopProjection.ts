@@ -14,7 +14,7 @@ export class LoopProjection {
   constructor(snapshot: LoopViewSnapshot) {
     // A restricted socket may share an operation ID with the owner, never
     // their model, their calls or the identity of their request.
-    const { attemptId: _attempt, model: _model, provider: _provider, ...shared } = snapshot;
+    const { llmCallId: _llmCallId, model: _model, provider: _provider, ...shared } = snapshot;
     this.view = snapshot.scope === 'owner' ? snapshot : { ...shared, openCalls: [] };
   }
 

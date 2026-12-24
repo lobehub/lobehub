@@ -38,7 +38,7 @@ const loop = {
   historyRev: 5,
 };
 const live: TurnView = {
-  attemptId: 'attempt',
+  llmCallId: 'call',
   generation: 2,
   historyRev: 7,
   messageId: 'live-answer',
@@ -115,7 +115,7 @@ describe('what a window reads of a turn', () => {
     const view = await turnSnapshot(go, caller, ids.turn);
     expect(loopViewSnapshotSchema.parse(view)).toEqual(view);
     expect(view).toEqual({
-      attemptId: 'attempt',
+      llmCallId: 'call',
       epoch: 3,
       generation: 2,
       historyRev: 7,
@@ -173,7 +173,7 @@ describe('what a window reads of a turn', () => {
     const view = await turnSnapshot(go, { ...stranger, workspaceId }, ids.turn);
     expect(loopViewSnapshotSchema.parse(view)).toEqual(view);
     expect(view).toMatchObject({ openCalls: [], scope: 'workspace', text: 'Half an ans' });
-    for (const key of ['attemptId', 'model', 'provider']) expect(view).not.toHaveProperty(key);
+    for (const key of ['llmCallId', 'model', 'provider']) expect(view).not.toHaveProperty(key);
     expect(go.view).toHaveBeenLastCalledWith({ turnId: ids.turn, visibility: 'visitor' });
   });
 

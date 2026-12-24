@@ -15,9 +15,9 @@ type Services = Pick<TurnServices, 'db' | 'view'>;
 
 /** `GetViewResponse.view_json`. A turn that waits only has the first four. */
 export interface TurnView {
-  attemptId?: string;
   generation?: number;
   historyRev?: number;
+  llmCallId?: string;
   messageId: string;
   model?: string | null;
   openCalls?: LoopOpenCall[];
@@ -76,7 +76,7 @@ export async function turnSnapshot(
   const answer = running && live.messageId ? undefined : await storedAnswer(db, operation);
   return {
     ...(owner && {
-      attemptId: live?.attemptId || undefined,
+      llmCallId: live?.llmCallId || undefined,
       model: live?.model ?? operation.model ?? undefined,
       provider: live?.provider ?? operation.provider ?? undefined,
     }),

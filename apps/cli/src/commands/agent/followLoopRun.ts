@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   type AgentStreamEvent,
   GatewayMuxClient,
-  LoopAttempts,
+  LoopLlmCalls,
   type OperationSubscription,
 } from '@lobechat/agent-gateway-client';
 import type { LoopViewSnapshot } from '@lobechat/types';
@@ -28,23 +28,28 @@ function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
 }
 
 /** Render a continuous prefix only. Replay and snapshot recovery may overlap
- * UTF-8 wire offsets, or a model retry may start a different attempt. */
+ * UTF-8 wire offsets, or a model retry may start a different request. */
 function outputFor(operationId: string, options: Options, isReplaying: () => boolean) {
   const events: AgentStreamEvent[] = [];
   const rendering = createRenderContext();
-  type Prefix = { attempt?: string; bytes: number; replace: boolean; text: string };
+  type Prefix = { llmCallId?: string; bytes: number; replace: boolean; text: string };
   const seen = new Map<string, Prefix>();
   /** The requests made for each message. */
-  const requests = new Map<string, LoopAttempts>();
+  const requests = new Map<string, LoopLlmCalls>();
   const requestsOf = (messageId: string) => {
-    const known = requests.get(messageId) ?? new LoopAttempts(isReplaying);
+    const known = requests.get(messageId) ?? new LoopLlmCalls(isReplaying);
     requests.set(messageId, known);
     return known;
   };
-  const select = (messageId: string, attempt?: string) => {
+  const select = (messageId: string, llmCallId?: string) => {
     const previous = seen.get(messageId);
-    if (previous && (!attempt || previous.attempt === attempt)) return previous;
-    const next = { attempt, bytes: 0, replace: !!previous?.text || !!previous?.replace, text: '' };
+    if (previous && (!llmCallId || previous.llmCallId === llmCallId)) return previous;
+    const next = {
+      llmCallId,
+      bytes: 0,
+      replace: !!previous?.text || !!previous?.replace,
+      text: '',
+    };
     seen.set(messageId, next);
     return next;
   };
@@ -77,12 +82,12 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
   };
   const forward = (wire: AgentStreamEvent) => {
     const data = wire.data ?? {};
-    const attempt = data.attemptId;
+    const { llmCallId } = data;
     const started = wire.type === 'stream_start' && data.assistantMessage?.id;
     if (typeof started === 'string') {
-      if (attempt && !requestsOf(started).start(attempt)) return true;
-      select(started, attempt);
-    } else if (attempt && [...requests.values()].some((known) => known.isPast(attempt)))
+      if (llmCallId && !requestsOf(started).start(llmCallId)) return true;
+      select(started, llmCallId);
+    } else if (llmCallId && [...requests.values()].some((known) => known.isPast(llmCallId)))
       return true;
     if (wire.type !== 'stream_chunk' || data.chunkType !== 'text') {
       emit(wire);
@@ -98,11 +103,11 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
     )
       return false;
     const existing = seen.get(messageId);
-    // An unknown attempt needs a start marker or a host read. A late chunk
+    // An unknown request needs a start marker or a host read. A late chunk
     // must not displace the currently displayed retry.
-    if (existing?.attempt && attempt !== existing.attempt) return false;
-    if (attempt) requestsOf(messageId).see(attempt);
-    const prefix = select(messageId, attempt);
+    if (existing?.llmCallId && llmCallId !== existing.llmCallId) return false;
+    if (llmCallId) requestsOf(messageId).see(llmCallId);
+    const prefix = select(messageId, llmCallId);
     if (textOffset > prefix.bytes) return false;
     const overlap = prefix.bytes - textOffset;
     if (!overlap) {
@@ -118,8 +123,8 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
   return {
     forward,
     snapshot(view: LoopViewSnapshot, final?: AgentRunOutcome) {
-      if (view.messageId && (!view.attemptId || requestsOf(view.messageId).see(view.attemptId))) {
-        const prefix = select(view.messageId, view.attemptId);
+      if (view.messageId && (!view.llmCallId || requestsOf(view.messageId).see(view.llmCallId))) {
+        const prefix = select(view.messageId, view.llmCallId);
         const text = view.text;
         if (text !== prefix.text && (text.startsWith(prefix.text) || final)) {
           if (!text.startsWith(prefix.text)) {
@@ -130,7 +135,7 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
           append(
             prefix,
             event('stream_chunk', {
-              attemptId: view.attemptId,
+              llmCallId: view.llmCallId,
               chunkType: 'text',
               messageId: view.messageId,
             }),

@@ -251,7 +251,7 @@ const LoopContextModal = ({
     active,
     view?.generation,
     view?.historyRev,
-    view?.attemptId,
+    view?.llmCallId,
     view?.openCalls.map(({ dispatchId }) => dispatchId),
   ]);
   const request: LoopBudgetRequest | undefined =

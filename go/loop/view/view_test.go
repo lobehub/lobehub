@@ -378,7 +378,7 @@ func TestRead(t *testing.T) {
 	h.Show("op", piece("tool_calls", []any{js.Obj("id", "t1")}))
 	h.Show("op", engine.Update{Kind: "tool_execute", Data: js.Obj("toolCallId", "t1", "dispatchId", "d")})
 	owner := h.Read("op", "owner", 0)
-	want := `{"status":"running","messageId":"a1","attemptId":"c1","text":"hel","reasoning":"","toolsCalling":[{"id":"t1"}],"model":"m","provider":"p","stepIndex":0,"generation":3,"historyRev":4,"openCalls":[{"toolCallId":"t1","dispatchId":"d","kind":"tool_execute"}]}`
+	want := `{"status":"running","messageId":"a1","llmCallId":"c1","text":"hel","reasoning":"","toolsCalling":[{"id":"t1"}],"model":"m","provider":"p","stepIndex":0,"generation":3,"historyRev":4,"openCalls":[{"toolCallId":"t1","dispatchId":"d","kind":"tool_execute"}]}`
 	if owner.GetViewJson() != want || owner.GetEpoch() != 2 || owner.GetViewSeq() != 2 || len(owner.GetLlmCalls()) != 1 || owner.GetLlmCalls()[0].GetFirstTokenAtMs() == 0 {
 		t.Fatalf("%v", owner)
 	}

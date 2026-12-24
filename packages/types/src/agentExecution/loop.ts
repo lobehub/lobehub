@@ -83,7 +83,7 @@ export type LoopOpenCall = z.infer<typeof loopOpenCallSchema>;
 
 export const loopViewSnapshotSchema = z.object({
   ...viewVersions,
-  attemptId: z.string().optional(),
+  llmCallId: z.string().optional(),
   historyRev: seq,
   messageId: z.string(),
   model: z.string().optional(),

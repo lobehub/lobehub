@@ -1,48 +1,48 @@
-import { type AgentStreamEvent, LoopAttempts } from '@lobechat/agent-gateway-client';
+import { type AgentStreamEvent, LoopLlmCalls } from '@lobechat/agent-gateway-client';
 import type { LoopViewSnapshot } from '@lobechat/types';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
- * Offsets are bytes of UTF-8 within one provider attempt. The REST read can
+ * Offsets are bytes of UTF-8 within one model request. The REST read can
  * overtake a replay batch, or vice versa. Do not append an older prefix twice.
  */
 export class LoopText {
-  readonly #attempts: LoopAttempts;
+  readonly #calls: LoopLlmCalls;
   #bytes = 0;
   #seq = 0;
   #shared?: { messageId: string; text: string };
 
   /** While the gateway replays, a snapshot may be ahead of the stream. */
   constructor(isReplaying?: () => boolean) {
-    this.#attempts = new LoopAttempts(isReplaying);
+    this.#calls = new LoopLlmCalls(isReplaying);
   }
 
   /** The request that is shown. */
-  get attempt(): string | undefined {
-    return this.#attempts.current;
+  get llmCallId(): string | undefined {
+    return this.#calls.current;
   }
 
-  isPast(attemptId: string): boolean {
-    return this.#attempts.isPast(attemptId);
+  isPast(llmCallId: string): boolean {
+    return this.#calls.isPast(llmCallId);
   }
 
   /** Returns false for a missing prefix. A fresh snapshot must fill the gap. */
   forward(event: AgentStreamEvent, emit: (event: AgentStreamEvent) => void): boolean {
-    const { attemptId, chunkType, content, textOffset } = event.data ?? {};
-    if (typeof attemptId !== 'string' || !attemptId) {
+    const { llmCallId, chunkType, content, textOffset } = event.data ?? {};
+    if (typeof llmCallId !== 'string' || !llmCallId) {
       emit(event);
       return true;
     }
     if (event.type === 'stream_start') {
-      const shown = this.#attempts.current;
-      if (!this.#attempts.start(attemptId) || shown === attemptId) return true;
+      const shown = this.#calls.current;
+      if (!this.#calls.start(llmCallId) || shown === llmCallId) return true;
       this.#bytes = 0;
-    } else if (this.#attempts.isPast(attemptId)) return true;
+    } else if (this.#calls.isPast(llmCallId)) return true;
     if (event.type === 'stream_chunk' && chunkType === 'text') {
       if (
-        attemptId !== this.#attempts.current ||
+        llmCallId !== this.#calls.current ||
         !Number.isSafeInteger(textOffset) ||
         textOffset < 0 ||
         textOffset > this.#bytes ||
@@ -67,21 +67,21 @@ export class LoopText {
   }
 
   seed(view: LoopViewSnapshot, emit: (event: AgentStreamEvent) => void) {
-    const { attemptId, messageId, operationId, text } = view;
+    const { llmCallId, messageId, operationId, text } = view;
     if (!messageId || !text) return;
     const meta = { operationId, stepIndex: 0, timestamp: Date.now() };
-    // Workspace and visitor views never carry the provider attempt. Their
+    // Workspace and visitor views never carry the model request. Their
     // authorized snapshots replace a message as a whole, including shorter
     // corrections. The subscription filters stale revisions before this call.
     const owner = view.scope === 'owner';
     if (owner) {
-      const shown = this.#attempts.current;
-      if (!attemptId || !this.#attempts.see(attemptId)) return;
-      if (attemptId !== shown) {
+      const shown = this.#calls.current;
+      if (!llmCallId || !this.#calls.see(llmCallId)) return;
+      if (llmCallId !== shown) {
         this.#bytes = 0;
         emit({
           ...meta,
-          data: { assistantMessage: { id: messageId }, attemptId },
+          data: { assistantMessage: { id: messageId }, llmCallId },
           type: 'stream_start',
         });
       }
@@ -97,7 +97,7 @@ export class LoopText {
     emit({
       ...meta,
       data: {
-        ...(owner && { attemptId }),
+        ...(owner && { llmCallId }),
         chunkType: 'text',
         content: text,
         messageId,

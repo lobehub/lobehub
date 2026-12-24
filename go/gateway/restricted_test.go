@@ -87,14 +87,14 @@ func TestVisitorSeesTheTurnWithoutWhatItRunsOn(t *testing.T) {
 	s := newTestServer(t)
 	init := Init{OperationID: "op1", UserID: "visitor", Scope: "visitor", StreamID: "s1", Epoch: 1}
 	p := s.publisher(t, init)
-	publish(t, p, "start", json.RawMessage(`{"type":"stream_start","operationId":"op1","secret":"private","data":{"attemptId":"a1","assistantMessage":{"id":"m1","role":"assistant","parentId":"u1","createdAt":7,"model":"private","provider":"private"}}}`))
-	publish(t, p, "chunk", json.RawMessage(`{"type":"stream_chunk","operationId":"op1","stepIndex":2,"timestamp":5,"data":{"attemptId":"a1","chunkType":"reasoning","reasoning":"hm","usage":"private"}}`))
+	publish(t, p, "start", json.RawMessage(`{"type":"stream_start","operationId":"op1","secret":"private","data":{"llmCallId":"a1","assistantMessage":{"id":"m1","role":"assistant","parentId":"u1","createdAt":7,"model":"private","provider":"private"}}}`))
+	publish(t, p, "chunk", json.RawMessage(`{"type":"stream_chunk","operationId":"op1","stepIndex":2,"timestamp":5,"data":{"llmCallId":"a1","chunkType":"reasoning","reasoning":"hm","usage":"private"}}`))
 	publish(t, p, "tool", json.RawMessage(`{"type":"tool_end","operationId":"op1","data":{"result":{"content":"ok","state":[{"totalCost":"private","n":1}]}}}`))
 	ws := s.scopedSocket(t, "visitor", "visitor", "op1")
 	write(t, ws, request{Type: "subscribe", OperationID: "op1"})
 	for _, want := range []string{
-		`{"data":{"assistantMessage":{"createdAt":7,"id":"m1","parentId":"u1","role":"assistant"},"attemptId":"a1"},"operationId":"op1","type":"stream_start"}`,
-		`{"data":{"attemptId":"a1","chunkType":"reasoning","reasoning":"hm"},"operationId":"op1","stepIndex":2,"timestamp":5,"type":"stream_chunk"}`,
+		`{"data":{"assistantMessage":{"createdAt":7,"id":"m1","parentId":"u1","role":"assistant"},"llmCallId":"a1"},"operationId":"op1","type":"stream_start"}`,
+		`{"data":{"chunkType":"reasoning","llmCallId":"a1","reasoning":"hm"},"operationId":"op1","stepIndex":2,"timestamp":5,"type":"stream_chunk"}`,
 		`{"data":{"result":{"content":"ok","state":[{"n":1}]}},"operationId":"op1","type":"tool_end"}`,
 	} {
 		got, _ := json.Marshal(read(t, ws, "agent_event")["event"])

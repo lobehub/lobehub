@@ -49,22 +49,22 @@ const event = (data: unknown, type: AgentStreamEvent['type'] = 'loop_view'): Age
   timestamp: 1,
   type,
 });
-const start = (attemptId = 'a') =>
-  event({ attemptId, assistantMessage: { id: 'm' } }, 'stream_start');
-const chunk = (content: string, textOffset: number, attemptId = 'a') =>
-  event({ attemptId, chunkType: 'text', content, textOffset }, 'stream_chunk');
+const start = (llmCallId = 'a') =>
+  event({ llmCallId, assistantMessage: { id: 'm' } }, 'stream_start');
+const chunk = (content: string, textOffset: number, llmCallId = 'a') =>
+  event({ llmCallId, chunkType: 'text', content, textOffset }, 'stream_chunk');
 
 describe('authorized view', () => {
   it.each(['workspace', 'visitor'])('keeps what only the owner sees out of %s views', (scope) => {
     const state = new LoopProjection({
       ...base,
-      attemptId: 'private',
+      llmCallId: 'private',
       model: 'm',
       openCalls: [call],
       provider: 'p',
       scope,
     });
-    for (const key of ['attemptId', 'model', 'provider'])
+    for (const key of ['llmCallId', 'model', 'provider'])
       expect(state.view).not.toHaveProperty(key);
     expect(state.view.openCalls).toEqual([]);
     expect(
@@ -303,24 +303,24 @@ describe('loop subscription', () => {
   it('immediately clears owner data when a more restricted scope has an older revision', async () => {
     const { client, sub } = create();
     client.view
-      .mockResolvedValueOnce({ ...base, attemptId: 'private' })
+      .mockResolvedValueOnce({ ...base, llmCallId: 'private' })
       .mockResolvedValueOnce({ ...base, epoch: 1, historyRev: 6, scope: 'workspace' });
     sub.refresh();
     await Promise.resolve();
-    expect(sub.getSnapshot()?.attemptId).toBe('private');
+    expect(sub.getSnapshot()?.llmCallId).toBe('private');
     sub.refresh();
     await Promise.resolve();
     expect(sub.getSnapshot()).toMatchObject({ historyRev: 6, scope: 'workspace' });
-    expect(sub.getSnapshot()?.attemptId).toBeUndefined();
+    expect(sub.getSnapshot()?.llmCallId).toBeUndefined();
     sub.dispose();
   });
   describe('that shows a request before the stream gets to it', () => {
-    const shown = { ...base, attemptId: 'b', text: 'new' };
+    const shown = { ...base, llmCallId: 'b', text: 'new' };
     const texts = (sub: LoopSubscription) =>
       vi
         .mocked(sub.emit)
         .mock.calls.map(([{ data, type }]) =>
-          type === 'stream_start' ? data.attemptId : data.content,
+          type === 'stream_start' ? data.llmCallId : data.content,
         );
     const join = async () => {
       const { client, sub } = create();
@@ -374,7 +374,7 @@ describe('loop subscription', () => {
     sub.subscribe(listener);
     client.view.mockResolvedValue({
       ...base,
-      attemptId: 'b',
+      llmCallId: 'b',
       model: 'old',
       provider: 'p',
       text: 'x',
@@ -382,10 +382,10 @@ describe('loop subscription', () => {
     sub.connected();
     await Promise.resolve();
     listener.mockClear();
-    const begin = (attemptId: string, model: string) =>
+    const begin = (llmCallId: string, model: string) =>
       sub.accept(
         event(
-          { assistantMessage: { id: 'm' }, attemptId, model, provider: 'other' },
+          { assistantMessage: { id: 'm' }, llmCallId, model, provider: 'other' },
           'stream_start',
         ),
       );
@@ -419,7 +419,7 @@ describe('loop subscription', () => {
 });
 
 describe('stream and snapshot UTF-8 reconciliation', () => {
-  it('recovers the shared answer without a private attempt identifier', () => {
+  it('recovers the shared answer without the private name of a model request', () => {
     const emit = vi.fn();
     const text = new LoopText();
     const shared = { ...base, scope: 'workspace' as const, text: '共享内容' };
@@ -438,7 +438,7 @@ describe('stream and snapshot UTF-8 reconciliation', () => {
       snapshotSeq: 1,
     });
     expect(emit.mock.calls[2][0].data).toMatchObject({ content: '新结果', snapshotSeq: 2 });
-    expect(JSON.stringify(emit.mock.calls)).not.toContain('attemptId');
+    expect(JSON.stringify(emit.mock.calls)).not.toContain('llmCallId');
   });
   it.each([
     ['😀tail', 2],
@@ -450,17 +450,17 @@ describe('stream and snapshot UTF-8 reconciliation', () => {
     (text, offset) => {
       const cursor = new LoopText();
       const emit = vi.fn();
-      cursor.seed({ ...base, attemptId: 'a', text: '中' }, emit);
+      cursor.seed({ ...base, llmCallId: 'a', text: '中' }, emit);
       expect(cursor.forward(chunk(text, offset), emit)).toBe(false);
       expect(emit).toHaveBeenCalledTimes(2);
       expect(cursor.forward(chunk('😀tail', 3), emit)).toBe(true);
       expect(emit.mock.calls[2][0].data.content).toBe('😀tail');
     },
   );
-  it('clips overlap, deduplicates replayed prefixes and rejects stale attempts', () => {
+  it('clips overlap, deduplicates replayed prefixes and rejects stale requests', () => {
     const cursor = new LoopText(),
       emit = vi.fn();
-    cursor.seed({ ...base, attemptId: 'a', text: '中😀' }, emit);
+    cursor.seed({ ...base, llmCallId: 'a', text: '中😀' }, emit);
     cursor.forward(start(), emit);
     cursor.forward(chunk('中', 0), emit);
     cursor.forward(chunk('😀tail', 3), emit);
@@ -481,7 +481,7 @@ describe('stream and snapshot UTF-8 reconciliation', () => {
       emit = vi.fn();
     cursor.forward(start(), emit);
     cursor.forward(chunk('complete', 0), emit);
-    cursor.seed({ ...base, attemptId: 'a', text: 'comp' }, emit);
+    cursor.seed({ ...base, llmCallId: 'a', text: 'comp' }, emit);
     expect(emit).toHaveBeenCalledTimes(2);
   });
 });

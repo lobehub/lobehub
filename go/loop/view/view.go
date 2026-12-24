@@ -171,7 +171,7 @@ func (l *live) show(u engine.Update) {
 		s.call, s.text, s.reasoning, s.tools = u.Call, nil, nil, nil
 		s.model, s.provider = data.Get("model"), data.Get("provider")
 		l.calls = append(l.calls, &loopv1.LlmCallTiming{LlmCallId: u.Call, IterationNo: uint32(u.Step), State: "sent", StartedAtMs: time.Now().UnixMilli()})
-		data = data.With("attemptId", u.Call)
+		data = data.With("llmCallId", u.Call)
 	case "stream_retry":
 		l.settleCall("failed")
 	case "stream_end":
@@ -179,7 +179,7 @@ func (l *live) show(u engine.Update) {
 		if text, ok := data.Get("finalContent").(string); ok {
 			s.text = []byte(text)
 		}
-		data = data.With("attemptId", u.Call, "messageId", u.Answer)
+		data = data.With("llmCallId", u.Call, "messageId", u.Answer)
 	case "error", "interrupted":
 		// The end says it, once the answer is stored.
 		l.settleCall("failed")
@@ -368,7 +368,7 @@ func (h *Hub) Read(turn, visibility string, after uint64) *loopv1.GetViewRespons
 	if after > 0 && after == seq {
 		return view
 	}
-	data := js.Obj("status", s.status, "messageId", s.answer, "attemptId", s.call, "text", string(s.text), "reasoning", string(s.reasoning), "toolsCalling", append([]any{}, s.tools...),
+	data := js.Obj("status", s.status, "messageId", s.answer, "llmCallId", s.call, "text", string(s.text), "reasoning", string(s.reasoning), "toolsCalling", append([]any{}, s.tools...),
 		"model", s.model, "provider", s.provider, "stepIndex", float64(s.step), "generation", float64(scope.GetGeneration()), "historyRev", float64(scope.GetHistoryRev()))
 	open := make([]any, len(s.open))
 	for i, call := range s.open {

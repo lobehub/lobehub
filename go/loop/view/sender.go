@@ -240,11 +240,11 @@ func (s *sender) encode(i *item) json.RawMessage {
 	case eventItem:
 		name = i.name
 	case textItem:
-		data = js.Obj("attemptId", i.call, "chunkType", "text", "content", i.text, "messageId", i.answer, "textOffset", float64(i.offset))
+		data = js.Obj("llmCallId", i.call, "chunkType", "text", "content", i.text, "messageId", i.answer, "textOffset", float64(i.offset))
 	case reasoningItem:
-		data = js.Obj("attemptId", i.call, "chunkType", "reasoning", "messageId", i.answer, "reasoning", i.text)
+		data = js.Obj("llmCallId", i.call, "chunkType", "reasoning", "messageId", i.answer, "reasoning", i.text)
 	case toolsItem:
-		data = js.Obj("attemptId", i.call, "chunkType", "tools_calling", "messageId", i.answer, "toolsCalling", i.tools)
+		data = js.Obj("llmCallId", i.call, "chunkType", "tools_calling", "messageId", i.answer, "toolsCalling", i.tools)
 	}
 	shown := any(data)
 	if s.visitor {

@@ -136,27 +136,27 @@ describe('followLoopRun', () => {
     expect((await follow()).kind).toBe('interrupted');
   });
 
-  it('switches model attempts on the same message and retains public events exactly once', async () => {
+  it('switches model requests on the same message and retains public events exactly once', async () => {
     mocks.read
-      .mockResolvedValueOnce({ ...view, attemptId: 'a', text: 'first' })
-      .mockResolvedValueOnce({ ...view, attemptId: 'b', status: 'done', text: '新答案' });
+      .mockResolvedValueOnce({ ...view, llmCallId: 'a', text: 'first' })
+      .mockResolvedValueOnce({ ...view, llmCallId: 'b', status: 'done', text: '新答案' });
     const following = follow();
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
     const send = (type: string, data: unknown) =>
       mocks.listeners.get('agent_event')!({ type, data, operationId: 'op' });
     // The gateway did not keep the start of the first one.
     mocks.listeners.get('resume_complete')!({ gap: true });
-    send('stream_start', { attemptId: 'b', assistantMessage: { id: 'msg' } });
-    send('stream_chunk', { ...chunk('新答', 0).data, attemptId: 'b' });
-    send('stream_chunk', { ...chunk('答案', 3).data, attemptId: 'b' });
-    send('stream_chunk', { ...chunk('stale', 5).data, attemptId: 'a' });
+    send('stream_start', { llmCallId: 'b', assistantMessage: { id: 'msg' } });
+    send('stream_chunk', { ...chunk('新答', 0).data, llmCallId: 'b' });
+    send('stream_chunk', { ...chunk('答案', 3).data, llmCallId: 'b' });
+    send('stream_chunk', { ...chunk('stale', 5).data, llmCallId: 'a' });
     send('stream_chunk', {
-      attemptId: 'b',
+      llmCallId: 'b',
       messageId: 'msg',
       chunkType: 'reasoning',
       reasoning: 'summary',
     });
-    send('stream_end', { attemptId: 'b', messageId: 'msg' });
+    send('stream_end', { llmCallId: 'b', messageId: 'msg' });
     send('tool_start', { toolCallId: 'call' });
     send('tool_end', { toolCallId: 'call' });
     send('llm_execute', { privateInput: 'secret' });
@@ -178,22 +178,22 @@ describe('followLoopRun', () => {
       content: '新答',
       replace: true,
       textOffset: 0,
-      attemptId: 'b',
+      llmCallId: 'b',
     });
     expect(events[3].data).toMatchObject({ content: '案', textOffset: 6 });
     expect(events[4].data.reasoning).toBe('summary');
     expect(events.at(-1).data.reason).toBe('done');
   });
 
-  it('stays with the attempt of the snapshot while an earlier one is replayed', async () => {
+  it('stays with the request of the snapshot while an earlier one is replayed', async () => {
     mocks.read
-      .mockResolvedValueOnce({ ...view, attemptId: 'b', text: 'new' })
-      .mockResolvedValueOnce({ ...view, attemptId: 'b', status: 'done', text: 'new answer.' });
+      .mockResolvedValueOnce({ ...view, llmCallId: 'b', text: 'new' })
+      .mockResolvedValueOnce({ ...view, llmCallId: 'b', status: 'done', text: 'new answer.' });
     const following = follow();
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
-    const send = (type: string, data: object, attemptId: string) =>
+    const send = (type: string, data: object, llmCallId: string) =>
       mocks.listeners.get('agent_event')!({
-        data: { ...data, attemptId },
+        data: { ...data, llmCallId },
         operationId: 'op',
         type,
       });
@@ -206,7 +206,7 @@ describe('followLoopRun', () => {
     mocks.listeners.get('resume_complete')!({ gap: false });
     await following;
     const events = JSON.parse(output[0]);
-    expect(events.map((e: any) => [e.data.attemptId, e.data.content])).toEqual([
+    expect(events.map((e: any) => [e.data.llmCallId, e.data.content])).toEqual([
       ['b', 'new'],
       ['b', undefined],
       ['b', ' answer'],
@@ -242,17 +242,17 @@ describe('followLoopRun', () => {
     await following;
   });
 
-  it('does not emit blank JSONL lines when a snapshot supersedes an attempt with the same prefix', async () => {
+  it('does not emit blank JSONL lines when a snapshot supersedes a request with the same prefix', async () => {
     mocks.read
-      .mockResolvedValueOnce({ ...view, attemptId: 'a', text: 'answer' })
-      .mockResolvedValueOnce({ ...view, attemptId: 'b', text: 'answer!', status: 'done' });
+      .mockResolvedValueOnce({ ...view, llmCallId: 'a', text: 'answer' })
+      .mockResolvedValueOnce({ ...view, llmCallId: 'b', text: 'answer!', status: 'done' });
     const following = followLoopRun(client as unknown as TrpcClient, 'op', { jsonl: true });
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
     mocks.listeners.get('agent_event')!({ operationId: 'op', type: 'agent_runtime_end' });
     await following;
     expect(output.map((line) => JSON.parse(line))[1].data).toMatchObject({
       replace: true,
-      attemptId: 'b',
+      llmCallId: 'b',
       content: 'answer!',
       textOffset: 0,
     });

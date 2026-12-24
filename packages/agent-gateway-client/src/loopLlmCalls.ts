@@ -5,7 +5,7 @@
  * before. One that a snapshot named, and whose start did not arrive yet, is
  * newer than whatever the gateway replays until it has replayed everything.
  */
-export class LoopAttempts {
+export class LoopLlmCalls {
   #current?: string;
   #lastStarted?: string;
   /** Requests whose start arrived. */
@@ -20,34 +20,38 @@ export class LoopAttempts {
   }
 
   /** The stream starts a request. False when that one is not to be shown. */
-  start(attempt: string): boolean {
-    if (this.#started.has(attempt)) return attempt === this.#current;
+  start(llmCallId: string): boolean {
+    if (this.#started.has(llmCallId)) return llmCallId === this.#current;
     const isAhead =
-      this.#current !== undefined && this.#current !== attempt && !this.#started.has(this.#current);
-    this.#started.add(attempt);
-    this.#lastStarted = attempt;
+      this.#current !== undefined &&
+      this.#current !== llmCallId &&
+      !this.#started.has(this.#current);
+    this.#started.add(llmCallId);
+    this.#lastStarted = llmCallId;
     if (isAhead && this.isReplaying()) return false;
-    this.#show(attempt);
+    this.#show(llmCallId);
     return true;
   }
 
   /** A snapshot names a request. False when a newer one is shown already. */
-  see(attempt: string): boolean {
-    if (attempt === this.#current) return true;
-    if (this.#left.has(attempt)) return false;
-    if (this.#started.has(attempt) && attempt !== this.#lastStarted) return false;
-    this.#show(attempt);
+  see(llmCallId: string): boolean {
+    if (llmCallId === this.#current) return true;
+    if (this.#left.has(llmCallId)) return false;
+    if (this.#started.has(llmCallId) && llmCallId !== this.#lastStarted) return false;
+    this.#show(llmCallId);
     return true;
   }
 
   /** Whether a request came before the one that is shown. */
-  isPast(attempt: string): boolean {
-    return attempt !== this.#current && (this.#left.has(attempt) || this.#started.has(attempt));
+  isPast(llmCallId: string): boolean {
+    return (
+      llmCallId !== this.#current && (this.#left.has(llmCallId) || this.#started.has(llmCallId))
+    );
   }
 
-  #show(attempt: string) {
-    if (this.#current !== undefined && this.#current !== attempt) this.#left.add(this.#current);
-    this.#left.delete(attempt);
-    this.#current = attempt;
+  #show(llmCallId: string) {
+    if (this.#current !== undefined && this.#current !== llmCallId) this.#left.add(this.#current);
+    this.#left.delete(llmCallId);
+    this.#current = llmCallId;
   }
 }

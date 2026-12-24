@@ -1,6 +1,6 @@
 export { AgentStreamClient } from './client';
 export { sanitizeAgentInterventionRequestForReview } from './intervention';
-export { LoopAttempts } from './loopAttempts';
+export { LoopLlmCalls } from './loopLlmCalls';
 export {
   MirroredTerminalEchoGuard,
   type MirroredTerminalEchoProtocol,

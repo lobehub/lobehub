@@ -24,7 +24,7 @@ const updated = (status: string) =>
     viewSeq: 1,
   });
 const chunk = (textOffset: number, content: string) =>
-  event('stream_chunk', { attemptId: 'a1', chunkType: 'text', content, textOffset });
+  event('stream_chunk', { llmCallId: 'a1', chunkType: 'text', content, textOffset });
 
 const refreshMessages = vi.fn();
 const emit = vi.fn();
@@ -68,7 +68,7 @@ describe('a share visitor on a go-v1 run', () => {
 
   it('streams the reply and drops what a replay repeats', () => {
     const accept = visitor();
-    accept(event('stream_start', { assistantMessage: { id: 'm1' }, attemptId: 'a1' }));
+    accept(event('stream_start', { assistantMessage: { id: 'm1' }, llmCallId: 'a1' }));
     accept(chunk(0, 'Hello'));
     accept(chunk(0, 'Hello'));
     accept(chunk(3, 'lo there'));
@@ -81,7 +81,7 @@ describe('a share visitor on a go-v1 run', () => {
 
   it('skips text whose beginning it never received', () => {
     const accept = visitor();
-    accept(event('stream_start', { assistantMessage: { id: 'm1' }, attemptId: 'a1' }));
+    accept(event('stream_start', { assistantMessage: { id: 'm1' }, llmCallId: 'a1' }));
     accept(chunk(40, 'the middle'));
     expect(emit).toHaveBeenCalledTimes(1);
   });
