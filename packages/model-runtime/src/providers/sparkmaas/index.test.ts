@@ -125,16 +125,20 @@ describe('SparkMaaS HTTP integration', () => {
         () => Response.json(completion),
         'https://relay.example/v2',
       );
+      const model = 'spark-x2.6';
       const extended = applyModelExtendParams({
         chatConfig: { thinking: type },
         extendParams: ['thinking'],
+        model,
       });
+      expect(extended).toEqual({ thinking: { type } });
       await runtime.chat({
-        ...extended,
         apiMode: 'responses',
         messages,
-        model: 'spark-x2.6',
+        model,
         stream: false,
+        // Spark also accepts the UI's 'auto' mode, which the shared payload type omits.
+        thinking: extended.thinking as ChatStreamPayload['thinking'],
       });
       expect(requests[0].url).toBe('https://relay.example/v2/chat/completions');
       expect(requests[0].body.thinking).toEqual({ type });
