@@ -175,15 +175,15 @@ describe('nightly review source handler', () => {
   });
 
   describe('saving a repeated job as a skill', () => {
-    const labs = (enabled: boolean) => ({ isSelfLearningEnabled: vi.fn(async () => enabled) });
+    const turnedOff = (off: boolean) => ({ hasTurnedSelfLearningOff: vi.fn(async () => off) });
 
     /**
-     * Nightly review is on for everyone, but a user who never opted into Self-evolving only gets
-     * a repeated job saved: no review run, so no memory writes or prompt proposals.
+     * Nightly review is on for everyone, but a user who switched Self-evolving off only gets a
+     * repeated job saved: no review run, so no memory writes or prompt proposals.
      */
-    it('only starts the skill run for a user without Self-evolving', async () => {
+    it('only starts the skill run for a user who switched Self-evolving off', async () => {
       const deps = createDependencies({
-        ...labs(false),
+        ...turnedOff(true),
         curateRepeatedJob: vi.fn(async () => ({ operationId: 'op-skill' })),
       });
 
@@ -205,7 +205,7 @@ describe('nightly review source handler', () => {
 
     it('does nothing for that user on a night without a repeated job', async () => {
       const deps = createDependencies({
-        ...labs(false),
+        ...turnedOff(true),
         curateRepeatedJob: vi.fn(async () => undefined),
       });
 
@@ -218,9 +218,9 @@ describe('nightly review source handler', () => {
       });
     });
 
-    it('runs both the skill run and the review for users who turned Self-evolving on', async () => {
+    it('runs both the skill run and the review for users who did not switch Self-evolving off', async () => {
       const deps = createDependencies({
-        ...labs(true),
+        ...turnedOff(false),
         curateRepeatedJob: vi.fn(async () => ({ operationId: 'op-skill' })),
       });
 
@@ -234,10 +234,22 @@ describe('nightly review source handler', () => {
       });
     });
 
+    it('reviews a night without a repeated job for users who did not switch Self-evolving off', async () => {
+      const deps = createDependencies({
+        ...turnedOff(false),
+        curateRepeatedJob: vi.fn(async () => undefined),
+      });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ status: ReviewRunStatus.Dispatched });
+    });
+
     it('still reviews the night when starting the skill run fails', async () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       const deps = createDependencies({
-        ...labs(true),
+        ...turnedOff(false),
         curateRepeatedJob: vi.fn(async () => {
           throw new Error('db down');
         }),
