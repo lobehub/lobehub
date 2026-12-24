@@ -334,6 +334,10 @@ describe('managed credential command exchange', () => {
       ['start', 'was not started'],
       ['timeout', '20-second limit'],
       ['output', '64 KB'],
+      ['offline', 'not connected right now'],
+      ['outdated', 'CLI on this computer is too old'],
+      ['unmanaged', 'cannot use saved credentials'],
+      ['no_answer', 'did not answer in time'],
       [undefined, 'no exit code or reason'],
       ['device-text', 'no exit code or reason'],
     ] as const) {

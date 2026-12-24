@@ -186,14 +186,31 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
   }
 }
 
-// Why the computer returned no exit code. The code comes from the device, so only
-// these texts reach the model, never the device's own words.
+// Why the computer returned no exit code. The code comes from the device, or from
+// `classifyCredentialCommandFailure` when it never answered, so only these texts
+// reach the model, never the device's own words.
 const NO_RESULT = new Map<string | undefined, string>([
   [
     'isolation',
     'this computer cannot isolate a command that uses a saved credential, so the command was not started. The credential itself is fine and retrying will not help. Tell the user this computer needs a platform fix before it can use saved credentials.',
   ],
+  [
+    'no_answer',
+    'the computer received the command but did not answer in time. It may have taken partial effect, so check the current state before running it again.',
+  ],
+  [
+    'offline',
+    'the computer is not connected right now, so the command was not started. Try again once it shows as online.',
+  ],
+  [
+    'outdated',
+    'the LobeHub CLI on this computer is too old to use saved credentials, so the command was not started. Retrying will not help until the CLI is updated.',
+  ],
   ['output', 'the command was stopped because it printed more than 64 KB. Reduce its output.'],
+  [
+    'rejected',
+    'the computer could not start the command with this credential. Do not retry automatically; tell the user.',
+  ],
   [
     'start',
     'the command was not started: its shell or working directory is unavailable on this computer.',
@@ -201,6 +218,14 @@ const NO_RESULT = new Map<string | undefined, string>([
   [
     'timeout',
     'the command was stopped at the 20-second limit for commands that use a saved credential. It may have taken partial effect.',
+  ],
+  [
+    'unmanaged',
+    'the LobeHub client connected on this computer was not started by LobeHub, so it cannot use saved credentials and the command was not started. Retrying will not help; tell the user to restart this computer.',
+  ],
+  [
+    'unreachable',
+    'the connection to the computer failed, so it is unknown whether the command ran. Check the current state before running it again.',
   ],
 ]);
 const NO_RESULT_UNKNOWN =
