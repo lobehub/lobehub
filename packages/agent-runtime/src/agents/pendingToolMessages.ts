@@ -1,5 +1,7 @@
 import type { ChatToolPayload } from '@lobechat/types';
 
+import { toolCallFromMessage } from '../utils/toolCallFromMessage';
+
 export const isFoldedAssistantGroup = (message: any): boolean => {
   return (
     (message?.role === 'assistantGroup' || message?.role === 'supervisor') &&
@@ -31,6 +33,15 @@ export const pendingToolMessagesFromGroup = (group: any): any[] => {
       };
     });
 };
+
+export const isPendingToolRow = (message: any): boolean =>
+  message?.role === 'tool' && message.pluginIntervention?.status === 'pending';
+
+/** Give a raw tool row's `plugin` the call id its own columns keep beside it. */
+export const normalizeToolRow = (message: any): any => ({
+  ...message,
+  plugin: toolCallFromMessage(message),
+});
 
 /**
  * Pending-tool scope guard for the main loop.
@@ -78,15 +89,16 @@ export const findCurrentTurnPendingToolMessages = (stateMessages: unknown[] | un
     // Shape 2 — parsed `assistantGroup`. Read the folded tool entries; their
     // `result_msg_id` is the tool message id the approval flow addresses.
     if (isFoldedAssistantGroup(m)) {
-      return pendingToolMessagesFromGroup(m);
+      // One group folds every step of the run; only its last tool-calling step is current.
+      const current = m.children.findLast((child: any) => child.tools?.length > 0);
+      return pendingToolMessagesFromGroup({ ...m, children: [current] });
     }
 
     // Shape 1 — raw assistant + sibling tool rows.
     if (m.role === 'assistant' && (m.tool_calls?.length > 0 || m.tools?.length > 0)) {
-      return messages.filter(
-        (t: any) =>
-          t.role === 'tool' && t.pluginIntervention?.status === 'pending' && t.parentId === m.id,
-      );
+      return messages
+        .filter((t: any) => isPendingToolRow(t) && t.parentId === m.id)
+        .map(normalizeToolRow);
     }
   }
 

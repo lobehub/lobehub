@@ -3550,6 +3550,7 @@
   "tool.intervention.stop": "Stop",
   "tool.intervention.stopTooltip": "Stop here — nothing pending runs and the agent does not continue",
   "tool.intervention.submit": "Submit",
+  "tool.intervention.submitFailed": "That didn't go through. Please try again.",
   "tool.intervention.switchToAutoRun": "Switch to auto approve",
   "tool.intervention.switchToAutoRunDesc": "Approve this call and stop asking from now on. Calls that must always ask still ask.",
   "tool.intervention.toolAbort": "You canceled this tool call",

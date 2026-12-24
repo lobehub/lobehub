@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
+import {
+  getStagedToolArguments,
+  stageToolArguments,
+} from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -302,6 +306,28 @@ describe('server-origin intervention with client-configured agent after reload',
       expect(store.executeGatewayAgent).toHaveBeenCalledOnce();
       expect(store.executeClientAgent).not.toHaveBeenCalled();
       expect(store.optimisticUpdateMessagePlugin).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(
+    (['approve', 'reject', 'rejectContinue'] as const).flatMap((action) => [
+      { action, state: 'claimed', success: true },
+      { action, state: 'already_resolved', success: true },
+      { action, success: false },
+    ]),
+  )(
+    'drops the staged edits once $action has landed ($state)',
+    async ({ action, ...resolution }) => {
+      const store = seed();
+      vi.mocked(store.isGatewayModeEnabled).mockReturnValue(true);
+      stageToolArguments(toolMessageId, { path: 'edited' });
+      sourceMutation().mockRejectedValueOnce(new Error('offline'));
+      await expect(actions[action]()).rejects.toThrow('offline');
+      expect(getStagedToolArguments()).toEqual({ [toolMessageId]: { path: 'edited' } });
+
+      sourceMutation().mockResolvedValue({ contractVersion: 2, ...resolution } as never);
+      await actions[action]();
+      expect(getStagedToolArguments()).toEqual({});
     },
   );
 
