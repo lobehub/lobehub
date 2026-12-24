@@ -1,3 +1,4 @@
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import type { LobeAgentChatConfig } from '@lobechat/types';
 import { Flexbox, Switch } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm, useWatch } from '@lobehub/ui/form';
@@ -57,14 +58,15 @@ interface ControlsFormProps {
  * Keeps the switch state aligned with runtime behavior for legacy configs.
  * Users may still have only `thinking: 'disabled'`; treating that as unset would
  * show the model default and could persist the opposite value on unrelated edits.
+ * A Claude model that always thinks shows its reasoning until the user opts out.
  */
-const resolveEnableReasoningInitialValue = (config: LobeAgentChatConfig) => {
+const resolveEnableReasoningInitialValue = (config: LobeAgentChatConfig, model?: string) => {
   if (Object.hasOwn(config, 'enableReasoning')) return config.enableReasoning;
 
   if (config.thinking === 'enabled') return true;
   if (config.thinking === 'disabled') return false;
 
-  return undefined;
+  return (!!model && isAlwaysThinkingClaudeModel(model)) || undefined;
 };
 
 const resolveEnableAdaptiveThinkingInitialValue = (config: LobeAgentChatConfig, model?: string) => {
@@ -108,7 +110,7 @@ const ControlsForm = memo<ControlsFormProps>(
       isEqual,
     );
     const initialValues = useMemo(() => {
-      const enableReasoningInitialValue = resolveEnableReasoningInitialValue(config);
+      const enableReasoningInitialValue = resolveEnableReasoningInitialValue(config, model);
       const enableAdaptiveThinkingInitialValue = resolveEnableAdaptiveThinkingInitialValue(
         config,
         model,

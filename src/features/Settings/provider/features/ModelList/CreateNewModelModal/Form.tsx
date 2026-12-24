@@ -46,6 +46,9 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     // model shows the voice field right away.
     const currentType = (useWatch(formInstance, 'type') as AiModelType | undefined) ?? type;
 
+    // The id is typed in the form while creating a model.
+    const currentModelId = useWatch(formInstance, 'id') as string | undefined;
+
     // Follows the params ticked in the form, so declaring support shows the choice right away.
     const extendParams = useWatch(formInstance, 'settings.extendParams') as
       ExtendParamsType[] | undefined;
@@ -163,7 +166,7 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
             label={t('providerModels.item.modelConfig.extendParams.title')}
             name={'settings.extendParams'}
           >
-            <ExtendParamsSelect />
+            <ExtendParamsSelect model={currentModelId} />
           </Form.Field>
           <Form.Field
             extra={t('providerModels.item.modelConfig.reasoningEffort.extra')}
