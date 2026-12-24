@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
+import { Text, cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -31,7 +30,7 @@ export const SearchKnowledgeBaseInspector = memo<
       return (
         <div className={inspectorTextStyles.root}>
           <span className={shinyTextStyles.shinyText}>
-            {t('builtins.lobe-knowledge-base.apiName.searchKnowledgeBase')}
+            {t('builtins.builtin-knowledge-base.apiName.searchKnowledgeBase')}
           </span>
         </div>
       );
@@ -39,7 +38,7 @@ export const SearchKnowledgeBaseInspector = memo<
     return (
       <div className={inspectorTextStyles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-knowledge-base.apiName.searchKnowledgeBase')}:{' '}
+          {t('builtins.builtin-knowledge-base.apiName.searchKnowledgeBase')}:{' '}
         </span>
         <span className={highlightTextStyles.gold}>{query}</span>
       </div>
@@ -50,7 +49,7 @@ export const SearchKnowledgeBaseInspector = memo<
     <div className={inspectorTextStyles.root}>
       <span style={{ marginInlineStart: 2 }}>
         <span className={cx(isLoading && shinyTextStyles.shinyText)}>
-          {t('builtins.lobe-knowledge-base.apiName.searchKnowledgeBase')}:{' '}
+          {t('builtins.builtin-knowledge-base.apiName.searchKnowledgeBase')}:{' '}
         </span>
         {query && <span className={highlightTextStyles.gold}>{query}</span>}
         {!isLoading &&
@@ -67,8 +66,8 @@ export const SearchKnowledgeBaseInspector = memo<
               (
               {t(
                 isUnscoped
-                  ? 'builtins.lobe-knowledge-base.inspector.noScope'
-                  : 'builtins.lobe-knowledge-base.inspector.noResults',
+                  ? 'builtins.builtin-knowledge-base.inspector.noScope'
+                  : 'builtins.builtin-knowledge-base.inspector.noResults',
               )}
               )
             </Text>

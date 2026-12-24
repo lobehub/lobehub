@@ -12,15 +12,22 @@ import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { DEDICATED_KNOWLEDGE_BASE_TYPES, DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
+import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import {
+  assertDocumentsMayLeaveLibrary,
+  fileIntoLibrary,
+  openAgentSpace,
+} from '@/server/services/agentSpace';
+import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
   getWorkspaceScopedPermissionMatches,
   hasWorkspaceScopedPermission,
 } from '@/server/services/workspacePermission';
-import { type KnowledgeBaseItem } from '@/types/knowledgeBase';
+import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
 import { TransferErrorCode } from '@/types/transferError';
 
 import {
@@ -110,9 +117,10 @@ export const knowledgeBaseRouter = router({
       await assertKnowledgeItemsAccessible(ctx, input.ids);
 
       try {
-        return await ctx.knowledgeBaseModel.addFilesToKnowledgeBase(
-          input.knowledgeBaseId,
-          input.ids,
+        return await fileIntoLibrary(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          input,
+          () => ctx.knowledgeBaseModel.addFilesToKnowledgeBase(input.knowledgeBaseId, input.ids),
         );
       } catch (e: any) {
         // Check for PostgreSQL unique constraint violation (code 23505)
@@ -236,6 +244,15 @@ export const knowledgeBaseRouter = router({
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.knowledgeBaseModel.countAuthoredDocuments?.(input.id)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
 
       return ctx.knowledgeBaseModel.copyToWorkspace(
         input.id,
@@ -259,7 +276,20 @@ export const knowledgeBaseRouter = router({
         workspaceId: kb.workspaceId ?? null,
       });
 
-      return kb;
+      const ownerId =
+        kb.type === AGENT_SPACE_TYPE
+          ? (kb.settings as { owner?: { id?: string } } | null)?.owner?.id
+          : undefined;
+      if (!ownerId) return kb;
+
+      const agent = await new AgentSpaceRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).findOwner(ownerId);
+      if (!agent) return kb;
+
+      return { ...kb, agent, description: agent.description, name: agent.title || kb.name };
     }),
 
   getKnowledgeBases: knowledgeBaseProcedure
@@ -405,6 +435,10 @@ export const knowledgeBaseRouter = router({
         workspaceId: kb.workspaceId ?? null,
       });
       await assertKnowledgeItemsAccessible(ctx, input.ids);
+      await assertDocumentsMayLeaveLibrary(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      );
 
       return ctx.knowledgeBaseModel.removeFilesFromKnowledgeBase(input.knowledgeBaseId, input.ids);
     }),
@@ -422,8 +456,33 @@ export const knowledgeBaseRouter = router({
     ).list();
 
     // Same rule as the library list: a card must open for whoever can see it.
-    return filterRestrictedKnowledgeBases(ctx, spaces);
+    const built = spaces.flatMap(({ id }) => (id ? [{ id }] : []));
+    const browsable = new Set(
+      (await filterRestrictedKnowledgeBases(ctx, built)).map(({ id }) => id),
+    );
+
+    return spaces.filter(({ id }) => !id || browsable.has(id));
   }),
+
+  /** Prepares an agent's library for browsing and returns its id. */
+  openAgentSpace: knowledgeBaseProcedure
+    .input(z.object({ agentId: z.string() }))
+    .mutation(async ({ ctx, input }): Promise<string> => {
+      const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
+        ctx.userId,
+      );
+      const id = enableAgentKnowledgeSpace
+        ? await openAgentSpace({
+            agentId: input.agentId,
+            db: ctx.serverDB,
+            userId: ctx.userId,
+            workspaceId: ctx.workspaceId ?? undefined,
+          })
+        : undefined;
+      if (!id) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+
+      return id;
+    }),
 
   removeKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:delete'))
@@ -513,6 +572,15 @@ export const knowledgeBaseRouter = router({
       const additionalSize = await ctx.knowledgeBaseModel.countFileUsage(input.id);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.knowledgeBaseModel.countAuthoredDocuments?.(input.id)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });

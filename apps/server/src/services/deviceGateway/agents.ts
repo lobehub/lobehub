@@ -214,6 +214,8 @@ export async function listHeterogeneousAgentModels(
 export async function dispatchAgentRun(
   getClient: DeviceClientGetter,
   params: {
+    /** Sanitized agent-configured env vars; see `AgentRunRequestMessage.agentEnv`. */
+    agentEnv?: Record<string, string>;
     agentId?: string;
     agentType: HeterogeneousAgentType;
     assistantMessageId: string;

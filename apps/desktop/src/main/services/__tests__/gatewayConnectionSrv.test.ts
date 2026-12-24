@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/App';
 
 import GatewayConnectionService from '../gatewayConnectionSrv';
+import { setStreamingServer } from '../gatewayDeviceSessions';
 import { resolveFreshPersonalToken } from '../gatewayTokenFreshness';
 
 const { getShellInfoMock, execFileMock } = vi.hoisted(() => ({
@@ -197,10 +198,79 @@ describe('GatewayConnectionService system_info_request', () => {
         listeners[event] = listener;
       },
     };
-    service['setupClientEvents'](shareClient as any, { workspaceId: 'ws-1' });
+    service['setupClientEvents'](shareClient as any, {
+      deviceId: 'ws-device-1',
+      workspaceId: 'ws-1',
+    });
 
     listeners.connected();
     expect(handler).toHaveBeenCalledWith({ deviceId: 'ws-device-1', workspaceId: 'ws-1' });
+  });
+
+  /** @example A device RPC knows which connection it came over, so it can act as that device. */
+  it('hands an RPC the workspace scope of the share connection it arrived on', async () => {
+    const handler = vi.fn(async () => 'ok');
+    service.setRpcHandler(handler);
+    const createClient = () => {
+      const listeners: Record<string, (request: unknown) => void> = {};
+      return {
+        client: {
+          on: (event: string, listener: (request: unknown) => void) => {
+            listeners[event] = listener;
+          },
+          sendRpcResponse: vi.fn(),
+        },
+        listeners,
+      };
+    };
+    const personal = createClient();
+    const share = createClient();
+    service['setupClientEvents'](personal.client as any);
+    service['setupClientEvents'](share.client as any, {
+      deviceId: 'ws-device-1',
+      workspaceId: 'ws-1',
+    });
+
+    const request = {
+      method: 'createDeviceSecretRequest',
+      params: { label: 'x' },
+      requestId: 'r1',
+    };
+    personal.listeners.rpc_request(request);
+    share.listeners.rpc_request(request);
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(2));
+    expect(handler).toHaveBeenNthCalledWith(
+      1,
+      'createDeviceSecretRequest',
+      { label: 'x' },
+      undefined,
+    );
+    expect(handler).toHaveBeenNthCalledWith(
+      2,
+      'createDeviceSecretRequest',
+      { label: 'x' },
+      {
+        deviceId: 'ws-device-1',
+        workspaceId: 'ws-1',
+      },
+    );
+  });
+
+  /** @example Device streaming runs only between personal devices, never over a workspace share. */
+  it('binds streaming to the personal connection only', () => {
+    const server = vi.fn();
+    setStreamingServer(server);
+    const createSessionClient = () => ({ getGatewayUrl: () => 'https://gw', on: vi.fn() });
+    const personal = createSessionClient();
+    const share = createSessionClient();
+
+    service['setupClientEvents'](personal as any);
+    service['setupClientEvents'](share as any, { deviceId: 'ws-device-1', workspaceId: 'ws-1' });
+
+    expect(server).toHaveBeenCalledTimes(1);
+    expect(server).toHaveBeenCalledWith(personal);
+    setStreamingServer(undefined);
   });
 
   /** @example Updating or removing Codex changes the capability after reconnecting. */

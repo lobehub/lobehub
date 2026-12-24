@@ -1,14 +1,9 @@
 'use client';
 
 import { memo } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import SafeBoundary from '@/components/ErrorBoundary';
-import { sandboxDrivePath } from '@/features/ResourceHome/paths';
-import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -17,7 +12,7 @@ import { projectStartEnvironmentId } from './sandboxEnvironmentOptions';
 import { usePrefersTemporarySandbox } from './temporarySandboxPreference';
 import { useFollowSandboxModePreference } from './useFollowSandboxModePreference';
 import { useIsSharedAgent, useProjectSandboxEnvironments } from './useSandboxEnvironmentList';
-import { hasLegacyDriveBinding, useSandboxPlacement } from './useSandboxPlacement';
+import { useSandboxPlacement } from './useSandboxPlacement';
 import { useSandboxStorageAccess } from './useSandboxStorageAccess';
 import { useSeedDefaultSelection, useSeedTemporaryRepository } from './useSeedDefaultSelection';
 
@@ -27,8 +22,8 @@ interface SandboxStorageSectionProps {
 
 /**
  * Where a new conversation's cloud sandbox starts, kept in step while the run
- * uses the sandbox. Existing conversations on a retiring drive link directly
- * to their files. Other placement options live in the execution-environment menu.
+ * uses the sandbox. Other placement options live in the execution-environment
+ * menu.
  *
  * A plan with a drive starts each new conversation on it — in the folder the
  * agent's last conversation was put in, or its default folder, with the
@@ -39,11 +34,9 @@ interface SandboxStorageSectionProps {
  * on.
  */
 const SandboxStorageSectionInner = memo<SandboxStorageSectionProps>(({ agentId }) => {
-  const { t } = useTranslation('file');
-  const slug = useActiveWorkspaceSlug();
-  const { eligible, migration, status } = useSandboxStorageAccess(agentId);
+  const { eligible, status } = useSandboxStorageAccess(agentId);
   const scopeTopicId = useTopicId();
-  const { projectId, selection, topicId } = useSandboxPlacement(agentId, scopeTopicId);
+  const { projectId, topicId } = useSandboxPlacement(agentId, scopeTopicId);
   const workspaceId = useActiveWorkspaceId();
   const sharedAgent = useIsSharedAgent(agentId);
   // Only a run in the sandbox needs the project's environment.
@@ -80,15 +73,7 @@ const SandboxStorageSectionInner = memo<SandboxStorageSectionProps>(({ agentId }
     temporary: eligible && (temporary || status === 'upgrade'),
   });
 
-  if (!topicId || !hasLegacyDriveBinding(selection, migration?.drives, workspaceId)) return null;
-  return (
-    <Link
-      title={t(migration?.readOnly ? 'drive.migration.switch' : 'drive.migration.current')}
-      to={buildWorkspaceAwarePath(sandboxDrivePath(selection.drive), slug)}
-    >
-      {t('docs.section.sandboxMigration')}
-    </Link>
-  );
+  return null;
 });
 
 SandboxStorageSectionInner.displayName = 'SandboxStorageSectionInner';

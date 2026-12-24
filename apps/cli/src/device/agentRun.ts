@@ -18,6 +18,7 @@ import {
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
+  sanitizeDeviceAgentEnv,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 import type {
@@ -45,6 +46,8 @@ import {
 import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
+  /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /** Resolved `lh hetero exec` wrapper args. */
@@ -185,7 +188,7 @@ function startHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   accountEnv: Record<string, string>,
   logger?: SpawnHeteroAgentRunLogger,
-  /** Inherited env keys that would outrank `accountEnv`'s credential. */
+  /** Inherited or agent-configured env keys that would outrank `accountEnv`'s credential. */
   unsetEnv: readonly string[] = [],
 ): Promise<AgentRunAckResult> {
   const {
@@ -274,6 +277,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
+        ...sanitizeDeviceAgentEnv(params.agentEnv, unsetEnv),
         ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),

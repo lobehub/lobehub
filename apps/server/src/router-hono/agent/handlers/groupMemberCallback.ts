@@ -12,7 +12,7 @@ const log = debug('lobe-server:agent:group-member-callback');
  * Group-action member completion bridge webhook (queue mode).
  *
  * When a group member op — forked by a supervisor parked on a
- * `lobe-group-management` action (speak / broadcast / delegate /
+ * `builtin-group-management` action (speak / broadcast / delegate /
  * executeAgentTask(s)) — reaches a terminal state, its `onComplete` hook is
  * delivered here via QStash (in-memory handler hooks don't survive queue mode's
  * cross-process steps). Backfills the member anchor, enforces the K=N member

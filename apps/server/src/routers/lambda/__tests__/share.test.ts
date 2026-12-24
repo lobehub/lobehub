@@ -139,12 +139,6 @@ vi.mock('@lobechat/business-const', async () => {
   };
 });
 
-const mockGetFeatureFlagsState = vi.fn();
-vi.mock('@/server/featureFlags', () => ({
-  getServerFeatureFlagsStateFromRuntimeConfig: (...args: unknown[]) =>
-    mockGetFeatureFlagsState(...args),
-}));
-
 const { shareRouter } = await import('../share');
 
 describe('shareRouter', () => {
@@ -243,7 +237,6 @@ describe('shareRouter', () => {
     beforeEach(() => {
       vi.clearAllMocks();
       mocks.businessConst.ENABLE_BUSINESS_FEATURES = true;
-      mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: true });
       vi.mocked(AgentShareModel.findBySlugOrId).mockResolvedValue(agentShare as any);
       vi.mocked(AgentShareModel.assertShareAccess).mockReturnValue(undefined);
       vi.mocked(AgentShareModel.incrementUserViewCount).mockResolvedValue(undefined);
@@ -674,33 +667,6 @@ describe('shareRouter', () => {
           code: 'FORBIDDEN',
         });
         expect(AgentShareModel.findBySlugOrId).not.toHaveBeenCalled();
-      });
-
-      it.each([false, undefined])(
-        'admits a non-owner visitor when the agent share flag is %s',
-        async (enableAgentShare) => {
-          mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare });
-          const caller = shareRouter.createCaller(
-            await createContextInner({ userId: 'visitor-user' }),
-          );
-
-          await expect(caller.getSharedAgent({ slugOrId: 'shared-agent' })).resolves.toMatchObject({
-            isOwner: false,
-          });
-          expect(mockGetFeatureFlagsState).not.toHaveBeenCalled();
-          expect(AgentShareModel.incrementUserViewCount).toHaveBeenCalled();
-        },
-      );
-
-      it('still lets the owner preview their own share when the agent share flag is off', async () => {
-        mockGetFeatureFlagsState.mockResolvedValue({ enableAgentShare: false });
-        const caller = shareRouter.createCaller(await createContextInner({ userId: 'owner-user' }));
-
-        await expect(caller.getSharedAgent({ slugOrId: 'shared-agent' })).resolves.toMatchObject({
-          isOwner: true,
-        });
-        // The owner path never consults the agent share flag at all.
-        expect(mockGetFeatureFlagsState).not.toHaveBeenCalled();
       });
     });
   });

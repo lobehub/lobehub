@@ -6,7 +6,7 @@ import { HTTPException } from 'hono/http-exception';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { ApiKeyModel } from '@/database/models/apiKey';
 import { authEnv } from '@/envs/auth';
-import { assertOIDCUserActive } from '@/libs/oidc-provider/access-control';
+import { assertOIDCUserActive, revocableIssuedAt } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import {
   findClientOwner,
@@ -140,7 +140,9 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
           throw new Error('Operation tokens are only accepted by heterogeneous model endpoints');
         }
         const db = await getServerDB();
-        await assertOIDCUserActive(db, tokenInfo.userId);
+        await assertOIDCUserActive(db, tokenInfo.userId, {
+          issuedAt: revocableIssuedAt(tokenInfo.tokenData),
+        });
 
         const { clientCredentials, workspaceId } = tokenInfo.tokenData;
         if (clientCredentials) {

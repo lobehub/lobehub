@@ -4,13 +4,15 @@ import {
   DEVICE_BOUND_TO_FIXED_AGENT,
   getDeviceActionErrorMessage,
   getDeviceShareErrorView,
+  OWN_DEVICE_LIMIT_REACHED,
 } from './deviceActionError';
 
 vi.mock('i18next', () => ({
-  t: (key: string, options?: { ns?: string }) => `${options?.ns}:${key}`,
+  t: (key: string, options?: { limit?: number; ns?: string }) =>
+    `${options?.ns}:${key}${options?.limit === undefined ? '' : `(${options.limit})`}`,
 }));
 
-const trpcError = (message: string, errorData?: { code: string }) =>
+const trpcError = (message: string, errorData?: Record<string, unknown>) =>
   Object.assign(new Error(message), {
     data: { code: 'PRECONDITION_FAILED', errorData, httpStatus: 412 },
   });
@@ -60,6 +62,37 @@ describe('getDeviceShareErrorView', () => {
     expect(getDeviceShareErrorView(undefined, 'Mac')).toEqual({
       detail: undefined,
       summary: 'setting:devices.share.failedRetry',
+    });
+  });
+});
+
+describe('own device limit refusal', () => {
+  const personalFull = trpcError('You already have 1 of the 1 devices your plan allows.', {
+    code: OWN_DEVICE_LIMIT_REACHED,
+    count: 1,
+    limit: 1,
+    scope: 'personal',
+  });
+  const workspaceFull = trpcError('This workspace already has 5 of the 5 devices.', {
+    code: OWN_DEVICE_LIMIT_REACHED,
+    count: 5,
+    limit: 5,
+    scope: 'workspace',
+  });
+
+  it('names the plan limit of the pool that is full', () => {
+    expect(getDeviceActionErrorMessage(personalFull)).toBe(
+      'setting:devices.errors.ownDeviceLimitReached(1)',
+    );
+    expect(getDeviceActionErrorMessage(workspaceFull)).toBe(
+      'setting:devices.errors.workspaceDeviceLimitReached(5)',
+    );
+  });
+
+  it('shows it as the share dialog summary', () => {
+    expect(getDeviceShareErrorView(workspaceFull, 'Team')).toEqual({
+      ownDeviceLimitScope: 'workspace',
+      summary: 'setting:devices.errors.workspaceDeviceLimitReached(5)',
     });
   });
 });

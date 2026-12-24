@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import type { DecisionPayload, DecisionQuestions } from '@lobechat/model-runtime';
-import { getErrorCodeSpec, StructuredOutputError } from '@lobechat/model-runtime';
+import { StructuredOutputError } from '@lobechat/model-runtime';
 import type { CreateMessageParams, SendMessageServerResponse } from '@lobechat/types';
 import {
   AiSendMessageServerSchema,
@@ -12,9 +12,7 @@ import {
   StructureOutputSchema,
 } from '@lobechat/types';
 import { createTimingHelpers, createTimingRequestId } from '@lobechat/utils';
-import { pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
-import { getStatusKeyFromCode } from '@trpc/server/unstable-core-do-not-import';
 import debug from 'debug';
 import { z } from 'zod';
 
@@ -29,14 +27,13 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext';
-import { toRuntimeErrorCause } from '@/server/routers/lambda/_helpers/runtimeErrorCause';
+import { createRuntimeTRPCError } from '@/server/routers/lambda/_helpers/runtimeTRPCError';
 import { resolveAgentReference } from '@/server/services/agent/resolveReference';
 import { agentDefaultConversationMode } from '@/server/services/aiAgent/pipeline/agentDefaultConversationMode';
 import { resolveUserSentAt } from '@/server/services/aiAgent/sentAt';
@@ -73,79 +70,6 @@ const rethrowIdConflict = (error: unknown): never => {
 const { createPrefixedTimingContext, logTiming, runTimedStage } = createTimingHelpers(
   'lobe-server:chat:lobehub:timing',
 );
-type TRPCErrorCode = ConstructorParameters<typeof TRPCError>[0]['code'];
-type TRPCStatusCode = Parameters<typeof getStatusKeyFromCode>[0];
-
-const getRuntimeErrorType = (error: unknown): number | string | undefined => {
-  if (!error || typeof error !== 'object') return;
-
-  const errorType = (error as { errorType?: unknown }).errorType;
-  return typeof errorType === 'number' || typeof errorType === 'string' ? errorType : undefined;
-};
-
-const getTRPCErrorCodeFromStatus = (status: number): TRPCErrorCode => {
-  const code = getStatusKeyFromCode(status as TRPCStatusCode) as TRPCErrorCode;
-  // A gateway status (an upstream's 502 / 504) is not ours to answer: the edge
-  // in front of the app replaces those with its own page and drops the message.
-  if (code === 'BAD_GATEWAY' || code === 'GATEWAY_TIMEOUT') return 'INTERNAL_SERVER_ERROR';
-  if (code !== 'INTERNAL_SERVER_ERROR') return code;
-
-  return status >= 400 && status < 500 ? 'BAD_REQUEST' : 'INTERNAL_SERVER_ERROR';
-};
-
-const getRuntimeErrorMessage = (error: unknown): string | undefined => {
-  const errorRecord = toRecord(error);
-  if (!errorRecord) return;
-
-  return (
-    pickNonEmptyString(errorRecord.message) ??
-    pickNonEmptyString(toRecord(errorRecord.error)?.message) ??
-    pickNonEmptyString(errorRecord.errorMessage)
-  );
-};
-
-const createRuntimeTRPCError = (
-  error: unknown,
-  options?: { silentHandlerLog?: boolean },
-): TRPCError | undefined => {
-  const errorType = getRuntimeErrorType(error);
-  const runtimeStatus =
-    typeof errorType === 'number'
-      ? errorType >= 400 && errorType <= 599
-        ? errorType
-        : undefined
-      : getErrorCodeSpec(errorType)?.httpStatus;
-  if (runtimeStatus) {
-    if (options?.silentHandlerLog && runtimeStatus < 500) markSilentTRPCErrorLog(error);
-
-    return new TRPCError({
-      cause: toRuntimeErrorCause(error),
-      code: getTRPCErrorCodeFromStatus(runtimeStatus),
-      message:
-        typeof errorType === 'string'
-          ? errorType
-          : (getRuntimeErrorMessage(error) ?? `Request failed (${runtimeStatus})`),
-    });
-  }
-
-  // Raw provider SDK errors (OpenAI/Anthropic APIError) carry an HTTP status
-  // but no errorType — the generateObject path rethrows upstream errors
-  // verbatim. Without this mapping, tRPC classifies them as
-  // INTERNAL_SERVER_ERROR, so a user-channel 4xx (e.g. a BYOK provider
-  // rejecting the request) pollutes server 500 monitoring.
-  const status = (error as { status?: unknown } | undefined)?.status;
-  if (typeof status === 'number' && status >= 400 && status < 500) {
-    if (options?.silentHandlerLog) markSilentTRPCErrorLog(error);
-
-    return new TRPCError({
-      cause: error,
-      code: getTRPCErrorCodeFromStatus(status),
-      message: error instanceof Error ? error.message : `Provider error (${status})`,
-    });
-  }
-
-  return undefined;
-};
 
 const aiChatProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;

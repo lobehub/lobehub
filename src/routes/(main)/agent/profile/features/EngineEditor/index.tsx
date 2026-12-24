@@ -20,10 +20,13 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
+import { useHeteroAuthRows } from '@/features/HeterogeneousAgent/AuthMode';
 import HeteroDefaultSelection, {
   useHasHeteroDefaultSelection,
 } from '@/features/HeterogeneousAgent/DefaultSelection';
-import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
+import ReasoningEffortSelect, {
+  useHasReasoningEffortSelect,
+} from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
@@ -51,6 +54,7 @@ const EngineEditor = memo(() => {
   const selectedModel = useAiInfraStore(
     aiModelSelectors.getEnabledModelById(config?.model ?? '', config?.provider ?? ''),
   );
+  const hasReasoningEffortSelect = useHasReasoningEffortSelect(config?.model, config?.provider);
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
@@ -61,26 +65,7 @@ const EngineEditor = memo(() => {
   // What is configured below depends on the driver above, so the section is named after it.
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
-  // The driver is the one big choice on this page, so every option is laid out in view with what
-  // the current one means for you above them.
-  const driverForm = (
-    <Flexbox gap={16}>
-      <Flexbox gap={4}>
-        <Text style={{ fontSize: 16, fontWeight: 600 }}>{t('settingAgent.driver.title')}</Text>
-        <Text type={'secondary'}>
-          {t(
-            !heterogeneousProvider
-              ? 'settingAgent.driver.brings.harness'
-              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
-                ? 'settingAgent.driver.brings.heteroInstruction'
-                : 'settingAgent.driver.brings.hetero',
-          )}
-        </Text>
-      </Flexbox>
-      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
-    </Flexbox>
-  );
-
+  const authRows = useHeteroAuthRows(agentId, canEdit);
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   const showLaunchSource = heterogeneousProvider?.type === 'claude-code';
@@ -118,6 +103,7 @@ const EngineEditor = memo(() => {
       items={[
         {
           children: [
+            ...authRows,
             ...(hasHeteroDefaults
               ? [
                   {
@@ -222,7 +208,7 @@ const EngineEditor = memo(() => {
                   layout: 'horizontal' as const,
                   minWidth: undefined,
                 },
-                ...(config?.model && config.provider
+                ...(config?.model && config.provider && hasReasoningEffortSelect
                   ? [
                       {
                         children: (
@@ -253,11 +239,21 @@ const EngineEditor = memo(() => {
         <Text fontSize={24} weight={600}>
           {t('settingAgent.engine.title')}
         </Text>
-        <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
+        {/* The page heading introduces the driver, the one big choice here: it says what the
+            current one means for you, and every option is laid out right below. */}
+        <Text type={'secondary'}>
+          {t(
+            !heterogeneousProvider
+              ? 'settingAgent.driver.brings.harness'
+              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
+                ? 'settingAgent.driver.brings.heteroInstruction'
+                : 'settingAgent.driver.brings.hetero',
+          )}
+        </Text>
       </Flexbox>
-      {driverForm}
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
       {isHeterogeneous ? (
-        hasHeteroDefaults || showLaunchSource ? (
+        authRows.length > 0 || hasHeteroDefaults || showLaunchSource ? (
           heteroDefaultsForm
         ) : null
       ) : isWorkspaceAgent ? (

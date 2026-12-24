@@ -11,6 +11,7 @@ export const buildHeterogeneousSpawnPlan = async (
   {
     args,
     cliVersion,
+    cwd,
     helpers,
     mcpConfigPath,
     permissionMode,
@@ -38,6 +39,7 @@ export const buildHeterogeneousSpawnPlan = async (
 
   return {
     args: buildArgs({
+      cwd,
       extraArgs: args,
       includePartialMessages: true,
       inputArgs: [...conversation.args, ...inputPlan.args],

@@ -12,7 +12,7 @@ export const resolveNavPanelKey = (
   const isWorkspaceRoute =
     !!activeWorkspaceSlug && segments.length > 0 && segments[0] === activeWorkspaceSlug;
   const routeSegments = isWorkspaceRoute ? segments.slice(1) : segments;
-  const [rootSegment, childSegment, grandchildSegment] = routeSegments;
+  const [rootSegment, childSegment, grandchildSegment, greatGrandchildSegment] = routeSegments;
 
   if (rootSegment === 'settings') {
     return isWorkspaceRoute ? 'workspace-settings' : 'settings';
@@ -25,7 +25,12 @@ export const resolveNavPanelKey = (
     }
 
     case 'agent': {
-      return grandchildSegment === 'docs' ? 'agent-docs' : 'agent';
+      // An own skill's page (`/agent/:aid/skills/:skillId`) shares the docs
+      // sidebar; the bare `/agent/:aid/skills` is the profile Skills tab.
+      const isResourcePage =
+        grandchildSegment === 'docs' ||
+        (grandchildSegment === 'skills' && !!greatGrandchildSegment);
+      return isResourcePage ? 'agent-docs' : 'agent';
     }
 
     // `community` is the pre-rename URL; it only redirects to `marketplace`.

@@ -11,14 +11,17 @@ import {
   type IToolErrorType,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
-import { type AlertProps, Block, Highlighter, Skeleton, toast } from '@lobehub/ui';
-import { memo, useCallback, useMemo } from 'react';
+import { type AlertProps, Block, Flexbox, Highlighter, Skeleton, toast } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useHeteroAccountSwitchAction } from '@/business/client/heteroQuota/useHeteroAccountSwitchAction';
 import { useHeteroRateLimitUpgradeAction } from '@/business/client/heteroQuota/useHeteroRateLimitUpgradeAction';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
+import useRenderBusinessChatErrorFooter from '@/business/client/hooks/useRenderBusinessChatErrorFooter';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
 import ErrorContent from '@/features/Conversation/ChatItem/components/ErrorContent';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
@@ -49,6 +52,16 @@ import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicat
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
+
+const styles = stylex.create({
+  // The error cards have no fill of their own; this keeps a footer that tucks
+  // behind the card from showing through it.
+  cardAboveFooter: {
+    position: 'relative',
+    borderRadius: 12,
+    backgroundColor: cssVar.colorBgContainer,
+  },
+});
 
 // Re-export so existing barrel consumers (ContentBlock, message action bar) can
 // keep importing the guard from '@/features/Conversation/Error'.
@@ -186,6 +199,7 @@ const hasLocalizedErrorMessage = (
 ): boolean => {
   if (errorType === undefined || errorType === null) return false;
   if (typeof errorType === 'number') return true;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
   if (getErrorCodeSpec(String(errorType))) return true;
   return LEGACY_LOCALIZED_ERROR_TYPES.has(String(errorType));
 };
@@ -222,6 +236,7 @@ const shouldShowTraceIdError = (
   const errorType = error.type;
   if (errorType === undefined || errorType === null) return true;
   if (typeof errorType === 'number') return false;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
 
   const spec = getErrorCodeSpec(String(errorType));
   if (spec?.isFallback) return true;
@@ -430,6 +445,20 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const businessChatErrorMessageExtra = useRenderBusinessChatErrorMessageExtra(error, data.id, {
       onRetry: canRetry ? handleManualRetry : undefined,
     });
+    const businessChatErrorFooter = useRenderBusinessChatErrorFooter(error, data.id, {
+      onRetry: canRetry ? handleManualRetry : undefined,
+    });
+    // Business content appended below the cards that explain a user-configured
+    // provider's failure; the card itself stays as it is.
+    const withBusinessFooter = (card: ReactNode) =>
+      enableBusinessFeatures && businessChatErrorFooter ? (
+        <Flexbox>
+          <div {...stylex.props(styles.cardAboveFooter)}>{card}</div>
+          {businessChatErrorFooter}
+        </Flexbox>
+      ) : (
+        card
+      );
 
     const autoRetry = useHeterogeneousAutoRetry({
       // Must be an actual heterogeneous-agent (CC / Codex) overloaded error —
@@ -467,7 +496,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       isHeterogeneousAgentStatusGuideError(sessionErrorBody) &&
       sessionErrorBody.code === HeterogeneousAgentSessionErrorCode.RateLimit;
     const rateLimitInfo = isHeterogeneousAgentStatusGuideError(sessionErrorBody)
-      ? readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: sessionErrorBody })
+      ? readHeterogeneousErrorContext({ type: 'HeteroAgentRuntimeError', body: sessionErrorBody })
       : undefined;
 
     // Where another account of the user's can take the run, continuing on it
@@ -687,7 +716,9 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     if (dedicatedCard) return dedicatedCard;
 
     if (providerCredentialErrorTypes.has(error?.type)) {
-      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
+      return withBusinessFooter(
+        <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />,
+      );
     }
 
     // Show a report action for unknown or fallback-bucket traceable errors.
@@ -700,18 +731,18 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       const traceId =
         typeof error?.body?.traceId === 'string' ? (error.body.traceId as string) : undefined;
 
-      return (
+      return withBusinessFooter(
         <TraceIdError
           error={error}
           id={data.id}
           showRetry={!isSharedTopic}
           traceId={traceId}
           onRetry={!isSharedTopic && canRetry ? handleManualRetry : undefined}
-        />
+        />,
       );
     }
 
-    return (
+    return withBusinessFooter(
       <ErrorContent
         id={data.id}
         error={{
@@ -730,7 +761,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
             ) : undefined,
         }}
         onRegenerate={canRetry ? handleManualRetry : undefined}
-      />
+      />,
     );
   },
 );

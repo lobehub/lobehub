@@ -48,6 +48,7 @@ import {
 } from '@/server/modules/Redis';
 import type { RunFacts } from '@/server/services/aiAgent/runFacts';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
+import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
 import { merge } from '@/utils/merge';
 
 import {
@@ -90,6 +91,8 @@ export type AgentConfigWithId = LobeAgentConfig &
      * sub-agent reasoning choices over the user's model-instance defaults.
      */
     subAgentChatConfigOverride?: Partial<LobeAgentChatConfig>;
+    /** The run's own choice over the user's model setting; see `InternalExecAgentParams`. */
+    preserveThinkingOverride?: boolean | null;
   };
 
 interface AgentWelcomeData {
@@ -164,6 +167,16 @@ export class AgentService {
         this.userId,
       );
     }
+
+    if (config?.plugins?.length) {
+      await ensureAgentPluginMarketSkills({
+        db: this.db,
+        plugins: config.plugins,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    }
+
     return { agentId: agent.id };
   }
 

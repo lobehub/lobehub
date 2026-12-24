@@ -1,5 +1,6 @@
 'use client';
 
+import { withoutCoveredFiles } from '@lobechat/builtin-tools/operationArtifacts';
 import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
 import { Flexbox, Tag } from '@lobehub/ui';
@@ -231,11 +232,19 @@ const GroupMessage = memo<GroupMessageProps>(
     const isGroupGenerating = useConversationStore(
       messageStateSelectors.isAssistantGroupItemGenerating(tailId),
     );
-    const editedFiles = useOperationEditedFiles(
+    const operationEditedFiles = useOperationEditedFiles(
       isGroupGenerating ? undefined : allChildren,
       // The sandbox-entity → Work handoff only happens on server-runtime rounds
       // (the work anchor marks them); without it the card keeps every entry.
       !!workRootOperationId,
+    );
+    const roundWorks = useConversationStore(
+      dataSelectors.workSummariesByRootOperationId(workRootOperationId),
+      isEqual,
+    );
+    const editedFiles = useMemo(
+      () => withoutCoveredFiles(operationEditedFiles, roundWorks),
+      [operationEditedFiles, roundWorks],
     );
     const derivedGoals = useOperationGoals(allChildren);
     // A goal a CLI agent creates with `lh` gets its card as soon as it exists:

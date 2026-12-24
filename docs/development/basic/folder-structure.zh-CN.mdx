@@ -1,25 +1,29 @@
 ---
 title: 目录架构
-description: 深入了解 LobeHub 的文件夹目录架构及其功能模块。
+description: 深入了解 LobeHub 的文件夹目录架构，包括 Vite SPA、Hono 服务端和共享包。
 tags:
   - LobeHub
   - 目录架构
-  - Next.js
+  - Hono
   - API路由
   - 前端开发
 ---
 
 # 目录架构
 
-LobeHub 采用 Monorepo 架构（`@lobechat/` 命名空间），
+LobeHub 采用 Monorepo 架构（`@lobechat/` 命名空间）。
+Web 应用是一个 Vite SPA（`src/`），由 Hono 服务端（`apps/server/`）提供服务。
 顶层目录结构如下：
 
 ```bash
 lobehub/
 ├── apps/
+│   ├── auth/                  # 认证页微应用（React Router）
 │   ├── cli/                   # LobeHub CLI
-│   ├── desktop/                # Electron 桌面应用
-│   └── server/                 # 独立服务端（tRPC routers、services、modules）
+│   ├── desktop/               # Electron 桌面应用
+│   ├── server/                # Hono 服务端：路由、tRPC routers、services、modules
+│   ├── share/                 # 分享页微应用（React Router）
+│   └── workbench/             # Workbench 微应用（React Router）
 ├── packages/                  # 共享包（@lobechat/*）
 │   ├── agent-runtime/         # Agent 运行时
 │   ├── database/              # 数据库 schemas、models、repositories
@@ -36,10 +40,13 @@ lobehub/
 │   ├── env/                   # 环境变量定义和校验
 │   ├── locales/               # 国际化默认语言文件（英文）和 resources
 │   └── ...                    # 更多共享包
-├── src/                       # 主应用源码（见下方详细说明）
+├── src/                       # Web 应用源码（见下方详细说明）
+├── public/                    # 静态资源；SPA 构建产物会复制到这里
 ├── locales/                   # i18n 翻译文件（zh-CN、en-US 等）
 ├── e2e/                       # E2E 测试（Cucumber + Playwright）
-└── docs/                      # 文档
+├── docs/                      # 文档
+├── index.html                 # Vite HTML 入口（另有 index.mobile.html、index.auth.html）
+└── vite.config.ts             # SPA 构建使用的 Vite 配置
 ```
 
 ## src 目录
@@ -47,91 +54,95 @@ lobehub/
 `config/`、`envs/`、`locales/`、`tools/` 已从 `src/` 迁出，独立为 packages ——
 `packages/app-config`、`packages/env`、`packages/locales`、`packages/builtin-tools`。
 `@/config/*`、`@/envs/*`、`@/locales/*` 路径别名会优先解析到这些 packages（见 `tsconfig.json`），
-所以大部分 import 不需要改动。
+所以大部分 import 不需要改动。`@/server/*` 解析到 `apps/server/src/*`。
 
 ```bash
 src/
-├── app/               # Next.js App Router：后端 API 路由 + SPA/认证页 HTML 外壳服务
-│   ├── (backend)/     # 后端 API 路由（auth、webhooks、trpc、webapi、oidc、oauth）
-│   ├── spa/           # SPA HTML 模板路由（服务 Vite 构建的 SPA bundle）
-│   └── spa-auth/      # 认证页 HTML 模板路由
 ├── business/          # Cloud 版专用业务逻辑（客户端/服务端）
 ├── components/        # 可复用的 UI 组件
 ├── const/             # 应用常量和枚举
 ├── features/          # 业务功能模块（Agent 设置、插件开发弹窗等）
 ├── helpers/           # 工具辅助函数
 ├── hooks/             # 全应用复用的自定义 Hooks
-├── layout/            # 全局布局组件（AuthProvider、GlobalProvider）
-├── libs/              # 第三方集成（better-auth、OIDC、tRPC、MCP 等）
+├── layout/            # 全局布局组件（AuthProvider、GlobalProvider、SPAGlobalProvider）
+├── libs/              # 第三方集成（better-auth、OIDC、MCP、SWR 等）
+│   └── spaHtml/       # 服务端渲染的 SPA HTML 外壳
 ├── routes/            # SPA 页面片段（layout + page 文件），按平台分组
 │   ├── (main)/        # 桌面端路由
 │   ├── (mobile)/      # 移动端路由
 │   ├── (desktop)/     # 桌面端专属路由（如 desktop-onboarding）
 │   ├── (popup)/       # 弹出窗口路由
+│   ├── (stream)/      # 流式窗口路由
 │   ├── auth/          # 认证页面（signin、signup、oauth 等）
-│   ├── onboarding/    # 新用户引导
-│   └── share/         # 分享页面
-├── server/            # 尚未迁移到 apps/server 的剩余服务端模块
-│                       # （SEO metadata、SPA HTML 渲染、composio services）
+│   └── onboarding/    # 新用户引导
 ├── services/          # 客户端服务接口
 ├── spa/               # SPA 入口和 React Router 配置
-│   ├── entry.web.tsx / entry.mobile.tsx / entry.desktop.tsx / entry.popup.tsx / entry.auth.tsx
-│   └── router/        # 路由配置（desktopRouter.config.tsx、mobileRouter.config.tsx、
-│                       # popupRouter.config.tsx、authRouter.config.tsx）
+│   ├── entry.web.tsx / entry.mobile.tsx / entry.desktop.tsx / entry.popup.tsx
+│   │   / entry.stream.tsx / entry.auth.tsx
+│   └── router/        # 路由配置（desktopRouter.shared.tsx、desktopRouter.config.tsx、
+│                       # mobileRouter.config.tsx、popupRouter.config.tsx、authRouter.config.tsx）
 ├── store/             # zustand 状态管理
-├── styles/            # 全局样式和 CSS-in-JS 配置
+├── styles/            # 全局样式
 ├── types/             # TypeScript 类型定义
 ├── utils/             # 通用工具函数
 ├── auth.ts            # 认证配置（Better Auth）
-├── instrumentation.ts # 应用监控和遥测设置
-└── proxy.ts           # Next.js 中间件代理配置
+└── initialize.ts      # 客户端初始化
 ```
 
-## app、routes 和 spa 目录
+## apps/server、routes 和 spa 目录
 
-页面路由现在拆分到三个目录中：
+服务端和页面路由分布在三个位置：
 
-- **`src/app/`** — Next.js App Router，仅负责后端 API 路由（`(backend)/`）以及两条负责渲染
-  SPA HTML 外壳的 Next.js 路由：`spa/[variants]/[[...path]]/route.ts`（主应用）
-  和 `spa-auth/[locale]/[[...path]]/route.ts`（认证页）。
+- **`apps/server/src/`** — Hono 服务端。`router-hono/` 是 Hono 应用：它挂载 tRPC、agent、
+  webhook 和 workflow 处理器、`routeHandlers/` 下按文件路由的处理器，最后是 SPA 兜底路由，
+  用 `src/libs/spaHtml/` 渲染 HTML 外壳。
 - **`src/routes/`** — SPA 页面片段，按平台路由组分组
-  （`(main)`、`(mobile)`、`(desktop)`、`(popup)`），以及 `auth/`、`onboarding/`、`share/`。
+  （`(main)`、`(mobile)`、`(desktop)`、`(popup)`、`(stream)`），以及 `auth/`、`onboarding/`。
   这些文件很薄，只负责委托给 `src/features/*` 中的实际 UI 和业务逻辑。
 - **`src/spa/`** — SPA 入口（`entry.web.tsx`、`entry.mobile.tsx`、`entry.desktop.tsx`、
-  `entry.popup.tsx`、`entry.auth.tsx`）和 `router/` 下的 React Router 配置。
+  `entry.popup.tsx`、`entry.stream.tsx`、`entry.auth.tsx`）和 `router/` 下的 React Router 配置。
 
 ```bash
-app/
-├── (backend)/                 # 后端 API 路由和服务
-│   ├── api/                   # REST API 端点（auth、webhooks）
+apps/server/src/
+├── router-hono/               # Hono 应用
+│   ├── index.ts               # 挂载以下所有路由
+│   ├── standalone.ts          # 生产入口（构建为 apps/server/dist/standalone.js）
+│   ├── dev.ts                 # 开发入口
+│   ├── fileRoutes.ts          # 按路径匹配 routeHandlers/**/route.ts
+│   ├── trpc/                  # /trpc/lambda、/trpc/async、/trpc/tools、/trpc/mobile
+│   ├── agent/                 # /api/agent
+│   ├── webhooks/              # /api/webhooks
+│   ├── workflows/             # /api/workflows（Upstash Workflow 处理器）
+│   └── spa/                   # SPA 兜底路由、SEO 路由、静态文件
+├── routeHandlers/             # 按文件路由的处理器（每个路径一个 route.ts）
+│   ├── api/                   # REST 端点（auth、v1、version）
 │   ├── f/                     # 文件服务
 │   ├── market/                # 市场服务
-│   ├── middleware/            # 请求中间件
+│   ├── middleware/            # 处理器中间件（checkAuth、参数校验、缓存控制）
 │   ├── oauth/                 # OAuth 路由
 │   ├── oidc/                  # OpenID Connect 路由
-│   ├── trpc/                  # tRPC API 端点
-│   │   ├── async/             # 异步 tRPC 路由
-│   │   ├── desktop/           # 桌面端 tRPC 路由
-│   │   ├── lambda/            # Lambda tRPC 路由
-│   │   └── tools/             # 工具 tRPC 路由
-│   └── webapi/                # Web API 端点（chat、models、tts 等）
-├── spa/[variants]/[[...path]]/route.ts       # 渲染主 SPA 的 HTML 外壳
-├── spa-auth/[locale]/[[...path]]/route.ts    # 渲染认证页的 HTML 外壳
-├── [variants]/metadata.ts     # 变体路由共享的 SEO metadata
-├── manifest.ts                 # PWA 清单
-├── robots.tsx                  # Robots.txt 生成
-└── sitemap.tsx                 # 站点地图生成
+│   ├── webapi/                # Web API 端点（chat、models、create-image 等）
+│   └── well-known/            # OAuth 发现元数据
+├── routers/                   # tRPC routers
+│   ├── async/                 # 异步 tRPC 路由
+│   ├── lambda/                # Lambda tRPC 路由
+│   ├── mobile/                # 移动端 tRPC 路由
+│   └── tools/                 # 工具 tRPC 路由
+├── services/                  # 服务端业务 services
+├── modules/                   # 服务端模块（ModelRuntime、S3、Redis、KeyVaultsEncrypt 等）
+├── globalConfig/              # 下发给客户端的服务端全局配置
+└── workflows/                 # Workflow 定义
 ```
 
 ```bash
 src/routes/
 ├── (main)/            # 桌面端路由：agent、group、home、resource、settings、memory 等
-├── (mobile)/          # 移动端路由：(home)、chat、community、me、settings
+├── (mobile)/          # 移动端路由：(home)、chat、community、me、settings 等
 ├── (desktop)/         # 桌面端专属路由（如 desktop-onboarding）
-├── (popup)/           # 弹出窗口路由：agent、group
+├── (popup)/           # 弹出窗口路由：agent、group、processes
+├── (stream)/          # 流式窗口路由
 ├── auth/              # 认证页面：signin、signup、oauth、reset-password、verify-email 等
-├── onboarding/        # 新用户引导
-└── share/             # 分享页面：t/[id]、page/[id]
+└── onboarding/        # 新用户引导
 ```
 
 ```bash
@@ -140,9 +151,11 @@ src/spa/
 ├── entry.mobile.tsx        # 移动端入口
 ├── entry.desktop.tsx       # Electron 桌面端入口
 ├── entry.popup.tsx         # 弹出窗口入口
+├── entry.stream.tsx        # 流式窗口入口
 ├── entry.auth.tsx          # 认证页入口
 └── router/
-    ├── desktopRouter.config.tsx           # 桌面端 React Router 路由
+    ├── desktopRouter.shared.tsx           # Web 与 Electron 共用的路由
+    ├── desktopRouter.config.tsx           # 桌面 Web 端 React Router 路由
     ├── desktopRouter.config.desktop.tsx   # 桌面端（Electron）变体，需与上者保持同步
     ├── mobileRouter.config.tsx            # 移动端 React Router 路由
     ├── popupRouter.config.tsx             # 弹出窗口路由
@@ -153,8 +166,7 @@ src/spa/
 
 **路由组：**
 
-- `(backend)` — 所有服务端 API 路由、中间件和后端服务
-- `(main)` / `(mobile)` / `(desktop)` / `(popup)` — `src/routes/` 下按平台划分的 SPA 路由组
+- `(main)` / `(mobile)` / `(desktop)` / `(popup)` / `(stream)` — `src/routes/` 下按平台划分的 SPA 路由组
 
 **平台组织：**
 
@@ -165,7 +177,7 @@ src/spa/
 
 **API 架构：**
 
-- REST API：`(backend)/api/` 和 `(backend)/webapi/`
+- REST API：`apps/server/src/routeHandlers/api/` 和 `apps/server/src/routeHandlers/webapi/`
 - tRPC 端点（`apps/server/src/routers/`）：按运行时分组
   - `lambda/` — 主要业务路由（agent、session、message、
     topic、file、knowledge、settings 等）
@@ -203,18 +215,16 @@ PostgreSQL
 
 ### 路由架构
 
-项目采用混合路由：
-Next.js App Router 负责渲染 SPA 的 HTML 外壳和静态 / 认证页面，
-React Router DOM 在浏览器中加载 bundle 后承载主应用 SPA。
+浏览器中的所有路由都由 React Router 完成。Hono 服务端只决定返回哪个 HTML 外壳，不渲染页面。
 
-**入口**：Next.js 路由 `src/app/spa/[variants]/[[...path]]/route.ts`
-渲染 HTML 外壳（根据设备类型选择桌面端或移动端模板），
-随后加载 `src/spa/` 下对应的 Vite 入口（`entry.web.tsx`、`entry.mobile.tsx`
-或 `entry.desktop.tsx`）来挂载 React Router 应用。
+**入口**：没有被 API 路由匹配的路径，会进入 `apps/server/src/router-hono/spa/` 中的 SPA 兜底路由，
+由 `src/libs/spaHtml/` 渲染 HTML 外壳（根据路径和设备类型选择桌面端、移动端、认证页、分享页或 Workbench 模板），
+随后加载 `src/spa/` 下对应的 Vite 入口（`entry.web.tsx`、`entry.mobile.tsx`、
+`entry.desktop.tsx` 或 `entry.auth.tsx`）来挂载 React Router 应用。
 
 **关键配置文件：**
 
-- 桌面端路由：`src/spa/router/desktopRouter.config.tsx`（需与 `desktopRouter.config.desktop.tsx` 保持同步）
+- 桌面端路由：`src/spa/router/desktopRouter.shared.tsx`（Web 与 Electron 共用的路由），平台差异放在 `desktopRouter.config.tsx` 和 `desktopRouter.config.desktop.tsx`
 - 移动端路由：`src/spa/router/mobileRouter.config.tsx`
 - 弹出窗口路由：`src/spa/router/popupRouter.config.tsx`
 - 认证页路由：`src/spa/router/authRouter.config.tsx`

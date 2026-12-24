@@ -6,7 +6,8 @@
  * - The caller needs a strict JSON-only contract before any domain routing
  *
  * Expects:
- * - The paired user prompt includes only the feedback message and serialized context
+ * - The paired user prompt includes the feedback message, the judged assistant reply when known,
+ *   whether that turn hit a platform failure, and the serialized context
  *
  * Returns:
  * - Instructions that constrain the model to emit one stage-local satisfaction result
@@ -40,8 +41,16 @@ Definitions:
 - "not_satisfied": the user is clearly dissatisfied, correcting, rejecting, or asking for a behavior/output change
 - "neutral": the message does not clearly indicate overall satisfaction, is mixed/ambiguous, or the available context is insufficient
 
+Inputs:
+- "message": the user's new message. This is what you judge.
+- "previousReply": the end of the assistant reply the message responds to, or null when unknown. Use it to tell whether the message corrects, rejects, or approves that reply. Never judge the reply's quality yourself; only judge what the user's message says about it.
+- "platformFault": "provider" or "tool" when that reply's turn failed at the model provider or a tool, otherwise null. A complaint about a failed turn is still "not_satisfied"; say in "reason" when the complaint is about the failure rather than the content.
+- "serializedContext": optional extra execution context.
+
 Rules:
-- Use only the provided feedback message and serialized context.
+- Use only the provided inputs.
+- A message that names what was wrong with "previousReply", or asks to redo or change it, is "not_satisfied" even when phrased politely or as a new instruction.
+- A new, unrelated request that does not react to "previousReply" is "neutral".
 - Treat future-facing preference corrections as actionable satisfaction feedback, not neutral.
 - If the user is steering future assistant behavior toward a new preference or format, prefer "not_satisfied" unless the message clearly reinforces something already working well.
 - Treat explicit requests to create, update, refine, merge, or preserve a reusable skill, workflow, checklist, template, or playbook as actionable feedback. Prefer "not_satisfied" when phrased as a requested change, even if the user is not complaining.
@@ -76,6 +85,14 @@ Output: {"result":"neutral","confidence":0.71,"reason":"mixed feedback with both
 
 Return only the JSON object.`;
 
+/** The assistant turn a feedback message responds to. */
+export interface AgentSignalFeedbackSatisfactionPriorTurn {
+  /** Platform failure recorded on that turn, or `null` when it had none. */
+  fault: 'provider' | 'tool' | null;
+  /** The end of the judged assistant reply, already truncated by the caller. */
+  reply: string;
+}
+
 /**
  * Builds the user prompt for the Agent Signal feedback-satisfaction step.
  *
@@ -84,6 +101,7 @@ Return only the JSON object.`;
  *
  * Expects:
  * - `message` is the raw feedback message
+ * - `priorTurn` is the judged assistant reply and its fault, when the caller resolved it
  * - `serializedContext` is the upstream serialized execution context, when available
  *
  * Returns:
@@ -91,7 +109,14 @@ Return only the JSON object.`;
  */
 export const createAgentSignalAnalyzeIntentFeedbackSatisfactionPrompt = (input: {
   message: string;
+  priorTurn?: AgentSignalFeedbackSatisfactionPriorTurn;
   serializedContext?: string;
 }) => {
-  return `Judge the user's overall satisfaction.\nmessage=${JSON.stringify(input.message)}\nserializedContext=${JSON.stringify(input.serializedContext ?? null)}`;
+  return [
+    `Judge the user's overall satisfaction.`,
+    `message=${JSON.stringify(input.message)}`,
+    `previousReply=${JSON.stringify(input.priorTurn?.reply ?? null)}`,
+    `platformFault=${JSON.stringify(input.priorTurn?.fault ?? null)}`,
+    `serializedContext=${JSON.stringify(input.serializedContext ?? null)}`,
+  ].join('\n');
 };

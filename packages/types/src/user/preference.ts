@@ -180,6 +180,7 @@ export interface WorkspaceUserPreference {
 
 export interface LobeUser {
   avatar?: string;
+  bio?: string | null;
   email?: string | null;
   firstName?: string | null;
   fullName?: string | null;
@@ -274,6 +275,12 @@ export const UserLabSchema = z.object({
    */
   enableIntegrations: z.boolean().optional(),
   /**
+   * nightly review: once a night, look back at each active agent's day and save the tool
+   * workflows it keeps repeating as skills. On unless explicitly `false` — unlike
+   * `enableSelfLearning`, which stays opt-in because it runs a model on every message.
+   */
+  enableNightlyReview: z.boolean().optional(),
+  /**
    * show OAuth app management in personal and workspace settings
    */
   enableOAuthApps: z.boolean().optional(),
@@ -307,6 +314,7 @@ export const UserLabSchema = z.object({
    * running there can be opened from this UI
    */
   enableDeviceTunnel: z.boolean().optional(),
+  enableDeviceStreaming: z.boolean().optional(),
 });
 
 export type UserLab = z.infer<typeof UserLabSchema>;
@@ -489,6 +497,7 @@ export type ReferralStatusString =
 export interface UserInitializationState {
   agentOnboarding?: UserAgentOnboarding;
   avatar?: string;
+  bio?: string | null;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
   /** Account creation time in ms since epoch. */

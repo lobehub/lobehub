@@ -8,6 +8,7 @@ import {
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
+  sanitizeDeviceAgentEnv,
   shareVisitorContextPrompt,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
@@ -25,6 +26,7 @@ import {
 import debug from 'debug';
 import pMap from 'p-map';
 
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { FileService } from '@/server/services/file';
 import { resolveInlineImages } from '@/server/services/file/inlineImages';
@@ -136,6 +138,11 @@ export const prepareHeteroRun = async (
       userMessageMetadata?.externalOrigin
     ),
     channel: isChannelOperation,
+    channelsEnabled:
+      isUserTurn &&
+      !operationTaskId &&
+      !shareGate &&
+      (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,
     taskId: operationTaskId,
     userTurn: isUserTurn,
@@ -417,6 +424,9 @@ export const prepareHeteroRun = async (
         formatSentAtTag(userMessageMetadata?.sentAt),
         formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
         isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
+        capabilities.includes('channel:post')
+          ? 'When asked to send a message, use `lh channel list --json` to find destinations and `lh channel post --user <userId> -c "…"` or `--channel <channelId>` to post as yourself. Confirm ambiguous recipients. Private replies go to direct Channel conversations with you and never wake this Topic.'
+          : undefined,
         callerToolPlan.turnContext,
       );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
@@ -477,10 +487,13 @@ export const prepareHeteroRun = async (
       : undefined;
 
   await permissionModeReportPromise;
+  const agentEnv = sanitizeDeviceAgentEnv(
+    heterogeneousProvider?.type === heteroType ? heterogeneousProvider.env : undefined,
+  );
   const heteroParams = {
+    ...(agentEnv && { agentEnv }),
     agentType: heteroType,
     assistantMessageId,
-    // Forward only the launch source choice to the device, not the agent's env.
     claudeCodeEntrypoint:
       heteroType === 'claude-code'
         ? resolveClaudeCodeEntrypoint(
@@ -540,6 +553,7 @@ export const prepareHeteroRun = async (
     agentSystemContext,
     bareRuntime,
     callerToolConflict: callerToolPlan.conflict,
+    channelPost: capabilities.includes('channel:post'),
     conversationHistory,
     expertiseContext,
     heteroExecArgs,

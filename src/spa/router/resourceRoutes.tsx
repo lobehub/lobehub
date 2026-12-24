@@ -11,7 +11,6 @@ import {
   ImageIcon,
   LibraryBigIcon,
   Mic2,
-  ServerIcon,
   SquarePlay,
 } from 'lucide-react';
 import type { RouteObject } from 'react-router';
@@ -81,19 +80,16 @@ export const resourceRoute: RouteObject = {
         },
         ...BusinessResourceRoutes,
         ...resourceDriveRoutes,
-        // The cloud sandbox's drives, beside the file drive (moved out of settings).
+        // Legacy /resource/sandbox-storage: kept as a static segment so it does
+        // not tie with `/:workspaceSlug/*` on route score; redirects to the drive.
         {
           element: dynamicElement(
-            () => import('@/routes/(main)/resource/(home)/sandbox-storage'),
-            'Desktop > Resource > Sandbox Storage',
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > Sandbox Storage',
             { preloadId: 'resource' },
           ),
           handle: {
-            meta: routeMeta({
-              icon: ServerIcon,
-              Skeleton: createSurfaceSkeleton('list'),
-              titleKey: 'navigation.resourceSandboxStorage',
-            }),
+            meta: routeMeta({ icon: HardDriveIcon, titleKey: 'navigation.resourceDrive' }),
           },
           path: 'sandbox-storage',
         },
@@ -299,11 +295,20 @@ export const resourceRoute: RouteObject = {
  */
 /**
  * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
- * hands out. Its layout owns the sidebar listing every agent's skills (a
+ * hands out; the bare `/skills` opens the first one. Its layout owns the sidebar listing every agent's skills (a
  * drawer on mobile, which reuses this route).
  */
 export const skillPageRoute: RouteObject = {
   children: [
+    // The sidebar's Skills entry lands here and opens the first skill.
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/(index)'),
+        'Desktop > Skills > Index',
+      ),
+      handle: { meta: skillPageRouteMeta },
+      index: true,
+    },
     {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
       handle: { meta: skillPageRouteMeta },

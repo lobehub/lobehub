@@ -15,7 +15,6 @@ import {
   getUnavailableBuiltinToolIds,
   runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
-import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
@@ -41,6 +40,7 @@ import {
   getOptedInPluginIds,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -48,7 +48,6 @@ import debug from 'debug';
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
-import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import type { ServerAgentToolsContext } from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import {
@@ -60,6 +59,7 @@ import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/m
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
 import { applyFrozenEvalManifests } from '../../evalGate/frozenManifests';
@@ -131,7 +131,7 @@ export const discoverTools = async (
     disabledPluginIds: requestedDisabledPluginIds,
     discordContext,
     evalConnectorSnapshots,
-    exclusivePluginIds,
+    exclusivePluginIds: requestedExclusivePluginIds,
     externalFileTypes: rawExternalFileTypes,
     functionTools,
     globalMemoryEnabled,
@@ -143,14 +143,15 @@ export const discoverTools = async (
     throwIfExecutionAborted,
     topicBoundDeviceId,
   } = input;
-  // Feature-flagged builtin tools (e.g. builtin-dashboard) leave the pool while
-  // their flag is off for this user; a flag read failure keeps them out.
-  const featureFlags = await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(
-    () => undefined,
-  );
+  // API callers may still name a renamed builtin by its old id. Resolved once
+  // here, so every exact-toolset check below compares current ids.
+  const exclusivePluginIds =
+    requestedExclusivePluginIds && normalizeBuiltinToolIdentifiers(requestedExclusivePluginIds);
+  // Gated builtin tools (e.g. builtin-dashboard) leave the pool while they are
+  // off for this user.
   const disabledPluginIds = [
     ...requestedDisabledPluginIds,
-    ...getFeatureDisabledToolIds(featureFlags),
+    ...(await listGatedToolIds({ userId: deps.userId, workspaceId: deps.workspaceId })),
   ];
 
   let tools: any[] | undefined;
@@ -232,7 +233,7 @@ export const discoverTools = async (
   // Skills ids saved before the rename (`lobe-skills`) resolve to the current
   // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
+    ? [...exclusivePluginIds]
     : isGoalTurn
       ? [GoalIdentifier]
       : [

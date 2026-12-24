@@ -147,6 +147,7 @@ export type StepCompletionReason =
   | 'max_steps'
   | 'cost_limit'
   | 'tool_call_repeat_limit'
+  | 'tool_name_unresolved'
   | 'waiting_for_human'
   | 'waiting_for_async_tool'
   | 'waiting_for_client';
@@ -510,6 +511,13 @@ export interface OperationCreationParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client starting this run renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   * Stored on `state.host.acceptsImageToolErrorCard`; a group member run
+   * inherits its supervisor's declaration when it declares none.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The client starting this run handles `member_runtime_end` (declared via
    * `aiAgent.execAgent`'s `streamFeatures`). Persisted on the op's metadata so
    * the Gateway stream notifier renames the group member terminals it mirrors
@@ -626,6 +634,11 @@ export interface OperationCreationParams {
    * context for the context engine to inject — see `expertise`.
    */
   connectorOwnershipNote?: string;
+  /**
+   * The parked operation this one carries on after a person approved, rejected
+   * or answered. Only links the two as one run for measuring its time.
+   */
+  continuesOperationId?: string;
   /**
    * Device-access policy decision computed once per turn by
    * `resolveDeviceAccessPolicy`. Forwarded into `state.principal.policy.deviceAccess`

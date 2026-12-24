@@ -29,6 +29,13 @@ describe('signal persistence policy', () => {
     );
   });
 
+  it('persists a self-evolution candidate only with the routing decision made about it', () => {
+    const policy = resolveSignalPersistence('self-evolution-route');
+
+    expect(policy).toBe('on_decision');
+    expect(shouldPersistSignal(policy, { hasDecision: true })).toBe(true);
+  });
+
   it('persists bot messages only when a decision was recorded', () => {
     const policy = resolveSignalPersistence(AGENT_SIGNAL_SOURCE_TYPES.botMessageMerged);
 

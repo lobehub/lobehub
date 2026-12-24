@@ -33,6 +33,12 @@ export interface ContextBuildOutput {
    */
   contextAccounting?: MessageContextAccounting;
   contextReplaySnapshot?: ContextReplaySnapshot;
+  /**
+   * Concrete execution model id when the requested model is an alias or virtual
+   * model. Kept in-memory and out of serialized state so transport helpers such
+   * as implicit cache TTL lookup match the model actually called.
+   */
+  executionModel?: string;
   getToolActivationContext?: ResolveToolActivationContext;
   /** Adapter-native prepared messages; kept in-memory and out of serialized state. */
   messages: unknown[];

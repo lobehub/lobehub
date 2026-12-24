@@ -897,7 +897,7 @@ export class ToolExecutionService {
     const mcpApps =
       relaysView &&
       (await isMcpAppsEnabled(context.userId)) &&
-      (await resolveMcpDeviceFeatures(context.userId!, target)).includes('apps');
+      !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
       context.operationId && context.assistantMessageId
@@ -986,7 +986,8 @@ export class ToolExecutionService {
     });
 
     return {
-      content: result.content,
+      // The device gives the text of the content blocks only
+      content: state ? toMcpModelContent({ content: result.content, state }) : result.content,
       state: result.state ? state : undefined,
       toolMessageId: existingToolMessageId ?? undefined,
       success: true,

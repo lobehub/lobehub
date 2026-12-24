@@ -457,6 +457,8 @@ export default {
   'profile.emailInvalid': 'Please enter a valid email address',
   'profile.emailNotAllowed':
     "This email isn't allowed on this site. Use an address your administrator permits.",
+  'profile.bio': 'Bio',
+  'profile.bioPlaceholder': 'Introduce yourself in a sentence or two…',
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',
@@ -466,6 +468,23 @@ export default {
   'profile.save': 'Save',
   'profile.saveError': 'Changes could not be saved',
   'profile.setPassword': 'Set password',
+  'profile.sessions.current': 'This device',
+  'profile.sessions.lastActive': 'Active {{time}}',
+  'profile.sessions.revoke': 'Sign out',
+  'profile.sessions.revokeCurrentDescription':
+    'This is the device you are using now. You will need to sign in again.',
+  'profile.sessions.revokeDescription':
+    'That device will be signed out right away and has to sign in again to continue.',
+  'profile.sessions.revokeError': 'Could not sign out this device. Please try again.',
+  'profile.sessions.revokeTitle': 'Sign out {{name}}?',
+  'profile.sessions.title': 'Signed-in devices',
+  'profile.sessions.unknownDevice': 'Unknown device',
+  'profile.signOutAllDevices.action': 'Sign out of all devices',
+  'profile.signOutAllDevices.confirm': 'Sign out everywhere',
+  'profile.signOutAllDevices.description':
+    'Ends every session on the web, desktop and mobile apps, the CLI and connected apps, including this one. Use it if you think someone else has access to your account.',
+  'profile.signOutAllDevices.error': 'Could not sign out of all devices. Please try again.',
+  'profile.signOutAllDevices.title': 'Sign out of all devices?',
   'profile.sso.link.button': 'Connect account',
   'profile.sso.link.success': 'Account linked successfully',
   'profile.sso.loading': 'Loading linked third-party accounts',

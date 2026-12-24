@@ -513,7 +513,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   dashboard: rw('agent:read', null),
   // device reads include other devices' files, git state and terminals, so
   // the namespace stays closed; only `device.listDevices`,
-  // `device.wakeManagedDevice` and `device.mintDeviceExecToken` are granted below
+  // `device.wakeManagedDevice`, `device.mintDeviceExecToken` and the exec
+  // request pair are granted below
   device: rw(null, null),
   deviceMetric: 'blocked',
   document: rw('knowledge:read', 'knowledge:write'),
@@ -529,6 +530,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // Personal sidebar shortcuts, like other per-user preferences.
   favorite: rw('user:read', 'user:write'),
   file: rw('file:read', 'file:write'),
+  // called by the editor in the file preview only
+  fileEditor: 'blocked',
   // a link share opens one file to anyone holding the link — the same authority
   // as the file itself
   fileShare: rw('file:read', 'file:write'),
@@ -683,6 +686,8 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   // a desktop-local external agent run holds and settles a real run fee
   'aiAgent.beginLocalHeteroRunFee': AGENT_RUN_SCOPES,
   'aiAgent.finishLocalHeteroRunFee': AGENT_RUN_SCOPES,
+  'aiAgent.heartbeatLocalHeteroRun': AGENT_RUN_SCOPES,
+  'aiAgent.measureLocalHeteroRun': AGENT_RUN_SCOPES,
   'aiAgent.scheduleAgentRun': AGENT_RUN_SCOPES,
   'aiAgent.startExecution': AGENT_RUN_SCOPES,
   'aiAgent.submitWorktreeTurn': AGENT_RUN_SCOPES,
@@ -807,6 +812,11 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // the machine the run is on. `device:exec` is internal, so restricted keys
   // stay blocked
   'device.mintDeviceExecToken': 'device:exec',
+  // when the ticket is refused for want of a grant, `lh device exec` asks the
+  // device's managers for one and waits on it; both procedures act only on the
+  // caller's own request
+  'device.getDeviceExecRequest': 'device:exec',
+  'device.requestDeviceExec': 'device:exec',
   // a member's workspace title and responsibilities — the procedure still
   // requires self or Admin, while invite / remove / role changes stay closed
   'workspaceMember.updateProfile': 'workspace:write',

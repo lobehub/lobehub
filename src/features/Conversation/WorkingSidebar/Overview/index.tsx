@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktop } from '@lobechat/const';
 import type { DeviceGitLinkedPullRequest } from '@lobechat/types';
 import { Button, Center, Empty, Flexbox, toast } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
@@ -28,6 +29,7 @@ import WorktreeSwitcher from '@/features/ChatInput/ControlBar/WorktreeSwitcher';
 import { getAllWorkSummaries } from '@/features/Conversation/store/slices/data/workSummaries';
 import type { TopicPullRequestView } from '@/features/TopicPullRequests/pullRequestView';
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
+import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { gitService } from '@/services/git';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -64,6 +66,7 @@ import PullRequestRow from './PullRequestRow';
 import PullRequestRowMenu from './PullRequestRowMenu';
 import { SectionHeader } from './SectionHeader';
 import { sectionProps } from './sectionStyles';
+import { SimulatorRow } from './SimulatorRow';
 import { TerminalRow } from './TerminalRow';
 
 const styles = stylex.create({
@@ -130,6 +133,9 @@ const Overview = memo<OverviewProps>(
     const { tokens } = useDensity();
     const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
     const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
+    const localDeviceIds = useLocalMachineDeviceIds();
+    const isThisDevice = isDesktop && (!deviceId || localDeviceIds.includes(deviceId));
+    const otherDeviceId = isThisDevice ? undefined : deviceId;
     const topicId = useChatStore((s) => s.activeTopicId);
     const topicStatus = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.status);
     const topicMetadata = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.metadata);
@@ -449,10 +455,10 @@ const Overview = memo<OverviewProps>(
     );
 
     const portSwitcher =
-      tunnelsEnabled && deviceId ? (
+      tunnelsEnabled && otherDeviceId ? (
         <PortSwitcher
           active={active}
-          deviceId={deviceId}
+          deviceId={otherDeviceId}
           topicId={topicId ?? undefined}
           workingDirectory={workingDirectory}
         />
@@ -479,7 +485,7 @@ const Overview = memo<OverviewProps>(
         {hasWorkspace && (
           <>
             <OverviewHeader
-              deviceId={deviceId}
+              deviceId={otherDeviceId}
               error={!!gitError}
               name={directoryName!}
               path={workingDirectory}
@@ -585,6 +591,13 @@ const Overview = memo<OverviewProps>(
               trailing={<ChevronRight />}
               value={t('workingPanel.resources.filter.documents')}
               onClick={() => onOpenTab('documents')}
+            />
+          )}
+          {(otherDeviceId || isThisDevice) && hasWorkspace && (
+            <SimulatorRow
+              active={active}
+              deviceId={otherDeviceId}
+              workingDirectory={workingDirectory!}
             />
           )}
           <TerminalRow />

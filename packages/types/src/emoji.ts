@@ -2,8 +2,9 @@
  * Who owns an emoji pack.
  * - `user`: one person's pack, shown only in their picker.
  * - `workspace`: shared with every workspace member.
+ * - `agent`: an Agent's own pack, made in its runs; it stays with the Agent whoever asked it.
  */
-export type EmojiPackScope = 'user' | 'workspace';
+export type EmojiPackScope = 'agent' | 'user' | 'workspace';
 
 /**
  * - `favorites`: the implicit pack holding one person's loose saved emojis; one per person.

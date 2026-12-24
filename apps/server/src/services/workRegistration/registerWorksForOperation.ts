@@ -417,7 +417,7 @@ export const registerWorksForOperation = async (
       }
     : null;
 
-  // Works the agent wrote itself (`lobe-work` / `lh work`) were saved mid-run
+  // Works the agent wrote itself (`builtin-work` / `lh work`) were saved mid-run
   // without a cost; give them the same run total the Works below carry. This
   // runs before the record scan: a run whose only output is such a Work may
   // leave no plugin records the scan below needs.

@@ -183,7 +183,7 @@ export class StreamingExecutorActionImpl {
     const groupId = operation?.context.groupId;
 
     // Resolve agent config with builtin agent runtime config merged
-    // This ensures runtime plugins (e.g., 'lobe-agent-builder' for Agent Builder) are included
+    // This ensures runtime plugins (e.g., 'builtin-agent-builder' for Agent Builder) are included
     // - isSubAgent: filters out lobe-agent tool to prevent nested sub-agent creation
     // - disableTools: clears all plugins for broadcast scenarios
     const agentConfig = resolveClientRunConfig({

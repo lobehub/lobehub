@@ -83,10 +83,12 @@ export async function executeRemoteDeviceCommand(params: {
   // checking the caller may operate it (see `resolveExecToken`).
   let execToken: string;
   try {
-    execToken = await resolveExecToken(auth, {
-      deviceId: params.deviceId,
-      workspaceId: params.workspaceId,
-    });
+    execToken = await resolveExecToken(
+      auth,
+      { deviceId: params.deviceId, workspaceId: params.workspaceId },
+      // Shown to the device's managers if the caller has to ask for exec.
+      { command: params.argv.join(' ') },
+    );
   } catch (err) {
     log.error(`Could not get an exec token for this device: ${(err as Error).message}`);
     process.exit(1);

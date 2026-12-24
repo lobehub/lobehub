@@ -61,7 +61,7 @@ export const filterSkillsByShareGate = (skillIds: string[], gate: AgentShareGate
  * lets the picker act as that opt-in for visitor runs while keeping the
  * default-closed behavior. The final tool-set gate still narrows its APIs.
  *
- * The implied builtins (`lobe-work`) are on in every visitor run with no
+ * The implied builtins (`builtin-work`) are on in every visitor run with no
  * grant at all: a visitor's Works stay in their own topic (see
  * {@link resolveEffectiveShareToolGrants}).
  */
@@ -153,7 +153,7 @@ export const hasShareSkillAuthorization = (permissions: ShareDataToolPermissions
  *   `applyShareGateToToolSet`. Always written as `activateTools` only, so a
  *   stored or hand-edited `lobe-activator` entry can never widen it to the
  *   runtime's unlisted `activateSkill` method.
- * - `lobe-work` (every {@link AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS} entry),
+ * - `builtin-work` (every {@link AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS} entry),
  *   on in every visitor run: it registers what the visitor run produced as
  *   Works fenced to the visitor topic, never the creator's lists. Added
  *   after the activator check, so it alone never implies the activator: it is

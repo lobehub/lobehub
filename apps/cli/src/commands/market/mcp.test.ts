@@ -14,6 +14,7 @@ const { mockPersonalClient } = vi.hoisted(() => ({
         deletePlugin: { mutate: vi.fn() },
         getGithubStatus: { query: vi.fn() },
         listOwnPlugins: { query: vi.fn() },
+        refreshPlugin: { mutate: vi.fn() },
         revokeGithub: { mutate: vi.fn() },
         updatePluginStatus: { mutate: vi.fn() },
       },
@@ -136,6 +137,48 @@ describe('lh market mcp owner management commands', () => {
 
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('lh market mcp claim'));
     });
+
+    it('renders bound repository and failed enrichment diagnostic while keeping JSON output verbatim', async () => {
+      const payload = {
+        data: [
+          {
+            enrichment: {
+              error: 'GitHub repository not found (404)',
+              reason: 'not_found',
+              status: 'failed',
+              updatedAt: '2026-12-16T00:00:00Z',
+            },
+            hasReadme: false,
+            identifier: 'acme-mcp',
+            isClaimed: true,
+            latestVersion: '1.0.0',
+            license: null,
+            metadataRefresh: {
+              error: 'GitHub README API rate limit exceeded (429)',
+              reason: 'rate_limited',
+              status: 'failed',
+              updatedAt: '2026-12-16T01:00:00Z',
+            },
+            name: 'Acme',
+            repositoryUrl: 'https://github.com/acme/mcp',
+            status: 'published',
+          },
+        ],
+      };
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue(payload);
+
+      await run('market', 'mcp', 'list');
+      const rendered = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(rendered).toContain('REPOSITORY');
+      expect(rendered).toContain('acme/mcp');
+      expect(rendered).toContain('enrichment failed (not_found)');
+      expect(rendered).toContain('GitHub repository not found (404)');
+      expect(rendered).toContain('refresh failed (rate_limited)');
+
+      consoleSpy.mockClear();
+      await run('market', 'mcp', 'list', '--output', 'json');
+      expect(consoleSpy).toHaveBeenLastCalledWith(JSON.stringify(payload, null, 2));
+    });
   });
 
   describe('claim', () => {
@@ -213,6 +256,56 @@ describe('lh market mcp owner management commands', () => {
         status: 'published',
       });
       expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(response, null, 2));
+    });
+  });
+
+  describe('refresh', () => {
+    it('refreshes README and metadata for an owned plugin (text and --json)', async () => {
+      const response = {
+        hasReadme: true,
+        identifier: 'ios-sim',
+        license: 'MIT',
+        repositoryUrl: 'https://github.com/acme/ios-sim',
+        stars: 42,
+        status: 'succeeded',
+        updated: true,
+        version: '1.4.0',
+      };
+      mockPersonalClient.market.mcp.refreshPlugin.mutate.mockResolvedValue(response);
+
+      await run('market', 'mcp', 'refresh', 'ios-sim');
+      expect(mockPersonalClient.market.mcp.refreshPlugin.mutate).toHaveBeenCalledWith({
+        identifier: 'ios-sim',
+      });
+      const out = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(out).toContain('Refreshed');
+      expect(out).toContain('ios-sim@1.4.0');
+      expect(out).toContain('license: MIT');
+      expect(out).toContain('https://github.com/acme/ios-sim');
+
+      consoleSpy.mockClear();
+      await run('market', 'mcp', 'refresh', 'ios-sim', '--json');
+      expect(consoleSpy).toHaveBeenLastCalledWith(JSON.stringify(response, null, 2));
+    });
+
+    it('reports retained README honestly when repository has no README', async () => {
+      mockPersonalClient.market.mcp.refreshPlugin.mutate.mockResolvedValue({
+        hasReadme: true,
+        identifier: 'ios-sim',
+        license: null,
+        licenseStatus: 'not_found',
+        readmeStatus: 'not_found',
+        repositoryUrl: 'https://github.com/acme/ios-sim',
+        stars: 43,
+        status: 'succeeded',
+        updated: true,
+        version: '1.4.0',
+      });
+
+      await run('market', 'mcp', 'refresh', 'ios-sim');
+      const out = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(out).toContain('no README found in repository (kept existing)');
+      expect(out).not.toContain('README present');
     });
   });
 

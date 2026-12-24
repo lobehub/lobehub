@@ -47,7 +47,7 @@ import { assertAgentRelayHop } from '../sourceAttribution';
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
 import { claimApprovalResume, tryReuseInterventionContinuation } from './approvalResume';
-import { isDeferredInitEnabled, shouldDeferOperationInit } from './deferInitGate';
+import { shouldDeferOperationInit } from './deferInitGate';
 import { dispatchHeteroAgent } from './heteroDispatch';
 import {
   buildOperationInitRequest,
@@ -150,6 +150,7 @@ export const execAgentTurn = async (
     hooks,
     instructions,
     chatConfigOverride,
+    preserveThinkingOverride,
     toolModeOverride,
     model: modelOverride,
     provider: providerOverride,
@@ -326,6 +327,7 @@ export const execAgentTurn = async (
       {
         appContext,
         chatConfigOverride,
+        preserveThinkingOverride,
         agentConfigSnapshot: params.agentConfigSnapshot,
         snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
         identifier,
@@ -380,9 +382,11 @@ export const execAgentTurn = async (
     : undefined;
 
   // Before the turn writes any row: a refused send leaves nothing behind.
+  const slotOwner = { userId: deps.userId, workspaceId: deps.workspaceId };
   await claimRunSlot(runSlot, {
+    heldBy: params.runSlotHolderId,
+    owner: slotOwner,
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: deps.workspaceId }),
-    userId: deps.userId,
   });
   // The fee is judged on the model this turn runs on, which a reused topic may pin
   // over the agent's default; turn setup reuses the topic read here.
@@ -579,6 +583,19 @@ export const execAgentTurn = async (
     ? Promise.resolve(buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'))
     : resolveSentAt(() => runFacts.userSettings(shareGate?.visitorUserId), sentAtClock);
 
+  // A continuation (an approval, an answered question) carries on the run it
+  // replaces, so it stays on that run's machine. The request names no device
+  // and has no user message to carry a source device, so without this an
+  // `auto` Agent with several devices online started unrouted and its first
+  // command failed with "No active device". A share visitor's run is routed
+  // by its grant alone.
+  const continuedDeviceId =
+    effectiveResume && approvalSourceOperationId && !requestedDeviceId && !shareGate
+      ? await deps.agentRuntimeService
+          .findOperationDeviceId(approvalSourceOperationId)
+          .catch(() => undefined)
+      : undefined;
+
   // Stage 3 + shared turn setup — topic creation/reuse (with the pinned
   // model), device-access policy, hetero detection, attachment ingestion, and
   // the persisted user/assistant rows (see `pipeline/turnSetup`).
@@ -624,7 +641,7 @@ export const execAgentTurn = async (
             : undefined,
         prompt,
         providerOverride,
-        requestedDeviceId,
+        requestedDeviceId: requestedDeviceId ?? continuedDeviceId,
         requireDevice,
         reservedOperationId: params.reservedOperationId,
         resolvedAgentId,
@@ -706,7 +723,7 @@ export const execAgentTurn = async (
 
   // Every caller that is not the plain composer (bots, group members,
   // sub-agents, evals, share visitors, …): only a plain send may answer before
-  // its init (`agent_deferred_init`) or device dispatch
+  // its init or device dispatch
   // (`agent_deferred_hetero_dispatch`) has run.
   const hasOrchestration = !!(
     appContext?.agentSignal ||
@@ -764,10 +781,11 @@ export const execAgentTurn = async (
           memberDeviceOverride,
           oauthClientId,
           operationTaskId,
-          // The hetero run settles its fee on `heteroFinish` under this id, so the
-          // fee moves to it as soon as the durable operation row exists.
+          // The hetero run settles its fee and frees its slot on `heteroFinish` under
+          // this id, so both move to it as soon as the durable operation row exists.
           markTopicRunning: params.markTopicRunning,
           onOperationCreated: async (operationId) => {
+            await bindRunSlot(runSlot, slotOwner, operationId);
             await bindRunFee(runFee, deps.userId, operationId);
             await onOperationCreated(operationId);
           },
@@ -789,8 +807,9 @@ export const execAgentTurn = async (
     );
     // A returned dispatch is the run's from here: `heteroFinish` settles a
     // started run and a refused dispatch settles its error through the same
-    // completion, so neither gives the fee back here. A dispatch that throws
-    // leaves it unstarted, and `execAgent` releases the fee.
+    // completion, so neither gives the fee or the slot back here. A dispatch that
+    // throws leaves it unstarted, and `execAgent` releases both.
+    runSlot.handedOff = true;
     runFee.handedOff = true;
     return heteroResult;
   }
@@ -845,7 +864,7 @@ export const execAgentTurn = async (
     params.reservedOperationId ??
     continuationOperationId ??
     `op_${Date.now()}_${resolvedAgentId}_${topicId}_${nanoid(8)}`;
-  await bindRunSlot(runSlot, deps.userId, operationId);
+  await bindRunSlot(runSlot, slotOwner, operationId);
   await bindRunFee(runFee, deps.userId, operationId);
 
   // Stages 5–18 — the run's init: the tool surface, the message/context
@@ -895,16 +914,13 @@ export const execAgentTurn = async (
   });
 
   // A plain chat send returns here and leaves the init to the step-0 worker.
-  const deferInit = await shouldDeferOperationInit(
-    {
-      autoStart,
-      hasOrchestration,
-      queueRuntimeEnabled: appEnv.enableQueueAgentRuntime === true,
-      request: initRequest,
-      trigger,
-    },
-    () => isDeferredInitEnabled(deps.userId),
-  );
+  const deferInit = shouldDeferOperationInit({
+    autoStart,
+    hasOrchestration,
+    queueRuntimeEnabled: appEnv.enableQueueAgentRuntime === true,
+    request: initRequest,
+    trigger,
+  });
   const init: StartOperationInit = deferInit
     ? { pendingRequest: toPersistedInitRequest(initRequest) }
     : await traceSendStage('operation_init', () =>
@@ -996,6 +1012,7 @@ export const execAgentTurn = async (
       {
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
+        acceptsImageToolErrorCard: params.acceptsImageToolErrorCard,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,
         apiKeyId,
         oauthClientId,

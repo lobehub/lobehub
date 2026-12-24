@@ -387,7 +387,7 @@ export class SandboxMiddlewareService implements SandboxService {
 
   async exportAndUploadFile(
     path: string,
-    filename: string,
+    requestedFilename: string,
     options?: {
       /** Server-owned file-record metadata, e.g. Agent Share provenance. */
       metadata?: Record<string, unknown>;
@@ -395,6 +395,12 @@ export class SandboxMiddlewareService implements SandboxService {
     },
   ): Promise<SandboxExportFileResult> {
     const { fileService, topicId } = this.options;
+    // The name usually comes from a tool argument the model may leave out; the
+    // file record's `name` is NOT NULL, so fall back to the exported file's own.
+    const filename =
+      typeof requestedFilename === 'string' && requestedFilename.trim()
+        ? requestedFilename
+        : posixPath.basename(path ?? '') || 'exported_file';
 
     if (!fileService) {
       return {
@@ -480,6 +486,16 @@ export class SandboxMiddlewareService implements SandboxService {
         url,
       };
     } catch (error) {
+      // A storage or database failure, not a refused export: keep it visible in
+      // production. Name and code only — a query error's message carries the
+      // row's values (file name, path).
+      const { cause, name } = error as { cause?: { code?: unknown }; name?: string };
+      console.error(
+        '[sandbox] exportAndUploadFile failed (topicId=%s, error=%s, code=%s)',
+        topicId,
+        name ?? 'unknown',
+        cause?.code ?? (error as { code?: unknown }).code ?? 'unknown',
+      );
       log('Error exporting file: %O', error);
 
       return {

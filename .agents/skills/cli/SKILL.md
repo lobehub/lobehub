@@ -38,6 +38,7 @@ apps/cli/src/
 │   ├── artifact.ts           # Publish local HTML pages as artifacts
 │   ├── automation.ts         # Automations = MCP Events subscriptions (helpers in automation/)
 │   ├── bot.ts                # Bot integrations (channels, access policies, messengers)
+│   ├── brief.ts              # Home page briefs: ask for a decision, resolve it
 │   ├── completion.ts         # Shell completion script output
 │   ├── config.ts             # whoami, usage
 │   ├── connect.ts            # Device gateway connection + daemon

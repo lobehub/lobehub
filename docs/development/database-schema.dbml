@@ -1673,8 +1673,10 @@ table passkey {
   credentialID text [not null]
   deviceType text
   id text [pk, not null]
+  lastUsedAt "timestamp with time zone"
   name text
   publicKey text [not null]
+  rpId text
   transports text
   userId text [not null]
 
@@ -1790,7 +1792,7 @@ table channel_credential_grants {
   updated_at "timestamp with time zone" [not null, default: `now()`]
 
   indexes {
-    (grantor_id, agent_id, key, scope, channel_id, thread_id) [name: 'channel_credential_grants_live_scope_unique', unique]
+    (grantor_id, requester_id, grantor_id, workspace_id, agent_id, key, scope, channel_id, thread_id) [name: 'channel_credential_grants_live_scope_unique', unique]
     (grantor_id, created_at) [name: 'channel_credential_grants_grantor_created_idx']
     (grantor_id, credential_id) [name: 'channel_credential_grants_grantor_credential_idx']
     (agent_id, key) [name: 'channel_credential_grants_agent_key_idx']
@@ -2379,7 +2381,10 @@ table device_exec_grants {
   workspace_id text [not null]
   device_id varchar(64) [not null]
   grantee_id text [not null]
-  granted_by text [not null]
+  granted_by text
+  status text [not null, default: 'approved']
+  requested_command text
+  request_context jsonb
   note text
   expires_at "timestamp with time zone"
   revoked_at "timestamp with time zone"
@@ -2391,6 +2396,7 @@ table device_exec_grants {
 
   indexes {
     (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_lookup_idx']
+    (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_pending_unique', unique]
   }
 }
 
@@ -2517,6 +2523,7 @@ table emoji_packs {
   scope text [not null]
   user_id text
   workspace_id text
+  agent_id text
   kind text [not null]
   title text [not null]
   removed_at "timestamp with time zone"
@@ -2528,6 +2535,7 @@ table emoji_packs {
   indexes {
     user_id [name: 'emoji_packs_user_id_idx']
     workspace_id [name: 'emoji_packs_workspace_id_idx']
+    agent_id [name: 'emoji_packs_agent_id_idx']
     user_id [name: 'emoji_packs_user_favorites_unique', unique]
     
     
@@ -4210,6 +4218,43 @@ table oidc_sessions {
   }
 }
 
+table operation_analyses {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  operation_id text [not null]
+  user_id text [not null]
+  workspace_id text
+  agent_id text
+  topic_id text
+  taxonomy_version text
+  category text
+  secondary_category text
+  intent text
+  labels jsonb
+  model text
+  provider text
+  feedback_version text
+  target_message_id text
+  trigger_message_id text
+  result text
+  confidence real
+  reason text
+  evidence jsonb
+  fault text
+  metadata jsonb
+  review jsonb
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    operation_id [name: 'operation_analyses_operation_id_unique', unique]
+    (agent_id, created_at) [name: 'operation_analyses_agent_id_created_at_idx']
+    topic_id [name: 'operation_analyses_topic_id_idx']
+    (user_id, created_at) [name: 'operation_analyses_user_id_created_at_idx']
+    (workspace_id, created_at) [name: 'operation_analyses_workspace_id_created_at_idx']
+  }
+}
+
 table project_agents {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   project_id text [not null]
@@ -5624,6 +5669,7 @@ table users {
   first_name text
   last_name text
   full_name text
+  bio text
   interests "varchar(64)[]"
   is_onboarded boolean [default: false]
   agent_onboarding jsonb
@@ -5639,6 +5685,7 @@ table users {
   two_factor_enabled boolean [default: false]
   phone_number_verified boolean
   last_active_at "timestamp with time zone" [not null, default: `now()`]
+  sessions_revoked_at "timestamp with time zone"
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
   updated_at "timestamp with time zone" [not null, default: `now()`]

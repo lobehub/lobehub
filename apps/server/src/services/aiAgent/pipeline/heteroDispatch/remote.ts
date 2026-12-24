@@ -7,13 +7,14 @@ import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory'
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 
+import { signalRunMeter } from '../../../agentRuntime/runMeterReport';
 import {
   humanizeHeteroDispatchError,
   resolveHeteroDispatchErrorType,
 } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
-import { failHeteroDispatch } from './utils';
+import { failHeteroDispatch, markRunPlaceholder } from './utils';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -99,6 +100,7 @@ export const dispatchToPlatformDevice = async (
   // Open the stream channel so the gateway WS subscription can receive
   // notify_update events published by agentNotify.notify.
   await persistOperationMetadata();
+  await markRunPlaceholder(deps, run);
   const streamManager = createStreamEventManager();
   await streamManager
     .publishAgentRuntimeInit(operationId, {
@@ -205,5 +207,8 @@ export const dispatchToPlatformDevice = async (
     );
   }
 
+  // The device accepted the task and starts on it. Some of these agents report
+  // nothing until they are done, so this is what tells their work from queueing.
+  await signalRunMeter({ operationId, state: 'working', userId: deps.userId });
   return undefined;
 };

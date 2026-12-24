@@ -66,6 +66,8 @@ const openExternal = (url: string) => {
  * The agent CLI on the device a heterogeneous agent is bound to, probed over
  * the device gateway rather than on whichever machine the profile is open.
  *
+ * Rendered by the business overlay, which has no import in this repository.
+ *
  * The device itself (name, platform, presence) is not repeated here: the
  * execution environment picker right above already shows it.
  *

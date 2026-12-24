@@ -1,7 +1,9 @@
 import type { LobeAgentChatConfig } from '@lobechat/types';
-import type { ResolvedReasoningEffortSettings } from 'model-bank/aiModel';
+import type { ExtendParamsType, ResolvedReasoningEffortSettings } from 'model-bank/aiModel';
 import { describe, expect, it } from 'vitest';
 
+import { resolveClaudeThinkingConfig } from '../core/protocols/anthropicMessages/resolveThinkingConfig';
+import type { ChatStreamPayload } from '../types';
 import {
   applyModelExtendParams,
   resolveDefaultEnableAdaptiveThinkingForModel,
@@ -133,6 +135,88 @@ describe('applyModelExtendParams', () => {
       expect(result.thinking).toEqual({ type: 'enabled' });
       expect(result.reasoning_effort).toBe('max');
     });
+  });
+
+  describe('enableReasoning on a Claude model that cannot stop thinking', () => {
+    const resolve = (
+      config: Partial<LobeAgentChatConfig>,
+      model = 'claude-fable-5-2',
+      extendParams: ExtendParamsType[] = ['enableReasoning'],
+    ) => applyModelExtendParams({ chatConfig: chatConfig(config), extendParams, model }).thinking;
+    const resolveRequest = (model: string, thinking: ReturnType<typeof resolve>) =>
+      resolveClaudeThinkingConfig({
+        maxTokens: 64_000,
+        model,
+        thinking: thinking as ChatStreamPayload['thinking'],
+      });
+
+    // Regression: an unset switch was sent as `disabled`. The protocol layer has to drop that
+    // for these models, so they kept thinking for minutes and returned no reasoning text.
+    it.each([
+      'claude-fable-5-2',
+      'claude-opus-5-6',
+      'claude-sonnet-5-5',
+      'global.anthropic.claude-fable-5-2',
+      'anthropic/claude-fable-5.2',
+    ])('shows summarized thinking for %s when the switch was never set', (model) => {
+      const thinking = resolve({}, model);
+
+      expect(thinking).toBeUndefined();
+      expect(resolveRequest(model, thinking)).toEqual({
+        display: 'summarized',
+        type: 'adaptive',
+      });
+    });
+
+    it('sends the card default effort when the switch was never set', () => {
+      expect(
+        applyModelExtendParams({
+          chatConfig: chatConfig(),
+          extendParams: ['enableReasoning'],
+          model: 'claude-fable-5-2',
+          reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
+        }),
+      ).toEqual({ reasoning_effort: 'high' });
+    });
+
+    it.each([{ enableReasoning: false }, { thinking: 'disabled' as const }])(
+      'keeps hiding the reasoning text after an explicit opt-out: %o',
+      (config) => {
+        const thinking = resolve(config);
+
+        expect(thinking).toEqual({ budget_tokens: 0, type: 'disabled' });
+        expect(resolveRequest('claude-fable-5-2', thinking)).toBeUndefined();
+      },
+    );
+
+    it('honors an adaptive thinking opt-out when only that switch was set', () => {
+      expect(
+        resolve({ enableAdaptiveThinking: false }, undefined, [
+          'enableReasoning',
+          'enableAdaptiveThinking',
+        ]),
+      ).toEqual({ type: 'disabled' });
+    });
+  });
+
+  // An unset switch must not start thinking, and its cost, on models that run without it today.
+  it.each([
+    'claude-opus-5',
+    'claude-sonnet-5',
+    'claude-haiku-5-5',
+    'claude-opus-4-8',
+    'claude-sonnet-4-6',
+    'qwen3-max',
+    'glm-4.7',
+    'deepseek-v3.2',
+  ])('keeps an unset enableReasoning off for %s', (model) => {
+    expect(
+      applyModelExtendParams({
+        chatConfig: chatConfig(),
+        extendParams: ['enableReasoning'],
+        model,
+      }).thinking,
+    ).toEqual({ budget_tokens: 0, type: 'disabled' });
   });
 
   it('forwards urlContext only when enabled in the chat config', () => {

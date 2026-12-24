@@ -329,7 +329,7 @@ export class AgentDocumentsService {
    */
   async initializeFromTemplate(
     agentId: string,
-    templateId: keyof typeof DOCUMENT_TEMPLATES = 'claw',
+    templateId: keyof typeof DOCUMENT_TEMPLATES = 'custom',
   ) {
     const templateSet = getDocumentTemplate(templateId);
 

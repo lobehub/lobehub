@@ -293,7 +293,14 @@ export class SkillParser {
     const result = skillManifestSchema.safeParse(data);
     if (!result.success) {
       throw new SkillManifestError(
-        'Invalid skill manifest: ' + result.error.issues.map((i) => i.message).join(', '),
+        // Prefix each issue with its field path so the caller sees which
+        // frontmatter field is wrong, not just "expected string, received undefined".
+        'Invalid skill manifest: ' +
+          result.error.issues
+            .map((i) =>
+              i.path.length ? `${i.path.map(String).join('.')}: ${i.message}` : i.message,
+            )
+            .join(', '),
         result.error,
       );
     }

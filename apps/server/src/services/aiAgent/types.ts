@@ -113,6 +113,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card`), derived from
+   * `aiAgent.execAgent`'s `streamFeatures`.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The calling client handles `member_runtime_end`, derived from the
    * `streamFeatures` it declared on `aiAgent.execAgent`. See
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.
@@ -278,6 +284,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   /** User turn already saved and verified by a trusted server dispatcher. */
   persistedUserMessageId?: string;
   /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
+  /**
    * A server-started turn that takes over where a finished run left off (the
    * server-side drain of queued follow-ups). Non-interactive thread starts
    * must hold the thread-start fence and find no other live run — see
@@ -348,6 +359,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     rejectionReason?: string;
     toolCallId: string;
   };
+  /**
+   * Holder of the concurrency slot the dispatcher already took for this run, so
+   * it could wait for a free one before starting. The run keeps that slot.
+   */
+  runSlotHolderId?: string;
   runtimePrompt?: 'none';
   /**
    * Skill identifiers the user selected for this message. Persisted on the

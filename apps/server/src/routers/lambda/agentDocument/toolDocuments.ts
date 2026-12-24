@@ -1,4 +1,10 @@
-import { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
+import {
+  DocumentLoadFormat,
+  DocumentLoadRule,
+  isLoadRuleRegexpSupported,
+  LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+  MAX_LOAD_RULE_REGEXP_LENGTH,
+} from '@lobechat/agent-templates';
 import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -20,15 +26,17 @@ import {
   rethrowMissingAgentForBinding,
 } from './procedures';
 
-const MAX_RULE_REGEXP_LENGTH = 512;
-
 const toolLoadRuleSchema = z.object({
   keywordMatchMode: z.enum(['any', 'all']).optional(),
   keywords: z.array(z.string()).optional(),
   maxTokens: z.number().int().min(0).optional(),
   policyLoadFormat: z.nativeEnum(DocumentLoadFormat).optional(),
   priority: z.number().int().min(0).optional(),
-  regexp: z.string().max(MAX_RULE_REGEXP_LENGTH).optional(),
+  regexp: z
+    .string()
+    .max(MAX_LOAD_RULE_REGEXP_LENGTH)
+    .refine(isLoadRuleRegexpSupported, { message: LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE })
+    .optional(),
   rule: z.nativeEnum(DocumentLoadRule).optional(),
   timeRange: z.object({ from: z.string().optional(), to: z.string().optional() }).optional(),
 });

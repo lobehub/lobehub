@@ -18,10 +18,13 @@ import {
   ensureMarketSkillsInputSchema,
   SkillImporter,
   SkillImportError,
+  SkillManifestError,
+  SkillParseError,
   SkillResourceError,
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { releaseSkillZips } from '@/server/services/skill/zipStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
@@ -68,6 +71,15 @@ const skillImportErrorToTRPCCode = (
 };
 
 const handleSkillImportError = (error: unknown): never => {
+  // A package the caller or the market supplies that cannot be read is the
+  // caller's input, not a server fault: a corrupt / non-ZIP archive or a missing
+  // SKILL.md is a 400, a SKILL.md whose frontmatter fails validation a 422.
+  if (error instanceof SkillParseError) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
+  }
+  if (error instanceof SkillManifestError) {
+    throw new TRPCError({ code: 'UNPROCESSABLE_CONTENT', message: error.message });
+  }
   if (error instanceof SkillImportError) {
     throw new TRPCError({
       code: skillImportErrorToTRPCCode(error.code),
@@ -81,8 +93,8 @@ const skillRegistryErrorToTRPCCode = (
   code: SkillRegistryError['code'],
 ): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
   switch (code) {
-    // In a workspace, only the agent's creator or a workspace owner may
-    // change (or promote) the agent's own skills.
+    // In a workspace, changing (or promoting) the agent's own skills takes
+    // edit access to the agent.
     case 'FORBIDDEN': {
       return 'FORBIDDEN';
     }
@@ -203,8 +215,8 @@ const skillWriteProcedure = skillProcedure
 
 // An agent's own skills (`owner_agent_id` set) live in the registry, outside
 // the library the procedures above read. The RBAC gate on writes only admits
-// the role; SkillRegistryService additionally requires the caller to manage
-// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
+// the role; SkillRegistryService additionally requires edit access to the
+// agent itself and throws FORBIDDEN.
 const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
@@ -629,13 +641,23 @@ export const agentSkillsRouter = router({
     assertWorkspaceRowManageable(ctx, target.userId, 'skill');
 
     const { id, content, manifest } = input;
-    return ctx.skillModel.update(id, {
-      content,
-      // Sync name/description from manifest to top-level fields
-      description: manifest?.description,
-      manifest: manifest as SkillManifest | undefined,
-      name: manifest?.name,
-    });
+    const droppedZips: string[] = [];
+    const skill = await ctx.skillModel.update(
+      id,
+      {
+        content,
+        // Sync name/description from manifest to top-level fields
+        description: manifest?.description,
+        manifest: manifest as SkillManifest | undefined,
+        name: manifest?.name,
+      },
+      { droppedZips },
+    );
+    await releaseSkillZips(
+      { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+      droppedZips,
+    );
+    return skill;
   }),
 });
 

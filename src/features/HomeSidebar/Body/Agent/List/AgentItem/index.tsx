@@ -1,24 +1,22 @@
 import type { SidebarAgentItem } from '@lobechat/types';
 import { agentDisplayName, agentSecondaryDisplayName } from '@lobechat/types';
-import { ActionIcon, Spin } from '@lobehub/ui';
+import { Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { PinIcon } from 'lucide-react';
 import { type CSSProperties, type DragEvent, type RefObject } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar, { isGeneratedAgentAvatar } from '@/components/AgentAvatar';
-import PrivateLockIcon from '@/components/PrivateLockIcon';
 import { useAgentAvatarActivity } from '@/features/AgentAvatarActivity/useAgentAvatarActivity';
 import AgentProfilePopup from '@/features/AgentProfileCard/AgentProfilePopup';
-import { useAgentVisibilityControl } from '@/features/AgentVisibility/useAgentVisibilityControl';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import {
   type BuildMenuItems,
   useLazyMenuItems,
   usePublishMenuItems,
 } from '@/features/NavPanel/components/useLazyMenuItems';
+import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { useChatStore } from '@/store/chat';
@@ -29,9 +27,9 @@ import { useHomeStore } from '@/store/home';
 import { useAgentModal } from '../../ModalProvider';
 import { useSidebarPinState } from '../../useSidebarPinState';
 import Actions from '../Item/Actions';
+import RowStatusIcons from '../Item/RowStatusIcons';
 import { usePreservedAgentUrl } from '../usePreservedAgentUrl';
 import { useAgentDropdownMenu, type UseAgentDropdownMenuParams } from './useDropdownMenu';
-import VisibilityLockAction from './VisibilityLockAction';
 
 const styles = stylex.create({
   badge: {
@@ -102,6 +100,15 @@ const MenuHost = memo<MenuHostProps>(({ builderRef, ...params }) => {
 });
 
 MenuHost.displayName = 'AgentItemMenuHost';
+
+const WorkspaceAccessSync = memo<{ id: string }>(({ id }) => {
+  // Keep the row's workspace access record syncing from mount so a menu opened
+  // right after the first hover already has its management items.
+  useResourceAccess('agent', id);
+  return null;
+});
+
+WorkspaceAccessSync.displayName = 'AgentItemWorkspaceAccessSync';
 
 interface AgentItemBodyProps extends AgentItemProps {
   agentUrl: string;
@@ -181,22 +188,12 @@ const AgentItemBody = memo<AgentItemBodyProps>(
     // preference.
     const { isMyPinned, isPrivate } = useSidebarPinState({ id, pinned, visibility });
 
-    // Memoize pin icon
-    // The lock sits with the pin in the fixed trailing slot rather than after
-    // the title, where a long name or role tag would truncate it out of view.
-    const pinIcon = useMemo(
+    // Trailing passive status indicators share one icon size, color token, and
+    // vertical axis so private and pinned rows read as one consistent system.
+    const statusIcons = useMemo(
       () =>
         isMyPinned || isPrivate ? (
-          <>
-            {isPrivate && <PrivateLockIcon />}
-            {isMyPinned && (
-              <ActionIcon
-                icon={PinIcon}
-                size={12}
-                style={{ opacity: 0.5, pointerEvents: 'none' }}
-              />
-            )}
-          </>
+          <RowStatusIcons isMyPinned={isMyPinned} isPrivate={isPrivate} />
         ) : undefined,
       [isMyPinned, isPrivate],
     );
@@ -260,36 +257,15 @@ const AgentItemBody = memo<AgentItemBodyProps>(
       unreadCount,
     ]);
 
-    // Whoever may change the scope gets the lock on hover, a shortcut into the
-    // Agent's Permissions settings where visibility now lives. The hook also
-    // keeps the row's workspace access record syncing from mount, so a menu
-    // opened right after the first hover already has its management items.
-    const { canChange: canChangeVisibility } = useAgentVisibilityControl({
-      id,
-      slug,
-      userId,
-      visibility,
-    });
-    const showVisibilityLock = isPrivate && canChangeVisibility;
-
     const { arm, armed, builderRef, items: dropdownMenu, lazyActions } = useLazyMenuItems();
-    // Two direct children widen the hover overlay (NavItem counts them), so the
-    // resting lock fades under the clickable one.
     const renderActions = useCallback(
-      () =>
-        showVisibilityLock ? (
-          <>
-            <VisibilityLockAction agentId={id} />
-            <Actions dropdownMenu={dropdownMenu} />
-          </>
-        ) : (
-          <Actions dropdownMenu={dropdownMenu} />
-        ),
-      [dropdownMenu, id, showVisibilityLock],
+      () => <Actions dropdownMenu={dropdownMenu} />,
+      [dropdownMenu],
     );
 
     return (
       <>
+        <WorkspaceAccessSync id={id} />
         {armed && (
           <MenuHost
             builderRef={builderRef}
@@ -320,7 +296,7 @@ const AgentItemBody = memo<AgentItemBodyProps>(
             contextMenuItems={dropdownMenu}
             disabled={isUpdating}
             draggable={!isUpdating}
-            extra={pinIcon}
+            extra={statusIcons}
             icon={avatarIcon}
             key={id}
             style={style}

@@ -6,9 +6,11 @@ import {
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
+import type { ChannelDecision } from './channelDecision';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
+  ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
@@ -359,6 +361,8 @@ export type ChannelJobBlockCode =
   | 'topic_awaiting_human'
   | 'topic_busy'
   | 'unavailable'
+  /** The Workspace already runs as many tasks at once as it may; the job starts when one ends. */
+  | 'workspace_busy'
   | 'workspace_changed';
 
 /** Approval of a member that executes on someone's personal device (or a private shared one). */
@@ -777,6 +781,11 @@ export interface ChannelListItem {
    * Channel list. Personal: other members never see it.
    */
   pinnedAt?: Date | null;
+  /**
+   * Server-computed: the Channel its project started with (`metadata.projectDefault`). Set by the
+   * Channel list; absent on older payloads and on default Channels from before the mark.
+   */
+  projectDefault?: boolean;
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**
@@ -845,11 +854,18 @@ export interface ChannelPublicMessage {
   connector?: ChannelConnectorRequest | null;
   content: string;
   createdAt: Date;
+  /** The calls and work an Agent put to its requester, on a `decision` message; null otherwise. */
+  decision?: ChannelDecision | null;
   /**
    * Set once the message was deleted. Its row stays as a tombstone, without text, mentions or
    * attachments, so Threads, replies and jobs that point at it still resolve.
    */
   deletedAt?: Date | null;
+  /**
+   * A member's request, through this Agent, to run commands on a device the reader manages, with
+   * its current status.
+   */
+  deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */

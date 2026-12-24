@@ -293,7 +293,7 @@ const dispatchHeteroAgentImpl = async (
         {
           agentId: persistAgentId,
           assistantMessageId,
-          error: { message, type: 'AgentRuntimeError' },
+          error: { message, type: 'HeteroAgentRuntimeError' },
           operationId,
           orchestrationRole: appContext?.orchestrationRole,
           serializedHooks,

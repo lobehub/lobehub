@@ -585,6 +585,29 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
     expect(mockUpdateDevice).toHaveBeenCalled();
   });
 
+  it('keeps the topic directory for the prompt and tools when the device scan fails', async () => {
+    // The topic is pinned to a worktree on this device. The scan of it throws
+    // (gateway error, timeout); the directory itself came from the topic row,
+    // so the run must still start there instead of in the home folder.
+    mockTopicFindById.mockResolvedValue({
+      id: 'topic-1',
+      metadata: {
+        boundDeviceId: DEVICE_ID,
+        workingDirectory: WORKTREE_PATH,
+        workingDirectoryConfig: { git: { activeWorktree: WORKTREE_PATH }, path: SOURCE_PATH },
+      },
+    });
+    mockGetAgentConfig.mockResolvedValue(
+      createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+    );
+    mockInitWorkspace.mockRejectedValue(new Error('gateway timeout'));
+
+    await service.execAgent(topicRunInput());
+
+    const operation = mockCreateOperation.mock.calls[0][0];
+    expect(operation.deviceSystemInfo?.workingDirectory).toBe(WORKTREE_PATH);
+  });
+
   it('never rewrites a topic that is already pinned to a directory', async () => {
     // The historical pin is the contract: an old conversation must not follow
     // the agent's current default when that default changes later.

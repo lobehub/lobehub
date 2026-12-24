@@ -103,7 +103,7 @@ const createNightlyReviewPromptXml = (input: AgentSignalSelfIterationPromptInput
         },
         x(
           'review_objective',
-          'Inspect this nightly review context. Apply skill changes directly with the skill write tools, and create a self-review proposal only for agent prompt changes. Do not finish with only text when a rule requires a tool call.',
+          'Inspect this nightly review context. Hand skill changes to the Skill Curator with requestSkillCuration, and create a self-review proposal only for agent prompt changes. Do not finish with only text when a rule requires a tool call.',
         ),
         x(
           'review_policy_markdown',
@@ -119,14 +119,13 @@ const createNightlyReviewPromptXml = (input: AgentSignalSelfIterationPromptInput
             '',
             '| Signal kind | Required decision | Tool call | Notes |',
             '| --- | --- | --- | --- |',
-            '| `skill_document_with_tool_failure` | Refine the skill directly | `replaceSkillContentCAS` | Use the matching `managedSkills[].documentId` or `documentActivity.skillBucket[].agentDocumentId` as `skillDocumentId`; read the current body with `getManagedSkill` and write the complete corrected `bodyMarkdown`; put the cited topic/message/agent_document evidence in `summary`. |',
-            '| `repeated_tool_failure` involving `replaceSkillContentCAS` | Retry the skill write with a corrected body | `getManagedSkill`, then `replaceSkillContentCAS` when the failed args contain a corrected skill body or a clear skill target | Prefer the failed tool args as the body; call `getEvidenceDigest` first if the body or target is not visible in context. |',
-            '| `skill_documents_maybe_overlap` | Consolidate directly | `replaceSkillContentCAS` on the canonical skill with the merged body, only when there is a canonical skill and explicit source skills | Leave the source skills in place. Otherwise make no change for this signal alone. |',
-            '| `frequent_tool_workflow` | Reusable workflow | `createSkillIfAbsent` when the workflow spans at least 2 topics, appears in cross-day review history, or has strong supporting feedback | Provide a complete skill body and stable name. A single weak same-day occurrence remains an idea. |',
+            '| `skill_document_with_tool_failure` | Have the skill repaired | `requestSkillCuration` | Put the matching `managedSkills[].documentId` or `documentActivity.skillBucket[].agentDocumentId` in `skillDocumentIds` and the topics where it failed in `topicIds`. Only when the failure comes from following the skill, not from an unrelated tool error the same night. |',
+            '| `skill_documents_maybe_overlap` | Have the skills merged | `requestSkillCuration` | Only after reading them with `getManagedSkill` shows they cover the same job; list the canonical skill first in `skillDocumentIds`. Otherwise make no change for this signal alone. |',
             '| `repeated_user_correction` | Agent prompt improvement candidate | `createSelfReviewProposal` with `refine_prompt` when corrections show a stable behavioral instruction that belongs in the agent prompt rather than a reusable workflow | Provide the complete replacement systemRole and cite the correction messages. Never directly overwrite the prompt. |',
-            '| `recurring_review_idea` | Cross-day evidence has matured | `createSkillIfAbsent` for a skill, or a `refine_prompt` proposal for a prompt change | Two or more matching review ideas across distinct local dates upgrade weak evidence to medium; three or more upgrade it to strong. |',
+            '| `recurring_review_idea` | Cross-day evidence has matured | `requestSkillCuration` when the idea names a business workflow, or a `refine_prompt` proposal for a prompt change | Two or more matching review ideas across distinct local dates upgrade weak evidence to medium; three or more upgrade it to strong. |',
             '',
             'If a rule names a write tool, do not stop with only explanatory text. If required fields are missing, use read tools once to gather them; only skip when evidence remains insufficient after reading.',
+            'Jobs the agent repeats across conversations are already curated into skills by the system; do not request curation for them. `toolActivity` counts single tools and is never evidence of a repeated workflow.',
           ].join('\n'),
         ),
         ...(input.responseLanguage

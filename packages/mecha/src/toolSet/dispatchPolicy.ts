@@ -13,6 +13,8 @@ import type {
 import {
   getOptedInPluginIds,
   manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
   withConversationMode,
 } from '@lobechat/types';
@@ -147,15 +149,21 @@ export const assertToolDispatchPolicy = (input: {
 
   const config = withConversationMode(input.chatConfig ?? {}, input.conversationMode);
   const mode = resolveToolMode(config);
-  const baseId = manifestBaseIdentifier(input.manifest ?? { identifier: input.identifier });
+  // Stored plugin lists read as current ids, so a run that started before a
+  // tool was renamed must compare under the current id too.
+  const identifier = normalizeBuiltinToolIdentifier(input.identifier);
+  const baseId = normalizeBuiltinToolIdentifier(
+    manifestBaseIdentifier(input.manifest ?? { identifier: input.identifier }),
+  );
   const denied = getUserDisabledToolIds(input.plugins, config);
-  if (denied.includes(input.identifier) || denied.includes(baseId))
+  if (denied.includes(identifier) || denied.includes(baseId))
     throw new ToolDispatchRefusedError('tool_disabled', 'Tool is no longer enabled');
   if (
     mode === 'custom' &&
-    ![...getOptedInPluginIds(input.plugins), ...(input.grantedToolIds ?? [])].some(
-      (id) => id === baseId || id === input.identifier,
-    )
+    ![
+      ...getOptedInPluginIds(input.plugins),
+      ...normalizeBuiltinToolIdentifiers(input.grantedToolIds ?? []),
+    ].some((id) => id === baseId || id === identifier)
   )
     throw new ToolDispatchRefusedError('custom_tool_set', 'Tool is outside the custom tool set');
   if (input.manifest && !input.manifest.api.some((api) => api.name === input.apiName))

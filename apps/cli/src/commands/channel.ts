@@ -1,4 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { buffer } from 'node:stream/consumers';
+
 import { projectChannelHistory } from '@lobechat/prompts/channel';
+import type { ChannelRequestDecisionsParams } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 import type { Command } from 'commander';
 
@@ -23,14 +27,20 @@ const numberOption = (value: string) => {
 const NO_RUN_THREAD =
   'Opening a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
 
-const NO_RUN_POST =
-  'Posting needs a running Agent conversation: run it from an Agent run that answers in a Channel';
-
 const NO_RUN_RENAME_THREAD =
   'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
 
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
+
+const ONE_CONVERSATION = 'Pass either --channel or --exchange, not both';
+
+/** A Thread the run's own Channel does not have: it may well be in another Channel. */
+const threadNotInChannel = (threadId: string) =>
+  `Thread ${threadId} is not in this Channel. To read a Thread of another Channel you and your requester are both in, pass --channel <channelId> (from \`lh channel list\`) with --thread`;
+
+const isNotFound = (error: unknown) =>
+  error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND';
 
 /** The server refused the run a login named: not that person's running Channel run. */
 const isRefusedRun = (error: unknown) =>
@@ -40,8 +50,9 @@ const isRefusedRun = (error: unknown) =>
  * Two credentials, never mixed:
  * - Inside a Channel run, its operation token, or the requester's own login naming the run by
  *   `LOBEHUB_OPERATION_ID` (Lobot or LobeHub desktop running the run's commands): reads stay in the
- *   run's Channel (its own conversation, or another Thread of it by `--thread`), and an Agent it
- *   asks is asked as the run's Agent.
+ *   run's Channel (its own conversation, or another Thread of it by `--thread`), a conversation
+ *   with another Agent (`--exchange`), or, with the run token, another group Channel both the run's
+ *   Agent and its requester are in (`--channel`); an Agent it asks is asked as the run's Agent.
  * - The caller's own login (device login, a user `LOBEHUB_JWT`): `--channel` names any Channel the
  *   caller is a member of, checked like the app checks it, and Threads can be archived.
  * An operation-token run never falls back to the device owner's account.
@@ -49,9 +60,7 @@ const isRefusedRun = (error: unknown) =>
 export const registerChannelCommand = (program: Command) => {
   const channel = program
     .command('channel')
-    .description(
-      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read, rename and archive Threads of your Channels',
-    );
+    .description('List Channels, post as an Agent, read conversations and manage Threads');
   channel
     .command('history')
     .description('Read recent public messages; page backwards with the returned cursor')
@@ -65,7 +74,10 @@ export const registerChannelCommand = (program: Command) => {
       '--exchange <channelId>',
       'Read, within this run, your conversation with another Agent (the `exchange` of your report)',
     )
-    .option('--channel <channelId>', 'Read this Channel as yourself, with your own login')
+    .option(
+      '--channel <channelId>',
+      'Read another Channel (from `channel list`): in an Agent run, one you and your requester are both in; with your own login, any of yours',
+    )
     .option('--json', 'Print structured JSON')
     .action(
       async (options: {
@@ -75,7 +87,10 @@ export const registerChannelCommand = (program: Command) => {
         limit?: number;
         thread?: string;
       }) => {
-        if (options.channel) {
+        if (options.channel && options.exchange) throw new Error(ONE_CONVERSATION);
+        // A run token is refused on the member routes, so its reads of another Channel go through
+        // the run's own route, which checks the run's Agent and requester are both members.
+        if (options.channel && !hasOperationToken()) {
           outputJson(
             await readOwnHistory(await getChannelUserApi(), {
               before: options.before,
@@ -88,16 +103,20 @@ export const registerChannelCommand = (program: Command) => {
         }
         if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
         const channel = await getChannelApi();
-        outputJson(
-          projectChannelHistory(
-            await channel.readMessages.query({
-              beforeSequence: options.before,
-              channelId: options.exchange,
-              limit: options.limit,
-              threadId: options.thread,
-            }),
-          ),
-        );
+        const channelId = options.channel ?? options.exchange;
+        const page = await channel.readMessages
+          .query({
+            beforeSequence: options.before,
+            channelId,
+            limit: options.limit,
+            threadId: options.thread,
+          })
+          .catch((error: unknown) => {
+            if (options.thread && !channelId && isNotFound(error))
+              throw new Error(threadNotInChannel(options.thread), { cause: error });
+            throw error;
+          });
+        outputJson(projectChannelHistory(page));
       },
     );
   channel
@@ -106,17 +125,19 @@ export const registerChannelCommand = (program: Command) => {
     .option('--offset <characters>', 'Continue at nextOffset', numberOption)
     .option('--thread <threadId>', 'The Thread `history --thread` returned the message from')
     .option('--exchange <channelId>', 'The conversation `history --exchange` returned it from')
+    .option('--channel <channelId>', 'The Channel `history --channel` returned it from, in a run')
     .option('--json', 'Print structured JSON')
     .action(
       async (
         messageId: string,
-        options: { exchange?: string; offset?: number; thread?: string },
+        options: { channel?: string; exchange?: string; offset?: number; thread?: string },
       ) => {
+        if (options.channel && options.exchange) throw new Error(ONE_CONVERSATION);
         const channel = await getChannelApi();
         outputJson(
           projectChannelHistory(
             await channel.readMessage.query({
-              channelId: options.exchange,
+              channelId: options.channel ?? options.exchange,
               messageId,
               offset: options.offset,
               threadId: options.thread,
@@ -256,7 +277,7 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('list')
     .description(
-      'List the Channels your requester (or, with your own login, you) belong to and the Agents in each',
+      'List the Channels you belong to and their Agents, including from an ordinary Topic',
     )
     .option('--agent <agentId>', 'Only Channels this Agent is a member of')
     .option('--query <text>', 'Match the Channel title or an Agent name')
@@ -278,7 +299,7 @@ export const registerChannelCommand = (program: Command) => {
       outputJson(
         hasOperationToken()
           ? await channel.listChannels.query(query)
-          : // A login inside a run that is not a Channel run (an ordinary chat) lists your own.
+          : // Older servers may only support the login directory outside a Channel.
             await channel.listChannels.query(query).catch((error: unknown) => {
               if (isRefusedRun(error)) return own();
               throw error;
@@ -337,7 +358,7 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('post')
     .description(
-      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, another Channel you are a member of, or a person directly with --user; an Agent you @mention by name answers there. With --progress, post a short progress update where you are answering instead',
+      'Post as the running Agent, or your own --agent-id outside a run. From a Topic or terminal, specify --user or --channel. Private replies stay in direct Channel conversations with the Agent.',
     )
     .requiredOption(
       '-c, --content <text>',
@@ -347,14 +368,21 @@ export const registerChannelCommand = (program: Command) => {
       '--thread <threadId>',
       'The Thread to post in (from `channel thread list`); omit for the main timeline',
     )
-    .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
+    .option(
+      '--agent-id <agentId>',
+      'Your sending Agent, required only outside a running conversation',
+    )
+    .option(
+      '--channel <channelId>',
+      'A Channel you and the Agent belong to. Omit only for --user or the current Channel',
+    )
     .option(
       '--user <userId>',
-      'Post to this person (a userId from `channel list` people, or `owner` for the person who made you) in their direct conversation with you; their reply comes to you there. Not with --channel or --thread',
+      'Post in this person’s direct conversation with the Agent. Use a userId or `owner` for the Agent’s owner. Incompatible with --channel and --thread',
     )
     .option(
       '--progress',
-      'A short progress update (one or two lines) where you are answering, at most every three to five minutes of long work, with a finding, result or risk rather than the current step: it wakes no one and answers nothing. Not with --channel, --thread or --user',
+      'Channel runs only. Post a short progress update where you are answering without ending the reply or waking anyone. Wait at least three minutes after the request or last update. Omit --channel, --thread and --user',
     )
     .option(
       '--needs-action',
@@ -362,11 +390,12 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option(
       '--request-key <key>',
-      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+      'Reuse a key to retry without posting twice. Defaults to a key derived from the run and message, or a fresh key outside a run',
     )
     .option('--json', 'Print structured JSON')
     .action(
       async (options: {
+        agentId?: string;
         channel?: string;
         content: string;
         needsAction?: boolean;
@@ -385,8 +414,13 @@ export const registerChannelCommand = (program: Command) => {
           throw new Error(
             'Give either --user, or --channel/--thread: a person is reached in their direct conversation with you',
           );
-        if (!inChannelRun()) throw new Error(NO_RUN_POST);
-        const channel = await getChannelApi();
+        const running = inChannelRun();
+        if (running && options.agentId)
+          throw new Error('A running conversation already has a sending Agent. Omit --agent-id.');
+        if (!running && options.progress)
+          throw new Error('--progress requires a running Channel conversation');
+        if (!running && !options.channel && !options.user)
+          throw new Error('Outside a running Agent conversation, specify --user or --channel');
         const input = {
           channelId: options.channel,
           content: options.content,
@@ -396,14 +430,56 @@ export const registerChannelCommand = (program: Command) => {
           threadId: options.thread,
           userId: options.user,
         };
-        outputJson(
-          await channel.postMessage.mutate({
-            ...input,
-            requestKey: options.requestKey ?? defaultRequestKey('channel.post', input),
-          }),
-        );
+        const requestKey = options.requestKey ?? defaultRequestKey('channel.post', input);
+        if (!running) {
+          const agentId = options.agentId?.trim();
+          if (!agentId)
+            throw new Error('Outside a run, specify your sending Agent with --agent-id');
+          const api = await getChannelUserApi();
+          outputJson(await api.postAsAgent.mutate({ ...input, agentId, requestKey }));
+          return;
+        }
+        const channel = await getChannelApi();
+        outputJson(await channel.postMessage.mutate({ ...input, requestKey }));
       },
     );
+  channel
+    .command('decide')
+    .description(
+      'Put a round of calls and work to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card',
+    )
+    .requiredOption(
+      '-f, --file <path>',
+      'JSON file `{ "title"?, "items": [...] }` (1 to 10 items, as the builtin requestDecisions takes them); - reads stdin',
+    )
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and the items, so repeating the same command in a run posts once',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (options: { file: string; requestKey?: string }) => {
+      if (!inChannelRun()) throw new Error(NO_RUN_POST);
+      let input: ChannelRequestDecisionsParams;
+      try {
+        const raw =
+          options.file === '-'
+            ? (await buffer(process.stdin)).toString('utf8')
+            : await readFile(options.file, 'utf8');
+        input = JSON.parse(raw);
+      } catch (error) {
+        throw new Error(`Cannot read the decisions file: ${(error as Error).message}`, {
+          cause: error,
+        });
+      }
+      const channel = await getChannelApi();
+      // A server that predates the procedure answers with procedureNotSupportedMessage.
+      outputJson(
+        await channel.requestDecisions!.mutate({
+          ...input,
+          requestKey: options.requestKey ?? defaultRequestKey('channel.decide', input),
+        }),
+      );
+    });
   channel
     .command('send <channelId>')
     .description(

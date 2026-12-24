@@ -34,7 +34,7 @@ export interface PluginApiWorkConfig {
    * when the call creates the Work identity; editability never changes
    * afterwards.
    *
-   * `lh work update` / `delete` and the `lobe-work` tool change only file, link
+   * `lh work update` / `delete` and the `builtin-work` tool change only file, link
    * and collection Works, so on the document and task Works this API creates
    * the flag records intent for a future policy and grants nothing today.
    *

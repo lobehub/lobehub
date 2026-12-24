@@ -6,9 +6,7 @@ import {
   ListTreeIcon,
   LockIcon,
   Maximize2Icon,
-  MessageCirclePlusIcon,
   Minimize2Icon,
-  MousePointer2Icon,
   StampIcon,
   XIcon,
 } from 'lucide-react';
@@ -116,11 +114,10 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
   const pendingLeft = board.blockers.length;
   const { data: threads = [] } = useArtboardComments(board.artboard.id);
   const waiting = waitingQuestions(threads).length;
-  const { gallery, mode, outlineOpen, tool, verifyOpen, verifyView } = useArtboardStore((s) => ({
+  const { gallery, mode, outlineOpen, verifyOpen, verifyView } = useArtboardStore((s) => ({
     gallery: s.gallery,
     mode: s.mode,
     outlineOpen: s.outlineOpen,
-    tool: s.tool,
     verifyOpen: s.verifyOpen,
     verifyView: s.verifyView,
   }));
@@ -159,24 +156,6 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
           ]}
           onChange={(value) => artboardActions.setVerifyView(value as VerifyView)}
         />
-      )}
-      {mode === 'discuss' && (
-        <>
-          <ActionIcon
-            active={tool === 'select'}
-            icon={MousePointer2Icon}
-            size={toolSize}
-            title={t('artboard.tool.select')}
-            onClick={() => artboardActions.setTool('select')}
-          />
-          <ActionIcon
-            active={tool === 'comment'}
-            icon={MessageCirclePlusIcon}
-            size={toolSize}
-            title={t('artboard.tool.comment')}
-            onClick={() => artboardActions.setTool('comment')}
-          />
-        </>
       )}
       {waiting > 0 && (
         <>

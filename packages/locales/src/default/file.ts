@@ -63,10 +63,14 @@ export default {
   'docs.home.tabs.mine': 'Created by me',
   'docs.home.tabs.recent': 'Recently updated',
   'docs.home.tabs.shared': 'Shared with me',
-  'docs.library.agentSpaces.emptyDesc': "An agent's documents appear here once you open that agent",
+  'docs.library.agentSpaces.emptyDesc':
+    'When an agent writes documents, its own knowledge base shows up here',
   'docs.library.agentSpaces.emptyTitle': 'No agent knowledge bases yet',
+  'docs.library.agentSpaces.items_one': '{{count}} item',
+  'docs.library.agentSpaces.items_other': '{{count}} items',
+  'docs.library.agentSpaces.openFailed': "Couldn't open this agent's knowledge base. Try again.",
   'docs.library.agentSpaces.untitled': 'Untitled agent',
-  'docs.library.tabs.agents': 'Agents',
+  'docs.library.tabs.agents': 'Agent knowledge bases',
   'docs.library.tabs.mine': 'My knowledge bases',
   'docs.library.emptyDesc':
     'Gather related files and pages into a knowledge base to share them with your team and agents',
@@ -89,6 +93,11 @@ export default {
     'Pages you wrote are under My docs in the sidebar; pages teammates shared are under Shared docs.',
   'docs.mergeNotice.pages.title': 'Pages are in My docs',
   'docs.mergeNotice.title': 'Pages and resources now live in Library',
+  'docs.countLimit.dismiss': 'Dismiss',
+  'docs.countLimit.nearTitle': '{{used}} of {{limit}} documents used',
+  'docs.countLimit.reachedDescription':
+    'Existing documents stay editable. Upgrade or delete unused documents to create more.',
+  'docs.countLimit.reachedTitle': 'Document limit reached ({{used}} / {{limit}})',
   'docs.myDocs.empty': 'Create a page',
   'docs.myDocs.title': 'My docs',
   'docs.recentLibraries': 'Recent knowledge bases',

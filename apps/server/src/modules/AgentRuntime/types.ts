@@ -54,6 +54,8 @@ export interface IAgentStateManager {
   createOperationMetadata: (
     operationId: string,
     data: {
+      /** See {@link AgentOperationMetadata.acceptsImageToolErrorCard}. */
+      acceptsImageToolErrorCard?: boolean;
       /** See {@link AgentOperationMetadata.acceptsMemberRuntimeEnd}. */
       acceptsMemberRuntimeEnd?: boolean;
       mirrorToOperationId?: string;
@@ -161,6 +163,17 @@ export interface IAgentStateManager {
    * authoritative `status: 'interrupted'` in the persisted state.
    */
   markInterrupted: (operationId: string) => Promise<void>;
+
+  /**
+   * Record that a device completion for this call found no placeholder, and
+   * return when the first such miss happened (epoch ms). Lets the completion
+   * path bound how long it keeps asking the device to resend.
+   */
+  noteDeferredShellMiss: (
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ) => Promise<number>;
 
   /**
    * Extend the step execution lock if it is still owned by the caller.

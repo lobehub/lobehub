@@ -327,9 +327,11 @@ export const createAgentMailProvider = (
         inboxAddress,
         subject: detail.subject,
       });
-      // Autoresponders, bounces and mailing lists are dropped at the provider
-      // boundary: answering them is how an agent talks to a robot forever.
-      if (decision.ignored) return null;
+      // Autoresponders, bounces and mailing lists are never *dropped*: the
+      // mail still lands in the inbox for the agent to read. The verdict only
+      // withholds the automatic wake — answering them is how an agent talks to
+      // a robot forever.
+      const wakeSuppressedReason = decision.ignored ? decision.reason : undefined;
 
       // The mail API serves attachment bytes only behind the deployment's API
       // key, so the URL is that endpoint: it names the message and index the
@@ -368,6 +370,7 @@ export const createAgentMailProvider = (
         text: detail.text ? stripQuotedReply(detail.text) : '',
         threadKey: detail.references?.[0] ?? detail.messageId ?? undefined,
         to: inboxAddress,
+        wakeSuppressedReason,
       };
     },
   };

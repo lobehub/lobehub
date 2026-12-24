@@ -14,6 +14,7 @@ describe('share run metrics', () => {
   it('keeps known error types and folds free-text ones into a closed set', () => {
     expect(normalizeShareRunErrorType('ShareSpendLimitExceeded')).toBe('ShareSpendLimitExceeded');
     expect(normalizeShareRunErrorType('ProviderBizError')).toBe('ProviderBizError');
+    expect(normalizeShareRunErrorType('tool_name_unresolved')).toBe('tool_name_unresolved');
     expect(normalizeShareRunErrorType('rate limit hit for org_123')).toBe('Other');
     expect(normalizeShareRunErrorType(undefined)).toBe('Unknown');
     expect(normalizeShareRunErrorType('')).toBe('Unknown');

@@ -61,7 +61,16 @@ describe('heterogeneous agent config', () => {
       command: 'devin',
       message: 'Devin could not authenticate. Run `devin auth login`, then retry.',
     });
-    expect(isHeterogeneousAgentAuthRequired('cursor', 'Authentication required')).toBe(true);
+    for (const detail of [
+      'Authentication required',
+      'Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl',
+      'ACP request failed (authenticate): Invalid params',
+      'ACP request timed out: authenticate',
+    ])
+      expect(isHeterogeneousAgentAuthRequired('cursor', detail)).toBe(true);
+    expect(isHeterogeneousAgentAuthRequired('cursor', 'ACP request failed (session/new)')).toBe(
+      false,
+    );
     expect(buildHeterogeneousAgentAuthRequiredError({ agentType: 'cursor' })).toMatchObject({
       command: 'agent',
       docsUrl: 'https://cursor.com/docs/cli/installation',

@@ -18,18 +18,10 @@ import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/compon
 import type { ChannelRunTopicGroup } from './channelGroups';
 import ChannelRunTopicItem from './ChannelRunTopicItem';
 
-export const COUNT_STYLE = { fontVariantNumeric: 'tabular-nums' } as const;
+const COUNT_STYLE = { fontVariantNumeric: 'tabular-nums' } as const;
 
 /** One Channel's run topics as a collapsible group: `# channel` header, one row per run. */
-const ChannelGroup = ({
-  activeTopicId,
-  agentId,
-  group,
-}: {
-  activeTopicId: string | undefined;
-  agentId: string;
-  group: ChannelRunTopicGroup;
-}) => {
+const ChannelGroup = ({ agentId, group }: { agentId: string; group: ChannelRunTopicGroup }) => {
   const sectionTriggerStyle = useSectionTriggerStyle();
 
   return (
@@ -48,12 +40,7 @@ const ChannelGroup = ({
       <AccordionPanel contentStyle={{ padding: 0 }}>
         <Flexbox gap={1} paddingBlock={1}>
           {group.topics.map((topic) => (
-            <ChannelRunTopicItem
-              active={topic.id === activeTopicId}
-              agentId={agentId}
-              key={topic.id}
-              topic={topic}
-            />
+            <ChannelRunTopicItem agentId={agentId} key={topic.id} topic={topic} />
           ))}
         </Flexbox>
       </AccordionPanel>

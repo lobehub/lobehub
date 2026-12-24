@@ -4,17 +4,21 @@ import {
   fetchChannelRunTopic,
   fetchChannelRunTopics,
 } from '@/business/client/channel/channelRunTopics';
-import { useClientDataSWR } from '@/libs/swr';
+import { useClientDataSWR, useClientPollingSWR } from '@/libs/swr';
+
+import { rememberChannelRunTopics } from './knownChannelRunTopics';
 
 /**
  * The Agent's Channel run topics the caller may read, read only while the 「Channel」 source is
  * picked. Members keep asking the Agent in its Channels without notifying this page, so the list
- * refreshes like the idle Channel list.
+ * refreshes like the idle Channel list. Uses `useClientPollingSWR` so multiple mounted sidebar
+ * readers (header toggle, list, and grouped/flat content) share one dedupe window instead of
+ * firing staggered duplicate polls.
  */
 export const useChannelRunTopics = (agentId: string | undefined, enabled: boolean) => {
-  const { data, error, isLoading, mutate } = useClientDataSWR(
+  const { data, error, isLoading, mutate } = useClientPollingSWR(
     enabled && agentId ? ['agentTopicManager', 'channelRunTopics', agentId] : null,
-    () => fetchChannelRunTopics(agentId!),
+    async () => rememberChannelRunTopics(await fetchChannelRunTopics(agentId!)),
     { refreshInterval: CHANNEL_IDLE_REFRESH_MS },
   );
   return {
@@ -35,7 +39,11 @@ const LIVE_RUN_WINDOW_MS = 10 * 60 * 1000;
 export const useChannelRunTopic = (topicId: string | undefined) =>
   useClientDataSWR(
     topicId ? ['channelRunTopic', topicId] : null,
-    () => fetchChannelRunTopic(topicId!),
+    async () => {
+      const detail = await fetchChannelRunTopic(topicId!);
+      if (detail) rememberChannelRunTopics([detail.topic]);
+      return detail;
+    },
     {
       refreshInterval: (data) =>
         data && Date.now() - new Date(data.topic.updatedAt).getTime() > LIVE_RUN_WINDOW_MS

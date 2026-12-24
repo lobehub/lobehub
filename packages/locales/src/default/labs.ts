@@ -28,6 +28,9 @@ export default {
   'features.evalCapture.desc':
     'Adds a message action that captures a conversation turn — its prior context, input and the answer it produced — as an evaluation test case.',
   'features.evalCapture.title': 'Save a turn as an eval case',
+  'features.deviceStreaming.desc':
+    'View and control another of your Macs from here: its desktop, or an iOS Simulator beside the conversation. That Mac needs LobeHub Desktop signed in to the same account.',
+  'features.deviceStreaming.title': 'Remote view',
   'features.deviceTunnel.desc':
     'Give a port on the working device a link, so a dev server running there can be opened from here. The link only works for people who can reach that device.',
   'features.deviceTunnel.title': 'Remote port links',
@@ -51,6 +54,11 @@ export default {
   'features.taskVerify.desc':
     'Add an Acceptance section to the task detail: describe acceptance in one sentence and let AI generate editable verify criteria.',
   'features.taskVerify.title': 'Acceptance',
+  'features.nightlyReview.desc':
+    'Each night, agents look back at the day and save tool workflows they repeated across conversations as skills. On by default.',
+  'features.nightlyReview.note':
+    'Model calls run only on days with a repeated workflow and use a little quota. Each night covers up to 50 conversations.',
+  'features.nightlyReview.title': 'Nightly review',
   'features.selfLearning.desc':
     'Agents learn from your conversations in the background and review their day each night. See the results under Memory → Self-evolving.',
   'features.selfLearning.note':

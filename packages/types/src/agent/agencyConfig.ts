@@ -724,6 +724,16 @@ export interface LobeAgentAgencyConfig {
    */
   verifyRubricId?: string;
   /**
+   * Workspace working-directory selection policy. `fixed` makes every member's
+   * run use the agent's own directory on its fixed device
+   * (`workingDirByDevice[boundDeviceId]`), ignoring the directory a member
+   * picked for a topic or a project folder they started in. Only takes effect
+   * together with a `fixed` device target — see
+   * {@link isWorkingDirectorySelectionFixed}. Missing values resolve to
+   * `member`.
+   */
+  workingDirectorySelectionPolicy?: ExecutionTargetSelectionPolicy;
+  /**
    * Per-device working directory source chosen for this agent. Key = `deviceId`
    * (the local machine uses its own gateway deviceId, so local and remote share
    * one model). This is the **agent-level** source in the resolution precedence:
@@ -760,6 +770,7 @@ export const AGENT_PERMISSION_POLICY_KEYS = [
   'executionTargetSelectionPolicy',
   'modelSelectionPolicy',
   'topicSharePolicy',
+  'workingDirectorySelectionPolicy',
 ] as const satisfies readonly (keyof LobeAgentAgencyConfig)[];
 
 /**
@@ -767,7 +778,9 @@ export const AGENT_PERMISSION_POLICY_KEYS = [
  *
  * Members may choose their own model and execution environment, and may share
  * the agent's topics, by default. Legacy public Workspace rows without these
- * policies resolve to the same `member` defaults at runtime.
+ * policies resolve to the same `member` defaults at runtime. The
+ * working-directory policy is left out on purpose: a missing value is `member`,
+ * and it only means something once an author fixes the device.
  */
 export const DEFAULT_WORKSPACE_AGENT_SELECTION_POLICIES = {
   executionTargetSelectionPolicy: 'member',
@@ -777,6 +790,89 @@ export const DEFAULT_WORKSPACE_AGENT_SELECTION_POLICIES = {
   LobeAgentAgencyConfig,
   'executionTargetSelectionPolicy' | 'modelSelectionPolicy' | 'topicSharePolicy'
 >;
+
+/**
+ * Whether a run must use the agent's own working directory.
+ *
+ * A directory only exists on one machine, so pinning it means nothing unless
+ * the machine is pinned too: the policy applies only while the execution
+ * target is fixed to a device. Pass the EFFECTIVE config (after
+ * {@link resolveAgentAgencyConfig}), which already lifts both policies for a
+ * managing caller and for a private agent.
+ */
+/**
+ * The policy half of {@link isWorkingDirectorySelectionFixed}, readable from
+ * the redacted summary a use-only member receives (`redactAgentConfig` keeps
+ * the selection policies and `executionTarget` but drops `boundDeviceId`).
+ * For display only: the server still resolves the full check on the real row.
+ */
+export const hasFixedWorkingDirectoryPolicy = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        'executionTarget' | 'executionTargetSelectionPolicy' | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): boolean =>
+  agencyConfig?.workingDirectorySelectionPolicy === 'fixed' &&
+  agencyConfig.executionTargetSelectionPolicy === 'fixed' &&
+  agencyConfig.executionTarget === 'device';
+
+export const isWorkingDirectorySelectionFixed = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        | 'boundDeviceId'
+        | 'executionTarget'
+        | 'executionTargetSelectionPolicy'
+        | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): boolean => hasFixedWorkingDirectoryPolicy(agencyConfig) && !!agencyConfig?.boundDeviceId;
+
+/**
+ * The directory a fixed-directory run is held to: the source path of the
+ * agent's own pick on its fixed device. `undefined` when the directory is not
+ * fixed, or when the author never picked one there (the run then falls back
+ * to the device's default directory).
+ */
+export const getFixedAgentWorkingDirectory = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        | 'boundDeviceId'
+        | 'executionTarget'
+        | 'executionTargetSelectionPolicy'
+        | 'workingDirByDevice'
+        | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): string | undefined => {
+  if (!isWorkingDirectorySelectionFixed(agencyConfig)) return undefined;
+  const entry = agencyConfig?.workingDirByDevice?.[agencyConfig.boundDeviceId!];
+  if (!entry) return undefined;
+  return typeof entry === 'string' ? entry : entry.path;
+};
+
+/**
+ * Whether a run may start in `path` on `deviceId` under the agent's
+ * working-directory policy. Always true unless the directory is fixed.
+ */
+export const allowsAgentWorkingDirectory = (
+  agencyConfig: Parameters<typeof getFixedAgentWorkingDirectory>[0],
+  target: { deviceId?: string | null; path?: string | null },
+): boolean => {
+  if (!isWorkingDirectorySelectionFixed(agencyConfig)) return true;
+  if (target.deviceId !== agencyConfig?.boundDeviceId) return false;
+  const fixed = getFixedAgentWorkingDirectory(agencyConfig);
+  // Both sides are absolute paths on one machine; only a trailing separator
+  // may differ between where they were recorded.
+  const trim = (value: string) => (value.length > 1 ? value.replace(/[/\\]+$/, '') : value);
+  return !!fixed && !!target.path && trim(fixed) === trim(target.path);
+};
 
 /**
  * Resolve who may publish a share link for a topic held by this agent.
@@ -986,9 +1082,14 @@ export const resolveAgentAgencyConfig = (
   const merged = applyAgencyConfigOverride(base, applicable);
 
   if (isSharedExecutionTargetAgent(context) && context.canManage !== true) return merged;
-  if (!merged?.executionTargetSelectionPolicy) return merged;
+  if (!merged?.executionTargetSelectionPolicy && !merged?.workingDirectorySelectionPolicy)
+    return merged;
 
-  const { executionTargetSelectionPolicy: _policy, ...ownerConfig } = merged;
+  const {
+    executionTargetSelectionPolicy: _policy,
+    workingDirectorySelectionPolicy: _directoryPolicy,
+    ...ownerConfig
+  } = merged;
   return ownerConfig;
 };
 

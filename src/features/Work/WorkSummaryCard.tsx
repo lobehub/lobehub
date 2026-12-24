@@ -12,18 +12,21 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { openArtboard } from '@/features/Artboard/openArtboard';
 import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { useChatStore } from '@/store/chat';
+import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
 import { getWorkVersionTotalTokens } from '@/utils/workCumulativeUsage';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
+import ArtboardWorkCard from './ArtboardWorkCard';
 import CanvasWorkCard from './CanvasWorkCard';
 import CollectionFan from './CollectionFan';
 import {
   getCollectionCoverUrl,
   getCollectionFanUrls,
   getCollectionImageCount,
+  getLinkKindIcon,
   getWorkTypeDescriptor,
   type WorkBranch,
   type WorkIcon,
@@ -162,6 +165,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   meta: css`
     min-width: 0;
+    line-height: 1.4;
   `,
   /** Monospace text inside an identifier / branch group, truncating within it. */
   metaText: css`
@@ -183,6 +187,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     min-width: 0;
     font-size: 15px;
     font-weight: 500;
+    line-height: 1.35;
   `,
   row: css`
     overflow: hidden;
@@ -308,6 +313,11 @@ interface WorkSummaryCardProps {
    */
   onOpen?: (item: WorkSummaryItem) => void;
   /**
+   * Draw an artboard's first screens on its `card`. It loads the board as the
+   * signed-in user, so share visitors must not get it.
+   */
+  previewArtboard?: boolean;
+  /**
    * Show business actions in the title row of the `card` variant. Only the conversation's own
    * message cards pass it; other surfaces (galleries, sidebars, share visitors)
    * keep the card action-free.
@@ -324,7 +334,7 @@ interface WorkSummaryCardProps {
 }
 
 const WorkSummaryCard = memo<WorkSummaryCardProps>(
-  ({ className, item, onOpen, showActions, variant = 'card' }) => {
+  ({ className, item, onOpen, previewArtboard, showActions, variant = 'card' }) => {
     const { t } = useTranslation('chat');
     const { t: tTopic } = useTranslation('topic');
     const density = useDensityTokens();
@@ -333,6 +343,12 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
     const openFilePreview = useChatStore((s) => s.openFilePreview);
     const openTaskDetail = useChatStore((s) => s.openTaskDetail);
     const promptResourceDeleted = useResourceDeletedPrompt();
+    const linkAppIcon = useMcpAppStore(
+      (s) =>
+        mcpAppSelectors.linkApp(
+          item.resourceType === 'link' && !getLinkKindIcon(item) ? item.url : undefined,
+        )(s)?.icon,
+    );
     const cost = formatWorkVersionCost(item.totalCost);
     const totalTokens = getWorkVersionTotalTokens(item.event.cumulativeUsage);
     const usage = cost
@@ -373,6 +389,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
     const renderIcon = (size: number) =>
       coverUrl ? (
         <img alt="" className={styles.cover} height={size} src={coverUrl} width={size} />
+      ) : linkAppIcon ? (
+        <img alt="" height={size} src={linkAppIcon} width={size} />
       ) : (
         <Icon size={size} />
       );
@@ -511,7 +529,14 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       );
     }
 
-    return (
+    const usageLabel = usage && (
+      <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
+        <LobeIcon icon={usage.icon} />
+        {usage.value}
+      </Center>
+    );
+    const actions = showActions && <WorkCardActions item={item} />;
+    const card = (
       <Flexbox
         horizontal
         align={'center'}
@@ -523,8 +548,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           <CollectionFan urls={fanUrls} />
         ) : (
           <Flexbox align={'center'} className={styles.icon} justify={'center'} title={stateLabel}>
-            {coverUrl ? (
-              <img alt="" className={styles.coverFill} src={coverUrl} />
+            {(coverUrl ?? linkAppIcon) ? (
+              <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
             ) : (
               <Icon size={ICON_SIZE.lg} />
             )}
@@ -535,13 +560,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             <Text ellipsis className={styles.title} style={{ flex: 1 }} title={title}>
               {title}
             </Text>
-            {usage && (
-              <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
-                <LobeIcon icon={usage.icon} />
-                {usage.value}
-              </Center>
-            )}
-            {showActions && <WorkCardActions item={item} />}
+            {usageLabel}
+            {actions}
           </Flexbox>
           <WorkMetaLine
             branch={branch}
@@ -553,6 +573,21 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         </Flexbox>
       </Flexbox>
     );
+
+    if (item.type === 'artboard' && previewArtboard && !resourceDeleted)
+      return (
+        <ArtboardWorkCard
+          actions={actions}
+          className={className}
+          fallback={card}
+          item={item}
+          title={title}
+          usage={item.totalCost === 0 ? null : usageLabel}
+          onOpen={clickable ? handleOpen : undefined}
+        />
+      );
+
+    return card;
   },
 );
 

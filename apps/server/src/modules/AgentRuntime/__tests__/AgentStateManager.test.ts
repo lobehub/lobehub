@@ -66,10 +66,16 @@ describe('AgentStateManager', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // One blob per operation; `AgentStateManager.parts.test.ts` covers the shared parts.
+    vi.stubEnv('AGENT_RUNTIME_STATE_PARTS', '0');
     resetSlimAgentStateCache();
     resetStatePartCache();
     mockSlimFlag(false);
     stateManager = new AgentStateManager();
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
   });
 
   describe('createOperationMetadata', () => {
@@ -101,6 +107,26 @@ describe('AgentStateManager', () => {
       expect((await stateManager.getOperationMetadata('op-old'))?.acceptsMemberRuntimeEnd).toBe(
         undefined,
       );
+    });
+
+    it('round-trips the client image_tool_error_card declaration in operation metadata', async () => {
+      await stateManager.createOperationMetadata('op-img-card', {
+        acceptsImageToolErrorCard: true,
+        userId: 'user-123',
+      });
+      const stored = redisMock.hmset.mock.calls.at(-1)?.[1] as Record<string, string>;
+      expect(stored.acceptsImageToolErrorCard).toBe('true');
+
+      redisMock.hmget.mockImplementationOnce(hmgetFrom(stored));
+      const meta = await stateManager.getOperationMetadata('op-img-card');
+      expect(meta?.acceptsImageToolErrorCard).toBe(true);
+
+      redisMock.hmget.mockImplementationOnce(
+        hmgetFrom({ ...stored, acceptsImageToolErrorCard: undefined }),
+      );
+      expect(
+        (await stateManager.getOperationMetadata('op-old-img'))?.acceptsImageToolErrorCard,
+      ).toBe(undefined);
     });
   });
 

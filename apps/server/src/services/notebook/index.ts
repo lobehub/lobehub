@@ -4,7 +4,10 @@ import type { AgentDocumentSourceType } from '@/database/models/agentDocuments/t
 import { DocumentModel } from '@/database/models/document';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { DocumentService } from '@/server/services/document';
-import { assertDocumentWriteWithinLimit } from '@/server/services/document/writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinLimit,
+} from '@/server/services/document/writeLimit';
 
 interface DocumentServiceResult {
   content: string | null;
@@ -99,6 +102,14 @@ export class NotebookRuntimeService {
     totalCharCount: number;
     totalLineCount: number;
   }): Promise<DocumentServiceResult> => {
+    await assertDocumentCreateWithinCountLimit({
+      fileType: params.fileType,
+      getCurrentCount: () => this.documentModel.countPersonalAuthoredDocuments(),
+      source: 'agent',
+      sourceType: params.sourceType,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
     await assertDocumentWriteWithinLimit({
       charCount: params.content.length,
       source: 'agent',
