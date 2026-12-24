@@ -81,8 +81,9 @@ export const refresh = (
   browser: Browser,
   refreshToken: string,
   changes: Record<string, string> = {},
-) =>
-  browser.send('/oidc/token', {
+) => {
+  if (!refreshToken) throw new Error('there is only a refresh token after `prompt=consent`');
+  return browser.send('/oidc/token', {
     form: {
       client_id: 'lobehub-desktop',
       grant_type: 'refresh_token',
@@ -90,6 +91,7 @@ export const refresh = (
       ...changes,
     },
   });
+};
 
 /** Puts an opaque access token into the database. Nothing issues them any more, but both know them. */
 export const insertAccessToken = async (

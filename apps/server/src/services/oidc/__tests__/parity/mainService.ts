@@ -8,7 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { RouteModule } from '@/server/router-hono/fileRoutes';
 import * as requestScopeModule from '@/server/utils/requestScope';
 
-import { USER_COOKIE } from './browser';
+import { type Browser, USER_COOKIE } from './browser';
 
 const getSession = async ({ headers }: { headers: Headers }) => {
   const id = parse(headers.get('cookie') ?? '')[USER_COOKIE];
@@ -53,6 +53,8 @@ export const startMainService = async (
   const { oauthAppStore } = await import('@/server/services/oidc/apps');
   const internalTokens = await import('@/libs/trpc/utils/internalJwt');
   const loginTokens = await import('@/libs/oidc-provider/jwt');
+  const { revokeOIDCArtifactsByUserId } = await import('@/libs/oidc-provider/access-control');
+  const { clearMismatchedOIDCSession } = await import('@/libs/oidc-provider/session-cleanup');
   const { KeyVaultsGateKeeper } = await import('@/server/modules/KeyVaultsEncrypt');
   const keeper = await KeyVaultsGateKeeper.initWithEnvKey();
 
@@ -75,10 +77,21 @@ export const startMainService = async (
     OIDCService,
     /** The apps on the settings page of a user or a workspace. */
     apps: (userId: string, workspaceId?: string) => oauthAppStore(db, userId, workspaceId),
+    /** What happens in a browser when `userId` signs in to the web app. */
+    clearMismatchedSession: async (userId: string, { cookies }: Browser) => {
+      const written: unknown[] = [];
+      const cleared = await clearMismatchedOIDCSession(db, userId, {
+        getCookie: (name) => cookies.get(name)?.value ?? null,
+        setCookie: (...args) => written.push(args),
+      });
+      return { cleared, written };
+    },
     close,
     encrypt: keeper.encrypt,
     internalTokens,
     loginTokens,
+    /** What happens when a user is banned or signs out everywhere. */
+    revokeUser: (userId: string) => revokeOIDCArtifactsByUserId(db, userId),
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   };
 };

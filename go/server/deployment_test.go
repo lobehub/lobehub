@@ -12,6 +12,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/caller"
+	"github.com/lobehub/lobehub/go/oidc/connector"
 )
 
 // deployment is the main package of a closed-source build.
@@ -23,6 +26,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/server"
 )
 
@@ -31,7 +35,10 @@ func main() {
 	slots.Clients = func() []clients.Client {
 		return []clients.Client{{ID: "cloud", Name: "Cloud"}}
 	}
-	slots.Routes = func(_ business.Deployment, mounts business.Mounts) error {
+	slots.Routes = func(d business.Deployment, mounts business.Mounts) error {
+		document := connector.Describe(d.AppURL)
+		document.ClientName = "Cloud"
+		mounts.Forwarded.Handle("GET "+connector.DocumentPath, document)
 		mounts.Internal.HandleFunc("/lobehub.cloud/wait", func(http.ResponseWriter, *http.Request) {
 			fmt.Println("waiting")
 			select {}
@@ -60,6 +67,17 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 		}
 		if got.GetClient().GetName() != "Cloud" {
 			t.Errorf("got %v", got)
+		}
+		r, _ := http.NewRequest(http.MethodGet, p.address+connector.DocumentPath, nil)
+		r.Header.Set(caller.CredentialHeader, token)
+		answer, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = answer.Body.Close() }()
+		var document connector.Document
+		if err := json.NewDecoder(answer.Body).Decode(&document); err != nil || document.ClientName != "Cloud" {
+			t.Errorf("got %v, %v", document, err)
 		}
 		p.signal(t)
 		if err := p.wait(t, shutdownLimit); err != nil {

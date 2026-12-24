@@ -14,6 +14,7 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `verify`                             | For services that check a token: a copy of the public keys                   |
 | `oidc/apps`                          | The OAuth apps that users create                                             |
 | `oidc/rpc`, `oidc/host`              | The internal API, and the calls back to the main service                     |
+| `oidc/connector`                     | LobeHub's own metadata as a client of other services                         |
 | `oidc/clients`, `oidc/keys`          | Client metadata; signing keys, cookie signatures and stored secrets          |
 | `testdb`                             | A database for each test, built from the real migrations                     |
 | `gen`, `schema.sql`, `oidc/store/db` | Generated. Do not edit                                                       |

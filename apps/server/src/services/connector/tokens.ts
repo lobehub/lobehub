@@ -4,6 +4,7 @@ import { OAuthError, OAuthErrorCode, type OAuthTokens } from '@modelcontextproto
 import debug from 'debug';
 import pMap from 'p-map';
 
+import { onConnectorTokenRenewed } from '@/business/server/connectorTokenRenewed';
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import {
   type DecryptedConnectorLink,
@@ -199,6 +200,11 @@ const fetchRefresh = async (slot: RefreshSlot, attemptId: string, signal: AbortS
       refreshToken: credentials.refreshToken,
       resource: connector.mcpServerUrl ?? undefined,
       signal,
+    });
+    onConnectorTokenRenewed({
+      clientId: oidc.clientId,
+      connectorId: connector.id,
+      issuer: oidc.issuer,
     });
     return {
       authMethod,

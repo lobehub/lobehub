@@ -191,6 +191,12 @@ const scenarios: Record<string, Scenario> = {
       await pool.query('DELETE FROM oidc_clients');
     }
   },
+  'how LobeHub describes itself to services it connects to': async ({ browser }) => {
+    const path = '/oauth/connector/client-metadata.json';
+    await browser().send(path);
+    await browser('user_a').send(path);
+    await browser().send(path, { method: 'HEAD' });
+  },
 };
 
 describeParity('registration', scenarios);

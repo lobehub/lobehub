@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/oidc/host"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/rpc"
@@ -153,7 +154,11 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	if err := slots.Routes(config.Provider.Deployment, mounts); err != nil {
 		return nil, err
 	}
-	forwarded.Handle("/", oidc.Forwarded())
+	// Below "/", so that a slot can replace the document.
+	own := http.NewServeMux()
+	own.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
+	own.Handle("/", oidc.Forwarded())
+	forwarded.Handle("/", own)
 	if config.Provider.Deployment.PublicURL != nil {
 		public.Handle("/", oidc.Direct())
 	}
