@@ -76,6 +76,14 @@ export const findToolResultImageFileIds = async (
 };
 
 /**
+ * Whether a tool call names any file. Exactly the condition of the partial
+ * `message_plugins_*_with_files_idx` indexes, spelled without bind parameters:
+ * Postgres uses them only for a query that repeats it. Without it, a lookup
+ * reads the full `state` (whole tool outputs) of every tool call the owner has.
+ */
+const toolCallNamesFile = sql`(${messagePlugins.state} ? 'images' OR ${messagePlugins.state} ? 'fileId')`;
+
+/**
  * Whether no tool call in the file's owner scope shows a `files` row (a copied
  * conversation keeps its images, trashed ones may come back) and no Work version
  * names it (a collection or file Work outlives its conversation).
@@ -97,6 +105,7 @@ export const fileNotShownByToolCallOrWork = (trx: Pick<Transaction, 'select'>) =
         .where(
           and(
             sameScope(messagePlugins),
+            toolCallNamesFile,
             or(
               listsFile(sql`${messagePlugins.state} -> 'images'`),
               sql`${messagePlugins.state} ->> 'fileId' = ${files.id}`,
@@ -123,14 +132,9 @@ export const fileNotShownByToolCallOrWork = (trx: Pick<Transaction, 'select'>) =
   );
 };
 
-/**
- * Whether nothing shows a tool-result `files` row anymore: no tool call or Work
- * version (see {@link fileNotShownByToolCallOrWork}), and no message attachment
- * or document.
- */
-export const toolResultFileUnreferenced = (trx: Transaction) =>
+/** Whether no message attachment or document holds a `files` row. */
+export const fileNotAttachedOrParsed = (trx: Transaction) =>
   and(
-    fileNotShownByToolCallOrWork(trx),
     notExists(
       trx
         .select({ id: messagesFiles.fileId })
@@ -156,7 +160,8 @@ const rowsOf = <Row>(result: unknown): Row[] =>
  * which keeps an interactive list or delete of hundreds of files cheap.
  *
  * Each owner column is its own plain `=` filter, never an `OR`, so Postgres
- * uses the `message_plugins` / `works` owner indexes.
+ * uses the `message_plugins` / `works` owner indexes. The tool calls also repeat
+ * the partial index's condition (see {@link toolCallNamesFile}).
  */
 export const findFileIdsShownByToolCallOrWork = async (
   db: Pick<Transaction, 'execute'>,
@@ -194,7 +199,7 @@ export const findFileIdsShownByToolCallOrWork = async (
         UNION ALL
         SELECT ${messagePlugins.state} ->> 'fileId'
       ) AS shown
-      WHERE ${scope.plugin} AND shown.file_id = ANY(${ids})
+      WHERE ${scope.plugin} AND ${toolCallNamesFile} AND shown.file_id = ANY(${ids})
     `);
     const workRows = await db.execute(sql`
       SELECT DISTINCT shown.file_id FROM ${works}
