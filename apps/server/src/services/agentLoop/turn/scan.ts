@@ -4,6 +4,7 @@ import { renewAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import {
@@ -15,6 +16,7 @@ import { signalRunMeter } from '../../agentRuntime/runMeterReport';
 import { scheduleInboundWebhookSweep } from '../../inboundWebhook/sweep';
 import { startQueuePoll } from '../cleanupSchedule';
 import { restart, restartAfterMs } from '../start/launch';
+import { drainDeleted, noteDeleted } from './deletion';
 import { type TurnServices, turnServices } from './services';
 import { reportUnstarted } from './unstarted';
 
@@ -162,7 +164,17 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   if (!deployment || started) return;
   started = true;
   const db = await getServerDB();
-  const { report, store } = turnServices(db, deployment);
+  const services = turnServices(db, deployment);
+  const { report, store } = services;
+  const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
+  const purgeDeleted = () => drainDeleted(services);
+  const purgeFailed = () => console.error('[AgentLoop] Deleted turns could not be purged');
+  registerLoopDeletion(async (tx, scope) => {
+    // Starts now, and waits for this transaction to end.
+    if (await noteDeleted(tx, scope, { deploymentId, store }))
+      void purgeDeleted().catch(purgeFailed);
+  });
+  startQueuePoll(purgeDeleted, purgeFailed);
   startQueuePoll(
     async () => {
       // Otherwise only a step of the previous engine calls these. Each runs at
@@ -173,7 +185,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
       scheduleInboundWebhookSweep();
       await scanTurns({
         db,
-        deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+        deploymentId,
         report,
         restart: (turnId) => restart(db, turnId, deployment),
         store,

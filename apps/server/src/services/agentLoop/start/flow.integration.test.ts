@@ -25,6 +25,7 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { openVendor, type Reply } from './vendor.testHelper';
@@ -34,6 +35,9 @@ const { database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
+  // The queue of messages for a run at work is kept there.
+  process.env.REDIS_URL = process.env.LOOP_INTEROP_REDIS_URL;
+  process.env.REDIS_PREFIX = `flow-${process.pid}`;
   for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
     process.env[`S3_${name}`] = 'parity';
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
@@ -116,6 +120,20 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
       .where(eq(messages.topicId, topicId))
       .orderBy(asc(messages.createdAt), asc(messages.id));
     const plugins = await db.select().from(messagePlugins).where(eq(messagePlugins.userId, userId));
+    // Tools that run at once finish in any order.
+    const callOf = (id: string) => plugins.find((plugin) => plugin.id === id)?.toolCallId ?? '';
+    for (let start = 0; start < rows.length; start++) {
+      let end = start;
+      while (rows[end]?.role === 'tool' && rows[end].parentId === rows[start].parentId) end++;
+      if (end - start < 2) continue;
+      const together = rows.slice(start, end);
+      rows.splice(
+        start,
+        together.length,
+        ...together.sort((a, b) => callOf(a.id).localeCompare(callOf(b.id))),
+      );
+      start = end - 1;
+    }
     const runs = await operations();
     const names = new Map<string, string>();
     // One run of the Go engine goes on where the previous engine started another.
@@ -487,6 +505,78 @@ describe.skipIf(!directory || !redisUrl)('whole runs of both engines', () => {
             });
         },
         replies: [{ text: 'They talked about words.' }, { text: 'I can write.' }],
+      }));
+    });
+  });
+
+  describe('messages for a run at work', { timeout: 120_000 }, () => {
+    const queue = async (prompt: string, followUpMode: 'queue' | 'steer') => {
+      const id = `follow_${++played}`;
+      const outcome = await queueFollowUp(
+        { db, userId },
+        {
+          followUpMode,
+          id,
+          request: {
+            agentId,
+            appContext: { topicId },
+            clientIds: {
+              assistantMessageId: `msg_answer_${id}`,
+              userMessageId: `msg_question_${id}`,
+            },
+            prompt,
+            userInterventionConfig: { approvalMode: 'headless' },
+          } as never,
+          scope: { threadId: null, topicId, userId },
+        },
+      );
+      expect(outcome).toMatchObject({ queued: true });
+    };
+    for (const mode of ['steer', 'queue'] as const)
+      for (const moment of ['before a tool', 'during the last answer'] as const)
+        it(`${mode} ${moment}`, async () => {
+          await compare(() => {
+            const { promise, resolve } = Promise.withResolvers<void>();
+            const first = moment === 'before a tool' ? { calls: [look('call_1')] } : {};
+            return {
+              act: async ({ vendorAsked }) => {
+                await vendorAsked(1);
+                await queue('Be brief.', mode);
+                resolve();
+                await vendorAsked(moment === 'before a tool' && mode === 'queue' ? 3 : 2);
+              },
+              replies: [
+                { hold: promise, text: 'Let me see.', ...first },
+                { text: 'I can write.' },
+                { text: 'Words.' },
+              ],
+            };
+          });
+        });
+  });
+
+  describe('limits', { timeout: 120_000 }, () => {
+    it('ends at the most steps', async () => {
+      await compare(() => ({
+        replies: Array.from({ length: 6 }, (_, index) => ({
+          calls: [look(`call_${index}`)],
+          text: `Step ${index}`,
+        })),
+        send: { maxSteps: 3 },
+      }));
+    });
+
+    it('stops a model that repeats itself', async () => {
+      await compare(() => ({
+        replies: Array.from({ length: 14 }, (_, index) => ({ calls: [look(`call_${index}`)] })),
+      }));
+    });
+
+    it('stops a model that only calls what nobody knows', async () => {
+      await compare(() => ({
+        replies: Array.from({ length: 6 }, (_, index) => ({
+          calls: [{ args: {}, id: `call_${index}`, name: 'nothing____here' }],
+        })),
       }));
     });
   });
