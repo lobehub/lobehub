@@ -78,32 +78,29 @@ type End struct {
 
 // Finish commits the end of the turn and releases the topic. Repeating a commit
 // that already landed succeeds. When the conversation is gone the operation ends
-// without it, and the error is ErrGone only if that is gone as well.
-func (s *Store) Finish(ctx context.Context, t Turn, end End) error {
-	err := s.finish(ctx, t, end, withTopic)
+// without it, and the error is ErrGone only if that is gone as well. It returns
+// the history revision the branch has now, or 0 when the turn does not hold it.
+func (s *Store) Finish(ctx context.Context, t Turn, end End) (rev int64, err error) {
+	rev, err = s.finish(ctx, t, end, withTopic)
 	if errors.Is(err, ErrGone) {
-		err = s.finish(ctx, t, end, rowsOnly)
+		rev, err = s.finish(ctx, t, end, rowsOnly)
 	}
 	var ended *EndedError
 	if errors.As(err, &ended) && end.CommitID != "" && ended.CommitID == end.CommitID {
-		return nil
+		return ended.HistoryRev, nil
 	}
-	return err
+	return rev, err
 }
 
-func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) error {
+func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) (rev int64, err error) {
 	var e encoder
-	commit, err := json.Marshal(map[string]string{"commitId": end.CommitID, "finishReason": end.FinishReason})
-	if err != nil {
-		return err
-	}
 	waited := int32(min(end.WaitingMs, math.MaxInt32))
 	p := db.FinishOperationParams{
 		ID: t.ID, Status: end.Status, CompletionReason: &end.CompletionReason, CompletedAt: &end.At,
 		StepCount: &end.Steps, HumanInterventions: &end.Approvals, HumanWaitingTimeMs: &waited,
 		ProcessingTimeMs: elapsed(t.StartedAt, end.At), Usage: e.json(end.UsageDetail), Cost: e.json(end.CostDetail),
 		Error: e.json(end.Error), Interruption: e.json(end.Interruption), Model: opt(end.Model),
-		Provider: opt(end.Provider), TraceS3Key: opt(end.TraceS3Key), LoopMetadata: e.json(commit),
+		Provider: opt(end.Provider), TraceS3Key: opt(end.TraceS3Key),
 	}
 	if end.ForceFinish {
 		p.ForceFinish = &end.ForceFinish
@@ -111,20 +108,20 @@ func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) error {
 	var answer db.SaveAnswerParams
 	if end.Answer != nil {
 		if answer, err = answerParams(t, *end.Answer); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	rows, err := toolRows(end.Refused)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if e.err != nil {
-		return e.err
+		return 0, e.err
 	}
 	if sc == rowsOnly {
 		end.Answer, end.Closed = nil, nil
 	}
-	return s.write(ctx, t, sc, func(q *db.Queries) error {
+	err = s.write(ctx, t, sc, func(q *db.Queries) error {
 		if end.Answer != nil {
 			// The user may have deleted the answer. The turn still has to end.
 			if err := saveAnswer(ctx, q, t, *end.Answer, answer); err != nil && !errors.Is(err, ErrGone) {
@@ -145,11 +142,48 @@ func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) error {
 		}
 		p.LlmCalls, p.ToolCalls, p.TotalCost = &sum.LLMCalls, &sum.ToolCalls, &sum.Cost
 		p.TotalInputTokens, p.TotalOutputTokens, p.TotalTokens = &sum.InputTokens, &sum.OutputTokens, &sum.TotalTokens
+		commit := map[string]any{"commitId": end.CommitID, "finishReason": end.FinishReason}
+		if sc == withTopic {
+			if rev, err = nextRevision(ctx, q, t); err != nil {
+				return err
+			}
+			if rev > 0 {
+				// A repeated commit has to report the same one.
+				commit["committedRev"] = rev
+			}
+		}
+		encoded, err := json.Marshal(commit)
+		if err != nil {
+			return err
+		}
+		if p.LoopMetadata, err = cleanJSON(encoded); err != nil {
+			return err
+		}
 		if err := q.FinishOperation(ctx, p); err != nil || sc == rowsOnly {
 			return err
 		}
-		return release(ctx, q, t, end)
+		return release(ctx, q, t, end, rev)
 	})
+	if err != nil {
+		return 0, err
+	}
+	return rev, nil
+}
+
+// nextRevision is what the history of the branch becomes when the turn lets go
+// of it, or 0 when it does not hold it.
+func nextRevision(ctx context.Context, q *db.Queries, t Turn) (int64, error) {
+	var held int64
+	var err error
+	if t.ThreadID != nil {
+		held, err = q.HeldThreadRevision(ctx, db.HeldThreadRevisionParams{ID: *t.ThreadID, OperationID: t.ID})
+	} else {
+		held, err = q.HeldTopicRevision(ctx, db.HeldTopicRevisionParams{ID: t.TopicID, OperationID: t.ID})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return held + 1, err
 }
 
 func closeTool(ctx context.Context, q *db.Queries, t Turn, c ToolOutcome) error {
@@ -167,9 +201,9 @@ func closeTool(ctx context.Context, q *db.Queries, t Turn, c ToolOutcome) error 
 	return q.SaveToolPlugin(ctx, plugin)
 }
 
-func release(ctx context.Context, q *db.Queries, t Turn, end End) error {
+func release(ctx context.Context, q *db.Queries, t Turn, end End, rev int64) error {
 	if t.ThreadID != nil {
-		if err := q.ReleaseThreadBranch(ctx, db.ReleaseThreadBranchParams{ID: *t.ThreadID, OperationID: t.ID, TailMessageID: opt(end.TailID)}); err != nil {
+		if err := q.ReleaseThreadBranch(ctx, db.ReleaseThreadBranchParams{ID: *t.ThreadID, OperationID: t.ID, HistoryRev: rev, TailMessageID: opt(end.TailID)}); err != nil {
 			return err
 		}
 		if err := settleThread(ctx, q, t, end); err != nil {
@@ -186,7 +220,7 @@ func release(ctx context.Context, q *db.Queries, t Turn, end End) error {
 		status = "unread"
 	}
 	return q.SettleTopic(ctx, db.SettleTopicParams{
-		ID: t.TopicID, OperationID: t.ID, Status: status, TailMessageID: opt(end.TailID), Usage: usage.Usage, Cost: usage.Cost, TotalCost: usage.TotalCost,
+		ID: t.TopicID, OperationID: t.ID, Status: status, HistoryRev: rev, TailMessageID: opt(end.TailID), Usage: usage.Usage, Cost: usage.Cost, TotalCost: usage.TotalCost,
 		TotalInputTokens: usage.TotalInputTokens, TotalOutputTokens: usage.TotalOutputTokens, TotalTokens: usage.TotalTokens,
 	})
 }

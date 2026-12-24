@@ -12,11 +12,13 @@ SELECT id FROM threads WHERE id = @id AND topic_id = @topic_id FOR UPDATE;
 
 -- name: LockOperation :one
 SELECT status, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
-  coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id
+  coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = @id FOR UPDATE;
 
 -- name: ReadOperation :one
-SELECT status, coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id
+SELECT status, coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = @id;
 
 -- name: ClaimOperation :one

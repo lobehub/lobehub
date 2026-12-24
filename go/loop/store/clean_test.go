@@ -95,10 +95,10 @@ func TestCutTextDoesNotFailAWrite(t *testing.T) {
 	check(t, s.AddUserMessages(t.Context(), turn, []UserMessage{{ID: "u2", Content: half, Metadata: cut, Editor: cut}}))
 	check(t, s.Decide(t.Context(), turn, Decision{MessageID: "t1", Intervention: cut, Arguments: &half, AnswerID: "a1", CallID: "call\uFFFD"}))
 	same(t, s.read(t, `SELECT jsonb_build_array(p.arguments, a.tools -> 0 -> 'arguments', a.content) FROM message_plugins p, messages a WHERE a.id = 'a1'`), `["ok\ufffd","ok\ufffd","ok\ufffd"]`)
-	check(t, s.Finish(t.Context(), turn, End{
+	check(t, s.ends(t.Context(), turn, End{
 		Totals: Totals{UsageDetail: cut, CostDetail: cut, Interruption: cut}, Status: "error", CompletionReason: "error",
 		FinishReason: "stop\x00", Error: cut, ThreadError: cut, CommitID: "c", At: time.Now(),
 		Closed: []ToolOutcome{{ID: "t1", Content: half, State: cut, Error: cut}},
-	}))
+	}, 5))
 	same(t, s.read(t, `SELECT jsonb_build_array(error, interruption, status) FROM agent_operations WHERE id = 'op'`), "["+want+","+want+`,"error"]`)
 }

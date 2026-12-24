@@ -306,7 +306,7 @@ func (m *memory) Park(_ context.Context, _ store.Turn, status string, _ time.Tim
 	return nil
 }
 
-func (m *memory) Finish(_ context.Context, _ store.Turn, end store.End) error {
+func (m *memory) Finish(_ context.Context, _ store.Turn, end store.End) (int64, error) {
 	if end.Answer != nil {
 		m.save(*end.Answer)
 		m.opened(end.Answer.ID, end.Refused)
@@ -315,7 +315,7 @@ func (m *memory) Finish(_ context.Context, _ store.Turn, end store.End) error {
 		m.settle(closed)
 	}
 	m.last = &End{Status: end.Status, Reason: end.CompletionReason, Finish: end.FinishReason, Error: json.RawMessage(end.Error)}
-	return nil
+	return 0, nil
 }
 
 func (m *memory) Heartbeat(context.Context, store.Turn) error             { return nil }

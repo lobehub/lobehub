@@ -217,10 +217,14 @@ func (t *turn) commitEnd(ctx context.Context) error {
 		Model: t.model().ID, Provider: t.model().Provider, ForceFinish: t.Forced != "", Approvals: t.Approvals, WaitingMs: t.Waited, At: time.UnixMilli(e.At),
 		TailID: t.Parent, ThreadError: rawOf(objectOrNil(rules.ThreadError(e.Error))),
 	}
+	var rev int64
 	var err error
 	if t.over == nil {
-		err = t.insist(ctx, func(ctx context.Context) error { return t.Store.Finish(ctx, t.row, last) })
-	} else if t.over.CommitID != e.Commit {
+		err = t.insist(ctx, func(ctx context.Context) (err error) {
+			rev, err = t.Store.Finish(ctx, t.row, last)
+			return err
+		})
+	} else if rev = t.over.HistoryRev; t.over.CommitID != e.Commit {
 		err = t.over
 	}
 	var ended *store.EndedError
@@ -237,7 +241,7 @@ func (t *turn) commitEnd(ctx context.Context) error {
 	if status == "interrupted" && t.Stop != nil && t.Stop.Reason == outOfTime {
 		reason = outOfTime
 	}
-	event, err := t.finished(status, reason)
+	event, err := t.finished(status, reason, uint64(rev))
 	if err != nil {
 		return err
 	}
@@ -254,9 +258,11 @@ func (t *turn) commitEnd(ctx context.Context) error {
 	return errSettled
 }
 
-func (t *turn) finished(status, reason string) ([]byte, error) {
+// finished reports the end. Rev is the history revision that was stored with
+// it. A turn that did not hold the conversation has only the one it began with.
+func (t *turn) finished(status, reason string, rev uint64) ([]byte, error) {
 	e := t.End
-	done := &loopv1.Finished{Status: status, Reason: reason, FinalMessageId: t.lastAnswer(), HistoryRev: t.plan.start.GetScope().GetHistoryRev()}
+	done := &loopv1.Finished{Status: status, Reason: reason, FinalMessageId: t.lastAnswer(), HistoryRev: orElse(rev, t.plan.start.GetScope().GetHistoryRev())}
 	if e.Error != nil {
 		done.ErrorJson = string(js.Stringify(e.Error))
 	}

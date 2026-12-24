@@ -34,7 +34,7 @@ type Store interface {
 	FinishGroup(ctx context.Context, t store.Turn, id, summary string, sources []string) error
 	DropGroup(ctx context.Context, t store.Turn, id string) error
 	Park(ctx context.Context, t store.Turn, status string, at time.Time, totals store.Totals) error
-	Finish(ctx context.Context, t store.Turn, end store.End) error
+	Finish(ctx context.Context, t store.Turn, end store.End) (rev int64, err error)
 	Remains(ctx context.Context, id string) (*store.Remains, error)
 }
 

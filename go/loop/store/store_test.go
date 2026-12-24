@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +101,7 @@ func TestAnOlderWorkerCannotWrite(t *testing.T) {
 		"tools":     s.OpenTools(t.Context(), first, "a1", []NewTool{{ID: "t1"}}),
 		"result":    s.FinishTool(t.Context(), first, ToolOutcome{ID: "t1"}, Progress{}, nil),
 		"park":      s.Park(t.Context(), first, "waiting_for_human", time.Now(), Totals{}),
-		"finish":    s.Finish(t.Context(), first, End{Status: "done", At: time.Now()}),
+		"finish":    s.ends(t.Context(), first, End{Status: "done", At: time.Now()}, 0),
 		"heartbeat": s.Heartbeat(t.Context(), first),
 	}
 	for name, err := range writes {
@@ -109,6 +111,15 @@ func TestAnOlderWorkerCannotWrite(t *testing.T) {
 	}
 	same(t, s.read(t, `SELECT content FROM messages WHERE id = 'a1'`), `"..."`)
 	check(t, s.Heartbeat(t.Context(), second))
+}
+
+// ends is Finish, and also fails when the revision is not the wanted one.
+func (s *Store) ends(ctx context.Context, t Turn, end End, want int64) error {
+	rev, err := s.Finish(ctx, t, end)
+	if err == nil && rev != want {
+		err = fmt.Errorf("the history is at %d, want %d", rev, want)
+	}
+	return err
 }
 
 func TestToolTurnEndsOnceWithItsRows(t *testing.T) {
@@ -147,17 +158,17 @@ func TestToolTurnEndsOnceWithItsRows(t *testing.T) {
 		Answer: &Answer{ID: "a2", Content: &done}, TailID: "a2",
 	}
 	for range 2 {
-		check(t, s.Finish(ctx, turn, end))
+		check(t, s.ends(ctx, turn, end, 5))
 	}
 	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'c', llm_calls, 'cost', total_cost, 't', total_tokens, 'ms', processing_time_ms, 'loop', metadata -> 'loop') FROM agent_operations WHERE id = 'op'`),
-		`{"s":"done","c":5,"cost":2.0,"t":130,"ms":1500,"loop":{"generation":1,"epoch":1,"commitId":"commit","finishReason":""}}`)
+		`{"s":"done","c":5,"cost":2.0,"t":130,"ms":1500,"loop":{"generation":1,"epoch":1,"commitId":"commit","finishReason":"","committedRev":5}}`)
 	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'm', metadata, 'tools', usage #> '{tools,totalCalls}') FROM topics`),
 		`{"s":"unread","tools":1,"m":{"keep":1,"runningOperation":null,"lastSettledOperationId":"op","loopBranch":{"id":"b","activeTurnId":null,"generation":1,"historyRev":5,"tailMessageId":"a2"}}}`)
 	same(t, s.read(t, `SELECT content FROM messages WHERE id = 'a2'`), `"found"`)
 
 	end.CommitID = "another"
 	var ended *EndedError
-	if err := s.Finish(ctx, turn, end); !errors.As(err, &ended) || ended.CommitID != "commit" {
+	if _, err := s.Finish(ctx, turn, end); !errors.As(err, &ended) || ended.CommitID != "commit" || ended.HistoryRev != 5 {
 		t.Fatalf("a second commit returned %v", err)
 	}
 	if _, err := s.Claim(ctx, "op", 9); !errors.As(err, &ended) {
@@ -223,7 +234,7 @@ func TestIsolatedRunSettlesItsThread(t *testing.T) {
 		'{"operationId":"op","startedAt":"2026-01-02T03:04:05.000Z","runUsageBaseline":{"totalTokens":100},"loopBranch":{"activeTurnId":"op","historyRev":0}}')`)
 	s.exec(t, `UPDATE agent_operations SET thread_id = 'th'`)
 	turn := s.claim(t, 1)
-	check(t, s.Finish(t.Context(), turn, End{Totals: Totals{Progress: Progress{LLMCalls: 2, TotalTokens: 5}}, CommitID: "c", Status: "error", At: turn.StartedAt.Add(time.Second)}))
+	check(t, s.ends(t.Context(), turn, End{Totals: Totals{Progress: Progress{LLMCalls: 2, TotalTokens: 5}}, CommitID: "c", Status: "error", At: turn.StartedAt.Add(time.Second)}, 1))
 	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'm', metadata) FROM threads`), `{"s":"failed","m":{"operationId":"op","startedAt":"2026-01-02T03:04:05.000Z","completedAt":"2026-01-02T03:04:06.000Z","duration":1000,"totalCost":0,"totalLlmCalls":2,"totalSteps":2,"totalTokens":105,"totalToolCalls":0,"runUsageBaseline":{"totalTokens":100},"loopBranch":{"activeTurnId":null,"historyRev":1,"tailMessageId":null}}}`)
 	// The main conversation belongs to another turn.
 	same(t, s.read(t, `SELECT status FROM topics`), `"running"`)
@@ -275,15 +286,15 @@ func TestWhatBecameOfATurn(t *testing.T) {
 	path("")
 	// The operation still gets its end, and only one.
 	end := End{Status: "error", CompletionReason: "error", CommitID: "c1", At: time.Now(), Answer: &Answer{ID: "a1"}, Closed: []ToolOutcome{{ID: "x"}}}
-	check(t, s.Finish(t.Context(), turn, end))
-	check(t, s.Finish(t.Context(), turn, end))
+	check(t, s.ends(t.Context(), turn, end, 0))
+	check(t, s.ends(t.Context(), turn, end, 0))
 	end.CommitID = "c2"
 	var ended *EndedError
-	if err := s.Finish(t.Context(), turn, end); !errors.As(err, &ended) || ended.Status != "error" {
+	if err := s.ends(t.Context(), turn, end, 0); !errors.As(err, &ended) || ended.Status != "error" {
 		t.Fatal(err)
 	}
 	s.exec(t, `DELETE FROM agent_operations`)
-	if err := s.Finish(t.Context(), turn, end); !errors.Is(err, ErrGone) {
+	if err := s.ends(t.Context(), turn, end, 0); !errors.Is(err, ErrGone) {
 		t.Fatal(err)
 	}
 	if got, err := s.TracePath(t.Context(), "op"); err != nil || got != "" {

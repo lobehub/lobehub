@@ -9,6 +9,41 @@ import (
 	"context"
 )
 
+const heldThreadRevision = `-- name: HeldThreadRevision :one
+SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM threads
+WHERE id = $1 AND metadata #>> '{loopBranch,activeTurnId}' = $2::text
+`
+
+type HeldThreadRevisionParams struct {
+	ID          string
+	OperationID string
+}
+
+func (q *Queries) HeldThreadRevision(ctx context.Context, arg HeldThreadRevisionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, heldThreadRevision, arg.ID, arg.OperationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const heldTopicRevision = `-- name: HeldTopicRevision :one
+SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM topics
+WHERE id = $1 AND metadata #>> '{loopBranch,activeTurnId}' = $2::text
+`
+
+type HeldTopicRevisionParams struct {
+	ID          string
+	OperationID string
+}
+
+// The history revision of a branch, for the turn that holds it.
+func (q *Queries) HeldTopicRevision(ctx context.Context, arg HeldTopicRevisionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, heldTopicRevision, arg.ID, arg.OperationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const readThreadRun = `-- name: ReadThreadRun :one
 SELECT metadata FROM threads
 WHERE id = $1 AND status = 'processing' AND metadata ->> 'operationId' = $2::text
@@ -29,19 +64,25 @@ func (q *Queries) ReadThreadRun(ctx context.Context, arg ReadThreadRunParams) ([
 const releaseThreadBranch = `-- name: ReleaseThreadBranch :exec
 UPDATE threads SET metadata = jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
   'activeTurnId', NULL,
-  'historyRev', (metadata #>> '{loopBranch,historyRev}')::bigint + 1,
-  'tailMessageId', coalesce($1::text, metadata #>> '{loopBranch,tailMessageId}')))
-WHERE id = $2 AND metadata #>> '{loopBranch,activeTurnId}' = $3::text
+  'historyRev', $1::bigint,
+  'tailMessageId', coalesce($2::text, metadata #>> '{loopBranch,tailMessageId}')))
+WHERE id = $3 AND metadata #>> '{loopBranch,activeTurnId}' = $4::text
 `
 
 type ReleaseThreadBranchParams struct {
+	HistoryRev    int64
 	TailMessageID *string
 	ID            string
 	OperationID   string
 }
 
 func (q *Queries) ReleaseThreadBranch(ctx context.Context, arg ReleaseThreadBranchParams) error {
-	_, err := q.db.Exec(ctx, releaseThreadBranch, arg.TailMessageID, arg.ID, arg.OperationID)
+	_, err := q.db.Exec(ctx, releaseThreadBranch,
+		arg.HistoryRev,
+		arg.TailMessageID,
+		arg.ID,
+		arg.OperationID,
+	)
 	return err
 }
 
@@ -107,17 +148,17 @@ UPDATE topics SET
   metadata = CASE WHEN metadata #>> '{loopBranch,activeTurnId}' = $7::text
     THEN jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
       'activeTurnId', NULL,
-      'historyRev', (metadata #>> '{loopBranch,historyRev}')::bigint + 1,
-      'tailMessageId', coalesce($8::text, metadata #>> '{loopBranch,tailMessageId}')))
+      'historyRev', $8::bigint,
+      'tailMessageId', coalesce($9::text, metadata #>> '{loopBranch,tailMessageId}')))
     ELSE metadata END
     || CASE WHEN metadata #>> '{runningOperation,operationId}' = $7::text
     THEN jsonb_build_object('lastSettledOperationId', $7::text, 'runningOperation', NULL)
     ELSE '{}' END,
   status = CASE WHEN metadata #>> '{runningOperation,operationId}' = $7::text AND status IN ('running', 'waitingForHuman')
-    THEN $9::text ELSE status END,
+    THEN $10::text ELSE status END,
   updated_at = CASE WHEN metadata #>> '{runningOperation,operationId}' = $7::text
     THEN greatest(updated_at, clock_timestamp()) ELSE updated_at END
-WHERE id = $10
+WHERE id = $11
 `
 
 type SettleTopicParams struct {
@@ -128,6 +169,7 @@ type SettleTopicParams struct {
 	TotalOutputTokens *int64
 	TotalTokens       *int64
 	OperationID       string
+	HistoryRev        int64
 	TailMessageID     *string
 	Status            string
 	ID                string
@@ -145,6 +187,7 @@ func (q *Queries) SettleTopic(ctx context.Context, arg SettleTopicParams) error 
 		arg.TotalOutputTokens,
 		arg.TotalTokens,
 		arg.OperationID,
+		arg.HistoryRev,
 		arg.TailMessageID,
 		arg.Status,
 		arg.ID,

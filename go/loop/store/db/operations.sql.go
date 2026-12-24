@@ -151,20 +151,27 @@ func (q *Queries) FinishOperation(ctx context.Context, arg FinishOperationParams
 
 const lockOperation = `-- name: LockOperation :one
 SELECT status, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
-  coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id
+  coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = $1 FOR UPDATE
 `
 
 type LockOperationRow struct {
-	Status   string
-	Epoch    int64
-	CommitID string
+	Status       string
+	Epoch        int64
+	CommitID     string
+	CommittedRev int64
 }
 
 func (q *Queries) LockOperation(ctx context.Context, id string) (LockOperationRow, error) {
 	row := q.db.QueryRow(ctx, lockOperation, id)
 	var i LockOperationRow
-	err := row.Scan(&i.Status, &i.Epoch, &i.CommitID)
+	err := row.Scan(
+		&i.Status,
+		&i.Epoch,
+		&i.CommitID,
+		&i.CommittedRev,
+	)
 	return i, err
 }
 
@@ -265,19 +272,21 @@ func (q *Queries) ParkOperation(ctx context.Context, arg ParkOperationParams) er
 }
 
 const readOperation = `-- name: ReadOperation :one
-SELECT status, coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id
+SELECT status, coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = $1
 `
 
 type ReadOperationRow struct {
-	Status   string
-	CommitID string
+	Status       string
+	CommitID     string
+	CommittedRev int64
 }
 
 func (q *Queries) ReadOperation(ctx context.Context, id string) (ReadOperationRow, error) {
 	row := q.db.QueryRow(ctx, readOperation, id)
 	var i ReadOperationRow
-	err := row.Scan(&i.Status, &i.CommitID)
+	err := row.Scan(&i.Status, &i.CommitID, &i.CommittedRev)
 	return i, err
 }
 

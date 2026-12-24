@@ -233,3 +233,21 @@ func TestArgumentsThatAreMissing(t *testing.T) {
 	w.equal(len(w.calls), 1)
 	w.equal(w.sent(1), "system: Be brief.\nuser: hi\nassistant:  +1\ntool: needs a path")
 }
+
+// Whoever writes next names the revision that a turn left. It is the same when
+// the worker is gone right after it stored the end.
+func TestTheEndTellsTheRevisionItStored(t *testing.T) {
+	const stored = 4
+	for _, cut := range []int{0, stored} {
+		t.Run(fmt.Sprint(cut), func(t *testing.T) {
+			w := newWorld(t)
+			w.cut, w.revive = cut, true
+			w.replies = []reply{says("done")}
+			w.start(w.request())
+			w.engine()
+			w.equal(w.finished("done", "done").GetHistoryRev(), 5)
+			w.is(`5`, `SELECT metadata #> '{loopBranch,historyRev}' FROM topics WHERE id = 'tpc'`)
+			w.equal(w.changes, stored)
+		})
+	}
+}

@@ -325,8 +325,9 @@ func (f *frail) Park(ctx context.Context, t store.Turn, status string, at time.T
 	return f.around(ctx, func() error { return f.Store.Park(ctx, t, status, at, totals) })
 }
 
-func (f *frail) Finish(ctx context.Context, t store.Turn, end store.End) error {
-	return f.around(ctx, func() error { return f.Store.Finish(ctx, t, end) })
+func (f *frail) Finish(ctx context.Context, t store.Turn, end store.End) (rev int64, err error) {
+	err = f.around(ctx, func() error { rev, err = f.Store.Finish(ctx, t, end); return err })
+	return rev, err
 }
 
 func (f *frail) OpenGroup(ctx context.Context, t store.Turn, g store.Group) error {

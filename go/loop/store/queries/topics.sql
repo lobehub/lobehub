@@ -63,6 +63,15 @@ UPDATE topics SET
   total_tokens = @total_tokens
 WHERE id = @id;
 
+-- name: HeldTopicRevision :one
+-- The history revision of a branch, for the turn that holds it.
+SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM topics
+WHERE id = @id AND metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text;
+
+-- name: HeldThreadRevision :one
+SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM threads
+WHERE id = @id AND metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text;
+
 -- name: SettleTopic :exec
 -- Stores the usage and lets go of the topic in one write. Only the turn that
 -- holds the running mark or the branch drops it. A user who changed the status
@@ -77,7 +86,7 @@ UPDATE topics SET
   metadata = CASE WHEN metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text
     THEN jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
       'activeTurnId', NULL,
-      'historyRev', (metadata #>> '{loopBranch,historyRev}')::bigint + 1,
+      'historyRev', @history_rev::bigint,
       'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{loopBranch,tailMessageId}')))
     ELSE metadata END
     || CASE WHEN metadata #>> '{runningOperation,operationId}' = @operation_id::text
@@ -92,7 +101,7 @@ WHERE id = @id;
 -- name: ReleaseThreadBranch :exec
 UPDATE threads SET metadata = jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
   'activeTurnId', NULL,
-  'historyRev', (metadata #>> '{loopBranch,historyRev}')::bigint + 1,
+  'historyRev', @history_rev::bigint,
   'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{loopBranch,tailMessageId}')))
 WHERE id = @id AND metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text;
 

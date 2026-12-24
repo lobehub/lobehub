@@ -44,8 +44,11 @@ type Turn struct {
 }
 
 // EndedError reports a turn that already reached its end. CommitID tells the
-// caller whether it was its own commit.
-type EndedError struct{ Status, CommitID string }
+// caller whether it was its own commit, and HistoryRev is what Finish returned.
+type EndedError struct {
+	Status, CommitID string
+	HistoryRev       int64
+}
 
 func (e *EndedError) Error() string { return "turn already ended as " + e.Status }
 
@@ -69,7 +72,7 @@ func (s *Store) Claim(ctx context.Context, id string, epoch int64) (Turn, error)
 		case err != nil:
 			return Turn{}, err
 		case !unfinished(held.Status):
-			return Turn{}, &EndedError{Status: held.Status, CommitID: held.CommitID}
+			return Turn{}, &EndedError{Status: held.Status, CommitID: held.CommitID, HistoryRev: held.CommittedRev}
 		}
 		return Turn{}, ErrFenced
 	}
@@ -131,7 +134,7 @@ func (s *Store) write(ctx context.Context, t Turn, sc scope, fn func(*db.Queries
 				return ErrFenced
 			}
 			if !unfinished(held.Status) {
-				return &EndedError{Status: held.Status, CommitID: held.CommitID}
+				return &EndedError{Status: held.Status, CommitID: held.CommitID, HistoryRev: held.CommittedRev}
 			}
 			return fn(q)
 		})
