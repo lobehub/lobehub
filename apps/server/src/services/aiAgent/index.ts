@@ -631,7 +631,10 @@ export class AiAgentService {
         runFacts,
       );
     } finally {
-      await releaseUnstartedRunSlot(runSlot, this.userId);
+      await releaseUnstartedRunSlot(runSlot, {
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
       await releaseUnstartedRunFee(runFee, this.userId);
       if (
         !approvalClaim.continuationPrepared &&

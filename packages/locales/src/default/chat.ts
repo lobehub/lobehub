@@ -1236,6 +1236,11 @@ export default {
     'Couldn’t confirm which agent this link opens. Check your connection, then try again.',
   'input.concurrencyLimit.desc': 'Send again when one finishes.',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
+  'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
+  'input.concurrencyLimit.workspace.titleWithCount_one':
+    'This workspace runs up to {{count}} task at once, and it is taken',
+  'input.concurrencyLimit.workspace.titleWithCount_other':
+    'This workspace runs up to {{count}} tasks at once, and all are taken',
   'input.concurrencyLimit.titleWithCount_one': 'Your plan runs up to {{count}} agent task at once',
   'input.concurrencyLimit.titleWithCount_other':
     'Your plan runs up to {{count}} agent tasks at once',

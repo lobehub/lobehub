@@ -227,6 +227,8 @@ export default {
   'blocked.topic_awaiting_human': 'Its current task is waiting for someone to respond',
   'blocked.topic_busy': 'Will reply after its current task',
   'blocked.unavailable': 'Agent unavailable',
+  'blocked.workspace_busy':
+    'This workspace is running as many tasks as it can. Starts when one finishes.',
   'blocked.workspace_changed': 'Workspace changed',
   'activity.many': '{{count}} members are replying…',
   'activity.one': '{{name}} · {{status}}',

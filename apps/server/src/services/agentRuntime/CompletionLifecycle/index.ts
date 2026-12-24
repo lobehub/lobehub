@@ -519,7 +519,10 @@ export class CompletionLifecycle {
       // The run tree no longer works, so its concurrency slot frees now rather
       // than when the lease lapses. A run parked on a human decision frees it
       // too; its continuation takes a slot of its own.
-      await releaseAgentRunSlot(runOrigin.userId || this.userId, operationId);
+      await releaseAgentRunSlot(
+        { userId: runOrigin.userId || this.userId, workspaceId: this.workspaceId },
+        operationId,
+      );
 
       // Charge or give back the per-run fee the run held at admission. A run
       // parked on a human decision settles here too: its continuation is part

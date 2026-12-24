@@ -361,6 +361,8 @@ export type ChannelJobBlockCode =
   | 'topic_awaiting_human'
   | 'topic_busy'
   | 'unavailable'
+  /** The Workspace already runs as many tasks at once as it may; the job starts when one ends. */
+  | 'workspace_busy'
   | 'workspace_changed';
 
 /** Approval of a member that executes on someone's personal device (or a private shared one). */
