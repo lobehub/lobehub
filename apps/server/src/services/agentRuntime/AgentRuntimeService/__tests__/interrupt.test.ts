@@ -331,13 +331,13 @@ describe('AgentRuntimeService', () => {
       it('returns the visitor hold only when this stop wins the stale lease', async () => {
         settleRunResources.mockClear();
         const visitorRunOwner = { userId: 'visitor', workspaceId: null };
-        findOperation.mockResolvedValue({
+        vi.mocked(AgentOperationModel.prototype.findById, { partial: true }).mockResolvedValue({
           id: 'op-visitor',
           metadata: { visitorRunOwner },
           status: 'running',
           updatedAt: new Date(0),
           userId: 'creator',
-        } as Awaited<ReturnType<AgentOperationModel['findById']>>);
+        });
         settleStale.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         expect(await service.interruptOperation('op-visitor')).toBe(false);
         expect(settleRunResources).not.toHaveBeenCalled();
