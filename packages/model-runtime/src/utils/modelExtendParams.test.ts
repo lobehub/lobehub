@@ -3,6 +3,7 @@ import type { ExtendParamsType, ResolvedReasoningEffortSettings } from 'model-ba
 import { describe, expect, it } from 'vitest';
 
 import { resolveClaudeThinkingConfig } from '../core/protocols/anthropicMessages/resolveThinkingConfig';
+import type { ChatStreamPayload } from '../types';
 import {
   applyModelExtendParams,
   resolveDefaultEnableAdaptiveThinkingForModel,
@@ -142,6 +143,12 @@ describe('applyModelExtendParams', () => {
       model = 'claude-fable-5-2',
       extendParams: ExtendParamsType[] = ['enableReasoning'],
     ) => applyModelExtendParams({ chatConfig: chatConfig(config), extendParams, model }).thinking;
+    const resolveRequest = (model: string, thinking: ReturnType<typeof resolve>) =>
+      resolveClaudeThinkingConfig({
+        maxTokens: 64_000,
+        model,
+        thinking: thinking as ChatStreamPayload['thinking'],
+      });
 
     // Regression: an unset switch was sent as `disabled`. The protocol layer has to drop that
     // for these models, so they kept thinking for minutes and returned no reasoning text.
@@ -155,7 +162,7 @@ describe('applyModelExtendParams', () => {
       const thinking = resolve({}, model);
 
       expect(thinking).toBeUndefined();
-      expect(resolveClaudeThinkingConfig({ maxTokens: 64_000, model, thinking })).toEqual({
+      expect(resolveRequest(model, thinking)).toEqual({
         display: 'summarized',
         type: 'adaptive',
       });
@@ -178,9 +185,7 @@ describe('applyModelExtendParams', () => {
         const thinking = resolve(config);
 
         expect(thinking).toEqual({ budget_tokens: 0, type: 'disabled' });
-        expect(
-          resolveClaudeThinkingConfig({ maxTokens: 64_000, model: 'claude-fable-5-2', thinking }),
-        ).toBeUndefined();
+        expect(resolveRequest('claude-fable-5-2', thinking)).toBeUndefined();
       },
     );
 
