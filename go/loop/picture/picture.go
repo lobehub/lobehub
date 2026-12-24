@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -21,12 +20,6 @@ import (
 
 // Port of inlineImageNormalizer.ts. A JPEG source is decoded by Go, whose samples
 // are now and then one apart from those of sharp.
-
-// mostPixels is what one image may have. sharp takes 268 million, which would
-// be a gigabyte here.
-const mostPixels = 100_000_000
-
-var errPixels = errors.New("the image has too many pixels")
 
 // ladder are the WebP fallbacks for an image that is still too large, best
 // first. The steps are fixed, so that a source always gives the same bytes.
@@ -49,17 +42,16 @@ func Fit(source provider.Media, maxEdge, maxBase64 int) (out provider.Media, ste
 			out, step, err = source, Untouched, fmt.Errorf("decoding failed: %v", broken)
 		}
 	}()
-	decoded, format, err := decode(source.Data)
+	image, err := open(source.Data)
 	if err != nil {
 		return source, Untouched, err
 	}
-	image := load(decoded, source.Data, format)
 	long := max(image.size.X, image.size.Y)
 	if long <= maxEdge && base64.StdEncoding.EncodedLen(len(source.Data)) <= maxBase64 {
 		return source, Untouched, nil
 	}
 	turn, fit := orientation(source.Data), min(long, maxEdge)
-	format = keptFormat(source.MIME)
+	format := keptFormat(source.MIME)
 	data, err := encode(image.fit(fit).turned(turn), format, 80, density(source.Data))
 	for i, rung := range ladder {
 		if err != nil || base64.StdEncoding.EncodedLen(len(data)) <= maxBase64 {
@@ -160,11 +152,33 @@ func decode(data []byte) (m image.Image, format string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if config.Width*config.Height > mostPixels {
+	switch {
+	case config.Width*config.Height > mostPixels:
 		return nil, "", errPixels
+	case decodedSize(data, format, config) > mostMemory:
+		return nil, "", errMemory
 	}
 	m, err = decodeAs(data, format, config)
 	return m, format, err
+}
+
+// open reads an image for Fit, or gets ready to read its rows.
+func open(data []byte) (*loaded, error) {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err == nil && config.Width*config.Height <= mostPixels && readsRows(data, format, decodedSize(data, format, config)) {
+		file, ok := openPNG(data)
+		if !ok {
+			return nil, errPNG
+		}
+		out := file.raster()
+		out.size, out.format, out.colors = image.Pt(file.width, file.height), format, newConversion(profileOf(data))
+		return out, nil
+	}
+	m, format, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	return load(m, data, format), nil
 }
 
 func decodeAs(data []byte, format string, config image.Config) (image.Image, error) {

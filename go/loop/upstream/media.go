@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lobehub/lobehub/go/loop/picture"
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
@@ -21,9 +22,8 @@ const (
 	// Of a picture over the limits only what is sent counts.
 	mediaKept = 256 << 20
 	headsKept = 10_000
-	// loading and encoding are how many files at once.
-	loading  = 8
-	encoding = 2
+	// loading is how many files at once.
+	loading = 8
 )
 
 // media loads the files of messages.
@@ -39,9 +39,9 @@ type media struct {
 	fits  flights[*provider.Media]
 	// fit is picture.Fit.
 	fit func(source provider.Media, maxEdge, maxBase64 int) (provider.Media, int, error)
-	// encoders limits how much memory and time pictures take.
-	encoders chan struct{}
-	warn     func(message string, args ...any)
+	// room is where the pictures are read.
+	room *picture.Room
+	warn func(message string, args ...any)
 }
 
 // files answers a conversion from memory and notes what it lacks. The
@@ -176,12 +176,11 @@ func (m *media) fitted(ctx context.Context, source provider.Media) *provider.Med
 		return kept
 	}
 	out, err := m.fits.do(ctx, key, func(ctx context.Context) (*provider.Media, error) {
-		select {
-		case m.encoders <- struct{}{}:
-			defer func() { <-m.encoders }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		leave, err := m.room.Enter(ctx, source.Data)
+		if err != nil {
+			return nil, err
 		}
+		defer leave()
 		out, _, err := m.fit(source, provider.MaxImageEdge, provider.MaxImageBase64)
 		if err != nil {
 			m.warn("a picture was not resized", "type", source.MIME, "bytes", len(source.Data), "error", err)

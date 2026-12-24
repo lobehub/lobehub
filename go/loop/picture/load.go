@@ -29,10 +29,22 @@ type loaded struct {
 	frame  *webpFrame  // of a WebP, instead of the two
 	planes image.Image // of a JPEG, which may be read smaller
 	colors *conversion
+
+	// The steps of the ladder can have the same size.
+	last     *pixels
+	lastEdge int
 }
 
 // fit makes the image smaller, so that its long edge is at most edge.
 func (l *loaded) fit(edge int) *pixels {
+	if l.last == nil || l.lastEdge != edge {
+		l.last, l.lastEdge = nil, edge
+		l.last = l.resized(edge)
+	}
+	return l.last
+}
+
+func (l *loaded) resized(edge int) *pixels {
 	if l.wide.row != nil {
 		return fit(l.wide, edge)
 	}

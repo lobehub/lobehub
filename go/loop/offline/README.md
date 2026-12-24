@@ -41,6 +41,10 @@ bytes as in LobeHub. Known exceptions:
 - Color profiles that are not applied: those with tables, for gray images, for
   images of 16 bits, and in a TIFF file. The colors differ then.
 - Damaged files that sharp reads as far as it can. Go keeps the original.
+- Images that would take more than 1.5 GiB of memory while they are read. Go
+  keeps the original. sharp takes up to 16383 x 16383 pixels, and so does Go for a
+  PNG that is not interlaced and for a baseline JPEG. A progressive JPEG with full
+  colors reaches the limit at 107 million pixels, a lossless WebP at 230 million.
 
 So such calls are compared in two runs:
 

@@ -98,7 +98,7 @@ func New(c Config) (*Upstream, error) {
 	}
 	u.media = &media{
 		web: u.web, agent: "lobehub/" + c.Version, files: newLRU[*provider.Media](mediaKept), heads: newLRU[*provider.Head](headsKept), made: newLRU[string](headsKept),
-		encoders: make(chan struct{}, encoding), fit: picture.Fit, warn: c.Log.Warn,
+		room: picture.NewRoom(), fit: picture.Fit, warn: c.Log.Warn,
 	}
 	return u, nil
 }

@@ -2,6 +2,7 @@ package offline
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -64,8 +65,8 @@ func describeImage(m provider.Media) Image {
 	return out
 }
 
-// encoders limits how many images are in memory at once.
-var encoders = make(chan struct{}, 2)
+// room limits how many images are in memory at once.
+var room = picture.NewRoom()
 
 // ownPictures answers like the worker does: from the downloaded file alone.
 type ownPictures struct {
@@ -106,9 +107,9 @@ func (o *ownPictures) fit(source provider.Media, legacy *provider.Media) *provid
 	if made := o.made[key]; made != nil {
 		return &made.own
 	}
-	encoders <- struct{}{}
-	defer func() { <-encoders }()
+	leave, _ := room.Enter(context.Background(), source.Data)
 	own, step, err := picture.Fit(source, provider.MaxImageEdge, provider.MaxImageBase64)
+	leave()
 	p := &Picture{Source: described, Own: describeImage(own), own: own}
 	if err != nil {
 		p.Error = err.Error()
