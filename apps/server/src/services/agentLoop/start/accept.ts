@@ -62,6 +62,7 @@ import { askOf, sealAsk } from './ask';
 import { reserveBranch } from './branch';
 import type { RunSource } from './collect';
 import { type Command, commandOf } from './command';
+import { followUpSettingsOf } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
@@ -590,15 +591,7 @@ const write = async (
       causeId: command.id,
       commandDigest: command.digest,
       deploymentId: deployment.LOOP_DEPLOYMENT_ID,
-      followUpSettings: {
-        acceptsArtboardWorks: params.acceptsArtboardWorks,
-        acceptsFileWorks: params.acceptsFileWorks,
-        acceptsImageToolErrorCard: params.acceptsImageToolErrorCard,
-        clientProtocol: params.clientProtocol,
-        userInterventionConfig: params.userInterventionConfig ?? {
-          approvalMode: shareGate ? 'manual' : 'headless',
-        },
-      },
+      followUpSettings: followUpSettingsOf(params, !!shareGate),
       generation: branch.generation,
       historyRev: branch.historyRev,
       parentDispatchId: child?.dispatchId,

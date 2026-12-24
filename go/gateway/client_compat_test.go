@@ -19,7 +19,7 @@ func TestProductMux(t *testing.T) {
 	if root == "" {
 		t.Skip("set LOBEHUB_CHECKOUT to run the product mux")
 	}
-	script, err := filepath.Abs("testdata/mux.ts")
+	script, err := filepath.Abs("testdata/mux.mts")
 	if err != nil {
 		t.Fatal(err)
 	}

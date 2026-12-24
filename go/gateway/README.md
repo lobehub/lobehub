@@ -129,7 +129,7 @@ For revocation, the host calls `POST /internal/v1/revoke` with the Worker bearer
 
 ## Local verification
 
-Use synthetic fixtures and a disposable local Redis. Run these commands at the repository root. The high-connection test uses a network-isolated container and the actual Go Worker service in a separate process. It does not touch the host's ephemeral port range or change any system limits.
+Use synthetic fixtures and a disposable local Redis. Run these commands in `go`. The high-connection test uses a network-isolated container and the actual Go Worker service in a separate process. It does not touch the host's ephemeral port range or change any system limits.
 
 ```sh
 go test -race ./cmd/gateway ./gateway ./agent/device ./agent/bridge
@@ -198,14 +198,6 @@ go test -race -count=1 -v -run 'TestProductMCPCancellation|TestLocalGatewayPeers
 `TestProductMCPCancellation` starts the application CLI handlers and Device Gateway client with a temporary home. A loopback host issues synthetic one-use grants. A second handler counts calls and watches the HTTP stream at the MCP endpoint. Each gateway path must cancel the matching parked call, release a second call on device loss, complete a new call after reconnect and cancel a fourth before its first progress response. An incorrect operation, action, tool, session or Workspace must leave that last call running. The CLI must exit within two seconds of verification. On the Worker it ends itself, as `lh connect` does, because the Worker never answers the close frame of a device. These tests measure transport cancellation. A tool's external effects can remain unknown until the host receives a verified result.
 
 `TestLocalGatewayPeers` requires only `LOOP_GATEWAY_FIXTURES`. It waits for reciprocal close frames on the owner, Workspace and both service connections. Without the fixture directories, only the standalone MCP case runs when `LOBEHUB_CHECKOUT` is set.
-
-To verify multi-window fanout, set `LOBEHUB_CHECKOUT` to an application checkout with the Loop client, `LOBEHUB_LEGACY_CHECKOUT` to a trusted earlier checkout with its v2 mux, `LOOP_GATEWAY_FIXTURES` to the local edge fixtures and `GO_TEST_REDIS_URL` to the disposable Redis instance. Run
-
-```sh
-go test -race -count=1 -v -run 'TestProductMultiWindow|TestFiveWindowsSlowReader|TestQueuePressureOnlyCancelsSlowSubscriber' ./gateway
-```
-
-The application test runs the browser subscription and projection code in Bun with a simulated host for authorized snapshots and claims. It checks a single tool execution across competing windows, scoped Workspace delivery, delayed tool progress and a clipped replay while the turn is still running. It waits for the dropped window's close frame before reconnecting and for every Loop socket to close normally before the process exits. The edge case checks that a legacy ticket receives no Loop events. Only that separate legacy control socket can be force-closed. A separate socket test stops one of five readers, checks its byte budget and verifies that a second operation keeps advancing. Without the earlier checkout, the compatibility window uses the current mux. Missing Redis or edge fixtures skip the corresponding cases.
 
 ### Local idle results
 
