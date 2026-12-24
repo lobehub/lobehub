@@ -47,9 +47,10 @@ export interface LibraryRuntimeOptions extends AgentDocumentsRuntimeOptions {
   /**
    * Whether a document this agent cannot read as its own may be looked up in the other knowledge
    * bases. `false` for one that was deleted from the agent or turned off for it, so that the merged
-   * tool cannot read back what was taken away.
+   * tool cannot read back what was taken away. Required, because the knowledge-base read only
+   * refuses what was taken away from every agent.
    */
-  isReadableElsewhere?: (params: { agentId: string; id: string }) => Promise<boolean>;
+  isReadableElsewhere: (params: { agentId: string; id: string }) => Promise<boolean>;
 }
 
 const isDocumentId = (id: string) => id.startsWith('docs_');
@@ -76,7 +77,7 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
   constructor(
     service: AgentDocumentsRuntimeService,
     private createKnowledge: () => KnowledgeRuntime,
-    private libraryOptions: LibraryRuntimeOptions = {},
+    private libraryOptions: LibraryRuntimeOptions,
   ) {
     super(service, libraryOptions);
   }
@@ -235,7 +236,7 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
   }
 
   private isReadableElsewhere(agentId: string, id: string) {
-    return this.libraryOptions.isReadableElsewhere?.({ agentId, id }) ?? Promise.resolve(true);
+    return this.libraryOptions.isReadableElsewhere({ agentId, id });
   }
 
   /** The open page is edited through its editor, whichever library it is in. */

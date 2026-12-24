@@ -650,10 +650,19 @@ export class KnowledgeBaseExecutionRuntime {
         };
       }
 
-      if (
-        document.fileType !== EDITABLE_DOCUMENT_FILE_TYPE ||
-        DERIVED_DOCUMENT_SOURCE_TYPES.has(document.sourceType ?? '')
-      ) {
+      const isFolder = document.fileType === CUSTOM_FOLDER_FILE_TYPE;
+      if (isFolder && content !== undefined) {
+        return {
+          content: `"${documentId}" is a folder and has no content. It can be renamed or moved.`,
+          success: false,
+        };
+      }
+
+      // Moving changes where an item sits, not what it says, so it is open to every kind.
+      const isNote =
+        document.fileType === EDITABLE_DOCUMENT_FILE_TYPE &&
+        !DERIVED_DOCUMENT_SOURCE_TYPES.has(document.sourceType ?? '');
+      if (!isNote && !isFolder && (content !== undefined || title !== undefined)) {
         return {
           content: `Document "${documentId}" is an uploaded file or imported web page, not a note, so it cannot be edited. Only documents created as notes (createDocument) can be edited; create a new document instead if needed.`,
           success: false,

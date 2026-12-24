@@ -69,6 +69,7 @@ describe('LibraryExecutionRuntime', () => {
         () => {
           throw new Error('S3 is not configured');
         },
+        { isReadableElsewhere },
       );
 
       expect((await withoutStorage.readDocument({ id: own.id }, context)).success).toBe(true);

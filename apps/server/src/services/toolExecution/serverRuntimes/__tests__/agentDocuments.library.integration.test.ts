@@ -96,6 +96,30 @@ describe('the documents tool across libraries', () => {
     expect(read.state).toMatchObject({ source: 'library', title: 'Release plan' });
   });
 
+  it('moves a folder with what is in it inside another knowledge base', async () => {
+    const folder = (title: string) =>
+      documents.createDocument({ fileType: 'custom/folder', knowledgeBaseId: teamId, title });
+    const [reports, archive] = [await folder('Reports'), await folder('Archive')];
+    const page = await documents.createDocument({
+      content: 'Q4',
+      knowledgeBaseId: teamId,
+      parentId: reports.id,
+      title: 'Q4',
+    });
+    const runtime = await createRuntime();
+
+    const moved = await runtime.moveDocuments({ ids: [reports.id], parentId: archive.id }, context);
+    expect(moved).toMatchObject({ state: { failedCount: 0, movedCount: 1 }, success: true });
+    expect((await documents.getDocumentById(reports.id))?.parentId).toBe(archive.id);
+    expect((await documents.getDocumentById(page.id))?.parentId).toBe(reports.id);
+
+    const looped = await runtime.moveDocuments(
+      { ids: [archive.id], parentId: reports.id },
+      context,
+    );
+    expect(looped.success).toBe(false);
+  });
+
   it('does not read back a page that was deleted from its library', async () => {
     const page = await documents.createDocument({
       content: 'Secret',

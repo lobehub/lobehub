@@ -316,6 +316,15 @@ const runtime = new LibraryExecutionRuntime(
   createKnowledge,
   {
     getDocumentUrl: ({ agentId, documentId }) => buildDocumentShareUrl(agentId, documentId),
+    // Same rule as the server runtime: deleted from this agent or turned off for it, and in no
+    // knowledge base of the user.
+    isReadableElsewhere: async ({ agentId, id }) => {
+      const { documentIds } = await agentDocumentService.listRevokedDocumentReads({
+        agentId,
+        documentIds: [id],
+      });
+      return !documentIds.includes(id);
+    },
     // Revalidate the documents list after the agent mutates it. `onAfterCall`
     // carries no agentId, so resolve the active chat agent — the one whose run
     // just produced the tool call. Covers the server-runtime path where the

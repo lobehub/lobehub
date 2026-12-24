@@ -53,7 +53,7 @@ const documentOverrides: Record<string, ApiOverride> = {
   },
   [AgentDocumentsApiName.moveDocuments]: {
     description:
-      'Move documents or folders under another folder or document of the same library, or to the root of your own library. Titles, IDs, content, history and load rules are kept. Each ID is reported as moved, unchanged or failed; one failure does not stop the rest. Documents of another knowledge base can only move into its folders.',
+      'Move documents or folders under another folder or document of the same library, or to the root of your own library. Titles, IDs, content, history and load rules are kept. Each ID is reported as moved, unchanged or failed; one failure does not stop the rest. In another knowledge base, documents and folders can only move into its folders, and uploaded files cannot be moved.',
   },
   [AgentDocumentsApiName.readDocument]: {
     description:
