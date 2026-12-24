@@ -84,9 +84,10 @@ export const forwardToOidcService = async (
 ): Promise<Response> => {
   const { pathname, search } = new URL(req.url);
   const unavailable = (reason: string) => {
-    console.error(
-      `[OIDC] Cannot pass on ${req.method} ${endpointOf(pathname)} to the OIDC service: ${reason}`,
-    );
+    if (!req.signal.aborted)
+      console.error(
+        `[OIDC] Cannot pass on ${req.method} ${endpointOf(pathname)} to the OIDC service: ${reason}`,
+      );
     return Response.json(
       {
         error: 'temporarily_unavailable',
@@ -103,7 +104,8 @@ export const forwardToOidcService = async (
       headers: await forwardedHeaders(req, token),
       method: req.method,
       redirect: 'manual',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      // The service gives back what it has claimed for a browser that goes away.
+      signal: AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
   } catch (error) {
     return unavailable(reasonOf(error));

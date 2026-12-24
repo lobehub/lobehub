@@ -130,3 +130,50 @@ func TestVerifierKeepsTheKeys(t *testing.T) {
 	now = now.Add(retryAfter)
 	want("withdrawn", check(first), false, 5)
 }
+
+// Anyone can send a token with an unknown key.
+func TestAnUnknownKeyDoesNotHoldUpTheKnownOnes(t *testing.T) {
+	known, unknown := newKeys(t, "known"), newKeys(t, "unknown")
+	loading, answer := make(chan struct{}), make(chan struct{})
+	first := true
+	v := New(func(context.Context) (jose.JSONWebKeySet, error) {
+		if !first {
+			close(loading)
+			<-answer
+		}
+		first = false
+		return known.Public(), nil
+	})
+	now := time.Now()
+	v.now = func() time.Time { return now }
+	claims := map[string]any{"exp": now.Add(time.Hour).Unix()}
+	good, bad := sign(t, known, claims), sign(t, unknown, claims)
+	if _, err := v.Verify(t.Context(), good, Expect{}); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(retryAfter)
+	refused := make(chan error)
+	go func() {
+		_, err := v.Verify(context.Background(), bad, Expect{})
+		refused <- err
+	}()
+	<-loading
+	verified := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(context.Background(), good, Expect{})
+		verified <- err
+	}()
+	select {
+	case err := <-verified:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("it waits for the service")
+	}
+	close(answer)
+	if err := <-refused; !errors.Is(err, ErrInvalid) {
+		t.Errorf("got %v", err)
+	}
+}

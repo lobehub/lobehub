@@ -213,6 +213,20 @@ describe('accepting a token of the service', () => {
     expect(service.getLoginKeys).toHaveBeenCalledTimes(2);
   });
 
+  it('does not let an unknown key hold up tokens with known ones', async () => {
+    const { validateOIDCJWT } = await load();
+    const login = await sign(loginKey, { iss: LOGIN_ISSUER });
+    await validateOIDCJWT(login);
+
+    vi.advanceTimersByTime(16_000);
+    let answer: (value: unknown) => void = () => {};
+    service.getLoginKeys.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const unknown = validateOIDCJWT(await sign(createKey('unknown'), {})).catch(() => 'refused');
+    await expect(validateOIDCJWT(login)).resolves.toBeDefined();
+    answer({ issuers: [] });
+    await expect(unknown).resolves.toBe('refused');
+  }, 5000);
+
   it('does not call a token invalid when the keys cannot be fetched', async () => {
     const { validateInternalJWT, validateOIDCJWT } = await load();
     const login = await sign(loginKey, { iss: LOGIN_ISSUER });

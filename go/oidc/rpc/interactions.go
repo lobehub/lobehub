@@ -51,13 +51,8 @@ func (s *interactions) GetInteraction(ctx context.Context, r *oidcv1.GetInteract
 	if err != nil {
 		return nil, err
 	}
-	clientID, _ := it.Params["client_id"].(string)
-	client, err := s.describe(ctx, clientID)
-	if err != nil {
-		return nil, err
-	}
 	out := &oidcv1.GetInteractionResponse{
-		Uid: it.ID, Prompt: it.Prompt.Name, Params: params, Client: client, ForDevice: it.DeviceCode != "",
+		Uid: it.ID, Prompt: it.Prompt.Name, Params: params, ForDevice: it.DeviceCode != "",
 	}
 	if it.Direct {
 		out.DirectUrl = s.oidc.DirectURL()

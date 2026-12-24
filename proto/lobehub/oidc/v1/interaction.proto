@@ -65,21 +65,20 @@ message GetInteractionResponse {
   // What the user is asked: "login" or "consent".
   string prompt = 2;
   // The parameters of the authorization request, which name the client, the
-  // scopes and the resource. The main service starts the authorization over with
-  // them after an account switch.
+  // scopes and the resource. DescribeClient tells more about the client. The main
+  // service starts the authorization over with them after an account switch.
   google.protobuf.Struct params = 3;
   // The account of the OIDC session. Empty when there is none yet.
   string session_account_id = 4;
   // The user has already confirmed the account in this authorization.
   bool login_submitted = 5;
-  ClientInfo client = 6;
   // Belongs to a device code, so there is no authorization request that could
   // be started over.
-  bool for_device = 7;
+  bool for_device = 6;
   // Where the endpoints are when the authorization started on the service's own
   // domain, such as "https://oidc.example.com". Empty when it started below
   // /oidc of the main service: then the browser stays on the domain it is on.
-  string direct_url = 8;
+  string direct_url = 7;
 }
 
 message CompleteInteractionRequest {

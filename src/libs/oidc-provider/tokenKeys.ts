@@ -128,7 +128,8 @@ const findServedKeys = async (kid: string) => {
         loading = undefined;
       });
   }
-  await loading;
+  // A token with a known key does not wait for an unknown one, which anyone can send.
+  if (due) await loading;
   const found = servedKeysFor(kid);
   if (failure && found.length === 0) throw new TokenKeysUnavailableError({ cause: failure });
   return found;

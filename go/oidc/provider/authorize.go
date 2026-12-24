@@ -471,16 +471,12 @@ func (r *request) allowedBefore() (bool, error) {
 	}
 	ctx, fresh := r.r.Context(), r.grant
 	defer func() { r.grant = fresh }()
-	earlier, err := r.store.GrantsOfClient(ctx, r.account.ID, r.client.ID)
-	if err != nil {
-		return false, err
-	}
-	covers := func(it *store.Grant) bool {
+	covered, err := r.store.HasGrant(ctx, r.account.ID, r.client.ID, func(it *store.Grant) bool {
 		r.grant = it
 		return it.Issuer == fresh.Issuer && len(r.consentPrompt().Reasons) == 0
-	}
-	if !slices.ContainsFunc(earlier, covers) {
-		return false, nil
+	})
+	if err != nil || !covered {
+		return false, err
 	}
 	allowed, err := r.host.ClientAccess(ctx, r.client.ID, r.account.ID)
 	if err != nil || !allowed {

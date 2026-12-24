@@ -93,31 +93,59 @@ type Verifier struct {
 	loaded time.Time
 	tried  time.Time
 	err    error
+	// loading is closed when the present attempt is over.
+	loading chan struct{}
 }
 
 func New(fetch Fetch) *Verifier { return &Verifier{fetch: fetch, now: time.Now} }
 
 // keys returns the keys that may have made a signature.
 func (v *Verifier) keys(ctx context.Context, id string) (jose.JSONWebKeySet, error) {
+	if loading := v.refresh(ctx, id); loading != nil {
+		select {
+		case <-loading:
+		case <-ctx.Done():
+			return jose.JSONWebKeySet{}, fmt.Errorf("load the public keys: %w", ctx.Err())
+		}
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.loaded.IsZero() || v.err != nil && id != "" && len(v.set.Key(id)) == 0 {
+		return v.set, fmt.Errorf("load the public keys: %w", v.err)
+	}
+	return v.set, nil
+}
+
+// refresh loads the keys when a token with this key needs that. It returns what
+// to wait for, or nil: a token with a known key never waits for an unknown one.
+func (v *Verifier) refresh(ctx context.Context, id string) <-chan struct{} {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	now := v.now()
 	stale := v.loaded.IsZero() || now.Sub(v.loaded) >= refreshAfter
 	unknown := id != "" && len(v.set.Key(id)) == 0
-	if (stale || unknown) && (v.tried.IsZero() || now.Sub(v.tried) >= retryAfter) {
+	if !stale && !unknown {
+		return nil
+	}
+	if v.loading == nil && (v.tried.IsZero() || now.Sub(v.tried) >= retryAfter) {
+		v.tried, v.loading = now, make(chan struct{})
 		// The answer is for everyone who waits, not only for this request.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		v.tried = now
-		set, err := v.fetch(ctx)
-		if v.err = err; err == nil {
-			v.set, v.loaded = set, now
-		}
+		go v.load(context.WithoutCancel(ctx), now, v.loading)
 	}
-	if v.loaded.IsZero() || v.err != nil && id != "" && len(v.set.Key(id)) == 0 {
-		return v.set, fmt.Errorf("load the public keys: %w", v.err)
+	return v.loading
+}
+
+func (v *Verifier) load(ctx context.Context, now time.Time, done chan struct{}) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	set, err := v.fetch(ctx)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.err = err; err == nil {
+		v.set, v.loaded = set, now
 	}
-	return v.set, nil
+	v.loading = nil
+	close(done)
 }
 
 // Verify returns the claims of a token of the expected kind, or of one of

@@ -291,9 +291,10 @@ func (r *request) endCode(err error) error {
 		// The service could not answer.
 		return errors.Join(err, r.releaseCode(code))
 	}
-	code.Error, code.ErrorDescription = answer.Code, answer.Description
-	if err := r.saveAnswer(code, ""); err != nil {
-		return err
+	refused := *code
+	refused.Error, refused.ErrorDescription = answer.Code, answer.Description
+	if err := r.saveAnswer(&refused, ""); err != nil {
+		return errors.Join(err, r.releaseCode(code))
 	}
 	if answer.Code == "access_denied" {
 		return aborted()
@@ -331,6 +332,7 @@ func (r *request) approveCode() error {
 		r.session.Client(r.client.ID).PersistsLogout = true
 		r.session.touched = true
 	}
+	r.needsSession = code.ExpiresWithSession
 	// Before the device can fetch tokens that depend on the session.
 	if err := r.saveSession(true); err != nil {
 		return err

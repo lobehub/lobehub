@@ -133,6 +133,9 @@ func (r *request) saveSession(cookie bool) error {
 	}
 	if !saved {
 		// Another tab has signed out, or in. The browser has the cookie from there.
+		if r.needsSession {
+			return errors.New("the session has ended or changed during the request")
+		}
 		return nil
 	}
 	s.stored, s.saved, s.fresh, s.touched = s.ID, true, false, false

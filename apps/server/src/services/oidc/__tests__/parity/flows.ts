@@ -134,13 +134,13 @@ export const startDevice = async (browser: Browser) => {
 };
 
 /** Types in the code and confirms it. Returns the first page with a question. */
-export const confirmDevice = async (browser: Browser, user_code: string) => {
+export const confirmDevice = async (browser: Browser, user_code: string, signal?: AbortSignal) => {
   const secretOf = ({ headers }: Exchange) =>
     new URL(headers.location, APP_URL).searchParams.get('xsrf')!;
   const opened = await browser.send('/oidc/device');
   const shown = await browser.send('/oidc/device', { form: { user_code, xsrf: secretOf(opened) } });
   const form = { confirm: 'yes', user_code, xsrf: secretOf(shown) };
-  return goOn(browser, await browser.send('/oidc/device', { form }));
+  return goOn(browser, await browser.send('/oidc/device', { form, signal }));
 };
 
 export const redeemDevice = (browser: Browser, device_code: string) =>

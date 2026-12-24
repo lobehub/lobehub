@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -290,10 +291,20 @@ func (s *Store) GrantsOfUser(ctx context.Context, account string) ([]*Grant, err
 	return grants(rows, err)
 }
 
-// GrantsOfClient returns the grants of an account for one client, the newest first.
-func (s *Store) GrantsOfClient(ctx context.Context, account, client string) ([]*Grant, error) {
-	rows, err := s.q.ListGrantsOfClient(ctx, db.ListGrantsOfClientParams{UserID: account, ClientID: client})
-	return grants(rows, err)
+// HasGrant tells whether one of the grants of an account for a client fits. It
+// starts with the newest, and reads no more of them than it needs.
+func (s *Store) HasGrant(ctx context.Context, account, client string, fits func(*Grant) bool) (bool, error) {
+	for skip := 0; ; {
+		rows, err := s.q.ListGrantsOfClient(ctx, db.ListGrantsOfClientParams{UserID: account, ClientID: client, Skip: int32(skip)})
+		if err != nil || len(rows) == 0 {
+			return false, err
+		}
+		page, err := grants(rows, nil)
+		if err != nil || slices.ContainsFunc(page, fits) {
+			return err == nil, err
+		}
+		skip += len(rows)
+	}
 }
 
 func grants(rows []db.OidcGrant, err error) ([]*Grant, error) {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { Browser } from './browser';
+import { Browser, type Exchange } from './browser';
 import {
   answerPages,
   authorizeUrl,
@@ -184,6 +184,47 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     tokensOf(await redeemDevice(browser, device_code));
   });
 
+  it('and the code of a device can be entered again after the page was closed', async () => {
+    const { pool } = running.database;
+    const { device_code, user_code } = await startDevice(browser);
+    const state = async () =>
+      (await pool.query('SELECT data FROM oidc_device_codes WHERE id = $1', [device_code])).rows[0]
+        .data.inFlight;
+    const page = new AbortController();
+    const other = await pool.connect();
+    try {
+      // The service has claimed the code and waits here.
+      await other.query('BEGIN; LOCK TABLE oidc_interactions');
+      const confirmed = confirmDevice(browser, user_code, page.signal);
+      confirmed.catch(() => {});
+      await vi.waitFor(async () => expect(await state()).toBe(true), 5000);
+      page.abort();
+      await expect(confirmed).rejects.toThrow();
+      await vi.waitFor(async () => expect(await state()).toBe(false), 5000);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    const end = await answerPages(browser, await confirmDevice(browser, user_code));
+    expect(end.headers.location).toMatch('/device/success');
+  });
+
+  it('and a refusal that cannot be recorded can be repeated', async () => {
+    const { device_code, user_code } = await startDevice(browser);
+    const refuse = async () =>
+      answerPages(browser, await confirmDevice(browser, user_code), 'deny');
+    await refusing(
+      "UPDATE ON oidc_device_codes FOR EACH ROW WHEN (NEW.data ->> 'error' <> '')",
+      async () => {
+        await refuse();
+      },
+    );
+    await refuse();
+    expect(await redeemDevice(browser, device_code)).toMatchObject({
+      body: { error: 'access_denied' },
+    });
+  });
+
   // Without `offline_access` the tokens of the device depend on the session.
   it('and a device is only approved together with the session', async () => {
     const { body } = await browser.send('/oidc/device/auth', {
@@ -287,23 +328,54 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
     expect(await count()).toBe(before);
   });
 
-  // Another tab signs out, or signs in anew, after this request has read the session.
+  /** Another tab signs out, or signs in anew, after a request has read the session. */
+  const signingOut = async <T>(change: string, id: string, run: () => Promise<T>) => {
+    const { pool } = running.database;
+    await pool.query(`CREATE OR REPLACE FUNCTION sign_out() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN DELETE FROM oidc_sessions WHERE id = '${id}'; RETURN coalesce(NEW, OLD); END $$`);
+    await pool.query(
+      `CREATE TRIGGER sign_out BEFORE ${change} ON oidc_interactions FOR EACH ROW EXECUTE FUNCTION sign_out()`,
+    );
+    try {
+      return await run();
+    } finally {
+      await pool.query('DROP TRIGGER sign_out ON oidc_interactions');
+    }
+  };
+
+  // The tokens would depend on a session that does not know them.
+  it('and an authorization fails when its session has ended meanwhile', async () => {
+    const session = () => browser.cookies.get('_session')!.value;
+    const { body } = await browser.send('/oidc/device/auth', {
+      form: { client_id: 'lobehub-cli', scope: 'openid profile' },
+    });
+    const { device_code, user_code } = body as { device_code: string; user_code: string };
+    const answer = async (page: Exchange) =>
+      browser.send('/oidc/consent', { form: { consent: 'accept', uid: interactionOf(page)! } });
+
+    const device = await answer(await confirmDevice(browser, user_code));
+    const failed = await signingOut('DELETE', session(), () => browser.follow(device));
+    expect(failed).toMatchObject(unavailable);
+    const end = await answerPages(browser, await confirmDevice(browser, user_code));
+    expect(end.headers.location).toMatch('/device/success');
+    expect((await redeemDevice(browser, device_code)).status).toBe(200);
+
+    const scope = 'openid profile email';
+    const url = authorizeUrl({ prompt: 'consent', scope });
+    const web = await answer(await goOn(browser, await browser.send(url)));
+    const lost = await signingOut('DELETE', session(), () => browser.follow(web));
+    expect(lost.headers.location ?? '').not.toMatch('code=');
+    tokensOf(await redeem(browser, codeOf(await signIn(browser, { prompt: 'consent', scope }))));
+  });
+
   it('and a session that has ended meanwhile does not come back', async () => {
     const { pool } = running.database;
     const other = new Browser(() => running.main.origin, 'user_a', []);
     await redeem(other, codeOf(await signIn(other, { prompt: 'consent' })));
     const id = other.cookies.get('_session')!.value;
-    await pool.query(`CREATE OR REPLACE FUNCTION sign_out() RETURNS trigger LANGUAGE plpgsql
-      AS $$ BEGIN DELETE FROM oidc_sessions WHERE id = '${id}'; RETURN NEW; END $$`);
-    await pool.query(
-      'CREATE TRIGGER sign_out BEFORE INSERT ON oidc_interactions FOR EACH ROW EXECUTE FUNCTION sign_out()',
+    const page = await signingOut('INSERT', id, () =>
+      other.send(authorizeUrl({ prompt: 'consent' })),
     );
-    let page;
-    try {
-      page = await other.send(authorizeUrl({ prompt: 'consent' }));
-    } finally {
-      await pool.query('DROP TRIGGER sign_out ON oidc_interactions');
-    }
     expect(interactionOf(page)).toBeTruthy();
     expect(page.setCookie.filter((it) => it.startsWith('_session='))).toEqual([]);
     const { rows } = await pool.query('SELECT id FROM oidc_sessions WHERE id = $1', [id]);

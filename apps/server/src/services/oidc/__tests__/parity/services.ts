@@ -3,7 +3,7 @@ import { exportJWK, generateKeyPair } from 'jose';
 import { TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
 
 import { openDatabase } from './database';
-import { buildGoService, freePort, goBuild, startGoService } from './goService';
+import { freePort, goBuild, startGoService } from './goService';
 import { startMainService } from './mainService';
 
 export const APP_URL = 'https://lobehub.test';
@@ -41,7 +41,7 @@ export const startServices = async (
     OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
   });
   const publicPort = await freePort();
-  const go = await startGoService(buildGoService(), port, {
+  const go = await startGoService(port, {
     ...env,
     DATABASE_URL: database.serviceUrl,
     OIDC_HOST_TOKEN: HOST_TOKEN,

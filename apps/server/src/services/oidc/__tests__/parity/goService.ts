@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,9 +14,8 @@ export const goBuild = {
   module: new URL('../../../../../../../go', import.meta.url).pathname,
 };
 
-/** Builds the OIDC service once per test run. */
-export const buildGoService = () => {
-  const binary = path.join(mkdtempSync(path.join(tmpdir(), 'oidc-parity-')), 'oidc');
+const buildGoService = (folder: string) => {
+  const binary = path.join(folder, 'oidc');
   execFileSync('go', ['build', '-o', binary, './cmd/oidc'], {
     cwd: goBuild.module,
     stdio: 'inherit',
@@ -34,10 +33,12 @@ export const freePort = () =>
     });
   });
 
-/** Starts the service and waits until it can reach the database. */
-export const startGoService = async (binary: string, port: number, env: Record<string, string>) => {
+/** Builds the service, starts it and waits until it can reach the database. */
+export const startGoService = async (port: number, env: Record<string, string>) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'oidc-parity-'));
+  const removeFolder = () => rmSync(folder, { force: true, recursive: true });
   const logs: string[] = [];
-  const child = spawn(binary, {
+  const child = spawn(buildGoService(folder), {
     env: {
       ...env,
       OIDC_INTERNAL_ADDR: `127.0.0.1:${port}`,
@@ -50,8 +51,11 @@ export const startGoService = async (binary: string, port: number, env: Record<s
 
   const url = `http://127.0.0.1:${port}`;
   for (let attempt = 0; ; attempt++) {
-    if (child.exitCode !== null || attempt > 200)
+    if (child.exitCode !== null || attempt > 200) {
+      child.kill();
+      removeFolder();
       throw new Error(`the Go service did not start:\n${logs.join('')}`);
+    }
     const ready = await fetch(`${url}/readyz`).catch(() => undefined);
     if (ready?.ok) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -61,6 +65,7 @@ export const startGoService = async (binary: string, port: number, env: Record<s
     stop: async () => {
       child.kill('SIGTERM');
       await exited;
+      removeFolder();
     },
     url,
   };

@@ -56,6 +56,7 @@ func (r *request) respond() error {
 			r.session.Client(r.client.ID).PersistsLogout = true
 			r.session.touched = true
 		}
+		r.needsSession = source.ExpiresWithSession
 		if err := r.store.SaveToken(r.r.Context(), source, r.signedIn); err != nil {
 			return err
 		}

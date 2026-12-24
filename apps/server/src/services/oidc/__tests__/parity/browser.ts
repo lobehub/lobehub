@@ -37,6 +37,8 @@ export interface RequestOptions {
   method?: string;
   /** A body sent as it is; set its type through `headers`. */
   raw?: string;
+  /** Aborted when the user closes the page before it has loaded. */
+  signal?: AbortSignal;
 }
 
 /** A browser or an API client: keeps cookies, never follows redirects, records every exchange. */
@@ -106,6 +108,7 @@ export class Browser {
       headers,
       method,
       redirect: 'manual',
+      signal: options.signal,
     });
     const setCookie = response.headers.getSetCookie();
     for (const it of setCookie) this.store(it);

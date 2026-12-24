@@ -27,6 +27,8 @@ type request struct {
 	// signedIn is the user of the web app, which the main service tells for
 	// requests that it passes on.
 	signedIn string
+	// needsSession is set when what is issued depends on the session.
+	needsSession bool
 
 	params  Params
 	client  *clients.Client
@@ -341,6 +343,9 @@ func (r *request) log(it endpoint, answer *Error, err error) {
 		attributes = append(attributes, "detail", answer.Detail)
 	}
 	switch {
+	case r.r.Context().Err() != nil:
+		// Nobody waits for the answer, which is no failure of the service.
+		slog.InfoContext(r.r.Context(), "request abandoned", append(attributes, "cause", err)...)
 	case answer.Status >= http.StatusInternalServerError:
 		slog.ErrorContext(r.r.Context(), "request failed", append(attributes, "cause", err)...)
 	case it.event != "":
