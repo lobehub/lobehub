@@ -17,6 +17,7 @@ import {
 const INTERACTION_COOKIE = '_interaction';
 
 type InteractionClient = Client<typeof InteractionService>;
+type Answer = Parameters<InteractionClient['completeInteraction']>[0]['answer'];
 type Reference = NonNullable<Parameters<InteractionClient['getInteraction']>[0]['interaction']>;
 
 const isNotFound = (error: unknown) => ConnectError.from(error).code === Code.NotFound;
@@ -50,13 +51,20 @@ export class RemoteOidcBackend implements OidcBackend {
     }
   }
 
-  async approveConsent(uid: string, accountId: string) {
+  private async complete(uid: string, answer: Answer) {
     const { interaction } = await this.find(uid);
-    const { continueUrl } = await this.client.completeInteraction({
-      answer: { case: 'consent', value: { accountId } },
-      interaction,
-    });
-    return continueUrl;
+    try {
+      const { continueUrl } = await this.client.completeInteraction({ answer, interaction });
+      return continueUrl;
+    } catch (error) {
+      // The browser has gone on with an earlier answer.
+      if (isNotFound(error)) throw new InteractionNotFoundError({ cause: error });
+      throw error;
+    }
+  }
+
+  async approveConsent(uid: string, accountId: string) {
+    return this.complete(uid, { case: 'consent', value: { accountId } });
   }
 
   async createCliPairingCode(accountId: string) {
@@ -109,17 +117,11 @@ export class RemoteOidcBackend implements OidcBackend {
   }
 
   async getInteractionResult(uid: string, result: OidcInteractionResult) {
-    const { interaction } = await this.find(uid);
-    const { continueUrl } = await this.client.completeInteraction({
-      answer:
-        'login' in result
-          ? { case: 'login', value: { accountId: result.login.accountId } }
-          : {
-              case: 'error',
-              value: { code: result.error, description: result.error_description },
-            },
-      interaction,
-    });
-    return continueUrl;
+    return this.complete(
+      uid,
+      'login' in result
+        ? { case: 'login', value: { accountId: result.login.accountId } }
+        : { case: 'error', value: { code: result.error, description: result.error_description } },
+    );
   }
 }

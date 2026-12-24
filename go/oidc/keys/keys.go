@@ -3,6 +3,7 @@ package keys
 
 import (
 	"crypto"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,12 @@ func Parse(value string) (*Set, error) {
 	out := &Set{}
 	for i, key := range raw.Keys {
 		if key.Algorithm != "" && key.Algorithm != string(Algorithm) || key.Use != "" && key.Use != "sig" {
+			continue
+		}
+		// "alg" is optional, so the kind of key decides too.
+		switch key.Key.(type) {
+		case *rsa.PrivateKey, *rsa.PublicKey:
+		default:
 			continue
 		}
 		if key.IsPublic() || !key.Valid() {

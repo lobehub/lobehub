@@ -93,6 +93,14 @@ describe('POST /oidc/consent', () => {
     expect(mocks.getInteractionResult).not.toHaveBeenCalled();
   });
 
+  it('returns 400 when an earlier answer has used up the interaction', async () => {
+    mocks.getInteractionResult.mockRejectedValue(new InteractionNotFoundError());
+
+    const response = await POST(createRequest({ consent: 'accept', uid: 'uid-1' }));
+
+    expect(response.status).toBe(400);
+  });
+
   describe('provider session of another account', () => {
     beforeEach(() => {
       mocks.getInteractionDetails.mockResolvedValue({

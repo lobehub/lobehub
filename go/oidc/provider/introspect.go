@@ -165,20 +165,19 @@ func (r *request) revoke() error {
 		}
 		return invalidRequest("client is not authorized to revoke the presented token")
 	}
+	// The token goes together with the others of its grant. A client that has to
+	// ask again must find it.
 	ctx := r.r.Context()
-	if err := r.store.DeleteToken(ctx, token.Kind, token.ID); err != nil {
-		return err
-	}
 	switch {
-	case token.GrantID == "":
-	case token.Kind == store.RefreshToken:
-		if err := r.revokeGrant(token.GrantID, token.ClientID); err != nil {
-			return err
-		}
-	case token.Kind == store.AccessToken:
-		if err := r.store.DeleteTokensOfGrant(ctx, token.GrantID); err != nil {
-			return err
-		}
+	case token.GrantID != "" && token.Kind == store.RefreshToken:
+		err = r.revokeGrant(token.GrantID, token.ClientID)
+	case token.GrantID != "" && token.Kind == store.AccessToken:
+		err = r.store.DeleteTokensOfGrant(ctx, token.GrantID)
+	default:
+		err = r.store.DeleteToken(ctx, token.Kind, token.ID)
+	}
+	if err != nil {
+		return err
 	}
 	return done()
 }

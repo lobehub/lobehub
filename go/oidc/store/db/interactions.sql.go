@@ -10,13 +10,17 @@ import (
 	"time"
 )
 
-const deleteInteraction = `-- name: DeleteInteraction :exec
+const deleteInteraction = `-- name: DeleteInteraction :execrows
 DELETE FROM oidc_interactions WHERE id = $1
 `
 
-func (q *Queries) DeleteInteraction(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deleteInteraction, id)
-	return err
+// No rows when another request was faster.
+func (q *Queries) DeleteInteraction(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteInteraction, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getInteraction = `-- name: GetInteraction :one
@@ -55,4 +59,22 @@ type SaveInteractionParams struct {
 func (q *Queries) SaveInteraction(ctx context.Context, arg SaveInteractionParams) error {
 	_, err := q.db.Exec(ctx, saveInteraction, arg.ID, arg.Data, arg.ExpiresAt)
 	return err
+}
+
+const updateInteraction = `-- name: UpdateInteraction :execrows
+UPDATE oidc_interactions SET data = $1, updated_at = now() WHERE id = $2
+`
+
+type UpdateInteractionParams struct {
+	Data []byte
+	ID   string
+}
+
+// No rows when the browser has already gone on, which must not bring it back.
+func (q *Queries) UpdateInteraction(ctx context.Context, arg UpdateInteractionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateInteraction, arg.Data, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

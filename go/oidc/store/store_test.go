@@ -58,6 +58,41 @@ func TestOnlyOneRequestRedeemsACode(t *testing.T) {
 	}
 }
 
+// Two browsers can confirm the code of one device.
+func TestOnlyOneAnswerClaimsADeviceCode(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	s := store.New(db.Service(t))
+	now := time.Now().Unix()
+	inFlight := true
+	code := store.Token{Meta: store.Meta{ID: "code", Kind: store.DeviceCode, IssuedAt: now, Expires: now + 60}, ClientID: "c"}
+	if err := s.SaveToken(t.Context(), &code, ""); err != nil {
+		t.Fatal(err)
+	}
+	var claimed atomic.Int32
+	var requests sync.WaitGroup
+	for i := range 8 {
+		answer := code
+		if i%2 == 0 {
+			answer.InFlight = &inFlight
+		} else {
+			answer.Error = "access_denied"
+		}
+		requests.Go(func() {
+			first, err := s.ClaimDeviceCode(t.Context(), &answer)
+			if err != nil {
+				t.Error(err)
+			}
+			if first {
+				claimed.Add(1)
+			}
+		})
+	}
+	requests.Wait()
+	if claimed.Load() != 1 {
+		t.Errorf("claimed %d times", claimed.Load())
+	}
+}
+
 // A code that is used up without its tokens would force the user to start over.
 func TestACodeStaysGoodWhenItsTokenCannotBeSaved(t *testing.T) {
 	db := testdb.Open(t, "grants.sql", "lobehub_oidc")

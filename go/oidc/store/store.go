@@ -163,9 +163,26 @@ func (s *Store) SaveToken(ctx context.Context, t *Token, signedIn string) error 
 	return err
 }
 
-// ConsumeRefreshToken starts the grace period of a refresh token, once.
-func (s *Store) ConsumeRefreshToken(ctx context.Context, id string) error {
-	return s.q.ConsumeRefreshToken(ctx, id)
+// Rotate saves the next refresh token and starts the grace period of the old
+// one, unless that has already begun. When it fails, the old one stays good.
+func (s *Store) Rotate(ctx context.Context, old string, next *Token) error {
+	return s.Transaction(ctx, func(q *db.Queries) error {
+		if err := q.ConsumeRefreshToken(ctx, old); err != nil {
+			return err
+		}
+		return (&Store{q: q}).SaveToken(ctx, next, "")
+	})
+}
+
+// ClaimDeviceCode saves the first answer to a device code. It returns false,
+// and saves nothing, when there is already one.
+func (s *Store) ClaimDeviceCode(ctx context.Context, code *Token) (bool, error) {
+	data, err := json.Marshal(code)
+	if err != nil {
+		return false, err
+	}
+	claimed, err := s.q.ClaimDeviceCode(ctx, db.ClaimDeviceCodeParams{ID: code.ID, Data: data})
+	return claimed == 1, err
 }
 
 // Redeem uses up an authorization or device code and saves the refresh token
@@ -339,20 +356,40 @@ func (s *Store) Interaction(ctx context.Context, id string) (*Interaction, error
 	return decode[Interaction](row.Data, row.ExpiresAt, err)
 }
 
-func (s *Store) SaveInteraction(ctx context.Context, it *Interaction, signedIn string) error {
+func interactionData(it *Interaction, signedIn string) ([]byte, error) {
 	stored := *it
 	if stored.AccountID == "" {
 		stored.AccountID = signedIn
 	}
-	data, err := json.Marshal(stored)
+	return json.Marshal(stored)
+}
+
+// SaveInteraction creates an interaction. signedIn owns one without an account,
+// see SaveToken.
+func (s *Store) SaveInteraction(ctx context.Context, it *Interaction, signedIn string) error {
+	data, err := interactionData(it, signedIn)
 	if err != nil {
 		return err
 	}
 	return s.q.SaveInteraction(ctx, db.SaveInteractionParams{ID: it.ID, Data: data, ExpiresAt: time.Unix(it.Expires, 0)})
 }
 
-func (s *Store) DeleteInteraction(ctx context.Context, id string) error {
-	return s.q.DeleteInteraction(ctx, id)
+// UpdateInteraction changes an interaction. It returns false when TakeInteraction
+// was faster.
+func (s *Store) UpdateInteraction(ctx context.Context, it *Interaction, signedIn string) (bool, error) {
+	data, err := interactionData(it, signedIn)
+	if err != nil {
+		return false, err
+	}
+	updated, err := s.q.UpdateInteraction(ctx, db.UpdateInteractionParams{ID: it.ID, Data: data})
+	return updated == 1, err
+}
+
+// TakeInteraction uses up an interaction. It returns false when that has
+// happened before.
+func (s *Store) TakeInteraction(ctx context.Context, id string) (bool, error) {
+	deleted, err := s.q.DeleteInteraction(ctx, id)
+	return deleted == 1, err
 }
 
 // registrationClient fills the client column of a token for a registration.

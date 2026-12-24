@@ -19,6 +19,15 @@ ON CONFLICT (id) DO UPDATE SET
   user_code = coalesce(excluded.user_code, oidc_device_codes.user_code),
   updated_at = now();
 
+-- name: ClaimDeviceCode :execrows
+-- No rows when the user, or another one, has already answered.
+UPDATE oidc_device_codes SET data = @data, updated_at = now()
+WHERE id = @id
+  AND consumed_at IS NULL
+  AND user_id IS NULL
+  AND coalesce(data ->> 'error', '') = ''
+  AND coalesce(data ->> 'inFlight', 'false') = 'false';
+
 -- name: ConsumeDeviceCode :execrows
 -- No rows when another request was faster.
 UPDATE oidc_device_codes SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL;

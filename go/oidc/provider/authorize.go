@@ -570,6 +570,7 @@ func (r *request) takeAnswer(path string) (bool, error) {
 	if it.Session != nil && it.Session.UID != "" && it.Session.UID != r.session.UID {
 		return false, invalidRequest("interaction session and authentication session mismatch")
 	}
+	gone := invalidRequest("interaction session not found")
 	result := it.Result
 	if result == nil {
 		result = &store.Result{}
@@ -579,8 +580,10 @@ func (r *request) takeAnswer(path string) (bool, error) {
 		// the browser comes back here.
 		if it.Session != nil && it.Session.UID != "" {
 			it.Session.UID = ""
-			if err := r.store.SaveInteraction(ctx, it, r.signedIn); err != nil {
+			if updated, err := r.store.UpdateInteraction(ctx, it, r.signedIn); err != nil {
 				return false, err
+			} else if !updated {
+				return false, gone
 			}
 		}
 		clientID, _ := it.Params["client_id"].(string)
@@ -591,8 +594,10 @@ func (r *request) takeAnswer(path string) (bool, error) {
 		r.postForm(r.base+"/session/end/confirm", []pair{{"xsrf", r.session.State.Secret}, {"logout", "yes"}})
 		return true, nil
 	}
-	if err := r.store.DeleteInteraction(ctx, it.ID); err != nil {
+	if first, err := r.store.TakeInteraction(ctx, it.ID); err != nil {
 		return false, err
+	} else if !first {
+		return false, gone
 	}
 	r.params = pickAgain(it.Params, r.allowedParams())
 	r.clearCookie(resumeCookie, r.cookiePath()+path+it.ID)

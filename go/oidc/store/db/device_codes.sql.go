@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const claimDeviceCode = `-- name: ClaimDeviceCode :execrows
+UPDATE oidc_device_codes SET data = $1, updated_at = now()
+WHERE id = $2
+  AND consumed_at IS NULL
+  AND user_id IS NULL
+  AND coalesce(data ->> 'error', '') = ''
+  AND coalesce(data ->> 'inFlight', 'false') = 'false'
+`
+
+type ClaimDeviceCodeParams struct {
+	Data []byte
+	ID   string
+}
+
+// No rows when the user, or another one, has already answered.
+func (q *Queries) ClaimDeviceCode(ctx context.Context, arg ClaimDeviceCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimDeviceCode, arg.Data, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const consumeDeviceCode = `-- name: ConsumeDeviceCode :execrows
 UPDATE oidc_device_codes SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL
 `

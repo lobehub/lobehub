@@ -96,7 +96,7 @@ func (s *interactions) CompleteInteraction(ctx context.Context, r *oidcv1.Comple
 	}
 	next, err := s.oidc.Answer(ctx, it, result, account)
 	if err != nil {
-		return nil, err
+		return nil, missing("interaction", err)
 	}
 	return &oidcv1.CompleteInteractionResponse{ContinueUrl: next}, nil
 }

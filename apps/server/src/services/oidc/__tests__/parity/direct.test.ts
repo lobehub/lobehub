@@ -193,6 +193,15 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('gives one code for an answer, however often the browser brings it', async () => {
+    const person = openBrowser('user_a');
+    const uid = interactionOf(await person.authorize())!;
+    const answered = await person.web.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    const ends = await Promise.all(Array.from({ length: 6 }, () => person.direct.follow(answered)));
+    const codes = ends.filter(({ headers }) => headers.location.includes('code='));
+    expect(codes).toHaveLength(1);
+  });
+
   // Node uses up the code. Here only an answer with tokens does.
   it('exchanges a code after a request with a mistake', async () => {
     const person = openBrowser('user_a');

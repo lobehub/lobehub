@@ -86,16 +86,6 @@ export async function POST(request: RouteRequest) {
         'Error: Interaction details not found - %s',
         error instanceof Error ? error.message : 'unknown error',
       );
-      if (error instanceof InteractionNotFoundError) {
-        return Response.json(
-          {
-            error: 'invalid_request',
-            error_description:
-              'Authorization session expired or invalid, please restart the authorization flow',
-          },
-          { status: 400 },
-        );
-      }
       throw error;
     }
 
@@ -181,6 +171,17 @@ export async function POST(request: RouteRequest) {
     log('Redirecting to: %s', location);
     return new Response(null, { headers: { location }, status: 303 });
   } catch (error) {
+    // Also when the browser has gone on with an earlier answer meanwhile.
+    if (error instanceof InteractionNotFoundError) {
+      return Response.json(
+        {
+          error: 'invalid_request',
+          error_description:
+            'Authorization session expired or invalid, please restart the authorization flow',
+        },
+        { status: 400 },
+      );
+    }
     console.error('Error processing consent:', error);
     return Response.json(
       {

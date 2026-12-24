@@ -58,8 +58,13 @@ type OIDCUserArtifactTable = (typeof OIDC_USER_ARTIFACT_TABLES)[number];
 export const revokeOIDCArtifactsByUserId = async (db: LobeChatDatabase, userId: string) => {
   const service = oidcServiceClient(GrantService);
   if (service) {
-    await service.revokeUser({ accountId: userId });
-    return;
+    try {
+      await service.revokeUser({ accountId: userId });
+      return;
+    } catch (error) {
+      // Signing out everywhere must not wait for the service. It keeps its state in these tables.
+      console.error('[OIDC] The service could not revoke a user, deleting the rows here:', error);
+    }
   }
 
   await db.transaction(async (tx) => {

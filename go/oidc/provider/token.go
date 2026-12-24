@@ -384,9 +384,6 @@ func (r *request) refresh() error {
 	if err != nil {
 		return err
 	}
-	if err := r.store.ConsumeRefreshToken(ctx, old.ID); err != nil {
-		return err
-	}
 	next := *old
 	next.Meta = meta(store.RefreshToken, newID(), refreshTokenTTL)
 	next.GrantType = grantType
@@ -394,11 +391,13 @@ func (r *request) refresh() error {
 	if old.Rotations != nil {
 		next.Rotations = pointer(*old.Rotations + 1)
 	}
-	if err := r.store.SaveToken(ctx, &next, ""); err != nil {
-		return err
-	}
 	answer.RefreshToken = next.ID
 	if answer.IDToken, err = r.idToken(&next, scopes); err != nil {
+		return err
+	}
+	// Last, so that the old token stays good when something before this could
+	// not answer.
+	if err := r.store.Rotate(ctx, old.ID, &next); err != nil {
 		return err
 	}
 	r.count(ctx, "refresh")

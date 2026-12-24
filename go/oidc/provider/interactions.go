@@ -85,7 +85,11 @@ func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result sto
 		it.Secret = p.config.Cookies.Sign(answerParam, it.ID+"/"+account)
 		next += "?" + encode([]pair{{answerParam, it.Secret}})
 	}
-	return next, p.store.SaveInteraction(ctx, it, account)
+	updated, err := p.store.UpdateInteraction(ctx, it, account)
+	if err == nil && !updated {
+		err = ErrNotFound
+	}
+	return next, err
 }
 
 // Approve grants an account everything that an interaction asks for, and

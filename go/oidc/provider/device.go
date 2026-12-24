@@ -142,6 +142,19 @@ func (r *request) saveCode(code *store.Token) error {
 	return nil
 }
 
+// claimCode saves the answer to a code that nobody has answered yet.
+func (r *request) claimCode(code *store.Token, typed string) error {
+	claimed, err := r.store.ClaimDeviceCode(r.r.Context(), code)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return askAgain("code has already been used", typed)
+	}
+	r.stamp(r.r.Context(), code.ClientID)
+	return nil
+}
+
 // enterCode sends the user to the page for the code. A link can bring the code
 // with it.
 func (r *request) enterCode() error {
@@ -186,7 +199,7 @@ func (r *request) verifyCode() error {
 
 	if r.params.has("abort") {
 		code.Error, code.ErrorDescription = "access_denied", "End-User aborted interaction"
-		if err := r.saveCode(code); err != nil {
+		if err := r.claimCode(code, typed); err != nil {
 			return err
 		}
 		return aborted()
@@ -209,7 +222,7 @@ func (r *request) verifyCode() error {
 	}
 
 	code.InFlight = pointer(true)
-	if err := r.saveCode(code); err != nil {
+	if err := r.claimCode(code, typed); err != nil {
 		return err
 	}
 	r.session.State, r.session.touched = nil, true
@@ -299,7 +312,8 @@ func (r *request) endCode(err error) error {
 
 // approveCode lets the device fetch its tokens.
 func (r *request) approveCode() error {
-	code, scopes := r.deviceCode, r.grantedScopes()
+	// A copy: endCode needs the code as it was when this cannot be saved.
+	code, scopes := *r.deviceCode, r.grantedScopes()
 	code.AccountID = r.session.AccountID
 	code.ACR, code.AMR = r.session.ACR, r.session.AMR
 	code.AuthTime = r.session.LoginTime
@@ -312,7 +326,7 @@ func (r *request) approveCode() error {
 		r.session.Client(r.client.ID).PersistsLogout = true
 		r.session.touched = true
 	}
-	if err := r.saveCode(code); err != nil {
+	if err := r.saveCode(&code); err != nil {
 		return err
 	}
 	return r.redirect(http.StatusFound, r.site()+devicePage+"/success")

@@ -55,7 +55,13 @@ const clearThroughService = async (
   if (!value) return { cleared: false, expireCookies: false };
 
   const signature = context.getCookie(`${OIDC_SESSION_COOKIE_NAME}.sig`) ?? '';
-  const result = await service.clearSession({ session: { signature, value }, unlessAccountId });
+  const result = await service
+    .clearSession({ session: { signature, value }, unlessAccountId })
+    .catch((error) => {
+      // The session may outlive the outage. This browser must not go on with it.
+      expireOIDCSessionCookies(context);
+      throw error;
+    });
   if (result.expireCookies) expireOIDCSessionCookies(context);
   return result;
 };
