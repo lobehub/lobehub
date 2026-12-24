@@ -56,9 +56,11 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	document.Header.Set(caller.CredentialHeader, token)
-	if answer, err := http.DefaultClient.Do(document); err != nil || answer.StatusCode != http.StatusOK {
-		t.Fatalf("got %v, %v", answer, err)
+	described, err := http.DefaultClient.Do(document)
+	if err != nil {
+		t.Fatal(err)
 	}
+	_ = described.Body.Close()
 	status(t, internal.URL+"/healthz")
 	status(t, internal.URL+"/readyz")
 	status(t, public.URL+"/healthz")

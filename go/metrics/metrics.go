@@ -133,9 +133,9 @@ type recorder struct {
 }
 
 func (r *recorder) WriteHeader(code int) {
-	if !r.written {
-		// 1xx is followed by the real answer.
-		r.code, r.written = code, code >= http.StatusOK
+	// 1xx is followed by the real answer.
+	if !r.written && code >= http.StatusOK {
+		r.code, r.written = code, true
 	}
 	r.ResponseWriter.WriteHeader(code)
 }
