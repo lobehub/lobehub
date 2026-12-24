@@ -125,6 +125,33 @@ export const insertAccessToken = async (
   return id;
 };
 
+/** Starts what `lh login` does on a device without a browser. */
+export const startDevice = async (browser: Browser) => {
+  const { body } = await browser.send('/oidc/device/auth', {
+    form: { client_id: 'lobehub-cli', scope: 'openid profile offline_access' },
+  });
+  return body as { device_code: string; user_code: string };
+};
+
+/** Types in the code and confirms it. Returns the first page with a question. */
+export const confirmDevice = async (browser: Browser, user_code: string) => {
+  const secretOf = ({ headers }: Exchange) =>
+    new URL(headers.location, APP_URL).searchParams.get('xsrf')!;
+  const opened = await browser.send('/oidc/device');
+  const shown = await browser.send('/oidc/device', { form: { user_code, xsrf: secretOf(opened) } });
+  const form = { confirm: 'yes', user_code, xsrf: secretOf(shown) };
+  return goOn(browser, await browser.send('/oidc/device', { form }));
+};
+
+export const redeemDevice = (browser: Browser, device_code: string) =>
+  browser.send('/oidc/token', {
+    form: {
+      client_id: 'lobehub-cli',
+      device_code,
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+    },
+  });
+
 /** Registers an app with a secret, as its owner would. */
 export const insertApp = async (pool: Pool, changes: Record<string, unknown> = {}) => {
   const app: Record<string, unknown> = {

@@ -106,9 +106,10 @@ func (r *request) authorizeDevice() error {
 	if !r.entry.Forwarded {
 		code.Host = r.entry.Host
 	}
-	if err := r.saveCode(code); err != nil {
+	if err := r.store.SaveToken(r.r.Context(), code, r.signedIn); err != nil {
 		return err
 	}
+	r.stamp(r.r.Context(), code.ClientID)
 	return r.json(http.StatusOK, map[string]any{
 		"device_code":               code.ID,
 		"user_code":                 userCode,
@@ -134,21 +135,14 @@ func (r *request) clientAddress() string {
 	return host
 }
 
-func (r *request) saveCode(code *store.Token) error {
-	if err := r.store.SaveToken(r.r.Context(), code, r.signedIn); err != nil {
-		return err
-	}
-	r.stamp(r.r.Context(), code.ClientID)
-	return nil
-}
-
-// claimCode saves the answer to a code that nobody has answered yet.
-func (r *request) claimCode(code *store.Token, typed string) error {
-	claimed, err := r.store.ClaimDeviceCode(r.r.Context(), code)
+// saveAnswer saves a code that nobody has answered yet. typed is the code when
+// the user has just entered it, and "" when the browser goes on.
+func (r *request) saveAnswer(code *store.Token, typed string) error {
+	saved, err := r.store.AnswerDeviceCode(r.r.Context(), code, typed == "")
 	if err != nil {
 		return err
 	}
-	if !claimed {
+	if !saved {
 		return askAgain("code has already been used", typed)
 	}
 	r.stamp(r.r.Context(), code.ClientID)
@@ -199,7 +193,7 @@ func (r *request) verifyCode() error {
 
 	if r.params.has("abort") {
 		code.Error, code.ErrorDescription = "access_denied", "End-User aborted interaction"
-		if err := r.claimCode(code, typed); err != nil {
+		if err := r.saveAnswer(code, typed); err != nil {
 			return err
 		}
 		return aborted()
@@ -222,7 +216,7 @@ func (r *request) verifyCode() error {
 	}
 
 	code.InFlight = pointer(true)
-	if err := r.claimCode(code, typed); err != nil {
+	if err := r.saveAnswer(code, typed); err != nil {
 		return err
 	}
 	r.session.State, r.session.touched = nil, true
@@ -244,16 +238,12 @@ func (r *request) resumeCode() error {
 	if done {
 		return nil
 	}
-	code, err := r.interactionCode()
-	switch {
-	case err != nil:
-		return err
+	switch code := r.deviceCode; {
 	case code == nil:
 		return askAgain("the code was not found", "")
 	case code.Error != "" || code.AccountID != "":
 		return askAgain("code has already been used", "")
 	}
-	r.deviceCode = code
 	return r.decideCode()
 }
 
@@ -296,12 +286,12 @@ func (r *request) endCode(err error) error {
 		// The service could not answer. The user can submit the code again.
 		if code.InFlight != nil && *code.InFlight && code.AccountID == "" {
 			code.InFlight = pointer(false)
-			return errors.Join(err, r.saveCode(code))
+			return errors.Join(err, r.saveAnswer(code, ""))
 		}
 		return err
 	}
 	code.Error, code.ErrorDescription = answer.Code, answer.Description
-	if err := r.saveCode(code); err != nil {
+	if err := r.saveAnswer(code, ""); err != nil {
 		return err
 	}
 	if answer.Code == "access_denied" {
@@ -326,7 +316,7 @@ func (r *request) approveCode() error {
 		r.session.Client(r.client.ID).PersistsLogout = true
 		r.session.touched = true
 	}
-	if err := r.saveCode(&code); err != nil {
+	if err := r.saveAnswer(&code, ""); err != nil {
 		return err
 	}
 	return r.redirect(http.StatusFound, r.site()+devicePage+"/success")

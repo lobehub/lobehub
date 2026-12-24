@@ -19,14 +19,19 @@ ON CONFLICT (id) DO UPDATE SET
   user_code = coalesce(excluded.user_code, oidc_device_codes.user_code),
   updated_at = now();
 
--- name: ClaimDeviceCode :execrows
--- No rows when the user, or another one, has already answered.
-UPDATE oidc_device_codes SET data = @data, updated_at = now()
+-- name: AnswerDeviceCode :execrows
+-- No rows when there is already an answer, or, unless resumed, when someone is
+-- giving one. The user column does not tell: Node fills it before the approval.
+UPDATE oidc_device_codes SET
+  data = @data,
+  user_id = coalesce(sqlc.narg(user_id), user_id),
+  grant_id = coalesce(sqlc.narg(grant_id), grant_id),
+  updated_at = now()
 WHERE id = @id
   AND consumed_at IS NULL
-  AND user_id IS NULL
+  AND coalesce(data ->> 'accountId', '') = ''
   AND coalesce(data ->> 'error', '') = ''
-  AND coalesce(data ->> 'inFlight', 'false') = 'false';
+  AND (@resumed::boolean OR coalesce(data ->> 'inFlight', 'false') = 'false');
 
 -- name: ConsumeDeviceCode :execrows
 -- No rows when another request was faster.

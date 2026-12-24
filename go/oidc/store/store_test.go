@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/oidc/store"
+	queries "github.com/lobehub/lobehub/go/oidc/store/db"
 	"github.com/lobehub/lobehub/go/testdb"
 )
 
@@ -78,7 +79,7 @@ func TestOnlyOneAnswerClaimsADeviceCode(t *testing.T) {
 			answer.Error = "access_denied"
 		}
 		requests.Go(func() {
-			first, err := s.ClaimDeviceCode(t.Context(), &answer)
+			first, err := s.AnswerDeviceCode(t.Context(), &answer, false)
 			if err != nil {
 				t.Error(err)
 			}
@@ -90,6 +91,27 @@ func TestOnlyOneAnswerClaimsADeviceCode(t *testing.T) {
 	requests.Wait()
 	if claimed.Load() != 1 {
 		t.Errorf("claimed %d times", claimed.Load())
+	}
+}
+
+// Node fills the user column with whoever started the authorization of the
+// device in a browser. Only the data says who has approved it.
+func TestADeviceCodeFromNodeCanBeClaimed(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	s := store.New(db.Service(t))
+	now := time.Now().Unix()
+	code := store.Token{Meta: store.Meta{ID: "code", Kind: store.DeviceCode, IssuedAt: now, Expires: now + 60}, ClientID: "c"}
+	if err := s.SaveToken(t.Context(), &code, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Owner.Exec(t.Context(), "UPDATE oidc_device_codes SET user_id = 'user_a'"); err != nil {
+		t.Fatal(err)
+	}
+	if first, err := s.AnswerDeviceCode(t.Context(), &code, false); err != nil || !first {
+		t.Errorf("claimed: %v, %v", first, err)
 	}
 }
 
@@ -118,5 +140,30 @@ func TestACodeStaysGoodWhenItsTokenCannotBeSaved(t *testing.T) {
 	}
 	if left, err := s.Token(t.Context(), store.DeviceCode, code.ID); err != nil || left == nil {
 		t.Errorf("got %v, %v", left, err)
+	}
+}
+
+// The user has to create a new token when the first one is lost.
+func TestARegistrationTokenStaysGoodWhenTheAppCannotBeSaved(t *testing.T) {
+	db := testdb.Open(t, "grants.sql", "lobehub_oidc")
+	if _, err := db.Owner.Exec(t.Context(), "INSERT INTO users (id) VALUES ('user_a')"); err != nil {
+		t.Fatal(err)
+	}
+	s := store.New(db.Service(t))
+	if err := s.SaveRegistrationToken(t.Context(), "token", store.RegistrationOwner{UserID: "user_a"}, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	app := queries.CreateClientParams{
+		ID: "lcd_app", Name: "App", RedirectUris: []string{}, Grants: []string{}, ResponseTypes: []string{}, Scopes: []string{},
+	}
+	broken := app
+	broken.Scopes = nil
+	if _, err := s.Register(t.Context(), "token", broken); err == nil {
+		t.Fatal("saved an app without scopes")
+	}
+	for _, want := range []bool{true, false} {
+		if first, err := s.Register(t.Context(), "token", app); err != nil || first != want {
+			t.Errorf("registered: %v, %v, want %v", first, err, want)
+		}
 	}
 }

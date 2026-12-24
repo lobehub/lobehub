@@ -6,8 +6,10 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 
@@ -44,6 +46,22 @@ func TestAWrongDatabaseAddressIsNotRepeated(t *testing.T) {
 	setEnvironment(t, "postgres://user:"+password)
 	if err := run(t.Context(), business.Default()); err == nil || !strings.Contains(err.Error(), "database") || strings.Contains(err.Error(), password) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// One port cannot tell internal requests from public ones.
+func TestThePortsAreNotTheSame(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	_ = free.Close()
+	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	ok := http.NotFoundHandler()
+	if err := serveAll(ctx, []port{{addr, ok}, {addr, ok}}); err == nil {
+		t.Error("started with one port for both")
 	}
 }
 

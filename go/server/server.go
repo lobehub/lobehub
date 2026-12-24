@@ -77,27 +77,32 @@ func run(ctx context.Context, slots business.Slots) error {
 	if err != nil {
 		return err
 	}
-	ports := map[string]http.Handler{config.Addr: handlers.Internal}
+	ports := []port{{config.Addr, handlers.Internal}}
 	if config.PublicAddr != "" {
-		ports[config.PublicAddr] = handlers.Public
+		ports = append(ports, port{config.PublicAddr, handlers.Public})
 	}
 	return serveAll(ctx, ports)
 }
 
+type port struct {
+	addr    string
+	handler http.Handler
+}
+
 // serveAll serves until ctx ends or one port fails, and then stops all.
-func serveAll(ctx context.Context, ports map[string]http.Handler) error {
+func serveAll(ctx context.Context, ports []port) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopped := make(chan error, len(ports))
 	started := 0
 	var err error
-	for addr, handler := range ports {
+	for _, it := range ports {
 		var listener net.Listener
-		if listener, err = net.Listen("tcp", addr); err != nil {
+		if listener, err = net.Listen("tcp", it.addr); err != nil {
 			break
 		}
 		started++
-		go func() { stopped <- serve(ctx, listener, handler, defaultTimeouts) }()
+		go func() { stopped <- serve(ctx, listener, it.handler, defaultTimeouts) }()
 	}
 	if err != nil {
 		cancel()

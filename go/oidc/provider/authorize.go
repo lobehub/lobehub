@@ -545,6 +545,13 @@ func (r *request) resume() error {
 	return r.decide(r.respond)
 }
 
+// gone is the error for a browser that comes back twice at once. The device code
+// belongs to the request that was faster.
+func (r *request) gone() error {
+	r.interaction, r.deviceCode = nil, nil
+	return invalidRequest("interaction session not found")
+}
+
 // takeAnswer reads the interaction that this browser comes back from. It
 // returns true when the request is already answered.
 func (r *request) takeAnswer(path string) (bool, error) {
@@ -570,7 +577,6 @@ func (r *request) takeAnswer(path string) (bool, error) {
 	if it.Session != nil && it.Session.UID != "" && it.Session.UID != r.session.UID {
 		return false, invalidRequest("interaction session and authentication session mismatch")
 	}
-	gone := invalidRequest("interaction session not found")
 	result := it.Result
 	if result == nil {
 		result = &store.Result{}
@@ -583,7 +589,7 @@ func (r *request) takeAnswer(path string) (bool, error) {
 			if updated, err := r.store.UpdateInteraction(ctx, it, r.signedIn); err != nil {
 				return false, err
 			} else if !updated {
-				return false, gone
+				return false, r.gone()
 			}
 		}
 		clientID, _ := it.Params["client_id"].(string)
@@ -594,10 +600,15 @@ func (r *request) takeAnswer(path string) (bool, error) {
 		r.postForm(r.base+"/session/end/confirm", []pair{{"xsrf", r.session.State.Secret}, {"logout", "yes"}})
 		return true, nil
 	}
+	// Before the interaction is used up, so that the browser can come back when
+	// this fails.
+	if r.deviceCode, err = r.interactionCode(); err != nil {
+		return false, err
+	}
 	if first, err := r.store.TakeInteraction(ctx, it.ID); err != nil {
 		return false, err
 	} else if !first {
-		return false, gone
+		return false, r.gone()
 	}
 	r.params = pickAgain(it.Params, r.allowedParams())
 	r.clearCookie(resumeCookie, r.cookiePath()+path+it.ID)

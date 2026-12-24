@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/oidc/store"
 	"github.com/lobehub/lobehub/go/oidc/store/db"
 )
 
@@ -117,16 +118,10 @@ func (r *request) createClient(given clients.Metadata) error {
 	if err := r.checkRegistration(given); err != nil {
 		return err
 	}
-	owner, err := r.store.TakeRegistrationToken(ctx, token)
-	if err != nil {
-		return err
-	}
-	if owner == nil {
-		return invalidToken("initial access token is already used")
-	}
 	client, metadata, err := r.parseMetadata(given, r.limits())
 	if err != nil {
-		return err
+		// Node uses up the token before it checks this.
+		return errors.Join(err, r.store.DeleteToken(ctx, store.AccessToken, token))
 	}
 	text := func(value string) *string {
 		if value == "" {
@@ -140,14 +135,15 @@ func (r *request) createClient(given clients.Metadata) error {
 		Scopes:                  strings.Split(client.Scope, " "),
 		TokenEndpointAuthMethod: &client.AuthMethod, ApplicationType: &client.ApplicationType,
 		ClientUri: text(client.URI), LogoUri: text(client.LogoURI), PolicyUri: text(client.PolicyURI), TosUri: text(client.TosURI),
-		UserID: &owner.UserID, WorkspaceID: text(owner.WorkspaceID),
 		Enabled: pointer(!r.config.Flags.RegistrationApproval),
 	}
 	if client.Secret != "" {
 		row.ClientSecret = pointer(r.config.Vault.Encrypt(client.Secret))
 	}
-	if _, err := r.store.Queries().CreateClient(ctx, row); err != nil {
+	if first, err := r.store.Register(ctx, token, row); err != nil {
 		return err
+	} else if !first {
+		return invalidToken("initial access token is already used")
 	}
 	return r.json(http.StatusCreated, metadata)
 }

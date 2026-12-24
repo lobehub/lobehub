@@ -174,15 +174,18 @@ func (s *Store) Rotate(ctx context.Context, old string, next *Token) error {
 	})
 }
 
-// ClaimDeviceCode saves the first answer to a device code. It returns false,
-// and saves nothing, when there is already one.
-func (s *Store) ClaimDeviceCode(ctx context.Context, code *Token) (bool, error) {
+// AnswerDeviceCode saves what the user has answered to a device code. It returns
+// false, and saves nothing, when there is already an answer. Only the browser
+// that has marked the code as in flight goes on with it, as resumed.
+func (s *Store) AnswerDeviceCode(ctx context.Context, code *Token, resumed bool) (bool, error) {
 	data, err := json.Marshal(code)
 	if err != nil {
 		return false, err
 	}
-	claimed, err := s.q.ClaimDeviceCode(ctx, db.ClaimDeviceCodeParams{ID: code.ID, Data: data})
-	return claimed == 1, err
+	saved, err := s.q.AnswerDeviceCode(ctx, db.AnswerDeviceCodeParams{
+		ID: code.ID, Data: data, UserID: optional(code.AccountID), GrantID: optional(code.GrantID), Resumed: resumed,
+	})
+	return saved == 1, err
 }
 
 // Redeem uses up an authorization or device code and saves the refresh token
@@ -331,9 +334,9 @@ func (s *Store) SessionByUID(ctx context.Context, uid string) (*Session, error) 
 	return decode[Session](row.Data, row.ExpiresAt, err)
 }
 
-// SaveSession creates or replaces a session. signedIn owns one without an
-// account, see SaveToken.
-func (s *Store) SaveSession(ctx context.Context, it *Session, signedIn string) error {
+// SaveSession creates or changes a session. replaced is the id that it had
+// before, or "". signedIn owns one without an account, see SaveToken.
+func (s *Store) SaveSession(ctx context.Context, it *Session, replaced, signedIn string) error {
 	stored := *it
 	if stored.AccountID == "" {
 		stored.AccountID = signedIn
@@ -342,8 +345,15 @@ func (s *Store) SaveSession(ctx context.Context, it *Session, signedIn string) e
 	if err != nil {
 		return err
 	}
-	return s.q.SaveSession(ctx, db.SaveSessionParams{
-		ID: it.ID, Data: data, ExpiresAt: time.Unix(it.Expires, 0), UserID: stored.AccountID,
+	return s.Transaction(ctx, func(q *db.Queries) error {
+		if replaced != "" {
+			if err := q.DeleteSession(ctx, replaced); err != nil {
+				return err
+			}
+		}
+		return q.SaveSession(ctx, db.SaveSessionParams{
+			ID: it.ID, Data: data, ExpiresAt: time.Unix(it.Expires, 0), UserID: stored.AccountID,
+		})
 	})
 }
 
@@ -429,25 +439,27 @@ func (s *Store) SaveRegistrationToken(ctx context.Context, id string, owner Regi
 	})
 }
 
-// TakeRegistrationToken uses up a token. It returns nil when that has happened
-// before.
-func (s *Store) TakeRegistrationToken(ctx context.Context, id string) (*RegistrationOwner, error) {
-	row, err := s.q.TakeRegistrationToken(ctx, db.TakeRegistrationTokenParams{ID: id, ClientID: registrationClient})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var data registrationToken
-	if err := json.Unmarshal(row.Data, &data); err != nil {
-		return nil, fmt.Errorf("decode a row: %w", err)
-	}
-	owner := &RegistrationOwner{UserID: row.UserID}
-	if data.WorkspaceID != nil {
-		owner.WorkspaceID = *data.WorkspaceID
-	}
-	return owner, nil
+// Register uses up a token and saves the app for the owner that the token names.
+// The token stays good when that fails. It returns false, and saves nothing,
+// when the token has been used before.
+func (s *Store) Register(ctx context.Context, token string, app db.CreateClientParams) (first bool, err error) {
+	err = s.Transaction(ctx, func(q *db.Queries) error {
+		row, err := q.TakeRegistrationToken(ctx, db.TakeRegistrationTokenParams{ID: token, ClientID: registrationClient})
+		if Missing(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var data registrationToken
+		if err := json.Unmarshal(row.Data, &data); err != nil {
+			return fmt.Errorf("decode a row: %w", err)
+		}
+		first, app.UserID, app.WorkspaceID = true, &row.UserID, data.WorkspaceID
+		_, err = q.CreateClient(ctx, app)
+		return err
+	})
+	return first && err == nil, err
 }
 
 // Client returns the row of a registered client, whatever its state.

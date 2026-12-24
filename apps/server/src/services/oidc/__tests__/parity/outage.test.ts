@@ -1,19 +1,23 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { Browser, type Exchange } from './browser';
+import { Browser } from './browser';
 import {
   answerPages,
   authorizeUrl,
   codeOf,
+  confirmDevice,
   goOn,
+  interactionOf,
   redeem,
+  redeemDevice,
   refresh,
   signIn,
+  startDevice,
   type Tokens,
   tokensOf,
 } from './flows';
-import { APP_URL, startServices } from './services';
+import { startServices } from './services';
 
 const serverUrl = process.env.OIDC_PARITY_DATABASE_URL;
 
@@ -104,23 +108,8 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
   });
 
   it('and a device can still be approved afterwards', async () => {
-    const started = await browser.send('/oidc/device/auth', {
-      form: { client_id: 'lobehub-cli', scope: 'openid profile offline_access' },
-    });
-    const { device_code, user_code } = started.body as Record<string, string>;
-    const secretOf = ({ headers }: Exchange) =>
-      new URL(headers.location, APP_URL).searchParams.get('xsrf')!;
-    const approve = async () => {
-      const opened = await browser.send('/oidc/device');
-      const shown = await browser.send('/oidc/device', {
-        form: { user_code, xsrf: secretOf(opened) },
-      });
-      const confirmed = await browser.send('/oidc/device', {
-        form: { confirm: 'yes', user_code, xsrf: secretOf(shown) },
-      });
-      return answerPages(browser, await goOn(browser, confirmed));
-    };
-
+    const { device_code, user_code } = await startDevice(browser);
+    const approve = async () => answerPages(browser, await confirmDevice(browser, user_code));
     await refusing(
       'UPDATE ON oidc_device_codes FOR EACH ROW WHEN (NEW.user_id IS NOT NULL)',
       async () => {
@@ -128,15 +117,38 @@ describe.skipIf(!serverUrl)('an outage does not sign anyone out', () => {
       },
     );
     expect((await approve()).headers.location).toMatch('/device/success');
-    tokensOf(
-      await browser.send('/oidc/token', {
-        form: {
-          client_id: 'lobehub-cli',
-          device_code,
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-        },
-      }),
+    tokensOf(await redeemDevice(browser, device_code));
+  });
+
+  it('and the answer for a device can be repeated', async () => {
+    const { pool } = running.database;
+    const { device_code, user_code } = await startDevice(browser);
+    const uid = interactionOf(await confirmDevice(browser, user_code))!;
+    const answered = await browser.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    await pool.query('ALTER TABLE oidc_device_codes RENAME TO codes_away');
+    try {
+      await browser.follow(answered);
+    } finally {
+      await pool.query('ALTER TABLE codes_away RENAME TO oidc_device_codes');
+    }
+    const end = await answerPages(browser, await goOn(browser, answered));
+    expect(end.headers.location).toMatch('/device/success');
+    tokensOf(await redeemDevice(browser, device_code));
+  });
+
+  it('and the browser is still signed in', async () => {
+    const id = browser.cookies.get('_session')!.value;
+    const page = await goOn(browser, await browser.send(authorizeUrl({ prompt: 'consent' })));
+    const form = { consent: 'accept', uid: interactionOf(page)! };
+    const answered = await browser.send('/oidc/consent', { form });
+    await refusing('INSERT ON oidc_sessions FOR EACH ROW', async () => {
+      expect((await browser.follow(answered)).headers.location).toMatch('temporarily_unavailable');
+    });
+    const { rows } = await running.database.pool.query(
+      'SELECT id FROM oidc_sessions WHERE id = $1',
+      [id],
     );
+    expect(rows).toHaveLength(1);
   });
 
   it('and a revocation can be repeated', async () => {

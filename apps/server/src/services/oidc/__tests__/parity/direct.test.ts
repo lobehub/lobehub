@@ -6,9 +6,12 @@ import type { Exchange, RequestOptions } from './browser';
 import {
   authorizeUrl,
   codeOf,
+  confirmDevice,
   insertApp,
   interactionOf,
   redeem,
+  redeemDevice,
+  startDevice,
   type Tokens,
   tokensOf,
 } from './flows';
@@ -200,6 +203,15 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     const ends = await Promise.all(Array.from({ length: 6 }, () => person.direct.follow(answered)));
     const codes = ends.filter(({ headers }) => headers.location.includes('code='));
     expect(codes).toHaveLength(1);
+  });
+
+  it('lets a device in, however often the browser brings the answer', async () => {
+    const { web } = openBrowser('user_a');
+    const { device_code, user_code } = await startDevice(web);
+    const uid = interactionOf(await confirmDevice(web, user_code))!;
+    const answered = await web.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    await Promise.all(Array.from({ length: 6 }, () => web.follow(answered)));
+    tokensOf(await redeemDevice(web, device_code));
   });
 
   // Node uses up the code. Here only an answer with tokens does.

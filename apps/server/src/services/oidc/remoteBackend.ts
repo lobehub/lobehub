@@ -22,6 +22,12 @@ type Reference = NonNullable<Parameters<InteractionClient['getInteraction']>[0][
 
 const isNotFound = (error: unknown) => ConnectError.from(error).code === Code.NotFound;
 
+/** An interaction also ends when the browser goes on with an earlier answer. */
+const rethrow = (error: unknown): never => {
+  if (isNotFound(error)) throw new InteractionNotFoundError({ cause: error });
+  throw error;
+};
+
 /**
  * The cookie proves that this browser started the interaction here. An authorization on the OIDC
  * service's own domain leaves no cookie here, so only the address names it, and the service accepts
@@ -41,26 +47,11 @@ const referenceTo = (uid: string): Reference => {
 export class RemoteOidcBackend implements OidcBackend {
   constructor(private readonly client: InteractionClient) {}
 
-  private async find(uid: string) {
-    const interaction = referenceTo(uid);
-    try {
-      return { interaction, response: await this.client.getInteraction({ interaction }) };
-    } catch (error) {
-      if (isNotFound(error)) throw new InteractionNotFoundError({ cause: error });
-      throw error;
-    }
-  }
-
   private async complete(uid: string, answer: Answer) {
-    const { interaction } = await this.find(uid);
-    try {
-      const { continueUrl } = await this.client.completeInteraction({ answer, interaction });
-      return continueUrl;
-    } catch (error) {
-      // The browser has gone on with an earlier answer.
-      if (isNotFound(error)) throw new InteractionNotFoundError({ cause: error });
-      throw error;
-    }
+    const { continueUrl } = await this.client
+      .completeInteraction({ answer, interaction: referenceTo(uid) })
+      .catch(rethrow);
+    return continueUrl;
   }
 
   async approveConsent(uid: string, accountId: string) {
@@ -104,7 +95,9 @@ export class RemoteOidcBackend implements OidcBackend {
   }
 
   async getInteractionDetails(uid: string): Promise<OidcInteraction> {
-    const { response } = await this.find(uid);
+    const response = await this.client
+      .getInteraction({ interaction: referenceTo(uid) })
+      .catch(rethrow);
     return {
       deviceCode: response.forDevice || undefined,
       directUrl: response.directUrl || undefined,

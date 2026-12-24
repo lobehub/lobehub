@@ -10,23 +10,37 @@ import (
 	"time"
 )
 
-const claimDeviceCode = `-- name: ClaimDeviceCode :execrows
-UPDATE oidc_device_codes SET data = $1, updated_at = now()
-WHERE id = $2
+const answerDeviceCode = `-- name: AnswerDeviceCode :execrows
+UPDATE oidc_device_codes SET
+  data = $1,
+  user_id = coalesce($2, user_id),
+  grant_id = coalesce($3, grant_id),
+  updated_at = now()
+WHERE id = $4
   AND consumed_at IS NULL
-  AND user_id IS NULL
+  AND coalesce(data ->> 'accountId', '') = ''
   AND coalesce(data ->> 'error', '') = ''
-  AND coalesce(data ->> 'inFlight', 'false') = 'false'
+  AND ($5::boolean OR coalesce(data ->> 'inFlight', 'false') = 'false')
 `
 
-type ClaimDeviceCodeParams struct {
-	Data []byte
-	ID   string
+type AnswerDeviceCodeParams struct {
+	Data    []byte
+	UserID  *string
+	GrantID *string
+	ID      string
+	Resumed bool
 }
 
-// No rows when the user, or another one, has already answered.
-func (q *Queries) ClaimDeviceCode(ctx context.Context, arg ClaimDeviceCodeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, claimDeviceCode, arg.Data, arg.ID)
+// No rows when there is already an answer, or, unless resumed, when someone is
+// giving one. The user column does not tell: Node fills it before the approval.
+func (q *Queries) AnswerDeviceCode(ctx context.Context, arg AnswerDeviceCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, answerDeviceCode,
+		arg.Data,
+		arg.UserID,
+		arg.GrantID,
+		arg.ID,
+		arg.Resumed,
+	)
 	if err != nil {
 		return 0, err
 	}
