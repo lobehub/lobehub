@@ -238,6 +238,9 @@ func base64Head(data string) string {
 // decodeBase64 is Buffer.from(text, "base64"): it skips what is not in the
 // alphabet and never fails.
 func decodeBase64(text string) []byte {
+	if decoded, err := base64.StdEncoding.DecodeString(text); err == nil {
+		return decoded
+	}
 	text, _, _ = strings.Cut(text, "=")
 	text = strings.Map(func(r rune) rune {
 		switch {

@@ -122,7 +122,7 @@ func (c *conversion) resolveImage(uri string) (*inlineImage, error) {
 	name := uri
 	if mime, data, ok := splitDataURI(uri); ok {
 		original = inlineImage{mime, data}
-		raw, _ = base64.StdEncoding.DecodeString(data)
+		raw = decodeBase64(data)
 		if c.Assets != nil {
 			asset, found = c.Assets.Inline(mime, raw)
 		}

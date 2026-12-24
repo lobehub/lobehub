@@ -1,7 +1,12 @@
 package provider
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
+	"image"
+	"image/png"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,6 +77,45 @@ func TestGatewayModelsUseResponses(t *testing.T) {
 			if err != nil || !strings.HasSuffix(sent.URL, path) {
 				t.Errorf("%s %s: %v %v", gateway, model, sent, err)
 			}
+		}
+	}
+}
+
+// inlined remembers the images that a conversion asks to be made smaller.
+type inlined struct {
+	heldAssets
+	seen [][]byte
+}
+
+func (i *inlined) Inline(_ string, data []byte) (Asset, bool) {
+	i.seen = append(i.seen, data)
+	return Asset{Sent: &Media{MIME: "image/png", Data: []byte("smaller")}}, true
+}
+
+// Buffer.from reads base64 with spaces and with the alphabet for addresses.
+func TestInlineImagesLikeBuffer(t *testing.T) {
+	var out bytes.Buffer
+	if err := png.Encode(&out, image.NewGray(image.Rect(0, 0, 2400, 3))); err != nil {
+		t.Fatal(err)
+	}
+	picture := append(out.Bytes(), 0xFB, 0xEF, 0xBE, 0xFF)
+	for name, text := range map[string]string{
+		"plain":         base64.StdEncoding.EncodeToString(picture),
+		"without end":   base64.RawStdEncoding.EncodeToString(picture),
+		"spaces":        " \t" + base64.StdEncoding.EncodeToString(picture)[:40] + " " + base64.StdEncoding.EncodeToString(picture)[40:],
+		"for addresses": base64.URLEncoding.EncodeToString(picture),
+	} {
+		assets := &inlined{}
+		call := mediaCall("anthropic", "claude-sonnet-4-5", "image_url", assets)
+		call.Payload = js.Obj("model", "claude-sonnet-4-5", "messages", []any{js.Obj("role", "user", "content", []any{
+			js.Obj("type", "image_url", "image_url", js.Obj("url", "data:image/png;base64,"+text)),
+		})})
+		sent, err := Convert(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(assets.seen) != 1 || !bytes.Equal(assets.seen[0], picture) || !bytes.Contains(sent.Body, []byte(base64.StdEncoding.EncodeToString([]byte("smaller")))) {
+			t.Errorf("%s: %d bytes were read of %d", name, len(slices.Concat(assets.seen...)), len(picture))
 		}
 	}
 }
