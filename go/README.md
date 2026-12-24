@@ -10,6 +10,8 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `business`                            | Business Slots: what a deployment may replace                                |
 | `hello/store`                         | Queries, the generated code for them, and `grants.sql`                       |
 | `hello`                               | An example service that uses every layer                                     |
+| `gateway`, `cmd/gateway`              | Carries events to clients, calls to devices ([README](gateway/README.md))    |
+| `agent/`                              | What the gateway and the agent loop share                                    |
 | `testdb`                              | A database for each test, built from the real migrations                     |
 | `gen`, `schema.sql`, `hello/store/db` | Generated. Do not edit                                                       |
 
@@ -58,4 +60,4 @@ cd go && go vet ./... && go test -race -count=1 ./...
 
 `-count=1` matters: Go caches results without noticing a changed migration. The databases are left behind when a run is killed, so use a container that can be thrown away.
 
-Tests that need the database are skipped without the variable, except in CI. Set `GO_TEST_TYPESCRIPT=1` to also run the TypeScript client against the server.
+Tests that need the database are skipped without the variable, except in CI. The gateway and the agent loop also need a disposable Redis 7 in `GO_TEST_REDIS_URL`, and `-tags nodynamic` on every command. Set `GO_TEST_TYPESCRIPT=1` to also run the TypeScript client against the server.

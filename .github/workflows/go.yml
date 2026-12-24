@@ -62,10 +62,12 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
 
       - name: Vet
-        run: go vet ./...
+        run: go vet -tags nodynamic ./...
 
+      # The gateway and the agent loop have a workflow of their own, with Redis.
       - name: Test
-        run: go test -race -count=1 ./...
+        run: >-
+          go list ./... | grep -vE '/go/(agent|gateway|loop|cmd/(gateway|loop-[a-z]+|render-request|replay-turn))(/|$)' | xargs go test -race -count=1
 
   generated:
     name: Generated Files and TypeScript Client
