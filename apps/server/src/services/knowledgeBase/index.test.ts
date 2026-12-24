@@ -23,7 +23,10 @@ vi.mock('@/server/services/knowledgeBaseAccess', () => ({
 
 vi.mock('@/database/models/agentDocuments', () => ({ AgentDocumentModel: vi.fn() }));
 vi.mock('@/database/models/chunk', () => ({ ChunkModel: vi.fn() }));
-vi.mock('@/database/models/document', () => ({ DocumentModel: vi.fn() }));
+vi.mock('@/database/models/document', () => ({
+  DocumentModel: vi.fn(),
+  MAX_DOCUMENT_PARENT_WALK_DEPTH: 512,
+}));
 vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
 vi.mock('@/server/services/ftsSearch', () => ({ createFtsSearchRepo: vi.fn() }));
 vi.mock('../chunk/videoEmbedding', () => ({
@@ -65,6 +68,7 @@ describe('KnowledgeBaseSearchService', () => {
     searchRepoMock = { searchKnowledgeBaseDocuments: vi.fn() };
     documentServiceMock = { parseFile: vi.fn() };
     serverDB = {
+      execute: vi.fn().mockResolvedValue([]),
       query: {
         knowledgeBaseFiles: { findMany: vi.fn().mockResolvedValue([]) },
       },
@@ -98,6 +102,18 @@ describe('KnowledgeBaseSearchService', () => {
         { content: '', error: 'File not found' },
       ]);
       expect(documentServiceMock.parseFile).not.toHaveBeenCalled();
+    });
+
+    it('still returns the content when the folder lookup fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      serverDB.execute.mockRejectedValue(new Error('timeout'));
+      documentModelMock.findById.mockResolvedValue({ content: 'Body', id: 'docs_a', title: 'A' });
+
+      const [file] = await service.getFileContents(['docs_a']);
+
+      expect(file).toMatchObject({ content: 'Body', filename: 'A' });
+      expect(file.path).toBeUndefined();
+      consoleError.mockRestore();
     });
 
     it('reads docs_* directly from documents table without touching files', async () => {
@@ -435,6 +451,7 @@ describe('KnowledgeBaseSearchService', () => {
 
     it('keeps unrelated chapters out of a quoted video answer but retains all search hits', async () => {
       serverDB.query.knowledgeBaseFiles.findMany.mockResolvedValue([{ fileId: 'lecture' }]);
+      serverDB.execute.mockResolvedValue([{ id: 'lecture', path: 'courses/' }]);
       const video = { fileId: 'lecture', fileName: 'lesson.ts' };
       const primary = {
         ...video,
@@ -459,6 +476,7 @@ describe('KnowledgeBaseSearchService', () => {
         service.semanticSearchForChat({ knowledgeIds: ['kb1'], query });
       const result = await query('What are “initial documents”?');
       expect(result.chunks.map((c) => c.id)).toEqual(['intro', 'other']);
+      expect(result.fileResults[0].path).toBe('courses/lesson.ts');
       expect(result.fileResults[0].topChunks.map((c) => c.id)).toEqual(['intro']);
       chunkModelMock.semanticSearchForChat.mockResolvedValue([other, primary]);
       chunkModelMock.searchVideoKeywords.mockResolvedValue([]);

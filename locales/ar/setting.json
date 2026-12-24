@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "منشّط الأدوات والمهارات",
   "tools.builtins.lobe-agent-browser.description": "واجهة سطر أوامر لأتمتة المتصفح للوكلاء الذكيين. تُستخدم للمهام التي تتضمن التفاعل مع المواقع أو تطبيقات Electron مثل التنقل، تعبئة النماذج، النقر، التقاط الصور، استخراج البيانات، تدفقات تسجيل الدخول، والاختبارات الشاملة.",
   "tools.builtins.lobe-agent-browser.title": "متصفح الوكيل",
-  "tools.builtins.lobe-agent-documents.description": "إدارة مستندات الوكيل (عرض، إنشاء، قراءة، تعديل، إزالة، إعادة تسمية) وقواعد التحميل",
-  "tools.builtins.lobe-agent-documents.title": "المستندات",
   "tools.builtins.lobe-agent-management.description": "إنشاء الوكلاء وإدارتهم وتنظيم عملهم",
   "tools.builtins.lobe-agent-management.title": "إدارة الوكلاء",
   "tools.builtins.lobe-agent.description": "قدرات الوكيل المدمجة لـ Lobe: إدارة الخطط والمهام، توزيع الوكلاء الفرعيين، وتحليل الوسائط المرئية",

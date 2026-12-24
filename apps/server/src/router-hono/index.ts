@@ -11,6 +11,7 @@ import composio from './composio';
 import device from './device';
 import devtools from './devtools';
 import { compileRouteTrees, fileRoutes, type RouteModule, routePathOf } from './fileRoutes';
+import oidcHost from './oidc-host';
 import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
 import seoRoutes from './spa/seoRoutes';
@@ -46,6 +47,7 @@ export const routeTemplates = [
   '/api/composio/[...route]',
   '/api/dev/[...route]',
   '/api/device/managed/[...route]',
+  '/api/oidc-host/[...route]',
   '/api/webhooks/[...route]',
   '/api/workflows/[[...route]]',
   ...honoExtensions.mounts.map((mount) => mount.template),
@@ -82,6 +84,7 @@ app.all('/api/acceptance-review/*', (c) => acceptanceReview.fetch(c.req.raw));
 app.all('/api/composio/*', (c) => composio.fetch(c.req.raw));
 app.all('/api/dev/*', (c) => devtools.fetch(c.req.raw));
 app.all('/api/device/managed/*', (c) => device.fetch(c.req.raw));
+app.all('/api/oidc-host/*', (c) => oidcHost.fetch(c.req.raw));
 app.all('/api/webhooks/*', (c) => webhooks.fetch(c.req.raw));
 app.all('/api/workflows', (c) => workflows.fetch(c.req.raw));
 app.all('/api/workflows/*', (c) => workflows.fetch(c.req.raw));

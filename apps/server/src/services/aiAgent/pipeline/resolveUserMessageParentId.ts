@@ -4,6 +4,7 @@ import debug from 'debug';
 import pMap from 'p-map';
 
 import type { MessageModel } from '@/database/models/message';
+import type { VisitorFileOwner } from '@/database/utils/visitorFile';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -259,6 +260,7 @@ export const selectBranchOfMessage = async (
 export interface UserTurnAnchorParams {
   /** Share-visitor runs read the visitor topic under the creator's identity. */
   allowShareVisitor: boolean;
+  attachmentOwner?: VisitorFileOwner;
   clientParentId?: string;
   groupId?: string;
   sessionId?: string | null;
@@ -284,6 +286,7 @@ export const createUserTurnAnchor = (
   >,
   {
     allowShareVisitor,
+    attachmentOwner,
     clientParentId,
     groupId,
     sessionId,
@@ -313,7 +316,7 @@ export const createUserTurnAnchor = (
           // are ones only the UI renders.
           viewModelPluginState: true,
         },
-        { allowShareVisitor },
+        { allowShareVisitor, attachmentOwner },
       );
       return resolveUserMessageParentId(messageModel, {
         clientParentId,

@@ -715,6 +715,20 @@ export default {
   'heterogeneousStatus.entrypoint.description':
     'LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.',
   'heterogeneousStatus.entrypoint.label': 'Launch source',
+  'heterogeneousStatus.install.action': 'Install',
+  'heterogeneousStatus.install.askOwner':
+    'Ask {{owner}} or a workspace owner to install it on {{device}}.',
+  'heterogeneousStatus.install.askWorkspaceOwner':
+    'Ask a workspace owner to install it on {{device}}.',
+  'heterogeneousStatus.install.desc': 'Runs the official installer on {{device}}.',
+  'heterogeneousStatus.install.done': '{{name}} CLI is installed on {{device}}',
+  'heterogeneousStatus.install.failed':
+    '{{name}} CLI could not be installed. You can also run this on {{device}}:',
+  'heterogeneousStatus.install.retry': 'Install again',
+  'heterogeneousStatus.install.running': 'Installing {{name}} CLI on {{device}}…',
+  'heterogeneousStatus.install.runningDesc': 'It keeps going if you leave this page.',
+  'heterogeneousStatus.install.signIn':
+    'If it is not signed in there yet, run `{{command}}` on {{device}} once.',
   'heterogeneousStatus.plan.label': 'Plan',
   'heterogeneousStatus.redetect': 'Re-detect',
   'heterogeneousStatus.unavailable': '{{name}} CLI not found. Please install or configure it.',
@@ -783,6 +797,15 @@ export default {
   'heterogeneousStatus.target.fixed': 'This environment is fixed. Members can’t change it.',
   'heterogeneousStatus.target.overridden':
     'Applies only to you. Other members keep the agent default.',
+  'heterogeneousStatus.update.action': 'Update to {{version}}',
+  'heterogeneousStatus.update.available': 'Update to {{version}}',
+  'heterogeneousStatus.update.busy': 'Topics are running on {{device}}. Update once they finish.',
+  'heterogeneousStatus.update.desc':
+    'Run one of these commands in a terminal on {{device}} to update:',
+  'heterogeneousStatus.update.failed': 'Update failed',
+  'heterogeneousStatus.update.running': 'Updating {{name}} CLI…',
+  'heterogeneousStatus.update.upToDate':
+    '{{name}} CLI is already on the newest version this device can get',
 
   // Connected agent profile config panel (openclaw / hermes)
   'externalAgentConfig.title': 'Connection',
@@ -1837,6 +1860,9 @@ export default {
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',
   'settingAgent.knowledgePage.libraries.desc':
     'Knowledge bases you manage in Library. Switch one off to keep it without searching it.',
+  'settingAgent.knowledgePage.own.title': "{{name}}'s knowledge base",
+  'settingAgent.knowledgePage.own.desc':
+    'What it writes and what you put in here. It can always read and change this one.',
   'settingAgent.knowledgePage.libraries.empty': 'No knowledge base attached yet',
   'settingAgent.knowledgePage.files.count_one': '{{count}} file',
   'settingAgent.knowledgePage.files.count_other': '{{count}} files',
@@ -2545,6 +2571,7 @@ When I am ___, I need ___
   'storageOverage.payOnce.subscribeTitle': 'Switch to a monthly or yearly plan',
   'storageOverage.quota.action': 'Get more storage',
   'storageOverage.quota.askOwner': 'Ask a workspace owner to get more storage.',
+  'storageOverage.quota.fileBilled': '{{size}} over the included storage, billed as pay-as-you-go.',
   'storageOverage.quota.fileFull':
     'File storage is full. New uploads will fail until you free up space or get more storage.',
   'storageOverage.quota.fileNearlyFull':
@@ -3373,6 +3400,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.confirm.addSeats_other':
     'Add {{count}} extra seats now. You pay a prorated amount for the rest of this billing period.',
   'workspace.billingPage.unifiedPlans.confirm.cancel': 'Cancel',
+  'workspace.billingPage.unifiedPlans.confirm.cancelsPending':
+    'Confirming cancels the change already scheduled.',
   'workspace.billingPage.unifiedPlans.confirm.downgrade':
     'Switch to {{plan}} at the end of this billing period. Until then the current plan stays active.',
   'workspace.billingPage.unifiedPlans.confirm.dueNow': 'Due now',
@@ -3406,6 +3435,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.legacy.renewsNoTarget':
     'It keeps its current price until it renews on {{date}}.',
   'workspace.billingPage.unifiedPlans.legacy.title': 'Current plan: Workspace {{plan}} (legacy)',
+  'workspace.billingPage.unifiedPlans.pending.upgradeNote':
+    'You can still upgrade at any time and pay only the difference for the rest of this period. That cancels the scheduled change.',
   'workspace.billingPage.unifiedPlans.seats.addHint_one':
     'Adds {{count}} seat now, with a prorated charge for this billing period.',
   'workspace.billingPage.unifiedPlans.seats.addHint_other':
@@ -5008,8 +5039,8 @@ When I am ___, I need ___
     'Configure agent metadata, model settings, plugins, and the system prompt',
   'tools.builtins.builtin-agent-builder.title': 'Agent builder',
   'tools.builtins.lobe-agent-documents.description':
-    'Manage agent-scoped documents (list, create, read, edit, remove, rename) and load rules. Not for your uploaded files — see knowledge base for those.',
-  'tools.builtins.lobe-agent-documents.title': 'Documents',
+    "Read and write the agent's own knowledge base, and organize your other ones. When this is off, the agent can still use the knowledge bases you attached.",
+  'tools.builtins.lobe-agent-documents.title': 'Knowledge base',
   'tools.builtins.lobe-agent-management.description': 'Create, manage, and orchestrate AI agents',
   'tools.builtins.lobe-agent-management.title': 'Agent management',
   'tools.builtins.lobe-agent.description':

@@ -5,7 +5,7 @@ import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
-import { ChannelIdentifier } from '@lobechat/const';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import type {
   LobeToolManifest,
   OperationSkillSet,
@@ -32,6 +32,8 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
+import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import type { ServerUserMemoryConfig } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
@@ -46,13 +48,18 @@ import { applyEvalGateToToolSet } from '../evalGate';
 import { pruneRegeneratedBranch } from '../pruneRegeneratedBranch';
 import { resolveDeviceWorkingDirectoryConfig } from '../resolveDeviceWorkingDirectory';
 import { applyShareGateToToolSet } from '../shareGate';
+import { stripApisFromTool } from '../shareGate/toolSetMutation';
 import type {
   BindTopicWorkingDirectoryParams,
   ExecRunContext,
   InternalExecAgentParams,
   ResolvedWorkspaceInit,
 } from '../types';
-import { isWorkspaceCacheFresh, upsertWorkspaceScan } from '../workspaceInitCache';
+import {
+  isSelectedSkillMissing,
+  isWorkspaceCacheFresh,
+  upsertWorkspaceScan,
+} from '../workspaceInitCache';
 import { buildArtboardCommentsPrompt } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
@@ -84,8 +91,10 @@ export interface HistoryLoaderInput {
 export const createHistoryMessagesLoader = (
   deps: {
     db: LobeChatDatabase;
+    isolatedVisitorUserId?: string;
     isShareVisitorRun: boolean;
     messageModel: MessageModel;
+    shareGate?: InternalExecAgentParams['shareGate'];
     userId: string;
     workspaceId?: string;
   },
@@ -101,10 +110,6 @@ export const createHistoryMessagesLoader = (
     selfMessageIds,
   } = input;
 
-  // Resolve file URLs before visual tool activation checks and context build.
-  const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
-  const postProcessUrl = (path: string | null, file: { id?: string | null }) =>
-    fileService.getFileAccessUrl({ id: file.id, url: path });
   let historyMessagesCache: any[] | undefined;
   // The run's own topic was resolved and authorized upstream (a share visitor
   // run reaches here through `findVisitorTopicOrThrow`), and it executes under
@@ -116,15 +121,40 @@ export const createHistoryMessagesLoader = (
   // case that guard is ever bypassed or a future call site skips it — without
   // it, a non-share run pointed at a leaked visitor topicId would still load
   // the visitor's transcript into the owner's model context.
-  const historyQueryOptions = { allowShareVisitor: deps.isShareVisitorRun, postProcessUrl };
-  // Group runs must scope the query by `groupId`: without it `query()` falls
-  // into its standard branch (`groupId IS NULL`) and returns none of the group
-  // conversation, so a group supervisor's run starts with no history and loses
-  // everything derived from it (e.g. cross-operation tool-activation restore).
+  const allowShareVisitor = deps.isShareVisitorRun;
 
   return async () => {
     if (historyMessagesCache) return historyMessagesCache;
 
+    // A visitor may continue the conversation, but not replay file URLs, tool
+    // results or rich message metadata resolved with the owner's credentials.
+    if (deps.isolatedVisitorUserId) {
+      if (!appContext?.topicId) return [];
+      const messages =
+        priorMessages ??
+        (await deps.messageModel.query(
+          { skipWorks: true, topicId: appContext.topicId },
+          { allowShareVisitor },
+        ));
+      historyMessagesCache = projectIsolatedVisitorMessages(messages).filter(
+        ({ id }) => !selfMessageIds.has(id),
+      );
+      return historyMessagesCache;
+    }
+
+    // Resolve file URLs before visual tool activation checks and context build.
+    const attachmentOwner = visitorFileOwner(deps.shareGate);
+    const owner = attachmentOwner ?? deps;
+    const fileService = new FileService(deps.db, owner.userId, owner.workspaceId);
+    const postProcessUrl = (path: string | null, file: { id?: string | null }) =>
+      attachmentOwner
+        ? fileService.createCachedPreSignedUrlForPreview(path)
+        : fileService.getFileAccessUrl({ id: file.id, url: path });
+    const historyQueryOptions = { allowShareVisitor, attachmentOwner, postProcessUrl };
+    // Group runs must scope the query by `groupId`: without it `query()` falls
+    // into its standard branch (`groupId IS NULL`) and returns none of the group
+    // conversation, so a group supervisor's run starts with no history and loses
+    // everything derived from it (e.g. cross-operation tool-activation restore).
     if (existingMessageIds.length > 0) {
       const messages = await deps.messageModel.query(
         {
@@ -144,7 +174,7 @@ export const createHistoryMessagesLoader = (
       // must be the PRIOR turns only; the current prompt is appended separately
       // as the in-memory `userMessage`, so leaving it in would double-count it.
       const messages = priorMessages
-        ? await resolveMessageFileUrls(priorMessages, (file) => fileService.getFileAccessUrl(file))
+        ? await resolveMessageFileUrls(priorMessages, (file) => postProcessUrl(file.url, file))
         : await deps.messageModel.query(
             {
               groupId: appContext?.groupId ?? undefined,
@@ -277,6 +307,8 @@ const resolveWorkspaceInit = async (
      * device is never scanned: only a cached scan is served.
      */
     deviceWaking?: boolean;
+    /** Skills this turn's request selected. */
+    selectedSkillIds?: string[];
     topicId: string;
   },
 ): Promise<ResolvedWorkspaceInit> => {
@@ -366,7 +398,12 @@ const resolveWorkspaceInit = async (
     const needsApproval =
       !!params.desktopConnection &&
       (cached?.workspaceScannedAt ?? 0) < Date.parse(params.desktopConnection.connectedAt);
-    if (!needsApproval && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
+    // A skill picked for this turn that the cached scan lacks was installed
+    // after it. Serving the cache would run the turn without that skill.
+    const mustScan =
+      needsApproval ||
+      (!!cached?.workspace && isSelectedSkillMissing(cached.workspace, params.selectedSkillIds));
+    if (!mustScan && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
       log('execAgent: reusing cached workspace init for %s', boundCwd);
       return { ...resolved, workspace: cached.workspace };
     }
@@ -437,7 +474,7 @@ const resolveWorkspaceInit = async (
     // that read the same stale entry would each schedule their own 30s walk
     // and the same writeback. One of them wins the claim for the length of a
     // scan; the others leave the refresh to it.
-    if (!needsApproval && cached?.workspace) {
+    if (!mustScan && cached?.workspace) {
       log('execAgent: serving stale workspace init for %s, refreshing in background', boundCwd);
       afterUnscoped(async () => {
         try {
@@ -493,6 +530,7 @@ export const prepareOperation = async (
     agentConfig,
     appContext,
     assistantMessageId,
+    isolatedVisitorUserId,
     model,
     parentMessageId,
     prompt,
@@ -656,7 +694,7 @@ export const prepareOperation = async (
             coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
           })
         : // A coordinator in a Channel outside its project still relays hand-offs there.
-          toolsResult.enabledToolIds?.includes(ChannelIdentifier)
+          !isolatedVisitorUserId && toolsResult.enabledToolIds?.includes(ChannelIdentifier)
           ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
           : undefined,
       toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
@@ -689,6 +727,7 @@ export const prepareOperation = async (
       agencyConfig: agentConfig.agencyConfig ?? undefined,
       desktopConnection: desktopConnectionForWorkspace,
       deviceWaking: !activeDeviceId && !!wakingDeviceId,
+      selectedSkillIds: input.selectedSkillIds,
       topicId,
     }),
   );
@@ -700,7 +739,7 @@ export const prepareOperation = async (
   // is suppressed on eval turns as well).
   const expertiseAgentId = appContext?.agentSignal?.agentId ?? resolvedAgentId;
   const expertisePromise =
-    ctx.trigger !== RequestTrigger.Eval
+    !isolatedVisitorUserId && ctx.trigger !== RequestTrigger.Eval
       ? started(
           (async () => {
             try {
@@ -797,7 +836,9 @@ export const prepareOperation = async (
   // Re-check historical activations against this run's tool-mode and model
   // gates. manifestMap is intentionally broader for discovery and must not
   // by itself authorize a tool in chat/custom mode or without function calls.
-  const historicalActivatedToolIds = extractActivatedToolIdsFromMessages(allMessages) ?? [];
+  const historicalActivatedToolIds = isolatedVisitorUserId
+    ? []
+    : (extractActivatedToolIdsFromMessages(allMessages) ?? []);
   const activatableToolIds =
     toolsEngine && historicalActivatedToolIds.length > 0
       ? toolsEngine.generateToolsDetailed({
@@ -820,37 +861,32 @@ export const prepareOperation = async (
   // from executing, with the CREATOR's credentials) a creator-connected tool
   // that was never in `shareConfig.toolGrants`. Mutates the discovery maps
   // in place, so the `toolSet` handed to `createOperation` is the pruned one.
-  if (shareGate) {
-    applyShareGateToToolSet(
-      {
-        activatableToolIds,
-        enabledToolIds: toolsResult.enabledToolIds,
-        executorMap: discovery.toolExecutorMap,
-        manifestMap: discovery.toolManifestMap,
-        sourceMap: discovery.toolSourceMap,
-        tools,
-      },
-      shareGate,
-    );
+  const toolSet = {
+    activatableToolIds,
+    enabledToolIds: toolsResult.enabledToolIds,
+    executorMap: discovery.toolExecutorMap,
+    manifestMap: discovery.toolManifestMap,
+    sourceMap: discovery.toolSourceMap,
+    tools,
+  };
+  if (shareGate) applyShareGateToToolSet(toolSet, shareGate);
+  if (isolatedVisitorUserId) {
+    // The dispatcher selected exactly one builtin. Strip every other API,
+    // including APIs introduced after this policy was written, from both surfaces.
+    const manifest: LobeToolManifest | undefined = toolSet.manifestMap[ChannelIdentifier];
+    if (!manifest?.api.some(({ name }) => name === ChannelApiName.postMessage))
+      throw new Error('Channel post tool unavailable');
+    const blocked = manifest.api
+      .map(({ name }) => name)
+      .filter((name) => name !== ChannelApiName.postMessage);
+    stripApisFromTool(toolSet, ChannelIdentifier, new Set(blocked));
   }
 
   // Eval attempts stay inside the case's environment the same way: whatever
   // discovery merged in (always-on builtins, every plugin the account holds
   // for other cases) is pruned to the attempt's allowlist here, so neither the
   // first step nor a later `lobe-activator` call can reach past it.
-  if (input.evalAllowedTools) {
-    applyEvalGateToToolSet(
-      {
-        activatableToolIds,
-        enabledToolIds: toolsResult.enabledToolIds,
-        executorMap: discovery.toolExecutorMap,
-        manifestMap: discovery.toolManifestMap,
-        sourceMap: discovery.toolSourceMap,
-        tools,
-      },
-      input.evalAllowedTools,
-    );
-  }
+  if (input.evalAllowedTools) applyEvalGateToToolSet(toolSet, input.evalAllowedTools);
 
   log('execAgent: prepared evalContext for executor');
 
@@ -973,22 +1009,24 @@ export const prepareOperation = async (
   }
 
   // 18. Build OperationSkillSet via SkillEngine (see `buildOperationSkillSet`).
-  const operationSkillSet = await buildOperationSkillSet(deps, {
-    activeDeviceId,
-    agentConfig,
-    agentPlugins,
-    autoSkillIds: ctx.autoSkillIds,
-    cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
-    implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
-    disabledPluginIds,
-    executionPlan,
-    prompt,
-    resolvedAgentId,
-    selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),
-    shareGate,
-    taskId: input.taskId,
-    workspaceInit,
-  });
+  const operationSkillSet = isolatedVisitorUserId
+    ? undefined
+    : await buildOperationSkillSet(deps, {
+        activeDeviceId,
+        agentConfig,
+        agentPlugins,
+        autoSkillIds: ctx.autoSkillIds,
+        cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
+        implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
+        disabledPluginIds,
+        executionPlan,
+        prompt,
+        resolvedAgentId,
+        selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),
+        shareGate,
+        taskId: input.taskId,
+        workspaceInit,
+      });
 
   await persistSelectedContext({
     message: !runFromHistory ? userMessage : undefined,
@@ -1000,14 +1038,7 @@ export const prepareOperation = async (
   // 18b. A run with no skill to offer starts without the skill APIs of
   // `builtin-skills`; its sandbox shell and `exportFile` stay. The full manifest
   // waits in `deferredManifestMap` until a skill is installed mid-run.
-  const skillsToolSet: DeferUnusedSkillsToolParams['toolSet'] = {
-    activatableToolIds,
-    enabledToolIds: toolsResult.enabledToolIds,
-    executorMap: discovery.toolExecutorMap,
-    manifestMap: discovery.toolManifestMap,
-    sourceMap: discovery.toolSourceMap,
-    tools,
-  };
+  const skillsToolSet: DeferUnusedSkillsToolParams['toolSet'] = toolSet;
   if (
     deferUnusedSkillsTool({
       agentChatConfig: agentConfig.chatConfig,

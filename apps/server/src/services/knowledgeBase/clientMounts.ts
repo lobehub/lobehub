@@ -1,3 +1,4 @@
+import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import {
   KnowledgeBaseApiName,
   KnowledgeBaseIdentifier,
@@ -28,6 +29,7 @@ export const resolveClientSearchMounts = async (
   const message = await ctx.messageModel.findById(input.toolMessageId);
   if (
     !message?.agentId ||
+    (input.agentId !== undefined && input.agentId !== message.agentId) ||
     message.role !== 'tool' ||
     message.workspaceId !== workspaceId ||
     message.userId !== userId
@@ -41,7 +43,8 @@ export const resolveClientSearchMounts = async (
     plugin.userId !== userId ||
     plugin.workspaceId !== workspaceId ||
     !plugin.identifier ||
-    normalizeBuiltinToolIdentifier(plugin.identifier) !== KnowledgeBaseIdentifier ||
+    (plugin.identifier !== AgentDocumentsIdentifier &&
+      normalizeBuiltinToolIdentifier(plugin.identifier) !== KnowledgeBaseIdentifier) ||
     plugin.apiName !== KnowledgeBaseApiName.searchKnowledgeBase ||
     !plugin.arguments
   )

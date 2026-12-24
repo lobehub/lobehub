@@ -13,14 +13,18 @@ const createRuntime = (searchResult: Record<string, unknown> = emptySearch) => {
 };
 
 describe('KnowledgeBaseExecutionRuntime.searchKnowledgeBase', () => {
-  it('binds a client search to its persisted tool message', async () => {
+  it('binds a client search to its running agent and persisted tool message', async () => {
     const { ragService, runtime } = createRuntime();
     await runtime.searchKnowledgeBase(
       { query: 'release date' },
-      { messageId: 'tool-1', knowledgeBaseIds: ['kb'] },
+      { agentId: 'agent-running', messageId: 'tool-1', knowledgeBaseIds: ['kb'] },
     );
     expect(ragService.semanticSearchForChat).toHaveBeenCalledWith(
-      expect.objectContaining({ toolMessageId: 'tool-1' }),
+      expect.objectContaining({
+        agentId: 'agent-running',
+        knowledgeIds: ['kb'],
+        toolMessageId: 'tool-1',
+      }),
       undefined,
     );
   });
@@ -49,6 +53,17 @@ describe('KnowledgeBaseExecutionRuntime.searchKnowledgeBase', () => {
     expect(ragService.semanticSearchForChat).not.toHaveBeenCalled();
     expect(result.content).toContain('No enabled knowledge base is in this agent');
     expect(result.state).toMatchObject({ scope: 'none' });
+  });
+
+  it('hands the running agent over to the search service', async () => {
+    const { ragService, runtime } = createRuntime();
+
+    await runtime.searchKnowledgeBase({ query: 'refund policy' }, { agentId: 'agent-running' });
+
+    expect(ragService.semanticSearchForChat).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-running' }),
+      undefined,
+    );
   });
 
   it('keeps the "no relevant files" message when an attached knowledge base has no match', async () => {

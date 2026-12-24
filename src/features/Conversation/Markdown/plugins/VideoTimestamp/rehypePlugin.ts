@@ -1,3 +1,4 @@
+import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import {
   KnowledgeBaseApiName,
   KnowledgeBaseIdentifier,
@@ -46,7 +47,8 @@ export const findVideoCitation = (
     if (
       message.role === 'tool' &&
       message.plugin?.identifier &&
-      normalizeBuiltinToolIdentifier(message.plugin.identifier) === KnowledgeBaseIdentifier &&
+      (message.plugin.identifier === AgentDocumentsIdentifier ||
+        normalizeBuiltinToolIdentifier(message.plugin.identifier) === KnowledgeBaseIdentifier) &&
       message.plugin.apiName === KnowledgeBaseApiName.searchKnowledgeBase &&
       !message.pluginError
     ) {

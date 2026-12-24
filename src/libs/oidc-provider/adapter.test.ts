@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DrizzleAdapter } from './adapter';
 
+const mockLog = vi.hoisted(() => vi.fn());
+
 vi.mock('debug', () => ({
-  default: () => vi.fn(),
+  default: () => mockLog,
 }));
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
@@ -322,6 +324,157 @@ describe('OIDCAdapter (DrizzleAdapter)', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('logging without payloads', () => {
+    const TOKEN_ID = 'opaque-token-id-that-is-the-bearer-value';
+    const USER_CODE = 'BCDFGHJK';
+    const SECRETS = [TOKEN_ID, USER_CODE, 'xsrf-secret-value', 'cookie-value'];
+
+    /**
+     * What drizzle throws for a failed statement: its message lists the parameters and the
+     * Postgres error underneath puts the failing row in `detail`.
+     */
+    const dbError = () => {
+      const cause = Object.assign(new Error('null value in column "user_id" violates not-null'), {
+        code: '23502',
+        detail: `Failing row contains (${TOKEN_ID}, {"state":{"secret":"xsrf-secret-value"}}).`,
+      });
+      return Object.assign(
+        new Error(`Failed query: insert ...\nparams: ${TOKEN_ID},${USER_CODE},cookie-value`),
+        { cause, params: [TOKEN_ID, USER_CODE, 'cookie-value'] },
+      );
+    };
+
+    const failingDb = () => {
+      const fail = () => Promise.reject(dbError());
+      const chain: any = {
+        from: vi.fn(() => chain),
+        limit: vi.fn(fail),
+        onConflictDoUpdate: vi.fn(fail),
+        set: vi.fn(() => chain),
+        // `values()` is awaited directly by the Client insert, and chained into an upsert elsewhere.
+        values: vi.fn(() => {
+          const pending = fail();
+          pending.catch(() => {}); // an upsert awaits `onConflictDoUpdate` instead
+          return Object.assign(pending, { onConflictDoUpdate: vi.fn(fail) });
+        }),
+        where: vi.fn(() => chain),
+      };
+      return {
+        delete: vi.fn(() => ({ where: vi.fn(fail) })),
+        insert: vi.fn(() => chain),
+        select: vi.fn(() => chain),
+        transaction: vi.fn(fail),
+        update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(fail) })) })),
+      };
+    };
+
+    const written = (calls: unknown[][]) =>
+      calls
+        .flat()
+        .map((arg) =>
+          arg instanceof Error ? `${arg.message} ${arg.stack}` : (JSON.stringify(arg) ?? ''),
+        )
+        .join('\n');
+
+    const expectNoSecrets = (text: string) => {
+      for (const secret of SECRETS) expect(text).not.toContain(secret);
+    };
+
+    it.each([
+      [
+        'upsert',
+        (a: any) =>
+          a.upsert(
+            TOKEN_ID,
+            {
+              accountId: 'user_1',
+              clientId: 'client',
+              cookie: 'cookie-value',
+              userCode: USER_CODE,
+            },
+            60,
+          ),
+      ],
+      ['destroy', (a: any) => a.destroy(TOKEN_ID)],
+      ['consume', (a: any) => a.consume(TOKEN_ID)],
+      ['revokeByGrantId', (a: any) => a.revokeByGrantId(TOKEN_ID)],
+    ])(
+      '%s throws and logs only the model, an id prefix and the error code',
+      async (operation, call) => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const adapter = new DrizzleAdapter('AccessToken', failingDb() as any);
+
+        const error = await call(adapter).then(
+          () => undefined,
+          (rejection: unknown) => rejection as Error & Record<string, unknown>,
+        );
+
+        expect(error).toMatchObject({ code: '23502', model: 'AccessToken', operation });
+        expect(error?.cause).toBeUndefined();
+        expectNoSecrets(`${error?.message} ${error?.stack} ${JSON.stringify(error)}`);
+
+        const logged = written(consoleError.mock.calls);
+        expect(logged).toContain(`OIDC adapter ${operation} failed (model=AccessToken id=opaque…`);
+        expect(logged).toContain('code=23502');
+        expectNoSecrets(logged);
+        expectNoSecrets(written(mockLog.mock.calls));
+      },
+    );
+
+    it('logs a failed Client registration without the client secret', async () => {
+      mockEncrypt.mockResolvedValueOnce('encrypted-client-secret');
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const adapter = new DrizzleAdapter('Client', failingDb() as any);
+
+      await expect(
+        adapter.upsert(
+          'lca_client',
+          { client_secret: 'xsrf-secret-value', lobehub_owner_user_id: 'user_1' },
+          0,
+        ),
+      ).rejects.toMatchObject({ code: '23502', model: 'Client' });
+
+      const logged = written(consoleError.mock.calls);
+      expectNoSecrets(logged);
+      expect(logged).not.toContain('encrypted-client-secret');
+    });
+
+    it.each([
+      ['find', 'AccessToken', (a: any) => a.find(TOKEN_ID)],
+      ['findByUserCode', 'DeviceCode', (a: any) => a.findByUserCode(USER_CODE)],
+      ['findByUid', 'Session', (a: any) => a.findByUid(TOKEN_ID)],
+      ['findSessionByUserId', 'Session', (a: any) => a.findSessionByUserId('user_1')],
+    ])('%s returns nothing and logs no secret on failure', async (operation, model, call) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const adapter = new DrizzleAdapter(model, failingDb() as any);
+
+      await expect(call(adapter)).resolves.toBeUndefined();
+
+      const logged = written(consoleError.mock.calls);
+      expect(logged).toContain(`OIDC adapter ${operation} failed (model=${model}`);
+      expect(logged).toContain('code=23502');
+      expectNoSecrets(logged);
+      expectNoSecrets(written(mockLog.mock.calls));
+    });
+
+    it('never hands a payload or a stored record to the debug log', async () => {
+      const row = { data: { state: { secret: 'xsrf-secret-value' } }, id: TOKEN_ID };
+      const adapter = new DrizzleAdapter('Session', createSelectDb([row]) as any);
+      await adapter.find(TOKEN_ID);
+      await adapter.findSessionByUserId('user_1');
+
+      const { db } = createUpsertDb();
+      await new DrizzleAdapter('Session', db as any).upsert(
+        TOKEN_ID,
+        { accountId: 'user_1', cookie: 'cookie-value', state: { secret: 'xsrf-secret-value' } },
+        60,
+      );
+
+      expect(mockLog).toHaveBeenCalled();
+      expectNoSecrets(written(mockLog.mock.calls));
     });
   });
 });

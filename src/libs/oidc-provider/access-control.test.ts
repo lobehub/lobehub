@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   oidcAccessTokens,
   oidcAuthorizationCodes,
@@ -18,12 +19,39 @@ import {
   revokeOIDCArtifactsByUserId,
 } from './access-control';
 
+const mocks = vi.hoisted(() => ({
+  service: undefined as undefined | { revokeUser: () => unknown },
+}));
+vi.mock('./service', () => ({ oidcServiceClient: () => mocks.service }));
+
 describe('OIDC access control', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   describe('revokeOIDCArtifactsByUserId', () => {
+    it('deletes the rows itself when the OIDC service cannot', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const db = { transaction: vi.fn() };
+      const revoke = () =>
+        revokeOIDCArtifactsByUserId(
+          db as unknown as Parameters<typeof revokeOIDCArtifactsByUserId>[0],
+          'user-1',
+        );
+      try {
+        mocks.service = { revokeUser: vi.fn().mockResolvedValue({}) };
+        await revoke();
+        expect(db.transaction).not.toHaveBeenCalled();
+
+        mocks.service = { revokeUser: vi.fn().mockRejectedValue(new Error('unavailable')) };
+        await revoke();
+        expect(db.transaction).toHaveBeenCalledOnce();
+      } finally {
+        mocks.service = undefined;
+        error.mockRestore();
+      }
+    });
+
     it('deletes all token and session artifacts for a user', async () => {
       const where = vi.fn().mockResolvedValue({ rowCount: 1 });
       const delete_ = vi.fn(() => ({ where }));

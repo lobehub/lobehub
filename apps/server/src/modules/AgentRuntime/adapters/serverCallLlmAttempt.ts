@@ -22,7 +22,6 @@ import {
 } from '@lobechat/model-runtime';
 import { createStreamExecutionError as createStreamExecutionErrorBase } from '@lobechat/model-runtime/errors';
 import type {
-  AgentShareVisitorIds,
   ChatImageItem,
   ChatToolPayload,
   GroundingSearch,
@@ -31,6 +30,7 @@ import type {
   ModelPerformance,
   ModelReasoning,
   ModelUsage,
+  SpendOrigin,
 } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 
@@ -81,17 +81,8 @@ export const createLlmStepTimeoutError = (provider: string) =>
 export const isLlmStepTimeoutError = (error: unknown): boolean =>
   (error as { errorType?: unknown } | null)?.errorType === AgentRuntimeErrorType.LlmStepTimeout;
 
-interface CreateServerCallLlmAttemptInput {
-  /**
-   * Shared-agent attribution for a visitor run. The call is billed to the
-   * share's CREATOR, so without this the spend row is indistinguishable from
-   * the creator's own usage. Only ids — never the share's tool/memory grants;
-   * the caller projects with `toAgentShareVisitorIds`.
-   */
-  agentShareVisitorIds?: AgentShareVisitorIds;
+interface CreateServerCallLlmAttemptInput extends Omit<SpendOrigin, 'trigger'> {
   attempt: number;
-  /** See `RuntimeExecutorContext.billingAgentId`. */
-  billingAgentId?: string;
   blobStore?: BlobStore;
   chatPayload: ChatStreamPayload;
   /** Client IP of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
@@ -163,7 +154,8 @@ export class ServerCallLlmAttempt {
   private readonly enforceInvocationDeadline: boolean;
 
   constructor({
-    agentShareVisitorIds,
+    agentShare,
+    visitorShare,
     attempt,
     billingAgentId,
     blobStore,
@@ -201,7 +193,8 @@ export class ServerCallLlmAttempt {
     this.provider = provider;
     this.resolved = resolved;
     this.runtimeMetadata = {
-      agentShare: agentShareVisitorIds,
+      agentShare,
+      visitorShare,
       billingAgentId,
       clientIp,
       operationId: ctx.operationId,
@@ -374,7 +367,9 @@ export class ServerCallLlmAttempt {
       getToolActivationContext: this.getToolActivationContext,
       metadata: this.runtimeMetadata,
       signal: this.resolveSignal(),
-      user: this.ctx.userId,
+      user: this.ctx.agentShareVisitor?.visitorScope
+        ? this.ctx.agentShareVisitor.visitorUserId
+        : this.ctx.userId,
     };
     const response = await this.modelRuntime.chat(this.chatPayload, chatOptions);
 

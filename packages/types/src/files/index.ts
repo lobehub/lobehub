@@ -50,6 +50,94 @@ export enum FileSource {
 }
 
 /**
+ * What a file belongs to. Every file references exactly one object, recorded
+ * when it is uploaded: `library` is the user's own material (the Drive,
+ * knowledge bases, folders); the others are attachments of the object they were
+ * uploaded for. A file without a ref type predates refs and is treated as
+ * `library`.
+ */
+export const FILE_REF_TYPES = [
+  'library',
+  'message',
+  'channel_message',
+  'document',
+  'avatar',
+  'generation',
+  'other',
+] as const;
+export type FileRefType = (typeof FILE_REF_TYPES)[number];
+
+/**
+ * The object behind an `avatar` or `other` ref, kept in `files.metadata.refKind`
+ * so the place that uses the file can be named and opened.
+ */
+export const FILE_REF_KINDS = [
+  // avatar
+  'agent',
+  'chat_group',
+  'knowledge_base',
+  'oauth_app',
+  'project',
+  'user',
+  'workspace',
+  // other
+  'acceptance',
+  'artboard',
+  'canvas',
+  'feedback',
+  'memory',
+  'sandbox',
+  'skill',
+] as const;
+export type FileRefKind = (typeof FILE_REF_KINDS)[number];
+
+/**
+ * The ref a client upload names. It never carries the owning object's id: the
+ * server binds that when it saves the object. `kind` names the object behind
+ * `avatar` and `other` (agent, workspace, meeting, …), kept in
+ * `files.metadata.refKind`.
+ */
+export interface FileUploadRef {
+  kind?: FileRefKind;
+  type: FileRefType;
+}
+
+/**
+ * A file's ref. `id` is the owning object's id, empty for `library` and for an
+ * ref that does not exist yet at upload time (a message not yet sent); it is
+ * bound once that object is created.
+ */
+export interface FileRef extends FileUploadRef {
+  id?: string | null;
+}
+
+/** The ref of a file the user put in their library. */
+export const LIBRARY_FILE_REF: FileRef = { type: 'library' };
+
+const SOURCE_REF_TYPES: Partial<Record<string, FileRefType>> = {
+  [FileSource.Acceptance]: 'other',
+  [FileSource.AgentDocument]: 'document',
+  [FileSource.Artboard]: 'other',
+  [FileSource.Canvas]: 'other',
+  [FileSource.ChatAttachment]: 'message',
+  [FileSource.ImageGeneration]: 'generation',
+  [FileSource.Meeting]: 'other',
+  [FileSource.MusicGeneration]: 'generation',
+  [FileSource.PageEditor]: 'document',
+  [FileSource.Skill]: 'other',
+  [FileSource.ToolResult]: 'message',
+  [FileSource.VideoGeneration]: 'generation',
+};
+
+/**
+ * The ref type a file's `source` names, for a file whose writer named no
+ * ref (an older client, an operation-token upload, a file from before refs);
+ * `undefined` when the source says nothing about what the file belongs to.
+ */
+export const refTypeOfSource = (source: string | null | undefined): FileRefType | undefined =>
+  source ? SOURCE_REF_TYPES[source] : undefined;
+
+/**
  * Sources whose files are attachments of some other surface rather than library
  * resources. They stay fully readable through the surface that owns them (an
  * acceptance report renders its evidence via `verify_evidence.file_id`, and an
@@ -109,3 +197,4 @@ export interface FileItem {
 
 export * from './list';
 export * from './upload';
+export * from './usage';

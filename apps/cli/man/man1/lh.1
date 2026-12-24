@@ -16,7 +16,7 @@ lh \- LobeHub CLI \- manage and connect to LobeHub services
 [\fIOPTION\fR]...
 [\fICOMMAND\fR]
 .SH DESCRIPTION
-lh is the command\-line interface for LobeHub. It provides authentication, device gateway connectivity, content generation, resource search, and management commands for agents, files, models, providers, plugins, knowledge bases, threads, topics, and related resources.
+lh is the command\-line interface for LobeHub. It provides authentication, device gateway connectivity, content generation, resource search, and management commands for agents, files, models, providers, connectors, knowledge bases, threads, topics, and related resources.
 .PP
 For command-specific manuals, use the built-in manual command:
 .PP
@@ -91,6 +91,9 @@ Open a directory in LobeHub Desktop (like `code .`)
 .TP
 .B bot
 Manage bot integrations
+.TP
+.B brief
+Tell the user something on their home page: what needs them, or what happened
 .TP
 .B artboard
 Lay out a requirement on a project artboard (same ops as the builtin\-artboard tool)
@@ -169,9 +172,6 @@ Manage dashboards (boards of monitoring widgets)
 .TP
 .B widget
 Build monitoring widgets: sandboxed scripts rendered as dashboard cards
-.TP
-.B legacy\-plugin
-List, search, or uninstall legacy 1.0 plugins (user_installed_plugins). Add MCP servers with lh connector add
 .TP
 .B connector
 Manage MCP connectors (user connectors and their synced tools) Alias: mcp.

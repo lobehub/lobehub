@@ -21,6 +21,14 @@ const log = debug('lobe-oidc:clear-session');
  * Session verification and cleanup are delegated to the shared OIDC session service.
  */
 export async function POST(request: RouteRequest) {
+  const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
+  // Also when the session could not be deleted: the browser must not go on with it.
+  const answer = (body: Record<string, unknown>) => {
+    const response = Response.json({ ok: true, ...body });
+    for (const cookieWrite of cookieWrites) appendSetCookie(response, ...cookieWrite);
+    return response;
+  };
+
   try {
     // Ensure the caller is authenticated (still has a valid better-auth session)
     const { userId } = await getUserAuth();
@@ -28,22 +36,15 @@ export async function POST(request: RouteRequest) {
       return Response.json({ error: 'unauthorized' }, { status: 401 });
     }
 
-    const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
     const cleared = await clearCurrentOIDCSession(serverDB, {
       getCookie: (name) => request.cookies.get(name)?.value ?? null,
       setCookie: (...args) => cookieWrites.push(args),
     });
-    const response = Response.json({ ok: true, cleared });
-
-    for (const cookieWrite of cookieWrites) {
-      appendSetCookie(response, ...cookieWrite);
-    }
-
     log('OIDC session cleanup completed: cleared=%s', cleared);
-    return response;
+    return answer({ cleared });
   } catch (error) {
     log('Error clearing OIDC session: %O', error);
     // Non-fatal — don't block the sign-out flow
-    return Response.json({ ok: true, cleared: false, error: 'internal' });
+    return answer({ cleared: false, error: 'internal' });
   }
 }

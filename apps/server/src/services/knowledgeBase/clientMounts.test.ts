@@ -54,11 +54,13 @@ describe('client search mount authorization', () => {
     vi.mocked(getKnowledgeBaseIdsMountedByBrowsers).mockResolvedValue(['mounted']);
   });
 
-  it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base', 'lobe-agent-documents'])(
     'requires a browser-authorized mount on the persisted agent for %s',
     async (identifier) => {
       findFirst.mockResolvedValue({ ...plugin, identifier });
-      expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual(['mounted']);
+      const request =
+        identifier === 'lobe-agent-documents' ? { ...input, agentId: 'agent' } : input;
+      expect(await resolveClientSearchMounts(ctx, request, restricted)).toEqual(['mounted']);
       expect(exists).toHaveBeenCalledWith('agent');
       expect(getKnowledgeBaseIdsMountedByBrowsers).toHaveBeenCalledWith(
         expect.anything(),
@@ -66,11 +68,12 @@ describe('client search mount authorization', () => {
         ['mounted'],
       );
       vi.mocked(getKnowledgeBaseIdsMountedByBrowsers).mockResolvedValue([]);
-      expect(await resolveClientSearchMounts(ctx, input, restricted)).toEqual([]);
+      expect(await resolveClientSearchMounts(ctx, request, restricted)).toEqual([]);
     },
   );
 
   it.each([
+    { agentId: 'other' },
     { toolMessageId: undefined },
     { fileIds: ['private'] },
     { query: 'other' },

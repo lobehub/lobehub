@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, createModal, cssVar, Flexbox, Skeleton, useTheme } from '@lobehub/ui';
+import { ActionIcon, createModal, cssVar, Divider, Flexbox, Skeleton, useTheme } from '@lobehub/ui';
 import { t as i18nT } from 'i18next';
 import { ArrowLeftIcon, DownloadIcon, InfoIcon } from 'lucide-react';
 import { memo } from 'react';
@@ -8,8 +8,10 @@ import { useTranslation } from 'react-i18next';
 
 import ShareButton from '@/business/client/features/FileShare/ShareButton';
 import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
+import CloseOnNavigate from '@/features/AgentWebhook/CloseOnNavigate';
 import NavHeader from '@/features/NavHeader';
 import { PageAgentProvider } from '@/features/PageEditor/PageAgentProvider';
+import FileUsageSection from '@/features/ResourceManager/components/FileUsage/FileUsageSection';
 import FileDetailComponent from '@/features/ResourceManager/FileDetail';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
@@ -39,7 +41,14 @@ const FileDetailModalContent = memo(() => {
   return (
     <Flexbox style={{ minHeight: 260 }}>
       {fileDetail ? (
-        <FileDetailComponent {...fileDetail} showDownloadButton={false} showTitle={false} />
+        <>
+          {/* A link here leaves the modal open over the place it opens; close it. */}
+          <CloseOnNavigate>
+            <FileUsageSection fileId={fileDetail.fileId ?? fileDetail.id} />
+          </CloseOnNavigate>
+          <Divider style={{ marginBlock: 24 }} />
+          <FileDetailComponent {...fileDetail} showDownloadButton={false} showTitle={false} />
+        </>
       ) : (
         <FileDetailSkeleton />
       )}

@@ -1,14 +1,12 @@
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
-import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
-import { releaseAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { recordShareRunResult } from '@/server/services/aiAgent/shareGate/runMetrics';
 import {
   instantiateVerifyPlanOnStart,
@@ -20,6 +18,8 @@ import { after } from '@/server/utils/scheduleAfterResponse';
 
 import { isSuccessLikeCompletionReason } from '../completionReason';
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
+import { readVisitorRunOwner, visitorRunOwnerOf } from '../runOwner';
+import { settleRunResources } from '../settleRunResources';
 import {
   markInterruptedTurn,
   recoverLastAssistantContent,
@@ -36,7 +36,7 @@ import { scheduleOperationClassification } from './operationAnalysis';
 import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
 import { type OperationStartParams, reportRunMeterEnd, toRunMeterStart } from './runMeter';
-import { emitSignalEvents, isAgentShareRun } from './signals';
+import { emitSignalEvents, isAgentShareRun, isVisitorRun } from './signals';
 import type {
   CompleteOperationOptions,
   CompletionLifecycleDeps,
@@ -53,7 +53,7 @@ export {
   findLastAssistantMessage,
   normalizeCompletionMessages,
 } from './messageContent';
-export { isAgentShareRun } from './signals';
+export { isAgentShareRun, isVisitorRun } from './signals';
 export type {
   CompleteOperationOptions,
   OperationCompletionInput,
@@ -516,26 +516,21 @@ export class CompletionLifecycle {
         await markInterruptedTurn(this.deps(), operationId, state, runOrigin);
       }
 
-      // The run tree no longer works, so its concurrency slot frees now rather
-      // than when the lease lapses. A run parked on a human decision frees it
-      // too; its continuation takes a slot of its own.
-      await releaseAgentRunSlot(
-        { userId: runOrigin.userId || this.userId, workspaceId: this.workspaceId },
-        operationId,
-      );
-
-      // Charge or give back the per-run fee the run held at admission. A run
-      // parked on a human decision settles here too: its continuation is part
-      // of the same run and holds no fee of its own. A billing failure must
-      // not cost the user their completion hooks.
-      await settleAgentRunFee({
-        durationMs: event.duration,
-        operationId,
-        reason,
-        userId: runOrigin.userId || this.userId,
-      }).catch((error) => {
-        console.error('[CompletionLifecycle] settleAgentRunFee failed', { error, operationId });
-      });
+      // A step failure can arrive with just an error when the coordinator lost its state.
+      // Recover the admission scope without changing the executor used for the hooks below.
+      const visitor = state?.principal?.actor?.shareVisitor;
+      let owner = visitorRunOwnerOf(visitor) ?? options?.visitorRunOwner;
+      if (!visitor && !owner && !state?.origin?.userId) {
+        try {
+          const row = await this.agentOperationModel.findById(operationId);
+          owner = readVisitorRunOwner(row?.metadata);
+        } catch (error) {
+          log('[%s] Could not recover run owner: %O', operationId, error);
+        }
+      }
+      owner ??= { userId: runOrigin.userId || this.userId, workspaceId: this.workspaceId };
+      // A human park also settles: its continuation takes another slot but no second fee.
+      await settleRunResources(owner, operationId, reason, event.duration);
 
       // `lastAssistantContent` comes off the Redis-backed `state.messages`,
       // while the assistant message row is persisted through a separate
@@ -591,7 +586,7 @@ export class CompletionLifecycle {
         isSuccessLikeCompletionReason(reason) &&
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         void this.recallUserOnCompletion(operationId, event, runOrigin).catch((error) =>
           log('[%s] Completion notification failed (non-fatal): %O', operationId, error),
@@ -607,7 +602,7 @@ export class CompletionLifecycle {
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
         !runOrigin.signal &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         const onTopicRunSettled = this.onTopicRunSettled;
         after(() => onTopicRunSettled({ operationId, topicId: settledTopicId }));
@@ -621,7 +616,7 @@ export class CompletionLifecycle {
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
         !runOrigin.signal &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         scheduleOperationClassification({
           agentId: runOrigin.agentId || undefined,

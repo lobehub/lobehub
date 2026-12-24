@@ -141,6 +141,9 @@ const createPolicyOptions = (
             console.error('[AgentSignal] failed to record the skill capture outcome', error);
           }
         }
+        // Expertise lessons are shown and used only with Labs → Self-evolving on; a nightly review
+        // that ran without it must not pay to extract them.
+        if (policyOptions?.skillManagement?.selfIterationEnabled === false) return;
         await new ExpertiseIngestionService(
           context.db,
           context.userId,

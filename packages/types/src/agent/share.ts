@@ -134,7 +134,7 @@ export interface SharedAgentData {
     tags: string[];
     title: string | null;
   };
-  /** Who funds visitor execution, without exposing the owning Workspace id. */
+  /** The creator's billing scope, without exposing the owning Workspace id. */
   billingScope: 'personal' | 'workspace';
   /**
    * Who published this share. In a market of user-made agents the creator is
@@ -176,6 +176,8 @@ export interface SharedAgentData {
    */
   uploadAbility: SharedAgentUploadAbility;
   visibility: AgentShareVisibility;
+  /** The share whose usage notice must be shown before the visitor sends a request. */
+  visitorPaysShareId?: string;
 }
 
 /**

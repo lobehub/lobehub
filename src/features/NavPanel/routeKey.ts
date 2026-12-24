@@ -7,6 +7,7 @@ export const FULLSCREEN_NAV_KEY = 'fullscreen';
 export const resolveNavPanelKey = (
   pathname: string,
   activeWorkspaceSlug: string | null,
+  search = '',
 ): string => {
   const segments = pathname.split('/').filter(Boolean);
   const isWorkspaceRoute =
@@ -68,6 +69,13 @@ export const resolveNavPanelKey = (
     }
 
     case 'resource': {
+      // An opened file takes the whole window: its own page, or the drive's
+      // `?file=` view. A page keeps the Docs sidebar, a library file its tree.
+      const isOpenedFile =
+        (childSegment === 'file' && !!grandchildSegment) ||
+        (childSegment === 'drive' && !!new URLSearchParams(search).get('file'));
+      if (isOpenedFile) return FULLSCREEN_NAV_KEY;
+
       // `/resource/library` is the library gallery under the Docs sidebar; only
       // a concrete library (`/resource/library/:id`) owns the library sidebar.
       return childSegment === 'library' && grandchildSegment ? 'resourceLibrary' : 'resource';

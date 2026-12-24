@@ -41,6 +41,32 @@ afterEach(() => {
 });
 
 describe('SandboxMiddlewareService.exportAndUploadFile file name', () => {
+  it('uploads visitor exports privately under their own topic and returns the authorized link', async () => {
+    const fileService = fileServiceWith(vi.fn());
+    fileService.createVisitorExport = vi.fn(async () => ({
+      fileId: 'file-1',
+      url: '/f/file-1?workspaceId=ws',
+    }));
+    const service = new SandboxMiddlewareService(provider(), {
+      fileService,
+      marketService: {} as MarketService,
+      topicId: 'topic-1',
+      userId: 'creator',
+      visitorFileOwner: { userId: 'visitor', workspaceId: 'ws' },
+    });
+    const result = await service.exportAndUploadFile('/data/a.csv', 'a.csv');
+    expect(result).toMatchObject({ success: true, url: '/f/file-1?workspaceId=ws' });
+    const key = expect.stringMatching(/^visitor-exports\/topic-1\/[^/]+-a\.csv$/);
+    expect(fileService.createPreSignedUpload).toHaveBeenCalledWith(key, { private: true });
+    expect(fileService.createVisitorExport).toHaveBeenCalledWith({
+      fileType: 'text/csv',
+      name: 'a.csv',
+      size: 3,
+      url: key,
+    });
+    expect(fileService.createFileRecord).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, null, '', '   '])(
     'names the record after the exported path when the filename is %j',
     async (filename) => {

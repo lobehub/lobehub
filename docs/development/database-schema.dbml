@@ -2970,6 +2970,8 @@ table files {
   size integer [not null]
   url text [not null]
   source text
+  ref_type text
+  ref_id text
   parent_id varchar(255)
   client_id text
   metadata jsonb
@@ -2991,6 +2993,7 @@ table files {
     embedding_task_id [name: 'files_embedding_task_id_idx']
     (client_id, user_id) [name: 'files_client_id_user_id_unique', unique]
     workspace_id [name: 'files_workspace_id_idx']
+    (ref_type, ref_id) [name: 'files_ref_type_ref_id_idx']
     (workspace_id, visibility, user_id) [name: 'files_workspace_visibility_idx']
   }
 }

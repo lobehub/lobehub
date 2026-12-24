@@ -9,6 +9,8 @@ import type { TrpcClient } from '../api/client';
 import { rasterDimensions } from './rasterDimensions';
 
 export interface UploadLocalFileOptions {
+  /** Agent whose run uploads the file on purpose; the file becomes as visible as that agent. */
+  conversationAgentId?: string;
   knowledgeBaseId?: string;
   parentId?: string;
   /** File source stored on the record, e.g. `tool-result` for a run's own output. */
@@ -101,6 +103,7 @@ export const uploadFileBuffer = async (
   // 3. Create the file record
   try {
     return await client.file.createFile.mutate({
+      conversationAgentId: options.conversationAgentId,
       fileType,
       hash,
       knowledgeBaseId: options.knowledgeBaseId,

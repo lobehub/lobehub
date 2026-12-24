@@ -9,9 +9,10 @@ import {
   messages,
   topics,
   users,
+  workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE, OWN_RUN_CREDENTIALS_RUNTIME } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,7 +29,12 @@ import {
   TopicCredentialError,
 } from './index';
 
-const mock = vi.hoisted(() => ({ available: vi.fn(), lookup: vi.fn(), publish: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  available: vi.fn(),
+  lookup: vi.fn(),
+  publish: vi.fn(),
+  systemInfo: vi.fn(),
+}));
 
 vi.mock('@/libs/oidc-provider/access-control', () => ({ assertOIDCUserActive: async () => {} }));
 vi.mock('@/database/models/rbac', () => ({
@@ -38,6 +44,9 @@ vi.mock('@/database/models/rbac', () => ({
 }));
 vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: { isAvailable: mock.available },
+}));
+vi.mock('@/server/services/deviceGateway', () => ({
+  deviceGateway: { readDeviceSystemInfo: mock.systemInfo },
 }));
 vi.mock('@/server/services/managedDeviceCredential/market', () => ({
   lookupManagedCredential: mock.lookup,
@@ -227,11 +236,57 @@ describe('topic credential cards', () => {
         .update(agentOperations)
         .set({ metadata: route })
         .where(eq(agentOperations.id, operationId));
+      mock.available.mockResolvedValue(false);
+      await expect(ask()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    });
+
+    it("asks on the person's own computer once its LobeHub app can receive the keys", async () => {
       await db
         .update(devices)
         .set({ identitySource: 'machine-id' })
         .where(eq(devices.deviceId, deviceId));
+
+      mock.systemInfo.mockResolvedValue({ ok: true, systemInfo: { supportedAgentRuntimes: [] } });
+      await expect(ask()).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+        message: expect.stringContaining('too old'),
+      });
+
+      mock.systemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [OWN_RUN_CREDENTIALS_RUNTIME] },
+      });
+      await expect(ask()).resolves.toMatchObject({ requestId: expect.any(String) });
+    });
+
+    it('never asks on a computer another member connected', async () => {
+      const workspaceId = randomUUID();
+      const sharedDeviceId = `device_${randomUUID()}`;
+      await db
+        .insert(workspaces)
+        .values({ id: workspaceId, name: 'Team', primaryOwnerId: owner, slug: workspaceId });
+      await db.insert(devices).values({
+        deviceId: sharedDeviceId,
+        identitySource: 'machine-id',
+        userId: stranger,
+        visibility: 'public',
+        workspaceId,
+      });
+      await db
+        .update(agentOperations)
+        .set({
+          metadata: {
+            heteroDeviceRoute: {
+              deviceId: sharedDeviceId,
+              deviceWorkspaceId: workspaceId,
+              heteroType: 'claude-code',
+            },
+          },
+        })
+        .where(eq(agentOperations.id, operationId));
+
       await expect(ask()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+      expect(mock.systemInfo).not.toHaveBeenCalled();
     });
 
     it('rejects names that are not credential variables', async () => {

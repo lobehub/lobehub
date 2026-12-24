@@ -165,6 +165,19 @@ describe('RevokedDocumentResultFilter — read route', () => {
     expect(result.messages[1].content).not.toContain(RULE);
     expect(result.messages[1].content).toContain('<revoked_document_content>');
   });
+
+  it('judges a readDocument that went through a knowledge base like readKnowledge', async () => {
+    const read = { ...readDocumentMessage('docs_kb'), pluginState: { source: 'library' } };
+    const filter = (reads: { agentDocumentReadIds?: string[]; documentIds: string[] }) =>
+      new RevokedDocumentResultFilter({ revokedDocumentReads: [reads] }).process(
+        createContext([read]),
+      );
+
+    const kept = await filter({ agentDocumentReadIds: ['docs_kb'], documentIds: [] });
+    expect(kept.messages[0].content).toContain(RULE);
+    const revoked = await filter({ documentIds: ['docs_kb'] });
+    expect(revoked.messages[0].content).not.toContain(RULE);
+  });
 });
 
 describe('RevokedDocumentResultFilter — group topics', () => {

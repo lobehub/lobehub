@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "위치",
   "builtins.lobe-agent-documents.ref.root": "루트",
   "builtins.lobe-agent-documents.ref.unknown": "알 수 없는 문서 {{id}}",
-  "builtins.lobe-agent-documents.title": "에이전트 문서",
   "builtins.lobe-agent-management.apiName.callAgent": "통화 에이전트",
   "builtins.lobe-agent-management.apiName.createAgent": "에이전트 생성",
   "builtins.lobe-agent-management.apiName.deleteAgent": "에이전트 삭제",

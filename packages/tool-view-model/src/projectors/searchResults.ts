@@ -20,13 +20,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * is exactly what got dropped — and it must survive an empty result, which is
  * why the chip distinguishes "0 hits" from "not settled yet".
  */
-const createSearchResultProjector = (...listKeys: string[]): ToolProjector => {
+const createSearchResultProjector = (
+  listKeys: string[],
+  countHits: (state: Record<string, unknown>) => number | undefined = (state) =>
+    listKeys.map((key) => state[key]).find(Array.isArray)?.length,
+): ToolProjector => {
   const dropped = new Set(listKeys);
 
   return ({ apiName, pluginState }) => {
     if (!isRecord(pluginState)) return { content: null, storedPayloadNeededBy: 'render' };
 
-    const hits = listKeys.map((k) => pluginState[k]).find(Array.isArray);
+    const resultCount = countHits(pluginState);
     const rest = Object.fromEntries(
       Object.entries(pluginState).filter(([key]) => !dropped.has(key)),
     );
@@ -36,7 +40,7 @@ const createSearchResultProjector = (...listKeys: string[]): ToolProjector => {
       content: null,
       pluginState: {
         ...rest,
-        ...(hits && { resultCount: hits.length }),
+        ...(resultCount !== undefined && { resultCount }),
         ...(videoCitations.length && { videoCitations }),
       },
       storedPayloadNeededBy: 'render',
@@ -45,18 +49,26 @@ const createSearchResultProjector = (...listKeys: string[]): ToolProjector => {
 };
 
 /** `lobe-web-browsing/search` — `{ costTime, query, resultNumbers, results }`. */
-export const webSearchProjector = createSearchResultProjector('results');
+export const webSearchProjector = createSearchResultProjector(['results']);
 
 /**
- * `builtin-knowledge-base/searchKnowledgeBase`. Three parallel hit lists, one of
- * which (`fileResults`) is what the chip counts; `chunks` and `documents` are
- * alternate shapes of the same matches. Inline video citations only need the
- * compact time ranges and identifiers, even when the card stays collapsed.
+ * `builtin-knowledge-base/searchKnowledgeBase`. Three hit lists, all card-only: `chunks` are the
+ * matches behind `fileResults`, and `documents` come from the full-text search. The chip counts
+ * what the card lists: the files, plus the documents that are not one of them.
+ * Inline video citations keep only the time ranges and identifiers of the selected chunks.
  */
 export const searchKnowledgeBaseProjector = createSearchResultProjector(
-  'fileResults',
-  'chunks',
-  'documents',
+  ['fileResults', 'chunks', 'documents'],
+  ({ documents, fileResults }) => {
+    if (!Array.isArray(fileResults) && !Array.isArray(documents)) return undefined;
+
+    const files = Array.isArray(fileResults) ? fileResults.filter(isRecord) : [];
+    const fileIds = new Set(files.map(({ fileId }) => fileId));
+    const others = (Array.isArray(documents) ? documents.filter(isRecord) : []).filter(
+      ({ documentId, fileId }) => !fileIds.has(fileId ?? documentId),
+    );
+    return files.length + others.length;
+  },
 );
 
 export interface VideoCitation {
@@ -73,10 +85,11 @@ export const getVideoCitations = (state: unknown): VideoCitation[] => {
   const rows = raw ? state.chunks : state.videoCitations;
   if (!Array.isArray(rows)) return [];
 
-  // New search payloads expose the model's exact shortlist. Legacy cards only have chunks.
+  // An empty shortlist still excludes every chunk. Legacy cards only have chunks.
+  const files = raw && Array.isArray(state.fileResults) ? state.fileResults : undefined;
   const shortlist = new Map<string, Set<string>>();
-  if (raw && Array.isArray(state.fileResults)) {
-    for (const file of state.fileResults) {
+  if (files) {
+    for (const file of files) {
       if (!isRecord(file) || typeof file.fileId !== 'string' || !Array.isArray(file.topChunks))
         continue;
       const ids = new Set<string>();
@@ -108,7 +121,7 @@ export const getVideoCitations = (state: unknown): VideoCitation[] => {
       endTime <= startTime
     )
       continue;
-    if (shortlist.size && !shortlist.get(fileId)?.has(chunkId)) continue;
+    if (files && !shortlist.get(fileId)?.has(chunkId)) continue;
     citations.push({ chunkId, endTime, fileId, startTime });
   }
   return citations;

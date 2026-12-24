@@ -50,7 +50,7 @@ async function switchAccount(request: RouteRequest, props: { params: Promise<{ u
       return seeOther(consentPage);
     }
 
-    authorization = restartAuthorizationUrl(details.params);
+    authorization = restartAuthorizationUrl(details);
   } catch (error) {
     log('Cannot restart the authorization for %s: %O', uid, error);
     return seeOther(consentPage);

@@ -9,10 +9,19 @@ describe('formatSearchResults', () => {
     const file = {
       fileId: 'video',
       fileName: 'clip.ts',
+      path: 'slides & demos/clip.ts',
       relevanceScore: 1,
       topChunks: [{ similarity: 1, text }],
     };
-    const result = formatSearchResults([file], 'What color are the boxes?');
+    const result = formatSearchResults(
+      [file],
+      'What color are the boxes?',
+      [],
+      undefined,
+      'readDocument',
+    );
+    expect(result).toContain('path="slides &amp; demos/clip.ts"');
+    expect(result).toContain('Use the readDocument tool');
     expect(result).toContain('one sampled frame');
     expect(result).toContain('Never combine different screens under one citation');
     expect(result).toContain('exact time range');
@@ -372,5 +381,33 @@ describe('formatSearchResults', () => {
       vector: 'Invalid API key for embedding provider',
     });
     expect(result).toMatchSnapshot();
+  });
+
+  it('tells results with the same name apart by path', () => {
+    const result = formatSearchResults(
+      [
+        {
+          fileId: 'file-1',
+          fileName: 'rest.md',
+          path: 'binance/rest.md',
+          relevanceScore: 0.9,
+          topChunks: [],
+        },
+      ],
+      'limits',
+      [
+        {
+          documentId: 'docs-1',
+          knowledgeBaseId: 'kb',
+          path: 'okx/rest.md',
+          relevance: 1,
+          snippet: 's',
+          title: 'rest.md',
+        },
+      ],
+    );
+
+    expect(result).toContain('name="rest.md" path="binance/rest.md" relevanceScore=');
+    expect(result).toContain('title="rest.md" path="okx/rest.md" relevance=');
   });
 });

@@ -150,6 +150,16 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
       expect.objectContaining({ knowledgeIds: ['kb_product'], query: 'launch checklist' }),
       { resolveUsableKnowledgeBaseIds: expect.any(Function) },
     );
+    const { resolveUsableKnowledgeBaseIds } = mocks.semanticSearchForChat.mock.calls[0][1];
+    mocks.getKnowledgeBaseIdsMountedByBrowsers.mockResolvedValueOnce(['kb_product']);
+    expect(await resolveUsableKnowledgeBaseIds(['kb_product', 'kb_archived'])).toEqual([
+      'kb_product',
+    ]);
+    expect(mocks.getKnowledgeBaseIdsMountedByBrowsers).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentId: 'agt_research' }),
+      ['kb_product'],
+    );
     expect(result.content).toContain('No relevant files found');
   });
 
@@ -257,7 +267,7 @@ describe('knowledgeBaseRuntime updateDocument', () => {
     }).updateDocument({ content: '- ship it\n- announce\n', documentId: 'docs_1' });
 
     expect(result.success).toBe(true);
-    expect(result.state).toEqual({ id: 'docs_1' });
+    expect(result.state).toMatchObject({ id: 'docs_1', knowledgeBaseId: 'kb_product' });
     expect(mocks.updateDocumentFromInput).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user_alice' }),
       {

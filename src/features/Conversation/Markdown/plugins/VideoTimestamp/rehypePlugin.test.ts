@@ -18,10 +18,16 @@ const find = (text: string, tools: unknown[] = [result]) => {
 };
 
 describe('answer video timestamps', () => {
-  it('resolves citations in messages stored before the knowledge base tool rename', () => {
-    const plugin = { ...result.plugin, identifier: 'lobe-knowledge-base' };
-    expect(find('30:21', [{ ...result, plugin }])).toEqual(citation);
-  });
+  it.each(['lobe-knowledge-base', 'lobe-agent-documents'])(
+    'resolves only knowledge search citations from %s',
+    (identifier) => {
+      const plugin = { ...result.plugin, identifier };
+      expect(find('30:21', [{ ...result, plugin }])).toEqual(citation);
+      expect(
+        find('30:21', [{ ...result, plugin: { ...plugin, apiName: 'listDocuments' } }]),
+      ).toBeUndefined();
+    },
+  );
 
   it('resolves only real search hits from this turn, including rounded display seconds', () => {
     expect(find('00:30:21–00:30:52')).toEqual(citation);

@@ -44,6 +44,7 @@
   "table.columns.trigger.enums.multimodal_analysis": "Multimodal analysis",
   "table.columns.trigger.enums.music": "Music generation",
   "table.columns.trigger.enums.notify": "Notification",
+  "table.columns.trigger.enums.official_agent": "Official Agent",
   "table.columns.trigger.enums.onboarding": "Onboarding",
   "table.columns.trigger.enums.openapi": "OpenAPI",
   "table.columns.trigger.enums.prompt_rewrite": "Prompt rewrite",

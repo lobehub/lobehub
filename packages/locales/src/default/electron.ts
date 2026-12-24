@@ -68,6 +68,7 @@ export default {
   'navigation.resources': 'Library',
   'navigation.resourceAll': 'All',
   'navigation.resourceArtboards': 'Artboards',
+  'navigation.resourceAttachments': 'Attachments & generations',
   'navigation.resourceAudios': 'Audio',
   'navigation.resourceDocuments': 'Documents',
   'navigation.resourceFiles': 'Files',

@@ -145,7 +145,7 @@ interface ChannelPromptCredentials {
 const credentialsHint = ({ env, keys, usable }: ChannelPromptCredentials) =>
   `The person attached saved credentials to this request, or allowed you to use them: ${keys.join(', ')}. You only ever see their names. ${
     usable && env
-      ? 'On a cloud computer each one is in your environment as a variable (git and gh use GITHUB_TOKEN on their own), so use it and do not ask again. If it is not set, say this computer cannot receive it. Never print, encode or write out their values.'
+      ? 'On a cloud computer, and on a computer the person connected themselves, each one of theirs is in your environment as a variable (git and gh use GITHUB_TOKEN on their own), so use it and do not ask again. If it is not set, say this computer did not receive it: their own computer needs an up-to-date LobeHub app, and a computer someone else connected never receives any. If it is refused, check whether a shell profile on this computer sets the same variable. Never print, encode or write out their values.'
       : usable
         ? 'This allows you to use them for this request, so do not ask again. In the cloud sandbox, pass the keys to lobe-creds.injectCredsToSandbox. On a cloud computer, use lobe-creds.checkDeviceCredential, then authorizeDeviceCredential, then runCommand with credentialKey. If this run has neither, say it needs one of them. Never print, encode or write out their values.'
         : 'This runtime cannot use saved credentials. Say so, and never ask the person to paste the value in the chat.'

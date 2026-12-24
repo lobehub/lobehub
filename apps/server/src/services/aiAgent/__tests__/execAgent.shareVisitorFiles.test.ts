@@ -226,6 +226,39 @@ describe('AiAgentService.execAgent - share-visitor attachment scope', () => {
     );
   });
 
+  it.each([null, 'visitor-space'])(
+    'uses only the visitor’s %s space for admitted ids, keeping the creator topic',
+    async (workspaceId) => {
+      await service.execAgent({
+        agentId: 'agent-1',
+        fileIds: ['file-visitor'],
+        prompt: 'Hello',
+        shareGate: {
+          agentId: 'agent-1',
+          canUseDevice: false,
+          shareConfig: { toolGrants: [] },
+          shareId: 'share-1',
+          visitorScope: { provider: 'openai', workspaceId },
+          visitorUserId: visitorId,
+        },
+      });
+      expect(mockResolveAttachmentsByFileIds).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fileAccessScope: { type: 'ordinary' },
+          fileIds: ['file-visitor'],
+          userId: visitorId,
+          visitorOwned: true,
+          workspaceId: workspaceId ?? undefined,
+        }),
+      );
+      expect(mockReserveShareVisitorTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerId: creatorId }),
+        expect.objectContaining({ files: ['file-visitor'], role: 'user' }),
+        undefined,
+      );
+    },
+  );
+
   it('resolves attachments under the CREATOR on a share-visitor run too, and attaches them to the turn', async () => {
     // Share uploads are creator-owned rows (`shareChat.createFile` writes them
     // under the creator with share provenance), so the run resolves them in

@@ -1,0 +1,170 @@
+package provider
+
+import (
+	"github.com/lobehub/lobehub/go/oidc/clients"
+)
+
+// Clients and resources of LobeHub that have rules of their own. The names are
+// shared with packages/const/src/acceptanceReview.ts and desktop.ts, and the
+// comparison with Node fails when they differ.
+const (
+	APIAudience = "urn:lobehub:chat"
+
+	desktopClientID   = "lobehub-desktop"
+	lobotClientID     = "lobot-desktop"
+	cliClientID       = "lobehub-cli"
+	reviewClientID    = "lobehub-acceptance"
+	ExtensionClientID = "lobehub-acceptance-extension"
+
+	extensionID       = "fjgpjfdackkmgdldjiebkhkdacbibhnb"
+	extensionResource = "urn:lobehub:acceptance-extension"
+	extensionScope    = "acceptance:extension"
+	ReviewScope       = "acceptance:review"
+)
+
+// apiScopes are the scopes of LobeHub's public API that an app may ask for.
+var apiScopes = []string{
+	"agent:read",
+	"agent:write",
+	"agent:credential:write",
+	"agent:transfer",
+	"eval:read",
+	"eval:write",
+	"chat:read",
+	"chat:write",
+	"model:invoke",
+	"model:read",
+	"model:write",
+	"file:read",
+	"file:write",
+	"knowledge:read",
+	"knowledge:write",
+	"generation:read",
+	"generation:write",
+	"project:read",
+	"project:write",
+	"widget:read",
+	"widget:write",
+	"widget:publish",
+	"dashboard:read",
+	"dashboard:write",
+	"artifact:publish",
+	"document:read",
+	"document:write",
+	"mcp:read",
+	"mcp:write",
+	"tool:invoke",
+	"oauth_app:read",
+	"oauth_app:write",
+	"trash:read",
+	"trash:write",
+	"share:read",
+	"share:write",
+	"usage:read",
+	"workspace:read",
+	"workspace:write",
+	"user:read",
+	"user:write",
+	"run:read",
+	"run:write",
+	"device:read",
+	"device:operate",
+	"bot:read",
+	"bot:write",
+}
+
+func supportedScopes(flags Flags) []string {
+	out := []string{"openid", "profile", "email", "offline_access", ReviewScope, extensionScope}
+	if flags.APIScopes {
+		out = append(out, apiScopes...)
+	}
+	return out
+}
+
+const (
+	logo       = "https://hub-apac-1.lobeobjects.space/lobehub-desktop-icon.png"
+	mobileLogo = "https://hub-apac-1.lobeobjects.space/docs/73f69adfa1b802a0e250f6ff9d62f70b.png"
+)
+
+func builtinClients(config Config) []clients.Client {
+	app := clients.Origin(config.Deployment.AppURL)
+	market := clients.Origin(config.MarketURL)
+	// LobeHub Cloud answers on two domains, and a user starts on either.
+	desktopOrigins := []string{app}
+	if cloud := []string{"https://app.lobehub.com", "https://lobehub.com"}; app == cloud[0] || app == cloud[1] {
+		desktopOrigins = cloud
+	}
+	at := func(origins []string, path string) []string {
+		var out []string
+		for _, origin := range origins {
+			out = append(out, origin+path)
+		}
+		return out
+	}
+	login := []string{clients.GrantAuthorizationCode, clients.GrantRefreshToken}
+	code := []string{"code"}
+	return []clients.Client{
+		{
+			ID:                     desktopClientID,
+			Name:                   "LobeHub Desktop",
+			ApplicationType:        "web",
+			GrantTypes:             login,
+			LogoURI:                logo,
+			PostLogoutRedirectURIs: at(append(desktopOrigins, "http://localhost:3210"), "/oauth/logout"),
+			RedirectURIs:           at(append(desktopOrigins, "http://localhost:3210"), "/oidc/callback/desktop"),
+			ResponseTypes:          code,
+			AuthMethod:             "none",
+		},
+		{
+			ID:              "lobehub-mobile",
+			Name:            "LobeHub Mobile",
+			ApplicationType: "native",
+			GrantTypes:      login,
+			LogoURI:         mobileLogo,
+			RedirectURIs:    []string{"com.lobehub.app://auth/callback"},
+			ResponseTypes:   code,
+			AuthMethod:      "none",
+		},
+		{
+			ID:              cliClientID,
+			Name:            "LobeHub CLI",
+			ApplicationType: "native",
+			GrantTypes:      []string{clients.GrantDeviceCode, clients.GrantRefreshToken},
+			LogoURI:         logo,
+			AuthMethod:      "none",
+		},
+		{
+			ID:              reviewClientID,
+			Name:            "LobeHub Acceptance",
+			ApplicationType: "web",
+			GrantTypes:      []string{clients.GrantDeviceCode, clients.GrantAuthorizationCode},
+			Scope:           ReviewScope,
+			LogoURI:         logo,
+			RedirectURIs:    []string{app + "/oidc/acceptance/callback"},
+			ResponseTypes:   code,
+			AuthMethod:      "none",
+		},
+		{
+			ID:              ExtensionClientID,
+			Name:            "LobeHub Acceptance Extension",
+			ApplicationType: "web",
+			GrantTypes:      login,
+			LogoURI:         logo,
+			RedirectURIs:    []string{"https://" + extensionID + ".chromiumapp.org/oidc"},
+			ResponseTypes:   code,
+			Scope:           "openid profile offline_access " + extensionScope,
+			AuthMethod:      "none",
+		},
+		{
+			ID:                     "lobehub-market",
+			Name:                   "LobeHub Marketplace",
+			ApplicationType:        "web",
+			GrantTypes:             login,
+			LogoURI:                logo,
+			PostLogoutRedirectURIs: at([]string{market, "http://localhost:8787"}, "/lobehub-oidc/logout"),
+			RedirectURIs:           at([]string{market, "http://localhost:8787"}, "/lobehub-oidc/consent/callback"),
+			ResponseTypes:          code,
+			AuthMethod:             "none",
+		},
+	}
+}

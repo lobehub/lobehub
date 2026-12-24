@@ -118,10 +118,10 @@ describe('AgentRuntimeService Agent Signal hook integration', () => {
     (globalThis as AgentSignalRedisTestGlobal).__agentSignalRedisClient = undefined;
   });
 
-  it(
-    'emits source events for beforeStep and afterStep boundaries',
+  it.each([undefined, 'visitor-1'])(
+    'emits step signals only for owner turns (isolated visitor: %s)',
     { timeout: 60_000 },
-    async () => {
+    async (isolatedVisitorUserId) => {
       (globalThis as AgentSignalRedisTestGlobal).__agentSignalRedisClient = mockRedis;
       mockRedis.set.mockResolvedValue('OK');
       mockRedis.del.mockResolvedValue(1);
@@ -134,8 +134,10 @@ describe('AgentRuntimeService Agent Signal hook integration', () => {
       stubUiMessagesSnapshot(service);
       stubRunningDurableOperation(service);
       const coordinator = (service as any).coordinator;
+      const principal = { actor: { isolatedVisitorUserId } };
 
       vi.spyOn(coordinator, 'loadAgentState').mockResolvedValue({
+        principal,
         createdAt: new Date().toISOString(),
         lastModified: new Date().toISOString(),
         messages: [{ content: 'hello', role: 'user' }],
@@ -155,6 +157,7 @@ describe('AgentRuntimeService Agent Signal hook integration', () => {
           step: vi.fn().mockResolvedValue({
             events: [{ result: { content: 'done' }, type: 'llm_result' }],
             newState: {
+              principal,
               createdAt: new Date().toISOString(),
               origin: {
                 agentId: 'agent-1',
@@ -180,6 +183,11 @@ describe('AgentRuntimeService Agent Signal hook integration', () => {
         stepIndex: 0,
       });
 
+      if (isolatedVisitorUserId) {
+        expect(mockRedis.set).not.toHaveBeenCalled();
+        expect(mockRedis.hset).not.toHaveBeenCalled();
+        return;
+      }
       expect(mockRedis.set).toHaveBeenCalledWith(
         expect.stringContaining('runtime.before_step'),
         '1',

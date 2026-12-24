@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "Locatie",
   "builtins.lobe-agent-documents.ref.root": "Root",
   "builtins.lobe-agent-documents.ref.unknown": "Onbekend document {{id}}",
-  "builtins.lobe-agent-documents.title": "Agentdocumenten",
   "builtins.lobe-agent-management.apiName.callAgent": "Bel agent",
   "builtins.lobe-agent-management.apiName.createAgent": "Maak agent aan",
   "builtins.lobe-agent-management.apiName.deleteAgent": "Verwijder agent",

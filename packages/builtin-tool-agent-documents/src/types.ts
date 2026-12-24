@@ -89,6 +89,7 @@ export interface ReplaceDocumentContentState {
   documentId?: string;
   /** @deprecated Prefer {@link agentDocumentId}; same-meaning alias kept for historical states. */
   id: string;
+  title?: string;
   updated: boolean;
 }
 
@@ -282,6 +283,8 @@ export interface MoveDocumentsState {
   failedCount: number;
   movedCount: number;
   parentId: string | null;
+  /** Set for a folder outside the agent's own library, which the client cannot look up. */
+  parentTitle?: string;
   results: MoveDocumentResultItem[];
 }
 

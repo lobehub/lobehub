@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./agentCliJob": "./src/scan/agentCliJob.ts",
     "./askUser": "./src/askUser/index.ts",
     "./builtinMcp": "./src/builtinMcp/index.ts",
     "./claudeCodePermission": "./src/adapters/claudeCode/permission/index.ts",

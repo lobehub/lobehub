@@ -5,6 +5,7 @@ import {
   buildHeterogeneousAgentCliNotFoundError,
   getHeterogeneousAgentConfig,
   isExternalAgentType,
+  getHeterogeneousAgentUpdate,
   isHeterogeneousAgentAuthRequired,
   resolveHeterogeneousAgentCommand,
   usesHeterogeneousAgentSystemRole,
@@ -12,6 +13,16 @@ import {
 import { getHeterogeneousTypeLabel } from './labels';
 
 describe('heterogeneous agent config', () => {
+  it('resolves how an agent CLI updates, only for agents that offer it', () => {
+    expect(getHeterogeneousAgentUpdate('claude-code')).toEqual({
+      commands: ['claude update', 'brew upgrade --cask claude-code'],
+      npmPackage: '@anthropic-ai/claude-code',
+      selfUpdateArgs: ['update'],
+    });
+    expect(getHeterogeneousAgentUpdate('codex')).toBeUndefined();
+    expect(getHeterogeneousAgentUpdate('unknown')).toBeUndefined();
+  });
+
   it('resolves Copilot descriptor metadata by type', () => {
     expect(getHeterogeneousAgentConfig('copilot')).toMatchObject({
       auth: { signInCommand: 'copilot login' },

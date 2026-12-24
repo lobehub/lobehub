@@ -276,6 +276,7 @@ export const startOperation = async (
       includeFinalState: input.includeFinalState,
       llmExecutor,
       agentConfig,
+      isolatedVisitorUserId: ctx.isolatedVisitorUserId,
       agentShareVisitor: shareGate
         ? {
             agentId: shareGate.agentId,
@@ -314,6 +315,7 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
+            visitorScope: shareGate.visitorScope,
             visitorUserId: shareGate.visitorUserId,
           }
         : undefined,
@@ -484,7 +486,7 @@ export const startOperation = async (
     // registered under the visitor's id (`streamOwnerUserId`), so the
     // visitor's own `sub` matches.
     let gatewayToken: string | undefined;
-    if (!deps.withholdGatewayToken) {
+    if (!deps.withholdGatewayToken && !ctx.isolatedVisitorUserId) {
       try {
         gatewayToken = await traceStartStage('sign_gateway_token', () =>
           signUserJWT(shareGate?.visitorUserId ?? deps.userId),

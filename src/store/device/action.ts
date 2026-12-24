@@ -4,7 +4,12 @@ import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/r
 import { deviceService } from '@/services/device';
 import { type StoreSetter } from '@/store/types';
 
-import { nextWorkingDirs, removeWorkingDir, WORKING_DIRS_MAX } from './deviceCwd';
+import {
+  isWorkingDirRecorded,
+  nextWorkingDirs,
+  removeWorkingDir,
+  WORKING_DIRS_MAX,
+} from './deviceCwd';
 import {
   DEVICE_LIST_KEY,
   type DeviceListParams,
@@ -159,6 +164,27 @@ export class DeviceActionImpl {
       // Re-fetch the truth (server-normalized fields, other tabs' writes).
       await this.#revalidateDeviceLists();
     }
+  };
+
+  /**
+   * Record a picked directory on the device, ahead of selecting it. Resolves at
+   * once when the device already lists it: the write then only moves it to the
+   * top, so the selection must not wait for it or fail with it. A directory the
+   * device does not know yet resolves once saved, and rejects if it was not.
+   */
+  recordPickedWorkingDir = async (deviceId: string, entry: WorkingDirEntry): Promise<void> => {
+    const state = this.#get();
+    // A persisted copy may still list a directory that was removed elsewhere.
+    const isRecorded =
+      deviceSelectors.isDeviceListConfirmed(state) &&
+      isWorkingDirRecorded(entry, deviceSelectors.getDeviceWorkingDirs(deviceId)(state));
+
+    const saved = this.updateDeviceCwd(deviceId, entry, { setDefault: false });
+    if (!isRecorded) return saved;
+
+    void saved.catch((error) => {
+      console.error('[DeviceStore] Failed to reorder recent directories:', error);
+    });
   };
 
   /** Clear a device's default cwd without removing it from the recent directory list. */

@@ -345,6 +345,8 @@ export interface ToolExecutionContext {
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */
   isEval?: boolean;
+  /** Bind this dispatch to the same isolated visitor topic as the parent run. */
+  isolatedVisitorUserId?: string;
   /** Whether this tool call is executing inside an isolated sub-agent run. */
   isSubAgent?: boolean;
   /**

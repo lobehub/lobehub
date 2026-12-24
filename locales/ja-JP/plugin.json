@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "場所",
   "builtins.lobe-agent-documents.ref.root": "ルート",
   "builtins.lobe-agent-documents.ref.unknown": "不明なドキュメント {{id}}",
-  "builtins.lobe-agent-documents.title": "エージェント文書",
   "builtins.lobe-agent-management.apiName.callAgent": "エージェントを呼び出す",
   "builtins.lobe-agent-management.apiName.createAgent": "エージェントを作成する",
   "builtins.lobe-agent-management.apiName.deleteAgent": "エージェントを削除する",

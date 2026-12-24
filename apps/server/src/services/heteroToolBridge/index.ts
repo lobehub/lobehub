@@ -116,6 +116,8 @@ export type HeteroToolSearchResult =
 export interface HeteroToolExecResult {
   content: string;
   error?: { message: string; type?: string };
+  /** Pictures the tool returned for a model that can see; the producer downloads them. */
+  images?: { url: string }[];
   success: boolean;
 }
 
@@ -788,9 +790,19 @@ const buildConnectorContext = (
     workspaceId,
   });
 
+/** `state.images`, where a tool puts what the context engine shows a vision model. */
+const toResultImages = (state: unknown): { url: string }[] => {
+  const images = (state as { images?: unknown } | null | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image: { url?: unknown } | null) =>
+    typeof image?.url === 'string' && image.url ? { url: image.url } : [],
+  );
+};
+
 const toExecResult = (result: {
   content?: unknown;
   error?: { message?: string; type?: string } | unknown;
+  state?: unknown;
   success?: boolean;
 }): HeteroToolExecResult => {
   const content =
@@ -803,5 +815,6 @@ const toExecResult = (result: {
       success: false,
     };
   }
-  return { content, success: true };
+  const images = toResultImages(result.state);
+  return { content, ...(images.length > 0 && { images }), success: true };
 };

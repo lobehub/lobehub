@@ -155,6 +155,7 @@ describe('registry', () => {
       'codex/command_execution',
       'lobe-agent-documents/listDocuments',
       'lobe-agent-documents/readDocument',
+      'lobe-agent-documents/searchKnowledgeBase',
       'lobe-cloud-sandbox/grepContent',
       'lobe-local-system/grepContent',
       'lobe-local-system/readFile',
@@ -340,7 +341,7 @@ describe('search-result projectors', () => {
     expect(projected.payloadOmitted).toBe('render');
   });
 
-  it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base', 'lobe-agent-documents'])(
     'retains only file and time references for %s video citations after a reload',
     (identifier) => {
       const [projected] = projectToolViewModels(
@@ -368,35 +369,58 @@ describe('search-result projectors', () => {
                 metadata: { startTime: 0, endTime: 29.8 },
               },
             ],
+            documents: [{ documentId: 'docs_1', fileId: 'file_a' }, { documentId: 'docs_own' }],
             fileResults: [{ fileId: 'file_a', topChunks: [{ id: 'c' }] }],
           }),
         ],
         getToolProjector,
       );
       expect(projected.pluginState).toEqual({
-        resultCount: 1,
+        resultCount: 2,
         videoCitations: [{ chunkId: 'c', fileId: 'file_a', startTime: 0, endTime: 29.8 }],
       });
     },
   );
 
+  it('omits video citations when only a document made the shortlist', () => {
+    const [projected] = projectToolViewModels(
+      [
+        searchMessage('lobe-agent-documents', 'searchKnowledgeBase', {
+          chunks: [
+            {
+              fileId: 'file_a',
+              fileName: 'lesson.ts',
+              id: 'hidden',
+              metadata: { startTime: 0, endTime: 29.8 },
+            },
+          ],
+          documents: [{ documentId: 'docs_own' }],
+          fileResults: [],
+        }),
+      ],
+      getToolProjector,
+    );
+
+    expect(projected.pluginState).toEqual({ resultCount: 1 });
+  });
+
   // The second id is the one rows written before the tool's rename carry.
   it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
-    'drops all three %s hit lists and counts the one the chip shows',
+    'drops all three %s hit lists and counts each file or document once',
     (identifier) => {
       const [projected] = projectToolViewModels(
         [
           searchMessage(identifier, 'searchKnowledgeBase', {
             chunks: [{ text: 'x'.repeat(2000) }, { text: 'y' }],
-            documents: [{ id: 'd1' }],
-            fileResults: [{ id: 'f1' }, { id: 'f2' }, { id: 'f3' }],
-            totalResults: 3,
+            documents: [{ documentId: 'docs_1', fileId: 'f1' }, { documentId: 'docs_own' }],
+            fileResults: [{ fileId: 'f1' }, { fileId: 'f2' }],
+            totalResults: 4,
           }),
         ],
         getToolProjector,
       );
 
-      expect(projected.pluginState).toEqual({ resultCount: 3, totalResults: 3 });
+      expect(projected.pluginState).toEqual({ resultCount: 3, totalResults: 4 });
     },
   );
 

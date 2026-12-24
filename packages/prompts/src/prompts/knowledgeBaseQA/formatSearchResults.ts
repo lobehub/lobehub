@@ -1,3 +1,5 @@
+import { escapeXmlAttr } from '../search/xmlEscape';
+
 export interface FileSearchResultChunk {
   similarity: number;
   text: string;
@@ -6,6 +8,8 @@ export interface FileSearchResultChunk {
 export interface FileSearchResult {
   fileId: string;
   fileName: string;
+  /** Location in its library; tells files with the same name apart. Absent at the root. */
+  path?: string;
   relevanceScore: number;
   topChunks: FileSearchResultChunk[];
 }
@@ -14,6 +18,8 @@ export interface DocumentSearchResult {
   documentId: string;
   fileId?: string;
   knowledgeBaseId: string;
+  /** Location in its library; tells documents with the same title apart. Absent at the root. */
+  path?: string;
   relevance: number;
   snippet: string;
   title: string;
@@ -55,6 +61,8 @@ const formatVideoTable = (text: string, query: string) => {
   return text.slice(0, start) + 'OCR:\n' + lines.join('\n');
 };
 
+const formatPath = (path?: string) => (path ? ` path="${escapeXmlAttr(path)}"` : '');
+
 /**
  * Formats a single chunk with XML tags
  */
@@ -78,7 +86,7 @@ const formatFile = (file: FileSearchResult, query: string): string => {
     formatChunk(chunk, file.fileId, file.fileName, query),
   );
 
-  return `<file id="${file.fileId}" name="${file.fileName}" relevanceScore="${file.relevanceScore}">
+  return `<file id="${file.fileId}" name="${file.fileName}"${formatPath(file.path)} relevanceScore="${file.relevanceScore}">
 ${chunks.join('\n')}
 </file>`;
 };
@@ -90,7 +98,7 @@ ${chunks.join('\n')}
  */
 const formatDocument = (doc: DocumentSearchResult): string => {
   const fileIdAttr = doc.fileId ? ` fileId="${doc.fileId}"` : '';
-  return `<document id="${doc.documentId}"${fileIdAttr} title="${doc.title}" relevance="${doc.relevance}" knowledgeBaseId="${doc.knowledgeBaseId}">
+  return `<document id="${doc.documentId}"${fileIdAttr} title="${doc.title}"${formatPath(doc.path)} relevance="${doc.relevance}" knowledgeBaseId="${doc.knowledgeBaseId}">
 <snippet>${doc.snippet}</snippet>
 </document>`;
 };
@@ -106,6 +114,8 @@ export const formatSearchResults = (
   query: string,
   documentResults: DocumentSearchResult[] = [],
   errors?: SearchResultErrors,
+  /** The API that reads a result in full. */
+  readApiName = 'readKnowledge',
 ): string => {
   const totalCount = fileResults.length + documentResults.length;
 
@@ -161,7 +171,7 @@ ${docsXml}
       : fileResults.length > 0
         ? 'Source type: <files> (chunk-level). '
         : 'Source type: <documents> (full-text search, document-level). '
-  }${tableGuide}${visualGuide}Use the readKnowledge tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
+  }${tableGuide}${visualGuide}Use the ${readApiName} tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
 
   return `<knowledge_base_search_results query="${query}" totalCount="${totalCount}">
 <instruction>${instruction}</instruction>

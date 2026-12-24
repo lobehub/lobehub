@@ -15,8 +15,7 @@ import { dynamicElement } from '@/utils/router';
 
 /**
  * Memory sections at `/memory/<section>`, on desktop (with the section sidebar)
- * and on mobile (`mobileWorkspaceRoutes.tsx`, full screen). Desktop also lists
- * them in Settings ({@link settingsMemoryChildren}).
+ * and on mobile (`mobileWorkspaceRoutes.tsx`, full screen).
  */
 export const memoryChildren: RouteObject[] = [
   {
@@ -115,22 +114,15 @@ export const memoryChildren: RouteObject[] = [
   },
 ];
 
-/** The memory home's segment under Settings, whose bare URL is the memory settings form. */
+/** The memory home's segment in the retired `/settings/memory/<section>` URLs. */
 const MEMORY_OVERVIEW_SEGMENT = 'overview';
 
-const settingsMemorySegment = (route: RouteObject) =>
-  route.index ? MEMORY_OVERVIEW_SEGMENT : route.path!;
-
-/** The sections as desktop mounts them, under `/settings/memory/<section>`. */
-export const settingsMemoryChildren: RouteObject[] = memoryChildren.map((route) =>
-  route.index
-    ? { element: route.element, handle: route.handle, path: MEMORY_OVERVIEW_SEGMENT }
-    : route,
-);
-
-/** Mobile `/settings/memory/<section>`: a shared link opens the mobile page. */
-export const mobileSettingsMemoryRedirects: RouteObject[] = memoryChildren.map((route) => ({
+/**
+ * Settings keeps only the memory settings form, at `/settings/memory`. The
+ * sections it used to list there forward to the memory pages, query included.
+ */
+export const settingsMemoryRedirects: RouteObject[] = memoryChildren.map((route) => ({
   element: <LegacyMemoryRedirect to={route.index ? '/memory' : `/memory/${route.path}`} />,
   handle: route.handle,
-  path: `memory/${settingsMemorySegment(route)}`,
+  path: `memory/${route.index ? MEMORY_OVERVIEW_SEGMENT : route.path}`,
 }));

@@ -9,7 +9,6 @@ import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { useExpandedSettingsGroups } from '@/features/Settings/hooks/useExpandedSettingsGroups';
-import MemorySubNav from '@/features/Settings/memory/MemorySubNav';
 import { SearchSection } from '@/features/SettingsSearch';
 import { useSettingsScopeTitle } from '@/features/SettingsSwitch/useSettingsScopeTitle';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -56,48 +55,45 @@ const Body = memo(() => {
           items={scopeGroups.map((group) => ({
             key: group.key,
             title: <SectionTitle>{group.title}</SectionTitle>,
-            children:
-              group.key === WorkspaceSettingsGroupKey.Memory ? (
-                <MemorySubNav escape />
-              ) : (
-                <Flexbox gap={1} paddingBlock={1}>
-                  {group.items.map((item) => {
-                    const url = item.href ?? tabUrl(item.key);
-                    return (
-                      <Link
-                        key={item.key}
-                        to={url}
-                        onClick={(e) => {
-                          if (isModifierClick(e)) return;
-                          e.preventDefault();
-                          // Already a full path: a workspace tab carries its
-                          // slug, a personal-only account tab must not get one.
-                          navigate(url, { escape: true });
-                        }}
-                      >
-                        <NavItem
-                          active={!item.href && activeTab === item.key}
-                          icon={item.icon}
-                          title={item.label}
-                          slots={
-                            item.external
-                              ? {
-                                  titleSuffix: (
-                                    <Icon
-                                      color={cssVar.colorTextQuaternary}
-                                      icon={ArrowUpRight}
-                                      size={ICON_SIZE.sm}
-                                    />
-                                  ),
-                                }
-                              : undefined
-                          }
-                        />
-                      </Link>
-                    );
-                  })}
-                </Flexbox>
-              ),
+            children: (
+              <Flexbox gap={1} paddingBlock={1}>
+                {group.items.map((item) => {
+                  const url = item.href ?? tabUrl(item.key);
+                  return (
+                    <Link
+                      key={item.key}
+                      to={url}
+                      onClick={(e) => {
+                        if (isModifierClick(e)) return;
+                        e.preventDefault();
+                        // Already a full path: a workspace tab carries its
+                        // slug, a personal-only account tab must not get one.
+                        navigate(url, { escape: true });
+                      }}
+                    >
+                      <NavItem
+                        active={!item.href && activeTab === item.key}
+                        icon={item.icon}
+                        title={item.label}
+                        slots={
+                          item.external
+                            ? {
+                                titleSuffix: (
+                                  <Icon
+                                    color={cssVar.colorTextQuaternary}
+                                    icon={ArrowUpRight}
+                                    size={ICON_SIZE.sm}
+                                  />
+                                ),
+                              }
+                            : undefined
+                        }
+                      />
+                    </Link>
+                  );
+                })}
+              </Flexbox>
+            ),
           }))}
           onValueChange={(keys) => onExpandedGroupsChange(keys as WorkspaceSettingsGroupKey[])}
         />

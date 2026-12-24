@@ -660,6 +660,32 @@ describe('DeviceGateway RPC surface', () => {
     await expectFailure(c.call(new DeviceGateway()), c.failure, NET_DOWN);
   });
 
+  describe('runManagedCredentialCommand', () => {
+    const run = () => new DeviceGateway().runManagedCredentialCommand(base, 'ticket-1');
+
+    it('returns a fixed code, never the words of the device, when it refuses', async () => {
+      configureGateway();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockClient.invokeRpc.mockResolvedValue({
+        error: 'This is not a managed device: secret-value',
+        success: false,
+      });
+
+      expect(await run()).toEqual({ reason: 'unmanaged', success: false });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-value');
+    });
+
+    it('passes the answer of the device through', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({
+        data: { exitCode: 0, success: true },
+        success: true,
+      });
+
+      expect(await run()).toEqual({ exitCode: 0, success: true });
+    });
+  });
+
   describe('PR actions with an explicit URL', () => {
     const url = 'https://github.com/owner/repo/pull/5';
     const run = () =>
@@ -773,6 +799,72 @@ describe('DeviceGateway RPC surface', () => {
         error: { code: 'device_unavailable', message: NET_DOWN },
         status: 'error',
         updatedAt: expect.any(Number),
+      });
+    });
+  });
+
+  describe('agent CLI jobs', () => {
+    const params = { ...base, type: 'claude-code' };
+    const start = { ...params, action: 'install' as const };
+    const job = { action: 'install', agentType: 'claude-code', startedAt: 1, status: 'running' };
+
+    it('relays only the agent type and the action, never a command', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ data: job, success: true });
+
+      await expect(new DeviceGateway().startAgentCliJob(start)).resolves.toEqual({
+        job,
+        status: 'ok',
+      });
+      expect(mockClient.invokeRpc).toHaveBeenLastCalledWith(address(15_000), {
+        method: 'startHeterogeneousAgentCliJob',
+        params: { action: 'install', type: 'claude-code' },
+      });
+
+      await expect(new DeviceGateway().getAgentCliJob(params)).resolves.toEqual({
+        job,
+        status: 'ok',
+      });
+      expect(mockClient.invokeRpc).toHaveBeenLastCalledWith(address(15_000), {
+        method: 'getHeterogeneousAgentCliJob',
+        params: { type: 'claude-code' },
+      });
+    });
+
+    it('reports a device that has run none yet as no job', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ data: null, success: true });
+
+      await expect(new DeviceGateway().getAgentCliJob(params)).resolves.toEqual({
+        job: null,
+        status: 'ok',
+      });
+    });
+
+    it.each([
+      ['an outdated client', 'Unknown device RPC method: x', 'unsupported'],
+      ['a device error', 'boom', 'unavailable'],
+    ])('reports %s', async (_label, error, status) => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ error, success: false });
+
+      await expect(new DeviceGateway().startAgentCliJob(start)).resolves.toEqual({
+        message: error,
+        status,
+      });
+    });
+
+    it('reports an unconfigured gateway or a transport failure as unavailable', async () => {
+      await expect(new DeviceGateway().startAgentCliJob(start)).resolves.toEqual({
+        message: 'Device Gateway is not configured',
+        status: 'unavailable',
+      });
+
+      configureGateway();
+      mockClient.invokeRpc.mockRejectedValue(new Error(NET_DOWN));
+      await expect(new DeviceGateway().getAgentCliJob(params)).resolves.toEqual({
+        message: NET_DOWN,
+        status: 'unavailable',
       });
     });
   });
