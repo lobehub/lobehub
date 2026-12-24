@@ -22,6 +22,7 @@ const MODEL_FACING_FILES = [
     .map((name) => path.join(lobehubSkillDir, 'references', name)),
   path.join(repoRoot, 'apps/server/src/services/verify/executor.ts'),
   path.join(repoRoot, 'packages/heterogeneous-agents/src/protocol/lobeHubCliGuide.ts'),
+  path.join(repoRoot, 'packages/trpc/src/lambda/middleware/apiKeyScope.ts'),
 ];
 
 const program = createProgram() as Command;
