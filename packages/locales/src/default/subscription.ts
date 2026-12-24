@@ -751,7 +751,7 @@ export default {
   'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
   'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
   'plans.limits.deviceMonthlySpend.tooltip':
-    'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
+    'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes no runtime while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
   'plans.limits.documents': 'Up to {{value}} documents',
@@ -1187,7 +1187,7 @@ export default {
   'usage.overview.credits.subscription': 'Subscription credits',
   'usage.overview.credits.topUp': 'Top-up balance',
   'usage.limits.device.desc':
-    'Runtime is counted by the minute while a machine runs. An idle machine sleeps after 5 minutes and uses none while asleep.',
+    'Runtime is counted by the minute while a machine runs. An idle machine sleeps after 5 minutes and uses no runtime while asleep.',
   'usage.limits.device.monthly': 'Monthly runtime',
   'usage.limits.notice.hiddenPool.low': '{{pool}} · {{window}}: {{percent}}% used.',
   'usage.limits.notice.hiddenPool.spent': '{{pool}} · {{window}}: used up.',

@@ -807,7 +807,6 @@
   "devices.search.empty": "لا توجد أجهزة تطابق «{{keyword}}»",
   "devices.search.placeholder": "ابحث بالاسم أو اسم المضيف",
   "devices.sections.cloud": "الأجهزة السحابية",
-  "devices.sections.cloudHint": "ملفات دائمة · يدخل في وضع السكون عند الخمول دون تكلفة",
   "devices.sections.own": "خوادم مستضافة ذاتيًا",
   "devices.share.alreadyShared": "مشترك",
   "devices.share.badge": "مشترك في {{count}} مساحات عمل",

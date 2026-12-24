@@ -807,7 +807,6 @@
   "devices.search.empty": "沒有符合「{{keyword}}」的裝置",
   "devices.search.placeholder": "搜尋名稱或主機名稱",
   "devices.sections.cloud": "雲端裝置",
-  "devices.sections.cloudHint": "持久檔案 · 閒置時休眠，不計費",
   "devices.sections.own": "自架伺服器",
   "devices.share.alreadyShared": "已分享",
   "devices.share.badge": "已分享至 {{count}} 個工作區",

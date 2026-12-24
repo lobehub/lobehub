@@ -1230,7 +1230,7 @@ export default {
   'devices.search.empty': 'No devices match "{{keyword}}"',
   'devices.search.placeholder': 'Search name or hostname',
   'devices.sections.cloud': 'Cloud machines',
-  'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
+  'devices.sections.cloudHint': 'Persistent files · uses no runtime while asleep',
   'devices.sections.own': 'Self-hosted servers',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',

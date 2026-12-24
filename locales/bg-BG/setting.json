@@ -807,7 +807,6 @@
   "devices.search.empty": "Няма устройства, отговарящи на \"{{keyword}}\"",
   "devices.search.placeholder": "Търсене по име или хост",
   "devices.sections.cloud": "Облачни устройства",
-  "devices.sections.cloudHint": "Постоянни файлове · заспива при бездействие без разходи",
   "devices.sections.own": "Самостоятелно хоствани сървъри",
   "devices.share.alreadyShared": "Споделено",
   "devices.share.badge": "Споделено с {{count}} работни пространства",

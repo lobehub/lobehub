@@ -807,7 +807,6 @@
   "devices.search.empty": "\"{{keyword}}\" ile eşleşen cihaz yok",
   "devices.search.placeholder": "Ad veya ana bilgisayar adı ara",
   "devices.sections.cloud": "Bulut makineleri",
-  "devices.sections.cloudHint": "Kalıcı dosyalar · boştayken ücretsiz olarak uyur",
   "devices.sections.own": "Kendi barındırdığınız sunucular",
   "devices.share.alreadyShared": "Paylaşıldı",
   "devices.share.badge": "{{count}} çalışma alanına paylaşıldı",

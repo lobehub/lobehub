@@ -807,7 +807,6 @@
   "devices.search.empty": "Żadne urządzenie nie pasuje do „{{keyword}}”",
   "devices.search.placeholder": "Szukaj nazwy lub nazwy hosta",
   "devices.sections.cloud": "Urządzenia chmurowe",
-  "devices.sections.cloudHint": "Trwałe pliki · zasypia bezczynnie bez dodatkowych kosztów",
   "devices.sections.own": "Serwery hostowane samodzielnie",
   "devices.share.alreadyShared": "Udostępniono",
   "devices.share.badge": "Udostępniono do {{count}} przestrzeni roboczych",

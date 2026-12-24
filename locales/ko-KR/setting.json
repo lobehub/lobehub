@@ -807,7 +807,6 @@
   "devices.search.empty": "\"{{keyword}}\"와 일치하는 장치가 없습니다",
   "devices.search.placeholder": "이름 또는 호스트 이름 검색",
   "devices.sections.cloud": "클라우드 장치",
-  "devices.sections.cloudHint": "영구 파일 · 유휴 시 무료로 절전",
   "devices.sections.own": "자체 호스팅 서버",
   "devices.share.alreadyShared": "공유됨",
   "devices.share.badge": "{{count}}개의 워크스페이스에 공유됨",
