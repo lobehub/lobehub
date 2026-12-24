@@ -3,7 +3,7 @@
 import { defineFixtures, single } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-page-agent',
+  identifier: 'builtin-page-agent',
   meta: {
     description: 'Page Agent inspector previews for document operations.',
     title: 'Page Agent',

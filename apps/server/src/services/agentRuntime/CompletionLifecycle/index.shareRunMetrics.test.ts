@@ -7,7 +7,7 @@ import { CompletionLifecycle } from '.';
 const { recordShareRunResult } = vi.hoisted(() => ({ recordShareRunResult: vi.fn() }));
 
 vi.mock('@/server/services/aiAgent/shareGate/runMetrics', () => ({ recordShareRunResult }));
-vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot: vi.fn() }));
+vi.mock('@/server/services/agentRuntime/runSlots', () => ({ releaseAgentRunSlot: vi.fn() }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee: vi.fn(async () => {}) }));
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));

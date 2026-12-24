@@ -26,6 +26,8 @@ vi.mock('@lobechat/model-runtime', async () => {
     await import('../../../../../../packages/model-runtime/src/errors/modelEmptyCompletion');
   const { isModelRefusalFinishReason, ModelRefusalError } =
     await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
+  const { isOutputLimitReachedWithoutAnswer, ModelOutputLimitError } =
+    await import('../../../../../../packages/model-runtime/src/errors/modelOutputLimit');
   const { consumeStreamUntilDone } =
     await import('../../../../../../packages/model-runtime/src/utils/consumeStream');
   const { cacheTTLToSeconds } =
@@ -38,7 +40,9 @@ vi.mock('@lobechat/model-runtime', async () => {
     consumeStreamUntilDone,
     isEmptyModelCompletion,
     isModelRefusalFinishReason,
+    isOutputLimitReachedWithoutAnswer,
     ModelEmptyError,
+    ModelOutputLimitError,
     ModelRefusalError,
     resolveImplicitCacheTTLSeconds,
   };
@@ -825,6 +829,48 @@ describe('ServerCallLlmAttempt', () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    ['hidden', undefined],
+    ['visible', 'Long visible thinking'],
+  ])(
+    'reports a turn whose output limit was used up by %s thinking',
+    async (_visibility, thinking) => {
+      const { attempt } = createAttempt(async ({ callback }) => {
+        if (thinking) await callback?.onThinking?.(thinking);
+        await callback?.onCompletion?.({
+          finishReason: 'max_tokens',
+          text: '',
+          usage: { totalInputTokens: 5, totalOutputTokens: 64_000, totalTokens: 64_005 },
+        });
+      });
+
+      await expect(attempt.execute()).rejects.toMatchObject({
+        diagnostics: expect.objectContaining({
+          finishReason: 'max_tokens',
+          outputTokens: 64_000,
+        }),
+        errorType: 'ModelOutputLimitReached',
+      });
+      // Cut-off thinking is not an answer: it must not be promoted to content.
+      expect(attempt.snapshot()).toMatchObject({ content: '', thinkingContent: thinking ?? '' });
+      expect(recordModelCompletionFailureMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a text answer truncated by the output limit as a normal completion', async () => {
+    const { attempt } = createAttempt(async ({ callback }) => {
+      await callback?.onText?.('Partial answer');
+      await callback?.onCompletion?.({
+        finishReason: 'max_tokens',
+        text: 'Partial answer',
+        usage: { totalOutputTokens: 64_000 },
+      });
+    });
+
+    await expect(attempt.execute()).resolves.toBeUndefined();
+    expect(attempt.snapshot().content).toBe('Partial answer');
   });
 
   it('records route and provider-boundary evidence with an empty completion', async () => {

@@ -17,11 +17,11 @@ const SearchKnowledgeBase = memo<
   // Nothing was searched — saying "No results" would read as "the files don't
   // contain it" when the agent simply has no library to look in.
   if (scope === 'none') {
-    return <Empty description={t('builtins.lobe-knowledge-base.render.noScope')} />;
+    return <Empty description={t('builtins.builtin-knowledge-base.render.noScope')} />;
   }
 
   if (!fileResults || fileResults.length === 0) {
-    return <Empty description={t('builtins.lobe-knowledge-base.inspector.noResults')} />;
+    return <Empty description={t('builtins.builtin-knowledge-base.inspector.noResults')} />;
   }
 
   return (

@@ -73,6 +73,7 @@ export const createConversationComposer = (conversation: { agentId: string; topi
       if (current) current.setJSONState(content);
       else saveDraft(draftKey, content);
     },
+    setTemplate: (template) => mounted()?.setTemplate(template),
   };
 
   /** Whether the send has put the text back; attachments are reported apart. */

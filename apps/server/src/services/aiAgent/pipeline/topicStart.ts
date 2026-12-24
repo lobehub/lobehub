@@ -3,7 +3,6 @@ import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
-import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -14,6 +13,7 @@ import {
   type SupersedeRecord,
 } from '@/server/services/agentRuntime/foregroundOperation';
 import { isOperationLeaseFresh } from '@/server/services/agentRuntime/operationLease';
+import { releaseAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
@@ -166,7 +166,7 @@ export const supersedeRunningForegroundOperation = async (
   }
   // The interrupted run settles at its next step boundary; free its slot now
   // so the send that replaces it is not refused for the run it just stopped.
-  await releaseAgentRunSlot(deps.userId, holderId);
+  await releaseAgentRunSlot({ userId: deps.userId, workspaceId: deps.workspaceId }, holderId);
   return { holderId, kind };
 };
 
@@ -313,7 +313,10 @@ export const runWithTopicStart = async (
     if (interruption.deviceCancellationConfirmed === false) {
       throw new Error('Replaced heterogeneous agent process did not confirm termination');
     }
-    await releaseAgentRunSlot(deps.userId, replacesOperationId);
+    await releaseAgentRunSlot(
+      { userId: deps.userId, workspaceId: deps.workspaceId },
+      replacesOperationId,
+    );
   }
   const reserved = await acquireTopicStartReservation({
     allowSameReservationReentry: !params.approvalResolutionRequestId,

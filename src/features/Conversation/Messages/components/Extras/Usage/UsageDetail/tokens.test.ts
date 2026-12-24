@@ -24,4 +24,18 @@ describe('getDetailsToken cost', () => {
     expect(result.totalOutput?.cost).toBeCloseTo(0.005, 10);
     expect(result.totalTokens?.cost).toBeCloseTo(0.007, 10);
   });
+
+  it('prices 1h cache writes above 5m ones', () => {
+    const units = [
+      ...modelCard.pricing.units,
+      { name: 'textInput_cacheWrite', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
+    ];
+    const result = getDetailsToken(
+      { inputWriteCacheTokens: 1000, inputWriteCacheTokens1h: 1000, totalInputTokens: 1000 } as any,
+      { pricing: { currency: 'USD', units } } as any,
+    );
+
+    // 1h writes cost 2x the $2 input price: 1000 * $4/1M
+    expect(result.inputCachedWrite).toEqual({ cost: 0.004, token: 1000 });
+  });
 });

@@ -2,7 +2,11 @@ import { LegacySkillsIdentifier, SkillsIdentifier } from '@lobechat/builtin-tool
 import { WorkIdentifier } from '@lobechat/builtin-tool-work';
 import { CLOUD_SANDBOX_IDENTIFIER } from '@lobechat/builtin-tools/fileEditScan';
 import type { AgentWorkRunContext, CollectionWorkItem, WorkAccessScope } from '@lobechat/types';
-import { COLLECTION_WORK_MAX_ITEMS, FileSource } from '@lobechat/types';
+import {
+  COLLECTION_WORK_MAX_ITEMS,
+  FileSource,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { FileModel } from '@/database/models/file';
@@ -348,7 +352,8 @@ export const resolveAgentWorkCollectionItems = async (params: {
     // own refusal ("Image <id> not found"), which a retry would otherwise read
     // as proof.
     const toolResults = shown.filter(
-      ({ identifier, role }) => role === 'tool' && identifier !== WorkIdentifier,
+      ({ identifier, role }) =>
+        role === 'tool' && normalizeBuiltinToolIdentifier(identifier ?? '') !== WorkIdentifier,
     );
     const missing = shownToVisitor.find(
       ({ ref }) => !toolResults.some(({ content }) => content?.includes(ref)),

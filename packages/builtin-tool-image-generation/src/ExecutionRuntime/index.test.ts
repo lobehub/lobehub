@@ -579,6 +579,25 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(service.createGenerationTopic).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['upgrade_required', 'delete unused files or upgrade their plan'],
+    ['subscription_past_due', 'update their payment method'],
+    ['a_later_reason', 'check their storage and billing'],
+  ])('tells the model what the storage block %s means', async (reason, advice) => {
+    const service = createService({
+      createImage: vi.fn().mockRejectedValue(new Error(`storage_block:${reason}`)),
+    });
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    const result = await runtime.generateImage({ prompt: 'A poster' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('do not retry with another one');
+    expect(result.content).toContain(advice);
+    // The card turns the code into the user's own language, so no advice to the model goes there.
+    expect(result.error?.message).toBe(`storage_block:${reason}`);
+  });
+
   it('rejects createImage responses without generation task identifiers', async () => {
     const service = createService({
       createImage: vi.fn().mockResolvedValue({

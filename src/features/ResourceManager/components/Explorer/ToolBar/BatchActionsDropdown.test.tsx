@@ -28,6 +28,7 @@ vi.mock('@/features/ResourceManager/store', () => ({
 }));
 
 vi.mock('@/store/library', () => ({
+  knowledgeBaseSelectors: { isAgentLibrary: () => () => false },
   useKnowledgeBaseStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({ addFilesToKnowledgeBase: vi.fn() }),
 }));

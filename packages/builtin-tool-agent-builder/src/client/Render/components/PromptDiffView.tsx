@@ -101,10 +101,10 @@ const PromptDiffView = memo<PromptDiffViewProps>(({ newPrompt = '', previousProm
   const contentMaxHeight = expanded ? undefined : COLLAPSED_MAX_HEIGHT;
 
   const statusKey = isUnchanged
-    ? 'builtins.lobe-agent-builder.render.updatePrompt.unchanged'
+    ? 'builtins.builtin-agent-builder.render.updatePrompt.unchanged'
     : newPrompt
-      ? 'builtins.lobe-agent-builder.render.updatePrompt.updated'
-      : 'builtins.lobe-agent-builder.render.updatePrompt.cleared';
+      ? 'builtins.builtin-agent-builder.render.updatePrompt.updated'
+      : 'builtins.builtin-agent-builder.render.updatePrompt.cleared';
 
   const actions = (canCopy || showContent) && (
     <TooltipGroup>
@@ -113,7 +113,7 @@ const PromptDiffView = memo<PromptDiffViewProps>(({ newPrompt = '', previousProm
           <CopyButton
             content={newPrompt}
             size={'small'}
-            title={t('builtins.lobe-agent-builder.render.updatePrompt.copy')}
+            title={t('builtins.builtin-agent-builder.render.updatePrompt.copy')}
           />
         )}
         {showContent && (
@@ -122,8 +122,8 @@ const PromptDiffView = memo<PromptDiffViewProps>(({ newPrompt = '', previousProm
             size={'small'}
             title={t(
               expanded
-                ? 'builtins.lobe-agent-builder.render.updatePrompt.collapse'
-                : 'builtins.lobe-agent-builder.render.updatePrompt.expand',
+                ? 'builtins.builtin-agent-builder.render.updatePrompt.collapse'
+                : 'builtins.builtin-agent-builder.render.updatePrompt.expand',
             )}
             onClick={() => setExpanded((value) => !value)}
           />
@@ -179,7 +179,7 @@ const PromptDiffView = memo<PromptDiffViewProps>(({ newPrompt = '', previousProm
           >
             <FileText className={stylex.props(styles.fileIcon).className} size="1em" />
             <span {...stylex.props(styles.promptLabel)}>
-              {t('builtins.lobe-agent-builder.render.updatePrompt.newPrompt', {
+              {t('builtins.builtin-agent-builder.render.updatePrompt.newPrompt', {
                 count: newPrompt.length,
               })}
             </span>

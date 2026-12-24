@@ -63,7 +63,7 @@ const buildRun = (chatConfig: Partial<ResolvedAgentConfig['chatConfig']> = {}) =
       // Wider than the prompt set: it also holds what the activator can discover.
       manifestMap: {
         ...Object.fromEntries(enabledManifests.map((manifest) => [manifest.identifier, manifest])),
-        'lobe-skill-store': { ...webBrowsingManifest, identifier: 'lobe-skill-store' },
+        'builtin-skill-store': { ...webBrowsingManifest, identifier: 'builtin-skill-store' },
       },
       sourceMap: {},
       tools: [...tools],
@@ -113,7 +113,7 @@ describe('deferClientSkillsTool', () => {
       [SkillsIdentifier]: SkillsManifest,
     });
     // Discoverable tools stay in the state's map.
-    expect(deferred.state.operationToolSet!.manifestMap['lobe-skill-store']).toBeDefined();
+    expect(deferred.state.operationToolSet!.manifestMap['builtin-skill-store']).toBeDefined();
 
     const activator = deferred.agentConfig.enabledManifests!.find(
       (manifest) => manifest.identifier === LobeActivatorIdentifier,

@@ -19,6 +19,7 @@ import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
+import { endHeteroRun } from '@/server/services/heterogeneousAgent/runReport';
 
 import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
@@ -317,10 +318,11 @@ export class InterventionController {
       if (settled) {
         await this.settleInterruptedRunFee(resolvedOperationId);
         const row = await readOperationRow();
-        await endRunMeter({
+        await endHeteroRun({
           operationId: resolvedOperationId,
           reason: 'interrupted',
           userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId,
         });
         await settleHeteroTrace({
           db: this.deps.db,
