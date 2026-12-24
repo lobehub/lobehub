@@ -6,6 +6,7 @@ import { agentLoop } from '@/server/router-hono/agentLoop';
 
 import {
   getLoopClientConfig,
+  goServesDevices,
   issueLoopGatewayTicket,
   readLoopDeployment,
   requireLoopConfiguration,
@@ -43,6 +44,19 @@ describe('Go deployment policy', () => {
     { LOOP_GATEWAY_URL: 'javascript:alert(1)' },
   ])('keeps incomplete or invalid deployments off (%j)', (change) => {
     expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
+  });
+
+  it('serves devices by Go only without another device gateway', () => {
+    const go = {
+      ...env,
+      LOOP_DEVICE_GATEWAY_URL: 'https://go.test/',
+      LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
+    };
+    expect(goServesDevices(go)).toBe('https://go.test');
+    expect(goServesDevices({ ...go, DEVICE_GATEWAY_URL: ' ' })).toBe('https://go.test');
+    expect(goServesDevices({ ...go, DEVICE_GATEWAY_URL: 'https://devices.test' })).toBeUndefined();
+    expect(goServesDevices({ ...go, LOOP_DEVICE_RECEIPT_TOKEN: undefined })).toBeUndefined();
+    expect(goServesDevices(env)).toBeUndefined();
   });
 
   it.each(['LOOP_ENABLED_AGENTS', 'LOOP_ENABLED_USERS'] as const)(

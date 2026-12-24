@@ -11,6 +11,7 @@ import {
 } from '@lobechat/device-control';
 import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-control/terminal';
 import { GatewayClient } from '@lobechat/device-gateway-client';
+import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { type Command, Option } from 'commander';
 
@@ -42,8 +43,14 @@ import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
 import { createDesktopOtaHandover } from '../../daemon/otaHandover';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
-import { listDeviceAgentModels } from '../../device/agentModels';
+import {
+  describeDeviceGateway,
+  describeDeviceGatewayFailure,
+  rememberGatewayOverride,
+  resolveCliDeviceGateway,
+} from '../../device/gatewayEndpoint';
 import { createLoginReporters } from '../../device/loginReporters';
+import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
 import { interruptManagedRun } from '../../device/managedInterruptRun';
 import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
@@ -59,6 +66,7 @@ import {
   resolveWorkspaceDeviceIdentity,
 } from '../../device/register';
 import { probeNativeRuntimes } from '../../device/systemInfo';
+import { redactUrlCredentials } from '../../doctor/redact';
 import { cliVersion } from '../../pkg';
 import {
   CONNECT_RETRYABLE_EXIT_CODE,
@@ -87,12 +95,11 @@ import { printConnectStatus } from '../connectStatus';
 import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
 import { registerConnectExternalCommand } from './external';
-import { createGoGateway } from './goGateway';
+import { createGoLogin } from './goLogin';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
 import { handleReplaced } from './replaced';
-import { resolveConnectGateway } from './resolveGateway';
 import {
   bindWorkspaceShareAuthLifecycle,
   createMainGatewayTokenGetter,
@@ -114,7 +121,6 @@ interface ConnectOptions {
   /** Serve only external agents (set by `lh connect external`); see `GatewayHandlerContext`. */
   externalOnly?: boolean;
   gateway?: string;
-  gatewayEngine?: string;
   /** Run as a managed cloud device; identity and credentials come from the environment. */
   managed?: boolean;
   manager?: string;
@@ -133,7 +139,6 @@ export function registerConnectCommand(program: Command) {
     .description('Connect to the device gateway and listen for tool calls')
     .option('--token <jwt>', 'JWT access token')
     .option('--gateway <url>', 'Device gateway URL')
-    .option('--gateway-engine <engine>', 'go-v1: also connect to the Go gateway (default: legacy)')
     .option('--device-id <id>', 'Device ID (auto-generated if not provided)')
     .option('--workspace <id>', 'Enroll as a device of this workspace (workspace members)')
     .option(
@@ -401,18 +406,28 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const unavailableExitCode = options.workspace ? CONNECT_RETRYABLE_EXIT_CODE : undefined;
   let auth = managed ? managed.auth : await resolveToken({ ...options, unavailableExitCode });
 
-  const {
-    description: gatewayDescription,
-    endpoint,
-    loop,
-  } = await resolveConnectGateway({
-    gatewayEngine: options.gatewayEngine,
-    info,
-    managedUrl: managed?.config.gatewayUrl,
-    override: options.gateway,
-    serverUrl: auth.serverUrl,
-  });
-  const resolvedGatewayUrl = endpoint.url;
+  // Resolved once per process, against the server the token belongs to. The
+  // client's own reconnects and every workspace share connection reuse it.
+  const gateway = managed
+    ? ({ endpoint: { source: 'override', url: managed.config.gatewayUrl }, ok: true } as const)
+    : await resolveCliDeviceGateway({
+        override: options.gateway,
+        serverUrl: auth.serverUrl,
+      });
+  if (!gateway.ok) {
+    const { detail, fix } = describeDeviceGatewayFailure(gateway, auth.serverUrl);
+    // Thrown, so a daemon parent reports it as the startup error too.
+    throw new Error(`${detail} ${fix}`);
+  }
+  const resolvedGatewayUrl = gateway.endpoint.url;
+  const gatewayDescription = managed
+    ? `${redactUrlCredentials(resolvedGatewayUrl)} (${MANAGED_GATEWAY_ENV})`
+    : describeDeviceGateway(gateway.endpoint);
+  if (!managed && rememberGatewayOverride(auth.serverUrl, gateway.endpoint)) {
+    info(
+      `Saved ${resolvedGatewayUrl} as the device gateway for ${auth.serverUrl}; later runs use it ahead of the server's own address.`,
+    );
+  }
 
   // Fail before connecting rather than advertise a tool this device cannot run.
   const computerUse = await resolveComputerUseDevice(options.auv).catch((err: Error) => {
@@ -488,18 +503,17 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // platform so presence (and ghost rows) don't show the device as a Linux desktop.
   const { platform: devicePlatform } = resolveDevicePlatform();
 
+  const account = { getAuth: () => auth, setAuth: (next: typeof auth) => void (auth = next) };
   const getFreshMainToken = createMainGatewayTokenGetter({
-    getAuth: () => auth,
+    ...account,
     getConnectToken: () => connectToken,
-    setAuth: (next) => {
-      auth = next;
-    },
     setConnectToken: (next) => {
       connectToken = next;
     },
     workspaceId,
   });
 
+  const goLogin = createGoLogin(gateway.endpoint, account);
   const client = new GatewayClient({
     channel,
     clientVersion: cliVersion,
@@ -515,17 +529,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
-  });
-
-  const goGateway = createGoGateway({
-    channel,
-    enabled: loop,
-    getAuth: () => auth,
-    getHandlerContext: () => handlerContext,
-    logger: isDaemonChild ? createDaemonLogger() : log,
-    onStatus: () => updateStatus(connectionStatus),
-    processWorkspaceId: workspaceId,
-    setAuth: (next) => (auth = next),
+    ...goLogin(deviceId, workspaceId),
   });
 
   if (managed) {
@@ -546,7 +550,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   info(`  Hostname  : ${os.hostname()}`);
   info(`  Platform  : ${devicePlatform}`);
   info(`  Gateway   : ${gatewayDescription}`);
-  if (goGateway) info('  Go gateway: also connected, at the address the server gives');
   info(`  Auth      : ${managed ? 'managed device token' : auth.tokenType}`);
   if (managed) {
     info(
@@ -568,9 +571,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       connectionStatus,
       deviceId: client.currentDeviceId,
       ...(options.externalOnly && { mode: 'external' as const }),
-      gatewaySource: endpoint.source,
+      gatewaySource: gateway.endpoint.source,
       gatewayUrl: resolvedGatewayUrl,
-      ...(goGateway && { goGateway: goGateway.status() }),
       lastRequestAt,
       pid: process.pid,
       startedAt: startedAt.toISOString(),
@@ -616,8 +618,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     logger: { warn: (message) => info(message) },
   });
 
-  const others = () => [...workspaceConnections.values(), ...(goGateway?.connections() ?? [])];
-  const work = createWork({ client, shares: others, terminals });
+  const work = createWork({ client, shares: () => workspaceConnections.values(), terminals });
 
   const maintenance = new CliMaintenance({
     daemon:
@@ -637,7 +638,11 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     getCliUpdateState: maintenance.getState,
     getLocalFilePreview: defaultGetLocalFilePreview,
     getProjectFileIndex: defaultGetProjectFileIndex,
-    listHeterogeneousAgentModels: listDeviceAgentModels,
+    listHeterogeneousAgentModels: (params) =>
+      listHeterogeneousAgentModels({
+        ...params,
+        env: { ...process.env, ...params.env },
+      }),
     // A server that can't reach an MCP server itself lists its tools here
     listMcpTools: listDeviceMcpTools,
     // ...and reads the MCP Apps view of a result its call produced here
@@ -654,7 +659,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => isManagedDeviceBusy({ terminals, work }),
+        isBusy: () => isManagedDeviceBusy({ client, terminals, work }),
         logger: { debug },
       })
     : undefined;
@@ -813,11 +818,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     const wsIdentity = resolveWorkspaceDeviceIdentity(wsId, undefined, loadOrCreateConnectionId());
 
     const wsTokens = createWorkspaceShareTokenController({
-      getAuth: () => auth,
+      ...account,
       initialToken,
-      setAuth: (next) => {
-        auth = next;
-      },
       workspaceId: wsId,
     });
 
@@ -836,6 +838,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
+      ...goLogin(wsIdentity.deviceId, wsId),
     });
 
     bindGatewayClientHandlers(wsClient, handlerContext, wsId);
@@ -879,7 +882,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     workspaceConnections.set(wsId, entry);
-    goGateway?.open({ deviceId: wsIdentity.deviceId, workspaceId: wsId });
     await wsClient.connect();
     return wsIdentity;
   };
@@ -927,7 +929,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // or on the personal one — both bind the same deps, so either path lands here.
     deviceControlDeps.unenrollWorkspace = async ({ workspaceId: wsId }) => {
       closeWorkspaceConnection(wsId);
-      goGateway?.close(wsId);
       removeWorkspaceEnrollment(wsId);
       info(`Unenrolled from workspace ${wsId}`);
       return { success: true };
@@ -1088,10 +1089,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const otaHandover = createDesktopOtaHandover({
     client,
     log: info,
-    onKept: () => {
-      updateStatus(connectionStatus);
-      goGateway?.retry();
-    },
+    onKept: () => updateStatus(connectionStatus),
     onTakenOver: onReplaced,
     options,
     work,
@@ -1117,7 +1115,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // Close share connections but keep the persisted enrollments — the next
     // startup restores them (or clears them if revoked meanwhile).
     for (const wsId of workspaceConnections.keys()) closeWorkspaceConnection(wsId);
-    goGateway?.closeAll();
     void metricsSampler?.stop();
     loginReporters?.stop();
     client.disconnect();
@@ -1183,7 +1180,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
   // Connect
   await client.connect();
-  goGateway?.open({ deviceId: client.currentDeviceId, workspaceId });
 
   // Personal mode: re-open any workspace share connections from a previous run.
   // Best-effort after the main connection — a failed restore never blocks it.

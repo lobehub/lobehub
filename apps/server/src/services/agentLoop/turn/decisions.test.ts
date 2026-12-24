@@ -127,6 +127,24 @@ describe('sendDecisions', () => {
     expect(signal.mock.calls[0][0]).toMatchObject({ actorId: 'actor', turnId: ids.turn });
   });
 
+  it('starts a batch with the card the request came from', async () => {
+    const signal = await decide(
+      {
+        decisions: [
+          approval(ids.tool, 'rejected_continue'),
+          approval('host-tool-2', 'rejected_continue'),
+        ],
+        parentMessageId: 'host-tool-2',
+        type: 'resume_approval',
+      } as never,
+      answered(),
+    );
+    expect(sent(signal)).toMatchObject([
+      { toolMessageId: 'host-tool-2' },
+      { toolMessageId: ids.tool },
+    ]);
+  });
+
   it('sends an answer, and a skipped question', async () => {
     const answer = {
       content: 'red',

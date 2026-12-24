@@ -145,29 +145,6 @@ export type AgentOperationCompletionReason =
   | 'waiting_for_client'
   | 'waiting_for_human';
 
-/** Private archive cursors carry no model inputs or execution credentials. */
-export interface AgentTraceArchive {
-  cause: string | null;
-  coveredSeq: number;
-  deploymentId: string;
-  epoch: number;
-  expectedSeq: number | null;
-  expiresAt: Date;
-  exportKey: string | null;
-  missingReason: string | null;
-  operationId: string;
-  receivedSeq: number;
-  retryAt: Date | null;
-  revision: number;
-  state: string;
-}
-
-export interface AgentTraceSegmentEntry {
-  digest: string;
-  objectOffset: number;
-  sizeBytes: number;
-}
-
 export interface AgentTraceOperation extends AgentTurnHead {
   completedAt: Date | null;
   completionReason: AgentOperationCompletionReason | null;

@@ -1,10 +1,12 @@
 import { GatewayClient } from '@lobechat/device-gateway-client';
+import { deriveDeviceId } from '@lobechat/device-identity';
 
 import { CLI_USER_AGENT } from '../../constants/clientIdentity';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { readConnectRuntimes } from '../../daemon/connectStatus';
 import { readStatus, removePid, removeStatus } from '../../daemon/manager';
 import { describeDeviceGateway, describeDeviceGatewayFailure } from '../../device/gatewayEndpoint';
+import { goGatewayLogin } from '../../device/goGateway';
 import { cliVersion } from '../../pkg';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { probeCredential, probeDeviceGateway, probeDevices } from '../probes';
@@ -46,8 +48,6 @@ const daemon: DoctorCheck = {
       deviceId: status?.deviceId,
       gatewaySource: status?.gatewaySource,
       gatewayUrl: redactUrlCredentials(status?.gatewayUrl),
-      goGatewayStatus: status?.goGateway?.connectionStatus,
-      goGatewayUrl: redactUrlCredentials(status?.goGateway?.gatewayUrl),
       pid,
       runningVersion: status?.cliVersion,
       service,
@@ -116,20 +116,11 @@ const daemon: DoctorCheck = {
         status: 'warn',
       };
 
-    // Runs of the Go engine still reach the device through the device gateway meanwhile.
-    if (status.goGateway && status.goGateway.connectionStatus !== 'connected')
-      return {
-        detail: `${label} ${pid} is connected, but its Go gateway connection is "${status.goGateway.connectionStatus}".`,
-        evidence,
-        fix: `Check the daemon log: ${CLI_PRIMARY_BIN} connect logs`,
-        status: 'warn',
-      };
-
     const via = evidence.gatewayUrl
       ? ` via ${evidence.gatewayUrl}${evidence.gatewaySource ? ` (${evidence.gatewaySource})` : ''}`
       : '';
     return {
-      detail: `${label} ${pid} connected as device ${status.deviceId ?? 'unknown'}${via}${status.goGateway ? ' and to the Go gateway' : ''}.`,
+      detail: `${label} ${pid} connected as device ${status.deviceId ?? 'unknown'}${via}.`,
       evidence,
       status: 'ok',
     };
@@ -189,6 +180,11 @@ const gatewayHandshake: DoctorCheck = {
         tokenType: credential.tokenType,
         userAgent: CLI_USER_AGENT,
         userId: credential.userId!,
+        ...(gateway.endpoint.engine === 'go-v1' &&
+          goGatewayLogin({
+            deviceId: deriveDeviceId(credential.userId!).deviceId,
+            getAuth: () => ({ ...credential, token: credential.token! }),
+          })),
       });
 
       const settle = (result: CheckOutcome) => {

@@ -67,6 +67,19 @@ describe('parseDeviceGatewayDiscovery', () => {
     ).toEqual({ status: 'advertised', url: 'https://gw.example.com' });
   });
 
+  it('reads which engine the gateway belongs to, and ignores one it does not know', () => {
+    const read = (deviceGatewayEngine: string) =>
+      parseDeviceGatewayDiscovery({
+        serverConfig: { deviceGatewayEngine, deviceGatewayUrl: 'https://gw.example.com' },
+      });
+    expect(read('go-v1')).toEqual({
+      engine: 'go-v1',
+      status: 'advertised',
+      url: 'https://gw.example.com',
+    });
+    expect(read('other')).toEqual({ status: 'advertised', url: 'https://gw.example.com' });
+  });
+
   it('treats an omitted field as absent', () => {
     expect(
       parseDeviceGatewayDiscovery({ serverConfig: { enableUploadFileToServer: true } }),
@@ -173,6 +186,21 @@ describe('resolveDeviceGatewayEndpoint', () => {
       }),
     ).resolves.toEqual({
       endpoint: { source: 'server', url: 'https://gw.example.com/prefix' },
+      ok: true,
+    });
+  });
+
+  it('keeps the engine only of an address that the server gave', async () => {
+    const discover = async () =>
+      ({ engine: 'go-v1', status: 'advertised', url: 'https://gw.example.com' }) as const;
+    await expect(resolveDeviceGatewayEndpoint({ discover })).resolves.toEqual({
+      endpoint: { engine: 'go-v1', source: 'server', url: 'https://gw.example.com' },
+      ok: true,
+    });
+    await expect(
+      resolveDeviceGatewayEndpoint({ discover, manualUrl: 'https://gw.example.com' }),
+    ).resolves.toEqual({
+      endpoint: { source: 'manual', url: 'https://gw.example.com' },
       ok: true,
     });
   });

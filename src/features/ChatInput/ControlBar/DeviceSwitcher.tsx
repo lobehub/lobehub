@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useDeviceEngine } from '@/hooks/useLoopBinding';
 import { deviceService } from '@/services/device';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -45,8 +44,7 @@ const ProjectTopicDeviceSwitcher = ({
   const { directories, directoryId } = useProjectTopicDirectory(topicId);
   const moveTopic = useProjectDirectoryStore((s) => s.moveTopic);
   const refreshTopic = useChatStore((s) => s.refreshTopic);
-  const engine = useDeviceEngine(agentId, topicId);
-  const { mutate: refreshDevices } = useDeviceList({ engine });
+  const { mutate: refreshDevices } = useDeviceList();
 
   const handleSelect = ({ device, directory, label }: ProjectDeviceTarget) => {
     confirmModal({

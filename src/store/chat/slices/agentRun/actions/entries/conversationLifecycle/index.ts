@@ -457,7 +457,6 @@ export class ConversationLifecycleActionImpl {
       boundTopic,
       context,
       directMentionRoute: !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
-      go,
       isGatewayMode,
       ownerAgentId,
       pendingDirectory,
@@ -996,7 +995,6 @@ export class ConversationLifecycleActionImpl {
         draftWorkingDirectory:
           willCreateNewTopic && agentId === ownerAgentId ? newTopicWorkingDirectory : undefined,
         existingTopic,
-        go,
         heterogeneousProvider,
         inheritedTopic,
         isGatewayMode,

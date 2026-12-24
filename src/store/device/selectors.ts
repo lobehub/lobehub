@@ -11,41 +11,27 @@ import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 
 import type { DeviceState } from './initialState';
 import {
-  deviceListKey,
-  type DeviceListParams,
+  DEVICE_LIST_KEY,
   deviceMetricSeriesKey,
   type DeviceMetricSeriesParams,
 } from './projection';
 
 const EMPTY_DEVICES: DeviceListItem[] = [];
 
-const listSelectors = (params: DeviceListParams) => {
-  const key = deviceListKey(params);
-  const deviceList = (s: DeviceState): DeviceListItem[] => s.deviceListMap[key] ?? EMPTY_DEVICES;
-  return {
-    deviceList,
-    getDeviceDefaultCwd: (id: string | undefined) => (s: DeviceState) =>
-      id
-        ? (deviceList(s).find((item) => item.deviceId === id)?.defaultCwd ?? undefined)
-        : undefined,
-    hasTerminalTarget: (s: DeviceState) => deviceList(s).some(canHostTerminal),
-    soleOwnDeviceId: (s: DeviceState) => resolveOwnDevice(deviceList(s)),
-    /** A persisted copy has unknown presence and may have stale working directories. */
-    isDeviceListConfirmed: (s: DeviceState) =>
-      s.deviceListReplica.entries[key]?.source === 'server',
-    isDeviceListLoaded: (s: DeviceState) => s.deviceListMap[key] !== undefined,
-  };
-};
+const deviceList = (s: DeviceState): DeviceListItem[] =>
+  s.deviceListMap[DEVICE_LIST_KEY] ?? EMPTY_DEVICES;
 
-const {
-  deviceList,
-  getDeviceDefaultCwd,
-  hasTerminalTarget,
-  isDeviceListConfirmed,
-  isDeviceListLoaded,
-  soleOwnDeviceId,
-} = listSelectors({});
-export const loopDeviceSelectors = listSelectors({ engine: 'go-v1' });
+/** The list is on screen — from the persisted copy or the server. */
+const isDeviceListLoaded = (s: DeviceState): boolean =>
+  s.deviceListMap[DEVICE_LIST_KEY] !== undefined;
+
+/**
+ * The list was confirmed by the server this session. A persisted copy holds
+ * stale `workingDirs` and unknown presence, so writes that merge into a device
+ * row wait for this.
+ */
+const isDeviceListConfirmed = (s: DeviceState): boolean =>
+  s.deviceListReplica.entries[DEVICE_LIST_KEY]?.source === 'server';
 
 /**
  * The user's only own online device, when exactly one is online — the web
@@ -54,9 +40,9 @@ export const loopDeviceSelectors = listSelectors({ engine: 'go-v1' });
  * devices. A row from the persisted copy has unknown presence (`online` is
  * `false` until the server confirms it), so it never counts.
  */
-const resolveOwnDevice = (devices: DeviceListItem[]): string | undefined =>
+const soleOwnDeviceId = (s: DeviceState): string | undefined =>
   resolveSoleOwnDeviceId(
-    devices.map((device) => ({
+    deviceList(s).map((device) => ({
       deviceId: device.deviceId,
       managed: isManagedCloudDevice(device),
       online: device.online && !device.onlineUnknown,
@@ -101,6 +87,15 @@ export const canHostStream = (device: DeviceListItem): boolean =>
   device.metadata?.[DEVICE_STREAMING_METADATA_KEY] === '1' &&
   (device.channels ?? []).some((channel) => getChannelKind(channel.channel) === 'desktop');
 
+/**
+ * Whether any device can host a terminal.
+ *
+ * A boolean, not the filtered list: zustand compares selector results with
+ * `Object.is`, and a fresh array on every call would re-render the panel on
+ * every unrelated store write.
+ */
+const hasTerminalTarget = (s: DeviceState): boolean => deviceList(s).some(canHostTerminal);
+
 const getDeviceById =
   (deviceId: string | undefined) =>
   (s: DeviceState): DeviceListItem | undefined =>
@@ -118,6 +113,12 @@ const isDeviceKnownOffline =
     const device = getDeviceById(deviceId)(s);
     return !!device && !device.online && !device.onlineUnknown;
   };
+
+/** A device's user-configured default working directory (per-device fallback cwd). */
+const getDeviceDefaultCwd =
+  (deviceId: string | undefined) =>
+  (s: DeviceState): string | undefined =>
+    getDeviceById(deviceId)(s)?.defaultCwd ?? undefined;
 
 /** A device's recent working dirs (also the cache for workspace-init / repoType). */
 const getDeviceWorkingDirs = (deviceId: string | undefined) => (s: DeviceState) =>

@@ -38,6 +38,28 @@ describe('resolveExecToken', () => {
     expect(await resolveExecToken(auth, { deviceId: 'dev-1' })).toBe('login');
   });
 
+  it('asks for a new terminal ticket for the Go gateway', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ token: 'ticket' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const goTarget = { ...target, engine: 'go-v1' as const };
+      expect(await resolveExecToken(auth, goTarget)).toBe('ticket');
+      expect(await resolveExecToken(auth, goTarget)).toBe('ticket');
+      const ids = fetchMock.mock.calls.map(([url, { body }]) => {
+        expect(url).toBe('https://x/api/loop/v1/tickets/terminal');
+        const { terminalId, ...rest } = JSON.parse(body as string);
+        expect(rest).toEqual({ access: 'write', deviceId: 'dev-1' });
+        return terminalId;
+      });
+      expect(new Set(ids).size).toBe(2);
+      expect(register.mintDeviceExecToken).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('asks for approval, waits, and mints once approved', async () => {
     register.mintDeviceExecToken
       .mockImplementationOnce(refuse(NEEDS_APPROVAL))

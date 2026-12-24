@@ -7,7 +7,6 @@ import { decodeJwt } from 'jose';
 import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
-import type { IssueLoopDeviceTicket, LoopDeviceTicket } from './loopTickets';
 import { DeviceTunnelHost } from './tunnel';
 import type {
   AgentRunAckMessage,
@@ -25,6 +24,7 @@ import type {
   StreamSignalMessage,
   SystemInfoRequestMessage,
   SystemInfoResponseMessage,
+  ToolCallCancelMessage,
   ToolCallCompletionAckMessage,
   ToolCallCompletionMessage,
   ToolCallRequestMessage,
@@ -67,9 +67,6 @@ export interface GatewayClientLogger {
 
 const completionAckKey = (operationId: string, toolCallId: string) =>
   `${operationId}:${toolCallId}`;
-
-const validLoopRequestId = (id: unknown): id is string =>
-  typeof id === 'string' && id.length > 0 && id.length <= 512;
 
 const noopLogger: GatewayClientLogger = {
   debug: () => {},
@@ -135,13 +132,7 @@ export interface GatewayClientOptions {
    * socket was connected or offline.
    */
   getToken?: () => Promise<string | null | undefined> | string | null | undefined;
-  /** Explicit Go mode. Never dials with the regular personal/workspace credential. */
-  issueLoopTicket?: IssueLoopDeviceTicket;
   logger?: GatewayClientLogger;
-  /** Rejects scoped file operations when the device path no longer matches the granted directory. */
-  loopDirectoryV1?: boolean;
-  loopFileVersionV1?: boolean;
-  loopSkillV1?: boolean;
   /**
    * Platform reported in the handshake. Defaults to `process.platform`; pass an
    * explicit value when it is wrong for the device (e.g. `android` on an Android
@@ -149,8 +140,6 @@ export interface GatewayClientOptions {
    */
   platform?: string;
   serverUrl?: string;
-  /** This connection has an operational terminal RPC handler. */
-  terminalRpc?: boolean;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
   /**
@@ -217,8 +206,6 @@ export class GatewayClient extends EventEmitter {
 
   private gatewayUrl: string;
   private getToken?: GatewayClientOptions['getToken'];
-  private issueLoopTicket?: IssueLoopDeviceTicket;
-  private readonly loopCapabilities?: DeviceCapabilities;
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -233,17 +220,8 @@ export class GatewayClient extends EventEmitter {
 
   constructor(options: GatewayClientOptions) {
     super();
-    this.issueLoopTicket = options.issueLoopTicket;
-    if (this.issueLoopTicket && (options.terminalRpc || options.loopDirectoryV1)) {
-      this.loopCapabilities = {
-        ...(options.terminalRpc && { terminalRpc: true }),
-        ...(options.loopDirectoryV1 && { loopDirectoryV1: true }),
-        ...(options.loopDirectoryV1 && options.loopSkillV1 && { loopSkillV1: true }),
-        ...(options.loopDirectoryV1 && options.loopFileVersionV1 && { loopFileVersionV1: true }),
-      };
-    }
-    this.token = this.issueLoopTicket ? '' : options.token;
-    this.tokenType = this.issueLoopTicket ? 'jwt' : options.tokenType;
+    this.token = options.token;
+    this.tokenType = options.tokenType;
     this.clientVersion = options.clientVersion;
     this.userAgent = options.userAgent;
     this.gatewayUrl = options.gatewayUrl || DEFAULT_GATEWAY_URL;
@@ -305,7 +283,6 @@ export class GatewayClient extends EventEmitter {
    * Call this after refreshing an expired JWT, then call `reconnect()`.
    */
   updateToken(token: string): void {
-    if (this.issueLoopTicket) return;
     this.token = token;
   }
 
@@ -417,29 +394,14 @@ export class GatewayClient extends EventEmitter {
     });
   }
 
-  get handlesLoopSkills(): boolean {
-    return this.loopCapabilities?.loopSkillV1 === true;
-  }
-
-  /** Only a ticketed session that installed both file checks can inspect a target. */
-  get handlesFileVersions(): boolean {
-    return this.loopCapabilities?.loopFileVersionV1 === true;
-  }
-
   /**
    * Capabilities declared in every later auth message. They can change while the app runs (Xcode
    * installed, permissions granted), so they are set rather than fixed at construction; a change
-   * reaches the gateway on the next (re)connect.
+   * reaches the gateway on the next (re)connect. Each part of the app declares its own; the ones
+   * it leaves out stay as they are.
    */
   setCapabilities(capabilities: DeviceCapabilities): void {
-    // Runtime probes can update streaming support, never opt a legacy or
-    // external-only connection into approval, directory or terminal RPCs.
-    const next = { ...capabilities };
-    delete next.loopFileVersionV1;
-    delete next.loopSkillV1;
-    delete next.loopDirectoryV1;
-    delete next.terminalRpc;
-    this.capabilities = next;
+    this.capabilities = { ...this.capabilities, ...capabilities };
   }
 
   /** Signals another device of this account for a streaming session; dropped while disconnected. */
@@ -476,16 +438,12 @@ export class GatewayClient extends EventEmitter {
 
     this.setStatus('connecting');
 
-    if (this.issueLoopTicket || this.getToken) {
-      let freshToken: string | LoopDeviceTicket | null | undefined;
+    if (this.getToken) {
+      let freshToken: string | null | undefined;
       let tokenTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         freshToken = await Promise.race([
-          Promise.resolve(
-            this.issueLoopTicket
-              ? this.issueLoopTicket(this.deviceId, this.workspaceId)
-              : this.getToken?.(),
-          ),
+          Promise.resolve(this.getToken()),
           new Promise<never>((_, reject) => {
             tokenTimer = setTimeout(
               () => reject(new Error(`Token acquisition timeout after ${this.connectTimeoutMs}ms`)),
@@ -503,17 +461,9 @@ export class GatewayClient extends EventEmitter {
 
       if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
 
-      if (
-        this.issueLoopTicket &&
-        typeof freshToken === 'object' &&
-        freshToken &&
-        freshToken.expiresAtMs > Date.now()
-      ) {
-        this.token = freshToken.token;
-        this.gatewayUrl = freshToken.gatewayUrl;
-      } else if (!this.issueLoopTicket && typeof freshToken === 'string' && freshToken) {
+      if (freshToken) {
         this.token = freshToken;
-      } else if (this.issueLoopTicket || !this.token || isJwtExpired(this.token)) {
+      } else if (!this.token || isJwtExpired(this.token)) {
         this.logger.warn(
           'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',
         );
@@ -578,8 +528,6 @@ export class GatewayClient extends EventEmitter {
       platform: this.platform,
     });
 
-    if (this.issueLoopTicket) params.set('engine', 'go-v1');
-
     if (this.channel) {
       params.set('channel', this.channel);
     }
@@ -623,10 +571,7 @@ export class GatewayClient extends EventEmitter {
 
     // Send token as first message instead of in URL
     this.sendMessage({
-      // Streaming capabilities may be refreshed independently between connects.
-      capabilities: this.loopCapabilities
-        ? { ...this.capabilities, ...this.loopCapabilities }
-        : this.capabilities,
+      capabilities: this.capabilities,
       ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,
       token: this.token,
@@ -664,19 +609,12 @@ export class GatewayClient extends EventEmitter {
         }
 
         case 'tool_call_request': {
-          if (
-            this.issueLoopTicket &&
-            (this.status !== 'connected' || !validLoopRequestId(message.requestId))
-          )
-            return;
           this.emit('tool_call_request', message as ToolCallRequestMessage);
           break;
         }
 
         case 'tool_call_cancel': {
-          const id = message.requestId;
-          if (this.issueLoopTicket && this.status === 'connected' && validLoopRequestId(id))
-            this.emit('tool_call_cancel', { requestId: id, type: 'tool_call_cancel' });
+          this.emit('tool_call_cancel', message as ToolCallCancelMessage);
           break;
         }
 

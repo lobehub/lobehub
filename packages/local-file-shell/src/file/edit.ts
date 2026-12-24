@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 
 import { createPatch } from 'diff';
 
-import { checkFileMutation } from '../deviceFileVersion';
 import type { EditFileParams, EditFileResult } from '../types';
 import { verifyWrittenContent, withFileLock, writeFileAtomic } from './atomicWrite';
 import { resolveAgainstCwd } from './expandTilde';
@@ -89,7 +88,6 @@ const applyEdit = async (
   { old_string, new_string, replace_all = false }: EditFileParams,
 ): Promise<EditFileResult> => {
   try {
-    await checkFileMutation(filePath);
     const content = await readFile(filePath, 'utf8');
 
     // Resolve the search/replace strings against the file's actual line endings.

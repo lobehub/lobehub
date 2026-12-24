@@ -47,7 +47,6 @@ const topicState = vi.hoisted(() => ({
         metadata?: {
           boundDeviceId?: string;
           harness?: 'go-v1';
-          runningOperation?: { engine?: 'go-v1' };
           projectSandboxFallback?: boolean;
           workingDirectory?: string;
         };
@@ -492,22 +491,6 @@ describe('useEffectiveAgencyConfig', () => {
     const setDevices = (devices: ReturnType<typeof device>[]) =>
       useDeviceStore.setState({ deviceListMap: { [DEVICE_LIST_KEY]: devices as any } });
 
-    it('keeps the old device until a live legacy operation settles on an upgraded topic', () => {
-      setupStores({ agencyConfig: {} });
-      topicState.topic = { metadata: { harness: 'go-v1', runningOperation: {} } };
-      useDeviceStore.setState({
-        deviceListMap: {
-          [DEVICE_LIST_KEY]: [device('old')] as any,
-          'go-v1': [device('new')] as any,
-        },
-      });
-      const { result, rerender } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
-      expect(result.current.agencyConfig?.boundDeviceId).toBe('old');
-      topicState.topic = { metadata: { harness: 'go-v1' } };
-      rerender();
-      expect(result.current.agencyConfig?.boundDeviceId).toBe('new');
-    });
-
     it("binds a personal agent with no stored target to the user's only online own device", () => {
       setupStores({ agencyConfig: {} });
       setDevices([device('laptop'), device('old-pc', { online: false })]);
@@ -518,6 +501,17 @@ describe('useEffectiveAgencyConfig', () => {
         boundDeviceId: 'laptop',
         executionTarget: 'device',
       });
+    });
+
+    it('binds the only online own device of a Go topic with Gateway Mode off', () => {
+      constState.gatewayMode = false;
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop')]);
+      topicState.topic = { metadata: { harness: 'go-v1' } };
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig?.boundDeviceId).toBe('laptop');
     });
 
     it('leaves the target unset when no own device is online', () => {

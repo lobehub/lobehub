@@ -10,15 +10,3 @@ export const useLoopBinding = (agentId?: string | null, topicId?: string | null)
   );
   return useAgentStore((state) => agentUsesGo(state, agentId, topicId, harness));
 };
-
-/** During an upgrade, a pre-existing run still uses the gateway that accepted it. */
-export function useDeviceEngine(agentId?: string | null, topicId?: string | null) {
-  const go = useLoopBinding(agentId, topicId);
-  const running = useChatStore((state) => {
-    const operation = topicId
-      ? topicSelectors.getTopicById(topicId)(state)?.metadata?.runningOperation
-      : undefined;
-    return operation ? operation.engine === 'go-v1' : undefined;
-  });
-  return (running ?? go) ? ('go-v1' as const) : undefined;
-}

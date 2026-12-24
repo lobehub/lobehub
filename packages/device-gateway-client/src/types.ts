@@ -78,17 +78,14 @@ export interface DeviceSystemInfo {
 // Client → Server
 /** What this client can do beyond tool calls, declared in the auth message. */
 export interface DeviceCapabilities {
-  /** Enforces a bound working directory on the executing device. */
-  loopDirectoryV1?: boolean;
-  /** Checks filesystem revisions at approval and again before modification. */
-  loopFileVersionV1?: boolean;
-  /** Redeems a durable MCP invocation at the authenticated host. */
+  /** Takes the ticket of an MCP call and fetches the call from the LobeHub server itself. */
   loopMcpV1?: boolean;
-  loopSkillV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
-  /** Supports the gateway-routed create, write, read, resize and close operations. */
+  /** Serves the terminal RPCs. Only the Go gateway asks; the other one tries. */
   terminalRpc?: boolean;
+  /** Stops a tool call when the gateway sends `tool_call_cancel`. */
+  toolCallCancelV1?: boolean;
 }
 
 export interface AuthMessage {
@@ -319,8 +316,7 @@ export interface ToolCallRequestMessage {
   type: 'tool_call_request';
 }
 
-/** Best-effort cancellation on the connection that received this request.
- * The gateway's request ID can differ from the host's dispatch ID. */
+/** Stops the call that this connection received under the same request ID. */
 export interface ToolCallCancelMessage {
   requestId: string;
   type: 'tool_call_cancel';
@@ -766,8 +762,8 @@ export type ServerMessage =
   | RpcRequestMessage
   | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
-  | ToolCallCompletionAckMessage
   | ToolCallCancelMessage
+  | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
   | TunnelServerFrame;
 

@@ -5,7 +5,6 @@ import * as os from 'node:os';
 import { execa } from 'execa';
 import fg from 'fast-glob';
 
-import { assertDeviceSearchResult, directoryGlobOptions } from '../../deviceDirectory';
 import { createLogger } from '../../logger';
 import { type ToolDetector } from '../../toolDetector';
 import type { FileResult, GlobFilesParams, GlobFilesResult, SearchFilesParams } from '../../types';
@@ -235,7 +234,6 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
         : '**/*';
 
       const files = await fg(pattern, {
-        ...directoryGlobOptions(),
         absolute: true,
         caseSensitiveMatch: false,
         cwd: searchDir,
@@ -360,7 +358,6 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
     try {
       const options = {
         absolute: true,
-        ...directoryGlobOptions(),
         cwd: searchPath,
         // Windows hidden files use attributes, not dot prefix
         dot: false,
@@ -420,7 +417,6 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
 
     for (const filePath of files) {
       try {
-        await assertDeviceSearchResult(filePath);
         const stats = await stat(filePath);
         results.push({ mtime: stats.mtime.getTime(), path: filePath });
       } catch {

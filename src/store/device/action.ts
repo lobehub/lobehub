@@ -17,8 +17,7 @@ import { type DeviceStore } from './store';
 
 type Setter = StoreSetter<DeviceStore>;
 
-const LIST_PARAMS: DeviceListParams = {};
-const LOOP_PARAMS: DeviceListParams = { engine: 'go-v1' };
+const LIST_PARAMS = {} as DeviceListParams;
 
 /**
  * Pickers, chips and guards across a page mount the list at different times.
@@ -58,8 +57,7 @@ export class DeviceActionImpl {
     this.#get = get;
     this.#list = createReplicaSlice(deviceListResource, {
       actionPrefix: 'device/list',
-      fetcher: ({ engine }) =>
-        engine ? deviceService.listDevices(engine) : deviceService.listDevices(),
+      fetcher: () => deviceService.listDevices(),
       get,
       set,
       stateKey: 'deviceListReplica',
@@ -90,15 +88,13 @@ export class DeviceActionImpl {
     );
 
   /** Re-fetch the truth (server-normalized fields, other tabs' writes). */
-  #revalidateDeviceLists = () => this.#list.revalidate();
+  #revalidateDeviceLists = () => this.#list.revalidate(DEVICE_LIST_KEY);
 
   /**
    * Re-run the device list request of every mounted reader. Resolves once the
    * response is folded into the store; read the rows with `deviceSelectors`.
    */
   refreshDevices = (): Promise<unknown> => this.#list.revalidate(DEVICE_LIST_KEY);
-
-  refreshLoopDevices = (): Promise<unknown> => this.#list.revalidate('go-v1');
 
   /**
    * Seed the persisted device list before the route commits, so the bound
@@ -241,12 +237,9 @@ export class DeviceActionImpl {
    */
   useFetchDevices = (
     enabled = false,
-    {
-      engine,
-      ...schedule
-    }: DeviceListParams & { refreshInterval?: number; revalidateOnMount?: boolean } = {},
+    schedule?: { refreshInterval?: number; revalidateOnMount?: boolean },
   ): ReplicaSyncResult =>
-    this.#list.useSync(engine === 'go-v1' ? LOOP_PARAMS : LIST_PARAMS, {
+    this.#list.useSync(LIST_PARAMS, {
       dedupingInterval: DEVICE_LIST_DEDUPING_INTERVAL,
       enabled,
       ...schedule,

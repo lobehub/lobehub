@@ -2,17 +2,19 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { GatewayClient, requestLoopTicket } from '@lobechat/device-gateway-client';
+import { GatewayClient } from '@lobechat/device-gateway-client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { goGatewayLogin } from '../src/device/goGateway';
 import { checkLoopback, required } from './fixtures/loop-env';
 
 /**
  * Opt-in local gate. Build the CLI, select the dedicated E2E home,
  * LOBEHUB_SERVER and LOBEHUB_JWT, and set LOBEHUB_E2E_ALLOW_WRITES=1.
  * LOOP_TEST_AGENT_ID names an isolated personal go-v1 agent on a local
- * text-only model, LOOP_TEST_DEVICE_ID a CLI device registered exclusively on
- * the new gateway, without a running device client.
+ * text-only model, LOOP_TEST_DEVICE_ID a registered CLI device without a
+ * running device client, and LOOP_TEST_DEVICE_GATEWAY_URL the Go gateway of a
+ * deployment without DEVICE_GATEWAY_URL.
  */
 const enabled = process.env.LOOP_COMPAT_DEVICE === '1';
 const execute = promisify(execFile);
@@ -60,27 +62,21 @@ describe.skipIf(!enabled)('A personal device on the Go gateway', () => {
         if (batch.length < size) return [...rows.values()];
       }
     };
+    const gatewayUrl = required('LOOP_TEST_DEVICE_GATEWAY_URL');
+    checkLoopback(gatewayUrl);
     const previous = await topics();
     const marker = 'LOOPDEVICE' + Date.now();
     const silence = () => {};
     const gateway = new GatewayClient({
+      ...goGatewayLogin({ deviceId, getAuth: () => auth }),
       serverUrl,
-      gatewayUrl: serverUrl,
+      gatewayUrl,
       userId,
-      deviceId,
+      token: auth.token,
       platform: process.platform,
       channel: 'cli',
       connectionId: 'compat-' + Date.now(),
-      token: auth.token,
-      tokenType: auth.tokenType,
       logger: { debug: silence, info: silence, error: silence, warn: silence },
-      issueLoopTicket: async (target, workspace) => {
-        if (target !== deviceId || workspace)
-          throw new Error('Expected the personal fixture device.');
-        const ticket = await requestLoopTicket(auth, { kind: 'device', deviceId });
-        checkLoopback(ticket.gatewayUrl);
-        return ticket;
-      },
     });
     const errors: unknown[] = [];
     gateway.on('error', (error) => errors.push(error));

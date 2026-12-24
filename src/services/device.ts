@@ -34,10 +34,8 @@ const terminalClient = (scope?: DeviceScope) =>
  */
 class DeviceService {
   /** All devices the user has registered (incl. offline) + live gateway sessions. */
-  listDevices(engine?: 'go-v1') {
-    return engine
-      ? lambdaClient.device.listDevices.query({ engine })
-      : lambdaClient.device.listDevices.query();
+  listDevices() {
+    return lambdaClient.device.listDevices.query();
   }
 
   /** Update user-editable device fields (defaultCwd / friendlyName / workingDirs). */

@@ -99,18 +99,6 @@ describe('closeOtherTabs', () => {
 describe('createTab', () => {
   const info = { cwd: '/repo', id: 'n', pid: 1, shell: '/bin/zsh' };
 
-  it('pins the gateway and scope of a new pane', async () => {
-    openDeviceSession.mockResolvedValue({ info });
-    const route = { engine: 'go-v1', scope: 'personal' } as const;
-    await useChatTerminalStore.getState().createTab('topic', '/repo', 'dev_sg', route);
-    expect(openDeviceSession).toHaveBeenCalledWith(
-      'dev_sg',
-      { cols: 80, cwd: '/repo', rows: 24 },
-      route,
-    );
-    expect(createSession).not.toHaveBeenCalled();
-  });
-
   it('opens the shell on the given device', async () => {
     openDeviceSession.mockResolvedValue({ info });
 

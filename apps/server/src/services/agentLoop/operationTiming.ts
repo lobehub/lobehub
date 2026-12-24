@@ -1,31 +1,22 @@
-import {
-  loopAttemptTimingSchema,
-  loopBrowserTimingSchema,
-  type LoopOperationTiming,
-} from '@lobechat/types';
+import { loopBrowserTimingSchema, type LoopOperationTiming } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import type { LobeChatDatabase } from '@/database/type';
-
-import { attemptPage } from './execution/modelRequests';
+import type { TracedOperation } from './traceArchive/operation';
+import { traceCalls } from './traceArchive/read';
 
 const clocks = z.object({
   claimedAtMs: z.number().int().positive().optional(),
   workerStartedAtMs: z.number().int().positive().optional(),
   waitDurationMs: z.number().int().nonnegative().optional(),
-  tracePolicy: z.string().optional(),
 });
 
 // Caller must resolve ownership, visitor exclusions and live topic/agent ACLs.
-// Select timestamps only. A trace may have expired, be lagging or be disabled.
 export async function operationTiming(
-  db: LobeChatDatabase,
-  operation: {
-    id: string;
-    status: string;
-    startedAt: Date | null;
-    completedAt: Date | null;
+  operation: TracedOperation & {
     metadata: Record<string, unknown> | null;
+    startedAt: Date | null;
+    status: string;
   },
   page: { limit: number; offset: number },
 ): Promise<LoopOperationTiming> {
@@ -39,22 +30,16 @@ export async function operationTiming(
       ...head,
       engine: 'legacy',
       legacyStartedAtMs: operation.startedAt?.getTime(),
-      attempts: [],
+      llmCalls: [],
     };
   const timing = clocks.safeParse(operation.metadata.loop).data;
-  // The PostgreSQL lifecycle clocks survive retirement. A recorded turn
-  // may still have exact attempt observations in a smaller trace index.
-  const rows = await attemptPage(db, operation.id, page.offset, page.limit + 1).catch(() => []);
-  let retained: Pick<LoopOperationTiming, 'attempts' | 'nextOffset'> | undefined;
-  if (!rows.length && operation.completedAt && timing?.tracePolicy === 'full') {
-    try {
-      const { retainedTiming } = await import('./traceArchive/timing');
-      retained = await retainedTiming(db, operation.id, page);
-    } catch {
-      // Revoked, expired, unpublished or unreachable trace. Never substitute
-      // worker step timestamps for the host's request reservation clocks.
-    }
-  }
+  // The clocks of the turn are in the database, those of its requests only in the
+  // trace. Without one they stay unknown: the times of steps are no substitute.
+  const calls = await traceCalls(operation, page).catch((error) => {
+    if (!(error instanceof TRPCError))
+      console.error('[AgentLoop] The times of model calls cannot be read', error);
+    return { llmCalls: [], nextOffset: undefined };
+  });
   return {
     ...head,
     engine: 'go-v1',
@@ -63,34 +48,6 @@ export async function operationTiming(
     workerStartedAtMs: timing?.workerStartedAtMs,
     waitMs: timing?.waitDurationMs,
     browser: loopBrowserTimingSchema.safeParse(operation.metadata.loopBrowserTiming).data,
-    attempts:
-      retained?.attempts ??
-      rows
-        .slice(0, page.limit)
-        .map(
-          ({
-            attemptId,
-            epoch,
-            model,
-            provider,
-            iterationNo,
-            status,
-            createdAt,
-            completedAt,
-            timing,
-          }) => ({
-            attemptId,
-            epoch,
-            model,
-            provider,
-            iterationNo,
-            status,
-            reservedAtMs: createdAt.getTime(),
-            completedAtMs: completedAt?.getTime(),
-            timing: loopAttemptTimingSchema.safeParse(timing).data,
-          }),
-        ),
-    nextOffset:
-      retained?.nextOffset ?? (rows.length > page.limit ? page.offset + page.limit : undefined),
+    ...calls,
   };
 }

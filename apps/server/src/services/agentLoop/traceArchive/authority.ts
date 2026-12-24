@@ -1,6 +1,5 @@
 import { TRPCError } from '@trpc/server';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { z } from 'zod';
 
 import {
   agentOperations as op,
@@ -16,50 +15,13 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { assertCanViewTopicTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
-import { snapshotRevision } from '../traceDestination';
-import { archiveRoot } from './codec';
-import { prefixColumn, publicationHeads, type Summary } from './registry';
-
-const id = z.string().trim().min(1).max(512);
-const binding = z.strictObject({
-  agentId: id.nullable(),
-  sourceMessageId: id.nullable(),
-  threadId: id.nullable(),
-  topicId: id.nullable(),
-  userId: id,
-  workspaceId: id.nullable(),
-});
-const item = z.strictObject({
-  binding: binding.optional(),
-  id,
-  key: z.string().min(1).max(1024).optional(),
-  ref: z.string().min(1).max(2048).optional(),
-  version: z.number().int().positive().optional(),
-});
-export const traceAccessInput = z.strictObject({
-  actorId: id,
-  deploymentId: id,
-  items: z
-    .array(item)
-    .min(1)
-    .max(32)
-    .refine((items) => new Set(items.map((i) => i.id)).size === items.length),
-  purpose: z.enum([
-    'metadata',
-    'status',
-    'index',
-    'step',
-    'snapshot',
-    'context-lint',
-    'cache-break',
-    'context-map',
-  ]),
-});
-type Access = z.infer<typeof traceAccessInput>;
+import { readLatest } from './latest';
+import { isRecorded, snapshotKey, traceRoot } from './operation';
+import { loopTraceStores } from './storage';
 
 // Only the primary may authorize access. Reuse the product read policy (no
 // visitor or Channel delegation) plus explicit tenant and active membership
-// checks: DC is a service and has no user-session workspace middleware.
+// checks: these callers have no user-session workspace middleware.
 function candidates(db: LobeChatDatabase, ids: string[]) {
   return db
     .select({
@@ -67,15 +29,15 @@ function candidates(db: LobeChatDatabase, ids: string[]) {
       chatGroupId: op.chatGroupId,
       completedAt: op.completedAt,
       deployment: sql<string | null>`${op.metadata} #>> '{loop,deploymentId}'`,
-      full: sql<boolean>`${op.metadata} #>> '{loop,tracePolicy}' = 'full'`,
       go: hasLoopState(),
-      prefix: prefixColumn,
       id: op.id,
-      key: op.traceS3Key,
       messageId: messages.id,
+      metadata: sql<{ loop?: unknown } | null>`jsonb_build_object('loop',
+        jsonb_build_object('tracePolicy', ${op.metadata} #> '{loop,tracePolicy}'))`,
       sourceMessageId: sql<string | null>`${op.appContext}->>'sourceMessageId'`,
       threadId: op.threadId,
       topicId: op.topicId,
+      traceS3Key: op.traceS3Key,
       userId: op.userId,
       workspaceId: op.workspaceId,
     })
@@ -112,69 +74,17 @@ function candidates(db: LobeChatDatabase, ids: string[]) {
       ),
     );
 }
-type Candidate = Awaited<ReturnType<typeof candidates>>[number] & { head?: Summary };
+type Candidate = Awaited<ReturnType<typeof candidates>>[number];
 
-function matches(
-  row: Candidate,
-  requested: z.infer<typeof item>,
-  { purpose, deploymentId }: Pick<Access, 'purpose' | 'deploymentId'>,
-) {
-  const { head, go } = row;
-  const { binding: b, key, version, ref } = requested;
-  if (go !== row.id.startsWith('op_go_')) return false;
-  // Status conveys coverage counters, including disabled and expired archives.
-  // It never grants access to a blob, an error or a trigger.
-  if (purpose === 'status')
-    return go && row.deployment === deploymentId && !!row.agentId && !!row.topicId;
+/** Whether the operation is still what it was recorded for. */
+const isAttached = (row: Candidate) =>
+  row.go === row.id.startsWith('op_go_') &&
   // Removed or reassigned messages must close the same path as a removed
-  // topic. An archive can still contain the trigger even on a directory read.
-  if (row.sourceMessageId !== row.messageId) return false;
-  if (
-    go &&
-    (row.deployment !== deploymentId ||
-      !row.full ||
-      !row.agentId ||
-      !row.topicId ||
-      (head && (!(head.expiresAt > Date.now()) || head.state === 'expired')))
-  )
-    return false;
-  if (purpose === 'metadata') {
-    return (
-      !!b &&
-      b.userId === row.userId &&
-      b.workspaceId === row.workspaceId &&
-      b.topicId === row.topicId &&
-      b.agentId === row.agentId &&
-      b.threadId === row.threadId &&
-      b.sourceMessageId === row.sourceMessageId &&
-      (key === undefined || key === (go ? head?.exportKey : row.key))
-    );
-  }
-  const directory = purpose === 'index' || purpose === 'step';
-  if (!go) {
-    return (
-      !directory &&
-      !ref &&
-      !version &&
-      !!key &&
-      row.key === key &&
-      key.startsWith('agent-traces/') &&
-      !key.startsWith('agent-traces/v1/') &&
-      (key.endsWith('/' + row.id + '.json.zst') || key.endsWith('/' + row.id + '.json'))
-    );
-  }
-  if (!head || head.revision !== version || !ref || head.ref !== ref) return false;
-  if (directory) return head.state === 'ready' || head.state === 'recording';
-  const root = archiveRoot(JSON.stringify([row.workspaceId, row.userId]), row.id);
-  return (
-    !!row.completedAt &&
-    head.state === 'ready' &&
-    head.covered === head.received &&
-    head.covered === head.expected &&
-    key === head.exportKey &&
-    snapshotRevision(root, key, version, head.state) !== undefined
-  );
-}
+  // topic. A trace contains the message that started it.
+  row.sourceMessageId === row.messageId;
+
+const isRecordedBy = (row: Candidate, deploymentId: string) =>
+  row.go && row.deployment === deploymentId && !!row.agentId && !!row.topicId && isRecorded(row);
 
 async function granted(db: LobeChatDatabase, row: Candidate) {
   if (!row.workspaceId) return true;
@@ -194,51 +104,6 @@ async function granted(db: LobeChatDatabase, row: Candidate) {
   }
 }
 
-/**
- * The product console applies its own viewer/initiator policy first. Recheck
- * the recording owner's grant and the exact published snapshot as well, using
- * the same primary read as DC. Never infer authorization from a stored key.
- */
-export async function currentGoSnapshots(
-  db: LobeChatDatabase,
-  ids: string[],
-  deploymentId?: string,
-) {
-  const keys = new Map<string, string>();
-  const distinct = [...new Set(ids.filter((id) => id.startsWith('op_go_')))];
-  if (!deploymentId || !distinct.length) return keys;
-  const ctx = { deploymentId, purpose: 'snapshot' } as const;
-  for (let i = 0; i < distinct.length; i += 100) {
-    const rows = await candidates(db, distinct.slice(i, i + 100));
-    const allowed = [];
-    const scopes = new Map<string, boolean>();
-    for (const row of rows) {
-      if (
-        !row.go ||
-        !row.full ||
-        row.deployment !== deploymentId ||
-        !row.topicId ||
-        !row.agentId ||
-        row.sourceMessageId !== row.messageId
-      )
-        continue;
-      if (await scopeGranted(db, row, scopes)) allowed.push(row);
-    }
-    const heads = await publicationHeads(allowed, deploymentId);
-    for (const row of allowed) {
-      const head = heads.get(row.id);
-      if (!head?.exportKey) continue;
-      const request = { id: row.id, key: head.exportKey, ref: head.ref, version: head.revision };
-      if (matches({ ...row, head }, request, ctx)) keys.set(row.id, head.exportKey);
-    }
-  }
-  return keys;
-}
-
-export async function currentGoSnapshot(db: LobeChatDatabase, id: string, deploymentId?: string) {
-  return (await currentGoSnapshots(db, [id], deploymentId)).get(id);
-}
-
 async function scopeGranted(db: LobeChatDatabase, row: Candidate, scopes: Map<string, boolean>) {
   const scope = JSON.stringify([
     row.workspaceId,
@@ -251,39 +116,53 @@ async function scopeGranted(db: LobeChatDatabase, row: Candidate, scopes: Map<st
   return scopes.get(scope);
 }
 
-/** No bearer data, source content, object keys or reusable tickets leave the host.
- * Callers must repeat the same check after I/O. Memoize within this batch only. */
-export async function authorizeTraceReads(db: LobeChatDatabase, input: Access) {
-  const rows = await candidates(
-    db,
-    input.items.map(({ id }) => id),
-  );
-  const allowed: string[] = [];
-  const grants = new Map<string, boolean>();
-  const authorized: Candidate[] = [];
-  for (const row of rows) {
-    if (row.go && row.deployment !== input.deploymentId) continue;
-    if (await scopeGranted(db, row, grants)) authorized.push(row);
+/** The operations of the new engine a deployment may show to its own console. */
+async function readableOperations(db: LobeChatDatabase, ids: string[], deploymentId: string) {
+  const readable = new Map<string, Candidate>();
+  const scopes = new Map<string, boolean>();
+  for (let i = 0; i < ids.length; i += 100) {
+    for (const row of await candidates(db, ids.slice(i, i + 100)))
+      if (
+        isAttached(row) &&
+        isRecordedBy(row, deploymentId) &&
+        (await scopeGranted(db, row, scopes))
+      )
+        readable.set(row.id, row);
   }
-  // Status (including the lookup and feed preflight) never grants object
-  // access. Blob and directory reads must match a live Go publication.
-  const heads =
-    input.purpose === 'status'
-      ? new Map<string, Summary>()
-      : await publicationHeads(
-          authorized.filter((row) => row.go && row.full && row.sourceMessageId === row.messageId),
-          input.deploymentId,
-        );
-  for (const entry of input.items) {
-    const row = authorized.find((row) => row.id === entry.id);
-    if (row && matches({ ...row, head: heads.get(entry.id) }, entry, input)) allowed.push(row.id);
+  return readable;
+}
+
+/**
+ * Where the finished traces are. The product console applies its own policy for
+ * the viewer first. This adds the grant of the user who was recorded. Go names a
+ * trace shortly before it is there.
+ */
+export async function currentGoSnapshots(
+  db: LobeChatDatabase,
+  ids: string[],
+  deploymentId?: string,
+) {
+  const keys = new Map<string, string>();
+  const distinct = [...new Set(ids.filter((id) => id.startsWith('op_go_')))];
+  if (!deploymentId || !distinct.length) return keys;
+  for (const [id, row] of await readableOperations(db, distinct, deploymentId)) {
+    const key = row.completedAt && snapshotKey(row);
+    if (key) keys.set(id, key);
   }
-  console.info('loop.trace.authorize', {
-    actorId: input.actorId,
-    deploymentId: input.deploymentId,
-    purpose: input.purpose,
-    requested: input.items.map(({ id, version }) => ({ id, version })),
-    allowed,
-  });
-  return { allowed };
+  return keys;
+}
+
+/** Like {@link currentGoSnapshots}, but only once the trace is there. */
+export async function currentGoSnapshot(
+  db: LobeChatDatabase,
+  id: string,
+  deploymentId?: string,
+  { recordings } = loopTraceStores(),
+) {
+  if (!deploymentId || !id.startsWith('op_go_')) return;
+  const row = (await readableOperations(db, [id], deploymentId)).get(id);
+  if (!row?.completedAt) return;
+  const latest = recordings && (await readLatest(recordings, traceRoot(row)));
+  if (latest && !latest.snapshot) return;
+  return snapshotKey(row);
 }

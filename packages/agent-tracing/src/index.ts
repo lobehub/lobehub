@@ -51,6 +51,12 @@ export type {
 } from './types';
 export { resolveContextEngineSteps, type ResolvedContextEngine } from './utils/contextEngine';
 export {
+  type RecordedRequest,
+  restoreRequest,
+  type SentRequest,
+  sentRequests,
+} from './utils/modelRequest';
+export {
   expandSnapshot,
   isIncrementalFormat,
   reconstructActivatedStepTools,

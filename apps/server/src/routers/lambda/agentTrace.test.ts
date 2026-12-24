@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCallerFactory } from '@/libs/trpc/lambda';
 import { type AuthContext, createContextInner } from '@/libs/trpc/lambda/context';
+import { openFixture } from '@/server/services/agentLoop/traceArchive/fixture.testHelper';
 
 import { agentTraceRouter } from './agentTrace';
 
@@ -14,20 +15,21 @@ const mocks = vi.hoisted(() => ({
   createPreSignedUrlForPreview: vi.fn(),
   findOwnOperationById: vi.fn(),
   stillReadable: vi.fn(),
-  archiveSummaries: vi.fn(),
-  exportTrace: vi.fn(),
-  publication: vi.fn(),
+  getView: vi.fn(),
   listByTopic: vi.fn(),
+  loopTraceStores: vi.fn(),
 }));
 
-vi.mock('@/server/services/agentLoop/traceArchive/export', () => ({
-  exportTrace: mocks.exportTrace,
+vi.mock('@/server/services/agentLoop/traceArchive/storage', async (original) => ({
+  ...(await original<object>()),
+  loopTraceStores: mocks.loopTraceStores,
 }));
-vi.mock('@/server/services/agentLoop/traceArchive/read', () => ({
-  publication: mocks.publication,
+vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+  ...(await original<object>()),
+  readLoopDeployment: () => ({}),
 }));
-vi.mock('@/server/services/agentLoop/traceArchive/registry', () => ({
-  archiveSummaries: mocks.archiveSummaries,
+vi.mock('@/server/services/agentLoop/turn/client', () => ({
+  turnClient: () => ({ getView: mocks.getView }),
 }));
 
 vi.mock('./_helpers/conversationResourceGuard', () => ({
@@ -70,7 +72,6 @@ describe('agentTraceRouter', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    mocks.archiveSummaries.mockResolvedValue(new Map());
     mocks.stillReadable.mockReset().mockResolvedValue(true);
     mocks.assertCanViewTopicTargets.mockReset().mockResolvedValue([]);
     mocks.assertCanViewConversationTargets.mockReset().mockResolvedValue([]);
@@ -95,13 +96,13 @@ describe('agentTraceRouter', () => {
           status: 'done',
           legacyStartedAtMs: 1000,
           completedAtMs: 2000,
-          attempts: [],
+          llmCalls: [],
         },
       });
       expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledTimes(2);
       expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
     });
-    it('rejects missing ownership and revoked access before querying attempt timing', async () => {
+    it('rejects missing ownership and revoked access before querying request timing', async () => {
       mocks.findOwnOperationById
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({ id: 'op-a', topicId: 'topic' });
@@ -115,85 +116,124 @@ describe('agentTraceRouter', () => {
     });
   });
 
-  describe('old CLI downloads', () => {
-    const id = 'op_go_' + 'e'.repeat(32);
-    const operation = { id, agentId: 'agt_a', topicId: 'tpc_b', metadata: { loop: {} } };
-    const trace = { version: 3, state: 'ready', covered: 1, exported: true };
-    const list = async (caller = router) => {
-      const { data } = await caller.listOperations({ topicId: 'tpc_b' });
-      return (data[0] as { legacyTraceId?: string }).legacyTraceId;
+  describe('traces of the new engine', () => {
+    const open = (state?: string) => {
+      const { fixture, latest, operation, stores } = openFixture('conversation', state);
+      // Clients take only these for IDs of agents and topics.
+      const row = { ...operation, agentId: 'agt_a', topicId: 'tpc_b', userId: operation.userId };
+      mocks.findOwnOperationById.mockResolvedValue(row);
+      mocks.loopTraceStores.mockReturnValue(stores);
+      const listed = {
+        agentId: 'agt_a',
+        completedAt: row.completedAt,
+        id: row.id,
+        metadata: row.metadata,
+        stepCount: 3,
+        traceS3Key: row.traceS3Key,
+        updatedAt: new Date(1_766_400_000_000),
+      };
+      mocks.listByTopic.mockResolvedValue([listed]);
+      return { fixture, id: row.id, latest, listed, stores };
     };
+    const list = async (caller = router) =>
+      (await caller.listOperations({ topicId: 'tpc_b' })).data[0] as Record<string, unknown>;
+
     beforeEach(() => {
-      mocks.listByTopic.mockResolvedValue([{ id, agentId: operation.agentId }]);
-      mocks.archiveSummaries.mockResolvedValue(new Map([[id, trace]]));
-      mocks.findOwnOperationById.mockResolvedValue(operation);
-      mocks.publication.mockResolvedValue(trace);
-      mocks.exportTrace.mockResolvedValue('export');
-      mocks.createPreSignedUrlForPreview.mockResolvedValue('signed');
+      vi.stubEnv('ENABLE_AGENT_S3_TRACING', '1');
+      mocks.getView.mockResolvedValue({ found: true });
     });
 
-    it('does not disclose a signed URL after concurrent deletion or grant revocation', async () => {
-      mocks.stillReadable.mockResolvedValueOnce(false);
-      await expect(router.getSnapshotUrl({ operationId: id })).rejects.toMatchObject({
-        code: 'NOT_FOUND',
+    it('lists them from the database alone', async () => {
+      const { id, listed, stores } = open();
+      expect(await list()).toEqual({
+        agentId: 'agt_a',
+        hasTrace: true,
+        id,
+        legacyTraceId: expect.stringMatching(
+          /^op_go_\d{32}_agt_a_tpc_b_v1766500000000_[\da-f]{24}$/,
+        ),
+        stepCount: 3,
       });
-      expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledOnce();
-      mocks.assertCanViewTopicTargets.mockResolvedValueOnce([]).mockRejectedValueOnce(forbidden());
-      await expect(router.getSnapshotUrl({ operationId: id })).rejects.toMatchObject({
-        code: 'FORBIDDEN',
+      mocks.listByTopic.mockResolvedValue([{ ...listed, completedAt: null, traceS3Key: null }]);
+      expect(await list()).toMatchObject({
+        archiveState: 'recording',
+        hasTrace: true,
+        legacyTraceId: expect.stringContaining('_v1766400000000_'),
+        stageSnapshot: true,
       });
+      for (const none of [
+        { completedAt: null, stepCount: 0, traceS3Key: null },
+        { traceS3Key: null },
+      ]) {
+        mocks.listByTopic.mockResolvedValue([{ ...listed, ...none }]);
+        const row = await list();
+        expect(row.hasTrace).toBe(false);
+        expect(row.legacyTraceId).toBeUndefined();
+      }
+      expect(stores.recordings.reads).toEqual([]);
+      expect(mocks.loopTraceStores).not.toHaveBeenCalled();
     });
-    it('resolves the listed id only for a freshly authorized signed download', async () => {
-      const legacy = await list();
-      expect(legacy).toMatch(/^op_go_[a-f0-9]{32}_agt_a_tpc_b_v3_[a-f0-9]+$/);
-      await expect(router.getSnapshotUrl({ operationId: legacy! })).resolves.toMatchObject({
-        data: { operationId: id, url: 'signed' },
+
+    it('gives an old client the finished file for the ID it was shown', async () => {
+      const { fixture, id } = open();
+      const { legacyTraceId } = (await list()) as { legacyTraceId: string };
+      await expect(router.getSnapshotUrl({ operationId: legacyTraceId })).resolves.toEqual({
+        data: { key: fixture.path, operationId: id, url: `signed:${fixture.path}?60` },
+        success: true,
       });
       expect(mocks.findOwnOperationById).toHaveBeenCalledWith(id);
-      expect(mocks.exportTrace).toHaveBeenCalledWith(mockServerDB, operation, 3);
-      mocks.assertCanViewTopicTargets.mockRejectedValueOnce(forbidden());
-      await expect(router.getSnapshotUrl({ operationId: legacy! })).rejects.toMatchObject({
-        code: 'FORBIDDEN',
+      expect(mocks.getView).not.toHaveBeenCalled();
+
+      const other = createCaller(
+        await createContextInner({ userId: 'user-2', workspaceId: 'workspace-1' }),
+      );
+      await expect(other.getSnapshotUrl({ operationId: legacyTraceId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
       });
-      expect(mocks.exportTrace).toHaveBeenCalledOnce();
+      await expect(
+        router.getSnapshotUrl({ operationId: legacyTraceId.replace('agt_a', 'agt_b') }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
-    it('binds client cache names to the viewer, workspace and publication', async () => {
-      const first = await list();
-      for (const [userId, workspaceId] of [
-        ['user-2', 'workspace-1'],
-        ['user-1', 'workspace-2'],
-      ]) {
-        const other = createCaller(await createContextInner({ userId, workspaceId }));
-        expect(await list(other)).not.toBe(first);
-        await expect(other.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
-          code: 'NOT_FOUND',
-        });
-      }
-      for (const bad of [
-        first!.replace('_v3', ''),
-        first!.replace('agt_a', 'agt_b'),
-        first!.replace('tpc_b', 'tpc_c'),
-        first!.replace('_v3', '_v4'),
-      ]) {
-        await expect(router.getSnapshotUrl({ operationId: bad })).rejects.toMatchObject({
-          code: 'NOT_FOUND',
-        });
-      }
-      mocks.publication.mockResolvedValueOnce({ ...trace, version: 4 });
-      await expect(router.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
-        code: 'NOT_FOUND',
+    it('has Go prepare a file of a turn that goes on', async () => {
+      const { fixture, id, stores } = open('recording');
+      const { latest } = openFixture('conversation', 'stage');
+      mocks.getView.mockImplementation(async () => {
+        stores.recordings.putJson(`${fixture.root}latest.json`, latest);
+        return { found: true };
       });
-      mocks.publication.mockResolvedValueOnce({ ...trace, exported: false, state: 'expired' });
-      await expect(router.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
-        code: 'NOT_FOUND',
+      const { data } = await router.getSnapshotUrl({ operationId: id });
+      expect(data.key).toBe(latest.stage!.key);
+      expect(mocks.getView).toHaveBeenCalledExactlyOnceWith({
+        prepareTraceSnapshot: true,
+        turnId: id,
+        visibility: 'owner',
       });
-      mocks.archiveSummaries.mockResolvedValueOnce(
-        new Map([[id, { ...trace, exported: false, state: 'expired' }]]),
-      );
-      expect(await list()).toBeUndefined();
-      expect(mocks.exportTrace).not.toHaveBeenCalled();
-      expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
+    });
+
+    it('does not disclose anything after a concurrent deletion or a revoked grant', async () => {
+      const { id } = open();
+      for (const read of [
+        () => router.getSnapshotUrl({ operationId: id }),
+        () => router.getTraceStep({ operationId: id, stepIndex: 0 }),
+        () => router.getTraceIndex({ operationId: id }),
+        () => router.getOperationTiming({ operationId: id }),
+      ]) {
+        mocks.stillReadable.mockResolvedValueOnce(false);
+        await expect(read()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        mocks.assertCanViewTopicTargets
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(forbidden());
+        await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    });
+
+    it('returns the requests of a step only when asked', async () => {
+      const { fixture, id } = open();
+      const plain = await router.getTraceStep({ operationId: id, stepIndex: 0 });
+      expect(plain.data.requests).toBeUndefined();
+      const { data } = await router.getTraceStep({ operationId: id, requests: true, stepIndex: 0 });
+      expect(data.requests).toEqual([{ body: fixture.sent['call-0'], llmCallId: 'call-0' }]);
     });
   });
 
@@ -210,7 +250,7 @@ describe('agentTraceRouter', () => {
         },
         success: true,
       });
-      expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledWith(TRACE_KEY, 60);
+      expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledExactlyOnceWith(TRACE_KEY);
     });
 
     it('refuses an operation the caller cannot see, without reaching storage', async () => {
@@ -286,9 +326,14 @@ describe('agentTraceRouter', () => {
 
   describe('listOperations', () => {
     it('reports trace availability without exposing the storage key', async () => {
+      const unlisted = {
+        completedAt: new Date(1),
+        metadata: { kind: 'x' },
+        updatedAt: new Date(1),
+      };
       mocks.listByTopic.mockResolvedValue([
-        { id: 'op-1', status: 'done', traceS3Key: TRACE_KEY },
-        { id: 'op-2', status: 'error', traceS3Key: null },
+        { ...unlisted, id: 'op-1', status: 'done', traceS3Key: TRACE_KEY },
+        { ...unlisted, id: 'op-2', status: 'error', traceS3Key: null },
       ]);
 
       const result = await router.listOperations({ topicId: 'tpc_b' });

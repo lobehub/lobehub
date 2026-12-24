@@ -6,16 +6,19 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { GoalTraceModel } from '@/database/models/goalTrace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { FileS3 } from '@/server/modules/S3';
 import { operationTiming } from '@/server/services/agentLoop/operationTiming';
-import { exportTrace } from '@/server/services/agentLoop/traceArchive/export';
+import { traceDownload } from '@/server/services/agentLoop/traceArchive/download';
 import {
+  isLegacyTraceId,
   legacyTraceId,
   legacyTraceOperation,
 } from '@/server/services/agentLoop/traceArchive/legacyId';
 import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
-import { publication, traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
-import { archiveSummaries } from '@/server/services/agentLoop/traceArchive/registry';
+import { isRecorded } from '@/server/services/agentLoop/traceArchive/operation';
+import { traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
+import { turnClient } from '@/server/services/agentLoop/turn/client';
 import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import {
@@ -54,6 +57,19 @@ const agentTraceProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
 const operationInput = z.object({ operationId: z.string().min(1).max(256) });
 const traceInput = operationInput.extend({ version: z.number().int().positive().optional() });
 
+/** @returns whether the engine still knows the turn. */
+const prepareSnapshot = async (turnId: string) => {
+  const deployment = readLoopDeployment();
+  if (!deployment) return false;
+  // The caller was authorized here. The engine only has to make the file.
+  const { found } = await turnClient(deployment).getView({
+    prepareTraceSnapshot: true,
+    turnId,
+    visibility: 'owner',
+  });
+  return found;
+};
+
 const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
 const scopeOperation = (allowLegacyId = false) =>
   agentTraceProcedure.input(operationInput).use(async ({ ctx, input, next }) => {
@@ -91,9 +107,7 @@ export const agentTraceRouter = router({
     )
     .query(async ({ ctx, input }) => ({
       success: true as const,
-      data: await hostPhase('trace.read_timing', () =>
-        operationTiming(ctx.serverDB, ctx.operation, input),
-      ),
+      data: await hostPhase('trace.read_timing', () => operationTiming(ctx.operation, input)),
     })),
   getTraceIndex: scopedOperation
     .input(
@@ -104,18 +118,19 @@ export const agentTraceRouter = router({
     )
     .query(async ({ ctx, input }) => ({
       success: true as const,
-      data: await hostPhase('trace.read_index', () => traceIndex(ctx.serverDB, input)),
+      data: await hostPhase('trace.read_index', () => traceIndex(ctx.operation, input)),
     })),
   getTraceStep: scopedOperation
     .input(
       traceInput.extend({
         stepIndex: z.number().int().nonnegative(),
         compareTo: z.number().int().nonnegative().optional(),
+        requests: z.boolean().optional(),
       }),
     )
     .query(async ({ ctx, input }) => ({
       success: true as const,
-      data: await hostPhase('trace.read_step', () => traceStep(ctx.serverDB, input)),
+      data: await hostPhase('trace.read_step', () => traceStep(ctx.operation, input)),
     })),
   operationsByMessage: agentTraceProcedure
     .input(
@@ -159,24 +174,14 @@ export const agentTraceRouter = router({
   getSnapshotUrl: scopeOperation(true).query(async ({ ctx }) => {
     try {
       const { operation } = ctx;
-      let key = operation.id.startsWith('op_go_') ? null : operation.traceS3Key;
+      if (ctx.legacyId && !isLegacyTraceId(ctx.legacyId, ctx, operation)) throw notFound();
       if (operation.metadata?.loop) {
-        const version = await publication(ctx.serverDB, { operationId: operation.id });
-        if (
-          ctx.legacyId &&
-          ctx.legacyId !== legacyTraceId(ctx, operation, operation.topicId, version)
-        )
-          throw notFound();
-        if (!version.covered || !['ready', 'recording'].includes(version.state)) {
-          throw new TRPCError({
-            code: 'PRECONDITION_FAILED',
-            message: 'Trace archive is not readable yet',
-          });
-        }
-        key = await hostPhase('trace.export', () =>
-          exportTrace(ctx.serverDB, operation, version.version),
+        const file = await hostPhase('trace.export', () =>
+          traceDownload(operation, () => prepareSnapshot(operation.id)),
         );
+        return { data: { ...file, operationId: operation.id }, success: true as const };
       }
+      const key = operation.id.startsWith('op_go_') ? null : operation.traceS3Key;
 
       if (!key) {
         throw new TRPCError({
@@ -187,9 +192,7 @@ export const agentTraceRouter = router({
         });
       }
 
-      // A direct link can outlive a permission change. Allow a short retry
-      // window for existing clients. Streaming downloads can run past expiry.
-      const url = await new FileS3().createPreSignedUrlForPreview(key, 60);
+      const url = await new FileS3().createPreSignedUrlForPreview(key);
 
       return {
         data: {
@@ -291,38 +294,28 @@ export const agentTraceRouter = router({
       await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       try {
         const operations = await ctx.agentOperationModel.listByTopic(input.topicId, input.limit);
-        const archived = await archiveSummaries(
-          ctx.serverDB,
-          operations.filter((op) => op.id.startsWith('op_go_')).map((op) => op.id),
-        );
-
-        if (
-          archived.size &&
-          !(await ctx.agentOperationModel.stillReadable(
-            operations.map(({ agentId, id }) => ({ agentId, id, topicId: input.topicId })),
-          ))
-        )
-          throw notFound();
         return {
           // The key itself is an internal storage detail; callers only need to
           // know whether there is a snapshot to fetch.
-          data: operations.map(({ traceS3Key, ...operation }) => {
-            const trace = archived.get(operation.id);
-            if (!trace)
-              return {
-                ...operation,
-                hasTrace: !operation.id.startsWith('op_go_') && Boolean(traceS3Key),
-              };
+          data: operations.map(({ completedAt, metadata, traceS3Key, updatedAt, ...operation }) => {
+            if (!operation.id.startsWith('op_go_'))
+              return { ...operation, hasTrace: Boolean(traceS3Key) };
+            const recorded = isRecorded({
+              completedAt,
+              id: operation.id,
+              metadata,
+              traceS3Key,
+            });
+            // Nothing can be shown before the first step.
+            const hasTrace = recorded && (!!completedAt || !!operation.stepCount);
             return {
               ...operation,
-              archiveState: trace.state,
-              legacyTraceId: trace.exported
-                ? legacyTraceId(ctx, operation, input.topicId, trace)
+              hasTrace,
+              legacyTraceId: hasTrace
+                ? legacyTraceId(ctx, operation, input.topicId, (completedAt ?? updatedAt).getTime())
                 : undefined,
-              coveredSteps: trace.covered,
-              traceVersion: trace.version,
-              hasTrace: trace.exported,
-              stageSnapshot: trace.exported && trace.state === 'recording',
+              ...(recorded &&
+                !completedAt && { archiveState: 'recording' as const, stageSnapshot: true }),
             };
           }),
           success: true as const,

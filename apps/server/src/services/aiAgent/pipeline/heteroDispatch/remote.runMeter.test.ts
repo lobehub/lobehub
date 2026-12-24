@@ -24,7 +24,10 @@ vi.mock('@/server/services/deviceGateway', () => ({
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn(async () => undefined),
 }));
-vi.mock('./utils', () => ({ failHeteroDispatch: vi.fn(async () => ({ success: false })) }));
+vi.mock('./utils', () => ({
+  failHeteroDispatch: vi.fn(async () => ({ success: false })),
+  markRunPlaceholder: vi.fn(async () => {}),
+}));
 
 const dispatch = () =>
   dispatchToPlatformDevice(

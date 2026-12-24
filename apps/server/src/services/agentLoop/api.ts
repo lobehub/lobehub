@@ -79,7 +79,13 @@ export const loopHttpApi = router({
       if (!device || device.userId !== ctx.userId) revoked();
       await assertDeviceOperable(ctx, input.deviceId, 'dispatch an MCP tool');
       await assertDeviceExecAllowed(ctx, input.deviceId);
-      return redeemDeviceMcp(ctx.serverDB, requireLoopDeployment(), ctx, input);
+      const { invocation } = await redeemDeviceMcp(
+        ctx.serverDB,
+        requireLoopDeployment(),
+        ctx,
+        input,
+      );
+      return invocation;
     }),
   external: deviceProcedure
     .use(withScopedPermission('message:create'))

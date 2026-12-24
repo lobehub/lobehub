@@ -194,33 +194,6 @@ describe('device.daemon', () => {
     expect(outcome.fix).toBeUndefined();
   });
 
-  it('covers the Go gateway only when the connector reports that connection', async () => {
-    state.daemonPid = 42;
-    const connected = {
-      cliVersion,
-      connectionStatus: 'connected',
-      deviceId: 'dev_1',
-      gatewayUrl: 'wss://gw',
-      pid: 42,
-      startedAt: '',
-    };
-    state.daemonStatus = connected;
-    const alone = await runCheck(deviceChecks, 'device.daemon');
-    expect(alone.status).toBe('ok');
-    expect(JSON.stringify(alone)).not.toMatch(/go ?gateway/i);
-
-    state.daemonStatus = { ...connected, goGateway: { connectionStatus: 'connected' } };
-    const both = await runCheck(deviceChecks, 'device.daemon');
-    expect(both.status).toBe('ok');
-    expect(both.detail).toBe(alone.detail.replace(/\.$/, ' and to the Go gateway.'));
-
-    state.daemonStatus = { ...connected, goGateway: { connectionStatus: 'reconnecting' } };
-    const down = await runCheck(deviceChecks, 'device.daemon');
-    expect(down.status).toBe('warn');
-    expect(down.detail).toContain('Go gateway');
-    expect(down.evidence).toMatchObject({ goGatewayStatus: 'reconnecting' });
-  });
-
   it('flags a status file with no daemon behind it', async () => {
     state.daemonStatus = {
       connectionStatus: 'connected',
