@@ -10,6 +10,7 @@ import {
   ChevronDownIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  FolderSearchIcon,
   SearchIcon,
   StarIcon,
   XIcon,
@@ -27,9 +28,11 @@ import { electronSystemService } from '@/services/electron/system';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
+import { isMacOS } from '@/utils/platform';
 
 import DashedFolderIcon from './DashedFolderIcon';
 import DirIcon from './DirIcon';
+import { useWorkingDirectoryMenuActions } from './useWorkingDirectoryMenuActions';
 import { visibleRecentWorkingDirs } from './visibleRecentWorkingDirs';
 import { workingDirectoryChipStyles } from './workingDirectoryChipStyles';
 
@@ -94,7 +97,7 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  // Reveal the row actions (set-default / remove) only on hover of the row
+  // Reveal the row actions (open / set-default / remove) only on hover of the row
   // (the `defaultMarker` on `dirItem`).
   rowActions: {
     display: { default: 'none', [stylex.when.ancestor(':hover')]: 'flex' },
@@ -270,10 +273,17 @@ export const WorkingDirectoryMenu = ({
     return () => cancelAnimationFrame(raf);
   }, [open, filtered.length]);
 
-  const pick = async (entry: WorkingDirEntry) => {
+  /** A folder that may be new to the device: close once it is saved. */
+  const pickFolder = async (entry: WorkingDirEntry) => {
     await onPick(entry);
     changeOpen(false);
   };
+
+  const { clear, openInSystem, pickListed } = useWorkingDirectoryMenuActions({
+    close: () => changeOpen(false),
+    onClear,
+    onPick,
+  });
 
   const handleRemoveRecent = async (e: React.MouseEvent, entry: WorkingDirEntry) => {
     e.stopPropagation();
@@ -319,6 +329,10 @@ export const WorkingDirectoryMenu = ({
     }
   };
 
+  const openInSystemLabel = t(
+    isMacOS() ? 'workingDirectory.openInFinder' : 'workingDirectory.openInFileManager',
+  );
+
   const renderRow = (entry: WorkingDirEntry) => {
     const sourcePath = getWorkingDirSourcePath(entry);
     const isActive = sourcePath === selectedDir;
@@ -337,9 +351,7 @@ export const WorkingDirectoryMenu = ({
           stylex.props(stylex.defaultMarker(), styles.dirItem, isActive && styles.dirItemActive)
             .className
         }
-        onClick={() =>
-          void pick(entry).catch(() => toast.error(t('workingDirectory.addFolderFailed')))
-        }
+        onClick={() => void pickListed(entry)}
       >
         <DirIcon repoType={entry.repoType} />
         <Flexbox flex={1} style={{ minWidth: 0 }}>
@@ -358,6 +370,19 @@ export const WorkingDirectoryMenu = ({
               (X) is hidden on the active row: you can't remove the selection out
               from under yourself. */}
           <div {...stylex.props(styles.rowActions)}>
+            {/* Only this machine's folders exist in its file manager. */}
+            {isLocalDevice && (
+              <ActionIcon
+                aria-label={openInSystemLabel}
+                icon={FolderSearchIcon}
+                size={{ blockSize: 20, size: 13 }}
+                title={openInSystemLabel}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void openInSystem(entry.path);
+                }}
+              />
+            )}
             <ActionIcon
               active={isDefault}
               aria-label={defaultActionLabel}
@@ -408,10 +433,7 @@ export const WorkingDirectoryMenu = ({
       <Flexbox horizontal align={'center'} distribution={'space-between'}>
         <div {...stylex.props(styles.sectionTitle)}>{t('workingDirectory.recent')}</div>
         {onClear && (
-          <div
-            {...stylex.props(styles.clearText)}
-            onClick={() => void Promise.resolve(onClear()).then(() => changeOpen(false))}
-          >
+          <div {...stylex.props(styles.clearText)} onClick={() => void clear()}>
             {t('workingDirectory.clear')}
           </div>
         )}
@@ -435,7 +457,7 @@ export const WorkingDirectoryMenu = ({
       </div>
 
       {isLocalDevice ? (
-        <ChooseLocalFolderRow defaultPath={selectedDir} onPick={pick} />
+        <ChooseLocalFolderRow defaultPath={selectedDir} onPick={pickFolder} />
       ) : (
         <AddRemoteFolderRow
           // Start the browser at the directory this conversation actually runs in
@@ -444,7 +466,7 @@ export const WorkingDirectoryMenu = ({
           deviceId={targetDeviceId}
           withEnvironment={withEnvironment}
           onBeforeOpen={() => changeOpen(false)}
-          onPick={pick}
+          onPick={pickFolder}
         />
       )}
     </Flexbox>

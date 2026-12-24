@@ -18,7 +18,7 @@ const testState = vi.hoisted(() => ({
   resolveGatewayDeviceId: vi.fn<() => Promise<string | undefined>>(),
   updateAgentConfigById: vi.fn(),
   updateAgentRuntimeEnvConfigById: vi.fn(),
-  updateDeviceCwd: vi.fn(),
+  recordPickedWorkingDir: vi.fn(),
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
@@ -60,7 +60,7 @@ vi.mock('@/store/device', () => ({
   }),
   useDeviceStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
-      updateDeviceCwd: testState.updateDeviceCwd,
+      recordPickedWorkingDir: testState.recordPickedWorkingDir,
     }),
 }));
 
@@ -111,7 +111,7 @@ describe('useAgentDefaultWorkingDirectory', () => {
     testState.resolveGatewayDeviceId.mockReset().mockResolvedValue(undefined);
     testState.updateAgentConfigById.mockReset().mockResolvedValue(undefined);
     testState.updateAgentRuntimeEnvConfigById.mockReset().mockResolvedValue(undefined);
-    testState.updateDeviceCwd.mockReset().mockResolvedValue(undefined);
+    testState.recordPickedWorkingDir.mockReset().mockResolvedValue(undefined);
   });
 
   it('persists a picked directory into workingDirByDevice and device recents', async () => {
@@ -132,11 +132,11 @@ describe('useAgentDefaultWorkingDirectory', () => {
       });
     });
 
-    expect(testState.updateDeviceCwd).toHaveBeenCalledWith(
-      'mac-1',
-      { environmentId: 'env-1', path: '/Users/me/lobehub', repoType: 'github' },
-      { setDefault: false },
-    );
+    expect(testState.recordPickedWorkingDir).toHaveBeenCalledWith('mac-1', {
+      environmentId: 'env-1',
+      path: '/Users/me/lobehub',
+      repoType: 'github',
+    });
     expect(testState.updateAgentConfigById).toHaveBeenCalledWith(
       'agent-1',
       {
@@ -176,14 +176,10 @@ describe('useAgentDefaultWorkingDirectory', () => {
       });
     });
 
-    expect(testState.updateDeviceCwd).toHaveBeenCalledWith(
-      'mac-1',
-      {
-        git: { activeWorktree: '/Users/me/.lobehub/worktrees/branch-1' },
-        path: '/Users/me/repo',
-      },
-      { setDefault: false },
-    );
+    expect(testState.recordPickedWorkingDir).toHaveBeenCalledWith('mac-1', {
+      git: { activeWorktree: '/Users/me/.lobehub/worktrees/branch-1' },
+      path: '/Users/me/repo',
+    });
     expect(testState.updateAgentRuntimeEnvConfigById).toHaveBeenCalledWith('agent-1', {
       workingDirectory: '/Users/me/repo',
     });
@@ -208,7 +204,7 @@ describe('useAgentDefaultWorkingDirectory', () => {
     });
 
     expect(testState.resolveGatewayDeviceId).toHaveBeenCalledOnce();
-    expect(testState.updateDeviceCwd).not.toHaveBeenCalled();
+    expect(testState.recordPickedWorkingDir).not.toHaveBeenCalled();
     expect(testState.updateAgentRuntimeEnvConfigById).toHaveBeenCalledWith('agent-1', {
       workingDirectory: '/Users/me/offline-project',
     });
