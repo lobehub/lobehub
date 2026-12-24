@@ -109,10 +109,6 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         onAccess: (access) => setCollab({ access }),
         onBlocked: (blocked) => setCollab({ blocked }),
         onCapacity: (capacity) => setCollab({ capacity }),
-        // Like a refused autosave: the banner and save status say it, without a toast.
-        onCharLimitExceeded: (refusal) =>
-          useDocumentStore.getState().setCharLimitRefusal(documentId!, refusal),
-        onCharLimitCleared: () => useDocumentStore.getState().clearCharLimitRefusal(documentId!),
         onLocalEdit: () => {
           if (!storeApi.getState().collab?.edited) setCollab({ edited: true });
         },

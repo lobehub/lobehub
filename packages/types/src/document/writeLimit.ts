@@ -1,10 +1,4 @@
 /**
- * @deprecated The server measures documents in bytes and sends
- * {@link DOCUMENT_SIZE_LIMIT_EXCEEDED}; kept only until the client stops reading it.
- */
-export const DOCUMENT_CHAR_LIMIT_EXCEEDED = 'DocumentCharLimitExceeded';
-
-/**
  * Error code a document write carries when it would grow the document past the
  * per-document size limit plus its 10% grace. Sent as `errorData.code` on the
  * TRPC error so the editor, CLI and agent tools can recognize it.
@@ -55,16 +49,6 @@ export const DOCUMENT_COUNT_LIMIT_EXCEEDED = 'DocumentCountLimitExceeded';
  * migrations, generated reports) are never limited.
  */
 export type DocumentWriteSource = 'agent' | 'system' | 'user';
-
-/** @deprecated See {@link DOCUMENT_CHAR_LIMIT_EXCEEDED}. */
-export interface DocumentCharLimitErrorData {
-  /** Length the document would have after the write, in UTF-16 code units. */
-  actual: number;
-  code: typeof DOCUMENT_CHAR_LIMIT_EXCEEDED;
-  limit: number;
-  /** Plan the limit comes from, when the deployment has plans. */
-  plan?: string;
-}
 
 /** `errorData` of a document creation refused by the total document count limit. */
 export interface DocumentCountLimitErrorData {
