@@ -49,7 +49,7 @@ describe('builtinToolSelectors', () => {
   });
 
   it('offers the calculator in agent tools even when legacy settings list it as uninstalled', () => {
-    const id = 'lobe-calculator';
+    const id = 'builtin-calculator';
     const state = { ...initialState, uninstalledBuiltinTools: [id] };
     expect(
       builtinToolSelectors.metaListIncludingHidden(state).map((item) => item.identifier),
@@ -170,10 +170,10 @@ describe('builtinToolSelectors', () => {
           {
             discoverable: false,
             hidden: true,
-            identifier: 'lobe-verify',
+            identifier: 'builtin-verify',
             manifest: {
               api: [],
-              identifier: 'lobe-verify',
+              identifier: 'builtin-verify',
               meta: { title: 'Verifier' },
               systemRole: '',
             },
@@ -233,7 +233,7 @@ describe('builtinToolSelectors', () => {
         'lobe-agent-management',
         'profile-tool',
       ]);
-      expect(excluded).toEqual(expect.arrayContaining(['lobe-web-browsing', 'lobe-verify']));
+      expect(excluded).toEqual(expect.arrayContaining(['lobe-web-browsing', 'builtin-verify']));
       expect(excluded).not.toContain('lobe-skill-store');
       expect(excluded).not.toContain('lobe-agent-management');
     });
@@ -241,7 +241,7 @@ describe('builtinToolSelectors', () => {
 
   describe('needsBuiltinOverride', () => {
     it.each([
-      ['an on-demand builtin tool', 'lobe-calculator', true],
+      ['an on-demand builtin tool', 'builtin-calculator', true],
       ['a legacy builtin skill', 'lobe-artifacts', true],
       ['a connector', 'plugin-1', false],
     ])('classifies %s', (_name, identifier, expected) => {

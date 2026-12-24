@@ -1,31 +1,29 @@
 ---
 title: Coding Plans
-description: Subscribe to a LobeHub Coding Plan for Claude Code and Codex allowances, a dedicated cloud device, and unified API key access for your own local CLI and IDE tools.
+description: Subscribe to a LobeHub Coding Plan for Claude Code and Codex allowances and a dedicated cloud device with coding agents ready to go.
 tags:
   - LobeHub
   - Coding Plans
   - Claude Code
   - Codex
-  - API Key
   - Cloud Device
 ---
 
 # Coding Plans
 
-A LobeHub Coding Plan bundles everything a coding agent workflow needs in one subscription: separate usage allowances for **Claude Code** and **Codex**, a **dedicated cloud device** with pre-configured agents ready out of the box, and **unified API key access** so you can use the same plan in your local CLI, IDE extensions, or custom SDK scripts.
+A LobeHub Coding Plan bundles everything a coding agent workflow needs in one subscription: separate usage allowances for **Claude Code** and **Codex**, and a **dedicated cloud device** with pre-configured agents ready out of the box.
 
 Coding Plans are available on LobeHub Cloud only.
 
 ## What's included
 
-| Item | Details |
-| --- | --- |
-| Claude Code allowance | Independent 5-hour and 7-day rolling limits |
-| Codex allowance | Independent 5-hour and 7-day rolling limits, separate from Claude Code |
-| Dedicated cloud device | Ubuntu 24.04 LTS in an AWS US region; specs vary by tier (see the purchase page) |
-| Ready-made cloud agents | Pre-configured **Claude Code** and **Codex** agents bound to your cloud device |
-| Unified API key access | Create up to **10 API keys** per plan at `https://api.lobehub.com/coding`, sharing the plan's allowance with cloud agents |
-| Personal bonus | Eligible personal accounts without a paid LobeHub plan receive LobeHub Basic each period (see the purchase page for current bonus terms) |
+| Item                    | Details                                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code allowance   | Independent 5-hour and 7-day rolling limits                                                                                              |
+| Codex allowance         | Independent 5-hour and 7-day rolling limits, separate from Claude Code                                                                   |
+| Dedicated cloud device  | Ubuntu 24.04 LTS in an AWS US region; specs vary by tier (see the purchase page)                                                         |
+| Ready-made cloud agents | Pre-configured **Claude Code** and **Codex** agents bound to your cloud device                                                           |
+| Personal bonus          | Eligible personal accounts without a paid LobeHub plan receive LobeHub Basic each period (see the purchase page for current bonus terms) |
 
 Plans come in **Pro**, **Max**, and **Ultra** tiers. Higher tiers provide larger allowances and higher-spec cloud devices. Current prices, tier comparisons, and device specs are shown on the purchase page.
 
@@ -51,29 +49,8 @@ After payment is confirmed, your dedicated cloud device and agents are provision
 
 - Runs started on this cloud device spend this plan's allowance automatically.
 - On other cloud devices, you can switch the **Run account** from the quota popover in the chat composer to choose a coding plan account or fall back to the device's own login. See [Execution Devices](/docs/usage/agent/execution-devices) for managing devices.
-- Local devices do not automatically spend a coding plan through LobeHub Cloud—to use your plan locally, create an API key in **API access** and configure your local CLI or IDE.
-- A workspace plan is shared across all workspace members: runs on the workspace cloud device and member API keys both draw from the workspace plan's allowance.
-
-## Use in local tools (Unified API Key)
-
-Every Coding Plan includes unified API key access (`https://api.lobehub.com/coding`). One key (`lhcp_...`) works for both the **Anthropic Messages API** (`POST /v1/messages`, `POST /v1/messages/count_tokens`) and the **OpenAI Responses API** (`POST /v1/responses`), metered against your plan's Claude Code and Codex allowances respectively.
-
-To get started, open **Settings → Plans & billing → Coding Plans → My plans**, select your plan, and open the **API access** tab to create a key.
-
-| Guide | Protocol | Best for |
-| --- | --- | --- |
-| [Unified API Key Overview](/docs/usage/agent/coding-plans/api-key) | Both | Endpoints, key management, workspace permissions, error codes |
-| [Claude Code](/docs/usage/agent/coding-plans/claude-code) | Anthropic Messages | Official Claude Code CLI & VS Code extension |
-| [Codex CLI](/docs/usage/agent/coding-plans/codex) | OpenAI Responses | Official OpenAI Codex CLI |
-| [OpenCode](/docs/usage/agent/coding-plans/opencode) | Both | Open-source terminal coding agent (Claude + Codex) |
-| [Cline](/docs/usage/agent/coding-plans/cline) | Anthropic Messages | VS Code / JetBrains AI coding extension |
-| [Roo Code](/docs/usage/agent/coding-plans/roo-code) | Anthropic Messages | VS Code multi-mode coding extension |
-| [Factory Droid](/docs/usage/agent/coding-plans/factory-droid) | Both | Factory Droid CLI (Claude + Codex BYOK) |
-| [SDKs, Amp & Custom Clients](/docs/usage/agent/coding-plans/sdk-and-api) | Both | Anthropic SDK, OpenAI Responses SDK, Amp, cURL |
-
-<Callout type={'info'}>
-  The coding plan API forwards `POST /v1/messages`, `POST /v1/messages/count_tokens`, `POST /v1/responses`, and read-only `GET /v1/models` (plus `GET /v1/models/:model`). Standard OpenAI Chat Completions (`POST /v1/chat/completions`) is not supported.
-</Callout>
+- Local devices use their own login by default and do not spend a coding plan automatically.
+- A workspace plan is shared across all workspace members: runs on the workspace cloud device draw from the workspace plan's allowance.
 
 ## Allowance and usage
 
@@ -82,14 +59,14 @@ Claude Code and Codex each have two independent rolling windows:
 - **5-hour window**: starts on your first request in the window and resets 5 hours later.
 - **7-day window**: starts on your first request in the window and resets 7 days later.
 
-Usage from both cloud agents and unified API keys is metered at each model's official price and counted toward the same plan allowance. Exhausting one tool's allowance does not affect the other.
+Usage is metered at each model's official price and counted toward the plan's allowance. Exhausting one tool's allowance does not affect the other.
 
 To inspect usage:
 
 - Open the quota popover in the chat composer to check current window usage and switch run accounts, or click **Manage allowance** to jump to the plan page.
-- Go to **Coding Plans → My plans → [Plan] → Usage** to view 5-hour and 7-day usage, reset times, and **usage breakdown** (per-key and, for workspace plans, per-member × account spend).
+- Go to **Coding Plans → My plans → \[Plan] → Usage** to view 5-hour and 7-day usage, reset times, and **usage breakdown** (for workspace plans, per-member × account spend).
 
-When a window is exhausted, new requests and runs are refused until reset (API calls return HTTP `429` with a `Retry-After` header), and an in-progress cloud run stops after the turn that crosses the limit.
+When a window is exhausted, new runs are refused until reset, and an in-progress cloud run stops after the turn that crosses the limit.
 
 ## Change tier, renew, or cancel
 
@@ -102,14 +79,6 @@ In the plan's **Settings** tab (available to the payer / workspace billing owner
 When a plan expires without renewal, it enters a **7-day frozen grace period** during which renewing restores both the plan and cloud device data. After the grace period ends, the cloud device and its data are permanently deleted, while your agents and conversation history in LobeHub remain intact. Invoices are available in the plan's **Invoices** tab.
 
 ## FAQ
-
-**Can I use my Coding Plan API key in local tools outside LobeHub?**
-
-Yes. Open your plan's **API access** tab to create up to 10 API keys (`lhcp_...`) and connect Claude Code, Codex CLI, OpenCode, Cline, Roo Code, Factory Droid, Amp, or any Anthropic Messages / OpenAI Responses client. See [Unified API Key Overview](/docs/usage/agent/coding-plans/api-key).
-
-**Can workspace members create their own API keys?**
-
-Yes. Active non-viewer workspace members can open the workspace plan's **API access** tab to create and manage their own keys within the plan's shared 10-key total limit. Workspace admins and billing owners can manage all keys and view per-member usage breakdowns.
 
 **If I use up Claude Code allowance, can I still use Codex?**
 

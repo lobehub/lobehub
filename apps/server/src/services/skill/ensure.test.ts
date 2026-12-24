@@ -14,7 +14,7 @@ vi.mock('@lobechat/builtin-skills/manifests', () => ({
   builtinSkillManifests: [{ identifier: 'builtin-skill' }],
 }));
 vi.mock('@lobechat/builtin-tools/identifiers', () => ({
-  builtinToolIdentifiers: ['builtin-tool'],
+  builtinToolIdentifiers: ['builtin-tool', 'builtin-calculator'],
 }));
 
 const deps = {
@@ -56,6 +56,13 @@ describe('ensureMarketSkills', () => {
     expect(deps.skillModel.findByIdentifier).not.toHaveBeenCalled();
     expect(deps.marketService.getSkillDetail).not.toHaveBeenCalled();
     expect(deps.skillImporter.importFromUrl).not.toHaveBeenCalled();
+  });
+
+  it('skips a renamed builtin sent under its old id', async () => {
+    expect(await ensureMarketSkills(['lobe-calculator'], deps)).toEqual([
+      { identifier: 'lobe-calculator', status: 'skipped' },
+    ]);
+    expect(deps.marketService.getSkillDetail).not.toHaveBeenCalled();
   });
 
   it('preserves existing market skills and rejects other sources, even with the same source URL', async () => {

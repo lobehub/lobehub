@@ -57,12 +57,14 @@ describe('AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS', () => {
   });
 
   it('allowlists video generation but still requires the owner grant to dispatch it', () => {
-    expect(AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS.has('lobe-video-generation')).toBe(true);
-    expect(isShareBlockedBuiltinDispatch({}, 'lobe-video-generation', 'generateVideo')).toBe(true);
+    expect(AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS.has('builtin-video-generation')).toBe(true);
+    expect(isShareBlockedBuiltinDispatch({}, 'builtin-video-generation', 'generateVideo')).toBe(
+      true,
+    );
     expect(
       isShareBlockedBuiltinDispatch(
-        { toolGrants: [{ identifier: 'lobe-video-generation' }] },
-        'lobe-video-generation',
+        { toolGrants: [{ identifier: 'builtin-video-generation' }] },
+        'builtin-video-generation',
         'generateVideo',
       ),
     ).toBe(false);

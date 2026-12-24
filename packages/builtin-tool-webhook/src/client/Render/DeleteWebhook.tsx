@@ -20,7 +20,7 @@ const DeleteWebhookRender = ({
 
   return (
     <Text style={{ fontSize: 13 }} type={'secondary'}>
-      {t('builtins.lobe-webhook.render.deletedWebhook')}
+      {t('builtins.builtin-webhook.render.deletedWebhook')}
     </Text>
   );
 };

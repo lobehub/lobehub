@@ -1,3 +1,5 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
+
 /**
  * Pure rules for "this agent keeps doing the same job".
  *
@@ -32,7 +34,7 @@ export const SKILL_CAPTURE_MAX_JUDGED_TOPICS = 12;
  * Tools that run in the background of every conversation and say nothing about the workflow
  * the user is doing (self-iteration recorders). Matched by identifier prefix.
  */
-const IGNORED_TOOL_PREFIXES = ['agent-signal', 'lobe-self-feedback-intent', 'lobe-activator'];
+const IGNORED_TOOL_PREFIXES = ['agent-signal', 'builtin-self-feedback-intent', 'lobe-activator'];
 /** Finding, loading and editing skills: how a run gets ready, whatever the job is. */
 const IGNORED_API_NAMES = new Set([
   'activateSkill',
@@ -50,7 +52,9 @@ export const isWorkflowTool = (
   apiName?: string | null | undefined,
 ) =>
   Boolean(identifier) &&
-  !IGNORED_TOOL_PREFIXES.some((prefix) => identifier!.startsWith(prefix)) &&
+  !IGNORED_TOOL_PREFIXES.some((prefix) =>
+    normalizeBuiltinToolIdentifier(identifier!).startsWith(prefix),
+  ) &&
   !(apiName && IGNORED_API_NAMES.has(apiName));
 
 export const toToolKey = (

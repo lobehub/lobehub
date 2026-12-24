@@ -1,3 +1,4 @@
+import { builtinToolIdentifierCandidates } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
@@ -62,11 +63,13 @@ export async function upsertConnectorEntry(
         });
 
   const accountId = params.composio?.connectedAccountId;
-  const row = await ctx.connectorModel.findManageableByIdentifier(
-    params.identifier,
-    undefined,
-    accountId,
-  );
+  // A renamed builtin tool keeps its row, and the permissions on it, under the
+  // old id; a second row would reset them.
+  let row: Awaited<ReturnType<ConnectorModel['findManageableByIdentifier']>> = null;
+  for (const identifier of builtinToolIdentifierCandidates(params.identifier)) {
+    row = await ctx.connectorModel.findManageableByIdentifier(identifier, undefined, accountId);
+    if (row) break;
+  }
   const accountIsTeammatePrivate =
     !!accountId &&
     row?.metadata?.composio?.connectedAccountId !== accountId &&

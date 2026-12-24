@@ -2739,9 +2739,9 @@ When I am ___, I need ___
   'tab.uploadZip': 'Upload zip',
   'tab.uploadZip.desc': 'Upload a local .zip or .skill file',
   'tab.usage': 'Usage',
-  'tools.builtins.lobe-attachments.description':
+  'tools.builtins.builtin-attachments.description':
     'Page through attached files that were too long to include in full',
-  'tools.builtins.lobe-attachments.title': 'Attachments',
+  'tools.builtins.builtin-attachments.title': 'Attachments',
   'trash.actions.empty': 'Empty trash',
   'trash.actions.emptyFiltered': 'Empty filtered ({{count}})',
   'trash.actions.emptyFilteredPending': 'Empty filtered',
@@ -4965,10 +4965,10 @@ When I am ___, I need ___
     'Generate and live-preview interactive UI components, data visualizations, charts, SVG graphics, and web applications. Create rich visual content that users can interact with directly.',
   'tools.builtins.lobe-artifacts.title': 'Artifacts',
   'tools.builtins.lobe-canvas.title': 'Canvas',
-  'tools.builtins.lobe-calculator.title': 'Calculator',
-  'tools.builtins.lobe-calculator.description':
+  'tools.builtins.builtin-calculator.title': 'Calculator',
+  'tools.builtins.builtin-calculator.description':
     'Perform mathematical calculations, solve equations, and work with symbolic expressions',
-  'tools.builtins.lobe-calculator.readme':
+  'tools.builtins.builtin-calculator.readme':
     'Advanced mathematical calculator supporting basic arithmetic, algebraic equations, calculus operations, and symbolic math. Includes base conversion, equation solving, differentiation, integration, and more.',
   'tools.builtins.lobe-cloud-sandbox.description':
     'Execute code, run commands, and manage files in a secure cloud environment',
@@ -5001,8 +5001,8 @@ When I am ___, I need ___
   'tools.builtins.lobe-work.title': 'Works',
   'tools.builtins.lobe-work.description':
     'Show what you produced as a Work card under your reply, such as an image collection or a published link',
-  'tools.builtins.lobe-webhook.title': 'Webhooks',
-  'tools.builtins.lobe-webhook.description':
+  'tools.builtins.builtin-webhook.title': 'Webhooks',
+  'tools.builtins.builtin-webhook.description':
     'Manage the custom webhooks of this agent: create a URL other systems call to run it, then test, pause or delete it',
   'tools.builtins.lobe-agent-builder.description':
     'Configure agent metadata, model settings, plugins, and the system prompt',
@@ -5015,9 +5015,9 @@ When I am ___, I need ___
   'tools.builtins.lobe-agent.description':
     'Built-in Lobe Agent capabilities: plan and todo management, sub-agent dispatch, and multimodal media analysis',
   'tools.builtins.lobe-agent.title': 'Lobe Agent',
-  'tools.builtins.lobe-brief.description':
+  'tools.builtins.builtin-brief.description':
     'Report progress, deliver results, and request user decisions',
-  'tools.builtins.lobe-brief.title': 'Brief tools',
+  'tools.builtins.builtin-brief.title': 'Brief tools',
   'tools.builtins.lobe-creds.description':
     'Manage user credentials for authentication, environment variable injection, and API verification — handle API keys, OAuth tokens, and secrets for third-party integrations.',
   'tools.builtins.lobe-creds.title': 'Credentials',
@@ -5070,11 +5070,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-image-generation.readme':
     'Opt-in image generation for models without native image output. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-image-generation.title': 'Image generation',
-  'tools.builtins.lobe-video-generation.description':
+  'tools.builtins.builtin-video-generation.description':
     'Generate videos through LobeHub providers from text or reference images.',
-  'tools.builtins.lobe-video-generation.readme':
+  'tools.builtins.builtin-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
-  'tools.builtins.lobe-video-generation.title': 'Video generation',
+  'tools.builtins.builtin-video-generation.title': 'Video generation',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',

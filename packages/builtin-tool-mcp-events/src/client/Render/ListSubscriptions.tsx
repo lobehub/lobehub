@@ -40,8 +40,8 @@ const ListSubscriptionsRender = memo<
       <Text style={{ fontSize: 13 }} type={'secondary'}>
         {t(
           (pluginState.scope ?? args?.scope) === 'agent'
-            ? 'builtins.lobe-mcp-events.render.listAgentEmpty'
-            : 'builtins.lobe-mcp-events.render.listEmpty',
+            ? 'builtins.builtin-mcp-events.render.listAgentEmpty'
+            : 'builtins.builtin-mcp-events.render.listEmpty',
         )}
       </Text>
     );

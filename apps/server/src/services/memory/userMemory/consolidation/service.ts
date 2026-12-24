@@ -59,6 +59,27 @@ export const NORMALIZE_BATCH = 80;
 /** The online step shows the model this many recalled contexts plus the most recently active. */
 const ROUTE_TOP_CONTEXTS = 30;
 const ROUTE_RECENT_CONTEXTS = 10;
+/** ...plus this many of the matters the same run has opened but not written yet. */
+const ROUTE_OPENED_CONTEXTS = 20;
+
+/** Queue-key prefix of evidence waiting for a context that does not exist yet. */
+export const NEW_CONTEXT_PREFIX = 'new:';
+
+interface RouteCandidate {
+  id: string;
+  lastEvidenceAt: Date | null;
+  /** Text recall runs on; `text` is what the model is shown. */
+  recall: string;
+  text: string;
+  title: string | null;
+}
+
+/** Evidence this run already queued, with the key it waits under. */
+interface QueuedEvidence {
+  id: string;
+  key: string;
+  title: string | null;
+}
 
 export interface ConsolidationModelOverride {
   /** The user did not ask for this run: it uses the deployment's own model and budget. */
@@ -259,37 +280,79 @@ export class MemoryConsolidationService {
 
   // ---------- online (incremental) ----------
 
-  /** Pick route and context for one new memory, showing recalled + recent consolidated contexts. */
+  /** Pick route and queue key for one new memory, showing the contexts it may belong to. */
   async route(
     item: LegacyContextItem,
-    contexts: {
-      id: string;
-      lastEvidenceAt: Date | null;
-      /** Text recall runs on; `text` is what the model is shown. */
-      recall: string;
-      text: string;
-      title: string | null;
-    }[],
+    contexts: RouteCandidate[],
+    /** Contexts opened earlier in this run, as evidence titles by queue key. */
+    opened: Map<string, string[]>,
   ) {
     const q = grams(
       `${item.title ?? ''} ${(item.description ?? '').slice(0, 500)} ${subjectNames(item).join(' ')}`,
     );
-    const recalled = [...contexts]
-      .map((c) => ({ c, s: overlap(q, grams(c.recall)) }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, ROUTE_TOP_CONTEXTS)
-      .map((x) => x.c);
+    const rank = <T extends { recall: string }>(list: T[], limit: number) =>
+      list
+        .map((c) => ({ c, s: overlap(q, grams(c.recall)) }))
+        .sort((a, b) => b.s - a.s)
+        .slice(0, limit)
+        .map((x) => x.c);
+    const recalled = rank(contexts, ROUTE_TOP_CONTEXTS);
     const recent = [...contexts]
       .sort((a, b) => (b.lastEvidenceAt?.getTime() ?? 0) - (a.lastEvidenceAt?.getTime() ?? 0))
       .slice(0, ROUTE_RECENT_CONTEXTS);
-    const shown = [...new Map([...recalled, ...recent].map((c) => [c.id, c])).values()];
+    const pending = rank(
+      [...opened].map(([key, titles], i) => {
+        const title = key.slice(NEW_CONTEXT_PREFIX.length);
+        const evidence = titles.slice(-8).join('；');
+        return {
+          id: `opened-${i + 1}`,
+          key,
+          recall: `${title} ${evidence}`,
+          text: `${title} | 记忆：${evidence}`,
+        };
+      }),
+      ROUTE_OPENED_CONTEXTS,
+    );
+    const shown = [...new Map([...recalled, ...recent].map((c) => [c.id, c])).values(), ...pending];
     const prompt =
       `新记忆（${item.capturedAt.toISOString().slice(0, 10)}）：\n标题：${item.title ?? ''}\n` +
       `内容：${(item.description ?? '').slice(0, 900)}\n涉及：${subjectNames(item).join('、') || '无'}\n\n` +
       `context 列表：\n${shown.map((c) => `- context id=${c.id}：${c.text}`).join('\n') || '（无）'}`;
     const out = await this.generate<RouteResult>(ROUTE_SCHEMA, ROUTE_SYSTEM, prompt, 'route');
     const known = new Set(contexts.map((c) => c.id));
-    return { ...out, context: known.has(out.context) ? out.context : 'new' };
+    const key = known.has(out.context)
+      ? out.context
+      : (pending.find((c) => c.id === out.context)?.key ??
+        `${NEW_CONTEXT_PREFIX}${out.new_context_title || item.title || item.id}`);
+    return { key, route: out.route };
+  }
+
+  /**
+   * Route a batch one memory at a time. A context the run opens is only written after routing ends,
+   * so it is offered to every later memory here: otherwise each conversation about one new matter
+   * would open that matter again.
+   */
+  async routeBatch(
+    items: LegacyContextItem[],
+    contexts: RouteCandidate[],
+    queued: QueuedEvidence[],
+  ) {
+    const opened = new Map<string, string[]>();
+    const open = (key: string, title: string | null) => {
+      if (key.startsWith(NEW_CONTEXT_PREFIX))
+        opened.set(key, [...(opened.get(key) ?? []), title ?? '']);
+    };
+    const batch = new Set(items.map((item) => item.id));
+    // A retried step finds its own first attempt in the queue; those memories are decided again.
+    for (const evidence of queued) if (!batch.has(evidence.id)) open(evidence.key, evidence.title);
+
+    const entries: { id: string; key: string; route: ConsolidationRoute }[] = [];
+    for (const item of items) {
+      const { key, route } = await this.route(item, contexts, opened);
+      entries.push({ id: item.id, key, route });
+      if (route === 'evidence') open(key, item.title);
+    }
+    return entries;
   }
 
   // ---------- writes ----------

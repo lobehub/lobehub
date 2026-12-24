@@ -1,4 +1,5 @@
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -94,7 +95,10 @@ const ToolTitle = memo<ToolTitleProps>(
     // `builtins.<identifier>.apiName.<apiName>`; everything else falls back to
     // the workflow-summary display name (MCP short labels / title-cased
     // apiName), prefixed with the plugin title when we actually know it.
-    const actionLabel = t(`builtins.${identifier}.apiName.${apiName}`, { defaultValue: '' });
+    const actionLabel = t(
+      `builtins.${normalizeBuiltinToolIdentifier(identifier)}.apiName.${apiName}`,
+      { defaultValue: '' },
+    );
 
     const effectiveArgs = args ?? partialArgs;
     const keyword = useMemo(() => extractToolKeyword(effectiveArgs), [effectiveArgs]);
