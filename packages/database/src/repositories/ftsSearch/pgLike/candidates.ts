@@ -34,6 +34,7 @@ import {
   userMemoriesPreferences,
   userPersonaDocuments,
 } from '../../../schemas';
+import { libraryOwnedFile } from '../../../utils/fileVisibility';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { searchableMessage } from '../../../utils/searchableMessage';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
@@ -343,6 +344,7 @@ const CANDIDATE_TARGETS: Record<FtsSearchBackendEntity, CandidateTarget | undefi
       buildWorkspaceWhere(scope, files),
       ne(files.fileType, 'custom/document'),
       or(isNull(files.source), notInArray(files.source, LIBRARY_HIDDEN_FILE_SOURCES)),
+      libraryOwnedFile(files.refType),
       filters.excludeKnowledgeBaseIds?.length
         ? notInArray(files.id, restrictedKnowledgeBaseFileIds(db, filters.excludeKnowledgeBaseIds))
         : undefined,

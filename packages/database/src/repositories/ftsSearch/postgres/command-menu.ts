@@ -12,6 +12,7 @@ import {
   topics,
 } from '../../../schemas';
 import {
+  libraryOwnedFile,
   libraryVisibleFileSource,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
@@ -430,6 +431,7 @@ export async function searchFiles(
         ne(files.fileType, 'custom/document'),
         // Keep non-library files out of command-menu search.
         libraryVisibleFileSource(files.source),
+        libraryOwnedFile(files.refType),
         context.liftsExclusionFilter ? undefined : excludeKb(files.id),
         dialect.match(FILE_FIELDS, preparedQuery),
       ),

@@ -1,5 +1,5 @@
 import { type LobeChatDatabase, type Transaction } from '@lobechat/database';
-import type { FileAccessScope, FileSource } from '@lobechat/types';
+import type { FileAccessScope, FileRef, FileSource } from '@lobechat/types';
 import { ordinaryFileAccessScope } from '@lobechat/types';
 import { inferContentTypeFromImageUrl, nanoid } from '@lobechat/utils';
 import { toRecord } from '@lobechat/utils/object';
@@ -37,6 +37,8 @@ interface FileRecordParams {
   fileType: string;
   metadata?: Record<string, unknown>;
   name: string;
+  /** What the file belongs to; every server-side writer names it. */
+  ref: FileRef;
   size: number;
   source?: FileItem['source'];
   url: string;
@@ -380,6 +382,7 @@ export class FileService {
           fileType: params.fileType,
           metadata: params.metadata,
           name: params.name,
+          ref: params.ref,
           size: params.size,
           source: params.source,
           url: params.url,
@@ -473,7 +476,7 @@ export class FileService {
   public async uploadBase64(
     base64Data: string,
     pathname: string,
-    options?: { fileType?: string },
+    options: { fileType?: string; ref: FileRef },
   ): Promise<{ fileId: string; key: string; url: string }> {
     let base64String: string;
 
@@ -501,8 +504,8 @@ export class FileService {
 
     // Calculate file metadata
     const size = buffer.length;
-    let fileType = options?.fileType || 'application/octet-stream';
-    if (!options?.fileType) {
+    let fileType = options.fileType || 'application/octet-stream';
+    if (!options.fileType) {
       try {
         fileType = inferContentTypeFromImageUrl(pathname);
       } catch {
@@ -523,6 +526,7 @@ export class FileService {
         path: key,
       },
       name,
+      ref: options.ref,
       size,
       url: key, // Store original key (S3 key or desktop://)
     });
@@ -543,8 +547,8 @@ export class FileService {
      * can hold its owner lock without spanning the upload itself. The stored object
      * is removed again when it rejects.
      */
-    beforeRecord?: (trx: Transaction) => Promise<void>,
-    recordOptions?: Pick<FileItem, 'source' | 'visibility'>,
+    beforeRecord: ((trx: Transaction) => Promise<void>) | undefined,
+    recordOptions: Partial<Pick<FileItem, 'source' | 'visibility'>> & { ref: FileRef },
   ): Promise<{ fileId: string; key: string; url: string }> {
     // Use uploadBuffer with explicit contentType so S3 Content-Type matches
     // the actual bytes (e.g. PNG buffer won't get image/jpeg from .jpg pathname)

@@ -1,5 +1,6 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 
+import type { AttachmentCategory } from '@/database/repositories/fileAttachments';
 import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 import {
   handleDocumentCountLimitError,
@@ -9,11 +10,15 @@ import {
   type CheckFileHashResult,
   type FileItem,
   type FileListItem,
+  type FileUploadRef,
   type KnowledgeItemStatus,
   type QueryFileListParams,
   type QueryFileListSchemaType,
   type UploadFileParams,
 } from '@/types/files';
+
+/** Files one `countFileUsages` request covers; matches the server's cap. */
+const FILE_USAGE_COUNT_CHUNK = 200;
 
 interface CreateFileParams extends Omit<UploadFileParams, 'hash' | 'url'> {
   conversationAgentId?: string;
@@ -21,6 +26,7 @@ interface CreateFileParams extends Omit<UploadFileParams, 'hash' | 'url'> {
   hash: string;
   knowledgeBaseId?: string;
   parentId?: string;
+  ref?: FileUploadRef;
   url: string;
   visibility?: 'private' | 'public';
 }
@@ -34,6 +40,11 @@ export class FileService {
       conversationAgentId?: string;
       /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
       hash: string;
+      /**
+       * What the upload belongs to; files filed into a library or folder are library
+       * material. Omitted, the server takes it from `source`, else library material.
+       */
+      ref?: FileUploadRef;
       parentId?: string;
       url: string;
       /**
@@ -89,6 +100,39 @@ export class FileService {
   removeFiles = async (ids: string[]): Promise<void> => {
     await lambdaClient.file.removeFiles.mutate({ ids });
   };
+
+  /** The places a file is used in that the caller can open, and how many others there are. */
+  getFileUsages = async (id: string) => lambdaClient.file.getFileUsages.query({ id });
+
+  /**
+   * Places using each file, visible to the caller or not; unused files are absent.
+   * Split into requests the server accepts, so any selection size works.
+   */
+  countFileUsages = async (ids: string[]): Promise<Record<string, number>> => {
+    const unique = [...new Set(ids)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += FILE_USAGE_COUNT_CHUNK) {
+      chunks.push(unique.slice(i, i + FILE_USAGE_COUNT_CHUNK));
+    }
+    const results = await Promise.all(
+      chunks.map((chunk) => lambdaClient.file.countFileUsages.query({ ids: chunk })),
+    );
+    return Object.assign({}, ...results);
+  };
+
+  /** One page of a 附件与生成 tab, newest first, each row with its most recent visible place. */
+  listAttachments = async (params: {
+    category: AttachmentCategory;
+    cursor?: string;
+    limit?: number;
+  }) => lambdaClient.file.listAttachments.query(params);
+
+  /** 存到云盘: makes the caller's own attachments library material; returns the ids that moved. */
+  moveFilesToLibrary = async (ids: string[]) =>
+    lambdaClient.file.moveFilesToLibrary.mutate({ ids });
+
+  /** How many files each 附件与生成 tab holds and how much storage they take. */
+  getAttachmentCounts = async () => lambdaClient.file.attachmentCounts.query();
 
   /** The caller's unlinked files: uploads whose owner is gone but that still count toward storage. */
   listOrphanedFiles = async () => lambdaClient.file.listOrphanedFiles.query();

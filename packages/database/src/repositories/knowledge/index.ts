@@ -7,7 +7,7 @@ import {
   MARKDOWN_MIME_TYPES,
   RESOURCE_CONTENT_PREVIEW_SOURCE_LENGTH,
 } from '@lobechat/const';
-import type { FileUploader, QueryFileListParams } from '@lobechat/types';
+import type { FileRefType, FileUploader, QueryFileListParams } from '@lobechat/types';
 import {
   AI_GENERATED_FILE_SOURCES,
   FileSource,
@@ -48,7 +48,7 @@ import type { LobeChatDatabase } from '../../type';
 import { notDeletedFromAgentSpace } from '../../utils/agentSpaceOwnership';
 import { notAgentShareDocument } from '../../utils/documentVisibility';
 import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../utils/fileTypeCategory';
-import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
+import { libraryOwnedFile, notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { findFolderPaths } from './folderPaths';
 import { naturalNameKey } from './naturalSort';
@@ -122,6 +122,7 @@ const fileArmColumns = {
   metadata: sql<Record<string, any> | null>`COALESCE(${d.metadata}, ${f.metadata})`.as('metadata'),
   name: f.name,
   naturalNameKey: naturalNameKey(f.name),
+  refType: f.refType,
   size: f.size,
   slug: d.slug,
   sortOrder: sql<
@@ -175,6 +176,7 @@ const documentArmColumns = {
   metadata: d.metadata,
   name: sql<string>`COALESCE(${d.title}, ${d.filename}, 'Untitled')`.as('name'),
   naturalNameKey: naturalNameKey(sql`COALESCE(${d.title}, ${d.filename}, 'Untitled')`),
+  refType: sql<FileRefType | null>`NULL::text`.as('ref_type'),
   size: sql<number>`${d.totalCharCount}`.as('size'),
   slug: d.slug,
   sortOrder: sql<
@@ -224,6 +226,7 @@ interface KnowledgeRow {
   metadata: Record<string, any> | null;
   name: string;
   naturalNameKey: string;
+  refType: FileRefType | null;
   size: number;
   slug: string | null;
   sortOrder: number | null;
@@ -280,6 +283,8 @@ export interface KnowledgeItem {
   name: string;
   /** Location from the library root (`okx/spot/rest.md`). Set by `includePath`, never at the root. */
   path?: string;
+  /** What a file row belongs to (`null`: library material); always `null` for documents. */
+  refType?: FileRefType | null;
   size: number;
   slug?: string | null;
   /**
@@ -359,6 +364,7 @@ const toKnowledgeItem = (row: KnowledgeRow): KnowledgeItem => ({
   knowledgeBaseIds: row.knowledgeBaseIds ?? [],
   metadata: toJson(row.metadata),
   name: row.name,
+  refType: row.refType,
   size: Number(row.size),
   slug: row.slug,
   sourceType: row.sourceType,
@@ -613,6 +619,7 @@ export class KnowledgeRepo {
         }),
         this.fileCategoryFilter(category),
         this.fileSourceFilter(sourceFilter),
+        knowledgeBaseId ? undefined : libraryOwnedFile(f.refType),
         // Exclude files in knowledge base if needed
         !knowledgeBaseId && !showFilesInKnowledgeBase ? this.notInAnyKnowledgeBase() : undefined,
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
@@ -700,6 +707,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         this.notInAnyKnowledgeBase(),
+        libraryOwnedFile(f.refType),
         this.visibilityFilter(visibility, f.visibility),
         // Derived pages live in the documents table; their backing file row is not
         // a file the user uploaded, so it never belongs to the file list.
@@ -756,6 +764,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         creatorFilter(f.userId),
+        libraryOwnedFile(f.refType),
         this.fileCategoryFilter(FilesTabs.Documents),
         excludeKnowledgeBaseIds?.length
           ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)

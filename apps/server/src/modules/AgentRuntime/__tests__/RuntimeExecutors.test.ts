@@ -1471,6 +1471,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect(mockUploadBase64).toHaveBeenCalledWith(
           'BASE64IMAGEDATA',
           expect.stringMatching(/generations\/.+\.png$/),
+          { ref: { type: 'message' } },
         );
 
         // Persisted content is serialized multimodal parts referencing the S3
