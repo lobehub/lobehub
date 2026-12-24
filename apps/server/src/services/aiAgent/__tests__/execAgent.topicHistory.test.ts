@@ -17,6 +17,21 @@ const { mockMessageCreate, mockMessageQuery, mockCreateOperation, mockTopicFindB
   }),
 );
 
+const { mockAgentVisibility, ownerReads } = vi.hoisted(() => ({
+  mockAgentVisibility: vi.fn(),
+  ownerReads: {
+    agentConfig: vi.fn(),
+    composio: vi.fn().mockResolvedValue([]),
+    connectors: vi.fn().mockResolvedValue([]),
+    devices: vi.fn().mockResolvedValue([]),
+    documents: vi.fn().mockResolvedValue(false),
+    mailboxes: vi.fn().mockResolvedValue([]),
+    oversizedFiles: vi.fn().mockResolvedValue(false),
+    plugins: vi.fn().mockResolvedValue([]),
+    skills: vi.fn().mockResolvedValue([]),
+  },
+}));
+
 // Mock trusted client to avoid server-side env access
 vi.mock('@/libs/trusted-client', () => ({
   generateTrustedClientToken: vi.fn().mockReturnValue(undefined),
@@ -39,16 +54,9 @@ vi.mock('@/database/models/message', () => ({
 vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn().mockImplementation(function () {
     return {
-      getAgentConfig: vi.fn().mockResolvedValue({
-        chatConfig: {},
-        files: [],
-        id: 'agent-1',
-        knowledgeBases: [],
-        model: 'gpt-4',
-        plugins: [],
-        provider: 'openai',
-        systemRole: 'You are a helpful assistant',
-      }),
+      getAgentConfig: ownerReads.agentConfig,
+      getAgentConfigById: ownerReads.agentConfig,
+      getAgentVisibilityMeta: mockAgentVisibility,
       queryAgents: vi.fn().mockResolvedValue([]),
     };
   }),
@@ -57,7 +65,7 @@ vi.mock('@/database/models/agent', () => ({
 vi.mock('@/server/services/agent', () => ({
   AgentService: vi.fn().mockImplementation(function () {
     return {
-      getAgentConfig: vi.fn().mockResolvedValue({
+      getAgentConfig: ownerReads.agentConfig.mockResolvedValue({
         chatConfig: {},
         files: [{ enabled: true, id: 'owner-file' }],
         id: 'agent-1',
@@ -99,9 +107,30 @@ vi.mock('@/database/models/user', () => ({
 vi.mock('@/database/models/plugin', () => ({
   PluginModel: vi.fn().mockImplementation(function () {
     return {
-      query: vi.fn().mockResolvedValue([]),
+      query: ownerReads.plugins,
     };
   }),
+}));
+
+vi.mock('@/database/models/agentAccount', () => ({
+  AgentAccountModel: class {
+    query = ownerReads.mailboxes;
+  },
+}));
+vi.mock('@/database/models/document', () => ({
+  DocumentModel: class {
+    hasFileDocumentsOverChars = ownerReads.oversizedFiles;
+  },
+}));
+vi.mock('@/database/models/connector', () => ({
+  ConnectorModel: class {
+    resolveToolSets = ownerReads.connectors;
+  },
+}));
+vi.mock('@/server/services/agentDocuments', () => ({
+  AgentDocumentsService: class {
+    hasDocuments = ownerReads.documents;
+  },
 }));
 
 vi.mock('@/database/models/topic', () => ({
@@ -159,7 +188,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
 vi.mock('@/server/services/market', () => ({
   MarketService: vi.fn().mockImplementation(function () {
     return {
-      getLobehubSkillManifests: vi.fn().mockResolvedValue([]),
+      getLobehubSkillManifests: ownerReads.skills,
     };
   }),
 }));
@@ -167,7 +196,7 @@ vi.mock('@/server/services/market', () => ({
 vi.mock('@/server/services/composio', () => ({
   ComposioService: vi.fn().mockImplementation(function () {
     return {
-      getComposioManifests: vi.fn().mockResolvedValue([]),
+      getComposioManifests: ownerReads.composio,
     };
   }),
 }));
@@ -191,9 +220,13 @@ vi.mock('@/server/services/file', () => ({
 
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
-    isConfigured: false,
+    isConfigured: true,
     queryDeviceList: vi.fn().mockResolvedValue([]),
   },
+}));
+
+vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getScopedOnlineDevices: ownerReads.devices,
 }));
 
 vi.mock('model-bank', async (importOriginal) => {
@@ -230,6 +263,7 @@ describe('AiAgentService.execAgent - topic history loading', () => {
       success: true,
     });
     mockTopicFindById.mockResolvedValue(undefined);
+    mockAgentVisibility.mockResolvedValue({ slug: null, userId, visibility: 'private' });
 
     service = new AiAgentService(mockDb, userId);
   });
@@ -366,6 +400,9 @@ describe('AiAgentService.execAgent - topic history loading', () => {
 
       await connected.execAgent(isolatedRun);
 
+      for (const [name, read] of Object.entries(ownerReads)) {
+        expect.soft(read, name).not.toHaveBeenCalled();
+      }
       const [op] = mockCreateOperation.mock.calls[0];
       expect(op.isolatedVisitorUserId).toBe('visitor-1');
       expect(op.initialMessages).toEqual([
@@ -404,6 +441,25 @@ describe('AiAgentService.execAgent - topic history loading', () => {
       );
       expect(mockMessageCreate).not.toHaveBeenCalled();
     });
+
+    it.each([
+      { identity: null, workspaceId: undefined },
+      { identity: { userId: 'other' }, workspaceId: undefined },
+      { identity: { userId }, workspaceId: 'workspace-1' },
+    ])(
+      'rejects an isolated snapshot without a live, owned personal agent: %o',
+      async ({ identity, workspaceId }) => {
+        const connected = new AiAgentService(mockDb, userId, {
+          includeShareVisitor: true,
+          workspaceId,
+        });
+        mockTopicFindById.mockResolvedValue({ ...visitorTopic, agentId: isolatedRun.agentId });
+        mockAgentVisibility.mockResolvedValue(identity);
+        await expect(connected.execAgent(isolatedRun)).rejects.toThrow(/not found|owned personal/);
+        expect(mockMessageQuery).not.toHaveBeenCalled();
+        expect(mockMessageCreate).not.toHaveBeenCalled();
+      },
+    );
 
     it.each([
       { agentConfigSnapshot: undefined },

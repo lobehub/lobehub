@@ -32,6 +32,7 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
+import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import type { ServerUserMemoryConfig } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
@@ -103,10 +104,6 @@ export const createHistoryMessagesLoader = (
     selfMessageIds,
   } = input;
 
-  // Resolve file URLs before visual tool activation checks and context build.
-  const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
-  const postProcessUrl = (path: string | null, file: { id?: string | null }) =>
-    fileService.getFileAccessUrl({ id: file.id, url: path });
   let historyMessagesCache: any[] | undefined;
   // The run's own topic was resolved and authorized upstream (a share visitor
   // run reaches here through `findVisitorTopicOrThrow`), and it executes under
@@ -118,36 +115,36 @@ export const createHistoryMessagesLoader = (
   // case that guard is ever bypassed or a future call site skips it — without
   // it, a non-share run pointed at a leaked visitor topicId would still load
   // the visitor's transcript into the owner's model context.
-  const historyQueryOptions = { allowShareVisitor: deps.isShareVisitorRun, postProcessUrl };
-  // Group runs must scope the query by `groupId`: without it `query()` falls
-  // into its standard branch (`groupId IS NULL`) and returns none of the group
-  // conversation, so a group supervisor's run starts with no history and loses
-  // everything derived from it (e.g. cross-operation tool-activation restore).
+  const allowShareVisitor = deps.isShareVisitorRun;
 
   return async () => {
     if (historyMessagesCache) return historyMessagesCache;
 
     // A visitor may continue the conversation, but not replay file URLs, tool
     // results or rich message metadata resolved with the owner's credentials.
-    if (deps.isolatedVisitorUserId && appContext?.topicId) {
+    if (deps.isolatedVisitorUserId) {
+      if (!appContext?.topicId) return [];
       const messages =
         priorMessages ??
         (await deps.messageModel.query(
-          { topicId: appContext.topicId },
-          { allowShareVisitor: deps.isShareVisitorRun },
+          { skipWorks: true, topicId: appContext.topicId },
+          { allowShareVisitor },
         ));
-      historyMessagesCache = messages
-        .filter(
-          ({ id, role, content }) =>
-            !selfMessageIds.has(id) &&
-            (role === 'user' || role === 'assistant') &&
-            typeof content === 'string' &&
-            content,
-        )
-        .map(({ content, id, parentId, role }) => ({ content, id, parentId, role }));
+      historyMessagesCache = projectIsolatedVisitorMessages(messages).filter(
+        ({ id }) => !selfMessageIds.has(id),
+      );
       return historyMessagesCache;
     }
 
+    // Resolve file URLs before visual tool activation checks and context build.
+    const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
+    const postProcessUrl = (path: string | null, file: { id?: string | null }) =>
+      fileService.getFileAccessUrl({ id: file.id, url: path });
+    const historyQueryOptions = { allowShareVisitor, postProcessUrl };
+    // Group runs must scope the query by `groupId`: without it `query()` falls
+    // into its standard branch (`groupId IS NULL`) and returns none of the group
+    // conversation, so a group supervisor's run starts with no history and loses
+    // everything derived from it (e.g. cross-operation tool-activation restore).
     if (existingMessageIds.length > 0) {
       const messages = await deps.messageModel.query(
         {

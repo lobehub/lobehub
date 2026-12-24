@@ -76,7 +76,7 @@ import {
 } from './connectors';
 import { resolveDevicePlan } from './devicePlan';
 import { resolveModelContext, startModelMetadataRead } from './modelFacts';
-import { readCredentialFacts, startToolReads } from './reads';
+import { emptyToolReads, readCredentialFacts, startToolReads } from './reads';
 import {
   collectSelectedToolIds,
   resolveOperationGroup,
@@ -311,15 +311,13 @@ export const discoverTools = async (
   // LobeHub Skills, installed plugins) need the same early cut for a share
   // run: only granted identifiers are read. A grant the owner later disabled
   // on the Agent is dropped here too, not only after discovery.
-  const shareGrantedExtensionIds = ctx.isolatedVisitorUserId
-    ? new Set<string>()
-    : shareGate
-      ? new Set(
-          [...getShareGrantedExtensionIds(shareGate)].filter(
-            (identifier) => !disabledPluginIds.includes(identifier),
-          ),
-        )
-      : undefined;
+  const shareGrantedExtensionIds = shareGate
+    ? new Set(
+        [...getShareGrantedExtensionIds(shareGate)].filter(
+          (identifier) => !disabledPluginIds.includes(identifier),
+        ),
+      )
+    : undefined;
 
   // Model metadata is needed both for tool support checks and agent-management context.
   const builtinModels = await loadModels();
@@ -327,21 +325,21 @@ export const discoverTools = async (
   // this round trip overlaps them instead of gating them.
   const modelMetadataTask = startModelMetadataRead(deps, model, provider);
 
-  // Every other read this send needs, started together; see `startToolReads`.
+  // Isolated turns still need the model and builtin capability gates. Never
+  // start owner reads just to filter their results out of the exact toolset.
+  const readInventory = ctx.isolatedVisitorUserId ? emptyToolReads : startToolReads;
   const toolReads = disableTools
     ? undefined
-    : startToolReads(deps, {
+    : readInventory(deps, {
         agentConfig,
         attachedFileIds,
         // The builtins a share run always gets are never connectors; leaving
         // them out keeps an ungranted share from reading connector rows.
-        candidateIds: ctx.isolatedVisitorUserId
-          ? []
-          : injectedConnectorCandidateIds.filter(
-              (identifier) =>
-                !boundConnectorIds.has(identifier) &&
-                !AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS.has(identifier),
-            ),
+        candidateIds: injectedConnectorCandidateIds.filter(
+          (identifier) =>
+            !boundConnectorIds.has(identifier) &&
+            !AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS.has(identifier),
+        ),
         // Bound eval tools must not auto-discover unrelated credential-bearing
         // connectors. This limits reads only; progressive activation remains enabled.
         exclusivePluginIds:
@@ -434,22 +432,24 @@ export const discoverTools = async (
       !!shareGate,
     );
 
-    connectorManifests = [
-      ...buildConnectorManifests(
+    if (!ctx.isolatedVisitorUserId) {
+      connectorManifests = [
+        ...buildConnectorManifests(
+          connectorsMcp,
+          connectorTools,
+          await isMcpAppsEnabled(deps.userId),
+        ),
+        ...boundConnectorManifests,
+      ];
+
+      scheduleConnectorRefresh(deps, {
+        connectorGateKeeper,
         connectorsMcp,
         connectorTools,
-        await isMcpAppsEnabled(deps.userId),
-      ),
-      ...boundConnectorManifests,
-    ];
-
-    scheduleConnectorRefresh(deps, {
-      connectorGateKeeper,
-      connectorsMcp,
-      connectorTools,
-      discoverableConnectorsMcp,
-      discoverableConnectorTools,
-    });
+        discoverableConnectorsMcp,
+        discoverableConnectorTools,
+      });
+    }
 
     // Only connectors that ACTUALLY produced a manifest (enabled + with synced
     // tools) replace a same-named plugin. Deriving the set from connectorsMcp

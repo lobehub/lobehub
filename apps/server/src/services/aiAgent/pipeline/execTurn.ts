@@ -351,16 +351,34 @@ export const execAgentTurn = async (
         db: deps.db,
         includeShareVisitor: !!deps.topicModel.includesShareVisitors,
         resolveAgentConfigOrThrow: async (identifier) => {
-          const current = await deps.resolveAgentConfigOrThrow(identifier, runFacts);
+          if (!isolatedVisitorUserId) return deps.resolveAgentConfigOrThrow(identifier, runFacts);
+
           // Check before even resolving conversation mode: that can update a
           // legacy topic. The starting model and turn setup reuse this read.
           const topicId = appContext?.topicId;
-          if (isolatedVisitorUserId && topicId) {
-            const topic = await runFacts.topic(topicId, () => deps.topicModel.findById(topicId));
-            if (topic?.senderId !== isolatedVisitorUserId || topic.agentId !== current.id)
-              throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
-          }
-          return current;
+          if (!topicId || !params.agentConfigSnapshot)
+            throw new Error('Invalid isolated visitor dispatch');
+          const topic = await runFacts.topic(topicId, () => deps.topicModel.findById(topicId));
+          if (
+            topic?.senderId !== isolatedVisitorUserId ||
+            !topic.agentId ||
+            (agentId && topic.agentId !== agentId)
+          )
+            throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
+
+          // The scoped identity read checks live ownership without loading the
+          // owner's defaults, assigned knowledge or enabled file contents.
+          const identity = await deps.agentModel.getAgentVisibilityMeta(topic.agentId);
+          if (!identity || (!agentId && identity.slug !== identifier))
+            throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+          return {
+            ...params.agentConfigSnapshot,
+            id: topic.agentId,
+            slug: null,
+            userId: identity.userId,
+            visibility: identity.visibility,
+            workspaceId: deps.workspaceId ?? null,
+          };
         },
         runFacts,
         userId: deps.userId,
