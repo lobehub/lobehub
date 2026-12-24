@@ -295,7 +295,7 @@ export const startOperation = async (
             // (`agentConfig.knowledgeBases`, already blanked by
             // `applyShareGateToAgentConfig` in `execAgent`), never from visitor
             // input. Lets `isShareBlockedDataToolCall` scope
-            // `lobe-knowledge-base.viewKnowledgeBase`'s `id` argument to
+            // `builtin-knowledge-base.viewKnowledgeBase`'s `id` argument to
             // knowledge bases actually mounted on this agent.
             knowledgeBaseIds: (agentConfig.knowledgeBases ?? [])
               .filter((kb: { enabled?: boolean | null; id?: string | null }) => kb.enabled && kb.id)

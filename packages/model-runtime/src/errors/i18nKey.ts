@@ -1,6 +1,6 @@
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 
-import { getErrorCodeSpec, isCloudNumericId } from './specs';
+import { getErrorCodeSpec } from './specs';
 
 export interface RuntimeErrorI18nKey {
   /** Flat key inside `ns`, e.g. `InvalidProviderAPIKey` or `response.401`. */
@@ -35,8 +35,7 @@ export const getRuntimeErrorI18nKey = (code: string | number): RuntimeErrorI18nK
 
   const spec = typeof code === 'string' ? getErrorCodeSpec(code) : undefined;
 
-  const inModelRuntime =
-    spec && (!isCloudNumericId(spec.numericId) || CLOUD_CODES_IN_MODEL_RUNTIME.has(spec.code));
+  const inModelRuntime = spec && (!spec.cloudOnly || CLOUD_CODES_IN_MODEL_RUNTIME.has(spec.code));
 
   return inModelRuntime
     ? { key: spec.code, ns: 'modelRuntime' }

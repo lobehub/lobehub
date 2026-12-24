@@ -186,7 +186,7 @@ describe('resolveEffectiveShareToolGrants — lobe-activator', () => {
   });
 });
 
-describe('resolveEffectiveShareToolGrants — lobe-work', () => {
+describe('resolveEffectiveShareToolGrants — builtin-work', () => {
   it('grants the Works tool to every share, whatever the owner picked', () => {
     expect(resolveEffectiveShareToolGrants({}).get(WorkIdentifier)).toBe('all');
     expect(

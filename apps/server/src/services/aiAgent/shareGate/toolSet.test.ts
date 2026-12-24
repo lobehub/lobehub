@@ -768,7 +768,7 @@ describe('applyShareGateToToolSet — lobe-activator', () => {
     const { systemRole } = toolSet.manifestMap[LobeActivatorIdentifier];
     expect(systemRole).toBe(getActivatorSystemPromptForShareVisitor({ withSkills: false }));
     // Both are denied to visitors, so the prompt must not send the model there.
-    expect(systemRole).not.toContain('lobe-skill-store');
+    expect(systemRole).not.toContain('builtin-skill-store');
     expect(systemRole).not.toContain('lobe-creds');
     // A tool-only share has no `builtin-skills`, so no `activateSkill` either.
     expect(systemRole).not.toContain('activateSkill');

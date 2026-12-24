@@ -22,6 +22,7 @@ import {
 import { resolveCacheTTL } from '../../core/protocols/anthropicMessages/resolveCacheTTL';
 import { resolveMaxTokens } from '../../core/protocols/anthropicMessages/resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from '../../core/protocols/anthropicMessages/resolveThinkingConfig';
+import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import {
   finalizeProviderResponse,
   initializeProviderDiagnostics,
@@ -332,10 +333,10 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     // which would otherwise skip the strip and 400 on a trailing assistant turn.
     const postMessages = stripUnsupportedClaudeAssistantPrefill(
       this.resolveModelId(model),
-      await buildAnthropicMessages(user_messages, {
-        enabledContextCaching,
-        imageBudget: BEDROCK_INLINE_IMAGE_BUDGET,
-      }),
+      await buildAnthropicMessages(
+        withAcceptedToolUseIds(user_messages, model, this.resolveModelId(model)),
+        { enabledContextCaching, imageBudget: BEDROCK_INLINE_IMAGE_BUDGET },
+      ),
     );
 
     const anthropicBase = {

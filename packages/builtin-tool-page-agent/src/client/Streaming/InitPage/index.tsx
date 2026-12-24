@@ -85,7 +85,7 @@ export const InitPageStreaming = memo<BuiltinStreamingProps<InitDocumentArgs>>((
         <FileText className={stylex.props(styles.icon).className} size="1em" />
         <Flexbox flex={1} gap={2}>
           <div {...stylex.props(styles.title)}>
-            {title || t('builtins.lobe-page-agent.apiName.initPage.creating')}
+            {title || t('builtins.builtin-page-agent.apiName.initPage.creating')}
           </div>
           <Flexbox
             horizontal
@@ -95,11 +95,11 @@ export const InitPageStreaming = memo<BuiltinStreamingProps<InitDocumentArgs>>((
           >
             <Text as={'span'} color={cssVar.colorTextDescription} fontSize={12}>
               <Icon icon={ListTree} /> <AnimatedNumber value={lines} />
-              {t('builtins.lobe-page-agent.apiName.initPage.lines')}
+              {t('builtins.builtin-page-agent.apiName.initPage.lines')}
             </Text>
             <Text as={'span'} color={cssVar.colorTextDescription} fontSize={12}>
               <Icon icon={Hash} /> <AnimatedNumber value={chars} />
-              {t('builtins.lobe-page-agent.apiName.initPage.chars')}
+              {t('builtins.builtin-page-agent.apiName.initPage.chars')}
             </Text>
           </Flexbox>
         </Flexbox>
