@@ -7,7 +7,6 @@ import {
   GroupAgentBuilderIdentifier,
 } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
-import { RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
 import { gatherContextFacts } from '@lobechat/mecha';
 import type { UIChatMessage } from '@lobechat/types';
 
@@ -21,6 +20,8 @@ import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { createServerContextFactProviders } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
+import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntimeService/executeStep/deviceBinding';
+import { computeDeviceContext } from '@/server/services/agentRuntime/AgentRuntimeService/runtimeFactory';
 import { stepChangedCredentials } from '@/server/services/agentRuntime/credentialFacts';
 import { redisService } from '@/server/services/redis';
 
@@ -97,6 +98,33 @@ const resultMessage = ({ request, result }: FinishedCall) =>
     role: 'tool',
     tool_call_id: request.toolCallId,
   }) as UIChatMessage;
+
+/** The device a call made the run work on, when it is another one than before. */
+async function pickedDevice(call: FinishedCall) {
+  const state = toolState(call);
+  const before = state.binding?.device?.id;
+  await bindActivatedDevice(
+    {
+      computeDeviceContext: (current: AgentState, messages?: UIChatMessage[]) =>
+        computeDeviceContext({ messageModel: undefined as never }, current, messages),
+    },
+    state,
+    [resultMessage(call)],
+  );
+  const device = state.binding?.device;
+  if (!device?.id || device.id === before) return;
+  return { ...device, scope: state.principal?.actor?.deviceScope };
+}
+
+/** The same turn, at work on another device. */
+const onDevice = <T extends Turn>(
+  turn: T,
+  picked?: Awaited<ReturnType<typeof pickedDevice>>,
+): T => {
+  if (!picked) return turn;
+  const { scope, ...device } = picked;
+  return { ...turn, step: { ...turn.step, device, deviceScope: scope } };
+};
 
 /** The state the previous engine would build the next request from. */
 async function stateAfter(turn: Turn, facts: LiveFacts, call?: FinishedCall): Promise<AgentState> {
@@ -289,10 +317,8 @@ export const materialsRefresher =
   async (call, deployment) => {
     const { late, operation, request, result, run } = call;
     if (!run.live) return;
-    if (request.identifier === RemoteDeviceIdentifier && result.success) {
-      const { metadata } = (result.state ?? {}) as { metadata?: { activeDeviceId?: string } };
-      if (metadata?.activeDeviceId) await noteDevice(db, operation.id, metadata.activeDeviceId);
-    }
+    const device = await pickedDevice(call);
+    if (device) await noteDevice(db, operation.id, device.id!);
     const facts: LiveFacts = {
       ...run.live,
       // From here on the list is read where it is kept.
@@ -300,7 +326,7 @@ export const materialsRefresher =
     };
     const [input, policy] = await Promise.all([
       request.source === 'builtin'
-        ? readLive(db, call, facts, {
+        ? readLive(db, onDevice(call, device), facts, {
             call,
             documents: request.identifier === AgentDocumentsIdentifier,
             // A child does not touch them, and others may have by the time it ends.
@@ -321,7 +347,8 @@ export const materialsRefresher =
       isNew(name, value) ? [[name, value ?? null] as const] : [],
     );
     const newPolicy = policy && isNew('policy', policy) ? policy : undefined;
-    if (changed.length === 0 && !newPolicy && facts.credentials === run.live.credentials) return;
+    if (changed.length === 0 && !newPolicy && !device && facts.credentials === run.live.credentials)
+      return;
 
     const next: ToolRunFacts = {
       ...run,
@@ -332,6 +359,7 @@ export const materialsRefresher =
       },
     };
     return {
+      ...(device && { device }),
       ...(changed.length > 0 && { input: Object.fromEntries(changed) }),
       ...(newPolicy && { policy: newPolicy }),
       toolRun: await sealToolRun(deployment, operation.id, next),
@@ -355,6 +383,9 @@ export const materialsMerger =
       ),
     );
     const told: LiveInput = Object.assign({}, ...patches.map(({ input }) => input));
+    const device = patches.findLast((patch) => patch.device)?.device as Awaited<
+      ReturnType<typeof pickedDevice>
+    >;
     const lives = [run.live, ...runs.flatMap(({ live }) => live ?? [])];
     const facts: LiveFacts = {
       ...run.live,
@@ -362,7 +393,7 @@ export const materialsMerger =
       widgetVersions: [...new Set(lives.flatMap(({ widgetVersions }) => widgetVersions))],
     };
     const [found, newPolicy] = await Promise.all([
-      readLive(db, turn, facts, {
+      readLive(db, onDevice(turn, device), facts, {
         documents: 'revokedDocumentReads' in told,
         plans: 'planTodo' in told,
       }),
@@ -387,6 +418,7 @@ export const materialsMerger =
       },
     };
     return {
+      ...(device && { device }),
       ...(Object.keys(input).length > 0 && { input }),
       ...(newPolicy && { policy: newPolicy }),
       toolRun: await sealToolRun(deployment, operation.id, next),

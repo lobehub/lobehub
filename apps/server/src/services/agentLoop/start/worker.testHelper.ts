@@ -47,7 +47,7 @@ export async function openWorker({
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
-  for (const command of ['engine', 'gateway'])
+  for (const command of ['gateway', 'worker'])
     execFileSync(
       'go',
       ['build', '-buildvcs=false', '-o', path.join(place, command), `./cmd/${command}`],
@@ -107,7 +107,7 @@ export async function openWorker({
     LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
   });
   const startEngine = () =>
-    run('engine', {
+    run('worker', {
       KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
       LOOP_CHECKPOINT_REDIS_URL: redisUrl,
       LOOP_DATABASE_URL: databaseUrl,

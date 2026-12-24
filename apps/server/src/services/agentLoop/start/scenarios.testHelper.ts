@@ -203,8 +203,8 @@ const addHelper = async ({ agentId, db, id, userId }: Place) => {
   return helperId;
 };
 
-const addDevice = async ({ db, id, userId, vendor }: Place) => {
-  const deviceId = id('device');
+const addDevice = async ({ db, id, userId, vendor }: Place, name = 'device') => {
+  const deviceId = id(name);
   await db.insert(devices).values({
     ...dates,
     defaultCwd: '/work',
@@ -324,6 +324,28 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     agent: agentMode,
     prepare: () => addDevice(place),
     replies: [answer],
+  }),
+  'a device the model picks': (place) => ({
+    agent: agentMode,
+    prepare: async () => {
+      await addDevice(place);
+      await addDevice(place, 'laptop');
+    },
+    replies: [
+      activate('call_a', 'lobe-remote-device'),
+      call('call_0', 'lobe-remote-device____activateDevice', { deviceId: place.id('laptop') }),
+      call('call_1', 'lobe-local-system____runCommand', {
+        command: 'echo 42',
+        description: 'Say it',
+      }),
+      // It may change its mind.
+      call('call_2', 'lobe-remote-device____activateDevice', { deviceId: place.id('device') }),
+      call('call_3', 'lobe-local-system____runCommand', {
+        command: 'echo 42',
+        description: 'Say it there',
+      }),
+      answer,
+    ],
   }),
   'a device the agent is bound to': (place) => ({
     agent: {

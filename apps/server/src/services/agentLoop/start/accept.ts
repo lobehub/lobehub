@@ -164,7 +164,10 @@ function replay(
   return { createdThreadId: createdThreadId ?? undefined, operation };
 }
 
-/** An idle row a server entry point wrote for exactly this turn. */
+/**
+ * An idle row a server entry point wrote for exactly this turn. What the run is
+ * recorded as is only known now: a channel answers with a shared agent as a share.
+ */
 function requireReservation(
   reserved: HostOperation | undefined,
   { userId, workspaceId }: { userId: string; workspaceId?: string },
@@ -173,7 +176,6 @@ function requireReservation(
 ) {
   if (
     reserved?.status !== 'idle' ||
-    reserved.trigger !== (params.trigger ?? null) ||
     reserved.userId !== userId ||
     reserved.agentId !== agentId ||
     reserved.topicId !== params.appContext?.topicId ||
@@ -401,6 +403,9 @@ const write = async (
     const reserved = request.reservedOperationId
       ? requireReservation(existing, owner, request, resolvedAgentId)
       : undefined;
+    // A child speaks for whom its parent speaks for.
+    const { channelBinding } =
+      (reserved ?? (child && (await readOperation(db, child.parentTurn))))?.appContext ?? {};
 
     // Again, on what is stored now.
     if (workspaceId)
@@ -422,7 +427,7 @@ const write = async (
     const newThread = !appContext?.threadId && appContext?.newThread;
     if (appContext?.topicId)
       await lockTopic(db, owner, topicModel, request, {
-        binding: reserved?.appContext?.channelBinding,
+        binding: channelBinding,
         mainSpine: !appContext.threadId && !newThread && !child && !supervisor,
       });
     if (newThread) {
@@ -614,9 +619,7 @@ const write = async (
       agentId: rowAgentId,
       appContext: {
         ...fields.appContext,
-        ...(reserved?.appContext?.channelBinding && {
-          channelBinding: reserved.appContext.channelBinding,
-        }),
+        ...(channelBinding && { channelBinding }),
         editingAgentId: appContext?.scope === 'agent_builder' ? turn.editingAgentId : undefined,
         sourceBinding: sourceBinding({ ...owner, agentId: rowAgentId, threadId, topicId }),
         sourceMessageId: turn.userMessageId ?? params.parentMessageId,

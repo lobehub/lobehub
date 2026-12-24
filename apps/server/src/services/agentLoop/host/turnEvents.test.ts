@@ -377,6 +377,12 @@ describe('steers', () => {
     });
     const values = services();
     values.followUps.startNext.mockImplementation(async () => void order.push('start'));
+    // A hook may look for what waits, as the one of a channel does.
+    const hooks = vi
+      .spyOn(CompletionLifecycle.prototype, 'dispatchHooks')
+      .mockImplementation(async () => {
+        order.push('hooks');
+      });
     await keepSteer(values.store, {
       entry: {
         createdAt: 7,
@@ -390,7 +396,8 @@ describe('steers', () => {
       finished({ steers: [steer('s1'), steer('s2'), steer('s3', { joinOnly: true })] }),
     );
 
-    expect(order).toEqual(['queue', 'start']);
+    hooks.mockRestore();
+    expect(order).toEqual(['queue', 'hooks', 'start']);
     const [queueScope, entries, owner] = prepend.mock.calls[0];
     expect(queueScope).toEqual({ threadId: null, topicId: ids.topic, userId: ids.user });
     expect(owner).toBe(ids.turn);

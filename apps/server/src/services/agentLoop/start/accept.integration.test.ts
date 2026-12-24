@@ -623,11 +623,59 @@ describe('a turn whose operation was written before', () => {
       .where(eq(agentOperations.id, operationId));
     await expect(send(reserved, forSender)).resolves.toMatchObject({ operationId });
     expect((await operationOf(operationId)).appContext).toMatchObject({ channelBinding });
+
+    // What it starts speaks for the same sender, and so does what that starts.
+    let parentOperationId = operationId;
+    for (const dispatchId of ['dsp_1', 'dsp_2']) {
+      const turnId = `op_go_${dispatchId}`;
+      const threadId = `thd_${dispatchId}`;
+      await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
+      const loopSource = {
+        dispatchId,
+        kind: 'child' as const,
+        parentTurn: parentOperationId,
+        sourceId: dispatchId,
+        turnId,
+      };
+      await send(
+        {
+          appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
+          commandId: undefined,
+          interactiveStart: false,
+          loopSource,
+          parentOperationId,
+          trigger: 'channel',
+        },
+        forSender,
+      );
+      parentOperationId = turnId;
+      expect((await operationOf(parentOperationId)).appContext).toMatchObject({ channelBinding });
+    }
+  });
+
+  it('runs a shared agent under another trigger than the operation waited with', async () => {
+    const [{ shareId }] = await db
+      .insert(agentShares)
+      .values({ agentId, visibility: 'link' })
+      .returning({ shareId: agentShares.id });
+    await bindTopic({ senderId: otherId, trigger: 'channel' });
+    await reserve();
+    const shareGate = {
+      agentId,
+      canUseDevice: true,
+      shareConfig: {},
+      shareId,
+      visitorUserId: otherId,
+    };
+    await send({ ...reserved, shareGate, trigger: RequestTrigger.AgentShare } as never, forSender);
+    expect(await operationOf(operationId)).toMatchObject({
+      status: 'running',
+      trigger: RequestTrigger.AgentShare,
+    });
   });
 
   it.each([
     ['ended', { status: 'interrupted' }],
-    ['has another trigger', { trigger: 'chat' }],
     ['belongs to another topic', { topicId: null }],
   ])('is refused when the operation %s', async (_name, extra) => {
     await bindTopic({ trigger: 'channel' });

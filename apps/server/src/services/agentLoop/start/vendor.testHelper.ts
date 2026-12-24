@@ -215,8 +215,8 @@ export const listen = async (
   };
 };
 
-/** The gateway of the devices. Every one of them answers the same. */
-const deviceAnswer = (path: string, devices: string[]) => {
+/** The gateway of the devices. A command says where it ran. */
+const deviceAnswer = (path: string, body: string, devices: string[]) => {
   if (path.endsWith('/devices'))
     return {
       devices: devices.map((deviceId) => ({
@@ -240,8 +240,10 @@ const deviceAnswer = (path: string, devices: string[]) => {
         workingDirectory: '/work',
       },
     };
-  if (path.endsWith('/tool-call'))
-    return { content: '42', state: { exitCode: 0, output: '42', success: true }, success: true };
+  if (path.endsWith('/tool-call')) {
+    const output = `42 on ${JSON.parse(body).deviceId}`;
+    return { content: output, state: { exitCode: 0, output, success: true }, success: true };
+  }
   return { data: {}, success: true };
 };
 
@@ -262,7 +264,7 @@ export async function openVendor(port?: number) {
     if (path.startsWith('/api/device/'))
       return response
         .writeHead(200, { 'content-type': 'application/json' })
-        .end(JSON.stringify(deviceAnswer(path, devices)));
+        .end(JSON.stringify(deviceAnswer(path, body, devices)));
     const format = formatOf(path);
     if (!format) return response.writeHead(404).end();
     requests.push({ body, path });

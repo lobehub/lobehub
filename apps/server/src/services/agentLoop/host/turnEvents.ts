@@ -298,6 +298,8 @@ export class TurnEvents {
       await step('plan', () =>
         instantiateVerifyPlanOnStart(db, userId, { operationId: id, taskId }, workspaceId),
       );
+    // Before the hooks: that of a channel takes the messages that wait.
+    await step('steers', () => returnSteers(db, store, operation, steers));
     await step('lifecycle', () =>
       lifecycle.dispatchHooks(id, state, reason, {
         persisted: { durationMs, transition: { parentOperationId, trigger: operation.trigger } },
@@ -307,7 +309,6 @@ export class TurnEvents {
     await step('fee', () => settleAgentRunFee({ durationMs, operationId: id, reason, userId }));
     // Everything waiting on a decision ended with the turn.
     await step('reviews', () => closeReviews(db, operation));
-    await step('steers', () => returnSteers(db, store, operation, steers));
     if (operation.status === 'done' && topicId && !parentOperationId && !scope.visitor)
       await step('next', () => followUps.startNext(operation, { threadId, topicId, userId }));
     await step('trace', async () => {

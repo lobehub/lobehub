@@ -681,15 +681,76 @@ describe('what a call changes', () => {
     },
   );
 
-  it('is the device a message has to name to join the turn', async () => {
+  it('is the device that the model picks', async () => {
+    vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+    onlineDevices.push(
+      ...['dev-1', 'dev-2'].map((deviceId) => ({ deviceId, hostname: deviceId, online: true })),
+    );
     const turn = await begin({}, { enableAgentMode: true });
+    expect(turn.request.toolset!.device).toBeUndefined();
     const settings = async () =>
       ((await operationOf(turn.operation.id)).metadata!.loop as AcceptedTurn).followUpSettings;
     const before = await settings();
-    expect(before).not.toHaveProperty('deviceId');
     const call = { apiName: 'activateDevice', identifier: 'lobe-remote-device' };
-    await finished(turn, call, { state: { metadata: { activeDeviceId: 'dev-2' } } });
+    const pick = (id: string, more = {}) => ({
+      state: { metadata: { activeDeviceId: id, ...more } },
+    });
+
+    const device = {
+      id: 'dev-2',
+      platform: 'linux',
+      scope: 'personal',
+      systemInfo: { workingDirectory: '/work' },
+    } as const;
+    const patch = await finished(
+      turn,
+      call,
+      pick('dev-2', {
+        activeDeviceScope: 'personal',
+        devicePlatform: 'linux',
+        deviceSystemInfo: device.systemInfo,
+      }),
+    );
+    expect(patch).toMatchObject({
+      device,
+      input: { additionalVariables: { workingDirectory: '/work' } },
+    });
+    // A message that names another one does not join the turn.
     expect(await settings()).toEqual({ ...before, deviceId: 'dev-2' });
+
+    // The same one again changes nothing, another one does.
+    const { scope, ...current } = device;
+    const step = { device: current, deviceScope: scope };
+    const next = after(turn, patch);
+    expect(await finished(next, call, pick('dev-2'), step)).toBeUndefined();
+    const moved = await finished(next, call, pick('dev-1'), step);
+    expect(moved).toMatchObject({ device: { id: 'dev-1' } });
+    expect(moved!.input.additionalVariables).not.toHaveProperty('workingDirectory');
+
+    // Of several calls at once, the last one counts.
+    expect(await merged(turn, [patch!, moved!], {})).toMatchObject({ device: { id: 'dev-1' } });
+    expect(await merged(turn, [moved!, patch!], {})).toMatchObject({
+      device,
+      input: { additionalVariables: { workingDirectory: '/work' } },
+    });
+  });
+
+  it('is not a device when the run is bound to one', async () => {
+    vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+    onlineDevices.push(...['dev-1', 'dev-2'].map((deviceId) => ({ deviceId, online: true })));
+    const turn = await begin(
+      {},
+      { enableAgentMode: true },
+      { agencyConfig: { boundDeviceId: 'dev-1', executionTarget: 'device' } },
+    );
+    const settings = async () =>
+      ((await operationOf(turn.operation.id)).metadata!.loop as AcceptedTurn).followUpSettings;
+    const before = await settings();
+    expect(before).toMatchObject({ deviceId: 'dev-1' });
+    const call = { apiName: 'activateDevice', identifier: 'lobe-remote-device' };
+    const picked = { state: { metadata: { activeDeviceId: 'dev-2' } } };
+    expect(await finished(turn, call, picked)).toBeUndefined();
+    expect(await settings()).toEqual(before);
     // The rest of what was accepted stays.
     const { loop } = (await operationOf(turn.operation.id)).metadata!;
     expect(loop).toMatchObject({ deploymentId: 'request', traceRef: expect.any(String) });
