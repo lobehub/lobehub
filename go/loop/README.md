@@ -212,3 +212,6 @@ go vet -tags nodynamic ./...
 # Optional product-client test with Bun and an installed, compatible checkout
 LOBEHUB_CHECKOUT="$PWD/.." go test ./gateway -run TestProductMux -count=1
 ```
+
+[Compare model requests](offline/README.md) tells how requests and whole turns are
+compared with those of the TypeScript runtime.

@@ -74,6 +74,10 @@ jobs:
       - name: Test
         run: go test -race -count=1 -p 2 -timeout 30m ./agent/... ./cmd/... ./gateway/... ./loop/...
 
+      # With the large images, which take too long above.
+      - name: Test all pictures
+        run: go test -count=1 ./loop/picture
+
   images:
     name: Go Loop Images
     runs-on: ubuntu-latest

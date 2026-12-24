@@ -1,0 +1,117 @@
+name: Go Loop Parity
+
+# Records again what the TypeScript runtime sends and decides, and compares the
+# Go agent loop with it. While the TypeScript runtime is the default, a
+# difference is only a warning: the Go side may follow later.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/go-loop-parity.yml'
+      - 'apps/server/src/services/agentLoop/**'
+      - 'apps/server/src/services/agentRuntime/**'
+      - 'apps/server/src/services/aiAgent/**'
+      - 'go/loop/**'
+      - 'packages/agent-runtime/**'
+      - 'packages/context-engine/**'
+      - 'packages/model-bank/**'
+      - 'packages/model-runtime/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -tags=nodynamic
+
+jobs:
+  compare:
+    name: Compare with TypeScript (Advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Install deps
+        run: pnpm i
+
+      - name: Record and compare
+        id: compare
+        continue-on-error: true
+        working-directory: go
+        run: |
+          loop/scripts/record-parity.sh
+          loop/scripts/record-contexts.sh
+          loop/scripts/record-rules.sh
+          loop/scripts/record-turns.sh "$RUNNER_TEMP/turns"
+          LOOP_TURNS_DIR="$RUNNER_TEMP/turns" go test -count=1 ./loop/contextengine ./loop/offline ./loop/provider ./loop/replay ./loop/rules ./loop/upstream
+        env:
+          REDIS_URL: redis://localhost:6379/9
+
+      - name: Report
+        if: steps.compare.outcome == 'failure'
+        run: echo '::warning title=Go agent loop::It no longer matches the TypeScript runtime. See the step "Record and compare".'
+
+  conversations:
+    name: Compare Conversations (Advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: paradedb/paradedb:latest
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Install deps
+        run: pnpm i
+
+      - name: Run both engines
+        id: run
+        continue-on-error: true
+        run: >-
+          npx vitest run --maxWorkers=1 --silent=passed-only apps/server/src/services/agentLoop/start/parity.integration.test.ts apps/server/src/services/agentLoop/start/flow.integration.test.ts apps/server/src/services/agentLoop/turn/worker.integration.test.ts
+        env:
+          DATABASE_TEST_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          LOOP_INTEROP_REDIS_URL: redis://localhost:6379/9
+          TEST_SERVER_DB: 1
+
+      - name: Report
+        if: steps.run.outcome == 'failure'
+        run: echo '::warning title=Go agent loop::Both engines no longer do the same. See the step "Run both engines".'
