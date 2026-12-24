@@ -112,8 +112,6 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
       db,
       redisUrl: redisUrl!,
     });
-    for (const [name, value] of Object.entries(worker.deployment))
-      process.env[name] = String(value);
   }, 300_000);
 
   afterAll(() => {

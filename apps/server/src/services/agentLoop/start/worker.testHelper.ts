@@ -40,7 +40,10 @@ const passOn = async (request: IncomingMessage, response: ServerResponse) => {
 
 const go = path.resolve(import.meta.dirname, '../../../../../../go');
 
-/** The Go engine and its gateway, built from this checkout and run against this process. */
+/**
+ * The Go engine and its gateway, built from this checkout and run against this process, whose
+ * environment gets the settings of the deployment.
+ */
 export async function openWorker({
   databaseUrl,
   db,
@@ -80,6 +83,14 @@ export async function openWorker({
   } satisfies LoopDeployment;
 
   const hostToken = 'host-token-of-the-parity-test-worker';
+  // This process is the server that offers the engine.
+  Object.assign(process.env, {
+    ...deployment,
+    INTERNAL_RPC_PORT: String(hostPort),
+    INTERNAL_RPC_TOKENS: `loop=${hostToken}`,
+    LOOP_ENABLED_AGENTS: '',
+    LOOP_ENABLED_USERS: '',
+  });
   const answer = createRpcHandler({
     credentials: [{ name: 'loop', token: hostToken }],
     services: [

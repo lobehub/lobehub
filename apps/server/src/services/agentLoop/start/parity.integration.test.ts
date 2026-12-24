@@ -213,8 +213,6 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       deviceUrl: vendor.url,
       redisUrl: redisUrl!,
     });
-    for (const [name, value] of Object.entries(worker.deployment))
-      process.env[name] = String(value);
   }, 300_000);
 
   afterAll(() => {

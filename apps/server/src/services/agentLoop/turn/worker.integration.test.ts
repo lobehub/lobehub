@@ -160,8 +160,6 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
       db,
       redisUrl: redisUrl!,
     });
-    for (const [name, value] of Object.entries(worker.deployment))
-      process.env[name] = String(value);
   }, 300_000);
 
   afterAll(async () => {

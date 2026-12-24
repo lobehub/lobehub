@@ -42,9 +42,9 @@ bytes as in LobeHub. Known exceptions:
   images of 16 bits, and in a TIFF file. The colors differ then.
 - Damaged files other than PNG. Go keeps the original of some that sharp reads,
   such as a GIF with an error in its data, a JPEG of 4:4:4 without its end marker,
-  and one with arithmetic coding or a rare sampling. It reads some that sharp refuses, such as an AVIF or a JPEG with
-  bytes between its segments. A PNG is read or refused like sharp does, whatever is
-  wrong with it.
+  and one with arithmetic coding or a rare sampling. It reads some that sharp
+  refuses, such as an AVIF or a JPEG with bytes between its segments. A PNG is
+  read or refused like sharp does, whatever is wrong with it.
 - Images that would take more than 1.5 GiB of memory while they are read. Go
   keeps the original. sharp takes up to 16383 x 16383 pixels, and so does Go for a
   PNG that is not interlaced and for a baseline JPEG. A progressive JPEG with full
