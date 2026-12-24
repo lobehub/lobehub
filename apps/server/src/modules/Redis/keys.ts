@@ -263,6 +263,7 @@ export const RedisKeys = {
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
+    ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}

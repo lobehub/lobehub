@@ -431,7 +431,8 @@ export interface AgentRunRequestMessage {
   collaborationMode?: CodexCollaborationMode;
   /**
    * One-use reference to the credentials the run's requester allowed. A managed device redeems it
-   * with its own identity; any other device and an older client ignore it.
+   * with its own identity, a computer the requester connected with that person's login; any other
+   * device and an older client get nothing for it.
    */
   credentialTicket?: string;
   cwd?: string;

@@ -47,6 +47,35 @@ describe('executeGatewayAgentRun', () => {
     );
   });
 
+  it('hands the saved keys its person allowed to the agent process only', async () => {
+    const redeemRunCredentials = vi.fn().mockResolvedValue({
+      ANTHROPIC_API_KEY: 'would-replace-the-login',
+      DEEPSEEK_API_KEY: 'synthetic-value',
+    });
+    const deps = { ...createDeps(), redeemRunCredentials };
+
+    await executeGatewayAgentRun(request({ credentialTicket: 'ticket-1' }), deps);
+
+    expect(redeemRunCredentials).toHaveBeenCalledWith('ticket-1', 'https://app.lobehub.com');
+    const [{ accountEnv }] = vi.mocked(deps.heterogeneousAgentCtr.spawnLhHeteroExec).mock.calls[0];
+    expect(accountEnv).toMatchObject({
+      DEEPSEEK_API_KEY: 'synthetic-value',
+      LOBEHUB_MASKED_ENV: 'DEEPSEEK_API_KEY',
+    });
+    expect(accountEnv).not.toHaveProperty('ANTHROPIC_API_KEY');
+  });
+
+  it('runs without the saved keys when they cannot be fetched', async () => {
+    const redeemRunCredentials = vi.fn().mockRejectedValue(new Error('offline'));
+    const deps = { ...createDeps(), redeemRunCredentials };
+
+    expect(await executeGatewayAgentRun(request({ credentialTicket: 'ticket-1' }), deps)).toEqual({
+      status: 'accepted',
+    });
+    await executeGatewayAgentRun(request(), deps);
+    expect(redeemRunCredentials).toHaveBeenCalledTimes(1);
+  });
+
   it('passes runtimePrompt none to the embedded CLI', async () => {
     const deps = createDeps();
 

@@ -13,6 +13,7 @@ import {
   CODEX_COLLABORATION_MODE_RUNTIME,
   DENY_TOOL_PERMISSIONS_RUNTIME,
   HETERO_CALLER_TOOLS_RUNTIME,
+  OWN_RUN_CREDENTIALS_RUNTIME,
 } from '@lobechat/types';
 
 import { resolveCliDirName } from '../constants/identity';
@@ -90,6 +91,7 @@ export async function probeNativeRuntimes(): Promise<string[]> {
     CODEX_ACCOUNT_ROUTING_RUNTIME,
     DENY_TOOL_PERMISSIONS_RUNTIME,
     HETERO_CALLER_TOOLS_RUNTIME,
+    OWN_RUN_CREDENTIALS_RUNTIME,
   ];
   return (await supportsNativeCodex())
     ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, ...always]

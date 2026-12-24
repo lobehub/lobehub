@@ -11,6 +11,7 @@ import {
   checkCodexAccountRouting,
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
+import { runCredentialSpawnEnv } from '@lobechat/device-control/run-credentials';
 import type { AgentRunRequestMessage } from '@lobechat/device-gateway-client';
 import {
   buildClaudeCodeEntrypointEnv,
@@ -50,6 +51,14 @@ export interface GatewayAgentRunDeps {
   platformTasks: Map<string, PlatformTaskEntry>;
   /** The Codex login this desktop spawns with. Defaults to `$CODEX_HOME`, else `~/.codex`; tests inject it. */
   readCodexIdentity?: () => Promise<{ externalAccountId?: string } | null>;
+  /**
+   * Redeems the run's `credentialTicket` with the login of the person signed in to this app, for
+   * the saved keys they allowed the run to use.
+   */
+  redeemRunCredentials?: (
+    ticket: string,
+    serverUrl: string,
+  ) => Promise<Record<string, string> | undefined>;
   /**
    * The provider credential a server installed on this machine, as spawn env.
    * Defaults to the store `lh connect` shares; tests inject it.
@@ -164,6 +173,14 @@ export const executeGatewayAgentRun = async (
           ? [...account.unsetEnv]
           : undefined;
 
+    // Redeemed last, so a rejected run never fetches them. In the child's env only, over what this
+    // machine or the agent sets under the same names.
+    const credentials = request.credentialTicket
+      ? await deps
+          .redeemRunCredentials?.(request.credentialTicket, serverUrl)
+          .catch(() => undefined)
+      : undefined;
+
     // The embedded CLI handles spawn -> adapt -> BatchIngester ->
     // heteroIngest/heteroFinish -> server -> Gateway -> clients. Wait until
     // the process has actually spawned (or emitted an early error) before
@@ -171,6 +188,7 @@ export const executeGatewayAgentRun = async (
     return await heterogeneousAgentCtr.spawnLhHeteroExec({
       accountEnv: {
         ...sanitizeDeviceAgentEnv(request.agentEnv, unsetEnv),
+        ...runCredentialSpawnEnv(request.agentType, credentials, process.env),
         ...account.env,
         ...(request.agentType === 'claude-code'
           ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)

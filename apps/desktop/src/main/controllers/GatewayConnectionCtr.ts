@@ -51,7 +51,11 @@ import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
 import { createDesktopDeviceRegistrar } from './gatewayDeviceRegistrar';
 import { withDeviceSecretExecutor } from './gatewayDeviceSecret';
-import { type AgentNotifyParams, postAgentNotify } from './gatewayDeviceServerCalls';
+import {
+  type AgentNotifyParams,
+  postAgentNotify,
+  redeemRunCredentials,
+} from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import { GatewayRunSettlement } from './gatewayRunSettlement';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
@@ -231,6 +235,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
         getServerUrl: () => this.remoteServerConfigCtr.getRemoteServerUrl(),
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
         platformTasks: this.platformTasks,
+        redeemRunCredentials: async (ticket, serverUrl) => {
+          const token = await this.remoteServerConfigCtr.getAccessToken();
+          return token ? redeemRunCredentials(ticket, { serverUrl, token }) : undefined;
+        },
       }),
     );
 

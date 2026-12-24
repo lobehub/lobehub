@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { RedisKeys } from '@/server/modules/Redis';
 
-import { createManagedDeviceTicket } from './managedDeviceTicket';
+import { createManagedDeviceTicket, createUserTicket } from './managedDeviceTicket';
 
 const id = z
   .string()
@@ -46,3 +46,6 @@ export const managedCredentialRun = createManagedDeviceTicket(
   runSchema,
   RedisKeys.agentRun.managedCredentialRun,
 );
+
+/** The same on a computer the run's requester connected themselves, redeemed with their login. */
+export const ownCredentialRun = createUserTicket(runSchema, RedisKeys.agentRun.ownCredentialRun);
