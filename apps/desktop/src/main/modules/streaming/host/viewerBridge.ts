@@ -3,6 +3,7 @@ import type {
   ViewerToHostMessage,
 } from '@lobechat/electron-client-ipc/streaming';
 import { STREAM_PROTOCOL_VERSION } from '@lobechat/electron-client-ipc/streaming';
+import { readPasteboard } from '@lobechat/electron-mac-stream';
 import type { MessagePortMain } from 'electron';
 
 import { macSyncPasteboard } from '../clipboard/backends';
@@ -38,10 +39,33 @@ export class ViewerBridge {
       if (!this.closed) this.post({ action: 'sync-failed', message, reason, type: 'clipboard' });
     },
     pasteboard: macSyncPasteboard,
+    readForPaste: () => {
+      const content = readPasteboard();
+      return content ? { bytes: content.data, mime: content.mime } : undefined;
+    },
   });
 
   private readonly input = new PasteHold({
     delivery: () => this.clipboardSync.delivery,
+    onPasteBusy: () => {
+      if (!this.closed)
+        this.post({
+          action: 'sync-failed',
+          message: 'A paste is still pending. Try again once it finishes.',
+          reason: 'failed',
+          type: 'clipboard',
+        });
+    },
+    onPasteTimeout: () => {
+      if (!this.closed)
+        this.post({
+          action: 'sync-failed',
+          message: 'The streamed Mac did not confirm the clipboard in time. Paste was cancelled.',
+          reason: 'failed',
+          type: 'clipboard',
+        });
+    },
+    preparePaste: () => this.clipboardSync.preparePaste(),
     send: (input) => this.session.sendInput(input),
   });
 

@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { POST } from './route';
@@ -155,7 +156,7 @@ describe('POST /oidc/app-sign-in/[uid]/switch-account', () => {
   });
 
   it('keeps the user signed in when the authorization is gone', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
 
     const response = await switchAccount();
 

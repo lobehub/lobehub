@@ -352,6 +352,11 @@ export interface BuiltinToolResolveContext {
    */
   isSubAgent?: boolean;
   /**
+   * The run gets one tool for documents and knowledge bases (see `areLibraryToolsMerged` in
+   * `@lobechat/mecha`): the documents tool covers both and the knowledge-base tool leaves the pool.
+   */
+  libraryToolsMerged?: boolean;
+  /**
    * Conversation scope, e.g. 'main' | 'page' | 'task' | 'group' | 'group_agent'
    * | 'thread' | 'sub_agent'. Kept as a string to avoid coupling the tool layer
    * to the operation/message scope unions.
@@ -1030,7 +1035,7 @@ export interface IBuiltinToolExecutor {
   hasApi: (apiName: string) => boolean;
 
   /**
-   * The tool identifier (e.g., 'lobe-group-management')
+   * The tool identifier (e.g., 'builtin-group-management')
    */
   readonly identifier: string;
 
@@ -1122,7 +1127,7 @@ export abstract class BaseExecutor<
   TApiEnum extends Record<string, string>,
 > implements IBuiltinToolExecutor {
   /**
-   * The tool identifier (e.g., 'lobe-group-management')
+   * The tool identifier (e.g., 'builtin-group-management')
    */
   abstract readonly identifier: string;
 

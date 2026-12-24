@@ -715,6 +715,20 @@ export default {
   'heterogeneousStatus.entrypoint.description':
     'LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.',
   'heterogeneousStatus.entrypoint.label': 'Launch source',
+  'heterogeneousStatus.install.action': 'Install',
+  'heterogeneousStatus.install.askOwner':
+    'Ask {{owner}} or a workspace owner to install it on {{device}}.',
+  'heterogeneousStatus.install.askWorkspaceOwner':
+    'Ask a workspace owner to install it on {{device}}.',
+  'heterogeneousStatus.install.desc': 'Runs the official installer on {{device}}.',
+  'heterogeneousStatus.install.done': '{{name}} CLI is installed on {{device}}',
+  'heterogeneousStatus.install.failed':
+    '{{name}} CLI could not be installed. You can also run this on {{device}}:',
+  'heterogeneousStatus.install.retry': 'Install again',
+  'heterogeneousStatus.install.running': 'Installing {{name}} CLI on {{device}}…',
+  'heterogeneousStatus.install.runningDesc': 'It keeps going if you leave this page.',
+  'heterogeneousStatus.install.signIn':
+    'If it is not signed in there yet, run `{{command}}` on {{device}} once.',
   'heterogeneousStatus.plan.label': 'Plan',
   'heterogeneousStatus.redetect': 'Re-detect',
   'heterogeneousStatus.unavailable': '{{name}} CLI not found. Please install or configure it.',
@@ -783,6 +797,15 @@ export default {
   'heterogeneousStatus.target.fixed': 'This environment is fixed. Members can’t change it.',
   'heterogeneousStatus.target.overridden':
     'Applies only to you. Other members keep the agent default.',
+  'heterogeneousStatus.update.action': 'Update to {{version}}',
+  'heterogeneousStatus.update.available': 'Update to {{version}}',
+  'heterogeneousStatus.update.busy': 'Topics are running on {{device}}. Update once they finish.',
+  'heterogeneousStatus.update.desc':
+    'Run one of these commands in a terminal on {{device}} to update:',
+  'heterogeneousStatus.update.failed': 'Update failed',
+  'heterogeneousStatus.update.running': 'Updating {{name}} CLI…',
+  'heterogeneousStatus.update.upToDate':
+    '{{name}} CLI is already on the newest version this device can get',
 
   // Connected agent profile config panel (openclaw / hermes)
   'externalAgentConfig.title': 'Connection',
@@ -1837,6 +1860,9 @@ export default {
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',
   'settingAgent.knowledgePage.libraries.desc':
     'Knowledge bases you manage in Library. Switch one off to keep it without searching it.',
+  'settingAgent.knowledgePage.own.title': "{{name}}'s knowledge base",
+  'settingAgent.knowledgePage.own.desc':
+    'What it writes and what you put in here. It can always read and change this one.',
   'settingAgent.knowledgePage.libraries.empty': 'No knowledge base attached yet',
   'settingAgent.knowledgePage.files.count_one': '{{count}} file',
   'settingAgent.knowledgePage.files.count_other': '{{count}} files',
@@ -2204,7 +2230,7 @@ export default {
     'Hello, I am your custom agent. You can start chatting with me right away, or go to Agent settings to complete my information.',
   'settingOpening.openingMessage.title': 'Opening message',
   'settingOpening.openingQuestions.desc':
-    'Guiding questions displayed at the beginning of the conversation',
+    'Guiding questions displayed at the beginning of the conversation. Put [[ ]] around a part users should fill in, for example: Review the code in [[repository URL]]',
   'settingOpening.openingQuestions.empty':
     'Add opening questions to help users start the conversation quickly',
   'settingOpening.openingQuestions.placeholder': 'Please enter a question',
@@ -2545,6 +2571,7 @@ When I am ___, I need ___
   'storageOverage.payOnce.subscribeTitle': 'Switch to a monthly or yearly plan',
   'storageOverage.quota.action': 'Get more storage',
   'storageOverage.quota.askOwner': 'Ask a workspace owner to get more storage.',
+  'storageOverage.quota.fileBilled': '{{size}} over the included storage, billed as pay-as-you-go.',
   'storageOverage.quota.fileFull':
     'File storage is full. New uploads will fail until you free up space or get more storage.',
   'storageOverage.quota.fileNearlyFull':
@@ -2736,9 +2763,9 @@ When I am ___, I need ___
   'tab.uploadZip': 'Upload zip',
   'tab.uploadZip.desc': 'Upload a local .zip or .skill file',
   'tab.usage': 'Usage',
-  'tools.builtins.lobe-attachments.description':
+  'tools.builtins.builtin-attachments.description':
     'Page through attached files that were too long to include in full',
-  'tools.builtins.lobe-attachments.title': 'Attachments',
+  'tools.builtins.builtin-attachments.title': 'Attachments',
   'trash.actions.empty': 'Empty trash',
   'trash.actions.emptyFiltered': 'Empty filtered ({{count}})',
   'trash.actions.emptyFilteredPending': 'Empty filtered',
@@ -3373,6 +3400,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.confirm.addSeats_other':
     'Add {{count}} extra seats now. You pay a prorated amount for the rest of this billing period.',
   'workspace.billingPage.unifiedPlans.confirm.cancel': 'Cancel',
+  'workspace.billingPage.unifiedPlans.confirm.cancelsPending':
+    'Confirming cancels the change already scheduled.',
   'workspace.billingPage.unifiedPlans.confirm.downgrade':
     'Switch to {{plan}} at the end of this billing period. Until then the current plan stays active.',
   'workspace.billingPage.unifiedPlans.confirm.dueNow': 'Due now',
@@ -3406,6 +3435,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.legacy.renewsNoTarget':
     'It keeps its current price until it renews on {{date}}.',
   'workspace.billingPage.unifiedPlans.legacy.title': 'Current plan: Workspace {{plan}} (legacy)',
+  'workspace.billingPage.unifiedPlans.pending.upgradeNote':
+    'You can still upgrade at any time and pay only the difference for the rest of this period. That cancels the scheduled change.',
   'workspace.billingPage.unifiedPlans.seats.addHint_one':
     'Adds {{count}} seat now, with a prorated charge for this billing period.',
   'workspace.billingPage.unifiedPlans.seats.addHint_other':
@@ -4962,10 +4993,13 @@ When I am ___, I need ___
     'Generate and live-preview interactive UI components, data visualizations, charts, SVG graphics, and web applications. Create rich visual content that users can interact with directly.',
   'tools.builtins.lobe-artifacts.title': 'Artifacts',
   'tools.builtins.lobe-canvas.title': 'Canvas',
-  'tools.builtins.lobe-calculator.title': 'Calculator',
-  'tools.builtins.lobe-calculator.description':
+  'tools.builtins.builtin-artboard.description':
+    'Lay out designs, options and reports as pages on a board you can comment on and choose from',
+  'tools.builtins.builtin-artboard.title': 'Artboard',
+  'tools.builtins.builtin-calculator.title': 'Calculator',
+  'tools.builtins.builtin-calculator.description':
     'Perform mathematical calculations, solve equations, and work with symbolic expressions',
-  'tools.builtins.lobe-calculator.readme':
+  'tools.builtins.builtin-calculator.readme':
     'Advanced mathematical calculator supporting basic arithmetic, algebraic equations, calculus operations, and symbolic math. Includes base conversion, equation solving, differentiation, integration, and more.',
   'tools.builtins.lobe-cloud-sandbox.description':
     'Execute code, run commands, and manage files in a secure cloud environment',
@@ -4995,56 +5029,56 @@ When I am ___, I need ___
   'tools.builtins.lobe-a2ui.title': 'Cards',
   'tools.builtins.lobe-a2ui.description':
     'Answer with visual cards: reports, comparisons, schedules, charts, tables and forms',
-  'tools.builtins.lobe-work.title': 'Works',
-  'tools.builtins.lobe-work.description':
+  'tools.builtins.builtin-work.title': 'Works',
+  'tools.builtins.builtin-work.description':
     'Show what you produced as a Work card under your reply, such as an image collection or a published link',
-  'tools.builtins.lobe-webhook.title': 'Webhooks',
-  'tools.builtins.lobe-webhook.description':
+  'tools.builtins.builtin-webhook.title': 'Webhooks',
+  'tools.builtins.builtin-webhook.description':
     'Manage the custom webhooks of this agent: create a URL other systems call to run it, then test, pause or delete it',
-  'tools.builtins.lobe-agent-builder.description':
+  'tools.builtins.builtin-agent-builder.description':
     'Configure agent metadata, model settings, plugins, and the system prompt',
-  'tools.builtins.lobe-agent-builder.title': 'Agent builder',
+  'tools.builtins.builtin-agent-builder.title': 'Agent builder',
   'tools.builtins.lobe-agent-documents.description':
-    'Manage agent-scoped documents (list, create, read, edit, remove, rename) and load rules. Not for your uploaded files — see knowledge base for those.',
-  'tools.builtins.lobe-agent-documents.title': 'Documents',
+    "Read and write the agent's own knowledge base, and organize your other ones. When this is off, the agent can still use the knowledge bases you attached.",
+  'tools.builtins.lobe-agent-documents.title': 'Knowledge base',
   'tools.builtins.lobe-agent-management.description': 'Create, manage, and orchestrate AI agents',
   'tools.builtins.lobe-agent-management.title': 'Agent management',
   'tools.builtins.lobe-agent.description':
     'Built-in Lobe Agent capabilities: plan and todo management, sub-agent dispatch, and multimodal media analysis',
   'tools.builtins.lobe-agent.title': 'Lobe Agent',
-  'tools.builtins.lobe-brief.description':
+  'tools.builtins.builtin-brief.description':
     'Report progress, deliver results, and request user decisions',
-  'tools.builtins.lobe-brief.title': 'Brief tools',
+  'tools.builtins.builtin-brief.title': 'Brief tools',
   'tools.builtins.lobe-creds.description':
     'Manage user credentials for authentication, environment variable injection, and API verification — handle API keys, OAuth tokens, and secrets for third-party integrations.',
   'tools.builtins.lobe-creds.title': 'Credentials',
-  'tools.builtins.lobe-group-agent-builder.description':
+  'tools.builtins.builtin-group-agent-builder.description':
     'Configure group metadata, members, and shared content for multi-agent groups',
-  'tools.builtins.lobe-group-agent-builder.title': 'Group agent builder',
-  'tools.builtins.lobe-group-management.description':
+  'tools.builtins.builtin-group-agent-builder.title': 'Group agent builder',
+  'tools.builtins.builtin-group-management.description':
     'Orchestrate and manage multi-agent group conversations',
-  'tools.builtins.lobe-group-management.title': 'Group management',
-  'tools.builtins.lobe-knowledge-base.description':
+  'tools.builtins.builtin-group-management.title': 'Group management',
+  'tools.builtins.builtin-knowledge-base.description':
     'Find, browse, and read your uploaded files, and search organized knowledge bases via semantic vector search',
-  'tools.builtins.lobe-knowledge-base.title': 'Knowledge base',
+  'tools.builtins.builtin-knowledge-base.title': 'Knowledge base',
   'tools.builtins.lobe-message.description':
     'Send, read, edit, and manage messages across multiple messaging platforms with a unified interface',
   'tools.builtins.lobe-message.readme':
     'Cross-platform messaging tool supporting Discord, Telegram, Slack, Google Chat, and IRC. Provides unified APIs for message operations, reactions, pins, threads, channel management, and platform-specific features like polls.',
   'tools.builtins.lobe-message.title': 'Message',
-  'tools.builtins.lobe-page-agent.description':
+  'tools.builtins.builtin-page-agent.description':
     'Create, read, update, and delete nodes in XML-structured documents',
-  'tools.builtins.lobe-page-agent.readme':
+  'tools.builtins.builtin-page-agent.readme':
     'Create and edit structured documents with precise node-level control. Initialize from Markdown, perform batch insert/modify/remove operations, and find-and-replace text across documents.',
-  'tools.builtins.lobe-page-agent.title': 'Document',
+  'tools.builtins.builtin-page-agent.title': 'Document',
   'tools.builtins.lobe-remote-device.description':
     'Discover and manage remote desktop device connections',
   'tools.builtins.lobe-remote-device.readme':
     'Manage connections to your desktop devices. List online devices, activate a device for remote operations, and check connection status.',
   'tools.builtins.lobe-remote-device.title': 'Remote device',
-  'tools.builtins.lobe-skill-store.description':
+  'tools.builtins.builtin-skill-store.description':
     'Browse and install agent skills from the LobeHub marketplace. Use this when you need extended capabilities or want to install a specific skill.',
-  'tools.builtins.lobe-skill-store.title': 'Skill store',
+  'tools.builtins.builtin-skill-store.title': 'Skill store',
   'tools.builtins.builtin-skills.description':
     "Activate and use reusable skill packages, and write this agent's own skills",
   'tools.builtins.builtin-skills.title': 'Skills',
@@ -5067,11 +5101,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-image-generation.readme':
     'Opt-in image generation for models without native image output. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-image-generation.title': 'Image generation',
-  'tools.builtins.lobe-video-generation.description':
+  'tools.builtins.builtin-video-generation.description':
     'Generate videos through LobeHub providers from text or reference images.',
-  'tools.builtins.lobe-video-generation.readme':
+  'tools.builtins.builtin-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
-  'tools.builtins.lobe-video-generation.title': 'Video generation',
+  'tools.builtins.builtin-video-generation.title': 'Video generation',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',

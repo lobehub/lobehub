@@ -1,6 +1,7 @@
 import debug from 'debug';
 
 import { FileModel } from '@/database/models/file';
+import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { getServerDB } from '@/database/server';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
@@ -23,7 +24,7 @@ type Params = Promise<{ id: string }>;
  * - Generate a temporary S3 presigned preview URL
  * - Return 302 redirect
  *
- * Non-enterprise links remain public by id. The proxy URL is
+ * Except for visitor files and managed content, links remain public by id. The proxy URL is
  * embedded in bare `<img>` tags, download links, and links shared to AI — none
  * of which can attach auth headers/cookies. Adding `checkAuth` here would break
  * every previously-shared `/f/:id` link. Distribution-managed enterprise
@@ -42,8 +43,7 @@ const fileProxy = async (req: Request, segmentData: { params: Params }) => {
     // Get database connection
     const db = await getServerDB();
 
-    // Query file record without userId filter (public access)
-    const file = await FileModel.getFileById(db, id);
+    const file = await FileModel.getFileForProxy(db, id);
 
     if (!file) {
       log('File not found: %s', id);
@@ -55,6 +55,20 @@ const fileProxy = async (req: Request, segmentData: { params: Params }) => {
     // Classify with the owner's scope, then authorize the actual request. No
     // storage URL may be created before the enterprise policy has passed.
     try {
+      if (file.visitorFileId) {
+        const reader = await createLambdaContext(req);
+        const workspaceId = new URL(req.url).searchParams.get('workspaceId');
+        if (
+          file.isDeleted ||
+          !reader.authSessionId ||
+          reader.userId !== file.userId ||
+          workspaceId !== file.workspaceId ||
+          (reader.workspaceId && reader.workspaceId !== workspaceId) ||
+          (workspaceId &&
+            !(await hasActiveWorkspaceMembership(db, { userId: file.userId, workspaceId })))
+        )
+          return new Response('File not found', { status: 404 });
+      }
       const scopes = await resolveEnterpriseContentScopes({ serverDB: db, userId: file.userId }, [
         id,
       ]);

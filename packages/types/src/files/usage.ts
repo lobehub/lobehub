@@ -1,0 +1,70 @@
+/** What kind of file occupies the storage, from its MIME type. */
+export const FILE_USAGE_CATEGORIES = ['image', 'video', 'audio', 'document', 'other'] as const;
+export type FileUsageCategory = (typeof FILE_USAGE_CATEGORIES)[number];
+
+/**
+ * What put a file in storage. Coarser than `FileSource` where the reader would
+ * not tell the values apart (generated media), finer where rows carry no source
+ * at all and only their storage path says what wrote them.
+ */
+export const FILE_USAGE_ORIGINS = [
+  'upload',
+  'tool',
+  'sandbox',
+  'browser',
+  'mcp',
+  'generation',
+  'acceptance',
+  'artboard',
+  'canvas',
+  'page',
+  'agentDocument',
+  'work',
+  'skill',
+  'meeting',
+  'shareVisitor',
+] as const;
+export type FileUsageOrigin = (typeof FILE_USAGE_ORIGINS)[number];
+
+export interface FileUsageSlice<TKey extends string = string> {
+  bytes: number;
+  files: number;
+  key: TKey;
+}
+
+/** Everything a storage quota counts, split three ways; each split sums to the total. */
+export interface FileUsageSummary {
+  byCategory: FileUsageSlice<FileUsageCategory>[];
+  byOrigin: FileUsageSlice<FileUsageOrigin>[];
+  bytes: number;
+  /** Keyed by user id. */
+  byUploader: FileUsageSlice[];
+  files: number;
+}
+
+export interface FileUsageItem {
+  category: FileUsageCategory;
+  createdAt: Date;
+  fileType: string;
+  /**
+   * `null` together with `name` when the viewer may not see the file: it is
+   * still counted, but its id alone would be enough to open it.
+   */
+  id: string | null;
+  /** In the recycle bin: occupies storage until it is purged. */
+  inTrash: boolean;
+  name: string | null;
+  /** Whether the viewer can open it in the resource library. */
+  openable: boolean;
+  origin: FileUsageOrigin;
+  size: number;
+  userId: string;
+}
+
+export interface FileUsageListParams {
+  categories?: FileUsageCategory[];
+  limit: number;
+  offset: number;
+  origins?: FileUsageOrigin[];
+  userIds?: string[];
+}

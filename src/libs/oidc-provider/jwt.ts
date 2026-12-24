@@ -1,7 +1,5 @@
 import {
-  ACCEPTANCE_EXTENSION_CLIENT_ID,
   ACCEPTANCE_EXTENSION_RESOURCE,
-  ACCEPTANCE_REVIEW_SCOPE,
   ACCEPTANCE_REVIEW_TOKEN_TTL_SECONDS,
   acceptanceReviewFromResource,
   siteReviewFromResource,
@@ -14,8 +12,6 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
-import type { JSONWebKeySet, JWK, JWK_RSA_Public } from 'jose';
-import { calculateJwkThumbprint } from 'jose';
 
 import { authEnv } from '@/envs/auth';
 
@@ -25,11 +21,15 @@ import {
   isAcceptanceReviewIssued,
 } from './acceptanceReview';
 import { isAudienceAllowedOn } from './businessResources';
+import { issueToken } from './issueToken';
 import {
   CLIENT_CREDENTIALS_OWNER_CLAIM,
   CLIENT_CREDENTIALS_WORKSPACE_CLAIM,
   oauthTokenApiScopes,
 } from './openPlatform';
+import { getVerificationKeys, verifyJwt } from './tokenKeys';
+import { TokenKeysUnavailableError } from './tokenKeysError';
+import { countAcceptedToken, type TokenVerifier } from './tokenUsage';
 
 const log = debug('oidc-jwt');
 
@@ -91,85 +91,6 @@ export const getJWKS = (): object => {
   }
 };
 
-const isRsaSigningKey = (key: JWK): key is JWK_RSA_Public =>
-  key.alg === 'RS256' &&
-  key.kty === 'RSA' &&
-  typeof key.e === 'string' &&
-  typeof key.n === 'string';
-
-const toPublicRsaKey = async (key: JWK_RSA_Public): Promise<JWK_RSA_Public> => ({
-  alg: 'RS256',
-  e: key.e,
-  kid: key.kid ?? (await calculateJwkThumbprint(key)),
-  kty: 'RSA',
-  n: key.n,
-  ...(key.use ? { use: key.use } : {}),
-});
-
-const getVerificationKeys = async () => {
-  try {
-    const jwksString = getJwksKeyString();
-
-    if (!jwksString) {
-      throw new Error('JWKS_KEY environment variable is not set');
-    }
-
-    const jwks = JSON.parse(jwksString) as JSONWebKeySet;
-
-    if (!jwks.keys || !Array.isArray(jwks.keys) || jwks.keys.length === 0) {
-      throw new Error('Invalid JWKS format: missing or empty keys array');
-    }
-
-    const publicKeys = await Promise.all(jwks.keys.filter(isRsaSigningKey).map(toPublicRsaKey));
-    if (publicKeys.length === 0) {
-      throw new Error('No RSA key with RS256 algorithm found in JWKS');
-    }
-
-    const { importJWK } = await import('jose');
-
-    // Validate configuration before token verification so a malformed JWK remains an
-    // infrastructure error (500) instead of being misreported as invalid user auth (401).
-    await Promise.all(publicKeys.map((key) => importJWK(key, 'RS256')));
-
-    return publicKeys;
-  } catch (error) {
-    log('Failed to get JWKS public key: %O', error);
-    throw new Error(`JWKS_KEY public key retrieval failed: ${(error as Error).message}`, {
-      cause: error,
-    });
-  }
-};
-
-const isSignatureVerificationError = (error: unknown) =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  error.code === 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED';
-
-const verifyJwt = async (token: string, publicKeys: JWK_RSA_Public[]) => {
-  const { createLocalJWKSet, decodeProtectedHeader, importJWK, jwtVerify } = await import('jose');
-  const options = { algorithms: ['RS256'] };
-
-  if (decodeProtectedHeader(token).kid) {
-    return jwtVerify(token, createLocalJWKSet({ keys: publicKeys }), options);
-  }
-
-  // Tokens issued before this rotation support landed did not include `kid`.
-  // Try each retained key only for those in-flight tokens; newly issued tokens
-  // keep the exact-key lookup above and avoid ambiguous JWKS selection.
-  let signatureError: unknown;
-  for (const publicKey of publicKeys) {
-    try {
-      return await jwtVerify(token, await importJWK(publicKey, 'RS256'), options);
-    } catch (error) {
-      if (!isSignatureVerificationError(error)) throw error;
-      signatureError = error;
-    }
-  }
-
-  throw signatureError ?? new Error('No RSA key available for JWT verification');
-};
-
 export interface ValidateOIDCJWTOptions {
   /**
    * Accept `client_credentials` tokens, which act as the user that owns their
@@ -186,6 +107,8 @@ export interface ValidateOIDCJWTOptions {
   allowScopedTokens?: boolean;
   /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
   pathname?: string;
+  /** The entry point the token was presented to, for statistics. */
+  verifier?: TokenVerifier;
 }
 
 /**
@@ -281,6 +204,8 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       });
     }
 
+    countAcceptedToken(payload, options.verifier);
+
     return {
       clientId,
       payload,
@@ -300,7 +225,7 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       userId,
     };
   } catch (error) {
-    if (error instanceof TRPCError) {
+    if (error instanceof TRPCError || error instanceof TokenKeysUnavailableError) {
       throw error;
     }
 
@@ -329,6 +254,7 @@ export const verifyAcceptanceReviewJWT = async (token: string) => {
     !payload.sub
   )
     throw new Error('Not an acceptance review token');
+  countAcceptedToken(payload, 'acceptance-review');
   return {
     acceptanceId,
     acceptanceOrigin: acceptance?.origin,
@@ -348,6 +274,7 @@ export const verifyAcceptanceExtensionJWT = async (token: string) => {
     !payload.sub
   )
     throw new Error('Not an acceptance extension token');
+  countAcceptedToken(payload, 'acceptance-review');
   return { userId: payload.sub };
 };
 
@@ -360,21 +287,11 @@ export const signAcceptanceReviewToken = async ({
   resource: string;
   userId: string;
 }) => {
-  const jwks = getJWKS() as JSONWebKeySet;
-  const signingKey = jwks.keys.find((key) => key.alg === 'RS256' && key.kty === 'RSA')!;
-  const { importJWK, SignJWT } = await import('jose');
-  const kid = signingKey.kid ?? (await calculateJwkThumbprint(signingKey));
   const expiresAt = Math.floor(Date.now() / 1000) + ACCEPTANCE_REVIEW_TOKEN_TTL_SECONDS;
-  const token = await new SignJWT({
-    client_id: ACCEPTANCE_EXTENSION_CLIENT_ID,
-    scope: ACCEPTANCE_REVIEW_SCOPE,
-  })
-    .setProtectedHeader({ alg: 'RS256', kid, typ: 'at+jwt' })
-    .setAudience(resource)
-    .setSubject(userId)
-    .setIssuedAt()
-    .setJti(crypto.randomUUID())
-    .setExpirationTime(expiresAt)
-    .sign(await importJWK(signingKey, 'RS256'));
+  const token = await issueToken('acceptance-review', {
+    claims: { aud: resource },
+    expires: new Date(expiresAt * 1000),
+    subject: userId,
+  });
   return { expiresAt, token };
 };

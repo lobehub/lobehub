@@ -121,6 +121,33 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
     mockCtx = { serverDB: {}, userId };
   });
 
+  it('reconciles a visitor image if its batch was deleted, without using provider credentials', async () => {
+    const visitorShare = {
+      agentId: 'agent',
+      shareId: 'share',
+      visitorUserId: userId,
+      workspaceId: null,
+    };
+    const precharge = { reservationKey: 'key' };
+    asyncTaskModelMock.findById.mockResolvedValue({
+      metadata: { precharge, spendOrigin: { visitorShare } },
+    });
+    generationBatchModelMock.findById.mockResolvedValue(undefined);
+    const result = await imageRouter
+      .createCaller(mockCtx)
+      .createImage(createInput({ provider: 'lobehub' }));
+    expect(result.success).toBe(false);
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+    expect(chargeAfterGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isError: true,
+        metadata: expect.objectContaining({ visitorShare }),
+        prechargeResult: precharge,
+        userId,
+      }),
+    );
+  });
+
   it('marks the task Error and reconciles the precharge handle when model mapping throws', async () => {
     asyncTaskModelMock.findById.mockResolvedValue({
       metadata: { precharge: { reservationKey: 'brk-1' } },

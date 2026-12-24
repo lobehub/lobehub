@@ -11,17 +11,17 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { OidcClientModel } from '@/database/models/oidcClient';
-import { getOpenPlatformFlags, issueRegistrationToken } from '@/libs/oidc-provider/openPlatform';
+import { getOpenPlatformFlags } from '@/libs/oidc-provider/openPlatform';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { type OAuthAppStore, oauthAppStore } from '@/server/services/oidc/apps';
 
 const oauthAppProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
 
   return opts.next({
     ctx: {
-      oidcClientModel: new OidcClientModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
+      oauthApps: oauthAppStore(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
     },
   });
 });
@@ -36,10 +36,10 @@ const oauthAppWriteProcedure = oauthAppProcedure.use(requireWorkspaceRoleWhenSco
  * to every admin: they only take power away.
  */
 const assertMachineClientCreator = async (
-  ctx: { oidcClientModel: OidcClientModel; userId: string },
+  ctx: { oauthApps: OAuthAppStore; userId: string },
   id: string,
 ) => {
-  const client = await ctx.oidcClientModel.findById(id);
+  const client = await ctx.oauthApps.findById(id);
 
   if (client?.grants?.includes('client_credentials') && client.userId !== ctx.userId) {
     throw new TRPCError({
@@ -47,17 +47,6 @@ const assertMachineClientCreator = async (
       message: 'Only the creator of a client_credentials app can issue its secret or enable it',
     });
   }
-};
-
-/**
- * The stored secret is encrypted and is never a useful thing to ship to a
- * browser, so every read path replaces it with a boolean. The plaintext is
- * returned exactly once: by `rotateSecret` (which also issues a web app's
- * first secret on demand), or by `create` when the caller asks for it.
- */
-const stripSecret = <T extends { clientSecret?: string | null }>(client: T) => {
-  const { clientSecret, ...rest } = client;
-  return { ...rest, hasSecret: !!clientSecret };
 };
 
 /**
@@ -160,9 +149,9 @@ export const oauthAppRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { client, secret } = await ctx.oidcClientModel.create(input);
+      const { app, secret } = await ctx.oauthApps.create(input);
 
-      return { ...stripSecret(client), clientSecret: secret };
+      return { ...app, clientSecret: secret };
     }),
 
   /**
@@ -179,26 +168,21 @@ export const oauthAppRouter = router({
       });
     }
 
-    return issueRegistrationToken(ctx.serverDB, {
-      userId: ctx.userId,
-      workspaceId: ctx.workspaceId,
-    });
+    return ctx.oauthApps.createRegistrationToken();
   }),
 
   delete: oauthAppWriteProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      return ctx.oidcClientModel.delete(input.id);
+      return ctx.oauthApps.delete(input.id);
     }),
 
   getById: oauthAppProcedure.input(z.object({ id: z.string() })).query(async ({ input, ctx }) => {
-    const client = await ctx.oidcClientModel.findById(input.id);
-    return client ? stripSecret(client) : undefined;
+    return ctx.oauthApps.findById(input.id);
   }),
 
   list: oauthAppProcedure.query(async ({ ctx }) => {
-    const clients = await ctx.oidcClientModel.list();
-    return clients.map(stripSecret);
+    return ctx.oauthApps.list();
   }),
 
   /** Which OAuth open platform capabilities the server has switched on. */
@@ -218,7 +202,7 @@ export const oauthAppRouter = router({
     .mutation(async ({ input, ctx }) => {
       await assertMachineClientCreator(ctx, input.id);
 
-      const clientSecret = await ctx.oidcClientModel.rotateSecret(input.id);
+      const clientSecret = await ctx.oauthApps.rotateSecret(input.id);
 
       if (!clientSecret) throw new TRPCError({ code: 'NOT_FOUND' });
 
@@ -230,7 +214,7 @@ export const oauthAppRouter = router({
     .mutation(async ({ input, ctx }) => {
       if (input.enabled) await assertMachineClientCreator(ctx, input.id);
 
-      return ctx.oidcClientModel.setEnabled(input.id, input.enabled);
+      return ctx.oauthApps.setEnabled(input.id, input.enabled);
     }),
 
   update: oauthAppWriteProcedure
@@ -248,6 +232,6 @@ export const oauthAppRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return ctx.oidcClientModel.update(input.id, input.value);
+      return ctx.oauthApps.update(input.id, input.value);
     }),
 });

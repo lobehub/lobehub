@@ -12,7 +12,7 @@ import { cleanupTestUser, createTestTopic, createTestUser } from './integration/
 
 let testDB: LobeChatDatabase;
 
-const { access, holdAgentRunFee, meter, settleAgentRunFee } = vi.hoisted(() => ({
+const { access, holdAgentRunFee, meter, settleAgentRunFee, slots } = vi.hoisted(() => ({
   access: { permission: vi.fn(), useAgent: vi.fn() },
   holdAgentRunFee: vi.fn(),
   meter: {
@@ -21,6 +21,12 @@ const { access, holdAgentRunFee, meter, settleAgentRunFee } = vi.hoisted(() => (
     startAgentRunMeter: vi.fn(),
   },
   settleAgentRunFee: vi.fn(),
+  slots: {
+    acquireAgentRunSlot: vi.fn(),
+    rebindAgentRunSlot: vi.fn(),
+    releaseAgentRunSlot: vi.fn(),
+    renewAgentRunSlot: vi.fn(),
+  },
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -31,6 +37,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 
 vi.mock('@/business/server/agent-run/runFee', () => ({ holdAgentRunFee, settleAgentRunFee }));
 vi.mock('@/business/server/agent-run/runMeter', () => meter);
+vi.mock('@/server/services/agentRuntime/runSlots', () => slots);
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async (importOriginal) => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
   return {
@@ -60,6 +67,8 @@ describe('local heterogeneous run fee', () => {
     topicId = await createTestTopic(testDB, userId);
     holdAgentRunFee.mockResolvedValue(undefined);
     settleAgentRunFee.mockResolvedValue(undefined);
+    slots.acquireAgentRunSlot.mockResolvedValue({ acquired: true });
+    slots.renewAgentRunSlot.mockResolvedValue(true);
     for (const fn of Object.values(meter)) fn.mockResolvedValue(undefined);
   });
 
@@ -126,6 +135,49 @@ describe('local heterogeneous run fee', () => {
       expect(meter.startAgentRunMeter).not.toHaveBeenCalled();
     },
   );
+
+  it('refuses a Workspace run past the cap, and measures nothing', async () => {
+    slots.acquireAgentRunSlot.mockResolvedValue({ acquired: false });
+
+    await expect(caller('ws_1').beginLocalHeteroRunFee({})).rejects.toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+      message: ChatErrorType.AgentConcurrencyLimitExceeded,
+    });
+    expect(meter.startAgentRunMeter).not.toHaveBeenCalled();
+  });
+
+  it('follows a Workspace run in its slot from start to end', async () => {
+    const owner = { userId, workspaceId: 'ws_1' };
+    const { feeId } = await caller('ws_1').beginLocalHeteroRunFee({});
+    expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith({
+      enforce: true,
+      holderId: feeId,
+      owner,
+    });
+
+    await caller('ws_1').heartbeatLocalHeteroRun({ feeId: feeId!, waiting: true });
+    expect(slots.renewAgentRunSlot).toHaveBeenLastCalledWith(owner, feeId, { parked: true });
+    await caller('ws_1').heartbeatLocalHeteroRun({ feeId: feeId! });
+    expect(slots.renewAgentRunSlot).toHaveBeenLastCalledWith(owner, feeId, { parked: false });
+
+    await caller('ws_1').finishLocalHeteroRunFee({ feeId: feeId!, reason: 'done' });
+    expect(slots.releaseAgentRunSlot).toHaveBeenCalledWith(owner, feeId);
+  });
+
+  it('counts a continuation in a Workspace without refusing it', async () => {
+    await caller('ws_1').measureLocalHeteroRun({});
+    expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith(
+      expect.objectContaining({ enforce: false }),
+    );
+  });
+
+  it('takes no slot for a personal run', async () => {
+    const { feeId } = await caller().beginLocalHeteroRunFee({ topicId });
+    await caller().finishLocalHeteroRunFee({ feeId: feeId!, reason: 'done' });
+
+    expect(slots.acquireAgentRunSlot).not.toHaveBeenCalled();
+    expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
+  });
 
   it('measures nothing for a Workspace topic when the request names no Workspace', async () => {
     const [workspace] = await testDB

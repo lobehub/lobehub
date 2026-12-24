@@ -1069,6 +1069,8 @@
   "share.visitor.profile.terms.uploadsOff": "附件功能已关闭。",
   "share.visitor.profile.terms.visibilityCreator": "创建者开启了话题查看权限，可能会读取你话题中的消息。",
   "share.visitor.profile.terms.visibilityPrivate": "你的话题只有你自己能看到。",
+  "share.visitor.profile.terms.visitorCredits": "回复会使用你的个人或工作区额度。发送前，请查看输入框旁的额度提示。",
+  "share.visitor.profile.visitorCredits": "回复会使用你的个人或工作区额度",
   "share.visitor.profile.works.desc": "由创建者精选，看看这个助手能交付什么。",
   "share.visitor.profile.works.images_one": "{{count}} 张图片",
   "share.visitor.profile.works.images_other": "{{count}} 张图片",

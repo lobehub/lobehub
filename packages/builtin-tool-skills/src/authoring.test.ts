@@ -39,7 +39,7 @@ describe('skills tool identifier', () => {
   it('matches both ids and normalizes only the legacy one', () => {
     expect(isSkillsIdentifier(SkillsIdentifier)).toBe(true);
     expect(isSkillsIdentifier(LegacySkillsIdentifier)).toBe(true);
-    expect(isSkillsIdentifier('lobe-skill-store')).toBe(false);
+    expect(isSkillsIdentifier('builtin-skill-store')).toBe(false);
     expect(normalizeSkillsIdentifier(LegacySkillsIdentifier)).toBe(SkillsIdentifier);
     expect(normalizeSkillsIdentifier('lobe-task')).toBe('lobe-task');
   });

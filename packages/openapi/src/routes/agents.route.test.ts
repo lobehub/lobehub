@@ -75,7 +75,7 @@ describe('personal agents', () => {
     const agent = await json(await request('/', { body: { title: 'Writer' }, method: 'POST' }));
     expect(agent.plugins.map((plugin: { identifier: string }) => plugin.identifier)).toEqual([
       'lobe-image-generation',
-      'lobe-video-generation',
+      'builtin-video-generation',
       'lobe-agent-documents',
       'lobe-agent',
     ]);

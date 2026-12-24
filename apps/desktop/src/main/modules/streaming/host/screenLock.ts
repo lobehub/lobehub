@@ -1,6 +1,8 @@
 import type { ControlMessage } from '@lobechat/electron-client-ipc/streaming';
 
 const RETURN_KEY = 36;
+const WAKE_POLL_MS = 100;
+const WAKE_TIMEOUT_MS = 5000;
 const POLL_MS = 1000;
 // The password field appears a moment after the Mac is woken; keys typed before it are lost.
 const SETTLE_MS = 1000;
@@ -10,6 +12,7 @@ const RESULT_POLL_MS = 250;
 
 export interface ScreenLockSystem {
   declareUserActivity: () => void;
+  isDisplayAsleep: () => boolean;
   isLocked: () => boolean;
   lock: () => void;
   tapKey: (keyCode: number) => void;
@@ -31,6 +34,20 @@ export class ScreenLockGuard {
     private readonly system: ScreenLockSystem,
     private readonly send: (message: LockMessage) => void,
   ) {}
+
+  // Display sleep is independent of the session lock. ScreenCaptureKit may list no
+  // displays during wake, before watch() can even start.
+  async wakeForCapture(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!this.system.isDisplayAsleep()) return;
+    this.system.declareUserActivity();
+    // Let capture make the final decision if the display state never changes.
+    for (let waited = 0; waited < WAKE_TIMEOUT_MS; waited += WAKE_POLL_MS) {
+      await sleep(WAKE_POLL_MS);
+      signal.throwIfAborted();
+      if (!this.system.isDisplayAsleep()) return;
+    }
+  }
 
   watch() {
     if (this.timer) return;

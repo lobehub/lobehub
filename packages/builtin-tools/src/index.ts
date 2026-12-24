@@ -4,6 +4,7 @@ import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
+  resolveAgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
@@ -67,6 +68,7 @@ import {
   getDisabledPluginIds,
   type LobeAgentChatConfig,
   type LobeBuiltinTool,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
 } from '@lobechat/types';
 
@@ -149,10 +151,10 @@ export const chatModeAllowedToolIds = [
  * them. Without it the supervisor has no way to dispatch members and degrades
  * to a single-agent monologue.
  *
- * NOTE: `lobe-group-agent-builder` (member CRUD: searchAgent / inviteAgent /
+ * NOTE: `builtin-group-agent-builder` (member CRUD: searchAgent / inviteAgent /
  * createAgent) is deliberately excluded — it has no server runtime registered
  * (`apps/server/.../serverRuntimes`), so advertising it on a server-side
- * supervisor run would throw `Builtin tool "lobe-group-agent-builder" is not
+ * supervisor run would throw `Builtin tool "builtin-group-agent-builder" is not
  * implemented` the moment the model called it. Add it back here once a server
  * runtime exists.
  */
@@ -225,8 +227,8 @@ export const runtimeManagedToolIds = [
  * (`apps/server/src/services/toolExecution/serverRuntimes/*`), not just its
  * manifest. For the rationale behind every DENIED identifier
  * (`lobe-agent-management`, `lobe-task`, `lobe-creds`, `lobe-message`,
- * `lobe-skill-store`, `lobe-agent-builder`,
- * `lobe-group-agent-builder`, `lobe-group-management`, `agent-signal-review`,
+ * `builtin-skill-store`, `builtin-agent-builder`,
+ * `builtin-group-agent-builder`, `builtin-group-management`, `agent-signal-review`,
  * `lobe-user-interaction`,
  * `lobe-local-system`, `lobe-browser`, `lobe-remote-device`, and the hidden system-only self-iteration tools),
  * see the denied-builtins section of
@@ -274,7 +276,7 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // API of the tool is blocked, the skill authoring APIs included. See the allowed-builtins section of
   // `shareGate/README.md`.
   SkillsManifest.identifier,
-  // `lobe-work`: on in every visitor run without a creator grant (see
+  // `builtin-work`: on in every visitor run without a creator grant (see
   // {@link AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS}). Its runtime takes the run
   // (operation, topic, tool call) from the execution context only, writes under
   // the share scope pinned to the visitor topic (`resolveRunWorkAccessScope`),
@@ -453,6 +455,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: AgentDocumentsManifest.identifier,
     manifest: AgentDocumentsManifest,
+    resolveManifest: resolveAgentDocumentsManifest,
     resolveRestrictedManifest: resolveAgentDocumentsRestrictedManifest,
     type: 'builtin',
   },
@@ -627,15 +630,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     type: 'builtin',
   },
   {
+    // Superseded by the artboard: offered only while the artboard flag is off
+    // (see `SUPERSEDED_TOOLS`). Stays registered so existing canvases keep rendering.
     identifier: CanvasManifest.identifier,
     manifest: CanvasManifest,
     type: 'builtin',
   },
   {
-    // Server tool discovery adds it to project conversations only; it has no
-    // client executor, so it must never be pinned or discovered.
-    discoverable: false,
-    hidden: true,
+    // Server tool discovery loads it up front in project conversations; anywhere
+    // else the activator enables it.
     identifier: ArtboardManifest.identifier,
     manifest: ArtboardManifest,
     type: 'builtin',
@@ -766,7 +769,9 @@ export const resolveUninstalledBuiltinTools = (
     ? tool?.uninstalledBuiltinToolsByWorkspace?.[workspaceId]
     : tool?.uninstalledBuiltinTools;
 
-  return stored === undefined ? defaultUninstalledBuiltinTools : stored;
+  return stored === undefined
+    ? defaultUninstalledBuiltinTools
+    : normalizeBuiltinToolIdentifiers(stored);
 };
 
 const builtinIdentifierSet = new Set(builtinTools.map((tool) => tool.identifier));

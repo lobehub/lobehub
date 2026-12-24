@@ -9,6 +9,8 @@ import type { LobeChatDatabase } from '@/database/type';
 import { FileService } from '@/server/services/file';
 
 export interface EvidenceFileMeta {
+  /** SHA-256 content hash of the stored file (`files.file_hash`), when known. */
+  fileHash: string | null;
   /** Intrinsic image height (px) from the upload's stored metadata, when known. */
   fileHeight: number | null;
   fileName: string | null;
@@ -50,6 +52,7 @@ export const createEvidenceFileResolver = (
 
   return async (fileId: string | null): Promise<EvidenceFileMeta> => {
     const empty: EvidenceFileMeta = {
+      fileHash: null,
       fileHeight: null,
       fileName: null,
       fileUrl: null,
@@ -63,6 +66,7 @@ export const createEvidenceFileResolver = (
 
       const metadata = file.metadata as { height?: unknown; width?: unknown } | null;
       const base: EvidenceFileMeta = {
+        fileHash: file.fileHash ?? null,
         fileHeight: dimension(metadata?.height),
         fileName: file.name ?? null,
         fileUrl: null,

@@ -30,9 +30,10 @@ const AGENT_NOTIFY: readonly HeteroOperationCapability[] = ['agent:notify'];
  * builder's dispute of one check in that same scoped round; the ruling comes
  * from the review panel, never from the token. `upload.createS3PreSignedUrl`
  * signs only a sized, reserved PUT under a content-addressed key.
- * `file.createFile` files what this token uploads as a private acceptance or
+ * `file.createFile` files what this token uploads as an acceptance or
  * tool-result attachment, kept out of the creator's library, folders and
- * knowledge bases, and `user.getUserState` (the report-language check) returns
+ * knowledge bases, and private unless the agent of a public agent's run uploads
+ * it on purpose, and `user.getUserState` (the report-language check) returns
  * only the response language to it.
  *
  * An external agent run (`agent:notify`) posts its own reply through

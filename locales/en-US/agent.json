@@ -1069,6 +1069,8 @@
   "share.visitor.profile.terms.uploadsOff": "Attachments are turned off.",
   "share.visitor.profile.terms.visibilityCreator": "The creator has turned on topic access and may read the messages in your topics.",
   "share.visitor.profile.terms.visibilityPrivate": "Only you can see your topics.",
+  "share.visitor.profile.terms.visitorCredits": "Replies use your personal or workspace credits. Check which credits the conversation uses before sending.",
+  "share.visitor.profile.visitorCredits": "Replies use your personal or workspace credits",
   "share.visitor.profile.works.desc": "Selected by the creator. See what this agent can deliver.",
   "share.visitor.profile.works.images_one": "{{count}} image",
   "share.visitor.profile.works.images_other": "{{count}} images",

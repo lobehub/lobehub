@@ -25,7 +25,7 @@ export const getNewAgentPlugins = (
 
   return [
     { identifier: 'lobe-image-generation', mode: 'auto' },
-    { identifier: 'lobe-video-generation', mode: 'auto' },
+    { identifier: 'builtin-video-generation', mode: 'auto' },
     { identifier: 'lobe-agent-documents', mode: 'auto' },
     { identifier: 'lobe-agent', mode: 'auto' },
   ];

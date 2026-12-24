@@ -12,7 +12,7 @@ import { formatDocumentId, inspectorChipStyles } from '../_styles';
 
 export const ReplaceDocumentContentInspector = memo<
   BuiltinInspectorProps<ReplaceDocumentContentArgs, ReplaceDocumentContentState>
->(({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
+>(({ args, partialArgs, pluginState, isArgumentsStreaming, isLoading }) => {
   const { t } = useTranslation('plugin');
 
   const id = args?.id || partialArgs?.id;
@@ -34,7 +34,11 @@ export const ReplaceDocumentContentInspector = memo<
       <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
         {t('builtins.lobe-agent-documents.apiName.replaceDocumentContent')}
       </span>
-      {id && <span className={styles.idChip}>{formatDocumentId(id)}</span>}
+      {pluginState?.title ? (
+        <span className={styles.chip}>{pluginState.title}</span>
+      ) : (
+        id && <span className={styles.idChip}>{formatDocumentId(id)}</span>
+      )}
       {typeof content === 'string' && content.length > 0 && (
         <>
           <span className={styles.separator}>·</span>

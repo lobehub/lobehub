@@ -2,10 +2,21 @@ import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gat
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkQueue } from '../../daemon/workQueue';
+import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { executeToolCall } from '../../tools';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
+
+const redeem = vi.hoisted(() => ({ managed: vi.fn(), own: vi.fn() }));
+vi.mock('@lobechat/device-control/run-credentials', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  redeemManagedRunCredentials: redeem.managed,
+  redeemOwnRunCredentials: redeem.own,
+}));
+vi.mock('../../device/agentRun', () => ({
+  spawnHeteroAgentRun: vi.fn().mockResolvedValue({ status: 'accepted' }),
+}));
 
 vi.mock('../../tools', () => ({
   executeToolCall: vi.fn().mockResolvedValue({ content: 'local tool ran', success: true }),
@@ -294,6 +305,58 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
     );
     expect(executeToolCall).toHaveBeenCalledTimes(1);
     expect(client.reportToolCallCompletion).not.toHaveBeenCalled();
+  });
+});
+
+describe('bindGatewayClientHandlers agent_run_request saved keys', () => {
+  const auth = { serverUrl: 'https://app.test', token: 'token' };
+  const dispatch = async (toolAuth: object | undefined) => {
+    const { client, handlers } = createClient();
+    Object.assign(client, { sendAgentRunAck: vi.fn() });
+    bindGatewayClientHandlers(
+      client as unknown as GatewayClient,
+      {
+        ...createContext(),
+        getToolAuth: () => toolAuth,
+      } as unknown as GatewayHandlerContext,
+    );
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      credentialTicket: 'ticket-1',
+      operationId: 'op-1',
+    });
+    return vi.mocked(spawnHeteroAgentRun).mock.calls[0];
+  };
+
+  beforeEach(() => {
+    vi.mocked(spawnHeteroAgentRun).mockClear();
+    redeem.managed.mockReset().mockResolvedValue({ GITHUB_TOKEN: 'managed' });
+    redeem.own.mockReset().mockResolvedValue({ GITHUB_TOKEN: 'own' });
+  });
+
+  it("redeems with the person's login on their own computer", async () => {
+    const call = await dispatch(auth);
+
+    expect(redeem.own).toHaveBeenCalledWith(
+      expect.objectContaining({ ...auth, ticket: 'ticket-1' }),
+    );
+    expect(redeem.managed).not.toHaveBeenCalled();
+    expect(JSON.stringify(call)).toContain('"GITHUB_TOKEN":"own"');
+  });
+
+  it('redeems with the device identity on a managed computer', async () => {
+    await dispatch(undefined);
+
+    expect(redeem.managed).toHaveBeenCalledWith(expect.objectContaining({ ticket: 'ticket-1' }));
+    expect(redeem.own).not.toHaveBeenCalled();
+  });
+
+  it('never redeems with an API key', async () => {
+    await dispatch({ ...auth, tokenType: 'apiKey' });
+
+    expect(spawnHeteroAgentRun).toHaveBeenCalled();
+    expect(redeem.own).not.toHaveBeenCalled();
+    expect(redeem.managed).not.toHaveBeenCalled();
   });
 });
 

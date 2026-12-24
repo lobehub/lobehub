@@ -2,6 +2,7 @@ import { ActivatorApiName, LobeActivatorIdentifier } from '@lobechat/builtin-too
 import {
   AgentDocumentsApiName,
   AgentDocumentsIdentifier,
+  LibraryKnowledgeApiName,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentManagementIdentifier } from '@lobechat/builtin-tool-agent-management';
 import { BrowserIdentifier } from '@lobechat/builtin-tool-browser';
@@ -57,12 +58,14 @@ describe('AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS', () => {
   });
 
   it('allowlists video generation but still requires the owner grant to dispatch it', () => {
-    expect(AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS.has('lobe-video-generation')).toBe(true);
-    expect(isShareBlockedBuiltinDispatch({}, 'lobe-video-generation', 'generateVideo')).toBe(true);
+    expect(AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS.has('builtin-video-generation')).toBe(true);
+    expect(isShareBlockedBuiltinDispatch({}, 'builtin-video-generation', 'generateVideo')).toBe(
+      true,
+    );
     expect(
       isShareBlockedBuiltinDispatch(
-        { toolGrants: [{ identifier: 'lobe-video-generation' }] },
-        'lobe-video-generation',
+        { toolGrants: [{ identifier: 'builtin-video-generation' }] },
+        'builtin-video-generation',
         'generateVideo',
       ),
     ).toBe(false);
@@ -281,6 +284,13 @@ describe('isShareBlockedBuiltinDispatch', () => {
         MemoryApiName.addContextMemory,
       ),
     ).toBe(true);
+  });
+
+  it('blocks every knowledge-base API of the merged documents tool, even when it is granted', () => {
+    const enabled = { toolGrants: [{ identifier: AgentDocumentsIdentifier }] };
+
+    for (const apiName of Object.values(LibraryKnowledgeApiName))
+      expect(isShareBlockedBuiltinDispatch(enabled, AgentDocumentsIdentifier, apiName)).toBe(true);
   });
 
   it('allows granted Agent Documents authoring APIs but blocks destructive and policy APIs', () => {

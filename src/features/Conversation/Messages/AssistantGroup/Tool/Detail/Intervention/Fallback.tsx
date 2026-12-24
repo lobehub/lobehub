@@ -4,13 +4,14 @@ import {
   LobeActivatorIdentifier,
 } from '@lobechat/builtin-tool-activator';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { ActionIcon, Avatar, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown, ChevronRight, Edit3Icon } from 'lucide-react';
-import { memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -20,11 +21,11 @@ import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
-import { dataSelectors, useConversationStore } from '../../../../../store';
 import Arguments from '../Arguments';
 import { useConnectorAccountNames } from '../useConnectorAccountNames';
 import ApprovalActions from './ApprovalActions';
 import KeyValueEditor from './KeyValueEditor';
+import { useStagedArguments } from './useStagedArguments';
 
 const styles = stylex.create({
   collapseHeader: {
@@ -68,35 +69,30 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     const approvalMode = useUserStore(toolInterventionSelectors.approvalMode);
     const [isEditing, setIsEditing] = useState(false);
     const [showArgs, setShowArgs] = useState(false);
-    const updatePluginArguments = useConversationStore((s) => s.updatePluginArguments);
-    const message = useConversationStore((s) => dataSelectors.getDbMessageById(id)(s));
-    const usesDurableServerClaim = Boolean(
-      message?.pluginIntervention?.operationId && message.pluginIntervention.batchId,
-    );
-    const [pendingEditedArguments, setPendingEditedArguments] = useState<
-      Record<string, unknown> | undefined
-    >();
-    const pendingEditedArgumentsRef = useRef<Record<string, unknown> | undefined>(undefined);
+    const { getStagedArguments, stageArguments, stagedArguments } = useStagedArguments(id);
 
     const pluginMeta = useToolStore(toolSelectors.getMetaById(identifier));
-    const isBuiltin = builtinToolIdentifiers.includes(identifier);
+    const builtinIdentifier = normalizeBuiltinToolIdentifier(identifier);
+    const isBuiltin = builtinToolIdentifiers.includes(builtinIdentifier);
 
     const toolTitle = isBuiltin
-      ? t(`builtins.${identifier}.title`, { defaultValue: identifier, ns: 'plugin' })
+      ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
       : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier);
 
     const actionTitle = isBuiltin
-      ? t(`builtins.${identifier}.apiName.${apiName}`, { defaultValue: apiName, ns: 'plugin' })
+      ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
+          defaultValue: apiName,
+          ns: 'plugin',
+        })
       : apiName;
 
     const parsedArgs = useMemo(
-      () => pendingEditedArguments ?? safeParseJSON(requestArgs || '') ?? {},
-      [pendingEditedArguments, requestArgs],
+      () => stagedArguments ?? safeParseJSON(requestArgs || '') ?? {},
+      [stagedArguments, requestArgs],
     );
     const renderedArgs = useMemo(
-      () =>
-        pendingEditedArguments ? JSON.stringify(pendingEditedArguments, null, 2) : requestArgs,
-      [pendingEditedArguments, requestArgs],
+      () => (stagedArguments ? JSON.stringify(stagedArguments, null, 2) : requestArgs),
+      [stagedArguments, requestArgs],
     );
     const argCount = typeof parsedArgs === 'object' ? Object.keys(parsedArgs).length : 0;
     // The parameters start collapsed, so the account a connector call acts as
@@ -139,26 +135,12 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     }, []);
 
     const handleFinish = useCallback(
-      async (editedObject: Record<string, any>) => {
-        if (!toolCallId) return;
-
-        try {
-          const newArgsString = JSON.stringify(editedObject, null, 2);
-
-          if (newArgsString !== requestArgs) {
-            if (usesDurableServerClaim) {
-              pendingEditedArgumentsRef.current = editedObject;
-              setPendingEditedArguments(editedObject);
-            } else {
-              await updatePluginArguments(toolCallId, editedObject, true);
-            }
-          }
-          setIsEditing(false);
-        } catch (error) {
-          console.error('Error stringifying arguments:', error);
-        }
+      (editedObject: Record<string, any>) => {
+        const changed = JSON.stringify(editedObject, null, 2) !== requestArgs;
+        stageArguments(changed ? editedObject : undefined);
+        setIsEditing(false);
       },
-      [requestArgs, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [requestArgs, stageArguments],
     );
 
     if (isEditing)
@@ -184,7 +166,7 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
           messageId={id}
           toolArgs={parsedArgs}
           toolCallId={toolCallId}
-          onBeforeApprove={() => pendingEditedArgumentsRef.current}
+          onBeforeApprove={getStagedArguments}
         />
       </Flexbox>
     );

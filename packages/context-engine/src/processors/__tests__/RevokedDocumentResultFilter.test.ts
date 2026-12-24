@@ -23,7 +23,7 @@ const readKnowledgeMessage = (fileIds: string[], overrides?: Record<string, unkn
   plugin: {
     apiName: 'readKnowledge',
     arguments: JSON.stringify({ fileIds }),
-    identifier: 'lobe-knowledge-base',
+    identifier: 'builtin-knowledge-base',
   },
   pluginState: { files: fileIds.map((fileId) => ({ fileId, filename: 'rules.md' })) },
   role: 'tool',
@@ -68,6 +68,20 @@ describe('RevokedDocumentResultFilter', () => {
     expect(tool.tool_call_id).toBe('call-read');
     expect(tool.plugin.apiName).toBe('readKnowledge');
     expect(result.metadata.revokedDocumentResultFilter).toEqual({ filteredMessages: 1 });
+  });
+
+  it('withholds a read recorded under the id the tool had before its rename', async () => {
+    const message = readKnowledgeMessage(['docs_deleted'], {
+      plugin: {
+        apiName: 'readKnowledge',
+        arguments: JSON.stringify({ fileIds: ['docs_deleted'] }),
+        identifier: 'lobe-knowledge-base',
+      },
+    });
+
+    expect(collectDocumentReads([message])).toEqual([{ documentId: 'docs_deleted' }]);
+    const result = await run([message], ['docs_deleted']);
+    expect(result.messages[0].content).toBe(formatRevokedDocumentResult(['docs_deleted']));
   });
 
   it('withholds a readDocument result addressed by binding id', async () => {
@@ -120,7 +134,7 @@ describe('RevokedDocumentResultFilter', () => {
     const result = await run(
       [
         readKnowledgeMessage(['docs_deleted'], {
-          plugin: { apiName: 'readKnowledge', identifier: 'lobe-knowledge-base' },
+          plugin: { apiName: 'readKnowledge', identifier: 'builtin-knowledge-base' },
         }),
       ],
       ['docs_deleted'],
@@ -151,6 +165,19 @@ describe('RevokedDocumentResultFilter — read route', () => {
     expect(result.messages[1].content).not.toContain(RULE);
     expect(result.messages[1].content).toContain('<revoked_document_content>');
   });
+
+  it('judges a readDocument that went through a knowledge base like readKnowledge', async () => {
+    const read = { ...readDocumentMessage('docs_kb'), pluginState: { source: 'library' } };
+    const filter = (reads: { agentDocumentReadIds?: string[]; documentIds: string[] }) =>
+      new RevokedDocumentResultFilter({ revokedDocumentReads: [reads] }).process(
+        createContext([read]),
+      );
+
+    const kept = await filter({ agentDocumentReadIds: ['docs_kb'], documentIds: [] });
+    expect(kept.messages[0].content).toContain(RULE);
+    const revoked = await filter({ documentIds: ['docs_kb'] });
+    expect(revoked.messages[0].content).not.toContain(RULE);
+  });
 });
 
 describe('RevokedDocumentResultFilter — group topics', () => {
@@ -161,7 +188,7 @@ describe('RevokedDocumentResultFilter — group topics', () => {
       content: '',
       id: 'a-call',
       role: 'assistant',
-      tools: [{ apiName: 'readKnowledge', id: 'call-a', identifier: 'lobe-knowledge-base' }],
+      tools: [{ apiName: 'readKnowledge', id: 'call-a', identifier: 'builtin-knowledge-base' }],
     },
     {
       ...readKnowledgeMessage(['docs_rule']),
@@ -176,7 +203,7 @@ describe('RevokedDocumentResultFilter — group topics', () => {
       content: '',
       id: 'c-call',
       role: 'assistant',
-      tools: [{ apiName: 'readKnowledge', id: 'call-c', identifier: 'lobe-knowledge-base' }],
+      tools: [{ apiName: 'readKnowledge', id: 'call-c', identifier: 'builtin-knowledge-base' }],
     },
     { ...readKnowledgeMessage(['docs_rule']), id: 'c-tool', tool_call_id: 'call-c' },
   ];
@@ -214,7 +241,7 @@ describe('collectDocumentReads', () => {
       {
         agentId: 'agt_a',
         role: 'assistant',
-        tools: [{ apiName: 'readKnowledge', id: 'call-a', identifier: 'lobe-knowledge-base' }],
+        tools: [{ apiName: 'readKnowledge', id: 'call-a', identifier: 'builtin-knowledge-base' }],
       },
       { ...readKnowledgeMessage(['docs_a']), tool_call_id: 'call-a' },
       { ...readKnowledgeMessage(['docs_b']), agentId: 'agt_b', tool_call_id: 'call-b' },
@@ -252,7 +279,7 @@ describe('collectDocumentReads', () => {
       apiName: 'readKnowledge',
       arguments: JSON.stringify({ fileIds: [id] }),
       id: `call-${id}`,
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
       result: { content: RULE, id: `res-${id}` },
     });
     const reads = collectDocumentReads([
@@ -287,7 +314,7 @@ describe('collectDocumentReads', () => {
               {
                 apiName: 'readKnowledge',
                 arguments: JSON.stringify({ fileIds: ['docs_c'] }),
-                identifier: 'lobe-knowledge-base',
+                identifier: 'builtin-knowledge-base',
                 result: { state: { files: [{ fileId: 'docs_d' }] } },
               },
               {
@@ -305,7 +332,7 @@ describe('collectDocumentReads', () => {
         plugin: {
           apiName: 'readKnowledge',
           arguments: 'not json',
-          identifier: 'lobe-knowledge-base',
+          identifier: 'builtin-knowledge-base',
         },
       }),
     ]);

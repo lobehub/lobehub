@@ -46,6 +46,8 @@ const log = debug('lobe-server:hetero-tool-bridge');
  * anchored to a native run's messages). They stay out of the bridge.
  */
 const EXCLUDED_BUILTIN_IDS = new Set([
+  // A CLI agent drives artboards with `lh artboard`.
+  'builtin-artboard',
   'claude-code',
   'lobe-activator',
   'lobe-agent',
@@ -53,7 +55,7 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-canvas',
   'lobe-cloud-sandbox',
   'lobe-local-system',
-  'lobe-page-agent',
+  'builtin-page-agent',
   'lobe-remote-device',
   'builtin-skills',
   // The skills tool before its rename; never registered, kept so a stray id stays excluded.
@@ -114,6 +116,8 @@ export type HeteroToolSearchResult =
 export interface HeteroToolExecResult {
   content: string;
   error?: { message: string; type?: string };
+  /** Pictures the tool returned for a model that can see; the producer downloads them. */
+  images?: { url: string }[];
   success: boolean;
 }
 
@@ -786,9 +790,19 @@ const buildConnectorContext = (
     workspaceId,
   });
 
+/** `state.images`, where a tool puts what the context engine shows a vision model. */
+const toResultImages = (state: unknown): { url: string }[] => {
+  const images = (state as { images?: unknown } | null | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image: { url?: unknown } | null) =>
+    typeof image?.url === 'string' && image.url ? { url: image.url } : [],
+  );
+};
+
 const toExecResult = (result: {
   content?: unknown;
   error?: { message?: string; type?: string } | unknown;
+  state?: unknown;
   success?: boolean;
 }): HeteroToolExecResult => {
   const content =
@@ -801,5 +815,6 @@ const toExecResult = (result: {
       success: false,
     };
   }
-  return { content, success: true };
+  const images = toResultImages(result.state);
+  return { content, ...(images.length > 0 && { images }), success: true };
 };

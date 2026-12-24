@@ -1,5 +1,6 @@
 #include <napi.h>
 
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
 #include <cmath>
@@ -628,6 +629,10 @@ Napi::Value ScreenLockedJs(const Napi::CallbackInfo &info) {
   return Napi::Boolean::New(info.Env(), IsScreenLocked());
 }
 
+Napi::Value DisplayAsleepJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), CGDisplayIsAsleep(CGMainDisplayID()));
+}
+
 Napi::Value DeclareUserActivityJs(const Napi::CallbackInfo &info) {
   return Napi::Boolean::New(info.Env(), DeclareUserActivity());
 }
@@ -682,6 +687,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("pasteboardReadsSilently", Napi::Function::New(env, PasteboardReadsSilentlyJs));
   exports.Set("writePasteboard", Napi::Function::New(env, WritePasteboardJs));
   exports.Set("screenLocked", Napi::Function::New(env, ScreenLockedJs));
+  exports.Set("displayAsleep", Napi::Function::New(env, DisplayAsleepJs));
   exports.Set("declareUserActivity", Napi::Function::New(env, DeclareUserActivityJs));
   exports.Set("typeText", Napi::Function::New(env, TypeTextJs));
   exports.Set("tapKey", Napi::Function::New(env, TapKeyJs));

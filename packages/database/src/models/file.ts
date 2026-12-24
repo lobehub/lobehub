@@ -1,8 +1,9 @@
-import type { FileAccessScope, QueryFileListParams } from '@lobechat/types';
+import type { FileAccessScope, FileRef, QueryFileListParams } from '@lobechat/types';
 import {
   FileSource,
   FilesTabs,
   getAgentShareFileProvenance,
+  LIBRARY_HIDDEN_FILE_SOURCES,
   ordinaryFileAccessScope,
   SortType,
 } from '@lobechat/types';
@@ -12,12 +13,14 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   ilike,
   inArray,
   isNull,
   like,
   ne,
   notExists,
+  notInArray,
   or,
   sql,
   sum,
@@ -50,10 +53,14 @@ import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
+  libraryOwnedFile,
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
+  visitorFileId,
+  visitorOwnsFile,
 } from '../utils/fileVisibility';
+import type { VisitorFileOwner } from '../utils/visitorFile';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -99,10 +106,26 @@ export class FileModel {
     });
   }
 
+  static async getFileForProxy(db: LobeChatDatabase, id: string) {
+    const [file] = await db
+      .select({ ...getTableColumns(files), visitorFileId: visitorFileId() })
+      .from(files)
+      .where(eq(files.id, id));
+    return file;
+  }
+
   create = async (
-    params: Omit<NewFile, 'id' | 'userId'> & {
+    {
+      ref,
+      ...params
+    }: Omit<NewFile, 'id' | 'refId' | 'refType' | 'userId'> & {
       id?: string;
       knowledgeBaseId?: string;
+      /**
+       * What the file belongs to. Upload paths require it (`FileService`, the
+       * `file.createFile` procedure); a row written without one is treated as library.
+       */
+      ref?: FileRef;
       parentId?: string;
     },
     insertToGlobalFiles?: boolean,
@@ -144,7 +167,17 @@ export class FileModel {
         .values(
           buildWorkspacePayload(
             { userId: this.userId, workspaceId: this.workspaceId },
-            { ...params },
+            {
+              ...params,
+              metadata: ref?.kind
+                ? {
+                    ...(params.metadata as Record<string, unknown> | undefined),
+                    refKind: ref.kind,
+                  }
+                : params.metadata,
+              refId: ref?.id ?? null,
+              refType: ref?.type ?? null,
+            },
           ),
         )
         .returning()) as FileItem[];
@@ -170,6 +203,42 @@ export class FileModel {
       ? executeInTransaction(trx)
       : this.db.transaction(executeInTransaction));
     return { id: result.id };
+  };
+
+  /**
+   * 存到云盘: makes attachments the caller uploaded library material, so they
+   * list in the Drive. Only the uploader can move a file; another member's
+   * attachment stays theirs.
+   *
+   * A source that hides a file from the library also ties it to its former
+   * ref's cleanup (an agent document's upload, a tool result), so it is
+   * cleared; a generated file keeps its source and is protected by its ref
+   * type instead. Files of a system object (`other`: artboards, canvases,
+   * recordings, skills…) stay with it: that object finds them by source.
+   *
+   * @returns the ids that moved
+   */
+  moveToLibrary = async (fileIds: string[]): Promise<string[]> => {
+    if (fileIds.length === 0) return [];
+
+    const rows = await this.db
+      .update(files)
+      .set({
+        refId: null,
+        refType: 'library',
+        source: sql`CASE WHEN ${inArray(files.source, LIBRARY_HIDDEN_FILE_SOURCES)} THEN NULL ELSE ${files.source} END`,
+      })
+      .where(
+        and(
+          this.ownership(),
+          inArray(files.id, fileIds),
+          eq(files.userId, this.userId),
+          notInArray(files.refType, ['library', 'other']),
+        ),
+      )
+      .returning({ id: files.id });
+
+    return rows.map((row) => row.id);
   };
 
   createGlobalFile = async (file: Omit<NewGlobalFile, 'id' | 'userId'>) => {
@@ -409,6 +478,7 @@ export class FileModel {
       q ? ilike(files.name, `%${q}%`) : undefined,
       this.ownership(callerAgentVisibility),
       visibility ? eq(files.visibility, visibility) : undefined,
+      knowledgeBaseId ? undefined : libraryOwnedFile(files.refType),
       or(
         libraryVisibleFile(files.source, files.metadata),
         and(
@@ -452,6 +522,7 @@ export class FileModel {
         fileType: files.fileType,
         id: files.id,
         name: files.name,
+        refType: files.refType,
         size: files.size,
         updatedAt: files.updatedAt,
         uploader: {
@@ -617,8 +688,13 @@ export class FileModel {
    * the given topic. Combines two associations and de-duplicates by file id:
    * - files attached to messages inside the topic (`messages_files`)
    * - files attached to the session that owns the topic (`files_to_sessions`)
+   * A visitor-funded run can only mount the visitor's attachments on that topic,
+   * never the creator's session or the rest of the visitor's workspace.
    */
-  findFilesToInitInSandbox = async (topicId: string): Promise<SandboxInitFileItem[]> => {
+  findFilesToInitInSandbox = async (
+    topicId: string,
+    attachmentOwner?: VisitorFileOwner,
+  ): Promise<SandboxInitFileItem[]> => {
     const columns = {
       fileType: files.fileType,
       id: files.id,
@@ -633,13 +709,27 @@ export class FileModel {
         .from(messagesFiles)
         .innerJoin(messages, eq(messagesFiles.messageId, messages.id))
         .innerJoin(files, eq(messagesFiles.fileId, files.id))
-        .where(and(eq(messages.topicId, topicId), eq(messagesFiles.userId, this.userId))),
-      this.db
-        .select(columns)
-        .from(filesToSessions)
-        .innerJoin(topics, eq(topics.sessionId, filesToSessions.sessionId))
-        .innerJoin(files, eq(filesToSessions.fileId, files.id))
-        .where(and(eq(topics.id, topicId), eq(filesToSessions.userId, this.userId))),
+        .where(
+          and(
+            eq(messages.topicId, topicId),
+            eq(messagesFiles.userId, this.userId),
+            // A creator-owned relation is not a grant to read the visitor's file.
+            attachmentOwner
+              ? visitorOwnsFile(attachmentOwner)
+              : or(
+                  eq(files.userId, this.userId),
+                  and(eq(files.workspaceId, messages.workspaceId), eq(files.visibility, 'public')),
+                ),
+          ),
+        ),
+      attachmentOwner
+        ? []
+        : this.db
+            .select(columns)
+            .from(filesToSessions)
+            .innerJoin(topics, eq(topics.sessionId, filesToSessions.sessionId))
+            .innerJoin(files, eq(filesToSessions.fileId, files.id))
+            .where(and(eq(topics.id, topicId), eq(filesToSessions.userId, this.userId))),
     ]);
 
     const deduped = new Map<string, SandboxInitFileItem>();

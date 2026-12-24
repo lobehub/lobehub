@@ -497,13 +497,13 @@ describe('agentBuilderRuntime', () => {
 
       const runtime = createRuntime();
       const result = await runtime.installPlugin(
-        { identifier: 'lobe-calculator', source: 'official' },
+        { identifier: 'builtin-calculator', source: 'official' },
         { editingAgentId: 'agent-1', toolManifestMap: {} },
       );
 
       expect(result.success).toBe(true);
       expect(mockUpdateConfig).toHaveBeenCalledWith('agent-1', {
-        plugins: [{ builtinOverride: true, identifier: 'lobe-calculator', mode: 'auto' }],
+        plugins: [{ builtinOverride: true, identifier: 'builtin-calculator', mode: 'auto' }],
       });
     });
 

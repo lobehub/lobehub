@@ -27,7 +27,7 @@ describe('identities list loader wiring', () => {
     const routes = flatten(desktopRoutes).filter(
       (r) =>
         r.path === 'identities' &&
-        // The old `/memory/identities` URLs only forward to Settings.
+        // The old `/settings/memory/identities` URLs only forward to it.
         (r.element as { type?: unknown } | undefined)?.type !== LegacyMemoryRedirect,
     );
 

@@ -6,7 +6,11 @@ import type {
   AgentShareDisclosureAuthorizationSnapshot,
   AgentShareVisibilityAuthorizationSnapshot,
 } from '@lobechat/types';
-import { isLiveAgentShareVisibility } from '@lobechat/types';
+import {
+  isLiveAgentShareVisibility,
+  normalizeBuiltinToolIdentifiers,
+  normalizeShareToolGrants,
+} from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
 import type { AgentShareConfig } from '../schemas';
@@ -69,10 +73,12 @@ const capabilitiesSnapshot = (
     autoGrantAgentTools,
     // A declined identifier only keeps one out of the automatic grants; with those off, declining
     // a "new on this Agent" prompt grants and revokes nothing.
-    declinedGrantIds: autoGrantAgentTools ? sorted(share.shareConfig?.declinedGrantIds) : [],
+    declinedGrantIds: autoGrantAgentTools
+      ? sorted(normalizeBuiltinToolIdentifiers(share.shareConfig?.declinedGrantIds ?? []))
+      : [],
     shareId: share.id,
     skillGrants: sorted(share.shareConfig?.skillGrants),
-    toolGrants: [...(share.shareConfig?.toolGrants ?? [])]
+    toolGrants: normalizeShareToolGrants(share.shareConfig?.toolGrants ?? [])
       .map((grant) => ({
         identifier: grant.identifier,
         ...(grant.apis && { apis: sorted(grant.apis) }),

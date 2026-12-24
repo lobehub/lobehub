@@ -307,6 +307,43 @@ describe('cloudSandboxRuntime', () => {
     });
   });
 
+  it.each([null, 'visitor-space'])(
+    'keeps the creator session but puts visitor-funded files in %s',
+    async (workspaceId) => {
+      const { FileService } = await import('@/server/services/file');
+      const { cloudSandboxRuntime } = await import('../cloudSandbox');
+      await cloudSandboxRuntime.factory(
+        buildContext({
+          agentShareVisitor: {
+            shareId: 'share-1',
+            visitorScope: { provider: 'provider', workspaceId },
+            visitorUserId: 'visitor-1',
+          },
+          workspaceId: 'creator-space',
+        }),
+      );
+      expect(FileService).toHaveBeenCalledWith(
+        expect.anything(),
+        'visitor-1',
+        workspaceId ?? undefined,
+      );
+      expect(mocks.createSandboxService).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentShareVisitor: undefined,
+          userId: 'user-1',
+          visitorFileOwner: { userId: 'visitor-1', workspaceId: workspaceId ?? undefined },
+        }),
+      );
+      expect(mocks.resolveSandboxSessionConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isShareVisitorRun: true,
+          userId: 'user-1',
+          workspaceId: 'creator-space',
+        }),
+      );
+    },
+  );
+
   it('passes no agentShareVisitor to the sandbox service for ordinary runs', async () => {
     const { cloudSandboxRuntime } = await import('../cloudSandbox');
     await cloudSandboxRuntime.factory(buildContext());

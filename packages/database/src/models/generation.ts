@@ -10,6 +10,7 @@ import type {
   VideoGenerationTaskMetadata,
 } from '@lobechat/types';
 import { FileSource } from '@lobechat/types';
+import { toRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 import { and, count, desc, eq, exists, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
@@ -17,6 +18,7 @@ import pMap from 'p-map';
 import { FileService } from '@/server/services/file';
 
 import type { NewFile } from '../schemas';
+import { asyncTasks } from '../schemas/asyncTask';
 import { files } from '../schemas/file';
 import type {
   GenerationBatchItem,
@@ -61,7 +63,7 @@ export class GenerationModel {
     this.userId = userId;
     this.workspaceId = workspaceId;
     this.fileModel = new FileModel(db, userId, workspaceId);
-    this.fileService = new FileService(db, userId);
+    this.fileService = new FileService(db, userId, workspaceId);
   }
 
   private ownership = () =>
@@ -88,16 +90,20 @@ export class GenerationModel {
       ),
     );
 
-  private async findTopicVisibilityByGenerationId(id: string, trx: Transaction) {
+  private async findFileAccess(id: string, trx: Transaction) {
     const [result] = await trx
-      .select({ visibility: generationTopics.visibility })
+      .select({
+        visibility: generationTopics.visibility,
+        visitorFile: sql<boolean>`COALESCE(jsonb_exists(${asyncTasks.metadata} -> 'spendOrigin', 'visitorShare'), false)`,
+      })
       .from(generations)
       .innerJoin(generationBatches, eq(generationBatches.id, generations.generationBatchId))
       .innerJoin(generationTopics, eq(generationTopics.id, generationBatches.generationTopicId))
+      .leftJoin(asyncTasks, eq(asyncTasks.id, generations.asyncTaskId))
       .where(and(eq(generations.id, id), this.ownership()))
       .limit(1);
 
-    return result?.visibility;
+    return result;
   }
 
   async create(value: Omit<NewGeneration, 'userId'>): Promise<GenerationItem> {
@@ -258,19 +264,25 @@ export class GenerationModel {
     log('Creating generation asset and file with transaction: %s', id);
 
     return await this.db.transaction(async (tx: Transaction) => {
-      const topicVisibility = await this.findTopicVisibilityByGenerationId(id, tx);
-      if (!topicVisibility) return;
+      const access = await this.findFileAccess(id, tx);
+      if (!access?.visibility) return;
 
-      // Since duplicates are very rare, we always create globalFile - checking existence first would be wasteful
+      // Visitor media, including individual layers, must stay out of global hash deduplication.
       const createFile = (value: Omit<NewFile, 'id' | 'userId'>) =>
         this.fileModel.create(
           {
             ...value,
+            ref: { id, type: 'generation' },
             parentId: value.parentId ?? undefined,
             source,
-            ...(this.workspaceId ? { visibility: topicVisibility } : {}),
+            ...(this.workspaceId && { visibility: access.visibility }),
+            ...(access.visitorFile && {
+              fileHash: null,
+              metadata: { ...toRecord(value.metadata), visitorFile: true },
+              visibility: 'private',
+            }),
           },
-          true,
+          !access.visitorFile,
           tx,
         );
 
@@ -411,6 +423,9 @@ export class GenerationModel {
   async transformGeneration(generation: GenerationWithAsyncTask): Promise<Generation> {
     // Process asset URLs if they exist, following the same logic as in generationBatch.ts
     const asset = generation.asset as ImageGenerationAsset | VideoGenerationAsset | null;
+    const taskMetadata = generation.asyncTask?.metadata as
+      VideoGenerationTaskMetadata | null | undefined;
+    const visitor = taskMetadata?.spendOrigin?.visitorShare;
     const musicAsset = asset?.type === 'audio' ? (asset as unknown as MusicGenerationAsset) : null;
     if (musicAsset?.url) {
       // Songs have no thumbnail: resolve the audio and the optional cover art
@@ -425,10 +440,9 @@ export class GenerationModel {
       if (coverUrl) musicAsset.coverUrl = coverUrl;
     } else if (asset && asset.url && asset.thumbnailUrl) {
       const urlPromises: Promise<string>[] = [
-        this.fileService.getFileAccessUrl({
-          fileId: generation.fileId ?? undefined,
-          url: asset.url,
-        }),
+        visitor && generation.fileId
+          ? Promise.resolve(this.fileService.getVisitorFileAccessUrl(generation.fileId))
+          : this.fileService.getFileAccessUrl({ fileId: generation.fileId, url: asset.url }),
         this.fileService.getFullFileUrl(asset.thumbnailUrl),
       ];
 
@@ -448,7 +462,9 @@ export class GenerationModel {
               async (layer) => ({
                 ...layer,
                 thumbnailUrl: await this.fileService.getFullFileUrl(layer.thumbnailUrl),
-                url: await this.fileService.getFullFileUrl(layer.url),
+                url: visitor
+                  ? this.fileService.getVisitorFileAccessUrl(layer.fileId)
+                  : await this.fileService.getFullFileUrl(layer.url),
               }),
               { concurrency: LAYER_URL_CONCURRENCY },
             )
@@ -462,9 +478,7 @@ export class GenerationModel {
       if (layers) imageAsset.layers = layers;
     }
 
-    const previousGenerationId = (
-      generation.asyncTask?.metadata as VideoGenerationTaskMetadata | null | undefined
-    )?.previousGenerationId;
+    const previousGenerationId = taskMetadata?.previousGenerationId;
 
     // Build the Generation object following the same structure as in generationBatch.ts
     const result: Generation = {

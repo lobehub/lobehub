@@ -195,6 +195,19 @@ describe('heterogeneousAgentExecutor run fee', () => {
     expect(mockFinishFee).not.toHaveBeenCalled();
   });
 
+  it('does not start the CLI when the Workspace already runs as many tasks as it may', async () => {
+    mockBeginFee.mockRejectedValue(new Error(ChatErrorType.AgentConcurrencyLimitExceeded));
+
+    await executeHeterogeneousAgent(() => createMockStore(), defaultParams);
+
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(mockUpdateMessageError).toHaveBeenCalledWith(
+      'ast-initial',
+      expect.objectContaining({ type: ChatErrorType.AgentConcurrencyLimitExceeded }),
+      expect.anything(),
+    );
+  });
+
   it('still runs when the fee hold fails for another reason', async () => {
     mockBeginFee.mockRejectedValue(new Error('No "mutation"-procedure on path'));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -13,7 +13,7 @@ import { shinyTextStyles } from '@/styles';
 import { useDensity } from '@/styles/density';
 import { sx } from '@/styles/sx';
 
-import { getToolDisplayName } from '../../toolDisplayNames';
+import { getBuiltinApiLabel, getToolDisplayName } from '../../toolDisplayNames';
 import { extractToolKeyword, getShellCommandTitle } from './extractToolKeyword';
 
 export const styles = stylex.create({
@@ -94,7 +94,12 @@ const ToolTitle = memo<ToolTitleProps>(
     // `builtins.<identifier>.apiName.<apiName>`; everything else falls back to
     // the workflow-summary display name (MCP short labels / title-cased
     // apiName), prefixed with the plugin title when we actually know it.
-    const actionLabel = t(`builtins.${identifier}.apiName.${apiName}`, { defaultValue: '' });
+    const actionLabel = getBuiltinApiLabel(
+      (key) => t(key as any, { defaultValue: '' }) as string,
+      identifier,
+      apiName,
+      isLoading,
+    );
 
     const effectiveArgs = args ?? partialArgs;
     const keyword = useMemo(() => extractToolKeyword(effectiveArgs), [effectiveArgs]);
@@ -176,7 +181,7 @@ const ToolTitle = memo<ToolTitleProps>(
                       <Icon icon={ChevronRight} />
                     </>
                   )}
-                  <span>{getToolDisplayName(apiName)}</span>
+                  <span>{getToolDisplayName(apiName, { identifier, isRunning: isLoading })}</span>
                 </>
               )}
             </span>
