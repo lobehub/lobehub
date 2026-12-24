@@ -57,6 +57,9 @@ vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   afterUnscoped: vi.fn(),
 }));
 
+// Every case assembles whole turns against the database.
+vi.setConfig({ testTimeout: 30_000 });
+
 const userId = 'user_turn_context';
 const agentId = 'agt_turn_context';
 const topicId = 'tpc_turn_context';
