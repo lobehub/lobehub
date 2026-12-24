@@ -248,8 +248,7 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
-  // The engine names the new model for the answer the old one was still writing.
-  it.fails('keeps the model of the answer that was being written', async () => {
+  it('keeps the model of the answer that was being written', async () => {
     const turnId = await switchDuringAnswer();
     const answers = (await rows()).filter(({ role }) => role === 'assistant');
     const [{ cost }] = await db
