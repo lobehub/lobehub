@@ -1,7 +1,7 @@
 /**
  * Completion Agent Signal source events.
  */
-import { getLlmCallCount } from '@lobechat/agent-runtime';
+import { type AgentState, getLlmCallCount } from '@lobechat/agent-runtime';
 import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 
@@ -33,6 +33,10 @@ export const isAgentShareRun = (
   state:
     { principal?: { actor?: { shareVisitor?: { visitorUserId?: string } } } } | undefined | null,
 ): boolean => Boolean(state?.principal?.actor?.shareVisitor?.visitorUserId);
+
+/** Neither kind of visitor should trigger effects attributed to the owner. */
+export const isVisitorRun = (state: Pick<AgentState, 'principal'> | undefined | null) =>
+  isAgentShareRun(state) || !!state?.principal?.actor?.isolatedVisitorUserId;
 
 const toAgentSignalSnapshotEvents = (
   emission: Awaited<ReturnType<typeof emitAgentSignalSourceEvent>> | undefined,
@@ -71,9 +75,9 @@ export async function emitSignalEvents(
     // telemetry for a run an anonymous link visitor triggered. Suppress the
     // whole emission rather than merely re-scoping it: a share visitor has no
     // Agent Signal identity of its own to attribute this to.
-    if (isAgentShareRun(state)) {
+    if (isVisitorRun(state)) {
       log(
-        '[completion-lifecycle] skip agent signal emission for share visitor run op=%s reason=%s',
+        '[completion-lifecycle] skip agent signal emission for visitor run op=%s reason=%s',
         operationId,
         reason,
       );

@@ -36,7 +36,7 @@ import { scheduleOperationClassification } from './operationAnalysis';
 import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
 import { type OperationStartParams, reportRunMeterEnd, toRunMeterStart } from './runMeter';
-import { emitSignalEvents, isAgentShareRun } from './signals';
+import { emitSignalEvents, isAgentShareRun, isVisitorRun } from './signals';
 import type {
   CompleteOperationOptions,
   CompletionLifecycleDeps,
@@ -53,7 +53,7 @@ export {
   findLastAssistantMessage,
   normalizeCompletionMessages,
 } from './messageContent';
-export { isAgentShareRun } from './signals';
+export { isAgentShareRun, isVisitorRun } from './signals';
 export type {
   CompleteOperationOptions,
   OperationCompletionInput,
@@ -591,7 +591,7 @@ export class CompletionLifecycle {
         isSuccessLikeCompletionReason(reason) &&
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         void this.recallUserOnCompletion(operationId, event, runOrigin).catch((error) =>
           log('[%s] Completion notification failed (non-fatal): %O', operationId, error),
@@ -607,7 +607,7 @@ export class CompletionLifecycle {
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
         !runOrigin.signal &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         const onTopicRunSettled = this.onTopicRunSettled;
         after(() => onTopicRunSettled({ operationId, topicId: settledTopicId }));
@@ -621,7 +621,7 @@ export class CompletionLifecycle {
         runOrigin.lineage?.isSubAgent !== true &&
         runOrigin.lineage?.orchestrationRole !== 'member' &&
         !runOrigin.signal &&
-        !isAgentShareRun(state)
+        !isVisitorRun(state)
       ) {
         scheduleOperationClassification({
           agentId: runOrigin.agentId || undefined,
