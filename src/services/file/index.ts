@@ -10,7 +10,7 @@ import {
   type CheckFileHashResult,
   type FileItem,
   type FileListItem,
-  type FileUploadOwner,
+  type FileUploadRef,
   type KnowledgeItemStatus,
   type QueryFileListParams,
   type QueryFileListSchemaType,
@@ -25,8 +25,8 @@ interface CreateFileParams extends Omit<UploadFileParams, 'hash' | 'url'> {
   /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
   hash: string;
   knowledgeBaseId?: string;
-  owner?: FileUploadOwner;
   parentId?: string;
+  ref?: FileUploadRef;
   url: string;
   visibility?: 'private' | 'public';
 }
@@ -44,7 +44,7 @@ export class FileService {
        * What the upload belongs to; files filed into a library or folder are library
        * material. Omitted, the server takes it from `source`, else library material.
        */
-      owner?: FileUploadOwner;
+      ref?: FileUploadRef;
       parentId?: string;
       url: string;
       /**

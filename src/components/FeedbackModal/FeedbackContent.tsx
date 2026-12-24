@@ -61,7 +61,7 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
       try {
         const result = await uploadWithProgress({
           file,
-          owner: { kind: 'feedback', type: 'other' },
+          ref: { kind: 'feedback', type: 'other' },
         });
         if (result?.url) {
           setScreenshotUrl(result.url);

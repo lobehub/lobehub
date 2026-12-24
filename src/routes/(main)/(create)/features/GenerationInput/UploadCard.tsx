@@ -218,7 +218,7 @@ const UploadCard = memo<UploadCardProps>(
         try {
           const result = await uploadWithProgress({
             file,
-            owner: { type: 'generation' },
+            ref: { type: 'generation' },
             onStatusUpdate: () => {},
             skipCheckFileType: true,
           });

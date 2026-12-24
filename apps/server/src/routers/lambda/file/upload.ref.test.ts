@@ -57,7 +57,7 @@ vi.mock('@/server/services/fileUpload', () => ({
 
 const upload = {
   fileType: 'image/png',
-  hash: 'owner-hash',
+  hash: 'ref-hash',
   metadata: {},
   name: 'photo.png',
   size: 100,
@@ -72,9 +72,9 @@ const personalContext = { userId: 'user-1' } as unknown as LambdaContext;
 
 const caller = () => uploadRouter.createCaller(personalContext);
 
-const storedOwner = () => mocks.create.mock.calls[0][0].owner;
+const storedRef = () => mocks.create.mock.calls[0][0].ref;
 
-describe('uploadRouter.createFile owner', () => {
+describe('uploadRouter.createFile ref', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.checkHash.mockResolvedValue({ isExist: false });
@@ -83,7 +83,7 @@ describe('uploadRouter.createFile owner', () => {
     mocks.findById.mockResolvedValue({ fileHash: upload.hash });
   });
 
-  it('files the same bytes again for a new owner instead of returning the earlier upload', async () => {
+  it('files the same bytes again for a new ref instead of returning the earlier upload', async () => {
     // The same object was uploaded into a chat; uploading it into the Drive is
     // not a retry of that upload, even though every other field matches.
     mocks.checkHash.mockResolvedValue({ isExist: true, url: upload.url });
@@ -93,52 +93,52 @@ describe('uploadRouter.createFile owner', () => {
       id: 'settled-file-id',
       metadata: upload.metadata,
       name: upload.name,
-      ownerType: 'message',
+      refType: 'message',
       parentId: null,
       size: upload.size,
       source: null,
       url: upload.url,
     });
 
-    const result = await caller().createFile({ ...upload, owner: { type: 'library' } });
+    const result = await caller().createFile({ ...upload, ref: { type: 'library' } });
 
     expect(result.id).toBe('file-1');
-    expect(storedOwner()).toEqual({ type: 'library' });
+    expect(storedRef()).toEqual({ type: 'library' });
   });
 
-  it('stores the owner the upload names, with its kind', async () => {
-    await caller().createFile({ ...upload, owner: { kind: 'agent', type: 'avatar' } });
+  it('stores the ref the upload names, with its kind', async () => {
+    await caller().createFile({ ...upload, ref: { kind: 'agent', type: 'avatar' } });
 
-    expect(storedOwner()).toEqual({ kind: 'agent', type: 'avatar' });
+    expect(storedRef()).toEqual({ kind: 'agent', type: 'avatar' });
   });
 
-  it('takes the owner from the source when an upload names none', async () => {
+  it('takes the ref from the source when an upload names none', async () => {
     // An operation-token tool-result upload, or a chat attachment from an older client.
     await caller().createFile({ ...upload, source: 'chat-attachment' });
 
-    expect(storedOwner()).toEqual({ type: 'message' });
+    expect(storedRef()).toEqual({ type: 'message' });
   });
 
-  it('treats an upload that names no owner as library material', async () => {
+  it('treats an upload that names no ref as library material', async () => {
     await caller().createFile(upload);
 
-    expect(storedOwner()).toEqual({ type: 'library' });
+    expect(storedRef()).toEqual({ type: 'library' });
   });
 
-  it('refuses an owner id, which only the server binds', async () => {
-    // What a client could send over the wire; the input type has no owner id.
+  it('refuses a ref id, which only the server binds', async () => {
+    // What a client could send over the wire; the input type has no ref id.
     const forged = {
       ...upload,
-      owner: { id: 'msg-of-someone-else', type: 'message' },
+      ref: { id: 'msg-of-someone-else', type: 'message' },
     } as unknown as UploadInput;
 
     await expect(caller().createFile(forged)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it('files an upload into a knowledge base as library material, whatever owner it names', async () => {
-    await caller().createFile({ ...upload, knowledgeBaseId: 'kb-1', owner: { type: 'message' } });
+  it('files an upload into a knowledge base as library material, whatever ref it names', async () => {
+    await caller().createFile({ ...upload, knowledgeBaseId: 'kb-1', ref: { type: 'message' } });
 
-    expect(storedOwner()).toEqual({ type: 'library' });
+    expect(storedRef()).toEqual({ type: 'library' });
   });
 });

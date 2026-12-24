@@ -272,7 +272,7 @@ export class GenerationModel {
         this.fileModel.create(
           {
             ...value,
-            owner: { id, type: 'generation' },
+            ref: { id, type: 'generation' },
             parentId: value.parentId ?? undefined,
             source,
             ...(this.workspaceId && { visibility: access.visibility }),

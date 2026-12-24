@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { deleteTestUsers } from '../../core/testCleanup';
-import { bindFileOwner } from '../../repositories/fileOwner';
+import { bindFileRef } from '../../repositories/fileRef';
 import { KnowledgeRepo } from '../../repositories/knowledge';
 import { agents, files, knowledgeBaseFiles, knowledgeBases, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -14,8 +14,8 @@ import { FileModel } from '../file';
 import { MessageModel } from '../message';
 
 const serverDB: LobeChatDatabase = await getTestDB();
-const userId = 'file-owner-user';
-const otherUserId = 'file-owner-other-user';
+const userId = 'file-ref-user';
+const otherUserId = 'file-ref-other-user';
 
 const baseFile = {
   fileType: 'image/png',
@@ -38,86 +38,86 @@ afterEach(async () => {
   await deleteTestUsers(serverDB);
 });
 
-describe('FileModel.create owner', () => {
-  it('records a library file with no owner id', async () => {
+describe('FileModel.create ref', () => {
+  it('records a library file with no ref id', async () => {
     const { id } = await new FileModel(serverDB, userId).create({
       ...baseFile,
-      owner: { type: 'library' },
+      ref: { type: 'library' },
     });
 
-    expect(await stored(id)).toMatchObject({ ownerId: null, ownerType: 'library' });
+    expect(await stored(id)).toMatchObject({ refId: null, refType: 'library' });
   });
 
   it('records the owning object, and its kind in the metadata', async () => {
     const { id } = await new FileModel(serverDB, userId).create({
       ...baseFile,
       metadata: { width: 10 },
-      owner: { id: 'agt_1', kind: 'agent', type: 'avatar' },
+      ref: { id: 'agt_1', kind: 'agent', type: 'avatar' },
     });
 
     expect(await stored(id)).toMatchObject({
-      metadata: { ownerKind: 'agent', width: 10 },
-      ownerId: 'agt_1',
-      ownerType: 'avatar',
+      metadata: { refKind: 'agent', width: 10 },
+      refId: 'agt_1',
+      refType: 'avatar',
     });
   });
 
-  it('leaves the owner id empty for an owner that does not exist yet', async () => {
+  it('leaves the ref id empty for a ref that does not exist yet', async () => {
     const { id } = await new FileModel(serverDB, userId).create({
       ...baseFile,
-      owner: { type: 'message' },
+      ref: { type: 'message' },
     });
 
-    expect(await stored(id)).toMatchObject({ ownerId: null, ownerType: 'message' });
+    expect(await stored(id)).toMatchObject({ refId: null, refType: 'message' });
   });
 });
 
-describe('bindFileOwner', () => {
-  it("binds the caller's files of that type that have no owner yet", async () => {
+describe('bindFileRef', () => {
+  it("binds the caller's files of that type that have no ref yet", async () => {
     await insertFiles([
-      { id: 'unbound', ownerType: 'message' },
-      { id: 'bound', ownerId: 'msg_old', ownerType: 'message' },
-      { id: 'library', ownerType: 'library' },
+      { id: 'unbound', refType: 'message' },
+      { id: 'bound', refId: 'msg_old', refType: 'message' },
+      { id: 'library', refType: 'library' },
       { id: 'legacy' },
-      { id: 'theirs', ownerType: 'message', userId: otherUserId },
+      { id: 'theirs', refType: 'message', userId: otherUserId },
     ]);
 
-    const bound = await bindFileOwner(serverDB, {
+    const bound = await bindFileRef(serverDB, {
       fileIds: ['unbound', 'bound', 'library', 'legacy', 'theirs'],
-      owner: { id: 'msg_new', type: 'message' },
+      ref: { id: 'msg_new', type: 'message' },
       userId,
     });
 
     expect(bound).toEqual(['unbound']);
-    expect(await stored('unbound')).toMatchObject({ ownerId: 'msg_new' });
+    expect(await stored('unbound')).toMatchObject({ refId: 'msg_new' });
     // A file re-sent from an earlier message stays with the message it came with.
-    expect(await stored('bound')).toMatchObject({ ownerId: 'msg_old' });
-    expect(await stored('library')).toMatchObject({ ownerId: null, ownerType: 'library' });
-    expect(await stored('legacy')).toMatchObject({ ownerId: null, ownerType: null });
-    expect(await stored('theirs')).toMatchObject({ ownerId: null });
+    expect(await stored('bound')).toMatchObject({ refId: 'msg_old' });
+    expect(await stored('library')).toMatchObject({ refId: null, refType: 'library' });
+    expect(await stored('legacy')).toMatchObject({ refId: null, refType: null });
+    expect(await stored('theirs')).toMatchObject({ refId: null });
   });
 
   it('binds only files uploaded for the kind of object it names', async () => {
     await insertFiles([
-      { id: 'agent-avatar', metadata: { ownerKind: 'agent' }, ownerType: 'avatar' },
-      { id: 'workspace-logo', metadata: { ownerKind: 'workspace' }, ownerType: 'avatar' },
+      { id: 'agent-avatar', metadata: { refKind: 'agent' }, refType: 'avatar' },
+      { id: 'workspace-logo', metadata: { refKind: 'workspace' }, refType: 'avatar' },
     ]);
 
-    const bound = await bindFileOwner(serverDB, {
+    const bound = await bindFileRef(serverDB, {
       fileIds: ['agent-avatar', 'workspace-logo'],
-      owner: { id: 'agt_1', kind: 'agent', type: 'avatar' },
+      ref: { id: 'agt_1', kind: 'agent', type: 'avatar' },
       userId,
     });
 
     expect(bound).toEqual(['agent-avatar']);
-    expect(await stored('workspace-logo')).toMatchObject({ ownerId: null });
+    expect(await stored('workspace-logo')).toMatchObject({ refId: null });
   });
 
   it('binds nothing for no files', async () => {
     expect(
-      await bindFileOwner(serverDB, {
+      await bindFileRef(serverDB, {
         fileIds: [],
-        owner: { id: 'msg_1', type: 'message' },
+        ref: { id: 'msg_1', type: 'message' },
         userId,
       }),
     ).toEqual([]);
@@ -128,8 +128,8 @@ describe('binding an upload to the agent document made from it', () => {
   it('binds a file uploaded into the documents, not a library file imported there', async () => {
     await serverDB.insert(agents).values({ id: 'agt_docs', userId });
     await insertFiles([
-      { id: 'uploaded', ownerType: 'document' },
-      { id: 'from-library', ownerType: 'library' },
+      { id: 'uploaded', refType: 'document' },
+      { id: 'from-library', refType: 'library' },
     ]);
     const model = new AgentDocumentModel(serverDB, userId);
     const fileBacked = (fileId: string) =>
@@ -144,23 +144,23 @@ describe('binding an upload to the agent document made from it', () => {
     const uploaded = await fileBacked('uploaded');
     await fileBacked('from-library');
 
-    expect(await stored('uploaded')).toMatchObject({ ownerId: uploaded.documentId });
-    expect(await stored('from-library')).toMatchObject({ ownerId: null, ownerType: 'library' });
+    expect(await stored('uploaded')).toMatchObject({ refId: uploaded.documentId });
+    expect(await stored('from-library')).toMatchObject({ refId: null, refType: 'library' });
   });
 });
 
 describe('the Drive lists only library files', () => {
   beforeEach(async () => {
     await insertFiles([
-      { id: 'drive', ownerType: 'library' },
+      { id: 'drive', refType: 'library' },
       { id: 'legacy' },
-      { id: 'attachment', ownerId: 'msg_1', ownerType: 'message' },
-      { id: 'attachment-in-kb', ownerId: 'msg_1', ownerType: 'message' },
+      { id: 'attachment', refId: 'msg_1', refType: 'message' },
+      { id: 'attachment-in-kb', refId: 'msg_1', refType: 'message' },
     ]);
-    await serverDB.insert(knowledgeBases).values({ id: 'kb_owner', name: 'Notes', userId });
+    await serverDB.insert(knowledgeBases).values({ id: 'kb_ref', name: 'Notes', userId });
     await serverDB
       .insert(knowledgeBaseFiles)
-      .values({ fileId: 'attachment-in-kb', knowledgeBaseId: 'kb_owner', userId });
+      .values({ fileId: 'attachment-in-kb', knowledgeBaseId: 'kb_ref', userId });
   });
 
   it('lists library and legacy files, not attachments, while a knowledge base keeps its files', async () => {
@@ -168,7 +168,7 @@ describe('the Drive lists only library files', () => {
     const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
 
     expect(ids(await model.query({ showFilesInKnowledgeBase: true }))).toEqual(['drive', 'legacy']);
-    expect(ids(await model.query({ knowledgeBaseId: 'kb_owner' }))).toEqual(['attachment-in-kb']);
+    expect(ids(await model.query({ knowledgeBaseId: 'kb_ref' }))).toEqual(['attachment-in-kb']);
   });
 
   it('applies the same rule to the resource listing', async () => {
@@ -176,28 +176,28 @@ describe('the Drive lists only library files', () => {
     const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
 
     expect(ids(await repo.query({ showFilesInKnowledgeBase: true }))).toEqual(['drive', 'legacy']);
-    expect(ids(await repo.query({ knowledgeBaseId: 'kb_owner' }))).toEqual(['attachment-in-kb']);
+    expect(ids(await repo.query({ knowledgeBaseId: 'kb_ref' }))).toEqual(['attachment-in-kb']);
   });
 });
 
 describe('FileModel.moveToLibrary', () => {
   it("moves the uploader's attachments to the library, never another member's", async () => {
     await insertFiles([
-      { id: 'mine', ownerId: 'msg_1', ownerType: 'message' },
-      { id: 'theirs', ownerId: 'msg_2', ownerType: 'message', userId: otherUserId },
+      { id: 'mine', refId: 'msg_1', refType: 'message' },
+      { id: 'theirs', refId: 'msg_2', refType: 'message', userId: otherUserId },
     ]);
 
     const moved = await new FileModel(serverDB, userId).moveToLibrary(['mine', 'theirs']);
 
     expect(moved).toEqual(['mine']);
-    expect(await stored('mine')).toMatchObject({ ownerId: null, ownerType: 'library' });
-    expect(await stored('theirs')).toMatchObject({ ownerId: 'msg_2', ownerType: 'message' });
+    expect(await stored('mine')).toMatchObject({ refId: null, refType: 'library' });
+    expect(await stored('theirs')).toMatchObject({ refId: 'msg_2', refType: 'message' });
   });
 
   it('lists a saved tool-result or agent-document file in the Drive', async () => {
     await insertFiles([
-      { id: 'tool-shot', ownerType: 'message', source: FileSource.ToolResult },
-      { id: 'agent-upload', ownerType: 'document', source: FileSource.AgentDocument },
+      { id: 'tool-shot', refType: 'message', source: FileSource.ToolResult },
+      { id: 'agent-upload', refType: 'document', source: FileSource.AgentDocument },
     ]);
 
     await new FileModel(serverDB, userId).moveToLibrary(['tool-shot', 'agent-upload']);
@@ -213,10 +213,10 @@ describe('FileModel.moveToLibrary', () => {
     ]);
   });
 
-  it("keeps a saved file when its former owner's cleanup runs", async () => {
+  it("keeps a saved file when its former ref's cleanup runs", async () => {
     await insertFiles([
-      { id: 'agent-upload', ownerType: 'document', source: FileSource.AgentDocument },
-      { id: 'generated', ownerType: 'generation', source: FileSource.ImageGeneration },
+      { id: 'agent-upload', refType: 'document', source: FileSource.AgentDocument },
+      { id: 'generated', refType: 'generation', source: FileSource.ImageGeneration },
     ]);
     const model = new FileModel(serverDB, userId);
     await model.moveToLibrary(['agent-upload', 'generated']);
@@ -228,7 +228,7 @@ describe('FileModel.moveToLibrary', () => {
 
     expect(await stored('agent-upload')).toBeDefined();
     expect(await stored('generated')).toMatchObject({
-      ownerType: 'library',
+      refType: 'library',
       source: FileSource.ImageGeneration,
     });
   });
@@ -237,15 +237,15 @@ describe('FileModel.moveToLibrary', () => {
     await insertFiles([
       {
         id: 'artboard-file',
-        metadata: { ownerKind: 'artboard' },
-        ownerType: 'other',
+        metadata: { refKind: 'artboard' },
+        refType: 'other',
         source: FileSource.Artboard,
       },
     ]);
 
     expect(await new FileModel(serverDB, userId).moveToLibrary(['artboard-file'])).toEqual([]);
     expect(await stored('artboard-file')).toMatchObject({
-      ownerType: 'other',
+      refType: 'other',
       source: FileSource.Artboard,
     });
   });
@@ -254,8 +254,8 @@ describe('FileModel.moveToLibrary', () => {
 describe('binding attachments when their message is created', () => {
   it('binds the message attachments the message carries', async () => {
     await insertFiles([
-      { id: 'attachment', ownerType: 'message' },
-      { id: 'from-drive', ownerType: 'library' },
+      { id: 'attachment', refType: 'message' },
+      { id: 'from-drive', refType: 'library' },
     ]);
 
     const message = await new MessageModel(serverDB, userId).create({
@@ -264,7 +264,7 @@ describe('binding attachments when their message is created', () => {
       role: 'user',
     });
 
-    expect(await stored('attachment')).toMatchObject({ ownerId: message.id });
-    expect(await stored('from-drive')).toMatchObject({ ownerId: null, ownerType: 'library' });
+    expect(await stored('attachment')).toMatchObject({ refId: message.id });
+    expect(await stored('from-drive')).toMatchObject({ refId: null, refType: 'library' });
   });
 });

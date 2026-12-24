@@ -18,23 +18,23 @@ import type { LobeChatDatabase } from '../../../type';
 import {
   ATTACHED_ON_UPLOAD_MS,
   type BackfillFile,
-  decideOwner,
-  FileOwnerBackfillRepository,
+  decideRef,
+  FileRefBackfillRepository,
 } from '../index';
 
 const db: LobeChatDatabase = await getTestDB();
-const userId = 'file-owner-backfill-user';
+const userId = 'file-ref-backfill-user';
 const uploadedAt = new Date('2026-06-01T08:00:00Z');
 const minutes = (n: number) => new Date(uploadedAt.getTime() + n * 60_000);
 
-const owners = async (ids: string[]) =>
+const refs = async (ids: string[]) =>
   Object.fromEntries(
     (
       await db
-        .select({ id: files.id, ownerId: files.ownerId, ownerType: files.ownerType })
+        .select({ id: files.id, refId: files.refId, refType: files.refType })
         .from(files)
         .where(inArray(files.id, ids))
-    ).map(({ id, ...owner }) => [id, owner]),
+    ).map(({ id, ...ref }) => [id, ref]),
   );
 
 const addFile = (id: string, extra: Partial<typeof files.$inferInsert> = {}) =>
@@ -58,16 +58,16 @@ const sendWith = async (messageId: string, at: Date, fileIds: string[]) => {
 
 /** One full pass, as the script runs it. */
 const runBackfill = async (apply: boolean) => {
-  const repo = new FileOwnerBackfillRepository(db);
+  const repo = new FileRefBackfillRepository(db);
   let cursor = '';
   let planned = 0;
   let written = 0;
   for (;;) {
     const batch = await repo.nextBatch(cursor, 2);
     if (batch.length === 0) break;
-    const planOwners = await repo.plan(batch);
-    planned += planOwners.length;
-    if (apply) written += await repo.apply(planOwners);
+    const planRefs = await repo.plan(batch);
+    planned += planRefs.length;
+    if (apply) written += await repo.apply(planRefs);
     cursor = batch.at(-1)!.id;
   }
   return { planned, written };
@@ -82,15 +82,15 @@ afterEach(async () => {
   await deleteTestUsers(db);
 });
 
-describe('FileOwnerBackfillRepository', () => {
+describe('FileRefBackfillRepository', () => {
   it('records a chat attachment by the message that carried it on upload', async () => {
     await addFile('attachment');
     await sendWith('msg_soon', minutes(5), ['attachment']);
 
     await runBackfill(true);
 
-    expect(await owners(['attachment'])).toEqual({
-      attachment: { ownerId: 'msg_soon', ownerType: 'message' },
+    expect(await refs(['attachment'])).toEqual({
+      attachment: { refId: 'msg_soon', refType: 'message' },
     });
   });
 
@@ -111,9 +111,9 @@ describe('FileOwnerBackfillRepository', () => {
 
     await runBackfill(true);
 
-    expect(await owners(['drive-file', 'in-folder'])).toEqual({
-      'drive-file': { ownerId: null, ownerType: null },
-      'in-folder': { ownerId: null, ownerType: null },
+    expect(await refs(['drive-file', 'in-folder'])).toEqual({
+      'drive-file': { refId: null, refType: null },
+      'in-folder': { refId: null, refType: null },
     });
   });
 
@@ -130,7 +130,7 @@ describe('FileOwnerBackfillRepository', () => {
 
     await runBackfill(true);
 
-    expect(await owners(['kept'])).toEqual({ kept: { ownerId: null, ownerType: null } });
+    expect(await refs(['kept'])).toEqual({ kept: { refId: null, refType: null } });
   });
 
   it('decides by the earliest reference', async () => {
@@ -148,9 +148,9 @@ describe('FileOwnerBackfillRepository', () => {
 
     await runBackfill(true);
 
-    expect(await owners(['first-in-chat', 'first-in-library'])).toEqual({
-      'first-in-chat': { ownerId: 'msg_a', ownerType: 'message' },
-      'first-in-library': { ownerId: null, ownerType: null },
+    expect(await refs(['first-in-chat', 'first-in-library'])).toEqual({
+      'first-in-chat': { refId: 'msg_a', refType: 'message' },
+      'first-in-library': { refId: null, refType: null },
     });
   });
 
@@ -171,9 +171,9 @@ describe('FileOwnerBackfillRepository', () => {
 
     await runBackfill(true);
 
-    expect(await owners(['tool-shot', 'agent-upload'])).toEqual({
-      'agent-upload': { ownerId: 'docs_agent_upload', ownerType: 'document' },
-      'tool-shot': { ownerId: null, ownerType: 'message' },
+    expect(await refs(['tool-shot', 'agent-upload'])).toEqual({
+      'agent-upload': { refId: 'docs_agent_upload', refType: 'document' },
+      'tool-shot': { refId: null, refType: 'message' },
     });
   });
 
@@ -181,8 +181,8 @@ describe('FileOwnerBackfillRepository', () => {
     await addFile('avatar-by-url');
 
     expect(await runBackfill(true)).toEqual({ planned: 0, written: 0 });
-    expect(await owners(['avatar-by-url'])).toEqual({
-      'avatar-by-url': { ownerId: null, ownerType: null },
+    expect(await refs(['avatar-by-url'])).toEqual({
+      'avatar-by-url': { refId: null, refType: null },
     });
   });
 
@@ -191,58 +191,59 @@ describe('FileOwnerBackfillRepository', () => {
     await sendWith('msg_soon', minutes(5), ['attachment']);
 
     expect(await runBackfill(false)).toEqual({ planned: 1, written: 0 });
-    expect(await owners(['attachment'])).toEqual({
-      attachment: { ownerId: null, ownerType: null },
+    expect(await refs(['attachment'])).toEqual({
+      attachment: { refId: null, refType: null },
     });
 
     expect(await runBackfill(true)).toEqual({ planned: 1, written: 1 });
     expect(await runBackfill(true)).toEqual({ planned: 0, written: 0 });
   });
 
-  it('keeps the owner a file was given after the batch was planned', async () => {
+  it('keeps the ref a file was given after the batch was planned', async () => {
     await addFile('attachment');
     await sendWith('msg_soon', minutes(5), ['attachment']);
-    const repo = new FileOwnerBackfillRepository(db);
+    const repo = new FileRefBackfillRepository(db);
     const planned = await repo.plan(await repo.nextBatch('', 10));
 
-    await db.update(files).set({ ownerType: 'library' }).where(eq(files.id, 'attachment'));
+    await db.update(files).set({ refType: 'library' }).where(eq(files.id, 'attachment'));
 
     expect(await repo.apply(planned)).toBe(0);
-    expect(await owners(['attachment'])).toEqual({
-      attachment: { ownerId: null, ownerType: 'library' },
+    expect(await refs(['attachment'])).toEqual({
+      attachment: { refId: null, refType: 'library' },
     });
   });
 });
 
-describe('decideOwner', () => {
+describe('decideRef', () => {
   const file: BackfillFile = { createdAt: uploadedAt, id: 'f', parentId: null, source: null };
 
   it('gives generated media to its generation batch and a recording to its meeting', () => {
-    expect(decideOwner(file, [{ at: minutes(0), id: 'batch_1', type: 'generation' }])).toEqual({
-      ownerId: 'batch_1',
-      ownerType: 'generation',
+    expect(decideRef(file, [{ at: minutes(0), id: 'batch_1', type: 'generation' }])).toEqual({
+      refId: 'batch_1',
+      refType: 'generation',
     });
-    expect(decideOwner(file, [{ at: minutes(90), id: 'mtg_1', type: 'other' }])).toEqual({
-      ownerId: 'mtg_1',
-      ownerType: 'other',
+    expect(decideRef(file, [{ at: minutes(90), id: 'mtg_1', type: 'other' }])).toEqual({
+      refId: 'mtg_1',
+      refType: 'other',
     });
   });
 
   it('gives a Channel attachment to its message only when sent with the upload', () => {
     const sent = (at: Date) => [{ at, id: 'cmsg_1', type: 'channel_message' as const }];
 
-    expect(decideOwner(file, sent(new Date(uploadedAt.getTime() + ATTACHED_ON_UPLOAD_MS)))).toEqual(
-      { ownerId: 'cmsg_1', ownerType: 'channel_message' },
-    );
+    expect(decideRef(file, sent(new Date(uploadedAt.getTime() + ATTACHED_ON_UPLOAD_MS)))).toEqual({
+      refId: 'cmsg_1',
+      refType: 'channel_message',
+    });
     expect(
-      decideOwner(file, sent(new Date(uploadedAt.getTime() + ATTACHED_ON_UPLOAD_MS + 1))),
+      decideRef(file, sent(new Date(uploadedAt.getTime() + ATTACHED_ON_UPLOAD_MS + 1))),
     ).toBeUndefined();
   });
 
   it('leaves a file whose first reference is a page, an agent or a session', () => {
-    expect(decideOwner(file, [{ at: minutes(1), id: 'docs_1', type: 'document' }])).toBeUndefined();
+    expect(decideRef(file, [{ at: minutes(1), id: 'docs_1', type: 'document' }])).toBeUndefined();
     expect(
-      decideOwner(file, [
+      decideRef(file, [
         { at: null, id: null, type: 'library' },
         { at: minutes(1), id: 'msg_1', type: 'message' },
       ]),

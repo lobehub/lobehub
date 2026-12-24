@@ -127,7 +127,7 @@ export const useFeedbackAttachments = (max = 6, initialAttachments: PendingAttac
             const { useFileStore } = await import('@/store/file');
             const result = await useFileStore.getState().uploadWithProgress({
               file,
-              owner: { kind: 'acceptance', type: 'other' },
+              ref: { kind: 'acceptance', type: 'other' },
             });
             if (result?.id && result.url) {
               setAttachments((previous) => [

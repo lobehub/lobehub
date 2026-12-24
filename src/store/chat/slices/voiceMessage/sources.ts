@@ -86,7 +86,7 @@ export const createVoiceRecordingSource = (
         abortController,
         conversationAgentId: context.agentId,
         file: recording.file,
-        owner: { type: 'message' },
+        ref: { type: 'message' },
         fileMetadata: audioMetadata,
         uploadId: messageId,
         onStatusUpdate: (event) => {

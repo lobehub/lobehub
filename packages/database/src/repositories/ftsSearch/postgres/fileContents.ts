@@ -87,7 +87,7 @@ export async function searchFileContents(
         buildWorkspaceWhere(context.scope, files),
         ne(files.fileType, 'custom/document'),
         libraryVisibleFileSource(files.source),
-        libraryOwnedFile(files.ownerType),
+        libraryOwnedFile(files.refType),
         notAgentShareDocument(hits.metadata),
         notAgentShareFileReference(db, files.id),
         context.liftsExclusionFilter ? excludeKb(files.id) : undefined,

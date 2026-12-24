@@ -46,10 +46,10 @@ export class ArtboardFileModel {
             { userId: this.userId, workspaceId: this.workspaceId },
             {
               fileType: file.contentType,
-              metadata: { artboardId, ownerKind: 'artboard', path: file.path },
+              metadata: { artboardId, refKind: 'artboard', path: file.path },
               name: file.path.slice(file.path.lastIndexOf('/') + 1),
-              ownerId: artboardId,
-              ownerType: 'other' as const,
+              refId: artboardId,
+              refType: 'other' as const,
               size: file.size,
               source: FileSource.Artboard,
               url: file.key,

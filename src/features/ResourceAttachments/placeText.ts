@@ -2,10 +2,10 @@ import type { TFunction } from 'i18next';
 
 import type { AttachmentListItem } from '@/database/repositories/fileAttachments';
 import { fileUsageMeta } from '@/features/ResourceManager/components/FileUsage/usageMeta';
-import { FILE_OWNER_KINDS, type FileOwnerKind } from '@/types/files';
+import { FILE_REF_KINDS, type FileRefKind } from '@/types/files';
 
-const isOwnerKind = (kind: string | null): kind is FileOwnerKind =>
-  FILE_OWNER_KINDS.some((known) => known === kind);
+const isRefKind = (kind: string | null): kind is FileRefKind =>
+  FILE_REF_KINDS.some((known) => known === kind);
 
 /**
  * Where a row's file is used, in one line: its place and who used it there
@@ -13,7 +13,7 @@ const isOwnerKind = (kind: string | null): kind is FileOwnerKind =>
  * (an agent's avatar, a skill package), else that no visible place uses it.
  */
 export const describeAttachmentPlace = (
-  item: Pick<AttachmentListItem, 'ownerKind' | 'place'>,
+  item: Pick<AttachmentListItem, 'refKind' | 'place'>,
   { locale, t }: { locale: string; t: TFunction<'file'> },
 ): string => {
   const { place } = item;
@@ -25,7 +25,7 @@ export const describeAttachmentPlace = (
       .filter(Boolean)
       .join(' · ');
   }
-  return isOwnerKind(item.ownerKind)
-    ? t(`attachments.ownerKind.${item.ownerKind}`)
+  return isRefKind(item.refKind)
+    ? t(`attachments.refKind.${item.refKind}`)
     : t('attachments.unplaced');
 };

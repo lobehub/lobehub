@@ -80,7 +80,7 @@ const AttachmentRow = memo<{ item: AttachmentListItem }>(({ item }) => {
   const placePath = item.place ? fileUsagePath(item.place, { channelsEnabled }) : undefined;
 
   // A system object's file (artboard, recording, skill…) stays with that object.
-  const canSaveToDrive = item.ownerType !== 'other';
+  const canSaveToDrive = item.refType !== 'other';
 
   const menuItems = useMemo<ItemType[]>(
     () => [

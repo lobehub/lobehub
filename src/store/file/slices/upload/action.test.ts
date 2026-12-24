@@ -138,7 +138,7 @@ describe('FileUploadAction', () => {
           thumbhash: 'HBkSHYSIeHiPiHh8eJd4eTN0EEQG',
         },
         name: mockMetadata.filename,
-        owner: { type: 'message' },
+        ref: { type: 'message' },
         size: mockUploadResult.size,
         url: mockMetadata.path,
       });
@@ -265,7 +265,7 @@ describe('FileUploadAction', () => {
           return await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -288,7 +288,7 @@ describe('FileUploadAction', () => {
               thumbhash: 'HBkSHYSIeHiPiHh8eJd4eTN0EEQG',
             },
             name: mockFile.name,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
             size: mockFile.size,
             url: mockExistingMetadata.path, // Uses metadata.path when available
           },
@@ -327,7 +327,7 @@ describe('FileUploadAction', () => {
           return await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -338,7 +338,7 @@ describe('FileUploadAction', () => {
             hash: 'mock-hash-value',
             metadata: mockDimensions,
             name: mockFile.name,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
             size: mockFile.size,
             url: mockCheckResult.url,
           },
@@ -387,7 +387,7 @@ describe('FileUploadAction', () => {
           return await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -406,7 +406,7 @@ describe('FileUploadAction', () => {
             hash: 'mock-hash-value',
             metadata: { ...mockMetadata, ...mockDimensions },
             name: mockFile.name,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
             size: mockFile.size,
             url: mockMetadata.path,
           },
@@ -463,7 +463,7 @@ describe('FileUploadAction', () => {
               durationMs: 1250,
               mimeType: mockFile.type,
             },
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -512,7 +512,7 @@ describe('FileUploadAction', () => {
           await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -545,7 +545,7 @@ describe('FileUploadAction', () => {
           return await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -577,7 +577,7 @@ describe('FileUploadAction', () => {
           await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -610,7 +610,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(fileService, 'createFile').mockResolvedValue(mockFileResponse);
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(fileService.createFile).toHaveBeenCalledWith(
@@ -652,7 +652,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(fileService, 'createFile').mockResolvedValue(mockFileResponse);
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         const uploadedFile = uploadSpy.mock.calls[0]?.[0];
@@ -693,7 +693,7 @@ describe('FileUploadAction', () => {
         vi.mocked(fileTypeFromBlob).mockResolvedValue({ ext: 'png', mime: 'image/png' });
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(fileTypeFromBlob).toHaveBeenCalledWith(mockFile);
@@ -728,7 +728,7 @@ describe('FileUploadAction', () => {
         vi.mocked(fileTypeFromBlob).mockResolvedValue(undefined);
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(fileService.createFile).toHaveBeenCalledWith(
@@ -766,7 +766,7 @@ describe('FileUploadAction', () => {
         vi.mocked(fileTypeFromBlob).mockResolvedValue({ ext: 'mp4', mime: 'video/mp4' });
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(getAudioDuration).toHaveBeenCalledWith(mockFile);
@@ -800,7 +800,7 @@ describe('FileUploadAction', () => {
         });
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(fileService.createFile).toHaveBeenCalledWith(
@@ -836,7 +836,7 @@ describe('FileUploadAction', () => {
         });
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(getAudioDuration).toHaveBeenCalledWith(mockFile);
@@ -872,7 +872,7 @@ describe('FileUploadAction', () => {
         });
 
         await act(async () => {
-          await result.current.uploadWithProgress({ file: mockFile, owner: { type: 'library' } });
+          await result.current.uploadWithProgress({ file: mockFile, ref: { type: 'library' } });
         });
 
         expect(getAudioDuration).not.toHaveBeenCalled();
@@ -909,7 +909,7 @@ describe('FileUploadAction', () => {
           await result.current.uploadWithProgress({
             file: mockFile,
             knowledgeBaseId,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -950,7 +950,7 @@ describe('FileUploadAction', () => {
           await result.current.uploadWithProgress({
             file: mockFile,
             workspaceId: 'ws-channel',
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -993,7 +993,7 @@ describe('FileUploadAction', () => {
           await result.current.uploadWithProgress({
             file: mockFile,
             skipCheckFileType: true,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -1032,7 +1032,7 @@ describe('FileUploadAction', () => {
           return await result.current.uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -1074,7 +1074,7 @@ describe('FileUploadAction', () => {
         const uploadResult = await act(async () => {
           return await result.current.uploadWithProgress({
             file: mockFile,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -1106,7 +1106,7 @@ describe('FileUploadAction', () => {
           return await uploadWithProgress({
             file: mockFile,
             onStatusUpdate,
-            owner: { type: 'library' },
+            ref: { type: 'library' },
           });
         });
 
@@ -1135,7 +1135,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(fileService, 'checkFileHash').mockRejectedValue(new Error('Hash check failed'));
 
         await expect(
-          uploadWithProgress({ file: mockFile, owner: { type: 'library' } }),
+          uploadWithProgress({ file: mockFile, ref: { type: 'library' } }),
         ).rejects.toThrow('Hash check failed');
       });
 
@@ -1150,7 +1150,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(uploadService, 'uploadFileToS3').mockRejectedValue(new Error('Upload failed'));
 
         await expect(
-          uploadWithProgress({ file: mockFile, owner: { type: 'library' } }),
+          uploadWithProgress({ file: mockFile, ref: { type: 'library' } }),
         ).rejects.toThrow('Upload failed');
       });
 
@@ -1173,7 +1173,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(fileService, 'createFile').mockRejectedValue(new Error('DB creation failed'));
 
         await expect(
-          uploadWithProgress({ file: mockFile, owner: { type: 'library' } }),
+          uploadWithProgress({ file: mockFile, ref: { type: 'library' } }),
         ).rejects.toThrow('DB creation failed');
       });
     });

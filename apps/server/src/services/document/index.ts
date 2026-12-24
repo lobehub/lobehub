@@ -296,7 +296,7 @@ export class DocumentService {
           knowledgeBaseId,
           metadata: sanitizedMetadata,
           name: title,
-          owner: { type: 'library' },
+          ref: { type: 'library' },
           parentId,
           size: totalCharCount,
           url: `internal://document/placeholder`, // Placeholder URL
@@ -986,7 +986,7 @@ export class DocumentService {
         });
         // Images pasted into the page were uploaded before this save could name it.
         await bindReferencedFiles(transactionDb, {
-          owner: { id, type: 'document' },
+          ref: { id, type: 'document' },
           urls: collectAttachmentUrlsFromEditorData(editorDataParam),
           userId: this.userId,
           workspaceId: this.workspaceId,

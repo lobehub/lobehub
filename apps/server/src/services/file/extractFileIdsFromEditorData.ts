@@ -92,7 +92,7 @@ function extractStorageKeyFromUrl(url: string): string | undefined {
  *
  * Same bytes re-uploaded share one key. By default one id per key is kept, so an
  * agent does not receive the same asset N times; `everyCopy` returns all of them
- * for callers that pick among the copies (binding an owner).
+ * for callers that pick among the copies (binding a ref).
  */
 export async function resolveFileIdsFromUrls(
   urls: string[],

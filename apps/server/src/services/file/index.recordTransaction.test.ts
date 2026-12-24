@@ -42,7 +42,7 @@ const upload = {
   fileType: 'image/png',
   metadata: { path: 'images/new.png' },
   name: 'new.png',
-  owner: { type: 'library' as const },
+  ref: { type: 'library' as const },
   size: 5,
   url: 'images/new.png',
 };
@@ -122,7 +122,7 @@ describe('FileService record transaction', () => {
     entry === 'createFileRecord'
       ? service.createFileRecord(upload)
       : service.uploadFromBuffer(Buffer.from('image'), upload.fileType, upload.url, beforeRecord, {
-          owner: { type: 'library' },
+          ref: { type: 'library' },
         });
 
   describe.each(['createFileRecord', 'uploadFromBuffer'])('%s', (entry) => {

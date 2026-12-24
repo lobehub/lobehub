@@ -160,7 +160,7 @@ export const Content = memo<ContentProps>(({ user, onSuccess }) => {
       try {
         const result = await uploadWithProgress({
           file,
-          owner: { kind: 'workspace', type: 'avatar' },
+          ref: { kind: 'workspace', type: 'avatar' },
         });
         if (!result?.url) {
           setAvatarError(t('user.workspaceProfile.errors.uploadFailedRetry'));
@@ -191,7 +191,7 @@ export const Content = memo<ContentProps>(({ user, onSuccess }) => {
       try {
         const result = await uploadWithProgress({
           file,
-          owner: { kind: 'workspace', type: 'avatar' },
+          ref: { kind: 'workspace', type: 'avatar' },
         });
         if (!result?.url) {
           setBannerError(toInlineError(t('user.workspaceProfile.errors.uploadFailedRetry')));

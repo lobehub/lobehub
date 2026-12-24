@@ -77,7 +77,7 @@ const addTopic = async (
   id: string,
   params: {
     isDeleted?: boolean;
-    owner?: string;
+    ref?: string;
     visibility?: 'private' | 'public';
     workspaceId?: string;
   } = {},
@@ -86,7 +86,7 @@ const addTopic = async (
     id,
     isDeleted: params.isDeleted,
     title: `Topic ${id}`,
-    userId: params.owner ?? userId,
+    userId: params.ref ?? userId,
     visibility: params.visibility,
     workspaceId: params.workspaceId,
   });
@@ -96,20 +96,20 @@ const attachToMessage = async (
   fileId: string,
   messageId: string,
   topicId: string | null,
-  params: { owner?: string; workspaceId?: string } = {},
+  params: { ref?: string; workspaceId?: string } = {},
 ) => {
-  const owner = params.owner ?? userId;
+  const ref = params.ref ?? userId;
   await serverDB.insert(messages).values({
     content: 'see attached',
     id: messageId,
     role: 'user',
     topicId,
-    userId: owner,
+    userId: ref,
     workspaceId: params.workspaceId,
   });
   await serverDB
     .insert(messagesFiles)
-    .values({ fileId, messageId, userId: owner, workspaceId: params.workspaceId });
+    .values({ fileId, messageId, userId: ref, workspaceId: params.workspaceId });
 };
 
 const addKnowledgeBase = async (id: string, fileId: string) => {
@@ -263,7 +263,7 @@ describe('FileUsageRepository.listUsages', () => {
     await addFile('f1');
     await serverDB
       .update(files)
-      .set({ ownerId: 'page', ownerType: 'document' })
+      .set({ refId: 'page', refType: 'document' })
       .where(eq(files.id, 'f1'));
     await serverDB.insert(documents).values({
       fileType: 'custom/document',
@@ -343,10 +343,10 @@ describe('FileUsageRepository.listUsages', () => {
   it("hides another member's private topic and a topic in the recycle bin, counting both", async () => {
     await addFile('f1', { workspaceId });
     await addTopic('mine', { visibility: 'public', workspaceId });
-    await addTopic('theirs', { owner: otherUserId, visibility: 'private', workspaceId });
+    await addTopic('theirs', { ref: otherUserId, visibility: 'private', workspaceId });
     await addTopic('trashed', { isDeleted: true, visibility: 'public', workspaceId });
     await attachToMessage('f1', 'm1', 'mine', { workspaceId });
-    await attachToMessage('f1', 'm2', 'theirs', { owner: otherUserId, workspaceId });
+    await attachToMessage('f1', 'm2', 'theirs', { ref: otherUserId, workspaceId });
     await attachToMessage('f1', 'm3', 'trashed', { workspaceId });
 
     const result = await new FileUsageRepository(serverDB, userId, workspaceId).listUsages('f1');
@@ -484,8 +484,8 @@ describe('FileUsageRepository.latestVisibleUsages', () => {
   it("names each file's place the caller can open, and leaves unused files out", async () => {
     await addFile('used', { workspaceId });
     await addFile('unused', { workspaceId });
-    await addTopic('theirs', { owner: otherUserId, visibility: 'private', workspaceId });
-    await attachToMessage('used', 'm1', 'theirs', { owner: otherUserId, workspaceId });
+    await addTopic('theirs', { ref: otherUserId, visibility: 'private', workspaceId });
+    await attachToMessage('used', 'm1', 'theirs', { ref: otherUserId, workspaceId });
     await serverDB.insert(knowledgeBases).values({
       id: 'kb_team',
       name: 'Team library',
@@ -510,9 +510,9 @@ describe('FileUsageRepository.countUsages', () => {
   it('counts places per file, hidden ones included, and leaves unused files out', async () => {
     await addFile('used', { workspaceId });
     await addFile('unused', { workspaceId });
-    await addTopic('theirs', { owner: otherUserId, visibility: 'private', workspaceId });
+    await addTopic('theirs', { ref: otherUserId, visibility: 'private', workspaceId });
     await addTopic('mine', { visibility: 'public', workspaceId });
-    await attachToMessage('used', 'm1', 'theirs', { owner: otherUserId, workspaceId });
+    await attachToMessage('used', 'm1', 'theirs', { ref: otherUserId, workspaceId });
     await attachToMessage('used', 'm2', 'mine', { workspaceId });
     await attachToMessage('used', 'm3', 'mine', { workspaceId });
     await serverDB.insert(meetings).values({

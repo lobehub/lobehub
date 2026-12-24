@@ -52,7 +52,7 @@ export const aiEditDeps: AIEditDeps = {
       file,
       fileMetadata: metadata,
       // The edited image is saved into the Drive beside the original.
-      owner: { type: 'library' },
+      ref: { type: 'library' },
       parentId,
       visibility,
     });

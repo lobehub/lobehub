@@ -35,7 +35,7 @@ describe('AgentService binds the artwork an agent shows', () => {
     await service.updateAgentConfig('agt_1', { backgroundColor: COVER });
 
     expect(boundUrls()).toEqual([COVER]);
-    expect(vi.mocked(bindReferencedFiles).mock.calls[0][1].owner).toEqual({
+    expect(vi.mocked(bindReferencedFiles).mock.calls[0][1].ref).toEqual({
       id: 'agt_1',
       kind: 'agent',
       type: 'avatar',

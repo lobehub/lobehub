@@ -71,7 +71,7 @@ const CoverPicker = memo<CoverPickerProps>(({ onChange, seed, value }) => {
     try {
       const result = await uploadWithProgress({
         file,
-        owner: { kind: 'knowledge_base', type: 'avatar' },
+        ref: { kind: 'knowledge_base', type: 'avatar' },
       });
       if (!result?.url) {
         toast.error(t('docs.cover.uploadFailed'));

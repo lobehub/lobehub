@@ -7,7 +7,7 @@ import {
   MARKDOWN_MIME_TYPES,
   RESOURCE_CONTENT_PREVIEW_SOURCE_LENGTH,
 } from '@lobechat/const';
-import type { FileOwnerType, FileUploader, QueryFileListParams } from '@lobechat/types';
+import type { FileRefType, FileUploader, QueryFileListParams } from '@lobechat/types';
 import {
   AI_GENERATED_FILE_SOURCES,
   FileSource,
@@ -122,7 +122,7 @@ const fileArmColumns = {
   metadata: sql<Record<string, any> | null>`COALESCE(${d.metadata}, ${f.metadata})`.as('metadata'),
   name: f.name,
   naturalNameKey: naturalNameKey(f.name),
-  ownerType: f.ownerType,
+  refType: f.refType,
   size: f.size,
   slug: d.slug,
   sortOrder: sql<
@@ -176,7 +176,7 @@ const documentArmColumns = {
   metadata: d.metadata,
   name: sql<string>`COALESCE(${d.title}, ${d.filename}, 'Untitled')`.as('name'),
   naturalNameKey: naturalNameKey(sql`COALESCE(${d.title}, ${d.filename}, 'Untitled')`),
-  ownerType: sql<FileOwnerType | null>`NULL::text`.as('owner_type'),
+  refType: sql<FileRefType | null>`NULL::text`.as('ref_type'),
   size: sql<number>`${d.totalCharCount}`.as('size'),
   slug: d.slug,
   sortOrder: sql<
@@ -226,7 +226,7 @@ interface KnowledgeRow {
   metadata: Record<string, any> | null;
   name: string;
   naturalNameKey: string;
-  ownerType: FileOwnerType | null;
+  refType: FileRefType | null;
   size: number;
   slug: string | null;
   sortOrder: number | null;
@@ -284,7 +284,7 @@ export interface KnowledgeItem {
   /** Location from the library root (`okx/spot/rest.md`). Set by `includePath`, never at the root. */
   path?: string;
   /** What a file row belongs to (`null`: library material); always `null` for documents. */
-  ownerType?: FileOwnerType | null;
+  refType?: FileRefType | null;
   size: number;
   slug?: string | null;
   /**
@@ -364,7 +364,7 @@ const toKnowledgeItem = (row: KnowledgeRow): KnowledgeItem => ({
   knowledgeBaseIds: row.knowledgeBaseIds ?? [],
   metadata: toJson(row.metadata),
   name: row.name,
-  ownerType: row.ownerType,
+  refType: row.refType,
   size: Number(row.size),
   slug: row.slug,
   sourceType: row.sourceType,
@@ -619,7 +619,7 @@ export class KnowledgeRepo {
         }),
         this.fileCategoryFilter(category),
         this.fileSourceFilter(sourceFilter),
-        knowledgeBaseId ? undefined : libraryOwnedFile(f.ownerType),
+        knowledgeBaseId ? undefined : libraryOwnedFile(f.refType),
         // Exclude files in knowledge base if needed
         !knowledgeBaseId && !showFilesInKnowledgeBase ? this.notInAnyKnowledgeBase() : undefined,
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
@@ -707,7 +707,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         this.notInAnyKnowledgeBase(),
-        libraryOwnedFile(f.ownerType),
+        libraryOwnedFile(f.refType),
         this.visibilityFilter(visibility, f.visibility),
         // Derived pages live in the documents table; their backing file row is not
         // a file the user uploaded, so it never belongs to the file list.
@@ -764,7 +764,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         creatorFilter(f.userId),
-        libraryOwnedFile(f.ownerType),
+        libraryOwnedFile(f.refType),
         this.fileCategoryFilter(FilesTabs.Documents),
         excludeKnowledgeBaseIds?.length
           ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AttachmentCounts } from '@/database/repositories/fileAttachments';
 
-import { attachmentSections, ownerCategory, parseAttachmentTab } from './tabs';
+import { attachmentSections, parseAttachmentTab, refCategory } from './tabs';
 
 const empty = { count: 0, size: 0 };
 const counts = (filled: Partial<AttachmentCounts>): AttachmentCounts => ({
@@ -43,12 +43,12 @@ describe('attachmentSections', () => {
   });
 });
 
-describe('ownerCategory', () => {
+describe('refCategory', () => {
   it('names the category a file lists under, and none for library material', () => {
-    expect(ownerCategory('message')).toBe('chat');
-    expect(ownerCategory('channel_message')).toBe('channel');
-    expect(ownerCategory('avatar')).toBe('avatar');
-    expect(ownerCategory('library')).toBeUndefined();
-    expect(ownerCategory(null)).toBeUndefined();
+    expect(refCategory('message')).toBe('chat');
+    expect(refCategory('channel_message')).toBe('channel');
+    expect(refCategory('avatar')).toBe('avatar');
+    expect(refCategory('library')).toBeUndefined();
+    expect(refCategory(null)).toBeUndefined();
   });
 });

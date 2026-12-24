@@ -52,7 +52,7 @@ export const useProjectAvatarUpload = ({
     try {
       const result = await uploadWithProgress({
         file: crop ? await toAvatarFile(file) : file,
-        owner: { kind: 'project', type: 'avatar' },
+        ref: { kind: 'project', type: 'avatar' },
       });
       if (!result?.url) throw new Error('Upload returned no URL');
       onChange(result.url);

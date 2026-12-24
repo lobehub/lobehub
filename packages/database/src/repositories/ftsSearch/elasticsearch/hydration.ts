@@ -498,8 +498,8 @@ export const hydrateFiles = async (
         buildWorkspaceWhere(scope, files),
         ne(files.fileType, 'custom/document'),
         libraryVisibleFile(files.source, files.metadata),
-        // The index carries no owner yet; PostgreSQL is the authoritative filter.
-        libraryOwnedFile(files.ownerType),
+        // The index carries no ref yet; PostgreSQL is the authoritative filter.
+        libraryOwnedFile(files.refType),
       ),
     );
   const fileIds = rows.map(({ id }) => id);

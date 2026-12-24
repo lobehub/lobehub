@@ -35,7 +35,7 @@ describe('ServerBlobStore', () => {
 
     expect(FileService).toHaveBeenCalledTimes(1);
     expect(uploadBase64).toHaveBeenCalledWith('BASE64', 'files/image.png', {
-      owner: { type: 'message' },
+      ref: { type: 'message' },
     });
     expect(getFileAccessUrl).toHaveBeenCalledWith({ id: 'file-1' });
   });

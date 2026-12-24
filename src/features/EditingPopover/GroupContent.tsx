@@ -99,7 +99,7 @@ const GroupContent = memo<GroupContentProps>(
         try {
           const result = await uploadWithProgress({
             file,
-            owner: { kind: 'chat_group', type: 'avatar' },
+            ref: { kind: 'chat_group', type: 'avatar' },
           });
           if (result?.url) {
             setNewAvatar(result.url);

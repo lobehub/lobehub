@@ -7,7 +7,7 @@ import { fileService } from '@/services/file';
 import { hashFile } from '@/services/hashFile';
 import { type SignedUpload, uploadService } from '@/services/upload';
 import type { StoreSetter } from '@/store/types';
-import type { FileUploadOwner, UploadFileItem } from '@/types/files';
+import type { FileUploadRef, UploadFileItem } from '@/types/files';
 import { getAudioDuration } from '@/utils/client/audioDuration';
 import { getImageDimensions } from '@/utils/client/imageDimensions';
 import { getImageThumbhash } from '@/utils/client/imageThumbhash';
@@ -44,13 +44,13 @@ interface UploadWithProgressParams {
   fileMetadata?: Record<string, unknown>;
   knowledgeBaseId?: string;
   onStatusUpdate?: OnStatusUpdate;
+  parentId?: string;
   /**
    * What the upload belongs to: `library` for material put in the Drive, else the
    * surface it is attached to. Omitted, the server takes it from `source`, else
    * library material.
    */
-  owner?: FileUploadOwner;
-  parentId?: string;
+  ref?: FileUploadRef;
   /**
    * Optional flag to indicate whether to skip the file type check.
    * When set to `true`, any file type checks will be bypassed.
@@ -129,7 +129,7 @@ export class FileUploadActionImpl {
 
   uploadBase64FileWithProgress = async (
     base64: string,
-    owner: FileUploadOwner,
+    ref: FileUploadRef,
   ): Promise<UploadWithProgressResult | undefined> => {
     let uploadedPathname: string | undefined;
     try {
@@ -147,7 +147,7 @@ export class FileUploadActionImpl {
         hash,
         metadata: { ...metadata, ...dimensions, ...(thumbhash && { thumbhash }) },
         name: metadata.filename,
-        owner,
+        ref,
         size,
         url: metadata.path,
       });
@@ -173,7 +173,7 @@ export class FileUploadActionImpl {
     visibility,
     fileMetadata,
     conversationAgentId,
-    owner,
+    ref,
     workspaceId,
   }: UploadWithProgressParams): Promise<UploadWithProgressResult | undefined> => {
     const statusId = uploadId ?? file.name;
@@ -289,7 +289,7 @@ export class FileUploadActionImpl {
             ...(durationMs === undefined ? {} : { durationMs }),
           },
           name: normalizedFile.name,
-          owner,
+          ref,
           parentId,
           size: normalizedFile.size,
           source,

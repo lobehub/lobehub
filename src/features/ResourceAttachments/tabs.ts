@@ -1,5 +1,5 @@
 import type { AttachmentCategory, AttachmentCounts } from '@/database/repositories/fileAttachments';
-import type { FileOwnerType } from '@/types/files';
+import type { FileRefType } from '@/types/files';
 
 /** The tabs of 附件与生成, in display order; `other` has no tab of its own. */
 export const ATTACHMENT_TABS = [
@@ -32,11 +32,11 @@ export const parseAttachmentTab = (value: string | null): AttachmentTab =>
 export const attachmentSections = (counts: AttachmentCounts): AttachmentSectionCategory[] =>
   SECTION_ORDER.filter((category) => counts[category].count > 0);
 
-/** The category a file's owner lists under; library material lists in the Drive instead. */
-export const ownerCategory = (
-  ownerType: FileOwnerType | null | undefined,
+/** The category a file's ref lists under; library material lists in the Drive instead. */
+export const refCategory = (
+  refType: FileRefType | null | undefined,
 ): AttachmentSectionCategory | undefined => {
-  switch (ownerType) {
+  switch (refType) {
     case 'message': {
       return 'chat';
     }
@@ -47,7 +47,7 @@ export const ownerCategory = (
     case 'avatar':
     case 'generation':
     case 'other': {
-      return ownerType;
+      return refType;
     }
     default: {
       return undefined;

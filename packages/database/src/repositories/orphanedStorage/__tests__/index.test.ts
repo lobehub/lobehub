@@ -53,7 +53,7 @@ const addFile = async (
     hash?: string;
     metadata?: Record<string, unknown>;
     owner?: string;
-    ownerType?: 'library';
+    refType?: 'library';
     source?: FileSource;
   } = {},
 ) => {
@@ -75,7 +75,7 @@ const addFile = async (
     id,
     metadata: params.metadata,
     name: `${id}.png`,
-    ownerType: params.ownerType,
+    refType: params.refType,
     size: 100,
     source: params.source,
     url: `files/${hash}.png`,
@@ -142,7 +142,7 @@ describe('OrphanedStorageRepository', () => {
     });
 
     it('keeps an output its user saved to the Drive after the generation is gone', async () => {
-      await addFile('gen-saved', { ownerType: 'library', source: FileSource.ImageGeneration });
+      await addFile('gen-saved', { refType: 'library', source: FileSource.ImageGeneration });
 
       expect(await runCleanup('generation')).toEqual({ deleted: [], released: [] });
       expect(await remaining(['gen-saved'])).toEqual(['gen-saved']);

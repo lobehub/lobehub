@@ -7,14 +7,14 @@ import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
-import type { FileOwnerType } from '@/types/files';
+import type { FileRefType } from '@/types/files';
 
 import { saveAttachmentToDrive } from './actions';
-import { ownerCategory } from './tabs';
+import { refCategory } from './tabs';
 
 interface FileSourceValueProps {
   fileId: string;
-  ownerType?: FileOwnerType | null;
+  refType?: FileRefType | null;
   /** The uploader; only they can save the file to their Drive. */
   userId?: string | null;
 }
@@ -24,13 +24,13 @@ interface FileSourceValueProps {
  * uploaded for. An uploader can move their attachment into the Drive, except a
  * file a system object keeps.
  */
-const FileSourceValue = memo<FileSourceValueProps>(({ fileId, ownerType, userId }) => {
+const FileSourceValue = memo<FileSourceValueProps>(({ fileId, refType, userId }) => {
   const { t } = useTranslation('file');
   const currentUserId = useUserStore(userProfileSelectors.userId);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const category = saved ? undefined : ownerCategory(ownerType);
+  const category = saved ? undefined : refCategory(refType);
   if (!category) return <>{t('docs.section.drive')}</>;
 
   return (

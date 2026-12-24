@@ -74,7 +74,7 @@ const uploadMcpMedia = async ({
 
   return fileService.uploadBase64(base64Data, pathname, {
     fileType: mimeType,
-    owner: { type: 'message' },
+    ref: { type: 'message' },
   });
 };
 

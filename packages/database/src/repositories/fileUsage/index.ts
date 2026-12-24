@@ -467,7 +467,7 @@ export class FileUsageRepository {
 
   /**
    * Pages and agent documents built on the file, and the page that owns it (an
-   * image pasted into a page has no join row; its owner is the only link). A
+   * image pasted into a page has no join row; its ref is the only link). A
    * file-sourced document is the file itself (its mirror, or an agent's copy
    * counted in {@link agentPlaces}).
    */
@@ -479,7 +479,7 @@ export class FileUsageRepository {
       title: sql<string | null>`COALESCE(${documents.title}, ${documents.filename})`,
       visible: visibleWhen(buildWorkspaceWhere(this.scope, documents)),
     };
-    const [builtOn, owners] = await Promise.all([
+    const [builtOn, refs] = await Promise.all([
       this.db
         .select({ ...columns, fileId: sql<string>`${documents.fileId}` })
         .from(documents)
@@ -487,11 +487,11 @@ export class FileUsageRepository {
       this.db
         .select({ ...columns, fileId: files.id })
         .from(files)
-        .innerJoin(documents, eq(documents.id, files.ownerId))
-        .where(and(inArray(files.id, fileIds), eq(files.ownerType, 'document'))),
+        .innerJoin(documents, eq(documents.id, files.refId))
+        .where(and(inArray(files.id, fileIds), eq(files.refType, 'document'))),
     ]);
 
-    return [...builtOn, ...owners].map((row) => ({
+    return [...builtOn, ...refs].map((row) => ({
       fileId: row.fileId,
       usage: {
         id: row.id,

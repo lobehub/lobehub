@@ -48,7 +48,7 @@ const OverlayCaptureUploader = memo(() => {
 
       const result = await useFileStore
         .getState()
-        .uploadWithProgress({ file, owner: { type: 'message' } });
+        .uploadWithProgress({ file, ref: { type: 'message' } });
 
       if (!result?.id) {
         reportStatus(captureId, 'failed');

@@ -196,7 +196,7 @@ export class AgentService {
     );
     if (urls.length === 0) return;
     await bindReferencedFiles(this.db, {
-      owner: { id: agentId, kind: 'agent', type: 'avatar' },
+      ref: { id: agentId, kind: 'agent', type: 'avatar' },
       urls,
       userId: this.userId,
       workspaceId: this.workspaceId,

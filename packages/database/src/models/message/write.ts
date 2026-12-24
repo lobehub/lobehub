@@ -17,7 +17,7 @@ import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
 import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
-import { bindFileOwner } from '../../repositories/fileOwner';
+import { bindFileRef } from '../../repositories/fileRef';
 import {
   messagePlugins,
   messageQueries,
@@ -261,9 +261,9 @@ export class MessageWriteMutations extends MessageScope {
           ),
         { fileCount: files.length },
       );
-      await bindFileOwner(trx, {
+      await bindFileRef(trx, {
         fileIds: files,
-        owner: { id, type: 'message' },
+        ref: { id, type: 'message' },
         userId: this.userId,
       });
     }
@@ -489,9 +489,9 @@ export class MessageWriteMutations extends MessageScope {
                   ),
                 { imageCount: imageList.length },
               );
-              await bindFileOwner(trx, {
+              await bindFileRef(trx, {
                 fileIds: imageList.map((file) => file.id),
-                owner: { id, type: 'message' },
+                ref: { id, type: 'message' },
                 userId: this.userId,
               });
             }

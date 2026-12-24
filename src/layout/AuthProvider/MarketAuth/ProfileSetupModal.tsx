@@ -199,7 +199,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
         try {
           const result = await uploadWithProgress({
             file,
-            owner: { kind: 'user', type: 'avatar' },
+            ref: { kind: 'user', type: 'avatar' },
           });
           if (result?.url) {
             setAvatarUrl(result.url);
@@ -232,7 +232,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
         try {
           const result = await uploadWithProgress({
             file,
-            owner: { kind: 'user', type: 'avatar' },
+            ref: { kind: 'user', type: 'avatar' },
           });
           if (result?.url) {
             setBannerUrl(result.url);

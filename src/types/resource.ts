@@ -1,5 +1,5 @@
 import {
-  type FileOwnerType,
+  type FileRefType,
   type FilesTabs,
   type FileUploader,
   type ResourceSourceFilter,
@@ -51,10 +51,10 @@ export interface ResourceItem {
   // Real ID or temp-resource-{timestamp}-{random}
   // Common fields
   name: string;
-  /** What a file belongs to; `null` or absent is library material. */
-  ownerType?: FileOwnerType | null;
   // Hierarchy
   parentId?: string | null;
+  /** What a file belongs to; `null` or absent is library material. */
+  refType?: FileRefType | null;
 
   // MIME type or custom/folder, custom/document
   size: number;

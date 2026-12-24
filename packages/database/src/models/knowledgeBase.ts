@@ -670,8 +670,8 @@ export class KnowledgeBaseModel {
               metadata,
               name: file.name,
               // A copy made into a library is library material, whatever the original belonged to.
-              ownerId: null,
-              ownerType: 'library',
+              refId: null,
+              refType: 'library',
               parentId: file.parentId ? (documentIdMap.get(file.parentId) ?? null) : null,
               size: file.size,
               source: file.source,

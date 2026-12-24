@@ -1,5 +1,5 @@
-import type { FileOwnerType } from '@lobechat/types';
-import { ownerTypeOfSource } from '@lobechat/types';
+import type { FileRefType } from '@lobechat/types';
+import { refTypeOfSource } from '@lobechat/types';
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 import {
@@ -20,7 +20,7 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 
-/** A file without an owner type, as the backfill sees it. */
+/** A file without a ref type, as the backfill sees it. */
 export interface BackfillFile {
   createdAt: Date;
   id: string;
@@ -28,18 +28,18 @@ export interface BackfillFile {
   source: string | null;
 }
 
-/** One place that references a file, read as the owner it would make: when, and which object. */
-export interface OwnerReference {
+/** One place that references a file, read as the ref it would make: when, and which object. */
+export interface RefCandidate {
   /** When the reference was made; `null` where the table keeps no time. */
   at: Date | null;
   id: string | null;
-  type: FileOwnerType;
+  type: FileRefType;
 }
 
-export interface BackfilledOwner {
+export interface BackfilledRef {
   id: string;
-  ownerId: string | null;
-  ownerType: FileOwnerType;
+  refId: string | null;
+  refType: FileRefType;
 }
 
 /**
@@ -50,25 +50,25 @@ export interface BackfilledOwner {
 export const ATTACHED_ON_UPLOAD_MS = 60 * 60 * 1000;
 
 /**
- * The owner an existing file gets, or `undefined` to leave it unset, which
+ * The ref an existing file gets, or `undefined` to leave it unset, which
  * counts as library material. A file's `source` decides when it names what the
- * file was made for; the owner is then its earliest reference of that type.
+ * file was made for; the ref is then its earliest reference of that type.
  * Otherwise the earliest reference decides, and only on firm evidence: generated
  * media, a recording or evidence, or a message that carried the file within
  * {@link ATTACHED_ON_UPLOAD_MS} of its upload. Files in a folder, ever put in a
  * library or on an agent, under a page or referenced only by URL stay unset.
  */
-export const decideOwner = (
+export const decideRef = (
   file: BackfillFile,
-  references: OwnerReference[],
-): Omit<BackfilledOwner, 'id'> | undefined => {
-  const at = (reference: OwnerReference) => (reference.at ?? file.createdAt).getTime();
+  references: RefCandidate[],
+): Omit<BackfilledRef, 'id'> | undefined => {
+  const at = (reference: RefCandidate) => (reference.at ?? file.createdAt).getTime();
   const byTime = references.toSorted((a, b) => at(a) - at(b));
 
-  const sourceType = ownerTypeOfSource(file.source);
+  const sourceType = refTypeOfSource(file.source);
   if (sourceType) {
     const reference = byTime.find((candidate) => candidate.type === sourceType);
-    return { ownerId: reference?.id ?? null, ownerType: sourceType };
+    return { refId: reference?.id ?? null, refType: sourceType };
   }
 
   // Putting a file in a library or on an agent is a deliberate library action.
@@ -78,12 +78,12 @@ export const decideOwner = (
   switch (first.type) {
     case 'generation':
     case 'other': {
-      return { ownerId: first.id, ownerType: first.type };
+      return { refId: first.id, refType: first.type };
     }
     case 'message':
     case 'channel_message': {
       return at(first) - file.createdAt.getTime() <= ATTACHED_ON_UPLOAD_MS
-        ? { ownerId: first.id, ownerType: first.type }
+        ? { refId: first.id, refType: first.type }
         : undefined;
     }
     default: {
@@ -93,19 +93,19 @@ export const decideOwner = (
 };
 
 /**
- * Records owners for files uploaded before owners existed (`files.owner_type`
+ * Records refs for files uploaded before refs existed (`files.ref_type`
  * null), from what references them and their `source`. Writes only
- * `owner_type` and `owner_id`, and only while `owner_type` is still null, so a
- * rerun changes nothing and a file uploaded meanwhile keeps the owner it named.
+ * `ref_type` and `ref_id`, and only while `ref_type` is still null, so a
+ * rerun changes nothing and a file uploaded meanwhile keeps the ref it named.
  */
-export class FileOwnerBackfillRepository {
+export class FileRefBackfillRepository {
   private db: LobeChatDatabase;
 
   constructor(db: LobeChatDatabase) {
     this.db = db;
   }
 
-  /** The next files without an owner type after `cursor`, by id. */
+  /** The next files without a ref type after `cursor`, by id. */
   nextBatch = (cursor: string, limit: number): Promise<BackfillFile[]> =>
     this.db
       .select({
@@ -115,35 +115,33 @@ export class FileOwnerBackfillRepository {
         source: files.source,
       })
       .from(files)
-      .where(and(isNull(files.ownerType), gt(files.id, cursor)))
+      .where(and(isNull(files.refType), gt(files.id, cursor)))
       .orderBy(asc(files.id))
       .limit(limit);
 
-  /** Owners for a batch; files left unset are not listed. */
-  plan = async (batch: BackfillFile[]): Promise<BackfilledOwner[]> => {
+  /** Refs for a batch; files left unset are not listed. */
+  plan = async (batch: BackfillFile[]): Promise<BackfilledRef[]> => {
     const references = await this.references(batch.map((file) => file.id));
 
     return batch.flatMap((file) => {
-      const owner = decideOwner(file, references.get(file.id) ?? []);
-      return owner ? [{ id: file.id, ...owner }] : [];
+      const ref = decideRef(file, references.get(file.id) ?? []);
+      return ref ? [{ id: file.id, ...ref }] : [];
     });
   };
 
-  /** Writes the owners of files still without one; returns how many were written. */
-  apply = async (owners: BackfilledOwner[]): Promise<number> => {
-    if (owners.length === 0) return 0;
+  /** Writes the refs of files still without one; returns how many were written. */
+  apply = async (refs: BackfilledRef[]): Promise<number> => {
+    if (refs.length === 0) return 0;
 
     const values = sql.join(
-      owners.map(
-        (owner) => sql`(${owner.id}::text, ${owner.ownerType}::text, ${owner.ownerId}::text)`,
-      ),
+      refs.map((ref) => sql`(${ref.id}::text, ${ref.refType}::text, ${ref.refId}::text)`),
       sql`, `,
     );
     const result = await this.db.execute(sql`
       UPDATE files AS f
-      SET owner_type = u.owner_type, owner_id = u.owner_id
-      FROM (VALUES ${values}) AS u(id, owner_type, owner_id)
-      WHERE f.id = u.id AND f.owner_type IS NULL
+      SET ref_type = u.ref_type, ref_id = u.ref_id
+      FROM (VALUES ${values}) AS u(id, ref_type, ref_id)
+      WHERE f.id = u.id AND f.ref_type IS NULL
       RETURNING f.id
     `);
     // node-postgres returns `{ rows }`; other drivers return the rows themselves.
@@ -152,11 +150,11 @@ export class FileOwnerBackfillRepository {
   };
 
   private references = async (fileIds: string[]) => {
-    const byFile = new Map<string, OwnerReference[]>();
+    const byFile = new Map<string, RefCandidate[]>();
     if (fileIds.length === 0) return byFile;
 
     const owned =
-      (type: FileOwnerType) => (row: { at: Date | null; fileId: string; id: string | null }) => ({
+      (type: FileRefType) => (row: { at: Date | null; fileId: string; id: string | null }) => ({
         fileId: row.fileId,
         reference: { at: row.at, id: row.id, type },
       });

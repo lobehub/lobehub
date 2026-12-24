@@ -1,4 +1,4 @@
-import type { FileOwnerType } from '@lobechat/types';
+import type { FileRefType } from '@lobechat/types';
 import { and, desc, eq, isNotNull, lt, ne, or, sql, sum } from 'drizzle-orm';
 
 import { files } from '../../schemas';
@@ -8,7 +8,7 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { FileUsage } from '../fileUsage';
 
 /**
- * What 附件与生成 lists by: `all`, a tab's owner type, or `other` (recordings,
+ * What 附件与生成 lists by: `all`, a tab's ref type, or `other` (recordings,
  * evidence, skills…), which has no tab and shows as a section under `all`.
  */
 export const ATTACHMENT_CATEGORIES = [
@@ -22,7 +22,7 @@ export const ATTACHMENT_CATEGORIES = [
 ] as const;
 export type AttachmentCategory = (typeof ATTACHMENT_CATEGORIES)[number];
 
-const CATEGORY_OWNER_TYPE: Record<Exclude<AttachmentCategory, 'all'>, FileOwnerType> = {
+const CATEGORY_REF_TYPE: Record<Exclude<AttachmentCategory, 'all'>, FileRefType> = {
   avatar: 'avatar',
   channel: 'channel_message',
   chat: 'message',
@@ -36,9 +36,9 @@ export interface AttachmentItem {
   fileType: string;
   id: string;
   name: string;
-  /** The object behind an `avatar` or `other` owner (agent, workspace, meeting…). */
-  ownerKind: string | null;
-  ownerType: FileOwnerType;
+  /** The object behind an `avatar` or `other` ref (agent, workspace, meeting…). */
+  refKind: string | null;
+  refType: FileRefType;
   size: number;
   /** Storage key; the router turns it into an access URL. */
   url: string;
@@ -90,13 +90,13 @@ export class FileAttachmentRepository {
     and(
       buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
       eq(files.userId, this.userId),
-      isNotNull(files.ownerType),
-      ne(files.ownerType, 'library'),
+      isNotNull(files.refType),
+      ne(files.refType, 'library'),
       notAgentShareFile(files.metadata),
     );
 
   /**
-   * Newest first; a category narrows to one owner type. Ordered and paged on
+   * Newest first; a category narrows to one ref type. Ordered and paged on
    * `created_at` truncated to milliseconds, the precision the cursor carries:
    * rows written in one transaction differ only below it.
    */
@@ -117,8 +117,8 @@ export class FileAttachmentRepository {
         fileType: files.fileType,
         id: files.id,
         name: files.name,
-        ownerKind: sql<string | null>`${files.metadata}->>'ownerKind'`,
-        ownerType: sql<FileOwnerType>`${files.ownerType}`,
+        refKind: sql<string | null>`${files.metadata}->>'refKind'`,
+        refType: sql<FileRefType>`${files.refType}`,
         size: files.size,
         url: files.url,
       })
@@ -126,7 +126,7 @@ export class FileAttachmentRepository {
       .where(
         and(
           this.scope(),
-          category === 'all' ? undefined : eq(files.ownerType, CATEGORY_OWNER_TYPE[category]),
+          category === 'all' ? undefined : eq(files.refType, CATEGORY_REF_TYPE[category]),
           after
             ? or(
                 lt(createdAtMs, after.createdAt),
@@ -150,18 +150,18 @@ export class FileAttachmentRepository {
     const rows = await this.db
       .select({
         count: sql<number>`count(*)::int`,
-        ownerType: sql<FileOwnerType>`${files.ownerType}`,
+        refType: sql<FileRefType>`${files.refType}`,
         size: sql<number>`${sum(files.size)}::bigint`,
       })
       .from(files)
       .where(this.scope())
-      .groupBy(files.ownerType);
+      .groupBy(files.refType);
 
     const byType = new Map(
-      rows.map((row) => [row.ownerType, { count: row.count, size: Number(row.size) }]),
+      rows.map((row) => [row.refType, { count: row.count, size: Number(row.size) }]),
     );
     const of = (category: Exclude<AttachmentCategory, 'all'>) =>
-      byType.get(CATEGORY_OWNER_TYPE[category]) ?? { count: 0, size: 0 };
+      byType.get(CATEGORY_REF_TYPE[category]) ?? { count: 0, size: 0 };
 
     return {
       all: [...byType.values()].reduce(

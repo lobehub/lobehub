@@ -1,7 +1,7 @@
 import { AGENT_DOCUMENT_FILE_TYPE, AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
-import { bindFileOwner } from '../../../repositories/fileOwner';
+import { bindFileRef } from '../../../repositories/fileRef';
 import {
   agentDocuments,
   type DocumentItem,
@@ -175,9 +175,9 @@ export async function insertBackingDocument(
   // A file uploaded into the agent's documents belongs to the document made from it; a
   // Resources file imported here is library material and stays unbound.
   if (fileId)
-    await bindFileOwner(trx, {
+    await bindFileRef(trx, {
       fileIds: [fileId],
-      owner: { id: insertedDocument!.id, type: 'document' },
+      ref: { id: insertedDocument!.id, type: 'document' },
       userId: ctx.userId,
     });
 

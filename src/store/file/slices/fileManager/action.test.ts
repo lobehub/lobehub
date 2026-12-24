@@ -462,7 +462,7 @@ describe('FileManagerActions', () => {
         file: validFile,
         knowledgeBaseId: undefined,
         onStatusUpdate: expect.any(Function),
-        owner: { type: 'library' },
+        ref: { type: 'library' },
         parentId: undefined,
         uploadId: expect.any(String),
       });
@@ -489,7 +489,7 @@ describe('FileManagerActions', () => {
         file,
         knowledgeBaseId: 'kb-123',
         onStatusUpdate: expect.any(Function),
-        owner: { type: 'library' },
+        ref: { type: 'library' },
         parentId: undefined,
         uploadId: expect.any(String),
       });

@@ -482,7 +482,7 @@ export class SandboxMiddlewareService implements SandboxService {
             ...record,
             fileHash: sha256(key + now.toString()),
             ...(options?.metadata ? { metadata: options.metadata } : {}),
-            owner: { kind: 'sandbox', type: 'other' },
+            ref: { kind: 'sandbox', type: 'other' },
           });
 
       // The export read the file, so the sandbox it lives in is still there —

@@ -68,7 +68,7 @@ export const uploadScreenshot = async (
         workspaceId: workspaceId ?? undefined,
       }),
     {
-      owner: { kind: 'acceptance', type: 'other' },
+      ref: { kind: 'acceptance', type: 'other' },
       source: FileSource.Acceptance,
       visibility: 'private',
     },

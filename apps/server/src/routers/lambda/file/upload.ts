@@ -13,12 +13,12 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
 import {
-  FILE_OWNER_KINDS,
-  FILE_OWNER_TYPES,
-  type FileOwner,
+  FILE_REF_KINDS,
+  FILE_REF_TYPES,
+  type FileRef,
   FileSource,
-  LIBRARY_FILE_OWNER,
-  ownerTypeOfSource,
+  LIBRARY_FILE_REF,
+  refTypeOfSource,
   stripAgentShareFileProvenance,
   toFileSource,
   UploadFileSchema,
@@ -112,13 +112,13 @@ export const uploadRouter = router({
         /**
          * What the upload belongs to. The owning object's id is never taken from
          * the client: the server binds it when it saves that object, which already
-         * checks the caller may write it. Clients that predate owners send none,
+         * checks the caller may write it. Clients that predate refs send none,
          * and their uploads count as library material.
          */
-        owner: z
+        ref: z
           .strictObject({
-            kind: z.enum(FILE_OWNER_KINDS).optional(),
-            type: z.enum(FILE_OWNER_TYPES),
+            kind: z.enum(FILE_REF_KINDS).optional(),
+            type: z.enum(FILE_REF_TYPES),
           })
           .optional(),
         parentId: z.string().optional(),
@@ -212,13 +212,13 @@ export const uploadRouter = router({
         : undefined;
 
       // Filing into a knowledge base or a folder makes the upload library material.
-      // An upload that names no owner (an older client, an operation token) is
+      // An upload that names no ref (an older client, an operation token) is
       // owned by what its source says it was made for, else it is library material.
-      const sourceOwnerType = ownerTypeOfSource(fileSource);
-      const owner: FileOwner =
+      const sourceRefType = refTypeOfSource(fileSource);
+      const ref: FileRef =
         input.knowledgeBaseId || resolvedParentId
-          ? LIBRARY_FILE_OWNER
-          : (input.owner ?? (sourceOwnerType ? { type: sourceOwnerType } : LIBRARY_FILE_OWNER));
+          ? LIBRARY_FILE_REF
+          : (input.ref ?? (sourceRefType ? { type: sourceRefType } : LIBRARY_FILE_REF));
 
       if (latestUpload?.status === 'settled') {
         const settledFile = latestUpload.fileId
@@ -237,11 +237,11 @@ export const uploadRouter = router({
           (settledFile.source ?? undefined) === fileSource &&
           settledFile.url === input.url &&
           (!ctx.workspaceId || settledFile.visibility === resolvedVisibility) &&
-          // The same bytes uploaded for another owner are a new file, not a retry.
-          (settledFile.ownerType ?? LIBRARY_FILE_OWNER.type) === owner.type &&
+          // The same bytes uploaded for another ref are a new file, not a retry.
+          (settledFile.refType ?? LIBRARY_FILE_REF.type) === ref.type &&
           isEqual(
             settledFile.metadata,
-            owner.kind ? { ...metadata, ownerKind: owner.kind } : (metadata ?? null),
+            ref.kind ? { ...metadata, refKind: ref.kind } : (metadata ?? null),
           );
 
         if (isRetry) {
@@ -350,7 +350,7 @@ export const uploadRouter = router({
               knowledgeBaseId: input.knowledgeBaseId,
               metadata,
               name: input.name,
-              owner,
+              ref,
               parentId: resolvedParentId,
               size: actualSize,
               // Attribution the caller supplied (e.g. a page-editor paste). The
@@ -425,7 +425,7 @@ export const uploadRouter = router({
             userId: ctx.userId,
             workspaceId: ctx.workspaceId,
           }),
-        { owner: { type: 'document' }, source: FileSource.PageEditor, visibility: 'private' },
+        { ref: { type: 'document' }, source: FileSource.PageEditor, visibility: 'private' },
       );
       return { fileId: result.fileId, url: result.url };
     }),

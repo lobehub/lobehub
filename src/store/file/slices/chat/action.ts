@@ -745,7 +745,7 @@ export class FileActionImpl {
             conversationAgentId: agentId,
             file,
             onStatusUpdate: dispatchChatUploadFileList,
-            owner: { type: 'message' },
+            ref: { type: 'message' },
             uploadId,
           });
     } catch (error) {

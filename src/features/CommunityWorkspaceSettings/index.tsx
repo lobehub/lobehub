@@ -414,7 +414,7 @@ const CommunityWorkspaceSettings = memo(() => {
       try {
         const result = await uploadWithProgress({
           file,
-          owner: { kind: 'workspace', type: 'avatar' },
+          ref: { kind: 'workspace', type: 'avatar' },
         });
         if (!result?.url) {
           setAvatarError(t('user.workspaceProfile.errors.uploadFailedRetry'));
@@ -445,7 +445,7 @@ const CommunityWorkspaceSettings = memo(() => {
       try {
         const result = await uploadWithProgress({
           file,
-          owner: { kind: 'workspace', type: 'avatar' },
+          ref: { kind: 'workspace', type: 'avatar' },
         });
         if (!result?.url) {
           setBannerError(t('user.workspaceProfile.errors.uploadFailedRetry'));

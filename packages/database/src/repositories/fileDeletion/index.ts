@@ -135,7 +135,7 @@ export class FileDeletionRepository {
         );
         // A file the user saved to the Drive is theirs now, not transient output.
         fileList = fileList.filter(
-          ({ id, ownerType }) => !referencedIds.has(id) && ownerType !== 'library',
+          ({ id, refType }) => !referencedIds.has(id) && refType !== 'library',
         );
       }
 

@@ -432,7 +432,7 @@ describe('FileService', () => {
       await service.uploadBase64(
         Buffer.from('test content').toString('base64'),
         'assets/generations/2026-06-19/generated.png',
-        { owner: { type: 'library' } },
+        { ref: { type: 'library' } },
       );
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -458,7 +458,7 @@ describe('FileService', () => {
       await service.uploadBase64(
         Buffer.from('audio content').toString('base64'),
         'files/mcp/audio/2026-07-07/voice.mp3',
-        { fileType: 'audio/mpeg', owner: { type: 'message' } },
+        { fileType: 'audio/mpeg', ref: { type: 'message' } },
       );
 
       expect(service['impl'].uploadMedia).toHaveBeenCalledWith(
@@ -496,7 +496,7 @@ describe('FileService', () => {
         'application/pdf',
         'files/test-user/abc/report.pdf',
         undefined,
-        { owner: { type: 'library' } },
+        { ref: { type: 'library' } },
       );
 
       expect(result.fileId).toBe('new-file-id');
@@ -517,7 +517,7 @@ describe('FileService', () => {
         'text/plain',
         'files/test-user/abc/test.txt',
         undefined,
-        { owner: { type: 'library' } },
+        { ref: { type: 'library' } },
       );
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -548,7 +548,7 @@ describe('FileService', () => {
         'images/test.png',
         beforeRecord,
         {
-          owner: { type: 'document' },
+          ref: { type: 'document' },
           source: FileSource.PageEditor,
           visibility: 'private',
         },
@@ -556,7 +556,7 @@ describe('FileService', () => {
       expect(beforeRecord).toHaveBeenCalled();
       expect(mockFileModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          owner: { type: 'document' },
+          ref: { type: 'document' },
           source: 'page-editor',
           visibility: 'private',
         }),
@@ -584,7 +584,7 @@ describe('FileService', () => {
         'image/png',
         'images/new.png',
         undefined,
-        { owner: { type: 'library' } },
+        { ref: { type: 'library' } },
       );
 
       expect(mockFileModel.checkHash).toHaveBeenCalledWith(expect.any(String), tx);
@@ -613,7 +613,7 @@ describe('FileService', () => {
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
-        owner: { type: 'library' },
+        ref: { type: 'library' },
       });
 
       expect(result).toEqual({
@@ -634,7 +634,7 @@ describe('FileService', () => {
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
-        owner: { type: 'library' },
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create.mock.calls[0][0]).not.toHaveProperty('id');
@@ -650,7 +650,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'files/test.txt',
-        owner: { type: 'library' },
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -672,7 +672,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'files/test.txt',
-        owner: { type: 'library' },
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -698,7 +698,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'new/path.txt',
-        owner: { type: 'library' },
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.updateGlobalFile).toHaveBeenCalledWith(
@@ -735,7 +735,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'new/path.txt',
-        owner: { type: 'library' },
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.updateGlobalFile).not.toHaveBeenCalled();

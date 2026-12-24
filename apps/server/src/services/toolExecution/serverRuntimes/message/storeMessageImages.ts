@@ -119,7 +119,7 @@ export const createMessageImageStore = (context: {
             candidate.mediaType,
             messageImageKey(candidate, date),
             undefined,
-            { owner: { type: 'message' } },
+            { ref: { type: 'message' } },
           );
 
           return {

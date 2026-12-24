@@ -22,7 +22,7 @@ const FileDetail = memo<FileDetailProps>((props) => {
     fileId,
     id,
     name,
-    ownerType,
+    refType,
     userId,
     embeddingStatus,
     size,
@@ -48,7 +48,7 @@ const FileDetail = memo<FileDetailProps>((props) => {
       label: t('detail.basic.type'),
     },
     {
-      children: <FileSourceValue fileId={fileId ?? id} ownerType={ownerType} userId={userId} />,
+      children: <FileSourceValue fileId={fileId ?? id} refType={refType} userId={userId} />,
       key: 'source',
       label: t('detail.basic.source'),
     },

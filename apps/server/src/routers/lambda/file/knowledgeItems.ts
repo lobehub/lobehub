@@ -159,7 +159,7 @@ export const knowledgeItemsRouter = router({
             metadata: item.metadata,
             name: item.name,
             path: item.path,
-            ownerType: item.ownerType,
+            refType: item.refType,
             size: item.size,
             slug: item.slug,
             sourceType: item.sourceType,

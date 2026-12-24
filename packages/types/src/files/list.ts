@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { AsyncTaskStatus, FileParsingTask } from '../asyncTask';
-import type { FileOwnerType } from './index';
+import type { FileRefType } from './index';
 
 export interface KnowledgeItemStatus extends FileParsingTask {
   id: string;
@@ -44,14 +44,14 @@ export interface FileListItem {
    */
   metadata?: Record<string, any> | null;
   name: string;
-  /** What the file belongs to; `null` or absent is library material. */
-  ownerType?: FileOwnerType | null;
   /**
    * Parent folder ID (for folder hierarchy)
    */
   parentId?: string | null;
   /** Location from the library root. Only with `includePath`, and absent at the root. */
   path?: string;
+  /** What the file belongs to; `null` or absent is library material. */
+  refType?: FileRefType | null;
   size: number;
   slug?: string | null;
   sourceType: string;

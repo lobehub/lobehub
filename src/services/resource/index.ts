@@ -52,7 +52,7 @@ const mapToResourceItem = (item: FileListItem): ResourceItem => {
 
     name: item.name,
 
-    ownerType: item.ownerType,
+    refType: item.refType,
 
     parentId: item.parentId,
 
@@ -186,7 +186,7 @@ export class ResourceService {
           fileType: params.fileType,
           hash: params.hash,
           name: params.name,
-          owner: { type: 'library' },
+          ref: { type: 'library' },
           parentId: params.parentId,
           size: params.size,
           url: params.url,

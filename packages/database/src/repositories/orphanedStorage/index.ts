@@ -295,7 +295,7 @@ export class OrphanedStorageRepository {
         ? and(eq(files.userId, options.owner.userId), buildWorkspaceWhere(options.owner, files))
         : undefined,
       // A file its user saved to the Drive is theirs, whatever its source says.
-      sql`${files.ownerType} IS DISTINCT FROM 'library'`,
+      sql`${files.refType} IS DISTINCT FROM 'library'`,
       fileUnreferenced(this.db, { documents: rule.documents?.(this.db) }),
       options.skipToolCallCheck ? undefined : fileNotShownByToolCallOrWork(this.db),
       notExists(

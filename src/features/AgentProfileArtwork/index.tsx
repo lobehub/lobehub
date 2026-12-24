@@ -264,7 +264,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
         try {
           const result = await uploadWithProgress({
             file,
-            owner: { kind: 'agent', type: 'avatar' },
+            ref: { kind: 'agent', type: 'avatar' },
           });
           if (!result?.url) throw new Error('Upload returned no URL');
           onBackgroundChange(result.url);

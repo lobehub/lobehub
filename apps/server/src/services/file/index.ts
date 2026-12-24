@@ -1,5 +1,5 @@
 import { type LobeChatDatabase, type Transaction } from '@lobechat/database';
-import type { FileAccessScope, FileOwner, FileSource } from '@lobechat/types';
+import type { FileAccessScope, FileRef, FileSource } from '@lobechat/types';
 import { ordinaryFileAccessScope } from '@lobechat/types';
 import { inferContentTypeFromImageUrl, nanoid } from '@lobechat/utils';
 import { toRecord } from '@lobechat/utils/object';
@@ -38,7 +38,7 @@ interface FileRecordParams {
   metadata?: Record<string, unknown>;
   name: string;
   /** What the file belongs to; every server-side writer names it. */
-  owner: FileOwner;
+  ref: FileRef;
   size: number;
   source?: FileItem['source'];
   url: string;
@@ -382,7 +382,7 @@ export class FileService {
           fileType: params.fileType,
           metadata: params.metadata,
           name: params.name,
-          owner: params.owner,
+          ref: params.ref,
           size: params.size,
           source: params.source,
           url: params.url,
@@ -476,7 +476,7 @@ export class FileService {
   public async uploadBase64(
     base64Data: string,
     pathname: string,
-    options: { fileType?: string; owner: FileOwner },
+    options: { fileType?: string; ref: FileRef },
   ): Promise<{ fileId: string; key: string; url: string }> {
     let base64String: string;
 
@@ -526,7 +526,7 @@ export class FileService {
         path: key,
       },
       name,
-      owner: options.owner,
+      ref: options.ref,
       size,
       url: key, // Store original key (S3 key or desktop://)
     });
@@ -548,7 +548,7 @@ export class FileService {
      * is removed again when it rejects.
      */
     beforeRecord: ((trx: Transaction) => Promise<void>) | undefined,
-    recordOptions: Partial<Pick<FileItem, 'source' | 'visibility'>> & { owner: FileOwner },
+    recordOptions: Partial<Pick<FileItem, 'source' | 'visibility'>> & { ref: FileRef },
   ): Promise<{ fileId: string; key: string; url: string }> {
     // Use uploadBuffer with explicit contentType so S3 Content-Type matches
     // the actual bytes (e.g. PNG buffer won't get image/jpeg from .jpg pathname)

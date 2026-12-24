@@ -50,12 +50,12 @@ export enum FileSource {
 }
 
 /**
- * What a file belongs to. Every file has exactly one owner, recorded when it is
+ * What a file belongs to. Every file has exactly one ref, recorded when it is
  * uploaded: `library` is the user's own material (the Drive, knowledge bases,
  * folders); the others are attachments of the object they were uploaded for.
- * A file without an owner type predates owners and is treated as `library`.
+ * A file without a ref type predates refs and is treated as `library`.
  */
-export const FILE_OWNER_TYPES = [
+export const FILE_REF_TYPES = [
   'library',
   'message',
   'channel_message',
@@ -64,13 +64,13 @@ export const FILE_OWNER_TYPES = [
   'generation',
   'other',
 ] as const;
-export type FileOwnerType = (typeof FILE_OWNER_TYPES)[number];
+export type FileRefType = (typeof FILE_REF_TYPES)[number];
 
 /**
- * The object behind an `avatar` or `other` owner, kept in `files.metadata.ownerKind`
+ * The object behind an `avatar` or `other` ref, kept in `files.metadata.refKind`
  * so the place that uses the file can be named and opened.
  */
-export const FILE_OWNER_KINDS = [
+export const FILE_REF_KINDS = [
   // avatar
   'agent',
   'chat_group',
@@ -88,32 +88,32 @@ export const FILE_OWNER_KINDS = [
   'sandbox',
   'skill',
 ] as const;
-export type FileOwnerKind = (typeof FILE_OWNER_KINDS)[number];
+export type FileRefKind = (typeof FILE_REF_KINDS)[number];
 
 /**
- * The owner a client upload names. It never carries the owning object's id: the
+ * The ref a client upload names. It never carries the owning object's id: the
  * server binds that when it saves the object. `kind` names the object behind
  * `avatar` and `other` (agent, workspace, meeting, …), kept in
- * `files.metadata.ownerKind`.
+ * `files.metadata.refKind`.
  */
-export interface FileUploadOwner {
-  kind?: FileOwnerKind;
-  type: FileOwnerType;
+export interface FileUploadRef {
+  kind?: FileRefKind;
+  type: FileRefType;
 }
 
 /**
- * A file's owner. `id` is the owning object's id, empty for `library` and for an
- * owner that does not exist yet at upload time (a message not yet sent); it is
+ * A file's ref. `id` is the owning object's id, empty for `library` and for an
+ * ref that does not exist yet at upload time (a message not yet sent); it is
  * bound once that object is created.
  */
-export interface FileOwner extends FileUploadOwner {
+export interface FileRef extends FileUploadRef {
   id?: string | null;
 }
 
-/** The owner of a file the user put in their library. */
-export const LIBRARY_FILE_OWNER: FileOwner = { type: 'library' };
+/** The ref of a file the user put in their library. */
+export const LIBRARY_FILE_REF: FileRef = { type: 'library' };
 
-const SOURCE_OWNER_TYPES: Partial<Record<string, FileOwnerType>> = {
+const SOURCE_REF_TYPES: Partial<Record<string, FileRefType>> = {
   [FileSource.Acceptance]: 'other',
   [FileSource.AgentDocument]: 'document',
   [FileSource.Artboard]: 'other',
@@ -129,12 +129,12 @@ const SOURCE_OWNER_TYPES: Partial<Record<string, FileOwnerType>> = {
 };
 
 /**
- * The owner type a file's `source` names, for a file whose writer named no
- * owner (an older client, an operation-token upload, a file from before owners);
+ * The ref type a file's `source` names, for a file whose writer named no
+ * ref (an older client, an operation-token upload, a file from before refs);
  * `undefined` when the source says nothing about what the file belongs to.
  */
-export const ownerTypeOfSource = (source: string | null | undefined): FileOwnerType | undefined =>
-  source ? SOURCE_OWNER_TYPES[source] : undefined;
+export const refTypeOfSource = (source: string | null | undefined): FileRefType | undefined =>
+  source ? SOURCE_REF_TYPES[source] : undefined;
 
 /**
  * Sources whose files are attachments of some other surface rather than library
@@ -196,3 +196,4 @@ export interface FileItem {
 
 export * from './list';
 export * from './upload';
+export * from './usage';

@@ -202,7 +202,7 @@ export async function ingestAttachment(
     pathname,
     quotaCheck,
     {
-      owner: { type: 'message' },
+      ref: { type: 'message' },
     },
   );
 
