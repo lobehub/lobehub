@@ -8,6 +8,7 @@ import {
   documentBodyBytes,
   getDocumentSizeLimitErrorData,
 } from '@/server/services/document/writeLimit';
+import { redisService } from '@/server/services/redis';
 
 import { pageCrdtOf, type PageRoomCrdt, roomCrdtOf, type RoomFork } from './crdt';
 import { editorDataFromRow } from './editorData';
@@ -112,6 +113,9 @@ export class RoomPageSessions implements PageSessions {
     const crdt = await this.crdtOf(documentId);
     const state = await room.getState(documentId, crdt.kind);
     if (!state.bootstrapped) return;
+    if (crdt.roomCapBytes !== undefined && state.update.byteLength > crdt.roomCapBytes) {
+      return this.leaveOverCapRoom(documentId, room, state, crdt);
+    }
     if (writesBody && state.update.byteLength >= crdt.bodyWriteMaxBytes) {
       console.warn(
         '[page-collab] room %s holds %d bytes; refused a body write before loading it',
@@ -121,6 +125,44 @@ export class RoomPageSessions implements PageSessions {
       throw new PageRoomTooLargeError();
     }
     return this.sessionOf(documentId, room, state, crdt);
+  }
+
+  /**
+   * A room past the cap refuses everyone, so its page is edited alone on its
+   * stored body, and a write to the row is the only one that can land. It is
+   * never loaded here: building a fork of it holds the whole room on the request
+   * thread, only for the room to refuse the result. A room the stored page shows
+   * in full is dropped, so the next one seeds from the row; one holding edits the
+   * page does not show yet (or nobody knows) projects them first: refused.
+   */
+  private async leaveOverCapRoom(
+    documentId: string,
+    room: PageRoomClient,
+    state: PageRoomState,
+    crdt: PageRoomCrdt,
+  ): Promise<undefined> {
+    const written = await redisService.pageCollab.lastPersistedRoomState(documentId);
+    const stored =
+      !!written && (await crdt.sameVersion(written, await crdt.versionOf(state.update)));
+    if (stored) {
+      // A plain drop: `too_large` is for blocked rooms. Nobody is subscribed to
+      // a room past the cap, and one reopened later starts again from the row.
+      const { pending } = await room.dropRoom(documentId, crdt.kind);
+      if (!pending) {
+        log(
+          'dropped the saved room %s past the cap (%d bytes)',
+          documentId,
+          state.update.byteLength,
+        );
+        return;
+      }
+    }
+    console.warn(
+      '[page-collab] room %s holds %d bytes, past the room cap, with edits not stored yet; refused a write',
+      documentId,
+      state.update.byteLength,
+    );
+    throw new PageRoomTooLargeError();
   }
 
   private async sessionOf(
