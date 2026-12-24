@@ -1,0 +1,120 @@
+package engine
+
+import (
+	"context"
+	"math"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+)
+
+// StatePart is the saved part that Describe reads.
+const StatePart = statePart
+
+// Describe tells from the saved state what a turn does that runs nowhere, as
+// far as a browser needs it, and which calls are open.
+func Describe(saved string) (view *js.Object, open []*loopv1.OpenDispatch, err error) {
+	s := &state{}
+	if saved != "" {
+		if err = unmarshal([]byte(saved), s); err != nil {
+			return nil, nil, err
+		}
+	}
+	status, answer := "running", s.Answer
+	if s.Waiting != nil {
+		status = "waiting"
+	}
+	calls := []any{}
+	if s.Round != nil {
+		if answer == "" {
+			answer = s.Round.Answer
+		}
+		for _, step := range s.Round.Steps {
+			for i, r := range step.Runs {
+				if r.Status != sent && r.Status != waits {
+					continue
+				}
+				one := &loopv1.OpenDispatch{DispatchId: r.Action, Executor: "server", State: "running", ToolMessageId: r.Row}
+				if r.Reason != "" {
+					one.Executor = r.Reason
+				}
+				open = append(open, one)
+				call := js.Obj("dispatchId", r.Action, "toolMessageId", r.Row)
+				switch r.Reason {
+				case "client":
+					call.Set("call", step.Calls[i]).Set("deadline", float64(r.Deadline)).Set("kind", "tool_execute")
+				case "input":
+					call.Set("toolCallId", obj(step.Calls[i]).Get("id")).Set("kind", "tool_input_required")
+				default:
+					continue
+				}
+				calls = append(calls, call)
+			}
+		}
+	}
+	return js.Obj("status", status, "messageId", answer, "stepIndex", float64(max(s.Steps-1, 0)), "openCalls", calls), open, nil
+}
+
+// trial takes the size of a request that is not going to be sent.
+type trial struct {
+	accounting object
+	// output is how much the reply may hold, if that is set.
+	output   any
+	compress bool
+}
+
+// Estimate builds the next request of a conversation and measures it. It
+// changes nothing.
+func (e *Engine) Estimate(ctx context.Context, start *loopv1.StartRequest) (*loopv1.ContextEstimate, error) {
+	quiet := *e
+	quiet.Viewer = nil
+	t := &turn{Engine: &quiet, id: "estimate", claim: &ledger.Claim{}, log: e.Log, trial: &trial{}}
+	t.freshChange()
+	t.plan = &plan{start: start}
+	if err := t.replan(ctx); err != nil {
+		return nil, err
+	}
+	t.activate()
+	t.Step = 1
+	if _, _, err := t.build(ctx, list(t.plan.input().Get("messages")), false); err != nil {
+		return nil, err
+	}
+	card, err := parseObject(t.plan.route.GetCardJson(), "model card")
+	if err != nil {
+		return nil, err
+	}
+	tokens := func(value any) uint64 { n, _ := value.(float64); return uint64(max(0, math.Ceil(n))) }
+	scope, model, size := start.GetScope(), t.model(), t.trial.accounting
+	out := &loopv1.ContextEstimate{
+		HistoryRev: scope.GetHistoryRev(), Generation: scope.GetGeneration(), Model: model.ID, Provider: model.Provider,
+		Window: tokens(card.Get("contextWindowTokens")), Input: tokens(size.Get("total")), Estimator: str(size.Get("estimator")), Compression: "none",
+	}
+	out.Reserved = tokens(t.trial.output)
+	out.Budget = out.Window - min(out.Reserved, out.Window)
+	if t.trial.compress {
+		out.Compression = "may_compress"
+	}
+	section := func(id, label string, value any) {
+		out.Sections = append(out.Sections, &loopv1.ContextSection{Id: id, Label: label, Tokens: tokens(value), Estimated: true})
+	}
+	by := obj(size.Get("bySource"))
+	section("system", "Instructions", size.Get("system"))
+	section("tools", "Tool definitions", by.Get("toolDefinition"))
+	section("history", "Messages", by.Get("content"))
+	section("files", "Attached text", by.Get("fileContext"))
+	section("calls", "Tool requests", by.Get("toolCalls"))
+	section("references", "Tool call references", by.Get("toolCallId"))
+	section("reasoning", "Reasoning", by.Get("reasoning"))
+	section("signatures", "Provider metadata", by.Get("thoughtSignature"))
+	for _, count := range obj(size.Get("media")).All() {
+		out.Media += tokens(count)
+	}
+	if out.Media > 0 {
+		out.Unknown = append(out.Unknown, "media_tokens")
+	}
+	if out.Window == 0 {
+		out.Unknown = append(out.Unknown, "window")
+	}
+	return out, nil
+}

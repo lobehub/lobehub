@@ -1,0 +1,68 @@
+package engine
+
+import (
+	"context"
+	"testing"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/loop/rules"
+)
+
+func TestImagesOfAReplyBecomeFiles(t *testing.T) {
+	for name, stored := range map[string]bool{"stored": true, "no storage": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.noFiles = !stored
+			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				out, err := says("look")(ctx, r)
+				out.ContentParts = []provider.Part{{Text: "look"}, {Image: "data:image/webp;base64,QUJD"}, {Image: "https://elsewhere/x.png"}}
+				return out, err
+			}}
+			w.start(w.request())
+			w.engine()
+			w.finished("done", "done")
+			image := `https://files/QUJD`
+			if stored {
+				w.equal(len(w.images), 1)
+				w.equal(w.images[0], "image/webp QUJD")
+			} else {
+				image = `data:image/webp;base64,QUJD`
+			}
+			w.is(`true`, `SELECT content LIKE '%"image":"`+image+`"%' AND content LIKE '%elsewhere/x.png%' FROM messages WHERE id = 'a1'`)
+		})
+	}
+}
+
+// Whether a call leaves the directory of the agent is judged by the directory
+// that is set for the agent. The device can work somewhere else.
+func TestTheAgentsOwnDirectoryCounts(t *testing.T) {
+	for materials, want := range map[string]string{`{}`: "", `{"policy":{"workingDirectory":"/set"}}`: "/set"} {
+		p, err := newPlan(&loopv1.StartRequest{
+			Approval: &loopv1.Approval{}, Context: &loopv1.TurnContext{MaterialsJson: materials}, Toolset: &loopv1.Toolset{Device: &loopv1.Device{Id: "laptop", WorkingDirectory: "/work"}},
+		}, nil, &amendment{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.policy().WorkingDirectory; got != want {
+			t.Fatalf("%s: %q, want %q", materials, got, want)
+		}
+	}
+}
+
+func TestAnApprovalOutlivesTheNameOfATool(t *testing.T) {
+	p, err := newPlan(&loopv1.StartRequest{
+		Approval: &loopv1.Approval{Mode: "manual", AllowList: []string{"lobe-webhook/create"}},
+		Context:  &loopv1.TurnContext{MaterialsJson: `{"input":{"renamedTools":{"lobe-webhook":"builtin-webhook"}}}`},
+		Toolset:  &loopv1.Toolset{},
+	}, nil, &amendment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := js.Obj("identifier", "builtin-webhook", "apiName", "create", "arguments", "{}")
+	manifests := js.Obj("builtin-webhook", js.Obj("humanIntervention", "required"))
+	if got, err := rules.CheckApproval(call, manifests, p.policy()); err != nil || got.Verdict != rules.Run {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}

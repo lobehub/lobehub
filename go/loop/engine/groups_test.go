@@ -1,0 +1,195 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+// No step is left to end such a turn. Its thread takes no message before.
+func TestAStopEndsATurnThatWaitsForAChild(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `write {}`)}
+	w.tools["write"] = child(`{"threadId":"thd","status":"running"}`)
+	w.start(w.request())
+	w.engine()
+	w.equal(event(w, (*loopv1.TurnEvent).GetParked).GetStatus(), "waiting_for_async_tool")
+	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.finished("interrupted", "interrupted")
+	w.is(`{"s":"interrupted","r":"interrupted","i":"async_tool","ended":true}`,
+		`SELECT jsonb_build_object('s', status, 'r', completion_reason, 'i', interruption -> 'reason', 'ended', completed_at IS NOT NULL) FROM agent_operations WHERE id = 'op'`)
+	w.equal(len(w.requests), 1)
+}
+
+// What a member of the group said follows everything its supervisor did, also
+// what the supervisor did afterwards.
+func TestAMemberSpeaks(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `write {}`), says("", `read {}`), says("done")}
+	w.tools["read"] = gives("x")
+	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+	}
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetParked)
+	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+		DispatchId: "a1/0", Content: "spoke", Success: true,
+		MessagesJson: `[{"id":"m1","role":"assistant","content":"I say 42.","agentId":"helper","parentId":"a1","createdAt":1767323046000,"metadata":{"orchestrationRole":"member"}}]`,
+	}}})
+	w.finished("done", "done")
+	w.equal(w.sent(1), "system: Be brief.\nuser: hi\nassistant:  +1\ntool: spoke\nassistant: I say 42.")
+	w.equal(w.sent(2), "system: Be brief.\nuser: hi\nassistant:  +1\ntool: spoke\nassistant:  +1\ntool: x\nassistant: I say 42.")
+	w.is(`0`, `SELECT count(*) FROM messages WHERE id = 'm1'`) // The host stored it.
+}
+
+func TestMembersOfAGroup(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `write {}`), says("done")}
+	w.tools["write"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child",
+			RequestJson: `{"anchors":[{"id":"m1","toolCallId":"x1","childTurnId":"op_1"},{"id":"m2","toolCallId":"x2","childTurnId":"op_2"}]}`}}})
+	}
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetParked)
+	w.is(`2`, `SELECT count(*) FROM messages WHERE id IN ('m1', 'm2') AND parent_id = 'a1' AND role = 'tool'`)
+	for _, id := range []string{"m2", "m1", "a1/0"} {
+		w.signal("r"+id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
+	}
+	w.finished("done", "done")
+	w.is(`["result of m1","result of m2"]`, `SELECT jsonb_agg(content ORDER BY id) FROM messages WHERE id IN ('m1', 'm2')`)
+	w.is(`"result of a1/0"`, `SELECT content FROM messages WHERE role = 'tool' AND id NOT IN ('m1', 'm2')`)
+}
+
+func TestLongHistoryIsSummarized(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		t.Run(fmt.Sprint(fails), func(t *testing.T) {
+			w := newWorld(t)
+			summaries := 0
+			answer := func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				if r.Summary {
+					summaries++
+					if fails {
+						return nil, &provider.Failure{Type: "ProviderBizError", Message: "no", Detail: js.Obj("errorType", "ProviderBizError")}
+					}
+					return says("they talked")(ctx, r)
+				}
+				return says("done")(ctx, r)
+			}
+			w.start(w.long(answer))
+			w.engine()
+			w.finished("done", "done")
+			if summaries == 0 {
+				t.Fatal("no summary was asked for")
+			}
+			last := w.sent(len(w.requests) - 1)
+			w.equal(strings.Contains(last, "they talked"), !fails)
+			w.equal(strings.Contains(last, "user: 0 words"), fails)
+			if fails {
+				w.is(`{"groups":0,"members":0}`, `SELECT jsonb_build_object('groups', (SELECT count(*) FROM message_groups), 'members', (SELECT count(*) FROM messages WHERE message_group_id IS NOT NULL))`)
+			} else {
+				w.is(`"they talked"`, `SELECT content FROM message_groups`)
+				w.is(`true`, `SELECT count(*) > 10 FROM messages WHERE message_group_id IS NOT NULL`)
+			}
+		})
+	}
+}
+
+// The empty answer counts towards the summary, but it must not follow itself.
+func TestTheAnswerAfterTheFirstSummary(t *testing.T) {
+	w := newWorld(t)
+	var parents []string
+	w.look = func(u Update) {
+		if data, ok := u.Data.(object); ok && u.Kind == "stream_start" {
+			parents = append(parents, js.AsString(obj(data.Get("assistantMessage")).Get("parentId")))
+		}
+	}
+	w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		if r.Summary {
+			return says("they talked")(ctx, r)
+		}
+		return says("done")(ctx, r)
+	}))
+	w.engine()
+	w.finished("done", "done")
+	w.is(`"they talked"`, `SELECT content FROM message_groups`)
+	for _, parent := range parents {
+		w.equal(parent != "a1" && parent != "", true)
+	}
+	w.equal(len(parents) > 0, true)
+}
+
+// The result of a child adds to what the row says about it, also when it comes
+// before the call said that it waits.
+func TestTheResultOfAChildAddsToItsRow(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		t.Run(fmt.Sprint(early), func(t *testing.T) {
+			w := newWorld(t)
+			w.replies = []reply{says("", `write {}`), says("done")}
+			w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+				if early {
+					w.childSays(`{"status":"completed"}`)
+					time.Sleep(200 * time.Millisecond)
+				}
+				return child(`{"threadId":"thd","status":"running"}`)(ctx, r, receive)
+			}
+			w.start(w.request())
+			w.engine()
+			if !early {
+				event(w, (*loopv1.TurnEvent).GetParked)
+				w.childSays(`{"status":"completed"}`)
+			}
+			w.finished("done", "done")
+			w.is(`{"threadId":"thd","status":"completed"}`, `SELECT state FROM message_plugins`)
+			w.is(`"op2"`, `SELECT metadata #> '{loopAction,childTurnId}' FROM messages WHERE role = 'tool'`)
+			w.equal(strings.Count(w.sent(1), "child says"), 1)
+		})
+	}
+}
+
+// A supervisor that handed over says nothing after its members.
+func TestAGroupCallThatEndsTheTurn(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `write {}`)}
+	w.tools["write"] = child(`{"onComplete":"finish"}`)
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetParked)
+	w.childSays(`{"status":"completed"}`)
+	w.finished("done", "done")
+	w.equal(len(w.requests), 1)
+}
+
+func TestAChildIsStoppedWhenItsParentGivesUp(t *testing.T) {
+	for what, reply1 := range map[string]reply{
+		"waits": says("", `remove {}`),
+		"runs":  says("", `write {}`),
+		"thinks": func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+			<-ctx.Done()
+			return nil, context.Cause(ctx)
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			w := newWorld(t)
+			w.replies = []reply{reply1}
+			w.tools["write"] = func(ctx context.Context, _ *loopv1.ExecuteToolRequest, _ func(*loopv1.ExecuteToolEvent) error) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			r := w.request()
+			r.Limits = &loopv1.TurnLimits{StopMs: time.Now().Add(700 * time.Millisecond).UnixMilli()}
+			w.start(r)
+			w.engine()
+			f := event(w, (*loopv1.TurnEvent).GetFinished)
+			w.equal(f.GetStatus()+" "+f.GetReason(), "interrupted timeout")
+			w.is(`{"s":"interrupted","r":"interrupted"}`, `SELECT jsonb_build_object('s', status, 'r', completion_reason) FROM agent_operations WHERE id = 'op'`)
+		})
+	}
+}

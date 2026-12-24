@@ -1,0 +1,355 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/loop/store"
+)
+
+// round is what follows one reply: the steps the rules decided, taken in
+// order.
+type round struct {
+	// Answer is the reply. Its calls hang on that row.
+	Answer string `json:"answer"`
+	// Sent is what the model sent, Calls what the rules understood of it.
+	Sent    js.Array  `json:"sent,omitempty"`
+	Calls   js.Array  `json:"calls,omitempty"`
+	Refused []refusal `json:"refused,omitempty"`
+	Offered []string  `json:"offered,omitempty"`
+
+	Planned bool   `json:"planned,omitempty"`
+	Steps   []step `json:"steps,omitempty"`
+	// Actions counts the calls that got a row.
+	Actions int `json:"actions,omitempty"`
+	// Next is the parent of the next reply.
+	Next string `json:"next,omitempty"`
+	// Resumed is set when the model goes on with nothing but results from
+	// outside. No message joins the turn then.
+	Resumed bool `json:"resumed,omitempty"`
+	// Halt is set when a tool ended the turn.
+	Halt bool `json:"halt,omitempty"`
+}
+
+type refusal struct {
+	ID    string  `json:"id"`
+	Stale bool    `json:"stale,omitempty"`
+	Limit float64 `json:"limit"`
+}
+
+// step is a rules.Step with what was done about it.
+type step struct {
+	Kind       rules.StepKind    `json:"kind"`
+	Calls      js.Array          `json:"calls,omitempty"`
+	Reason     string            `json:"reason,omitempty"`
+	Detail     string            `json:"detail,omitempty"`
+	Text       string            `json:"text,omitempty"`
+	TextByCall map[string]string `json:"textByCall,omitempty"`
+	Note       string            `json:"note,omitempty"`
+	Unresolved bool              `json:"unresolved,omitempty"`
+
+	Done bool `json:"done,omitempty"`
+	// Runs are the calls while and after they run, one for each of Calls.
+	Runs []*run `json:"runs,omitempty"`
+	// Usage and Cost are the totals of the turn when the first call started.
+	Usage object `json:"usage,omitempty"`
+	Cost  object `json:"cost,omitempty"`
+	// Todos is the list the last todo call of the batch left.
+	Todos object `json:"todos,omitempty"`
+	// Patches are the changes of materials that results brought, in order.
+	Patches js.Array `json:"patches,omitempty"`
+	// Cards are the calls that wait for a person.
+	Cards []*card `json:"cards,omitempty"`
+	// Approved marks calls that a person allowed, and Together that they
+	// decided about several at once.
+	Approved bool `json:"approved,omitempty"`
+	Together bool `json:"together,omitempty"`
+}
+
+// place is the row of a call.
+type place struct {
+	Action string `json:"action"`
+	Row    string `json:"row"`
+}
+
+func (t *turn) newPlace(call object) place {
+	r := t.Round
+	action := fmt.Sprintf("%s/%d", r.Answer, r.Actions)
+	r.Actions++
+	return place{Action: action, Row: t.rowID(Row{Role: "tool", ID: messageID("tool", action), Answer: r.Answer, Call: js.String(call.Get("id"))})}
+}
+
+func (t *turn) toolMetadata(p place) object {
+	return js.Obj("loopAction", js.Obj("actionId", p.Action, "dispatchId", p.Action), "operationId", t.id)
+}
+
+// serverCard marks a card that clients leave to the server.
+func serverCard(mark object) object { return mark.With("runtimeType", "server") }
+
+// openRow adds the row of a call to the conversation and returns it for the
+// database. Change is what the row holds besides the call.
+func (t *turn) openRow(p place, call, change object) store.NewTool {
+	metadata := t.toolMetadata(p).Assign(obj(change.Get("metadata")))
+	if mark := obj(change.Get("pluginIntervention")); mark != nil {
+		change = change.With("pluginIntervention", serverCard(mark))
+	}
+	row := js.Obj(
+		"id", p.Row, "role", "tool", "content", "", "parentId", t.Round.Answer, "createdAt", t.nowText(), "updatedAt", t.nowText(),
+		"agentId", t.plan.start.GetScope().GetAgentId(), "plugin", call, "tool_call_id", call.Get("id"),
+	).Assign(change).Set("metadata", metadata)
+	t.put(row)
+	return store.NewTool{
+		ID: p.Row, CallID: js.String(call.Get("id")), Identifier: js.String(call.Get("identifier")), APIName: js.String(call.Get("apiName")),
+		Arguments: argumentsText(call), Type: str(call.Get("type")), Content: str(row.Get("content")), Metadata: rawOf(metadata),
+		Intervention: rawOf(row.Get("pluginIntervention")), State: rawOf(row.Get("pluginState")), Error: rawOf(row.Get("pluginError")),
+	}
+}
+
+func argumentsText(call object) string {
+	switch arguments := call.Get("arguments").(type) {
+	case string:
+		return arguments
+	default:
+		if js.Nullish(arguments) {
+			return ""
+		}
+		return string(js.Stringify(arguments))
+	}
+}
+
+// act takes the next step of the round.
+func (t *turn) act(ctx context.Context) error {
+	r := t.Round
+	if !r.Planned {
+		if err := t.planRound(); err != nil {
+			return err
+		}
+	}
+	open := false
+	for i := range r.Steps {
+		s := &r.Steps[i]
+		if s.Done {
+			continue
+		}
+		switch s.Kind {
+		case rules.StepReject:
+			t.refuse(s)
+		case rules.StepRun:
+			waiting, err := t.runCalls(ctx, s)
+			if err != nil {
+				return err
+			}
+			// Refusals need no answer from outside, so they do not wait for
+			// it. A question to a person does.
+			open = open || waiting
+			s.Done = !waiting
+		case rules.StepAsk:
+			if open {
+				return t.wait(ctx, forTools)
+			}
+			t.askPeople(s)
+			decided, err := t.decide(ctx, i)
+			if err != nil || decided {
+				return err
+			}
+			return t.wait(ctx, forPeople)
+		case rules.StepFinish:
+			if open {
+				return t.wait(ctx, forTools)
+			}
+			t.end(end{Status: "done", Reason: completionOf(s.Reason), FinishReason: s.Reason, Detail: s.Detail})
+			return nil
+		}
+	}
+	if open {
+		return t.wait(ctx, forTools)
+	}
+	return t.endRound(ctx)
+}
+
+// completionOf maps the reason of the previous runtime to the one stored on
+// the operation.
+func completionOf(reason string) string {
+	if reason == "tool_name_unresolved" {
+		return reason
+	}
+	return "done"
+}
+
+// planRound decides what follows the reply.
+func (t *turn) planRound() error {
+	r := t.Round
+	isNew := t.count()
+	in := &rules.Turn{
+		Calls: r.Calls, Sent: r.Sent, Manifests: rules.EffectiveManifests(t.runState()), Policy: t.plan.policy(), Names: t.Names,
+		Allowed: t.plan.allowed(), Offered: r.Offered, Execution: obj(t.plan.materials.Get("execution")),
+		Finishing: t.Forced != "", TimedOut: t.Forced == timeLimit, UnresolvedRounds: t.Unresolved,
+	}
+	for _, id := range list(t.plan.tools.Get("enabledToolIds")) {
+		in.Policy.EnabledTools = append(in.Policy.EnabledTools, str(id))
+	}
+	for _, tool := range t.Activated {
+		in.Activated = append(in.Activated, str(obj(tool).Get("id")))
+	}
+	for _, one := range r.Refused {
+		in.OverLimit = append(in.OverLimit, rules.OverLimit{ID: one.ID, Stale: one.Stale, Limit: one.Limit})
+	}
+	steps, unknown, err := rules.AfterReply(in)
+	if err != nil {
+		return &failure{thrown("Error", err.Error())}
+	}
+	for _, name := range unknown {
+		t.log.Warn("a tool asks for an audit this engine does not have", "audit", name)
+	}
+	r.Planned, r.Next = true, r.Answer
+	for _, one := range steps {
+		r.Steps = append(r.Steps, step{
+			Kind: one.Kind, Calls: one.Calls, Reason: one.Reason, Detail: one.Detail, Text: one.Text, TextByCall: one.TextByCall,
+			Note: one.Note, Unresolved: one.Unresolved,
+		})
+		if one.Kind == rules.StepFinish {
+			// Ending the run was never a step of its own.
+			t.Step--
+			t.Steps--
+			t.countProgress()
+			isNew = false
+		}
+	}
+	if isNew {
+		t.stepping()
+	}
+	return nil
+}
+
+// refuse answers calls that do not run.
+func (t *turn) refuse(s *step) {
+	r := t.Round
+	if s.Unresolved {
+		t.noteReply(s)
+		t.Unresolved++
+	}
+	one := rules.Step{Reason: s.Reason, Text: s.Text, TextByCall: s.TextByCall}
+	var rows []store.NewTool
+	for _, item := range s.Calls {
+		call := obj(item)
+		result, row := rules.RefusedResult(one, call)
+		at := t.newPlace(call)
+		rows = append(rows, t.openRow(at, call, row))
+		r.Next = at.Row
+		t.countTool(call, 0, false, 0)
+		t.ran(call, result, nil)
+		t.showResult(call, result, 0, 0)
+	}
+	s.Done = true
+	// The rows belong to the reply. As long as that is not written they go
+	// with it.
+	if n := len(t.writes); n > 0 && t.writes[n-1].Answer != nil && t.writes[n-1].Answer.ID == r.Answer {
+		last := &t.writes[n-1]
+		last.Refused = append(last.Refused, rows...)
+		progress := t.Progress
+		last.Progress = &progress
+		return
+	}
+	t.write(write{Tools: rows, Parent: r.Answer})
+}
+
+// noteReply stores calls nobody understood in the reply, and what the reader
+// should know about them.
+func (t *turn) noteReply(s *step) {
+	reply := t.rowOf(t.Round.Answer)
+	if reply == nil {
+		return
+	}
+	change := &store.Answer{ID: t.Round.Answer, Tools: rawOf([]any(s.Calls)), Model: str(reply.Get("model")), Provider: str(reply.Get("provider"))}
+	next := reply.With("tools", []any(s.Calls))
+	if content, ok := rules.NotedReply(reply, s.Note); ok {
+		next.Set("content", content)
+		change.Content = &content
+	}
+	t.put(next)
+	if n := len(t.writes); n > 0 && t.writes[n-1].Answer != nil && t.writes[n-1].Answer.ID == change.ID {
+		last := *t.writes[n-1].Answer
+		last.Tools = change.Tools
+		if change.Content != nil {
+			last.Content = change.Content
+		}
+		t.writes[n-1].Answer = &last
+		return
+	}
+	progress := t.Progress
+	t.write(write{Answer: change, Progress: &progress})
+}
+
+// rowOf is a row of the conversation, or nil.
+func (t *turn) rowOf(id string) object {
+	for _, row := range t.talk.Rows {
+		if obj(row).Get("id") == id {
+			return obj(row)
+		}
+	}
+	return t.talk.Row(id)
+}
+
+func toolName(call object) string {
+	return js.String(call.Get("identifier")) + "/" + js.String(call.Get("apiName"))
+}
+
+func (t *turn) countTool(call object, millis float64, success bool, cost float64) {
+	next := rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddToolCall(toolName(call), millis, success, cost, t.nowText())
+	t.Usage, t.Cost = next.Usage, next.Cost
+	t.countProgress()
+}
+
+func (t *turn) showResult(call, result object, attempts, most int) {
+	t.tell("tool_end", js.Obj(
+		"executionTime", js.Coalesce(result.Get("executionTime"), 0.0), "isSuccess", result.Get("success"),
+		"attempts", float64(attempts), "maxAttempts", float64(most),
+		"payload", js.Obj("parentMessageId", t.Round.Answer, "toolCalling", call), "phase", "tool_execution", "result", rules.EventResult(result),
+	))
+}
+
+// endRound goes on to the next reply, unless the round ended the turn.
+func (t *turn) endRound(ctx context.Context) error {
+	r := t.Round
+	if r.Halt {
+		t.end(end{Status: "done", Reason: "done"})
+		return nil
+	}
+	t.rounded()
+	if t.overBudget() {
+		return nil
+	}
+	t.Parent = r.Next
+	if !r.Resumed {
+		if _, err := t.join(ctx); err != nil || t.Next != acting {
+			return err
+		}
+	}
+	if t.Begun {
+		t.stepped()
+		t.reportCalls()
+	}
+	t.Round, t.Next, t.Begun = nil, asking, false
+	if t.Answer != "" {
+		return nil
+	}
+	next := t.nextAnswer()
+	if n := len(t.writes); n > 0 && t.writes[n-1].Result != nil && t.writes[n-1].Next == nil {
+		t.writes[n-1].Next = next
+		return nil
+	}
+	t.write(write{Open: next})
+	return nil
+}
+
+// overBudget ends a turn that cost more than it may.
+func (t *turn) overBudget() bool {
+	most := t.plan.start.GetLimits().GetMaxCost()
+	if most <= 0 || t.Progress.Cost-t.Before <= most {
+		return false
+	}
+	t.end(end{Status: "done", Reason: "cost_limit", FinishReason: "cost_limit_exceeded"})
+	return true
+}

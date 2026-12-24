@@ -1,0 +1,116 @@
+Parts of this package are translations of C code, or are based on it. The Go
+files are altered versions, not the original software. The versions are those
+inside sharp 0.34.5. The full licenses are in the directory licenses.
+
+deflate.go
+    A translation of parts of zlib-ng 2.2.5: licenses/zlib-ng.md
+
+    deflate.c, deflate_p.h, insert_string.c, arch/generic/slide_hash_c.c
+        Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+    trees.c
+        Copyright (C) 1995-2024 Jean-loup Gailly
+    deflate_medium.c
+        Copyright (C) 2013 Intel Corporation. All rights reserved.
+        Authors: Arjan van de Ven
+    insert_string_tpl.h
+        Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+        Copyright (C) 2013 Intel Corporation. All rights reserved.
+        Authors: Wajdi Feghali, Jim Guilford, Vinodh Gopal, Erdinc Ozturk,
+        Jim Kukunas
+        Portions are Copyright (C) 2016 12Sided Technology, LLC.
+        Author: Phil Vachon
+    match_tpl.h
+        Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+        Portions copyright (C) 2014-2021 Konstantin Nosov
+        Fast-zlib optimized longest_match
+        https://github.com/gildor2/fast_zlib
+    arch/generic/compare256_c.c
+        Copyright (C) 2020 Nathan Moinvaziri
+
+jpeg.go, and in load.go the rows and the colors of a JPEG
+    Based in part on mozjpeg (commit 0826579), a fork of libjpeg-turbo:
+    licenses/README.ijg
+
+    This software is based in part on the work of the Independent JPEG Group.
+
+    jfdctint.c
+        Copyright (C) 1991-1996, Thomas G. Lane.
+        Copyright (C) 2015, 2020, 2022, D. R. Commander.
+    jcsample.c
+        Copyright (C) 1991-1996, Thomas G. Lane.
+        Copyright (C) 1999, Ken Murchison.
+        Copyright 2009 Pierre Ossman <ossman@cendio.se> for Cendio AB
+        Copyright (C) 2014, MIPS Technologies, Inc., California.
+        Copyright (C) 2015, 2019, 2022, D. R. Commander.
+    jcparam.c
+        Copyright (C) 1991-1998, Thomas G. Lane.
+        Modified 2003-2008 by Guido Vollbeding.
+        Copyright (C) 1999, Ken Murchison.
+        Copyright (C) 2009-2011, 2018, 2023-2024, D. R. Commander.
+        Copyright (C) 2014, Mozilla Corporation.
+    jcprepct.c
+        Copyright (C) 1994-1996, Thomas G. Lane.
+        Copyright (C) 1999, Ken Murchison.
+        Copyright (C) 2022, D. R. Commander.
+    jccoefct.c
+        Copyright (C) 1994-1997, Thomas G. Lane.
+        Copyright (C) 2022, 2024, D. R. Commander.
+        Copyright (C) 2014, Mozilla Corporation.
+    jcdctmgr.c
+        Copyright (C) 1994-1996, Thomas G. Lane.
+        Copyright (C) 1999-2006, MIYASAKA Masaru.
+        Copyright 2009 Pierre Ossman <ossman@cendio.se> for Cendio AB
+        Copyright (C) 2011, 2014-2015, 2022, 2024, D. R. Commander.
+        Copyright (C) 2014, Mozilla Corporation.
+    jccolext.c
+        Copyright (C) 1991-1996, Thomas G. Lane.
+        Copyright (C) 2009-2012, 2015, 2022, D. R. Commander.
+    jccolor.c
+        Copyright (C) 1991-1996, Thomas G. Lane.
+        Copyright 2009 Pierre Ossman <ossman@cendio.se> for Cendio AB
+        Copyright (C) 2009-2012, 2015, 2022, D. R. Commander.
+        Copyright (C) 2014, MIPS Technologies, Inc., California.
+    jchuff.c
+        Copyright (C) 1991-1997, Thomas G. Lane.
+        Copyright (C) 1999, Ken Murchison.
+        Copyright (C) 2009-2011, 2014-2016, 2018-2024, D. R. Commander.
+        Copyright (C) 2015, Matthieu Darbois.
+        Copyright (C) 2018, Matthias Räncker.
+        Copyright (C) 2020, Arm Limited.
+        Copyright (C) 2022, Felix Hanau.
+    jdsample.c
+        Copyright (C) 1991-1996, Thomas G. Lane.
+        Copyright 2009 Pierre Ossman <ossman@cendio.se> for Cendio AB
+        Copyright (C) 2010, 2015-2016, 2022, D. R. Commander.
+        Copyright (C) 2014, MIPS Technologies, Inc., California.
+        Copyright (C) 2015, Google, Inc.
+        Copyright (C) 2019-2020, Arm Limited.
+    jdcolor.c
+        Copyright (C) 1991-1997, Thomas G. Lane.
+        Modified 2011 by Guido Vollbeding.
+        Copyright 2009 Pierre Ossman <ossman@cendio.se> for Cendio AB
+        Copyright (C) 2009, 2011-2012, 2014-2015, 2022, D. R. Commander.
+        Copyright (C) 2013, Linaro Limited.
+    jdcolext.c
+        Copyright (C) 1991-1997, Thomas G. Lane.
+        Copyright (C) 2009, 2011, 2015, 2022-2023, D. R. Commander.
+
+webp.go
+    A translation of parts of libwebp 1.6.0: licenses/libwebp.txt
+
+    src/utils/rescaler_utils.c
+        Copyright 2012 Google Inc. All Rights Reserved.
+    src/dsp/rescaler.c
+        Copyright 2014 Google Inc. All Rights Reserved.
+    src/dsp/upsampling.c
+        Copyright 2011 Google Inc. All Rights Reserved.
+    src/dsp/yuv.h
+        Copyright 2010 Google Inc. All Rights Reserved.
+    src/dsp/alpha_processing.c
+        Copyright 2013 Google Inc. All Rights Reserved.
+
+profile.go
+    A translation of parts of Little CMS 2.17: licenses/lcms2.txt
+
+    cmsopt.c, cmsgamma.c, cmsintrp.c, cmsmtrx.c, cmstypes.c, lcms2_internal.h
+        Copyright (c) 1998-2024 Marti Maria Saguer

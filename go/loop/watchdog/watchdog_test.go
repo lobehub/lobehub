@@ -1,0 +1,512 @@
+package watchdog
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/fleet"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/testredis"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/testdb"
+)
+
+type world struct {
+	t   *testing.T
+	ctx context.Context
+	db  *redis.Client
+	sql *pgxpool.Pool
+	own testdb.DB
+	dep string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	t.Parallel()
+	w := &world{t: t, ctx: context.Background(), dep: "watchdog-" + strings.ToLower(rand.Text())}
+	var err error
+	w.db, err = durable.Open(testredis.URL(t), w.dep, 8)
+	w.ok(err)
+	t.Cleanup(func() {
+		for i := range durable.Partitions {
+			if keys, _ := w.db.Keys(w.ctx, durable.Prefix(w.dep, i)+"*").Result(); len(keys) > 0 {
+				w.db.Del(w.ctx, keys...)
+			}
+		}
+		w.db.Close()
+	})
+	w.own = testdb.Open(t, "../store/grants.sql", "lobehub_loop")
+	w.sql = w.own.Owner
+	w.exec(`INSERT INTO users (id) VALUES ('u')`)
+	return w
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) exec(sql string, args ...any) {
+	w.t.Helper()
+	_, err := w.sql.Exec(w.ctx, sql, args...)
+	w.ok(err)
+}
+
+func (w *world) read(sql string) (out string) {
+	w.t.Helper()
+	w.ok(w.sql.QueryRow(w.ctx, sql).Scan(&out))
+	return out
+}
+
+func (w *world) ledger(worker string) *ledger.Ledger {
+	return ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: worker})
+}
+
+func (w *world) watchdog(checks ...Check) *Watchdog {
+	w.t.Helper()
+	l, db := w.ledger("watchdog-"+rand.Text()), store.New(w.own.Service(w.t))
+	quiet := slog.New(slog.DiscardHandler)
+	dog, err := New(Config{Ledger: l, Store: db, Engine: engine.New(l, engine.Config{Store: db, Log: quiet}), Checks: checks, Log: quiet, patience: time.Second})
+	w.ok(err)
+	return dog
+}
+
+// scan runs every check once and returns the names of the active alerts.
+func scan(w *Watchdog) string {
+	var names []string
+	for _, c := range w.checks {
+		w.run(context.Background(), c)
+		for name := range c.active {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+// turn records a turn in the database, and its execution state when wanted.
+func (w *world) turn(id, status, loop string, started bool) {
+	w.t.Helper()
+	w.exec(`INSERT INTO topics (id, user_id, status, metadata) VALUES ($1, 'u', 'running', jsonb_build_object('runningOperation', jsonb_build_object('operationId', $2::text)))`, "tpc_"+id, id)
+	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, created_at, step_count, llm_calls, total_cost, usage, metadata)
+		VALUES ($1, 'u', $2, $3, now(), now() - interval '10 minutes', 4, 2, 0.5, '{"llm":{"apiCalls":2}}', jsonb_build_object('loop', $4::jsonb))`, id, "tpc_"+id, status, loop)
+	if started {
+		w.start(id)
+	}
+}
+
+func (w *world) start(id string) {
+	w.t.Helper()
+	body, err := proto.Marshal(&loopv1.StartRequest{TurnId: id, Scope: &loopv1.TurnScope{UserId: "u", TopicId: "tpc_" + id}})
+	w.ok(err)
+	_, err = w.ledger("host").Start(w.ctx, id, "topic", "u", "", body)
+	w.ok(err)
+}
+
+func (w *world) claim(id string) *ledger.Claim {
+	w.t.Helper()
+	c, err := w.ledger("worker").Take(w.ctx, id)
+	w.ok(err)
+	if c == nil {
+		w.t.Fatal("not due: " + id)
+	}
+	return c
+}
+
+func (w *world) key(id, name string) string {
+	keys, err := w.db.Keys(w.ctx, durable.Prefix(w.dep, durable.Partition(id))+"run:*"+name).Result()
+	w.ok(err)
+	if len(keys) != 1 {
+		w.t.Fatalf("%d keys for %s", len(keys), name)
+	}
+	return keys[0]
+}
+
+// die ends the lease as if its worker had been killed long ago.
+func (w *world) die(id string) {
+	w.t.Helper()
+	w.ok(w.db.HSet(w.ctx, w.key(id, "head"), "leaseUntil", 1).Err())
+	w.ok(w.db.ZAdd(w.ctx, w.key(id, "due"), redis.Z{Score: 1, Member: id}).Err())
+}
+
+func (w *world) finished(id string) *loopv1.Finished {
+	w.t.Helper()
+	for {
+		event, err := w.ledger("worker").NextEvent(w.ctx, time.Minute)
+		w.ok(err)
+		if event == nil {
+			return nil
+		}
+		message := &loopv1.TurnEvent{}
+		w.ok(proto.Unmarshal(event.Body, message))
+		w.ok(event.Confirm(w.ctx))
+		if message.GetTurnId() == id && message.GetFinished() != nil {
+			return message.GetFinished()
+		}
+	}
+}
+
+// Two watchdogs find a turn that fell out of the queue; it returns once, and
+// not before a live lease ends.
+func TestLostEntriesReturnToTheQueue(t *testing.T) {
+	w := newWorld(t)
+	for _, id := range []string{"op_go_queued", "op_go_held"} {
+		w.start(id)
+	}
+	held := w.claim("op_go_held")
+	for _, id := range []string{"op_go_queued", "op_go_held"} {
+		w.ok(w.db.ZRem(w.ctx, durable.Prefix(w.dep, durable.Partition(id))+"run:due", id).Err())
+	}
+	a, b := w.watchdog(), w.watchdog()
+	scan(a)
+	scan(b)
+	if a.counters["requeued_turns_total"] != 2 || b.counters["requeued_turns_total"] != 0 {
+		t.Fatal(a.counters, b.counters)
+	}
+	score, err := w.db.ZScore(w.ctx, w.key("op_go_held", "due"), "op_go_held").Result()
+	w.ok(err)
+	if left := time.Until(time.UnixMilli(int64(score))); left < ledger.Lease-5*time.Second || left > ledger.Lease {
+		t.Fatal("the lease was not respected", left)
+	}
+	w.ok(held.Release(w.ctx, 0, false))
+	w.claim("op_go_queued")
+	w.claim("op_go_held")
+}
+
+func TestATurnThatKeepsLosingItsWorkerEnds(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog()
+	w.turn("op_go_1", "running", `{"generation":1}`, true)
+	for range 2 {
+		w.claim("op_go_1")
+		w.die("op_go_1")
+		if alerts := scan(dog); strings.Contains(alerts, "crash-loop") {
+			t.Fatal(alerts)
+		}
+	}
+	w.claim("op_go_1")
+	// The third worker still lives.
+	if alerts := scan(dog); strings.Contains(alerts, "crash-loop") || w.read(`SELECT status FROM agent_operations`) != "running" {
+		t.Fatal(alerts)
+	}
+	w.die("op_go_1")
+	if alerts := scan(dog); !strings.Contains(alerts, "crash-loop:op_go_1") {
+		t.Fatal(alerts)
+	}
+	if got := w.read(`SELECT status || ' ' || completion_reason || ' ' || (error ->> 'type') FROM agent_operations`); got != "abandoned lease_expired OperationInactivityTimeout" {
+		t.Fatal(got)
+	}
+	if f := w.finished("op_go_1"); f.GetStatus() != "abandoned" || f.GetReason() != "lease_expired" {
+		t.Fatal(f)
+	}
+	if dog.counters["abandoned_turns_total"] != 1 {
+		t.Fatal(dog.counters)
+	}
+	if alerts := scan(dog); strings.Contains(alerts, "crash-loop") {
+		t.Fatal("the alert is not over", alerts)
+	}
+}
+
+// The database says that a turn runs or waits, and Redis has nothing about it.
+func TestATurnWithoutStateEnds(t *testing.T) {
+	for _, status := range []string{"running", "waiting_for_human"} {
+		t.Run(status, func(t *testing.T) {
+			w := newWorld(t)
+			dog := w.watchdog()
+			w.turn("op_go_lost", status, `{"generation":1,"epoch":3}`, false)
+			w.turn("op_go_new", "running", `{"generation":1}`, false)
+			w.turn("op_go_runs", "running", `{"generation":1}`, true)
+			w.turn("op_go_done", "done", `{"generation":1,"epoch":2}`, false)
+			w.turn("op_other", "running", `{"epoch":2}`, false)
+			w.exec(`UPDATE topics SET metadata = metadata || '{"loopBranch":{"id":"b","activeTurnId":"op_go_lost","generation":1,"historyRev":4,"tailMessageId":"a1"}}' WHERE id = 'tpc_op_go_lost'`)
+			w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, metadata, created_at) VALUES
+				('a1', 'assistant', 'one', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost"}', now() - interval '3 minutes'),
+				('a2', 'assistant', 'two', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost"}', now() - interval '2 minutes'),
+				('other', 'assistant', 'x', 'u', 'tpc_op_go_lost', '{"operationId":"op_before"}', now()),
+				('card', 'tool', '', 'u', 'tpc_op_go_lost', '{}', now()),
+				('ran', 'tool', '', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost","toolExecutionTimeMs":5}', now()),
+				('open', 'tool', '...', 'u', 'tpc_op_go_lost', '{"operationId":"op_go_lost"}', now()),
+				('before', 'tool', '', 'u', 'tpc_op_go_lost', '{"operationId":"op_before"}', now())`)
+			w.exec(`INSERT INTO message_plugins (id, user_id, tool_call_id, intervention) VALUES
+				('card', 'u', 'c1', '{"status":"pending","operationId":"op_go_lost","batchId":"b"}'), ('ran', 'u', 'c2', NULL), ('open', 'u', 'c3', NULL), ('before', 'u', 'c4', NULL)`)
+			alerts := scan(dog)
+			if !strings.Contains(alerts, "lost:op_go_lost") || !strings.Contains(alerts, "unstarted") || strings.Count(alerts, "lost:") != 1 {
+				t.Fatal(alerts)
+			}
+			if dog.gauges["unstarted_turns_running"] != 1 || dog.counters["lost_turns_total"] != 1 {
+				t.Fatal(dog.gauges, dog.counters)
+			}
+			if got := w.read(`SELECT string_agg(id || ' ' || status, ', ' ORDER BY id) FROM agent_operations`); got != "op_go_done done, op_go_lost abandoned, op_go_new running, op_go_runs running, op_other running" {
+				t.Fatal(got)
+			}
+			// What it did before is still known.
+			if got := w.read(`SELECT step_count || ' ' || llm_calls || ' ' || total_cost::float8 || ' ' || usage::text || ' ' || (metadata #>> '{loop,epoch}') FROM agent_operations WHERE id = 'op_go_lost'`); got != `4 2 0.5 {"llm": {"apiCalls": 2}} 4` {
+				t.Fatal(got)
+			}
+			if got := w.read(`SELECT string_agg(m.id || ' ' || (p.intervention ->> 'status') || ' ' || m.content, ', ' ORDER BY m.id) FROM messages m JOIN message_plugins p ON p.id = m.id WHERE p.intervention IS NOT NULL`); got != "card aborted Tool execution was aborted by user., open aborted Tool execution was aborted by user." {
+				t.Fatal(got)
+			}
+			if got := w.read(`SELECT string_agg(id || content || coalesce(error ->> 'type', ''), ', ' ORDER BY id) FROM messages WHERE role = 'assistant'`); got != "a1one, a2twoOperationInactivityTimeout, otherx" {
+				t.Fatal(got)
+			}
+			if got := w.read(`SELECT coalesce(metadata ->> 'runningOperation', 'free') || ' ' || status FROM topics WHERE id = 'tpc_op_go_lost'`); got != "free active" {
+				t.Fatal(got)
+			}
+			if got := w.read(`SELECT metadata #>> '{loopBranch,tailMessageId}' FROM topics WHERE id = 'tpc_op_go_lost'`); got != "a2" {
+				t.Fatal(got)
+			}
+			f := w.finished("op_go_lost")
+			if f.GetStatus() != "abandoned" || f.GetFinalMessageId() != "a2" {
+				t.Fatal(f)
+			}
+			if alerts = scan(dog); strings.Contains(alerts, "lost:") {
+				t.Fatal("it ended twice", alerts)
+			}
+		})
+	}
+}
+
+// The watchdog may stop at any point between finding a lost turn and ending it.
+func TestALostTurnEndsWithoutTheWatchdogThatFoundIt(t *testing.T) {
+	w := newWorld(t)
+	w.turn("op_go_1", "running", `{"epoch":7}`, false)
+	dog := w.watchdog()
+	lost, err := dog.Engine.Lost(w.ctx, "op_go_1")
+	w.ok(err)
+	if !lost {
+		t.Fatal("not found")
+	}
+	if lost, err = dog.Engine.Lost(w.ctx, "op_go_1"); lost || err != nil {
+		t.Fatal("restored twice", err)
+	}
+	scan(w.watchdog())
+	if got := w.read(`SELECT status || (metadata #>> '{loop,epoch}') FROM agent_operations`); got != "abandoned8" {
+		t.Fatal(got)
+	}
+	if w.finished("op_go_1") == nil {
+		t.Fatal("the host does not learn about it")
+	}
+	// Now Redis has nothing about it anymore.
+	if lost, err = dog.Engine.Lost(w.ctx, "op_go_1"); lost || err != nil {
+		t.Fatal("an ended turn was restored", err)
+	}
+	w.turn("op_go_2", "running", `{"generation":1}`, false)
+	if lost, err = dog.Engine.Lost(w.ctx, "op_go_2"); lost || err != nil {
+		t.Fatal("a turn that never started was ended", err)
+	}
+	// A turn that is fine goes on at once.
+	w.start("op_go_2")
+	if ended, err := dog.Engine.Abandon(w.ctx, "op_go_2"); ended || err != nil {
+		t.Fatal("a healthy turn was ended", err)
+	}
+	w.claim("op_go_2")
+}
+
+func TestWaitingIsReportedAfterAWhile(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog()
+	w.start("op_go_1")
+	if alerts := scan(dog); alerts != "" {
+		t.Fatal("reported at once", alerts)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	alerts := scan(dog)
+	if !strings.Contains(alerts, "no-worker") || !strings.Contains(alerts, "unclaimed") || dog.gauges["unclaimed_turns"] != 1 {
+		t.Fatal(alerts, dog.gauges)
+	}
+	w.claim("op_go_1")
+	w.ok(w.ledger("worker").Report(w.ctx, fleet.Ready, 3))
+	w.ok(w.ledger("leaving").Report(w.ctx, fleet.Draining, 5))
+	if alerts = scan(dog); alerts != "" || dog.gauges["slots_free"] != 3 || dog.gauges["workers_draining"] != 1 {
+		t.Fatal(alerts, dog.gauges)
+	}
+}
+
+func TestEventsThatNobodyTakes(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog()
+	w.turn("op_go_1", "running", `{"epoch":1}`, false)
+	scan(dog)
+	for i := range mostTries {
+		if alerts := scan(dog); strings.Contains(alerts, "undelivered") {
+			t.Fatal("reported after", i)
+		}
+		event, err := w.ledger("worker").NextEvent(w.ctx, time.Minute)
+		w.ok(err)
+		w.ok(event.Delay(w.ctx, 0))
+	}
+	if alerts := scan(dog); !strings.Contains(alerts, "undelivered") {
+		t.Fatal(alerts)
+	}
+}
+
+func TestProbesAndMetrics(t *testing.T) {
+	w := newWorld(t)
+	broken := errors.New("broken")
+	dog := w.watchdog(Check{Name: "extra", Run: func(ctx context.Context, w *Watchdog) error {
+		w.Raise(ctx, "odd", "something is odd")
+		return broken
+	}})
+	scan(dog)
+	token := strings.Repeat("m", 32)
+	server := httptest.NewServer(dog.Handler(token))
+	defer server.Close()
+	get := func(path, token string) int {
+		r, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		reply, err := http.DefaultClient.Do(r)
+		w.ok(err)
+		reply.Body.Close()
+		return reply.StatusCode
+	}
+	if get("/healthz", "") != 200 || get("/readyz", "") != 200 || get("/internal/v1/metrics", "") != 401 || get("/internal/v1/metrics", token) != 200 {
+		t.Fatal("wrong probes")
+	}
+	text := dog.metrics()
+	for _, line := range []string{"loop_watchdog_check_errors_total 1\n", "loop_watchdog_workers_ready 0\n", `loop_watchdog_alerts{check="extra"} 1`} {
+		if !strings.Contains(text, line) {
+			t.Fatal(line, text)
+		}
+	}
+	// A check that never succeeds makes the replica unready.
+	dog.checks[len(dog.checks)-1].healthy = time.Now().Add(-2 * time.Minute)
+	if get("/readyz", "") != 503 {
+		t.Fatal("still ready")
+	}
+}
+
+func TestTracesThatNobodyWrites(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog(Traces(w.db, w.dep))
+	set := ledger.TraceIndex(w.dep, durable.Partition("op_go_1"))[4]
+	ended := func(ago time.Duration) {
+		w.ok(w.db.ZAdd(w.ctx, set, redis.Z{Member: "op_go_1", Score: float64(time.Now().Add(-ago).UnixMilli())}).Err())
+	}
+	ended(time.Minute)
+	if alerts := scan(dog); strings.Contains(alerts, "overdue") || dog.gauges["traces_waiting"] != 1 || dog.counters["traces_requeued_total"] != 1 {
+		t.Fatal(alerts, dog.gauges, dog.counters)
+	}
+	ended(10 * time.Minute)
+	if alerts := scan(dog); !strings.Contains(alerts, "overdue") || dog.counters["traces_requeued_total"] != 1 {
+		t.Fatal(alerts, dog.counters)
+	}
+}
+
+// wait parks a turn without a limit.
+func (w *world) wait(id string) {
+	w.t.Helper()
+	c := w.claim(id)
+	_, err := c.Signals(w.ctx)
+	w.ok(err)
+	w.ok(c.Enter(w.ctx, "p", time.Time{}, ledger.Change{}))
+	w.ok(c.Wait(w.ctx))
+}
+
+func TestATurnWhoseOperationIsOverIsNotLeftWaiting(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog()
+	all := []string{"op_go_waits", "op_go_ended", "op_go_deleted", "op_go_topic", "op_go_held", "op_go_early"}
+	for _, id := range all {
+		w.turn(id, "waiting_for_human", `{"generation":1,"epoch":1}`, true)
+		if id != "op_go_early" {
+			w.wait(id)
+		}
+	}
+	w.exec(`UPDATE agent_operations SET status = 'done' WHERE id = 'op_go_ended'`)
+	w.exec(`DELETE FROM agent_operations WHERE id IN ('op_go_deleted', 'op_go_early')`)
+	w.exec(`DELETE FROM topics WHERE id = 'tpc_op_go_topic'`)
+	// A worker has this one, and finds out by itself.
+	_, err := w.ledger("host").Signal(w.ctx, ledger.Signal{Turn: "op_go_held", ID: "d", Kind: ledger.Decision, Subject: "a", Body: []byte("d")})
+	w.ok(err)
+	held := w.claim("op_go_held")
+	w.exec(`DELETE FROM agent_operations WHERE id = 'op_go_held'`)
+	rows := `SELECT string_agg(to_jsonb(o)::text, ',' ORDER BY id) FROM agent_operations o`
+	before := w.read(rows)
+	for range 2 {
+		scan(dog)
+	}
+	if n := dog.counters["orphaned_turns_total"]; n != 3 {
+		t.Fatal(n, "were found")
+	}
+	if w.read(rows) != before {
+		t.Fatal("the watchdog changed the database")
+	}
+	w.ok(held.Release(w.ctx, 0, false))
+	for _, id := range all {
+		c, err := w.ledger("worker").Take(w.ctx, id)
+		w.ok(err)
+		if (c == nil) != (id == "op_go_waits") {
+			t.Fatal(id, c)
+		}
+	}
+}
+
+func TestCatalogsStayWithTheirTurns(t *testing.T) {
+	w := newWorld(t)
+	dog, l := w.watchdog(), w.ledger("host")
+	w.ok(l.SaveCatalog(w.ctx, "used", []byte("{}")))
+	w.ok(l.SaveCatalog(w.ctx, "unused", []byte("{}")))
+	keys, err := w.db.Keys(w.ctx, "loop:catalog:*:*used").Result()
+	w.ok(err)
+	key := func(hash string) string {
+		for _, key := range keys {
+			if strings.HasSuffix(key, ":"+hash) {
+				return key
+			}
+		}
+		t.Fatal("no " + hash)
+		return ""
+	}
+	t.Cleanup(func() { w.db.Del(w.ctx, key("used"), key("unused")) })
+	_, err = l.Start(w.ctx, "op_go_1", "topic", "u", "used", []byte("start"))
+	w.ok(err)
+	w.exec(`INSERT INTO topics (id, user_id) VALUES ('tpc', 'u')`)
+	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status) VALUES ('op_go_1', 'u', 'tpc', 'waiting_for_human')`)
+	w.wait("op_go_1")
+	for _, hash := range []string{"used", "unused"} {
+		w.ok(w.db.Expire(w.ctx, key(hash), time.Minute).Err())
+	}
+	if alerts := scan(dog); strings.Contains(alerts, "catalog") {
+		t.Fatal(alerts)
+	}
+	if ttl := w.db.TTL(w.ctx, key("used")).Val(); ttl < 24*time.Hour {
+		t.Fatal("a turn that waits loses its catalog in", ttl)
+	}
+	if ttl := w.db.TTL(w.ctx, key("unused")).Val(); ttl > time.Minute {
+		t.Fatal("kept without a turn for", ttl)
+	}
+	w.ok(w.db.Del(w.ctx, key("used")).Err())
+	if alerts := scan(dog); !strings.Contains(alerts, "catalog") {
+		t.Fatal(alerts)
+	}
+}
+
+func TestLateResultsOfDevicesThatNobodyTakes(t *testing.T) {
+	w := newWorld(t)
+	dog := w.watchdog(Receipts(w.db, w.dep))
+	prefix := durable.Prefix(w.dep, 3) + "device:"
+	w.ok(w.db.HSet(w.ctx, prefix+"callbacks", "a", "{}").Err())
+	w.ok(w.db.HSet(w.ctx, prefix+"retries", "a", mostTries-1).Err())
+	if alerts := scan(dog); strings.Contains(alerts, "receipts") || dog.gauges["receipts_waiting"] != 1 {
+		t.Fatal(alerts, dog.gauges)
+	}
+	w.ok(w.db.HSet(w.ctx, prefix+"retries", "a", mostTries).Err())
+	if alerts := scan(dog); !strings.Contains(alerts, "receipts") {
+		t.Fatal(alerts)
+	}
+}

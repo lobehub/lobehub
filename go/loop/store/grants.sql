@@ -1,0 +1,28 @@
+-- What a worker may do in LobeHub's database. Create the role first, then run
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f loop/store/grants.sql
+-- as the owner of the tables. Replace lobehub_loop if the role has another
+-- name. Billing and approval records stay out of reach: LobeHub writes those.
+
+GRANT SELECT, INSERT, UPDATE ON messages, message_plugins, messages_files TO lobehub_loop;
+-- A placeholder that never got a reply, and summaries that were replaced.
+GRANT DELETE ON messages TO lobehub_loop;
+GRANT SELECT, INSERT, UPDATE, DELETE ON message_groups TO lobehub_loop;
+GRANT SELECT, UPDATE ON agent_operations, topics, threads TO lobehub_loop;
+
+-- Refreshed OAuth tokens go back to the provider they came from.
+GRANT SELECT (_id, key_vaults), UPDATE (key_vaults, updated_at) ON ai_providers TO lobehub_loop;
+
+-- Who may use a conversation, its agent and its device.
+GRANT SELECT ON
+  agent_shares, agents, chat_groups, chat_groups_agents, devices, files,
+  rbac_permissions, rbac_role_permissions, rbac_roles, rbac_user_roles,
+  resource_permissions, topic_shares, workspace_members, workspace_user_settings,
+  workspaces
+TO lobehub_loop;
+
+-- Which tools the user turned off. The credentials of connectors stay out of
+-- reach.
+GRANT SELECT (id, user_id, workspace_id, agent_id, identifier, mcp_server_url, mcp_connection_type, metadata, visibility)
+  ON user_connectors TO lobehub_loop;
+GRANT SELECT (user_connector_id, user_id, workspace_id, tool_name, permission, metadata)
+  ON user_connector_tools TO lobehub_loop;

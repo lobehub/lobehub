@@ -1,0 +1,247 @@
+// Package service offers the engine to LobeHub Server: it takes turns and
+// signals in, answers what is going on, and calls the server back.
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/caller"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/trace"
+)
+
+// Traces keeps the diagnostic record of turns. nil records nothing.
+type Traces interface {
+	// Prepare uploads what a running turn recorded so far.
+	Prepare(turn string)
+	Attach(ctx context.Context, turn, event, result string) error
+	Purge(ctx context.Context, turn string) error
+}
+
+// Views reads the turns that run in this process.
+type Views interface {
+	Read(turn, visibility string, after uint64) *loopv1.GetViewResponse
+}
+
+type Config struct {
+	Ledger    *ledger.Ledger
+	Engine    *engine.Engine
+	Views     Views
+	Peers     *Peers
+	Snapshots *Snapshots
+	Traces    Traces
+	// Callers are the credentials of LobeHub Server.
+	Callers caller.Credentials
+	// MostStart is the largest request that starts a turn, in bytes. LobeHub
+	// Server has the same limit.
+	MostStart int
+	Log       *slog.Logger
+}
+
+// MostStart is the default for the size of a request that starts a turn. The
+// longest conversations need a few MiB for each of the context and what it is
+// made from.
+const MostStart = 64 << 20
+
+type Service struct {
+	Config
+	// closing is how long a signal waits for a result that is being stored.
+	closing time.Duration
+}
+
+func New(c Config) *Service {
+	if c.MostStart == 0 {
+		c.MostStart = MostStart
+	}
+	if c.Log == nil {
+		c.Log = slog.Default()
+	}
+	return &Service{Config: c, closing: 5 * time.Second}
+}
+
+// Register adds the RPCs to a server.
+func (s *Service) Register(mux *http.ServeMux) {
+	path, handler := loopv1connect.NewTurnServiceHandler(s, connect.WithReadMaxBytes(s.MostStart))
+	mux.Handle(path, s.Callers.Require(handler))
+}
+
+func refuse(code connect.Code, format string, args ...any) error {
+	return connect.NewError(code, fmt.Errorf(format, args...))
+}
+
+// failed is an error of our own storage, which may work the next time.
+func (s *Service) failed(ctx context.Context, what string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.Log.Error(what, "error", err)
+	return connect.NewError(connect.CodeUnavailable, errors.New(what))
+}
+
+const mostID = 256
+
+func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv1.StartResponse, error) {
+	scope := start.GetScope()
+	switch {
+	case start.GetTurnId() == "" || len(start.GetTurnId()) > mostID:
+		return nil, refuse(connect.CodeInvalidArgument, "turn_id is missing or too long")
+	case scope.GetUserId() == "" || scope.GetTopicId() == "" || scope.GetAgentId() == "":
+		return nil, refuse(connect.CodeInvalidArgument, "the scope is incomplete")
+	case start.GetRoute().GetProvider() == "" || start.GetRoute().GetModel() == "":
+		return nil, refuse(connect.CodeInvalidArgument, "the model route is incomplete")
+	case len(start.GetFeatures()) > 0:
+		return nil, refuse(connect.CodeFailedPrecondition, "unknown feature %q", start.GetFeatures()[0])
+	}
+	need, err := s.catalog(ctx, start.GetToolset())
+	if err != nil {
+		return nil, err
+	}
+	if need {
+		return &loopv1.StartResponse{NeedCatalog: true}, nil
+	}
+	body, err := proto.Marshal(start)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	duplicate, err := s.Ledger.Start(ctx, start.GetTurnId(), engine.Owner(scope), engine.Group(scope), start.GetToolset().GetCatalogHash(), body)
+	switch {
+	case errors.Is(err, ledger.ErrOwner):
+		return nil, refuse(connect.CodeAlreadyExists, "the turn belongs to another conversation")
+	case errors.Is(err, ledger.ErrFull):
+		return nil, refuse(connect.CodeUnavailable, "too many turns wait")
+	case err != nil:
+		return nil, s.failed(ctx, "the turn could not be stored", err)
+	}
+	return &loopv1.StartResponse{Duplicate: duplicate}, nil
+}
+
+// catalog keeps the tool catalog a request brings and takes it out of the
+// request. It reports whether the caller has to send it.
+func (s *Service) catalog(ctx context.Context, set *loopv1.Toolset) (need bool, err error) {
+	hash, text := set.GetCatalogHash(), set.GetCatalogJson()
+	if text == "" {
+		if hash == "" {
+			return false, nil
+		}
+		known, err := s.Ledger.Catalog(ctx, hash)
+		if err != nil {
+			return false, s.failed(ctx, "the tool catalog could not be read", err)
+		}
+		return known == nil, nil
+	}
+	if sum := sha256.Sum256([]byte(text)); hex.EncodeToString(sum[:]) != hash {
+		return false, refuse(connect.CodeInvalidArgument, "the tool catalog does not match its hash")
+	}
+	if err = isObject(text); err != nil {
+		return false, refuse(connect.CodeInvalidArgument, "tool catalog: %w", err)
+	}
+	if err = s.Ledger.SaveCatalog(ctx, hash, []byte(text)); err != nil {
+		return false, s.failed(ctx, "the tool catalog could not be stored", err)
+	}
+	set.CatalogJson = ""
+	return false, nil
+}
+
+func isObject(text string) error {
+	value, err := js.Parse(text)
+	if err == nil && js.AsObject(value) == nil {
+		err = errors.New("not an object")
+	}
+	return err
+}
+
+func (s *Service) EstimateContext(ctx context.Context, r *loopv1.EstimateContextRequest) (*loopv1.EstimateContextResponse, error) {
+	need, err := s.catalog(ctx, r.GetToolset())
+	if err != nil {
+		return nil, err
+	}
+	if need {
+		return &loopv1.EstimateContextResponse{NeedCatalog: true}, nil
+	}
+	estimate, err := s.Engine.Estimate(ctx, &loopv1.StartRequest{
+		Scope: r.GetScope(), Context: r.GetContext(), Toolset: r.GetToolset(), Route: r.GetRoute(),
+		Compression: &loopv1.Compression{Enabled: true},
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	estimate.PendingActions = r.GetPendingActions()
+	return &loopv1.EstimateContextResponse{Estimate: estimate}, nil
+}
+
+func (s *Service) AttachTrace(ctx context.Context, r *loopv1.AttachTraceRequest) (*loopv1.AttachTraceResponse, error) {
+	if r.GetTurnId() == "" || r.GetEventId() == "" {
+		return nil, refuse(connect.CodeInvalidArgument, "turn_id and event_id are required")
+	}
+	if s.Traces != nil {
+		if err := s.Traces.Attach(ctx, r.GetTurnId(), r.GetEventId(), r.GetResultJson()); errors.Is(err, trace.ErrInvalid) {
+			return nil, refuse(connect.CodeInvalidArgument, "%w", err)
+		} else if err != nil {
+			return nil, s.failed(ctx, "the result could not be added to the trace", err)
+		}
+	}
+	return &loopv1.AttachTraceResponse{}, nil
+}
+
+// Purge ends a turn and removes what is left of it. The caller repeats it
+// until it succeeds.
+func (s *Service) Purge(ctx context.Context, r *loopv1.PurgeRequest) (*loopv1.PurgeResponse, error) {
+	turn := r.GetTurnId()
+	if turn == "" {
+		return nil, refuse(connect.CodeInvalidArgument, "turn_id is required")
+	}
+	stop := &loopv1.SignalRequest{TurnId: turn, SignalId: "purge", SentAtMs: time.Now().UnixMilli(), Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "source_deleted"}}}
+	if _, err := s.send(ctx, stop); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		return nil, err
+	}
+	// Its state goes once the host has heard of the end.
+	for end := time.Now().Add(s.closing); ; {
+		view, err := s.Ledger.Inspect(ctx, turn)
+		if err != nil {
+			return nil, s.failed(ctx, "the turn could not be read", err)
+		}
+		if view == nil {
+			break
+		}
+		if time.Now().After(end) {
+			return nil, refuse(connect.CodeUnavailable, "the turn has not ended yet")
+		}
+		if err = pause(ctx, 100*time.Millisecond); err != nil {
+			return nil, err
+		}
+	}
+	if s.Traces != nil {
+		if err := s.Traces.Purge(ctx, turn); err != nil {
+			return nil, s.failed(ctx, "the trace could not be removed", err)
+		}
+	}
+	return &loopv1.PurgeResponse{}, nil
+}
+
+func pause(ctx context.Context, wait time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
+	}
+}
+
+func errorf(format string, args ...any) error { return fmt.Errorf(format, args...) }
