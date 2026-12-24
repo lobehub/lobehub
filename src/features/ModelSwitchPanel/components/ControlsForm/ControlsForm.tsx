@@ -3,6 +3,7 @@ import type { LobeAgentChatConfig } from '@lobechat/types';
 import { Flexbox, Switch } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm, useWatch } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
+import type { ExtendParamsType } from 'model-bank';
 import type { ReactNode } from 'react';
 import { memo, useEffect, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -58,15 +59,24 @@ interface ControlsFormProps {
  * Keeps the switch state aligned with runtime behavior for legacy configs.
  * Users may still have only `thinking: 'disabled'`; treating that as unset would
  * show the model default and could persist the opposite value on unrelated edits.
- * A Claude model that always thinks shows its reasoning until the user opts out.
+ * A Claude model that always thinks shows its reasoning until the user opts out, here or with
+ * the adaptive thinking switch when the model declares it.
  */
-const resolveEnableReasoningInitialValue = (config: LobeAgentChatConfig, model?: string) => {
+const resolveEnableReasoningInitialValue = (
+  config: LobeAgentChatConfig,
+  model?: string,
+  extendParams?: ExtendParamsType[],
+) => {
   if (Object.hasOwn(config, 'enableReasoning')) return config.enableReasoning;
 
   if (config.thinking === 'enabled') return true;
   if (config.thinking === 'disabled') return false;
 
-  return (!!model && isAlwaysThinkingClaudeModel(model)) || undefined;
+  if (!model || !isAlwaysThinkingClaudeModel(model)) return undefined;
+
+  return !(
+    extendParams?.includes('enableAdaptiveThinking') && config.enableAdaptiveThinking === false
+  );
 };
 
 const resolveEnableAdaptiveThinkingInitialValue = (config: LobeAgentChatConfig, model?: string) => {
@@ -110,7 +120,11 @@ const ControlsForm = memo<ControlsFormProps>(
       isEqual,
     );
     const initialValues = useMemo(() => {
-      const enableReasoningInitialValue = resolveEnableReasoningInitialValue(config, model);
+      const enableReasoningInitialValue = resolveEnableReasoningInitialValue(
+        config,
+        model,
+        modelExtendParams,
+      );
       const enableAdaptiveThinkingInitialValue = resolveEnableAdaptiveThinkingInitialValue(
         config,
         model,
@@ -121,7 +135,7 @@ const ControlsForm = memo<ControlsFormProps>(
         enableAdaptiveThinking: enableAdaptiveThinkingInitialValue,
         enableReasoning: enableReasoningInitialValue,
       };
-    }, [config, model]);
+    }, [config, model, modelExtendParams]);
 
     const form = useForm<LobeAgentChatConfig>({
       initialValues,
