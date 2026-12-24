@@ -15,7 +15,6 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/verify"
 )
 
@@ -45,22 +44,23 @@ func New(deployment business.Deployment, change func(business.Deployment, map[st
 		if err := check(it); err != nil {
 			return nil, fmt.Errorf("token type %s: %w", name, err)
 		}
-		for _, key := range public(it).Keys {
-			if len(r.keys.Key(key.KeyID)) == 0 {
-				r.keys.Keys = append(r.keys.Keys, key)
+		for _, variant := range variants(it) {
+			for _, key := range variant.Keys.Public().Keys {
+				if len(r.keys.Key(key.KeyID)) == 0 {
+					r.keys.Keys = append(r.keys.Keys, key)
+				}
 			}
 		}
 	}
 	return r, nil
 }
 
-// public returns the keys that tokens of a type can have.
-func public(it business.TokenType) jose.JSONWebKeySet {
-	set := it.Keys.Public()
-	if it.Next != nil {
-		set.Keys = slices.Concat(set.Keys, it.Next.Public().Keys)
+// variants returns the rules that valid tokens of a type can follow.
+func variants(it business.TokenType) []business.TokenType {
+	if it.Next == nil {
+		return []business.TokenType{it}
 	}
-	return set
+	return []business.TokenType{*it.Next, it}
 }
 
 // check finds a mistake in a registration at the start instead of in a token.
@@ -87,6 +87,15 @@ func check(it business.TokenType) error {
 			return fmt.Errorf("the claim %s is set by the service", name)
 		}
 	}
+	if it.Next == nil {
+		return nil
+	}
+	if it.Next.Next != nil {
+		return errors.New("Next has a Next")
+	}
+	if err := check(*it.Next); err != nil {
+		return fmt.Errorf("next: %w", err)
+	}
 	return nil
 }
 
@@ -108,6 +117,9 @@ func (r *Registry) Issue(q Request) (token string, expires time.Time, err error)
 	it, ok := r.types[q.Type]
 	if !ok {
 		return "", expires, ErrUnknownType
+	}
+	if it.Next != nil && it.UseNext() {
+		it = *it.Next
 	}
 	if !slices.Contains(it.Callers, q.Caller) {
 		return "", expires, ErrCaller
@@ -139,11 +151,7 @@ func (r *Registry) Issue(q Request) (token string, expires time.Time, err error)
 		claims["jti"] = rand.Text()
 	}
 	claims["iat"], claims["exp"] = now.Unix(), expires.Unix()
-	signer := it.Keys
-	if it.Next != nil && it.UseNext() {
-		signer = it.Next
-	}
-	token, err = signer.Sign(it.Header, claims)
+	token, err = it.Keys.Sign(it.Header, claims)
 	return token, expires, err
 }
 
@@ -177,11 +185,20 @@ func checkClaims(it business.TokenType, q Request) error {
 
 // Check returns the claims of a valid token of the type, or an error with
 // verify.ErrInvalid.
-func (r *Registry) Check(name, token string) (verify.Claims, error) {
+func (r *Registry) Check(name, token string) (claims verify.Claims, err error) {
 	it, ok := r.types[name]
 	if !ok {
 		return nil, ErrUnknownType
 	}
+	for _, variant := range variants(it) {
+		if claims, err = r.checkAs(variant, token); err == nil {
+			return claims, nil
+		}
+	}
+	return nil, err
+}
+
+func (r *Registry) checkAs(it business.TokenType, token string) (verify.Claims, error) {
 	expect := verify.Expect{
 		Issuer: it.Issuer, Audience: it.Audience, Purpose: it.Purpose,
 		Subject: it.Subject, Claims: it.Required,
@@ -190,7 +207,7 @@ func (r *Registry) Check(name, token string) (verify.Claims, error) {
 		var named struct {
 			Audience string `json:"aud"`
 		}
-		if _, raw, err := keys.Verify(public(it), token); err == nil {
+		if _, raw, err := it.Keys.Verify(token); err == nil {
 			_ = json.Unmarshal(raw, &named)
 		}
 		expect.Audience = named.Audience
@@ -198,7 +215,7 @@ func (r *Registry) Check(name, token string) (verify.Claims, error) {
 			return nil, fmt.Errorf("%w: aud is another one", verify.ErrInvalid)
 		}
 	}
-	claims, err := verify.Token(public(it), token, r.now(), expect)
+	claims, err := verify.Token(it.Keys.Public(), token, r.now(), expect)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +245,10 @@ func (r *Registry) Problem(it Accepted, issuers, audiences []string) string {
 		if at < 0 {
 			return "purpose-unknown"
 		}
-		issuers, audiences = []string{InternalIssuer}, []string{types[at].Audience}
+		issuers, audiences = []string{InternalIssuer}, nil
+		for _, variant := range variants(types[at]) {
+			audiences = append(audiences, variant.Audience)
+		}
 	}
 	switch {
 	case it.Issuer == "":

@@ -120,6 +120,27 @@ describe('issuing a token', () => {
     });
   });
 
+  it('asks for a type that only the deployment has, and leaves the others to it', async () => {
+    authEnv.OIDC_SERVICE_TOKEN_TYPES = ['plan-run'];
+    const { issueByOidcService } = await import('./issueToken');
+    const request = {
+      claims: { device_id: 'device-1', workspace_id: undefined },
+      expires: new Date(Date.now() + 90_000),
+      subject: 'user-1',
+    };
+
+    expect(decodeProtectedHeader((await issueByOidcService('plan-run', request))!).kid).toBe(
+      'internal',
+    );
+    expect(service.issueToken).toHaveBeenCalledExactlyOnceWith({
+      claims: { device_id: 'device-1' },
+      subject: 'user-1',
+      ttl: { nanos: 0, seconds: 90n },
+      type: 'plan-run',
+    });
+    expect(await issueByOidcService('other', request)).toBeUndefined();
+  });
+
   it.each([
     ['15s', 15n],
     ['1m', 60n],

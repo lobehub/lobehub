@@ -145,11 +145,13 @@ func TestADeploymentMovesATypeToItsOwnKey(t *testing.T) {
 	}
 }
 
-func TestATypeMovesToAnotherKeyAndBack(t *testing.T) {
+func TestATypeMovesToStricterRulesAndBack(t *testing.T) {
 	next, moved := newKeys(t, "next"), false
 	r, err := registry(t, func(all types) {
 		it := all["device-exec"]
-		it.Next, it.UseNext = next, func() bool { return moved }
+		stricter := it
+		stricter.Keys, stricter.Issuer, stricter.Audience, stricter.ID = next, tokens.InternalIssuer, "urn:lobehub:device-exec", true
+		it.Next, it.UseNext = &stricter, func() bool { return moved }
 		all["device-exec"] = it
 	})
 	if err != nil {
@@ -166,7 +168,10 @@ func TestATypeMovesToAnotherKeyAndBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := keys.Verify(next.Public(), token); (err == nil) != moved {
+		if _, err := verify.Token(next.Public(), token, time.Now(), verify.Expect{
+			Issuer: tokens.InternalIssuer, Audience: "urn:lobehub:device-exec", Purpose: "device-exec",
+			Subject: true, Claims: []string{"device_id", "jti"},
+		}); (err == nil) != moved {
 			t.Errorf("moved %t: %v", moved, err)
 		}
 		issued = append(issued, token)
@@ -176,12 +181,36 @@ func TestATypeMovesToAnotherKeyAndBack(t *testing.T) {
 			t.Errorf("token %d: %v", i, err)
 		}
 	}
+	// A key says which rules a token follows.
+	loose, err := next.Sign("", map[string]any{
+		"purpose": "device-exec", "sub": "user_a", "device_id": "d", "exp": time.Now().Add(time.Minute).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Check("device-exec", loose); !errors.Is(err, verify.ErrInvalid) {
+		t.Errorf("the stricter key with the old claims: %v", err)
+	}
+	for _, it := range []struct {
+		accepted tokens.Accepted
+		want     string
+	}{
+		{tokens.Accepted{Purpose: "device-exec"}, "issuer-missing"},
+		{tokens.Accepted{Purpose: "device-exec", Issuer: tokens.InternalIssuer, Audiences: []string{"urn:lobehub:device-exec"}}, ""},
+	} {
+		if got := r.Problem(it.accepted, nil, nil); got != it.want {
+			t.Errorf("%+v: got %q, want %q", it.accepted, got, it.want)
+		}
+	}
 }
 
 func TestAWrongRegistrationStopsTheStart(t *testing.T) {
 	for want, change := range map[string]func(*business.TokenType){
-		"no keys":            func(it *business.TokenType) { it.Keys = nil },
-		"belong together":    func(it *business.TokenType) { it.Next = it.Keys },
+		"no keys":         func(it *business.TokenType) { it.Keys = nil },
+		"belong together": func(it *business.TokenType) { it.Next = &business.TokenType{} },
+		"next: it has no k": func(it *business.TokenType) {
+			it.Next, it.UseNext = &business.TokenType{}, func() bool { return false }
+		},
 		"nobody":             func(it *business.TokenType) { it.Callers = nil },
 		"lifetime":           func(it *business.TokenType) { it.MaxTTL = time.Second },
 		"sub is set by":      func(it *business.TokenType) { it.Optional = []string{"sub"} },

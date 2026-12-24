@@ -83,24 +83,34 @@ const lifetimeMs = (expires: Date | string) => {
 };
 
 /** The service that issues this type, or `undefined` when this server signs it itself. */
-const issuerOf = (type: string) => {
+const serviceFor = (type: string) => {
   const types = authEnv.OIDC_SERVICE_TOKEN_TYPES;
   return types?.includes(type) ? oidcServiceClient(TokenService) : undefined;
 };
 
-export const isIssuedByOidcService = (type: string) => !!issuerOf(type);
+export const isIssuedByOidcService = (type: string) => !!serviceFor(type);
 
-/** Asks the OIDC service for a token of a type it has registered. */
-const issueRemotely = async (
-  service: NonNullable<ReturnType<typeof issuerOf>>,
+const withoutEmpty = (claims: Record<string, unknown> = {}) =>
+  Object.fromEntries(
+    Object.entries(claims).filter(([, value]) => value !== undefined && value !== ''),
+  );
+
+/**
+ * Asks the OIDC service for a token of a type it has registered. Returns `undefined` when
+ * `OIDC_SERVICE_TOKEN_TYPES` does not list the type, so the caller signs it. A deployment uses
+ * this for types that only it has.
+ */
+export const issueByOidcService = async (
   type: string,
   { claims, expires, subject }: TokenRequest,
 ) => {
+  const service = serviceFor(type);
+  if (!service) return undefined;
   const ms = lifetimeMs(expires);
   const { token } = await service.issueToken({
     // Drops what JSON cannot carry, which a structured clone keeps.
     // oxlint-disable-next-line unicorn/prefer-structured-clone
-    claims: JSON.parse(JSON.stringify(claims ?? {})),
+    claims: JSON.parse(JSON.stringify(withoutEmpty(claims))),
     subject,
     ttl: { nanos: (ms % 1000) * 1_000_000, seconds: BigInt(Math.trunc(ms / 1000)) },
     type,
@@ -125,20 +135,11 @@ const signLocally = async (type: TokenType, { claims, expires, subject }: TokenR
   return jwt.sign(key);
 };
 
-const withoutEmpty = (claims: Record<string, unknown> = {}) =>
-  Object.fromEntries(
-    Object.entries(claims).filter(([, value]) => value !== undefined && value !== ''),
-  );
-
 /**
  * Signs a token, or has the OIDC service sign it when `OIDC_SERVICE_TOKEN_TYPES` lists the type.
  * There is no way back to the local key when the service does not answer: a deployment that moved
  * a type may have taken the private key away from this server.
  */
-export const issueToken = async (type: keyof typeof TOKEN_TYPES, request: TokenRequest) => {
-  const complete = { ...request, claims: withoutEmpty(request.claims) };
-  const service = issuerOf(type);
-  return service
-    ? issueRemotely(service, type, complete)
-    : signLocally(TOKEN_TYPES[type], complete);
-};
+export const issueToken = async (type: keyof typeof TOKEN_TYPES, request: TokenRequest) =>
+  (await issueByOidcService(type, request)) ??
+  signLocally(TOKEN_TYPES[type], { ...request, claims: withoutEmpty(request.claims) });

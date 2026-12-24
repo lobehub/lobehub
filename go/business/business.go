@@ -135,10 +135,11 @@ type TokenType struct {
 	// Callers may ask for the type. They are the names of the credentials.
 	Callers []string
 	Keys    *keys.Set
-	// Next replaces Keys while UseNext says so. Tokens of both are accepted all
-	// the time, so a deployment can move a type and take that back. It may be
-	// nil.
-	Next    *keys.Set
+	// Next is the same type with stricter rules, such as a key of its own and an
+	// issuer. New tokens follow it while UseNext says so. Tokens of both are
+	// accepted all the time, so a deployment can move a type and take that back.
+	// It may be nil.
+	Next    *TokenType
 	UseNext func() bool
 }
 
