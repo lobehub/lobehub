@@ -37,10 +37,15 @@ var defaultTimeouts = timeouts{read: 30 * time.Second, grace: 10 * time.Second}
 // the slots of its deployment.
 func Run(slots business.Slots) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// From then on, a second signal ends the process at once.
-	context.AfterFunc(ctx, stop)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// A second signal ends the process at once, from before the ports close.
+	context.AfterFunc(signalled, func() {
+		stop()
+		cancel()
+	})
 	if err := run(ctx, slots); err != nil {
 		slog.Error("stopped", "error", err)
 		os.Exit(1)
