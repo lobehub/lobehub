@@ -83,7 +83,10 @@ describe('document source URL resolution', () => {
     };
     mocks.getDocumentById.mockResolvedValue(doc);
     mocks.getFileAccessUrl.mockRejectedValue(new Error('Storage is unavailable'));
-    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual(doc);
+    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual({
+      ...doc,
+      size: { bodyBytes: 6, limit: null, plan: undefined, state: 'ok' },
+    });
     expect(mocks.getFileAccessUrl).not.toHaveBeenCalled();
   });
 
@@ -108,7 +111,10 @@ describe('document source URL resolution', () => {
   it('preserves an absolute web source', async () => {
     const doc = { id: 'doc-1', source: 'https://example.com/report', sourceType: 'web' };
     mocks.getDocumentById.mockResolvedValue(doc);
-    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual(doc);
+    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual({
+      ...doc,
+      size: { bodyBytes: 0, limit: null, plan: undefined, state: 'ok' },
+    });
     expect(mocks.getFileAccessUrl).not.toHaveBeenCalled();
   });
 });
