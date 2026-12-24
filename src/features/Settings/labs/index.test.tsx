@@ -76,7 +76,7 @@ describe('Labs settings page', () => {
   it('keeps every switch usable while another one is saving', () => {
     renderPage();
     const updateLab = vi.fn(() => new Promise<void>(() => {}));
-    act(() => useUserStore.setState({ isPreferenceInit: true, updateLab }));
+    act(() => useUserStore.setState({ updateLab }));
     const [first, second] = screen.getAllByRole('switch');
 
     fireEvent.click(first);
