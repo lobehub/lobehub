@@ -18,7 +18,6 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { toRunMeterStart } from '@/server/services/agentRuntime/CompletionLifecycle/runMeter';
 import { parseSerializedHooks } from '@/server/services/agentRuntime/hooks';
@@ -48,7 +47,7 @@ import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { ClientRelayUnavailable, LoopRefusedError } from '../admissionError';
+import { LoopRefusedError } from '../admissionError';
 import { verifyFiles } from '../attachments';
 import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
@@ -67,6 +66,7 @@ import { followUpSettingsOf } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
+import { requireServerProvider } from './serverProvider';
 
 export interface AcceptInput {
   agent: RunAgent;
@@ -275,9 +275,7 @@ export async function acceptTurn(
   const { model, provider } = await readStart();
   if (!model || !provider || runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model }))
     unsupported();
-  // A visitor runs on what the owner's server can reach.
-  if (!agent.shareGate && (await resolveProviderRelay({ db, provider, userId, workspaceId })))
-    throw new ClientRelayUnavailable();
+  await requireServerProvider({ db, ...owner }, provider, agent.shareGate);
   const agentSender =
     params.agentSender ??
     (await deps.resolveSourceAgentSnapshot(resolvedAgentId, params.sourceOperationId));

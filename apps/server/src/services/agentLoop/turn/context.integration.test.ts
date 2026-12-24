@@ -15,11 +15,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
+import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import type { HostOperation } from '../host/operation';
+import { openAsk } from '../start/ask';
+import { acceptedTurn } from '../start/launch';
 import { contextSummary, previewContext } from './context';
 import { switchModel } from './model';
 import { answer, type FakeTurn, fakeTurn } from './turn.testHelper';
@@ -46,6 +50,10 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
 vi.mock('./client', async (original) => ({
   ...(await original<object>()),
   turnClient: () => ({ getView: async () => create(GetViewResponseSchema, {}), start }),
+}));
+vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', async (original) => ({
+  ...(await original<object>()),
+  resolveProviderRelay: vi.fn(),
 }));
 vi.mock('@/server/services/agentSignal', () => ({
   enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
@@ -149,6 +157,15 @@ describe('another model for a turn that runs', () => {
   const change = () =>
     switchModel(go, caller, operationId, { commandId: 'command', ...other }, deployment);
   let operationId: string;
+  const operationOf = async () => {
+    const [row] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, operationId));
+    return row as HostOperation;
+  };
+  const chosen = async () =>
+    (await openAsk(deployment, operationId, acceptedTurn(await operationOf())!.ask!)).chosen;
   beforeEach(async () => {
     ({ operationId } = await send());
   });
@@ -174,6 +191,16 @@ describe('another model for a turn that runs', () => {
     });
     expect(definitionsJson).toBe(request.toolset!.definitionsJson);
     expect(plain(route)).toEqual(plain(request.route));
+  });
+
+  it('is not one that only a client can reach', async () => {
+    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
+    await expect(change()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(resolveProviderRelay).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: other.provider, userId }),
+    );
+    expect(go.signal).not.toHaveBeenCalled();
+    expect(await chosen()).toBeUndefined();
   });
 
   it('is refused when the engine cannot take it, and may be asked for again', async () => {

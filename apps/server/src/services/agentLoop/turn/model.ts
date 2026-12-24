@@ -7,12 +7,14 @@ import {
 } from '@/server/modules/AgentLoop/configuration';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
+import { rethrowLoopAdmissionError } from '../admissionError';
 import { isEnded } from '../host/operation';
 import { keepAsk, openAsk, restoreSource } from '../start/ask';
 import { buildRunState, collectContext } from '../start/collect';
 import { acceptedTurn } from '../start/launch';
 import { modelMaterials } from '../start/materials';
 import { mainModel, routeOf } from '../start/request';
+import { requireServerProvider } from '../start/serverProvider';
 import { openOwnTurn, type TurnCaller } from './access';
 import { conflictOf } from './client';
 import type { TurnServices } from './services';
@@ -39,15 +41,14 @@ export async function switchModel(
   if (isEnded(operation) || !ask) throw conflict('The turn has ended');
   const asked = await openAsk(deployment, turnId, ask);
   const source = await restoreSource(db, operation, asked);
+  const owner = { db, userId: operation.userId, workspaceId: operation.workspaceId ?? undefined };
+  await requireServerProvider(owner, provider, source.params.shareGate).catch(
+    rethrowLoopAdmissionError,
+  );
   const state = await buildRunState({ ...source, turn: { ...source.turn, model, provider } });
   const run = await collectContext(source.deps, state, nothingAdded);
   const [apiMode, route] = await Promise.all([
-    resolveProviderResponseApiMode(
-      db,
-      operation.userId,
-      provider,
-      operation.workspaceId ?? undefined,
-    ),
+    resolveProviderResponseApiMode(db, owner.userId, provider, owner.workspaceId),
     routeOf(db, state, mainModel(run)),
   ]);
   const answer = await signal({
