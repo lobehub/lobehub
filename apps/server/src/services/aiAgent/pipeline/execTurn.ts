@@ -22,6 +22,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
 import { acceptTurn } from '@/server/services/agentLoop/start/accept';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
@@ -210,7 +211,8 @@ export const execAgentTurn = async (
     !!resumeApprovals?.length ||
     !!resumeToolResult ||
     !!parentMessageId;
-  const clientIds = isResumeLike ? undefined : params.clientIds;
+  // The batch route names rows only for a turn of the Go engine.
+  const clientIds = isResumeLike || params.batchStart ? undefined : params.clientIds;
 
   // Validate that either agentId or slug is provided
   if (!agentId && !slug) {
@@ -219,6 +221,22 @@ export const execAgentTurn = async (
 
   // Determine the identifier to use (agentId takes precedence)
   const identifier = agentId || slug!;
+
+  const assertReserved = async () => {
+    if (!params.reservedOperationId) return;
+    const reserved = await deps.agentOperationModel.findById(params.reservedOperationId);
+    if (
+      !reserved ||
+      reserved.status !== 'idle' ||
+      reserved.agentId !== agentId ||
+      reserved.topicId !== appContext?.topicId ||
+      reserved.userId !== deps.userId ||
+      (reserved.workspaceId ?? undefined) !== deps.workspaceId
+    )
+      throw new Error('The reserved operation does not match this execution');
+  };
+  const reservedForGo = !!params.reservedOperationId && isTurn(params.reservedOperationId);
+  if (!reservedForGo) await assertReserved();
 
   log('execAgent: identifier=%s, prompt=%s', identifier, prompt.slice(0, 50));
 
@@ -313,18 +331,8 @@ export const execAgentTurn = async (
     ).catch(rethrowLoopAdmissionError);
   }
 
-  if (params.reservedOperationId) {
-    const reserved = await deps.agentOperationModel.findById(params.reservedOperationId);
-    if (
-      !reserved ||
-      reserved.status !== 'idle' ||
-      reserved.agentId !== agentId ||
-      reserved.topicId !== appContext?.topicId ||
-      reserved.userId !== deps.userId ||
-      (reserved.workspaceId ?? undefined) !== deps.workspaceId
-    )
-      throw new Error('The reserved operation does not match this execution');
-  }
+  // The Go engine checks its own reservation when it admits the turn.
+  if (reservedForGo) await assertReserved();
 
   // Before the turn writes any row: a refused send leaves nothing behind.
   const slotOwner = { userId: deps.userId, workspaceId: deps.workspaceId };

@@ -528,28 +528,6 @@ describe('connector OAuth callback', () => {
     expect(mockExchange).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { clientId: 'different', resource: 'https://mcp.example.com' },
-    { clientId: 'cid', resource: 'https://other.example.com' },
-  ])('rejects changed client or resource before exchange', async (binding) => {
-    mockConsume.mockResolvedValueOnce({
-      authorizationServerUrl: 'https://as',
-      binding,
-      codeVerifier: 'v',
-      connectorId: 'c1',
-      lobeUserId: 'u1',
-    });
-    mockFindById.mockResolvedValueOnce({
-      id: 'c1',
-      mcpServerUrl: 'https://mcp.example.com',
-      oidcConfig: { clientId: 'cid', issuer: 'https://as' },
-    });
-    const body = await (await GET(makeReq())).text();
-    expect(body).toContain('connector_config_changed');
-    expect(mockDiscover).not.toHaveBeenCalled();
-    expect(mockExchange).not.toHaveBeenCalled();
-  });
-
   it('exchanges the code with the saved authorization server', async () => {
     mockFindById.mockResolvedValue({
       id: 'c1',

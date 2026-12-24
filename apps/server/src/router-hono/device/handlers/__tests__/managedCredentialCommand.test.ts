@@ -16,7 +16,6 @@ import { channelRunMetadata, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobec
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AgentOperationModel } from '@/database/models/agentOperation';
 import { signManagedDeviceToken, signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { IoRedisRedisProvider } from '@/server/modules/Redis/redis';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
@@ -577,16 +576,17 @@ describe('managed credential command exchange', () => {
     expect((await authorize(headless)).success).toBe(false);
   });
 
-  describe('private Channel run credentials', () => {
+  describe('private Channel credentials of a Go turn', () => {
+    const turn = { ...input, operationId: `op_go_${'c'.repeat(32)}` };
     const run = {
       deviceId,
-      operationId: input.operationId,
+      operationId: turn.operationId,
       runWorkspaceId: workspaceId,
       userId,
       workspaceId,
     };
-    const op = eq(agentOperations.id, input.operationId);
-    const topic = eq(topics.id, input.topicId);
+    const op = eq(agentOperations.id, turn.operationId);
+    const topic = eq(topics.id, turn.topicId);
     const grants = {
       ...channelRunMetadata({ requesterAuthored: true }),
       attachedCredentials: ['GITHUB_TOKEN'],
@@ -596,13 +596,14 @@ describe('managed credential command exchange', () => {
     beforeEach(async () => {
       mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
       await db.update(topics).set({ trigger: 'channel' }).where(topic);
-      await db.update(agentOperations).set({ trigger: 'channel', metadata: grants }).where(op);
+      await db
+        .update(agentOperations)
+        .set({ id: turn.operationId, metadata: grants, trigger: 'channel' })
+        .where(eq(agentOperations.id, input.operationId));
     });
 
-    it('allows only the selected managed device without exposing the run to creator-facing readers', async () => {
-      const operations = new AgentOperationModel(db, userId, workspaceId);
-      expect(await operations.findOwnOperationById(input.operationId)).toBeNull();
-      const command = await issueManagedCredentialCommand(input);
+    it('allows only the selected managed device', async () => {
+      const command = await issueManagedCredentialCommand(turn);
       const ticket = await issueRunCredentialTicket(db, run);
       expect(ticket).toBeDefined();
       const foreign = await deviceToken(workspaceId, workspaceId, 'other-device');
@@ -626,7 +627,7 @@ describe('managed credential command exchange', () => {
       'trashed',
       'purged',
     ])('rejects %s at redemption and does not issue a new ticket', async (reason) => {
-      const command = await issueManagedCredentialCommand(input);
+      const command = await issueManagedCredentialCommand(turn);
       const ticket = await issueRunCredentialTicket(db, run);
       expect(ticket).toBeDefined();
       switch (reason) {
@@ -676,7 +677,7 @@ describe('managed credential command exchange', () => {
       const current = await deviceToken();
       expect((await post(current, { ticket: command })).status).toBe(403);
       expect((await post(current, { ticket }, 'run-credentials')).status).toBe(403);
-      await expect(issueManagedCredentialCommand(input)).rejects.toThrow(
+      await expect(issueManagedCredentialCommand(turn)).rejects.toThrow(
         'Managed credential command unavailable',
       );
       expect(await issueRunCredentialTicket(db, run)).toBeUndefined();

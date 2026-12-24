@@ -108,13 +108,23 @@ export class TurnFollowUps {
     return status === SignalStatus.FULL ? 'full' : 'ended';
   }
 
+  /** A topic without a Go turn never depends on the Go store. */
+  private async givenIn({ topicId }: SteerQueueScope, id: string) {
+    const [turn] = await this.services.db
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(and(eq(agentOperations.topicId, topicId), like(agentOperations.id, `${turnPrefix}%`)))
+      .limit(1);
+    return turn && givenSteer(this.services.store, id);
+  }
+
   /**
    * What became of a message an earlier request handed to a turn, before
    * anything is decided anew. Undefined when no turn got it.
    */
   async given(scope: SteerQueueScope, id: string): Promise<'queued' | 'taken' | undefined> {
-    const { db, store } = this.services;
-    const before = await givenSteer(store, id);
+    const { db } = this.services;
+    const before = await this.givenIn(scope, id);
     if (!before) return;
     const [operation] = await db
       .select()
@@ -270,7 +280,7 @@ export class TurnFollowUps {
     scope: SteerQueueScope,
     id: string,
   ): Promise<'delivering' | 'removed' | 'taken' | undefined> {
-    const before = await givenSteer(this.services.store, id);
+    const before = await this.givenIn(scope, id);
     if (!before || before.entry.userId !== scope.userId) return;
     const response = await this.withdraw({ id: before.turnId }, scope.userId, id);
     const status = response?.status;

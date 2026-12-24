@@ -5,7 +5,6 @@ import type {
   ConnectorLinkStatus,
   ConnectorOAuthAccounts,
   ConnectorOAuthCredentials,
-  ConnectorOIDCConfig,
 } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
@@ -50,13 +49,6 @@ export interface ConnectorLinkAuthorization {
   authorizerId: string;
   credentials: OAuthCredentials;
   identity?: ConnectorLinkIdentity;
-  /** Checked under the same row lock that stores the new account. */
-  request?: {
-    authMethod?: ConnectorOIDCConfig['tokenEndpointAuthMethod'];
-    clientId: string;
-    issuer: string;
-    resource: string;
-  };
   target: ConnectorLinkTarget;
 }
 export interface ConnectorLinkAuthorizationResult {
@@ -227,27 +219,15 @@ export class ConnectorLinkModel {
   private mutate = <T>(
     connectorId: string,
     change: (records: ConnectorLinkRecord[]) => { records?: ConnectorLinkRecord[]; result: T },
-    request?: ConnectorLinkAuthorization['request'],
   ): Promise<T> =>
     this.db.transaction(async (tx) => {
       const [row] = await tx
-        .select({
-          ...rowColumns,
-          oidcConfig: userConnectors.oidcConfig,
-          mcpServerUrl: userConnectors.mcpServerUrl,
-        })
+        .select(rowColumns)
         .from(userConnectors)
         .where(and(eq(userConnectors.id, connectorId), this.scope(tx)))
         .for('update');
       if (!row) throw new ConnectorLinkNotFoundError('Connector not found');
 
-      if (
-        request &&
-        (row.mcpServerUrl !== request.resource ||
-          row.oidcConfig?.clientId !== request.clientId ||
-          row.oidcConfig?.issuer !== request.issuer)
-      )
-        throw new Error('connector_config_changed');
       const { records, result } = change(
         toRecords(row, await this.readStored(row.credentials, true)),
       );
@@ -256,10 +236,6 @@ export class ConnectorLinkModel {
         .update(userConnectors)
         .set({
           credentials: records.length ? await this.encrypt(records) : null,
-          ...(request?.authMethod &&
-            row.oidcConfig && {
-              oidcConfig: { ...row.oidcConfig, tokenEndpointAuthMethod: request.authMethod },
-            }),
           tokenExpiresAt: earliestExpiry(records),
           ...(!records.length && { status: ConnectorStatus.disconnected }),
           updatedAt: new Date(),
@@ -320,63 +296,59 @@ export class ConnectorLinkModel {
     connectorId: string,
     params: ConnectorLinkAuthorization,
   ): Promise<ConnectorLinkAuthorizationResult> =>
-    this.mutate<ConnectorLinkAuthorizationResult>(
-      connectorId,
-      (records) => {
-        const { target } = params;
-        const requested =
-          target.kind === 'existing' ? records.find((r) => r.id === target.linkId) : undefined;
-        if (target.kind === 'existing' && !requested)
-          throw new ConnectorLinkNotFoundError('Connector account no longer exists');
-        const matched = params.identity?.externalAccountId
-          ? records.find((r) => r.externalAccountId === params.identity!.externalAccountId)
-          : undefined;
-        const current = matched ?? requested;
-        const values = {
-          credentials: toStoredCredentials(params.credentials),
-          // The identity of the token stored now, never an older token's: one
-          // kept from before would let a later authorization of that identity
-          // match this account and overwrite the token it holds now.
-          externalAccountId: params.identity?.externalAccountId ?? undefined,
-          profile: params.identity?.profile ?? undefined,
-          status: 'connected' as const,
-          userId: params.authorizerId,
+    this.mutate<ConnectorLinkAuthorizationResult>(connectorId, (records) => {
+      const { target } = params;
+      const requested =
+        target.kind === 'existing' ? records.find((r) => r.id === target.linkId) : undefined;
+      if (target.kind === 'existing' && !requested)
+        throw new ConnectorLinkNotFoundError('Connector account no longer exists');
+      const matched = params.identity?.externalAccountId
+        ? records.find((r) => r.externalAccountId === params.identity!.externalAccountId)
+        : undefined;
+      const current = matched ?? requested;
+      const values = {
+        credentials: toStoredCredentials(params.credentials),
+        // The identity of the token stored now, never an older token's: one
+        // kept from before would let a later authorization of that identity
+        // match this account and overwrite the token it holds now.
+        externalAccountId: params.identity?.externalAccountId ?? undefined,
+        profile: params.identity?.profile ?? undefined,
+        status: 'connected' as const,
+        userId: params.authorizerId,
+      };
+      const displayName = deriveLinkDisplayName(params.identity?.profile);
+
+      if (!current) {
+        const created: ConnectorLinkRecord = {
+          ...values,
+          createdAt: Date.now(),
+          id: idGenerator('connectorLinks'),
+          name: allocateLinkName(
+            records.map((r) => r.name),
+            displayName,
+          ),
         };
-        const displayName = deriveLinkDisplayName(params.identity?.profile);
-
-        if (!current) {
-          const created: ConnectorLinkRecord = {
-            ...values,
-            createdAt: Date.now(),
-            id: idGenerator('connectorLinks'),
-            name: allocateLinkName(
-              records.map((r) => r.name),
-              displayName,
-            ),
-          };
-          return {
-            records: [...records, created],
-            result: { linkId: created.id, outcome: 'created' },
-          };
-        }
-
-        const name =
-          displayName && current.name === deriveLinkDisplayName(current.profile)
-            ? allocateLinkName(
-                records.filter((r) => r.id !== current.id).map((r) => r.name),
-                displayName,
-              )
-            : current.name;
         return {
-          records: records.map((r) => (r.id === current.id ? { ...r, ...values, name } : r)),
-          result: {
-            linkId: current.id,
-            outcome: current.id === requested?.id ? 'reauthorized' : 'matchedExisting',
-          },
+          records: [...records, created],
+          result: { linkId: created.id, outcome: 'created' },
         };
-      },
-      params.request,
-    );
+      }
+
+      const name =
+        displayName && current.name === deriveLinkDisplayName(current.profile)
+          ? allocateLinkName(
+              records.filter((r) => r.id !== current.id).map((r) => r.name),
+              displayName,
+            )
+          : current.name;
+      return {
+        records: records.map((r) => (r.id === current.id ? { ...r, ...values, name } : r)),
+        result: {
+          linkId: current.id,
+          outcome: current.id === requested?.id ? 'reauthorized' : 'matchedExisting',
+        },
+      };
+    });
 
   /** Store refreshed tokens of one account; a removed account is left removed. */
   updateCredentials = async (

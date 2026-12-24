@@ -5,7 +5,6 @@ import {
 } from '@lobechat/utils/cronEval';
 import debug from 'debug';
 import type { Context } from 'hono';
-import pMap from 'p-map';
 
 import { TaskModel } from '@/database/models/task';
 import { getServerDB } from '@/database/server';
@@ -15,8 +14,6 @@ import { runScheduleTick } from '@/server/services/taskRunner/scheduleTick';
 
 const log = debug('lobe-server:workflows:task:schedule-dispatch');
 
-const DISPATCH_CONCURRENCY = 8;
-const INLINE_CONCURRENCY = 5;
 const SCHEDULE_EXECUTE_PATH = '/api/workflows/task/schedule-execute';
 
 export interface ScheduleDispatchPayload {
@@ -131,7 +128,15 @@ export async function scheduleDispatch(c: Context) {
     }
 
     const reserved = await reserve(db, due);
-    const dispatched = await fanout(db, reserved);
+    let dispatched: number;
+    try {
+      dispatched = await fanout(db, reserved);
+    } catch (error) {
+      // Nothing was handed off, so give every reservation back; otherwise
+      // later sweeps would treat these occurrences as covered and drop them.
+      await Promise.all(reserved.map((d) => release(db, d)));
+      throw error;
+    }
 
     return c.json({
       dispatched,
@@ -166,30 +171,27 @@ type ServerDB = Awaited<ReturnType<typeof getServerDB>>;
  * published twice.
  */
 const reserve = async (db: ServerDB, due: DueTask[]): Promise<DueTask[]> => {
-  const results = await pMap(
-    due,
-    async (d) => {
-      try {
-        const won = await TaskModel.swapDispatchedScheduleOccurrence(
-          db,
-          d.taskId,
-          d.previousOccurrence,
-          d.occurrence,
-        );
-        if (won) return d;
-        log('skip task=%s occurrence=%s reason=already-reserved', d.taskId, d.occurrence);
-      } catch (error) {
-        console.error(
-          '[task/schedule-dispatch] failed to reserve task=%s occurrence=%s: %O',
-          d.taskId,
-          d.occurrence,
-          error,
-        );
-      }
-    },
-    { concurrency: DISPATCH_CONCURRENCY },
+  const results = await Promise.allSettled(
+    due.map((d) =>
+      TaskModel.swapDispatchedScheduleOccurrence(db, d.taskId, d.previousOccurrence, d.occurrence),
+    ),
   );
-  return results.filter((task) => task !== undefined);
+  const reserved: DueTask[] = [];
+  for (const [i, r] of results.entries()) {
+    if (r.status === 'fulfilled' && r.value) {
+      reserved.push(due[i]);
+    } else if (r.status === 'fulfilled') {
+      log('skip task=%s occurrence=%s reason=already-reserved', due[i].taskId, due[i].occurrence);
+    } else {
+      console.error(
+        '[task/schedule-dispatch] failed to reserve task=%s occurrence=%s: %O',
+        due[i].taskId,
+        due[i].occurrence,
+        r.reason,
+      );
+    }
+  }
+  return reserved;
 };
 
 /**
@@ -219,59 +221,61 @@ const fanout = async (db: ServerDB, due: DueTask[]): Promise<number> => {
   // In queue mode, hand off via QStash so each task gets its own retry budget
   // and runs in an isolated handler invocation. Locally, just run inline so
   // dev / electron can exercise the path without QStash.
-  const queued = appEnv.enableQueueAgentRuntime;
-  const url =
-    queued && process.env.APP_URL
-      ? `${process.env.APP_URL.replace(/\/$/, '')}${SCHEDULE_EXECUTE_PATH}`
-      : undefined;
-  if (queued && !url) {
-    // No handoff has started yet. Only this path can return all reservations.
-    await pMap(due, (task) => release(db, task), { concurrency: DISPATCH_CONCURRENCY });
-    throw new Error('APP_URL is required to fan out scheduled task executions via QStash');
+  if (appEnv.enableQueueAgentRuntime) {
+    if (!process.env.APP_URL) {
+      throw new Error('APP_URL is required to fan out scheduled task executions via QStash');
+    }
+    const url = `${process.env.APP_URL.replace(/\/$/, '')}${SCHEDULE_EXECUTE_PATH}`;
+
+    const results = await Promise.allSettled(
+      due.map((d) =>
+        qstashClient.publishJSON(
+          d.deliverAtOccurrence
+            ? {
+                body: { occurrence: d.occurrence, taskId: d.taskId, userId: d.userId },
+                notBefore: Math.floor(new Date(d.occurrence).getTime() / 1000),
+                url,
+              }
+            : { body: { taskId: d.taskId, userId: d.userId }, url },
+        ),
+      ),
+    );
+
+    let dispatched = 0;
+    for (const [i, r] of results.entries()) {
+      if (r.status === 'fulfilled') {
+        dispatched += 1;
+      } else {
+        console.error(
+          '[task/schedule-dispatch] failed to publish task=%s identifier=%s: %O',
+          due[i].taskId,
+          due[i].taskIdentifier,
+          r.reason,
+        );
+        await release(db, due[i]);
+      }
+    }
+    return dispatched;
   }
 
-  // Catch each handoff separately, including synchronous throws. pMap keeps
-  // input order, so failed reservations can still be released serially.
-  const results = await pMap(
-    due,
-    async (d) => {
-      try {
-        if (url) {
-          const body = { taskId: d.taskId, userId: d.userId };
-          await qstashClient.publishJSON(
-            d.deliverAtOccurrence
-              ? {
-                  body: { ...body, occurrence: d.occurrence },
-                  notBefore: Math.floor(new Date(d.occurrence).getTime() / 1000),
-                  url,
-                }
-              : { body, url },
-          );
-        } else {
-          await runScheduleTick(d.taskId, d.userId, { occurrence: d.occurrence });
-        }
-        return true;
-      } catch (error) {
-        if (url) {
-          console.error(
-            '[task/schedule-dispatch] failed to publish task=%s identifier=%s: %O',
-            d.taskId,
-            d.taskIdentifier,
-            error,
-          );
-        } else {
-          console.error('[task/schedule-dispatch] inline tick failed task=%s: %O', d.taskId, error);
-        }
-        return false;
-      }
-    },
-    { concurrency: url ? DISPATCH_CONCURRENCY : INLINE_CONCURRENCY },
+  // Local / dev: invoke runScheduleTick directly. Errors are logged but don't
+  // fail the dispatch — one bad task shouldn't block the rest. A failed tick
+  // releases its reservation so the next sweep retries the occurrence.
+  const results = await Promise.allSettled(
+    due.map((d) => runScheduleTick(d.taskId, d.userId, { automationOccurrence: d.occurrence })),
   );
-
   let dispatched = 0;
-  for (const [i, success] of results.entries()) {
-    if (success) dispatched++;
-    else await release(db, due[i]);
+  for (const [i, r] of results.entries()) {
+    if (r.status === 'fulfilled') {
+      dispatched += 1;
+    } else {
+      console.error(
+        '[task/schedule-dispatch] inline tick failed task=%s: %O',
+        due[i].taskId,
+        r.reason,
+      );
+      await release(db, due[i]);
+    }
   }
   return dispatched;
 };

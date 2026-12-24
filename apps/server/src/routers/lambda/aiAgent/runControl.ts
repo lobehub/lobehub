@@ -132,7 +132,7 @@ export const runControlRouter = router({
         );
         let stopped = 0;
         for (const runId of runIds) {
-          // One run that cannot be stopped must not leave the others running.
+          // One Go turn that cannot be stopped must not leave the others running.
           try {
             const result = isTurn(runId)
               ? await stopForUser(ctx.serverDB, runId, ctx.userId)
@@ -140,6 +140,7 @@ export const runControlRouter = router({
             if (result.success) stopped += 1;
             if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
           } catch (error) {
+            if (!isTurn(runId)) throw error;
             console.error('[aiAgent.interruptTask] stopping a live run failed', {
               error,
               operationId: runId,

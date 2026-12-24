@@ -7,7 +7,13 @@ import { copyMessagesInDatabase } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
 import { legacyOperation } from '../../utils/operationSource';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
-import { pruneCopiedGroups, readCopyRows, readCopySource, selectPrefix } from './copyScope';
+import {
+  pruneCopiedGroups,
+  readCopyRows,
+  readCopySource,
+  selectAncestors,
+  selectPrefix,
+} from './copyScope';
 import { batchCreateTopics, createTopic } from './create';
 import { duplicateTopic } from './duplicate';
 import { batchMoveToAgent } from './move';
@@ -140,9 +146,10 @@ export class TopicRepository {
       if (!origin) return;
       const { topic: source, metadata } = origin;
 
-      const rows = await readCopyRows(tx, this.scope, topicId, true);
+      const toGo = metadata.harness === 'go-v1';
+      const rows = await readCopyRows(tx, this.scope, topicId, toGo);
       if (!rows.some((row) => row.id === messageId && row.role === 'user')) return;
-      const keep = selectPrefix(rows, messageId);
+      const keep = toGo ? selectPrefix(rows, messageId) : selectAncestors(rows, messageId);
 
       // Marks the copy so only this topic's fresh local run replays its history.
       metadata.editedFrom = { messageId, topicId };
@@ -182,6 +189,7 @@ export class TopicRepository {
         targetWorkspaceId: this.workspaceId ?? null,
         // Thread rows on the chain join the branch's main conversation.
         threadIdPairs: [],
+        toGo,
         topicIdPairs: [[topicId, branch.id]],
       });
       await pruneCopiedGroups(tx, branch.id);

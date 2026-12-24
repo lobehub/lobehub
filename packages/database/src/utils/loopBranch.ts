@@ -14,6 +14,15 @@ export type BranchHead = {
   tailMessageId: string | null;
 };
 
+/** Whether the topic is bound to the Go engine. The caller has checked access to it. */
+export async function isLoopTopic(db: LobeChatDatabase, topicId: string) {
+  const [row] = await db
+    .select({ harness: sql<string | null>`${topics.metadata}->>'harness'` })
+    .from(topics)
+    .where(eq(topics.id, topicId));
+  return row?.harness === 'go-v1';
+}
+
 export function withoutBranch<T>(value: T): T {
   if (!value || typeof value !== 'object' || !('loopBranch' in value)) return value;
   const clean = { ...value };

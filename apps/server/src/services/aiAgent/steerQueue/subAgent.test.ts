@@ -52,6 +52,9 @@ describe('queueSubAgentSteer', () => {
       }),
       'op-child',
     );
+    const entry = mocks.append.mock.calls[0][1];
+    expect(entry).not.toHaveProperty('joinOnly');
+    expect(entry).not.toHaveProperty('followUpMode');
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 

@@ -151,64 +151,38 @@ describe('ThreadModel', () => {
     });
   });
 
-  it('hides a recycled parent without modifying its thread or a live sibling', async () => {
-    await serverDB.insert(topics).values({ id: 'sibling', userId, sessionId });
-    await serverDB
-      .insert(threads)
-      .values([
-        activeStandaloneThread(),
-        { ...activeStandaloneThread(), id: 'thread-2', topicId: 'sibling' },
-      ]);
-    const lookup = () => threadModel.findVisibleById('thread-1');
-    expect(await lookup()).toMatchObject({ topicId });
-    await serverDB.update(topics).set({ isDeleted: true }).where(eq(topics.id, topicId));
-    expect(await lookup()).toBeUndefined();
-    expect(await threadModel.findById('thread-1')).toBeUndefined();
-    expect(await threadModel.queryByTopicId(topicId)).toEqual([]);
-    expect((await threadModel.query()).map((t) => t.id)).toEqual(['thread-2']);
-    await serverDB.update(topics).set({ isDeleted: null }).where(eq(topics.id, topicId));
-    expect(await lookup()).toMatchObject({ topicId });
-    expect((await threadModel.queryByTopicId(topicId)).map((t) => t.id)).toEqual(['thread-1']);
-  });
-
-  it('keeps private Channel and visitor threads available only to internal run owners', async () => {
+  it.each([
+    ['trashed', { isDeleted: true }],
+    ['Channel', { trigger: 'channel' }],
+    ['share-visitor', { senderId: otherUserId }],
+  ])('reads the threads of a %s topic', async (_, patch) => {
     await serverDB.insert(threads).values(activeStandaloneThread());
-    for (const patch of [{ trigger: 'channel' }, { trigger: null, senderId: otherUserId }]) {
-      await serverDB.update(topics).set(patch).where(eq(topics.id, topicId));
-      expect(await threadModel.findVisibleById('thread-1')).toBeUndefined();
-      expect(await threadModel.queryByTopicId(topicId)).toEqual([]);
-      expect(await threadModel.query()).toEqual([]);
-      expect(await threadModel.findById('thread-1')).toMatchObject({ topicId });
-    }
+    await serverDB.update(topics).set(patch).where(eq(topics.id, topicId));
+
+    expect(await threadModel.findById('thread-1')).toMatchObject({ topicId });
+    expect((await threadModel.queryByTopicId(topicId)).map((t) => t.id)).toEqual(['thread-1']);
+    expect((await threadModel.query()).map((t) => t.id)).toEqual(['thread-1']);
   });
 
-  it('honours the workspace parent when a teammate owns a private topic', async () => {
+  it("reads the threads of a teammate's private topic in the workspace", async () => {
     const workspaceId = 'ws-thread-read';
     await serverDB
       .insert(workspaces)
       .values({ id: workspaceId, name: workspaceId, primaryOwnerId: userId, slug: workspaceId });
-    await serverDB.insert(topics).values([
-      { id: 'ws-personal', userId: otherUserId, workspaceId, visibility: 'private' },
-      { id: 'ws-shared', userId: otherUserId, workspaceId, visibility: 'public' },
-    ]);
-    await serverDB.insert(threads).values([
-      { ...activeStandaloneThread(), userId: otherUserId, workspaceId, topicId: 'ws-personal' },
-      {
-        ...activeStandaloneThread(),
-        id: 'thread-2',
-        userId: otherUserId,
-        workspaceId,
-        topicId: 'ws-shared',
-      },
-    ]);
+    await serverDB
+      .insert(topics)
+      .values({ id: 'ws-private', userId: otherUserId, workspaceId, visibility: 'private' });
+    await serverDB.insert(threads).values({
+      ...activeStandaloneThread(),
+      topicId: 'ws-private',
+      userId: otherUserId,
+      workspaceId,
+    });
     const caller = new ThreadModel(serverDB, userId, workspaceId);
-    expect((await caller.query()).map((t) => t.id)).toEqual(['thread-2']);
-    expect(await caller.queryByTopicId('ws-personal')).toEqual([]);
-    expect(await caller.findVisibleById('thread-1')).toBeUndefined();
-    expect(await caller.findVisibleById('thread-2')).toMatchObject({ id: 'thread-2' });
-    expect(
-      await new ThreadModel(serverDB, otherUserId, workspaceId).findVisibleById('thread-1'),
-    ).toMatchObject({ id: 'thread-1' });
+
+    expect(await caller.findById('thread-1')).toMatchObject({ id: 'thread-1' });
+    expect((await caller.queryByTopicId('ws-private')).map((t) => t.id)).toEqual(['thread-1']);
+    expect((await caller.query()).map((t) => t.id)).toEqual(['thread-1']);
   });
 
   describe('queryByTopicId', () => {

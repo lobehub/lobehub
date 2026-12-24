@@ -27,6 +27,7 @@ import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import type { MessageRowCache } from '@/database/models/message';
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
+import { isLoopTopic } from '@/database/utils/loopBranch';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
 import { loadContextReplays, logContextLoss, revokedContextSources } from '../contextReplay';
@@ -43,7 +44,7 @@ const normalizeMessageError = <T extends Pick<UpdateMessageParams, 'error'>>(val
       }
     : value;
 
-/** What a finished compression did. The sizes are what the next request holds of these messages. */
+/** What a finished compression did, for a topic of the Go engine. The sizes are what the next request holds of these messages. */
 interface CompressionOutcome {
   applied: true;
   messageCount: number;
@@ -936,7 +937,7 @@ export class MessageService {
       threadId?: string | null;
       topicId: string;
     },
-  ): Promise<CompressionOutcome & { messages?: UIChatMessage[]; success: boolean }> {
+  ): Promise<Partial<CompressionOutcome> & { messages?: UIChatMessage[]; success: boolean }> {
     const { agentId, groupId, sourceGroupIds, threadId, topicId } = params;
 
     const requestedSourceGroupIds = [...new Set(sourceGroupIds ?? [])];
@@ -965,11 +966,14 @@ export class MessageService {
 
     // 2. Query final messages
     const queryOptions = { agentId, groupId, threadId, topicId };
-    const [finalMessages, covered] = await Promise.all([
-      this.messageModel.query(this.withWorkTypes(queryOptions), this.getQueryOptions()),
-      this.compressionRepository.getCompressedMessages(messageGroupId),
-    ]);
+    const finalMessages = await this.messageModel.query(
+      this.withWorkTypes(queryOptions),
+      this.getQueryOptions(),
+    );
+    if (!(await isLoopTopic(this.compressionAccess.db, topicId)))
+      return { messages: finalMessages, success: true };
 
+    const covered = await this.compressionRepository.getCompressedMessages(messageGroupId);
     return {
       applied: true,
       messageCount: covered.length,

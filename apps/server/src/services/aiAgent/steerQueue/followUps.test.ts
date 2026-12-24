@@ -37,11 +37,12 @@ beforeEach(() => {
 });
 
 describe('queueFollowUp behindOperationId', () => {
-  it('retains the queue when the run stops or fails during append', async () => {
+  it('takes the entry back however the run ended during append', async () => {
     mocks.isRunAlive.mockResolvedValue(false);
     mocks.completedNormally.mockResolvedValue(false);
-    expect(await queueFollowUp(ctx, { request, scope })).toMatchObject({ queued: true });
-    expect(mocks.remove).not.toHaveBeenCalled();
+    mocks.remove.mockResolvedValue(true);
+    expect(await queueFollowUp(ctx, { request, scope })).toEqual({ queued: false, reason: 'idle' });
+    expect(mocks.remove).toHaveBeenCalledWith(scope, expect.any(String));
   });
 
   it('queues behind the newest live run when no run is named', async () => {

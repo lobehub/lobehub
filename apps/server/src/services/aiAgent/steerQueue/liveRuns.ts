@@ -50,9 +50,6 @@ export const findOwnLiveRuns = async (
           : isNull(agentOperations.threadId),
         isNull(agentOperations.parentOperationId),
         eq(agentOperations.userId, scope.userId),
-        ctx.workspaceId
-          ? eq(agentOperations.workspaceId, ctx.workspaceId)
-          : isNull(agentOperations.workspaceId),
         // A Go Channel reservation is an idle placeholder until admission.
         sql`(${agentOperations.status} <> 'idle' or left(${agentOperations.id},6) <> 'op_go_')`,
         inArray(agentOperations.status, LIVE_STATUSES),

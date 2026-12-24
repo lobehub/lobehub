@@ -4,18 +4,12 @@ import {
   type ThreadMetadata,
   ThreadStatus,
 } from '@lobechat/types';
-import { and, desc, eq, exists, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 
-import { agentOperations, messages, type ThreadItem, threads, topics } from '../schemas';
+import { agentOperations, messages, type ThreadItem, threads } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { keepThreadBranch, withoutBranch } from '../utils/loopBranch';
 import { deleteLoopSource } from '../utils/loopDeletion';
-import { notShareVisitorTopic } from '../utils/shareVisitor';
-import {
-  hasLiveParentTopic,
-  notChannelTopic,
-  topicParentsVisibleTo,
-} from '../utils/topicVisibility';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -98,29 +92,6 @@ export class ThreadModel {
    */
   private mine = () => and(this.ownership(), eq(threads.userId, this.userId));
 
-  /** Trashing a topic intentionally leaves its threads intact for restore.
-   * Public thread reads must respect the same scope as the parent listing. */
-  private visibleToCaller = () => {
-    const scope = { userId: this.userId, workspaceId: this.workspaceId };
-    return and(
-      this.ownership(),
-      exists(
-        this.db
-          .select({ id: topics.id })
-          .from(topics)
-          .where(
-            and(
-              eq(topics.id, threads.topicId),
-              buildWorkspaceWhere(scope, topics),
-              topicParentsVisibleTo(scope),
-              notChannelTopic(),
-              notShareVisitorTopic(),
-            ),
-          ),
-      ),
-    );
-  };
-
   create = async (params: CreateThreadParams) => {
     // @ts-ignore
     const [result] = await this.db
@@ -160,7 +131,7 @@ export class ThreadModel {
     const data = await this.db
       .select(queryColumns)
       .from(threads)
-      .where(this.visibleToCaller())
+      .where(this.ownership())
       .orderBy(desc(threads.updatedAt));
 
     return data as ThreadItem[];
@@ -177,7 +148,7 @@ export class ThreadModel {
       .where(
         and(
           eq(threads.topicId, topicId),
-          this.visibleToCaller(),
+          this.ownership(),
           sql`COALESCE(${threads.metadata} ->> 'onboardingUnderstanding', '') = ''`,
           // NOTICE:
           // Internal Agent Signal and onboarding Understanding runs create
@@ -207,19 +178,9 @@ export class ThreadModel {
     return foldSubagentMetrics(data as ThreadMetricRow[]);
   };
 
-  findVisibleById = async (id: string) => {
-    const [row] = await this.db
-      .select()
-      .from(threads)
-      .where(and(eq(threads.id, id), this.visibleToCaller()))
-      .limit(1);
-    return row;
-  };
-
-  /** The internal runtime may own a channel or visitor thread. */
   findById = async (id: string) => {
     return this.db.query.threads.findFirst({
-      where: and(eq(threads.id, id), this.ownership(), hasLiveParentTopic(threads.topicId)),
+      where: and(eq(threads.id, id), this.ownership()),
     });
   };
 

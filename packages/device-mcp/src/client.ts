@@ -25,6 +25,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
+import { flushCancellationsOnClose } from './cancellation';
 import { DeviceRoots } from './deviceRoots';
 import { deviceLegacySse } from './legacySse';
 import { reapOrphanedProcessGroup, terminatePrecheckProcess } from './process-tree';
@@ -787,6 +788,7 @@ export class MCPClient {
 
   async initialize(options: { onProgress?: (progress: Progress) => void } = {}) {
     try {
+      if (this.singleDispatch) flushCancellationsOnClose(this.transport);
       await this.mcp.connect(this.transport, {
         onprogress: options.onProgress,
         ...(this.singleDispatch?.signal && { signal: this.singleDispatch.signal }),

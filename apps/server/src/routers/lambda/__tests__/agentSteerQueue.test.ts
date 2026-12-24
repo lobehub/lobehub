@@ -310,12 +310,15 @@ describe('agentSteerQueueRouter.append', () => {
   });
 
   it.each(['interrupted', 'error'])(
-    'retains a late append when a legacy run ends with %s',
+    'takes a late append back when a run ends with %s',
     async (status) => {
       mocks.status.mockReturnValue(status);
       mocks.isRunningOperationAlive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-      await expect(caller().append(appendInput)).resolves.toMatchObject({ queued: true });
-      expect(mocks.remove).not.toHaveBeenCalled();
+      await expect(caller().append(appendInput)).resolves.toEqual({
+        queued: false,
+        reason: 'idle',
+      });
+      expect(mocks.remove).toHaveBeenCalled();
     },
   );
 

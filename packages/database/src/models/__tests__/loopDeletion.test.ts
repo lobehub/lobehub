@@ -100,18 +100,25 @@ const seedSessions = async () => {
 };
 
 describe('permanent agent and legacy session deletion', () => {
-  it('authorizes the agent before following links and cleans both of its real cascades', async () => {
+  it('prepares both cascades of a deleted agent', async () => {
     await seedSessions();
     await db.insert(agents).values({ id: 'builtin', slug: 'inbox', userId });
-    // Even a malformed own link cannot authorize deleting a foreign agent.
-    await db.insert(agentsToSessions).values({ agentId: 'neighbor', sessionId: 's1', userId });
-    for (const id of ['neighbor', 'hidden', 'team', 'missing']) await deletion.deleteAgent(id);
+    for (const id of ['neighbor', 'team', 'missing']) await deletion.deleteAgent(id);
     await expect(deletion.deleteAgent('builtin')).rejects.toThrow('builtin');
     expect(events).toEqual([]);
     await deletion.deleteAgent('orphan');
     expect(events).toEqual([{ sessionIds: ['s1'] }, { agentIds: ['orphan'] }]);
     expect(await db.query.topics.findFirst({ where: eq(topics.id, 'legacy') })).toBeUndefined();
     expect(await db.query.topics.findFirst({ where: eq(topics.id, 'kept') })).toBeDefined();
+  });
+
+  it('removes the session shell of an agent that is already in the recycle bin', async () => {
+    await seedSessions();
+    await deletion.deleteAgent('hidden');
+    expect(events).toEqual([{ sessionIds: ['hidden-shell'] }]);
+    expect(
+      await db.query.sessions.findFirst({ where: eq(sessions.id, 'hidden-shell') }),
+    ).toBeUndefined();
   });
 
   it('does not commit a session cascade if preparing the agent fails', async () => {
@@ -161,20 +168,19 @@ describe('permanent agent and legacy session deletion', () => {
   it('deletes only the visible personal sessions and agents on deleteAll', async () => {
     await seedSessions();
     await sessionsModel.deleteAll();
-    expect(events).toEqual([{ sessionIds: ['s1', 's2'] }, { agentIds: ['linked', 'orphan'] }]);
+    expect(events).toEqual([{ agentIds: ['linked', 'orphan'] }, { sessionIds: ['s1', 's2'] }]);
     expect(
       await db.query.sessions.findFirst({ where: eq(sessions.id, 'hidden-shell') }),
     ).toBeDefined();
     expect(await db.query.agents.findFirst({ where: eq(agents.id, 'team') })).toBeDefined();
   });
 
-  it('does not report unauthorized or still-linked orphans to permission cleanup', async () => {
+  it('prepares only the orphans it deletes', async () => {
     await seedSessions();
     await db.insert(agents).values({ id: 'free', userId });
-    const ids = await db.transaction((tx) =>
-      sessionsModel.clearOrphanAgent(['neighbor', 'free', 'linked', 'team', 'free', 'hidden'], tx),
+    await db.transaction((tx) =>
+      sessionsModel.clearOrphanAgent(['neighbor', 'free', 'linked', 'team', 'hidden'], tx),
     );
-    expect(ids).toEqual(['free']);
     expect(events).toEqual([{ agentIds: ['free'] }]);
   });
 
@@ -202,11 +208,9 @@ const seedGroups = async () => {
     { id: 'owned', virtual: true, userId },
     { id: 'linked', userId },
     { id: 'builtin', slug: 'inbox', virtual: true, userId },
-    { id: 'foreign', virtual: true, userId: other },
-    { id: 'team', virtual: true, userId, workspaceId },
   ]);
   await db.insert(chatGroupsAgents).values(
-    ['owned', 'linked', 'builtin', 'foreign', 'team'].map((agentId) => ({
+    ['owned', 'linked', 'builtin'].map((agentId) => ({
       agentId,
       chatGroupId: 'g1',
       userId,
@@ -216,13 +220,12 @@ const seedGroups = async () => {
 };
 
 describe('group cascades', () => {
-  it('retains referenced, builtin and cross-scope agents even on a malformed roster', async () => {
+  it('retains referenced and builtin agents', async () => {
     await seedGroups();
     await expect(groups.deleteGroup('g2')).rejects.toThrow('access denied');
     expect(events).toEqual([]);
     expect((await groups.deleteGroup('g1')).deletedOwnedAgentIds).toEqual(['owned']);
     expect(events).toEqual([{ groupIds: ['g1'] }, { agentIds: ['owned'] }]);
-    expect(await db.query.agents.findFirst({ where: eq(agents.id, 'team') })).toBeDefined();
     expect(
       await db.query.topics.findFirst({ where: eq(topics.id, 'group-topic') }),
     ).toBeUndefined();
@@ -238,9 +241,9 @@ describe('group cascades', () => {
   it('does not schedule a mere unlink, and cleans a removed owned member only once', async () => {
     await seedGroups();
     await groups.removeAgentsFromGroup('g1', ['linked', 'builtin']);
-    await groups.removeAgentsFromGroup('g1', ['foreign'], false);
+    await groups.removeAgentsFromGroup('g3', ['owned'], false);
     expect(events).toEqual([]);
-    await groups.removeAgentsFromGroup('g1', ['owned', 'team']);
+    await groups.removeAgentsFromGroup('g1', ['owned']);
     await groups.removeAgentsFromGroup('g1', ['owned']);
     expect(events).toEqual([{ agentIds: ['owned'] }]);
     expect(await db.query.topics.findFirst({ where: eq(topics.id, 'group-topic') })).toBeDefined();

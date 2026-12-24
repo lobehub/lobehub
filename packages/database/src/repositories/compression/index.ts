@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { messageGroups, messages } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { branchHead } from '../../utils/loopBranch';
+import { branchHead, isLoopTopic } from '../../utils/loopBranch';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
@@ -22,6 +22,14 @@ export class CompressionGroupScopeError extends Error {
     super(message);
     this.name = 'CompressionGroupScopeError';
     this.reason = reason;
+  }
+}
+
+/** A turn of the Go engine is running on the messages to fold. */
+export class CompressionBranchBusyError extends CompressionGroupScopeError {
+  constructor() {
+    super('unavailable', 'The conversation is unavailable or a turn is running in it');
+    this.name = 'CompressionBranchBusyError';
   }
 }
 
@@ -158,15 +166,10 @@ export class CompressionRepository {
       notTrashed(messages.isDeleted),
     );
     return this.db.transaction(async (tx) => {
-      if (params.requireIdleBranch) {
+      if (params.requireIdleBranch && (await isLoopTopic(tx, topicId))) {
         const owner = { userId: this.userId, workspaceId: this.workspaceId };
         const branch = await branchHead(tx, owner, topicId, params.threadId, true);
-        if (branch === undefined || branch?.activeTurnId) {
-          throw new CompressionGroupScopeError(
-            'unavailable',
-            'The conversation is unavailable or a turn is running in it',
-          );
-        }
+        if (branch === undefined || branch?.activeTurnId) throw new CompressionBranchBusyError();
       }
       // A merge without new messages still takes over the source groups' members.
       let newestMemberCreatedAt = await this.assertGroupScope(

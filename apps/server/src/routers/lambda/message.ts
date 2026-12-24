@@ -20,6 +20,7 @@ import {
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
 import {
+  CompressionBranchBusyError,
   CompressionGroupScopeError,
   CompressionRepository,
 } from '@/database/repositories/compression';
@@ -373,7 +374,7 @@ export const messageRouter = router({
           topicId,
         });
       } catch (error) {
-        if (error instanceof CompressionGroupScopeError)
+        if (error instanceof CompressionBranchBusyError)
           throw new TRPCError({ code: 'PRECONDITION_FAILED', message: error.message });
         throw error;
       }

@@ -161,7 +161,6 @@ export const connectorAccountProcedures = {
 
       await saveConnectorOAuthState(state, {
         authorizationServerUrl,
-        binding: { clientId, resource: connector.mcpServerUrl },
         codeVerifier,
         connectorId: input.id,
         lobeUserId: ctx.userId,
