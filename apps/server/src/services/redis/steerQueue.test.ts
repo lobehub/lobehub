@@ -118,13 +118,16 @@ const createFakeRedis = () => {
       return returned.length;
     }
     if (script.includes('table.insert(items, item)')) {
-      const [op, now] = args;
+      const [op, now, ...ended] = args;
       let items: string[] = [];
       for (const batch of batchesOf(keys[1]).values()) {
         if (batch.expiry > Number(now)) continue;
         items = [...batch.items.filter((item) => !held(item) || takes(item, op)), ...items];
       }
-      return [...items, ...list.filter((item) => takes(item, op))];
+      return [
+        ...items,
+        ...list.filter((item) => takes(item, op) || ended.includes(header(item).behind)),
+      ];
     }
     if (script.includes('local count = 0')) {
       const [op, now] = args;
@@ -416,6 +419,8 @@ describe('redisService.steerQueue', () => {
       operationIds: ['op-ended', 'op-live'],
       total: 2,
     });
+    await expect(q.peek(scope, 'op-next')).resolves.toEqual([]);
+    await expect(q.peek(scope, 'op-next', ['op-ended'])).resolves.toEqual([entry('orphan')]);
     await expect(q.drain(scope, 'op-next', ['op-ended'], 'd1')).resolves.toEqual([entry('orphan')]);
     expect(await ids()).toEqual(['behind-live']);
   });

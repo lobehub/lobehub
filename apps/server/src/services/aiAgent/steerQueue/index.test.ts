@@ -518,6 +518,18 @@ describe('startQueuedFollowUp', () => {
     expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['a']);
     expect(startComposerRun).not.toHaveBeenCalled();
   });
+  it('takes what a stopped Go turn left once a later turn ends normally', async () => {
+    const [turn, stopped] = ['c', 'd'].map((char) => 'op_go_' + char.repeat(32));
+    boundOperations.mockResolvedValue({ operationIds: [stopped, 'op-live'], total: 1 });
+    isRunAlive.mockImplementation(async (_ctx: unknown, _user: string, id: string) =>
+      ['op-live', turn].includes(id),
+    );
+    findOwnLiveRuns.mockResolvedValue([turn]);
+    drain.mockResolvedValue([followUp('a', 1, {})]);
+    await startQueuedFollowUp(ctx, { ...finished({ topicId: 'tpc-1' }), operationId: turn });
+    expect(drain.mock.calls[0].slice(1, 3)).toEqual([turn, [stopped]]);
+    expect(startComposerRun).toHaveBeenCalledTimes(1);
+  });
   it('retries a transferred batch when the successor start is temporarily unavailable', async () => {
     const turn = 'op_go_' + 'c'.repeat(32);
     findOwnLiveRuns.mockResolvedValue([turn]);

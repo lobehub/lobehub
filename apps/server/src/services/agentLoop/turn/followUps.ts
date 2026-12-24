@@ -22,6 +22,7 @@ import {
   createFollowUpModeResolver,
   entryFollowUpMode,
 } from '../../aiAgent/steerQueue/entryFollowUpMode';
+import { readEndedRuns } from '../../aiAgent/steerQueue/leftBehind';
 import { unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import { type HostOperation, isEnded } from '../host/operation';
 import { followUpOf, forgetSteer, givenSteer, keepSteer } from '../host/steers';
@@ -148,7 +149,9 @@ export class TurnFollowUps {
       const { delivering, waiting } = await redisService.steerQueue.snapshot(scope);
       const queued = waiting.length + delivering.length;
       const before = await givenSteer(this.services.store, entry.id);
-      const ahead = (await this.waiting(scope, turnId)).some(({ id }) => id !== entry.id);
+      const ahead = (
+        await this.waiting(scope, turnId, await this.endedRuns(operation, scope))
+      ).some(({ id }) => id !== entry.id);
       if (before?.turnId === turnId || (!ahead && (await this.joins(operation, entry)))) {
         // An accepted turn is on its way to Go for a moment.
         for (const wait of [200, 800, undefined]) {
@@ -201,18 +204,32 @@ export class TurnFollowUps {
       ? 'steer'
       : createFollowUpModeResolver(this.services.db, entry.userId)(entryFollowUpMode(entry));
 
-  private waiting = async (scope: SteerQueueScope, turnId: string) =>
-    (await redisService.steerQueue.peek<QueuedFollowUp>(scope, turnId)).filter(
+  /** With `ended`, also what those runs left. */
+  private waiting = async (scope: SteerQueueScope, turnId: string, ended?: string[]) =>
+    (await redisService.steerQueue.peek<QueuedFollowUp>(scope, turnId, ended)).filter(
       ({ userId }) => userId === scope.userId,
     );
+
+  /** Runs that ended, for example a stopped one, whose messages are still in the queue. */
+  private endedRuns = async (operation: HostOperation, scope: SteerQueueScope) =>
+    (
+      await readEndedRuns(
+        { db: this.services.db, workspaceId: operation.workspaceId },
+        scope,
+        operation.id,
+      )
+    ).ended;
 
   /**
    * Looks at what is first in the queue now. The turn takes it in, or ends
    * early when it needs a turn of its own. After a decision a turn leaves alone
-   * what waited before, until `newest` came behind it.
+   * what waited before, until `newest` came behind it. So it does with what a
+   * stopped turn left, which goes along with the first message that may join.
    */
   private async advance(operation: HostOperation, scope: SteerQueueScope, newest?: string) {
-    const waiting = await this.waiting(scope, operation.id);
+    const [own] = await this.waiting(scope, operation.id);
+    if (!own || (await this.mode(own)) !== 'steer') return;
+    const waiting = await this.waiting(scope, operation.id, await this.endedRuns(operation, scope));
     for (const [index, entry] of waiting.entries()) {
       if (await this.joins(operation, entry)) {
         // In both places until the queue lets go. An entry is only delivered once.

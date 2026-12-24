@@ -9,13 +9,13 @@ import { and, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
-import {
-  type AgentOperationAppContext,
-  type AgentOperationError,
-  type AgentOperationInterruption,
-  agentOperations,
-  type NewAgentOperation,
+import type {
+  AgentOperationAppContext,
+  AgentOperationError,
+  AgentOperationInterruption,
+  NewAgentOperation,
 } from '../schemas/agentOperations';
+import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
 import { legacyOperation, readableOperationSource } from '../utils/operationSource';
 import { buildWorkspaceWhere } from '../utils/workspace';

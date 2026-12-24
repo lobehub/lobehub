@@ -10,7 +10,7 @@ import { agentOperations, messages, users } from '@/database/schemas';
 import { redisService } from '@/server/services/redis';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import type { QueuedFollowUp } from '../../aiAgent/steerQueue';
+import { drainOwnFollowUps, type QueuedFollowUp } from '../../aiAgent/steerQueue';
 import { appendBoundFollowUp } from '../../aiAgent/steerQueue/append';
 import { headEntryFollowUpMode } from '../../aiAgent/steerQueue/entryFollowUpMode';
 import { listFollowUps, queueFollowUp, withdrawFollowUp } from '../../aiAgent/steerQueue/followUps';
@@ -461,5 +461,68 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(waiting().map(({ text }) => text)).toEqual(joined);
     expect((await inQueue()).map(bare)).toEqual(left);
     expect(early !== undefined).toBe(left.length > 0 && head !== 'queue');
+  });
+
+  it.each<[string, () => QueuedFollowUp[], () => QueuedFollowUp[]]>([
+    ['nothing new', () => [entry('x1')], () => []],
+    ['new text', () => [entry('x1')], () => [entry('x2'), entry('x3')]],
+    [
+      'a new one for the queue',
+      () => [entry('x1')],
+      () => [entry('x2', { followUpMode: 'queue' })],
+    ],
+    ['new text, queue first', () => [entry('x1', { followUpMode: 'queue' })], () => [entry('x2')]],
+    ['new text, a file first', () => [withFile('x1')], () => [entry('x2')]],
+    ['a new file', () => [entry('x1')], () => [withFile('x2')]],
+    ['new text, another sender first', () => [entry('x1', sender('a'))], () => [entry('x2')]],
+  ])('S08: treats what a stopped turn left as before: %s', async (_name, left, build) => {
+    const stamp = crypto.randomUUID().slice(0, 8);
+    const rename = (engine: string, entries: QueuedFollowUp[]) =>
+      entries.map((one) => ({ ...one, id: `${engine}-${stamp}-${one.id}` }));
+    const bare = (id: string) => id.split('-').at(-1);
+    const stopped = { go: `op_go_${stamp}`, legacy: `op_host_${stamp}` };
+    const legacy = `op_host_next_${stamp}`;
+    const row = { agentId: ids.agent, topicId: ids.topic, userId: ids.user };
+    await db.insert(agentOperations).values([
+      { ...row, id: stopped.go, status: 'interrupted' },
+      { ...row, id: stopped.legacy, status: 'interrupted' },
+      { ...row, id: legacy, status: 'running' },
+    ]);
+    const state = {
+      binding: { device: { id: 'device' } },
+      host: { clientProtocol: 2 },
+      origin: { agentId: ids.agent },
+    } as unknown as AgentState;
+
+    for (const one of rename('legacy', left())) await queue.append(scope, one, stopped.legacy);
+    for (const one of rename('legacy', build())) await queue.append(scope, one, legacy);
+    const joined: string[] = [];
+    // The previous engine only looks when something waits behind the run itself.
+    while (((await headEntryFollowUpMode(scope, legacy)) ?? 'queue') !== 'queue') {
+      const written = await injectQueuedFollowUp(ctx, { operationId: legacy, scope, state });
+      if (!written) break;
+      const [{ content }] = await db
+        .select()
+        .from(messages)
+        .where(eq(messages.id, written.messageId));
+      joined.push(...content!.split('\n\n'));
+    }
+    const head = (await headEntryFollowUpMode(scope, legacy)) ?? 'queue';
+    const rest = (await inQueue()).map(bare);
+    const next = async (id: string) => {
+      const { drainId, entries } = await drainOwnFollowUps(ctx, scope, id, { joinOnly: false });
+      await queue.settle(scope, drainId);
+      return entries.map((one) => bare(one.id));
+    };
+    const legacyNext = await next(legacy);
+    for (const { id } of await queue.list(scope)) await queue.remove(scope, id);
+
+    for (const one of rename('go', left())) await queue.append(scope, one, stopped.go);
+    for (const one of rename('go', build()))
+      expect(await new TurnFollowUps(services).queue(turnId, one, scope)).toBe('queued');
+    expect(waiting().map(({ text }) => text)).toEqual(joined);
+    expect((await inQueue()).map(bare)).toEqual(rest);
+    expect(early !== undefined).toBe(head !== 'queue');
+    expect(await next(turnId)).toEqual(legacyNext);
   });
 });

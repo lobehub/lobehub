@@ -719,7 +719,8 @@ func siliconFailure(r *reading, e *ModelError) *Failure {
 			"message", "Please check if your API Key balance is sufficient, or if you are using an unverified API Key to access models that require verification.",
 		))
 	}
-	var code, message, data any = js.Undefined, js.Undefined, js.Undefined
+	var code, data any = js.Undefined, js.Undefined
+	var message any
 	if inner := js.Or(maybe(e.body, "error"), e.body); e.api && js.Truthy(inner) {
 		code, message, data = get(inner, "code"), get(inner, "message"), get(inner, "data")
 	} else {

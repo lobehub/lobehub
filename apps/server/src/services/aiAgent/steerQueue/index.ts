@@ -32,7 +32,8 @@ import {
   entryFollowUpMode,
   takeLeadingSteers,
 } from './entryFollowUpMode';
-import { completedNormally, findOwnLiveRuns, isRunAlive } from './liveRuns';
+import { readEndedRuns } from './leftBehind';
+import { completedNormally, findOwnLiveRuns } from './liveRuns';
 import { unwrittenFollowUps } from './written';
 
 const log = debug('lobe-server:steer-queue');
@@ -258,18 +259,11 @@ export const drainOwnFollowUps = async (
   { drainId: stableId, joinOnly = true }: { drainId?: string; joinOnly?: boolean } = {},
 ): Promise<DrainedFollowUps> => {
   const drainId = stableId ?? randomUUID();
-  const { operationIds, total } = await redisService.steerQueue.boundOperations(scope);
+  // Entries behind another run are left to it unless that run is confirmed ended.
+  const { ended, total } = await readEndedRuns(ctx, scope, operationId);
   // A retry may own a leased batch even when the waiting list is empty.
   if (total === 0 && !stableId) return { drainId, entries: [] };
 
-  // Entries behind another run are left to it unless that run is confirmed
-  // ended — checked one by one, so a run that starts meanwhile (and the
-  // follow-ups queued behind it) is never mistaken for an orphan.
-  const ended: string[] = [];
-  for (const id of operationIds) {
-    if (id === operationId || (await isRunAlive(ctx, ctx.userId, id))) continue;
-    if (!id.startsWith('op_go_') || (await completedNormally(ctx, ctx.userId, id))) ended.push(id);
-  }
   const drain = () =>
     redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId, {
       joinOnly,

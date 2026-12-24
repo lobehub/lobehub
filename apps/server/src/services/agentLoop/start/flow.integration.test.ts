@@ -7,10 +7,10 @@
  * Runs like parity.integration.test.ts.
  */
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import path from 'node:path';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -34,7 +34,19 @@ import { MessageService } from '@/server/services/message';
 import { redisService } from '@/server/services/redis';
 import type * as SkillAuthoring from '@/server/services/skillRegistry/skillAuthoring';
 
-import { openVendor, type Reply } from './vendor.testHelper';
+import {
+  agentId,
+  type Engine,
+  now,
+  operationsOf,
+  rowsOf,
+  type Scenario,
+  type Stage,
+  storedIn,
+  topicId,
+  userId,
+} from './flow.testHelper';
+import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
 const { atWork, database } = vi.hoisted(() => {
@@ -81,42 +93,6 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 
 const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
-const userId = 'user_flow';
-const agentId = 'agt_flow';
-const topicId = 'tpc_flow';
-const now = new Date('2026-03-04T05:06:07Z');
-type Engine = 'go-v1' | 'legacy';
-
-/** What a scenario does with a run that is under way. */
-interface Stage {
-  db: LobeChatDatabase;
-  engine: Engine;
-  /** Lets an hour pass, after which nobody keeps what earlier requests added to the context. */
-  hourLater: () => Promise<void>;
-  /** Moves the conversation to the engine that is played. */
-  moveTopic: () => Promise<void>;
-  /** Keeps what is stored at this moment for the comparison. */
-  note: () => Promise<void>;
-  operationId: string;
-  /** Sends another request of the user, such as a decision. */
-  send: (params: Partial<InternalExecAgentParams>) => Promise<string>;
-  service: AiAgentService;
-  /** Waits for a status of the newest run. */
-  until: (...statuses: string[]) => Promise<void>;
-  vendorAsked: (times: number) => Promise<void>;
-  waitingCalls: () => Promise<{ batchId: string; messageId: string; toolCallId: string }[]>;
-}
-interface Scenario {
-  act?: (stage: Stage) => Promise<unknown>;
-  agent?: Partial<typeof agents.$inferInsert>;
-  /** The conversation starts on the previous engine, whichever is played. */
-  before?: true;
-  end?: string;
-  /** Adds rows to the conversation before the message is sent. */
-  prepare?: (db: LobeChatDatabase) => Promise<unknown>;
-  replies: Reply[];
-  send?: Partial<InternalExecAgentParams>;
-}
 
 describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   let db: LobeChatDatabase;
@@ -145,98 +121,8 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     redis?.disconnect();
   });
 
-  const operations = () =>
-    db
-      .select()
-      .from(agentOperations)
-      .where(eq(agentOperations.userId, userId))
-      .orderBy(asc(agentOperations.createdAt));
-
-  const rowsOf = () =>
-    db
-      .select()
-      .from(messages)
-      .where(eq(messages.topicId, topicId))
-      .orderBy(asc(messages.createdAt), asc(messages.id));
-
-  /** The rows of the conversation, without what differs between any two runs. */
-  const stored = async () => {
-    const rows = await rowsOf();
-    const plugins = await db.select().from(messagePlugins).where(eq(messagePlugins.userId, userId));
-    // Tools that run at once finish in any order.
-    const callOf = (id: string) => plugins.find((plugin) => plugin.id === id)?.toolCallId ?? '';
-    for (let start = 0; start < rows.length; start++) {
-      let end = start;
-      while (rows[end]?.role === 'tool' && rows[end].parentId === rows[start].parentId) end++;
-      if (end - start < 2) continue;
-      const together = rows.slice(start, end);
-      rows.splice(
-        start,
-        together.length,
-        ...together.sort((a, b) => callOf(a.id).localeCompare(callOf(b.id))),
-      );
-      start = end - 1;
-    }
-    const runs = await operations();
-    const names = new Map<string, string>();
-    // One run of the Go engine goes on where the previous engine started another.
-    for (const { id, threadId } of runs) names.set(id, threadId ? 'child' : 'op');
-    const branches = await db.select().from(threads).where(eq(threads.userId, userId));
-    branches.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    for (const [index, { id }] of branches.entries()) names.set(id, `thread#${index}`);
-    // Rows of one instant have no order, so they are told apart by what they are.
-    for (const role of ['user', 'assistant', 'tool'])
-      for (const [index, { id }] of rows.filter((row) => row.role === role).entries())
-        names.set(id, `${role}#${index}`);
-    const text = JSON.stringify({
-      messages: rows.map((row) => {
-        const { content, error, model, parentId, provider, reasoning, role, tools, usage } = row;
-        const plugin = plugins.find(({ id }) => id === row.id);
-        return {
-          content,
-          error,
-          id: row.id,
-          model,
-          parentId,
-          plugin: plugin && {
-            apiName: plugin.apiName,
-            arguments: plugin.arguments,
-            error: plugin.error,
-            identifier: plugin.identifier,
-            intervention: plugin.intervention,
-            state: plugin.state,
-            toolCallId: plugin.toolCallId,
-          },
-          provider,
-          reasoning,
-          role,
-          steer: (row.metadata as { steer?: boolean } | null)?.steer,
-          threadId: row.threadId,
-          tools,
-          usage: usage && { ...usage, duration: 0, latency: 0, tps: 0, ttft: 0 },
-        };
-      }),
-      runs: [runs.filter(({ threadId }) => !threadId), runs.filter(({ threadId }) => threadId)]
-        .filter((some) => some.length > 0)
-        .map((some) => ({
-          completionReason: some.at(-1)!.completionReason,
-          error: some.at(-1)!.error,
-          llmCalls: some.reduce((sum, run) => sum + (run.llmCalls ?? 0), 0),
-          status: some.at(-1)!.status,
-          stepCount: some.reduce((sum, run) => sum + (run.stepCount ?? 0), 0),
-          toolCalls: some.reduce((sum, run) => sum + (run.toolCalls ?? 0), 0),
-        })),
-      threads: branches.map(({ sourceMessageId, status, title, type }) => ({
-        sourceMessageId,
-        status,
-        title,
-        type,
-      })),
-    });
-    let out = text;
-    for (const [id, name] of names) out = out.replaceAll(id, name);
-    return JSON.parse(out.replaceAll(/legacy_\w+/g, 'resolution')) as unknown;
-  };
+  const operations = () => operationsOf(db);
+  const stored = () => storedIn(db);
 
   const play = async (scenario: Scenario, engine: Engine) => {
     await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
@@ -394,7 +280,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
     if (process.env.LOOP_INTEROP_DUMP)
       writeFileSync(
-        join(
+        path.join(
           process.env.LOOP_INTEROP_DUMP,
           `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
@@ -888,7 +774,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     const answered = (sent: Message[]) =>
       vi.waitFor(
         async () => {
-          const rows = await rowsOf();
+          const rows = await rowsOf(db);
           const said = rows.filter(({ role }) => role === 'user').map(({ content }) => content);
           for (const [prompt] of sent) expect(said.join()).toContain(prompt);
           const { content, role } = rows.at(-1)!;
@@ -1018,6 +904,65 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
               { text: 'Fourth.' },
             ],
             send: { userInterventionConfig: one.question ? autoRun : some },
+          };
+        });
+      });
+  });
+
+  describe('messages a stopped run left', { timeout: 120_000 }, () => {
+    for (const [name, more] of [
+      ['follow the next answer', undefined],
+      ['join with a new one', 'steer'],
+      ['wait with a new one for the queue', 'queue'],
+    ] as const)
+      it(name, async () => {
+        await compare(() => {
+          const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+          return {
+            act: async ({ note, operationId, send, service, until, vendorAsked }) => {
+              await vendorAsked(1);
+              await queue('Be brief.');
+              await service.interruptTask({ operationId, topicId });
+              await until('interrupted');
+              first.resolve();
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+              const left = async () =>
+                (await listFollowUps({ db }, scope)).map(({ prompt }) => prompt);
+              expect(await left()).toEqual(['Be brief.']);
+              await note();
+              await send({
+                clientIds: {
+                  assistantMessageId: `msg_answer_${++played}`,
+                  userMessageId: `msg_question_${played}`,
+                },
+                prompt: 'Are you there?',
+                userInterventionConfig: { approvalMode: 'headless' },
+              });
+              await vendorAsked(2);
+              expect(await left()).toEqual(['Be brief.']);
+              if (more) await queue('And kind.', more);
+              second.resolve();
+              await vi.waitFor(
+                async () => {
+                  expect(await left()).toEqual([]);
+                  const rows = await rowsOf(db);
+                  const said = rows.map(({ content }) => content).join();
+                  expect(said).toContain('Be brief.');
+                  if (more) expect(said).toContain('And kind.');
+                  expect(rows.at(-1)).toMatchObject({ role: 'assistant' });
+                  expect(rows.at(-1)!.content).not.toBe('...');
+                  expect((await operations()).at(-1)!.status).toBe('done');
+                },
+                { interval: 200, timeout: 60_000 },
+              );
+            },
+            replies: [
+              { hold: first.promise, text: 'I can write.' },
+              { calls: [look('call_1')], hold: second.promise, text: 'Yes.' },
+              { text: 'Second.' },
+              { text: 'Third.' },
+              { text: 'Fourth.' },
+            ],
           };
         });
       });

@@ -305,12 +305,14 @@ return count
  * The entries a run would take, in the order a drain would take them, read
  * without taking them: those in a lapsed batch first (a drain returns them to
  * the head of the queue, unbound — a join-only entry only for its own run),
- * then the waiting ones bound to it or to nobody.
+ * then the waiting ones bound to it, to nobody or to a run confirmed ended.
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = operation id;
- * ARGV[2] = now ms.
+ * ARGV[2] = now ms; ARGV[3..] = runs confirmed ended.
  */
 const PEEK_SCRIPT = `${LUA_HELPERS}
+local ended = {}
+for i = 3, #ARGV do ended[ARGV[i]] = true end
 local items = {}
 for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
   local expiry, batchItems = splitBatch(batch)
@@ -326,7 +328,8 @@ for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
   end
 end
 for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
-  if takes(item, ARGV[1]) then table.insert(items, item) end
+  local _, behind = header(item)
+  if takes(item, ARGV[1]) or (behind and ended[behind]) then table.insert(items, item) end
 end
 return items
 `;
@@ -825,7 +828,11 @@ export const steerQueue = {
    * The entries `operationId` would take, in the order a drain would take
    * them (a lapsed batch's first), without taking them; `[]` without Redis.
    */
-  async peek<T extends SteerQueueEntry>(scope: SteerQueueScope, operationId: string): Promise<T[]> {
+  async peek<T extends SteerQueueEntry>(
+    scope: SteerQueueScope,
+    operationId: string,
+    endedOperationIds: string[] = [],
+  ): Promise<T[]> {
     const redis = await getReadClient();
     if (!redis) return [];
 
@@ -837,6 +844,7 @@ export const steerQueue = {
         drainedKeyOf(scope),
         operationId,
         Date.now(),
+        ...endedOperationIds,
       ),
     );
   },
