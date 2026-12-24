@@ -50,7 +50,6 @@ import { prepareLoopDeletion } from '../utils/loopDeletion';
 import { notTrashed } from '../utils/softDelete';
 import { hasLiveParentTopic } from '../utils/topicVisibility';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
-import { withGrantRevision } from './userSettingsGrant';
 import { releaseProjectEnvironments } from './utils/projectEnvironmentCleanup';
 
 /** JSON settings columns a partial patch can be merged into. */
@@ -345,7 +344,7 @@ export class UserModel {
         ...value,
       })
       .onConflictDoUpdate({
-        set: withGrantRevision(value),
+        set: value,
         target: userSettings.id,
       });
   };
@@ -375,10 +374,7 @@ export class UserModel {
         ]),
       );
       if (Object.keys(next).length > 0) {
-        await trx
-          .update(userSettings)
-          .set(withGrantRevision(next))
-          .where(eq(userSettings.id, this.userId));
+        await trx.update(userSettings).set(next).where(eq(userSettings.id, this.userId));
       }
     });
 
@@ -491,9 +487,9 @@ export class UserModel {
       .insert(userSettings)
       .values({ id: this.userId, tool: initialTool })
       .onConflictDoUpdate({
-        set: withGrantRevision({
+        set: {
           tool: sql`coalesce(${userSettings.tool}, '{}'::jsonb) || ${toolPatch}`,
-        }),
+        },
         target: userSettings.id,
       });
   };

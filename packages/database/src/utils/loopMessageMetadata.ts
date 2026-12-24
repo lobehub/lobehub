@@ -3,17 +3,7 @@ import { type SQL, sql } from 'drizzle-orm';
 /** Conversation receipts and control state belong to the host. A public
  * message write, history import, or copy cannot mint a reference to a live
  * operation, replace a newer decision or acknowledge an unseen delivery. */
-export const loopMessageFields = [
-  'loopAck',
-  'loopAction',
-  'loopDecision',
-  'loopFollowUps',
-  'loopHistoryRev',
-  'loopLink',
-  'loopNotifications',
-  'loopRoute',
-  'loopTiming',
-] as const;
+export const loopMessageFields = ['loopAction', 'loopHistoryRev', 'loopLink', 'loopRoute'] as const;
 
 export const withoutLoopFields = <T extends object>(metadata: T) => {
   const result = { ...metadata };

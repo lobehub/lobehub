@@ -138,12 +138,12 @@ describe('operation source lifetime on the original schema', () => {
     },
   );
 
-  it('rechecks bindings across callers and after revoke', async () => {
+  it('rechecks bindings across callers and after a visitor took over', async () => {
     expect(await model.stillReadable([operation])).toBe(true);
     expect(await new AgentOperationModel(db, 'another').stillReadable([operation])).toBe(false);
     await db
       .update(ops)
-      .set({ metadata: { loop: { accessRevoked: true } } })
+      .set({ metadata: { loop: { agentShare: {} } } })
       .where(eq(ops.id, operation.id));
     expect(await model.stillReadable([operation])).toBe(false);
   });

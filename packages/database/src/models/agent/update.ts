@@ -15,13 +15,13 @@ import type { PartialDeep } from 'type-fest';
 import { onAgentRenamed } from '@/business/server/channel/onAgentRenamed';
 import { merge } from '@/utils/merge';
 
-import { type AgentItem, agents, sessionGroups } from '../../schemas';
+import type { AgentItem } from '../../schemas';
+import { agents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
-import { stripGrantStamp, updateDefaultHarness } from './defaultHarness';
 
 /**
  * Fields the Agent Builder's own row (`slug = BUILTIN_AGENT_SLUGS.agentBuilder`) must never
@@ -137,7 +137,7 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
   const apiSafeData = Object.hasOwn(data, 'agencyConfig')
     ? { ...data, agencyConfig: sanitizeAgentApiConfig(data.agencyConfig) }
     : data;
-  const sanitizedData = stripImmutableFields(stripGrantStamp(apiSafeData));
+  const sanitizedData = stripImmutableFields(apiSafeData);
   await assertNotAgentBuilderProtectedWrite(ctx, agentId, sanitizedData);
 
   const { previous, result } = await writeAgent(
@@ -299,15 +299,7 @@ export const updateConfig = async (
 ) => {
   if (!input || Object.keys(input).length === 0) return;
 
-  const data = stripImmutableFields(stripGrantStamp(input));
-
-  const harness = data.chatConfig?.newTopicHarness;
-  if (
-    (harness === 'go-v1' || harness === 'legacy') &&
-    Object.keys(data).length === 1 &&
-    Object.keys(data.chatConfig ?? {}).length === 1
-  )
-    return updateDefaultHarness(ctx, agentId, harness);
+  const data = stripImmutableFields(input);
 
   const agent = await ctx.db.query.agents.findFirst({
     where: and(eq(agents.id, agentId), ctx.ownership()),
