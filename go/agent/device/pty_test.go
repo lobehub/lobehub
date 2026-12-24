@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -129,6 +130,71 @@ func TestInteractivePTY(t *testing.T) {
 	}
 }
 
+// A terminal belongs to the program that opened it, whatever connects afterwards.
+func TestATerminalStaysWithItsProgram(t *testing.T) {
+	for _, mode := range []string{"one gateway", "replicas"} {
+		t.Run(mode, func(t *testing.T) {
+			first := start(t, setup(t, nil))
+			second := first
+			if mode == "replicas" {
+				first, second = pair(t, nil)
+			}
+			connect := func(f *fixture, channel string) (*websocket.Conn, uint64) {
+				t.Helper()
+				ws := f.dial(t, "/ws?deviceId=laptop&userId=alice&connectionId=of-"+channel+"&channel="+channel, "")
+				if err := send(f.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: f.ticket(t, owner, ""), Capabilities: json.RawMessage(`{"terminalRpc":true}`)}); err != nil {
+					t.Fatal(err)
+				}
+				return ws, uint64(f.read(t, ws, "auth_success")["sessionEpoch"].(float64))
+			}
+			call := func(f, holder *fixture, ws *websocket.Conn, body, reply string) string {
+				t.Helper()
+				done := make(chan []byte, 1)
+				go func() {
+					defer close(done)
+					done <- f.request(t, ptyPath, f.ptyTicket(t, owner, owner.UserID, "", body), 0, body, 200)
+				}()
+				id := holder.read(t, ws, "rpc_request")["requestId"].(string)
+				if err := send(holder.ctx, ws, envelope{Type: "rpc_response", RequestID: id, Result: json.RawMessage(reply)}); err != nil {
+					t.Fatal(err)
+				}
+				return string(<-done)
+			}
+			const create = `{"method":"createTerminalSession","params":{"cols":80,"rows":24}}`
+			open := func(holder *fixture, ws *websocket.Conn) string {
+				t.Helper()
+				var opened struct{ Data struct{ ID string } }
+				if err := json.Unmarshal([]byte(call(first, holder, ws, create, `{"success":true,"data":{"id":"shell","pid":1,"cwd":"/","shell":"sh"}}`)), &opened); err != nil {
+					t.Fatal(err)
+				}
+				return opened.Data.ID
+			}
+			desktop, epoch := connect(second, "desktop")
+			terminal := open(second, desktop)
+			cli, _ := connect(first, "cli")
+			other := open(first, cli)
+			for _, f := range []*fixture{first, second} {
+				call(f, second, desktop, fmt.Sprintf(`{"method":"writeTerminal","params":{"id":%q,"data":"aGk="},"client":"desktop"}`, terminal), `{"success":true}`)
+				call(f, second, desktop, fmt.Sprintf(`{"method":"resizeTerminal","params":{"id":%q,"cols":9,"rows":9}}`, terminal), `{"success":true}`)
+				call(f, first, cli, fmt.Sprintf(`{"method":"resizeTerminal","params":{"id":%q,"cols":9,"rows":9}}`, other), `{"success":true}`)
+			}
+			// The other program cannot use it after its own one left.
+			desktop.CloseNow()
+			within(t, func() bool {
+				if first.replicas != nil {
+					route, err := first.replicas.resolve(first.ctx, owner, epoch)
+					return err == nil && route.Epoch != epoch
+				}
+				first.mu.Lock()
+				defer first.mu.Unlock()
+				return first.online.at(owner, epoch) == nil
+			})
+			body := fmt.Sprintf(`{"method":"closeTerminal","params":{"id":%q}}`, terminal)
+			first.request(t, ptyPath, first.ptyTicket(t, owner, owner.UserID, "", body), 0, body, 403)
+		})
+	}
+}
+
 func TestPTYReplayAfterRestart(t *testing.T) {
 	cfg := setup(t, nil)
 	const body = `{"method":"createTerminalSession","params":{"rows":24,"cols":80}}`
@@ -192,10 +258,10 @@ func TestPTYParams(t *testing.T) {
 	sessions := ptySessions{open: map[string]*ptyBinding{}}
 	q := ptyCall{method: ptyCreate}
 	claimed := json.RawMessage(`{"success":true,"data":{"id":"test","client":"desktop"}}`)
-	if _, ok := sessions.finish(q, claims{}, "cli", claimed); ok || len(sessions.open) != 0 {
+	if _, ok := sessions.finish(q, claims{}, &session{Info: Info{Channel: "cli"}}, claimed); ok || len(sessions.open) != 0 {
 		t.Fatal("accepted a different PTY client")
 	}
-	if _, ok := sessions.finish(q, claims{}, "desktop-dev", claimed); !ok {
+	if _, ok := sessions.finish(q, claims{}, &session{Info: Info{Channel: "desktop-dev"}}, claimed); !ok {
 		t.Fatal("rejected matching PTY client")
 	}
 	if string(PublicCapabilities(json.RawMessage(`{"loopPtyV1":"cli"}`), "foreign")) != "{}" {

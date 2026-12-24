@@ -238,8 +238,18 @@ func (h *Hub) forward(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "denied", 401)
 			return true
 		}
+		// An open terminal is with the program that opened it.
+		var terminal ptyCall
+		if r.URL.Path == ptyPath {
+			raw, failed := signedBody(w, r, mostPTY)
+			if failed != nil {
+				http.Error(w, "unbound request", 403)
+				return true
+			}
+			terminal, _ = parsePTY(raw)
+		}
 		var route location
-		route, err = c.resolve(ctx, claims.target(), 0)
+		route, err = c.resolve(ctx, claims.target(), terminal.session())
 		if err == nil && route.Hub == "" && r.URL.Path != "/api/exec/open" {
 			http.Error(w, "device unavailable", http.StatusPreconditionFailed)
 			return true

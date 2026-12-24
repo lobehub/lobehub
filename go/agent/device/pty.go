@@ -1,13 +1,16 @@
 package device
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +27,24 @@ const (
 type ptyCall struct {
 	method, client, id string
 	params             map[string]any
+}
+
+// session is the epoch of the connection that opened the terminal, or 0. The
+// handle carries it, so that every gateway finds the program with the shell.
+func (q ptyCall) session() uint64 {
+	epoch, _, _ := strings.Cut(strings.TrimPrefix(q.id, "pty_"), "_")
+	n, _ := strconv.ParseUint(epoch, 10, 64)
+	return n
+}
+
+// mostPTY is the largest request, which carries the input of a terminal.
+const mostPTY = 80 << 10
+
+// signedBody reads the body of a request and leaves it there for the next reader.
+func signedBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return raw, err
 }
 
 func dimensions(n any) bool {
@@ -171,7 +192,7 @@ type ptyResult struct {
 	Error   string          `json:"error,omitempty"`
 }
 
-func (p *ptySessions) finish(q ptyCall, c claims, channel string, raw json.RawMessage) (ptyResult, bool) {
+func (p *ptySessions) finish(q ptyCall, c claims, s *session, raw json.RawMessage) (ptyResult, bool) {
 	var result ptyResult
 	if json.Unmarshal(raw, &result) != nil || result.Success == nil {
 		return result, false
@@ -192,17 +213,17 @@ func (p *ptySessions) finish(q ptyCall, c claims, channel string, raw json.RawMe
 			PID    int64  `json:"pid"`
 			Shell  string `json:"shell"`
 		}
-		client := strings.TrimSuffix(ptyChannel(channel), "-dev")
+		client := strings.TrimSuffix(ptyChannel(s.Channel), "-dev")
 		if json.Unmarshal(result.Data, &d) != nil || !validID(d.ID) || client == "" || (d.Client != "" && d.Client != client) {
 			return result, false
 		}
 		d.Client = client
-		for _, s := range p.open {
-			if s.id == d.ID {
+		for _, other := range p.open {
+			if other.id == d.ID {
 				return result, false
 			}
 		}
-		id := "pty_" + rand.Text()
+		id := fmt.Sprintf("pty_%d_%s", s.SessionEpoch, rand.Text())
 		p.open[id] = &ptyBinding{actor: c.Subject, revision: c.DeviceGrantRevision, client: d.Client, id: d.ID, last: time.Now()}
 		d.ID = id
 		result.Data, _ = json.Marshal(d)
@@ -220,11 +241,11 @@ func (h *Hub) signedRPC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	parse, limit := parsePTY, int64(80<<10)
+	parse, limit := parsePTY, int64(mostPTY)
 	if r.URL.Path == fileVersionPath {
 		parse, limit = parseFileVersion, 256<<10
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	raw, err := signedBody(w, r, limit)
 	if err != nil || digest(raw) != c.BodyDigest {
 		http.Error(w, "unbound request", 403)
 		return
@@ -236,6 +257,9 @@ func (h *Hub) signedRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	s := h.online.best(c.target())
+	if owner := h.online.at(c.target(), q.session()); owner != nil {
+		s = owner
+	}
 	h.mu.Unlock()
 	version := q.method == fileVersionMethod
 	if s == nil || s.socket == nil || h.draining.Load() || (!version && s.Channel == "") || (version && !fileVersionCapable(s.Capabilities)) {
@@ -291,7 +315,7 @@ func (h *Hub) signedRPC(w http.ResponseWriter, r *http.Request) {
 			answer(w, 200, map[string]string{"resourceVersion": value})
 			return
 		}
-		result, ok := s.pty.finish(q, c, s.Channel, raw)
+		result, ok := s.pty.finish(q, c, s, raw)
 		if !ok || s.ctx.Err() != nil {
 			http.Error(w, "terminal result unknown", 503)
 			return
