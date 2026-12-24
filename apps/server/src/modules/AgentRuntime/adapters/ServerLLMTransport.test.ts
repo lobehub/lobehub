@@ -3,13 +3,14 @@ import type { LLMAttemptInput } from '@lobechat/agent-runtime';
 import { ModelRuntime } from '@lobechat/model-runtime';
 import { tracer as agentRuntimeTracer } from '@lobechat/observability-otel/modules/agent-runtime';
 import { RequestTrigger } from '@lobechat/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   initModelRuntimeFromDB,
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
+import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 
 import type { RuntimeExecutorContext } from '../context';
 import { ServerLLMTransport } from './ServerLLMTransport';
@@ -18,6 +19,7 @@ import { ServerLLMTransport } from './ServerLLMTransport';
 // controllable row lookup; per-test resets keep implementations from leaking
 // across tests the way `mockImplementation` on the constructor would.
 const findByIdAndProviderMock = vi.hoisted(() => vi.fn());
+const getAiProviderByIdMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
@@ -28,6 +30,12 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
 vi.mock('@/database/models/aiModel', () => ({
   AiModelModel: class {
     findByIdAndProvider = findByIdAndProviderMock;
+  },
+}));
+
+vi.mock('@/database/models/aiProvider', () => ({
+  AiProviderModel: class {
+    getAiProviderById = getAiProviderByIdMock;
   },
 }));
 
@@ -69,6 +77,41 @@ describe('ServerLLMTransport.stream · conversation affinity', () => {
     });
 
     expect(chat.mock.calls[0][1].metadata.trigger).toBe(RequestTrigger.ContextCompression);
+  });
+
+  it("bills a run's compression to its root agent, and a share visitor's to the share", async () => {
+    const chat = vi.fn().mockImplementation(async () => new Response(''));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+    const compress = (ctx: Partial<RuntimeExecutorContext>) =>
+      new ServerLLMTransport({
+        topicId: 'topic-1',
+        userId: 'user-1',
+        ...ctx,
+      } as RuntimeExecutorContext).stream({
+        messages: [],
+        model: 'glm-5',
+        provider: 'opencodecodingplan',
+      });
+
+    await compress({ billingAgentId: 'agt_public' });
+    await compress({
+      agentShareVisitor: {
+        agentId: 'agt_shared',
+        shareId: 'shr_1',
+        visitorUserId: 'visitor-1',
+      } as any,
+      billingAgentId: 'agt_shared',
+    });
+
+    expect(chat.mock.calls[0][1].metadata).toMatchObject({
+      billingAgentId: 'agt_public',
+      trigger: RequestTrigger.ContextCompression,
+    });
+    expect(chat.mock.calls[1][1].metadata).toMatchObject({
+      agentShare: { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' },
+      trigger: RequestTrigger.AgentShare,
+    });
+    expect(chat.mock.calls[1][1].metadata).not.toHaveProperty('billingAgentId');
   });
 });
 
@@ -611,7 +654,13 @@ describe('ServerLLMTransport · provider Responses API preference', () => {
     const transport = new ServerLLMTransport(createAttemptCtx());
     await transport.runAttempt(createAttemptInput());
 
-    expect(resolveProviderResponseApiMode).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined);
+    expect(resolveProviderResponseApiMode).toHaveBeenCalledWith(
+      {},
+      'user-1',
+      'openai',
+      undefined,
+      expect.any(Function),
+    );
     expect(chat.mock.calls[0][0].apiMode).toBe('responses');
   });
 
@@ -655,5 +704,447 @@ describe('ServerLLMTransport · provider Responses API preference', () => {
     });
 
     expect(chat.mock.calls[0][0].apiMode).toBe('responses');
+  });
+});
+
+describe('ServerLLMTransport.runAttempt · step deadline', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps the partial output when the call is stopped before the invocation is killed', async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const chat = vi.fn(async (_payload, options) => {
+      await options.callback?.onThinking?.('Long reasoning');
+      await options.callback?.onText?.('Partial answer');
+      await new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(options.signal.reason));
+      });
+      return new Response('');
+    });
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+    vi.mocked(resolveServerModel).mockResolvedValue({ model: 'claude-opus', provider: 'lobehub' });
+
+    const transport = new ServerLLMTransport({
+      messageModel: { update },
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    } as unknown as RuntimeExecutorContext);
+
+    const run = runWithInvocationDeadline(Date.now() + 100_000, () =>
+      transport.runAttempt({
+        assistantMessageId: 'msg-1',
+        attempt: 1,
+        context: {
+          messages: [{ content: 'Question', role: 'user' }],
+          modelParameters: {},
+          replayAssistantReasoning: false,
+          resolvedTools: {
+            enabledToolIds: [],
+            executorMap: {},
+            manifestMap: {},
+            promptManifestMap: {},
+            sourceMap: {},
+            tools: [],
+          },
+        },
+        events: [],
+        maxAttempts: 6,
+        model: 'claude-opus',
+        provider: 'lobehub',
+        state: {},
+      } as unknown as LLMAttemptInput),
+    );
+    await vi.advanceTimersByTimeAsync(70_000);
+    const execution = await run;
+
+    expect(execution).toMatchObject({ error: { errorType: 'LlmStepTimeout' }, ok: false });
+    expect(update).toHaveBeenCalledWith('msg-1', {
+      content: 'Partial answer',
+      metadata: { interruptedMidStream: true },
+      reasoning: { content: 'Long reasoning' },
+    });
+  });
+
+  it('keeps the thinking and does not retry when it used up the output limit', async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const chat = vi.fn(async (_payload, options) => {
+      await options.callback?.onThinking?.('Long reasoning');
+      await options.callback?.onCompletion?.({
+        finishReason: 'max_tokens',
+        text: '',
+        usage: { totalOutputTokens: 96_000 },
+      });
+      return new Response('');
+    });
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+
+    const transport = new ServerLLMTransport({
+      messageModel: { update },
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    } as unknown as RuntimeExecutorContext);
+    const execution = await transport.runAttempt({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters: {},
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      },
+      events: [],
+      maxAttempts: 6,
+      model: 'claude-opus',
+      provider: 'anthropic',
+      state: {},
+    } as unknown as LLMAttemptInput);
+
+    expect(execution).toMatchObject({ error: { errorType: 'ModelOutputLimitReached' }, ok: false });
+    if (execution.ok) throw new Error('expected a failed attempt');
+    expect(transport.retryPolicy.classifyError(execution.error).kind).toBe('stop');
+    expect(update).toHaveBeenCalledWith('msg-1', {
+      content: '',
+      metadata: { interruptedMidStream: true },
+      reasoning: { content: 'Long reasoning' },
+    });
+  });
+});
+
+describe('ServerLLMTransport.runAttempt · step output cap', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const createAttemptCtx = () =>
+    ({
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    }) as unknown as RuntimeExecutorContext;
+
+  const runWith = async ({
+    cards,
+    modelParameters = { max_tokens: undefined },
+  }: {
+    cards: Array<Record<string, unknown>>;
+    modelParameters?: Record<string, unknown>;
+  }) => {
+    const chat = vi.fn().mockImplementation(async () => new Response(''));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters,
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      },
+      events: [],
+      maxAttempts: 6,
+      model: 'claude-opus-5-5',
+      provider: 'lobehub',
+      state: {
+        modelRuntimeConfig: {
+          model: 'claude-opus-5-5',
+          modelFacts: { cards, model: 'claude-opus-5-5', provider: 'lobehub' },
+          provider: 'lobehub',
+        },
+      },
+    } as unknown as LLMAttemptInput);
+
+    return chat.mock.calls[0][0];
+  };
+
+  it('caps a 128k-output model at 64k when the agent sets no limit', async () => {
+    // The agent config carries `max_tokens: undefined` when the limit is off,
+    // which must not clear the cap.
+    const payload = await runWith({
+      cards: [{ id: 'claude-opus-5-5', maxOutput: 128_000, providerId: 'lobehub' }],
+    });
+
+    expect(payload.max_tokens).toBe(64_000);
+  });
+
+  it('raises the cap at high reasoning effort so thinking leaves room for the answer', async () => {
+    const payload = await runWith({
+      cards: [
+        {
+          contextWindowTokens: 1_000_000,
+          id: 'claude-opus-5-5',
+          maxOutput: 128_000,
+          providerId: 'lobehub',
+        },
+      ],
+      modelParameters: { max_tokens: undefined, reasoning_effort: 'max' },
+    });
+
+    expect(payload.max_tokens).toBe(96_000);
+  });
+
+  it('falls back to the canonical card when the provider card has no window', async () => {
+    const payload = await runWith({
+      cards: [
+        { id: 'claude-opus-5-5', providerId: 'lobehub' },
+        { id: 'claude-opus-5-5', maxOutput: 128_000, providerId: 'anthropic' },
+      ],
+    });
+
+    expect(payload.max_tokens).toBe(64_000);
+  });
+
+  it('leaves models with a smaller or unknown window on the provider default', async () => {
+    const small = await runWith({
+      cards: [{ id: 'claude-opus-5-5', maxOutput: 32_000, providerId: 'lobehub' }],
+    });
+    const unknown = await runWith({ cards: [] });
+
+    expect(small.max_tokens).toBeUndefined();
+    expect(unknown.max_tokens).toBeUndefined();
+  });
+
+  it('keeps the limit the user configured', async () => {
+    const payload = await runWith({
+      cards: [{ id: 'claude-opus-5-5', maxOutput: 128_000, providerId: 'lobehub' }],
+      modelParameters: { max_tokens: 100_000 },
+    });
+
+    expect(payload.max_tokens).toBe(100_000);
+  });
+});
+
+describe('ServerLLMTransport · shared provider config read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAiProviderByIdMock.mockReset();
+    vi.mocked(initModelRuntimeFromDB).mockReset();
+    vi.mocked(resolveProviderResponseApiMode).mockReset().mockResolvedValue(undefined);
+  });
+
+  const createAttemptCtx = () =>
+    ({
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    }) as unknown as RuntimeExecutorContext;
+
+  const createAttemptInput = (): LLMAttemptInput =>
+    ({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters: {},
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      } as unknown as LLMAttemptInput['context'],
+      events: [],
+      maxAttempts: 6,
+      model: 'gpt-4o',
+      provider: 'openai',
+      state: {},
+    }) as unknown as LLMAttemptInput;
+
+  const shareProviderConfig = () => {
+    const row = {
+      config: { enableResponseApi: true },
+      keyVaults: 'encrypted-key-vaults',
+      settings: {},
+    };
+    getAiProviderByIdMock.mockResolvedValue(row);
+    const readers: Array<() => Promise<unknown>> = [];
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async (...args: any[]) => {
+      const reader = args[4] as () => Promise<unknown>;
+      readers.push(reader);
+      await reader();
+      return new ModelRuntime({ chat: vi.fn() }) as any;
+    });
+    vi.mocked(resolveProviderResponseApiMode).mockImplementation(async (...args: any[]) => {
+      const reader = args[4] as () => Promise<unknown>;
+      readers.push(reader);
+      const snapshot = (await reader()) as any;
+      return snapshot?.config?.enableResponseApi ? 'responses' : undefined;
+    });
+    return { readers, row };
+  };
+
+  it('reads the provider row once per request across runtime and response api setup', async () => {
+    const { readers, row } = shareProviderConfig();
+    const transport = new ServerLLMTransport(createAttemptCtx());
+
+    await transport.runAttempt(createAttemptInput());
+    await transport.runAttempt(createAttemptInput());
+
+    expect(getAiProviderByIdMock).toHaveBeenCalledTimes(1);
+    expect(getAiProviderByIdMock).toHaveBeenCalledWith('openai', expect.any(Function));
+    expect(readers).toHaveLength(2);
+    await expect(readers[0]()).resolves.toEqual(row);
+  });
+
+  it('reads the provider row again for a second request', async () => {
+    shareProviderConfig();
+
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt(createAttemptInput());
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt(createAttemptInput());
+
+    expect(getAiProviderByIdMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails the request when the shared provider row read rejects', async () => {
+    getAiProviderByIdMock.mockRejectedValue(new Error('db down'));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async (...args: any[]) => {
+      await args[4]();
+      return new ModelRuntime({ chat: vi.fn() }) as any;
+    });
+
+    const transport = new ServerLLMTransport(createAttemptCtx());
+
+    await expect(transport.runAttempt(createAttemptInput())).rejects.toThrow('db down');
+  });
+});
+
+describe('ServerLLMTransport.streamWithContext · warm-prefix compression', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('sends the attempt request unchanged with only the summary instruction appended', async () => {
+    const chat = vi.fn().mockImplementation(async () => new Response(''));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+    const ctx = {
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      topicId: 'topic-1',
+      userId: 'user-1',
+    } as unknown as RuntimeExecutorContext;
+    const tool = { function: { name: 'readFile', parameters: {} }, type: 'function' };
+    const context = {
+      messages: [
+        { content: 'You are helpful', role: 'system' },
+        { content: 'Question', role: 'user' },
+      ],
+      modelParameters: {
+        max_tokens: undefined,
+        thinking: { budget_tokens: 2048, type: 'enabled' },
+      },
+      preserveThinking: true,
+      replayAssistantReasoning: false,
+      resolvedTools: {
+        enabledToolIds: ['readFile'],
+        executorMap: {},
+        manifestMap: {},
+        promptManifestMap: {},
+        sourceMap: {},
+        tools: [tool],
+      },
+    };
+    const state = {
+      modelRuntimeConfig: {
+        model: 'claude-opus-5-5',
+        modelFacts: {
+          cards: [{ id: 'claude-opus-5-5', maxOutput: 128_000, providerId: 'lobehub' }],
+          model: 'claude-opus-5-5',
+          provider: 'lobehub',
+        },
+        provider: 'lobehub',
+      },
+      toolChoice: 'auto',
+    };
+    const transport = new ServerLLMTransport(ctx);
+
+    await transport.runAttempt({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context,
+      events: [],
+      maxAttempts: 6,
+      model: 'claude-opus-5-5',
+      provider: 'lobehub',
+      state,
+    } as unknown as LLMAttemptInput);
+    await transport.streamWithContext({
+      appendMessages: [{ content: 'Summarize the conversation above', role: 'user' }],
+      context: context as any,
+      model: 'claude-opus-5-5',
+      provider: 'lobehub',
+      state: state as any,
+    });
+
+    const [[attemptPayload], [warmPayload, warmOptions]] = chat.mock.calls;
+    const { messages: attemptMessages, stream: _attemptStream, ...attemptRest } = attemptPayload;
+    const { messages: warmMessages, stream: warmStream, ...warmRest } = warmPayload;
+
+    // Tools, tool choice, thinking, output cap: every cache-key input matches the run.
+    expect(warmRest).toEqual(attemptRest);
+    expect(attemptRest).toMatchObject({ max_tokens: 64_000, tool_choice: 'auto', tools: [tool] });
+    expect(warmMessages).toEqual([
+      ...attemptMessages,
+      { content: 'Summarize the conversation above', role: 'user' },
+    ]);
+    expect(warmStream).toBe(true);
+    expect(warmOptions.metadata).toMatchObject({
+      topicId: 'topic-1',
+      trigger: RequestTrigger.ContextCompression,
+    });
   });
 });

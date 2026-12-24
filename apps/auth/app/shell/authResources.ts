@@ -28,7 +28,7 @@ for (const [file, module] of Object.entries(translated)) {
 
 // English comes from the typed source the other locales are generated from, so
 // a key added there is never missing here while the mirror catches up.
-BUNDLES[DEFAULT_PRERENDER_LOCALE] = {
+const ENGLISH: AuthResourceBundle = {
   auth: defaultAuth,
   authError: defaultAuthError,
   common: defaultCommon,
@@ -36,6 +36,20 @@ BUNDLES[DEFAULT_PRERENDER_LOCALE] = {
   marketAuth: defaultMarketAuth,
   oauth: defaultOauth,
 };
+
+// A document carries only its own locale and i18next never fetches the English
+// fallback, so a key the translations have not caught up with would render as
+// the raw key. Fill those gaps with English here instead.
+for (const [locale, bundle] of Object.entries(BUNDLES)) {
+  BUNDLES[locale] = Object.fromEntries(
+    Object.entries(ENGLISH).map(([namespace, english]) => [
+      namespace,
+      { ...english, ...bundle[namespace as AuthNamespace] },
+    ]),
+  );
+}
+
+BUNDLES[DEFAULT_PRERENDER_LOCALE] = ENGLISH;
 
 export const readAuthResources = (locale: string): AuthResourceBundle =>
   BUNDLES[resolveDocumentLocale(locale)] as AuthResourceBundle;

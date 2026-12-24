@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { cx, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -122,7 +123,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, activated, variant = 'card' 
       )}
     >
       <Flexbox align={'center'} className={stylex.props(styles.icon).className} justify={'center'}>
-        <Icon icon={MonitorIcon} size={18} />
+        <Icon icon={MonitorIcon} size={ICON_SIZE.lg} />
       </Flexbox>
       <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
         <span {...stylex.props(styles.hostname)}>{displayName}</span>
@@ -144,7 +145,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, activated, variant = 'card' 
             stylex.props(styles.activated).className,
           ].join(' ')}
         >
-          <Icon icon={CheckCircle2} size={12} />
+          <Icon icon={CheckCircle2} />
           {t('builtins.lobe-remote-device.render.activated')}
         </span>
       ) : (

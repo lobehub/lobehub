@@ -14,6 +14,8 @@ import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal'
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
+import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
+import { useHeaderActionSize } from '@/styles/density';
 
 import AddButton from '../../Header/AddButton';
 import BatchActionsDropdown from '../ToolBar/BatchActionsDropdown';
@@ -29,6 +31,7 @@ import SearchInput from './SearchInput';
  */
 const Header = memo(() => {
   const { t } = useTranslation(['components', 'common', 'file', 'knowledgeBase']);
+  const headerActionSize = useHeaderActionSize(true);
 
   const activeWorkspaceId = useActiveWorkspaceId();
 
@@ -58,6 +61,9 @@ const Header = memo(() => {
     selectedIds: selectFileIds,
     total: selectionTotal ?? total,
   });
+  const isAgentLibrary = useKnowledgeBaseStore(
+    knowledgeBaseSelectors.isAgentLibrary(libraryId ?? undefined),
+  );
   const hasSelected = selectAllState === 'all' || selectCount > 0;
   const isWorkspaceDeleteAll = !!activeWorkspaceId && selectAllState === 'all';
   const batchTransferActions = useFileBatchTransferActions(selectCount);
@@ -65,10 +71,11 @@ const Header = memo(() => {
   // Outside a library the explorer is the drive: its header switches file types
   const leftContent = hasSelected ? (
     <Flexbox horizontal align={'center'} gap={8} style={{ marginLeft: 0 }}>
-      {libraryId ? (
+      {libraryId && !isAgentLibrary ? (
         <ActionIcon
           disabled={!canEditResources}
           icon={BookMinusIcon}
+          size={headerActionSize}
           title={canEditResources ? t('FileManager.actions.removeFromLibrary') : reason}
           onClick={() => {
             if (!canEditResources) return;
@@ -94,6 +101,7 @@ const Header = memo(() => {
       <ActionIcon
         disabled={!canEditResources}
         icon={FileBoxIcon}
+        size={headerActionSize}
         title={canEditResources ? t('FileManager.actions.batchChunking') : reason}
         onClick={async () => {
           if (!canEditResources) return;
@@ -106,6 +114,7 @@ const Header = memo(() => {
           disabled={!canEditResources}
           icon={action.icon}
           key={action.key}
+          size={headerActionSize}
           title={canEditResources ? action.label : reason}
           onClick={() => {
             if (!canEditResources) return;
@@ -117,6 +126,7 @@ const Header = memo(() => {
       <ActionIcon
         disabled={!canEditResources}
         icon={Trash2Icon}
+        size={headerActionSize}
         title={
           canEditResources
             ? t(isWorkspaceDeleteAll ? 'FileManager.actions.deleteAll' : 'delete', {

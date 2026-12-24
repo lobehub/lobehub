@@ -11,7 +11,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useGlobalStore } from '@/store/global';
 
-import { useCommandMenuAnalytics } from './analytics';
+import { buildSearchQueryKey, useCommandMenuAnalytics } from './analytics';
 import AskAgentCommands from './AskAgentCommands';
 import AskAIMenu from './AskAIMenu';
 import { CommandMenuProvider, useCommandMenuContext } from './CommandMenuContext';
@@ -54,6 +54,8 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   } = useCommandMenu();
 
   const {
+    activeAgentId,
+    clearAgentScope,
     menuContext,
     page,
     pages,
@@ -64,7 +66,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     setTypeFilter,
     typeFilter,
   } = useCommandMenuContext();
-  const analyticsResultKey = searchQuery ? `${searchQuery}\u0000${typeFilter ?? 'all'}` : '';
+  const analyticsResultKey = buildSearchQueryKey(searchQuery, typeFilter, activeAgentId);
   const [visibleSearchResults, setVisibleSearchResults] = useState<VisibleSearchResults>();
   const handleVisibleResultCountChange = useCallback(
     (count: number) => {
@@ -77,6 +79,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   );
   const hasVisibleResultCount = visibleSearchResults?.key === analyticsResultKey;
   const searchAnalytics = useCommandMenuAnalytics({
+    activeAgentId,
     enabled: !page && !selectedAgent && !search.trimStart().startsWith('@'),
     hasError: Boolean(searchError),
     hasResponse: hasSearchResponse && hasVisibleResultCount,
@@ -157,7 +160,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                 onClose();
               }
             }
-            // Backspace clears selected agent when search is empty, or goes to previous page
+            // Backspace clears active scope chips right-to-left when search is empty, or goes back
             if (e.key === 'Backspace' && !search) {
               if (selectedAgent) {
                 e.preventDefault();
@@ -165,6 +168,14 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
               } else if (pages.length > 0) {
                 e.preventDefault();
                 setPages((prev) => prev.slice(0, -1));
+              } else if (typeFilter) {
+                e.preventDefault();
+                searchAnalytics.trackFilterChange();
+                setTypeFilter(undefined);
+              } else if (activeAgentId) {
+                e.preventDefault();
+                searchAnalytics.trackFilterChange();
+                clearAgentScope();
               }
             }
           }}

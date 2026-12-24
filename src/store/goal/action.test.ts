@@ -605,7 +605,7 @@ describe('GoalAction', () => {
       vi.mocked(goalService.updateTitle)
         .mockRejectedValueOnce(error)
         .mockResolvedValueOnce({} as never);
-      mutate.mockClear();
+      vi.mocked(mutate).mockClear();
 
       const first = useGoalStore.getState().updateGoalTitle('goal-1', 'First');
       const second = useGoalStore.getState().updateGoalTitle('goal-1', 'Second');

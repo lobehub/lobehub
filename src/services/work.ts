@@ -1,6 +1,7 @@
 import { TaskApiName, TaskIdentifier } from '@lobechat/builtin-tool-task';
 import type {
   ListedWorkType,
+  RegisterArtboardWorkParams,
   RegisterCanvasWorkParams,
   RegisterDocumentWorkParams,
   RegisterSkillToolResultWorkParams,
@@ -21,6 +22,7 @@ import { mutate } from '@/libs/swr';
 import { matchDomain, workKeys } from '@/libs/swr/keys';
 import { lambdaClient } from '@/libs/trpc/client';
 import { revalidateConversationMessages } from '@/services/message/replica';
+import { workTypeOptIn } from '@/services/workTypeOptIn';
 import { topicPullRequestsResource } from '@/store/work/projection';
 
 /** One cursor page of the workspace-wide Work list (resource page 产物 gallery). */
@@ -72,7 +74,7 @@ class WorkService {
     threadId?: string | null;
     topicId?: string | null;
   }): Promise<WorkListItem[]> =>
-    lambdaClient.work.listByConversation.query({ ...params, includeFileWorks: true });
+    lambdaClient.work.listByConversation.query({ ...params, ...workTypeOptIn() });
 
   listByWorkspace = async (params: {
     cursor?: string | null;
@@ -82,25 +84,29 @@ class WorkService {
     type?: ListedWorkType | null;
     visibility?: WorkVisibility;
   }): Promise<WorkSummaryPage> =>
-    lambdaClient.work.listByWorkspace.query({ ...params, includeFileWorks: true });
+    lambdaClient.work.listByWorkspace.query({ ...params, ...workTypeOptIn() });
 
   listByRootOperation = async (params: {
     limit?: number;
     rootOperationId?: string | null;
   }): Promise<WorkVersionEventItem[]> =>
-    lambdaClient.work.listByRootOperation.query({ ...params, includeFileWorks: true });
+    lambdaClient.work.listByRootOperation.query({ ...params, ...workTypeOptIn() });
 
   listByRootOperations = async (params: {
     limit?: number;
     rootOperationIds?: string[] | null;
   }): Promise<WorkVersionEventMap> =>
-    lambdaClient.work.listByRootOperations.query({ ...params, includeFileWorks: true });
+    lambdaClient.work.listByRootOperations.query({ ...params, ...workTypeOptIn() });
 
   listVersions = async (workId: string): Promise<WorkVersionItem[]> =>
     lambdaClient.work.listVersions.query({ workId });
 
   registerTask = async (params: RegisterTaskWorkParams): Promise<WorkItem | null> =>
     lambdaClient.work.registerTask.mutate(params);
+
+  /** The server reads the board's title, description and project itself. */
+  registerArtboard = async (params: RegisterArtboardWorkParams): Promise<WorkItem> =>
+    lambdaClient.work.registerArtboard.mutate(params);
 
   registerCanvas = async (params: RegisterCanvasWorkParams): Promise<WorkItem> =>
     lambdaClient.work.registerCanvas.mutate(params);
@@ -131,12 +137,18 @@ class WorkService {
   }): Promise<{ failed: number; registered: number; rootOperationId: string | null }> =>
     lambdaClient.work.registerShellWorksForRun.mutate(params);
 
-  /** Better Coding Experience: the pull requests a topic's Work rows link, with App state. */
+  /** The pull requests a topic's Work rows link, with App state. */
   listTopicPullRequests = async (topicId: string): Promise<TopicPullRequestItem[]> =>
     lambdaClient.work.listTopicPullRequests.query({ topicId });
 
+  /** {@link listTopicPullRequests} for up to 100 topics, keyed by topic id. */
+  listTopicsPullRequests = async (
+    topicIds: string[],
+  ): Promise<Record<string, TopicPullRequestItem[]>> =>
+    lambdaClient.work.listTopicsPullRequests.query({ topicIds });
+
   /**
-   * Better Coding Experience: link the pull requests a `git push` tool call
+   * Link the pull requests a `git push` tool call
    * updated. `pullRequests` is the execution device's `gh pr list --head`
    * answer; the server re-reads the push itself and prefers the GitHub App.
    */
@@ -155,7 +167,7 @@ class WorkService {
   }) => lambdaClient.work.linkPushedPullRequests.mutate(params);
 
   /**
-   * Better Coding Experience: keep a PR on the topic itself — found on its own
+   * Keep a PR on the topic itself — found on its own
    * branch (`branch`) or linked by hand (`manual`). Display-only links: they
    * never feed the SCM links that accept deliveries or wake agents.
    */
@@ -169,7 +181,7 @@ class WorkService {
   }): Promise<{ identifier: string; linked: boolean }> =>
     lambdaClient.work.linkTopicPullRequest.mutate(params);
 
-  /** Better Coding Experience: remove a PR from the topic's lists, or bring it back. */
+  /** Remove a PR from the topic's lists, or bring it back. */
   setTopicPullRequestDismissed = async (params: {
     dismissed: boolean;
     identifier: string;

@@ -46,6 +46,7 @@ import RightPanel from '@/features/RightPanel';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import type { RuleGroup, RuleItem, UpdateRuleInput } from '@/services/expertise';
 import { expertiseActions } from '@/store/expertise';
+import { densityVars } from '@/styles/densityVars';
 
 import { DIRECTION_ICON } from './DirectionToggle';
 import Field from './Field';
@@ -68,7 +69,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   foot: css`
     flex: none;
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 28px;
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
@@ -120,7 +121,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: 2px;
 
     margin-block-start: 16px;
-    padding-block-end: 16px;
+    padding-block-end: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   property: css`
@@ -144,7 +145,7 @@ const styles = createStaticStyles(({ css }) => ({
   quote: css`
     margin-block: 6px 0;
     padding-block: 6px;
-    padding-inline: 12px 0;
+    padding-inline: ${densityVars.contentGap} 0;
     border-inline-start: 2px solid ${cssVar.colorBorder};
 
     font-size: 13px;
@@ -216,7 +217,7 @@ const Property = ({ children, icon, label, menu }: PropertyProps) => {
       variant={'borderless'}
     >
       <span className={styles.propertyLabel}>{label}</span>
-      <Icon color={cssVar.colorTextSecondary} icon={icon} size={14} />
+      <Icon color={cssVar.colorTextSecondary} icon={icon} />
       <Flexbox flex={1} style={{ minWidth: 0 }}>
         {children}
       </Flexbox>
@@ -539,7 +540,7 @@ const RuleDocument = ({
         ) : sourcesError && !sources?.length ? (
           <Flexbox horizontal align={'center'} gap={8}>
             <span className={styles.muted}>{t('rules.sources.loadFailed')}</span>
-            <Button size={'small'} type={'link'} onClick={() => void retrySources()}>
+            <Button size={'small'} variant={'link'} onClick={() => void retrySources()}>
               {t('rules.sources.retry')}
             </Button>
           </Flexbox>
@@ -575,7 +576,7 @@ const RuleDocument = ({
                       navigate(e.currentTarget.getAttribute('href')!);
                     }}
                   >
-                    <Icon icon={MessageSquareTextIcon} size={12} />
+                    <Icon icon={MessageSquareTextIcon} />
                     {t(source.messageId ? 'rules.sources.openMessage' : 'rules.sources.openTopic')}
                   </a>
                 )}
@@ -594,7 +595,7 @@ const RuleDocument = ({
                       navigate(e.currentTarget.getAttribute('href')!);
                     }}
                   >
-                    <Icon icon={FileTextIcon} size={12} />
+                    <Icon icon={FileTextIcon} />
                     {t('rules.sources.openMaterial')}
                   </a>
                 )}
@@ -605,7 +606,7 @@ const RuleDocument = ({
                     rel={'noreferrer'}
                     target={'_blank'}
                   >
-                    <Icon icon={ClipboardCheckIcon} size={12} />
+                    <Icon icon={ClipboardCheckIcon} />
                     {t('rules.sources.open')}
                   </a>
                 )}
@@ -680,7 +681,7 @@ const RuleDocument = ({
           <Button
             disabled={!exception.trim()}
             loading={busy}
-            type={'primary'}
+            variant={'primary'}
             onClick={addException}
           >
             {t('rules.exception.submit')}

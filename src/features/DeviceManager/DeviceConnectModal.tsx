@@ -3,19 +3,32 @@
 import { DOWNLOAD_URL } from '@lobechat/const';
 import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
 import { Button, createStaticStyles, cssVar, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
-import { DownloadIcon, MonitorDownIcon, ShieldCheckIcon, TerminalIcon } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import {
+  CircleCheckIcon,
+  DownloadIcon,
+  KeyRoundIcon,
+  MonitorDownIcon,
+  ShieldCheckIcon,
+  TerminalIcon,
+} from 'lucide-react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import CommandLine from '@/components/CommandLine';
 import ImperativeModal from '@/components/ImperativeModal';
+import { lambdaClient } from '@/libs/trpc/client';
+import { densityVars } from '@/styles/densityVars';
+
+import OwnDeviceLimitGate from './OwnDeviceLimitGate';
+import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
 const styles = createStaticStyles(({ css }) => ({
   footer: css`
     margin-block-start: 4px;
-    padding-block-start: 16px;
+    padding-block-start: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+    font-size: 12px;
   `,
   index: css`
     display: flex;
@@ -38,6 +51,14 @@ const styles = createStaticStyles(({ css }) => ({
     width: 1px;
     margin-block-start: 4px;
     background: ${cssVar.colorBorderSecondary};
+  `,
+  slotFreedBanner: css`
+    padding-block: 8px;
+    padding-inline: 12px;
+    border: 1px solid ${cssVar.colorSuccessBorder};
+    border-radius: ${cssVar.borderRadiusLG};
+
+    background: ${cssVar.colorSuccessBg};
   `,
 }));
 
@@ -94,11 +115,47 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
     const { t } = useTranslation('setting');
     const workspaceId = useActiveWorkspaceId();
     const isWorkspace = scope === 'workspace';
+    const quotaScope = isWorkspace ? 'workspace' : 'personal';
+
+    const { data: quota } = useOwnDeviceQuota(quotaScope, open, {
+      // Refresh promptly when returning from a checkout tab or plans modal.
+      focusThrottleInterval: 5_000,
+    });
+    const isFull = isOwnDeviceQuotaFull(quota);
 
     const [active, setActive] = useState<'cli' | 'desktop'>(initialTab ?? 'desktop');
+    const [slotFreed, setSlotFreed] = useState(false);
     useEffect(() => {
-      if (open) setActive(isWorkspace ? 'cli' : (initialTab ?? 'desktop'));
+      if (open) {
+        setActive(isWorkspace ? 'cli' : (initialTab ?? 'desktop'));
+      } else {
+        setSlotFreed(false);
+      }
     }, [open, initialTab, isWorkspace]);
+
+    // A one-time pairing code turns the sign-in step into a single pasteable command, so a
+    // headless machine — or an agent following one prompt — signs in without a browser.
+    const [pairing, setPairing] = useState<{ code: string; expiresIn: number }>();
+    const [pairingLoading, setPairingLoading] = useState(false);
+    const [pairingError, setPairingError] = useState(false);
+    useEffect(() => {
+      if (!open) {
+        setPairing(undefined);
+        setPairingError(false);
+      }
+    }, [open]);
+
+    const generatePairingCode = useCallback(async () => {
+      setPairingLoading(true);
+      setPairingError(false);
+      try {
+        setPairing(await lambdaClient.auth.createCliPairingCode.mutate());
+      } catch {
+        setPairingError(true);
+      } finally {
+        setPairingLoading(false);
+      }
+    }, []);
 
     const connectCommand = isWorkspace
       ? `lh connect --workspace ${workspaceId ?? '<workspace-id>'}${
@@ -111,8 +168,37 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
         <Step index={1} title={t('devices.connectWizard.cli.installTitle')}>
           <CommandLine command={'npm install -g @lobehub/cli'} />
         </Step>
-        <Step index={2} title={t('devices.connectWizard.cli.loginTitle')}>
-          <CommandLine command={'lh login'} />
+        <Step
+          desc={t('devices.connectWizard.cli.loginDesc')}
+          index={2}
+          title={t('devices.connectWizard.cli.loginTitle')}
+        >
+          <Flexbox gap={8}>
+            <CommandLine command={pairing ? `lh login --pair ${pairing.code}` : 'lh login'} />
+            {pairing ? (
+              <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                {t('devices.connectWizard.cli.pairDesc', {
+                  minutes: Math.max(1, Math.round(pairing.expiresIn / 60)),
+                })}
+              </Text>
+            ) : (
+              <Flexbox horizontal align={'center'} gap={8}>
+                <Button
+                  icon={<Icon icon={KeyRoundIcon} />}
+                  loading={pairingLoading}
+                  size={'small'}
+                  onClick={generatePairingCode}
+                >
+                  {t('devices.connectWizard.cli.pairButton')}
+                </Button>
+                {pairingError && (
+                  <Text fontSize={12} type={'danger'}>
+                    {t('devices.connectWizard.cli.pairError')}
+                  </Text>
+                )}
+              </Flexbox>
+            )}
+          </Flexbox>
         </Step>
         <Step
           last
@@ -120,12 +206,79 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
           title={t('devices.connectWizard.cli.connectTitle')}
           desc={
             isWorkspace
-              ? t('workspaceSetting.devices.enrollDesc')
+              ? t(
+                  visibility === 'private'
+                    ? 'workspaceSetting.devices.enrollPrivateDesc'
+                    : 'workspaceSetting.devices.enrollDesc',
+                )
               : t('devices.connectWizard.cli.connectDesc')
           }
         >
           <CommandLine command={connectCommand} />
         </Step>
+      </Flexbox>
+    );
+
+    const wizardContent = (
+      <Flexbox gap={20}>
+        {!isWorkspace && !isFull && (
+          <Text color={cssVar.colorTextTertiary}>{t('devices.connectWizard.subtitle')}</Text>
+        )}
+
+        {isWorkspace ? null : (
+          <Tabs
+            activeKey={active}
+            items={[
+              {
+                icon: <Icon icon={MonitorDownIcon} />,
+                key: 'desktop',
+                label: t('devices.connectWizard.method.desktop'),
+              },
+              {
+                icon: <Icon icon={TerminalIcon} />,
+                key: 'cli',
+                label: t('devices.connectWizard.method.cli'),
+              },
+            ]}
+            styles={{
+              list: { display: 'flex', width: '100%' },
+              tab: { flex: 1 },
+            }}
+            onChange={(key) => setActive(key as 'cli' | 'desktop')}
+          />
+        )}
+
+        {!isWorkspace && active === 'desktop' ? (
+          <Flexbox>
+            <Step
+              desc={t('devices.connectWizard.desktop.step1Desc')}
+              index={1}
+              title={t('devices.connectWizard.desktop.step1')}
+            >
+              <a href={DOWNLOAD_URL.default} rel="noreferrer" target="_blank">
+                <Button
+                  icon={<Icon icon={DownloadIcon} />}
+                  variant={isFull ? 'outline' : 'primary'}
+                >
+                  {t('devices.connectWizard.desktop.downloadLink')}
+                </Button>
+              </a>
+            </Step>
+            <Step
+              desc={t('devices.connectWizard.desktop.step2Desc')}
+              index={2}
+              title={t('devices.connectWizard.desktop.step2')}
+            />
+            <Step
+              last
+              desc={t('devices.connectWizard.desktop.step3Desc')}
+              index={3}
+              title={t('devices.connectWizard.desktop.step3')}
+            />
+          </Flexbox>
+        ) : (
+          cliSteps
+        )}
       </Flexbox>
     );
 
@@ -146,68 +299,36 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
         onCancel={onClose}
       >
         <Flexbox gap={20}>
-          {!isWorkspace && (
-            <Text color={cssVar.colorTextTertiary}>{t('devices.connectWizard.subtitle')}</Text>
-          )}
-
-          {isWorkspace ? null : (
-            <Tabs
-              activeKey={active}
-              items={[
-                {
-                  icon: <Icon icon={MonitorDownIcon} />,
-                  key: 'desktop',
-                  label: t('devices.connectWizard.method.desktop'),
-                },
-                {
-                  icon: <Icon icon={TerminalIcon} />,
-                  key: 'cli',
-                  label: t('devices.connectWizard.method.cli'),
-                },
-              ]}
-              styles={{
-                list: { display: 'flex', width: '100%' },
-                tab: { flex: 1 },
-              }}
-              onChange={(key) => setActive(key as 'cli' | 'desktop')}
+          {isFull ? (
+            <OwnDeviceLimitGate
+              connectSteps={wizardContent}
+              count={quota.count}
+              limit={quota.limit}
+              scope={quotaScope}
+              onSlotFreed={() => setSlotFreed(true)}
             />
-          )}
-
-          {!isWorkspace && active === 'desktop' ? (
-            <Flexbox>
-              <Step
-                desc={t('devices.connectWizard.desktop.step1Desc')}
-                index={1}
-                title={t('devices.connectWizard.desktop.step1')}
-              >
-                <a href={DOWNLOAD_URL.default} rel="noreferrer" target="_blank">
-                  <Button icon={<Icon icon={DownloadIcon} />} type={'primary'}>
-                    {t('devices.connectWizard.desktop.downloadLink')}
-                  </Button>
-                </a>
-              </Step>
-              <Step
-                desc={t('devices.connectWizard.desktop.step2Desc')}
-                index={2}
-                title={t('devices.connectWizard.desktop.step2')}
-              />
-              <Step
-                last
-                desc={t('devices.connectWizard.desktop.step3Desc')}
-                index={3}
-                title={t('devices.connectWizard.desktop.step3')}
-              />
-            </Flexbox>
           ) : (
-            cliSteps
+            <>
+              {slotFreed && quota && quota.limit !== null && (
+                <Flexbox horizontal align={'center'} className={styles.slotFreedBanner} gap={8}>
+                  <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
+                  <Text fontSize={13}>
+                    {t('devices.ownQuota.gate.slotFreed', {
+                      count: quota.count,
+                      limit: quota.limit,
+                    })}
+                  </Text>
+                </Flexbox>
+              )}
+              {wizardContent}
+              <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
+                <Icon icon={ShieldCheckIcon} style={{ color: cssVar.colorTextTertiary }} />
+                <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                  {t('devices.connectWizard.footer')}
+                </Text>
+              </Flexbox>
+            </>
           )}
-
-          <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-            <Icon icon={ShieldCheckIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
-            <Text color={cssVar.colorTextTertiary} fontSize={12}>
-              {t('devices.connectWizard.footer')}
-            </Text>
-          </Flexbox>
         </Flexbox>
       </ImperativeModal>
     );

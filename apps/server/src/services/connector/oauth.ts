@@ -241,6 +241,34 @@ export const registerDynamicClient = async (params: {
   });
 };
 
+/**
+ * Whether two authorization server URLs name the same server. Discovery may
+ * return the issuer with or without a trailing slash.
+ */
+export const isSameAuthorizationServer = (a: string, b: string): boolean => {
+  const normalize = (url: string) => {
+    try {
+      return new URL(url).href.replace(/\/+$/, '');
+    } catch {
+      return url.replace(/\/+$/, '');
+    }
+  };
+  return normalize(a) === normalize(b);
+};
+
+/**
+ * Thrown when a connector's pre-registered client is about to be used with
+ * an authorization server other than the one it was set up with.
+ */
+export class ConnectorAuthorizationServerChangedError extends Error {
+  constructor() {
+    super(
+      'This connector now uses a different OAuth authorization server than the one its client ID and secret were set up with. Enter the client ID and secret registered with the new server, then authorize again.',
+    );
+    this.name = 'ConnectorAuthorizationServerChangedError';
+  }
+}
+
 export interface ConnectorClient {
   clientId: string;
   clientSecret?: string;
@@ -266,7 +294,24 @@ export const resolveConnectorClient = async (params: {
   scopes?: string[];
 }): Promise<ConnectorClient> => {
   const { existing, metadata } = params;
-  if (existing.clientId && existing.scheme !== 'client_id_metadata_document') {
+  // A stored client belongs to the authorization server it was used with.
+  const serverChanged =
+    !!existing.issuer && !isSameAuthorizationServer(existing.issuer, params.authorizationServerUrl);
+  // A client the user registered stays with that server: its secret is never
+  // sent to another one. They enter the new server's client to continue.
+  if (
+    serverChanged &&
+    existing.clientId &&
+    existing.clientSecret &&
+    existing.scheme === 'pre_registration'
+  )
+    throw new ConnectorAuthorizationServerChangedError();
+  // An automatic client of the previous server is dropped and resolved again below.
+  if (
+    existing.clientId &&
+    existing.scheme !== 'client_id_metadata_document' &&
+    !(serverChanged && existing.scheme === 'dcr')
+  ) {
     return {
       clientId: existing.clientId,
       clientSecret: existing.clientSecret,

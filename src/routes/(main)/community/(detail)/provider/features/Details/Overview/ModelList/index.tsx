@@ -9,6 +9,7 @@ import urlJoin from 'url-join';
 import InlineTable from '@/components/InlineTable';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { formatPriceByCurrency, formatTokenNumber } from '@/utils/format';
 import { getTextInputUnitRate, getTextOutputUnitRate } from '@/utils/pricing';
@@ -34,10 +35,10 @@ const ModelList = memo(() => {
                 return (
                   <WorkspaceLink
                     style={{ color: 'inherit' }}
-                    to={urlJoin('/community/model', record.id)}
+                    to={urlJoin('/marketplace/model', record.id)}
                   >
                     <Flexbox horizontal align="center" gap={8}>
-                      <ModelIcon model={record.id} size={24} type={'avatar'} />
+                      <ModelIcon model={record.id} size={ICON_SIZE.xxl} type={'avatar'} />
                       <Flexbox style={{ overflow: 'hidden' }}>
                         <div style={{ fontWeight: 500 }}>{record.displayName}</div>
                         <div style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>
@@ -133,7 +134,7 @@ const ModelList = memo(() => {
                   <Flexbox horizontal align="center" gap={4} justify={'flex-end'}>
                     <WorkspaceLink
                       style={{ color: 'inherit' }}
-                      to={urlJoin('/community/model', record.id)}
+                      to={urlJoin('/marketplace/model', record.id)}
                     >
                       <ActionIcon
                         color={cssVar.colorTextDescription}

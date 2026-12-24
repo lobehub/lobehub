@@ -88,6 +88,8 @@ export interface ServerCreateAgentToolsEngineParams {
     /** Plugin IDs enabled for this agent */
     plugins?: string[];
   };
+  /** Configured connectors a custom toolset can load after explicit activation. */
+  allowedConnectorIds?: ReadonlySet<string>;
   /**
    * Whether device tools (local-system / remote-device) are allowed this turn.
    * Computed by `resolveDeviceAccessPolicy` from the caller identity:
@@ -128,7 +130,7 @@ export interface ServerCreateAgentToolsEngineParams {
    * the agent-account tool: the addresses are injected as context, so the tool
    * only ships when there is something for it to act on.
    */
-  hasIdentityAccount?: boolean;
+  hasMailAccount?: boolean;
   /** Whether an attached or agent-assigned file is previewed because it is too long to inline */
   hasOversizedFiles?: boolean;
   /** Whether the request originates from a bot conversation (auto-enables message tool) */

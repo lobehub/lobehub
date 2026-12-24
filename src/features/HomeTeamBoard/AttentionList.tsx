@@ -7,9 +7,12 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import AuthorChip from '@/features/HomeInbox/AuthorChip';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import { formatDuration } from './layout';
@@ -30,9 +33,10 @@ const styles = stylex.create({
     borderRadius: 12,
     borderStyle: 'solid',
     borderWidth: 1,
-    paddingBlock: 16,
-    paddingInline: 16,
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
   },
+  cardCompact: { paddingBlock: 12, paddingInline: 12 },
   count: { color: cssVar.colorTextTertiary, fontSize: 12 },
   // Folded: a slim column that still says how much is waiting, so putting the
   // list away never hides that something is stuck.
@@ -49,8 +53,8 @@ const styles = stylex.create({
     // folding saves no width there: the full card shows instead.
     display: { 'default': 'flex', '@media (max-width: 1100px)': 'none' },
     flexDirection: 'column',
-    gap: 12,
-    paddingBlock: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
     paddingInline: 0,
     width: '100%',
   },
@@ -87,12 +91,14 @@ const styles = stylex.create({
     textAlign: 'start',
     width: 'calc(100% + 16px)',
   },
+  itemCompact: { paddingBlock: 6 },
   meta: { flexShrink: 0, fontSize: 12, whiteSpace: 'nowrap' },
 });
 
 const Item = ({ item, now }: { item: AgentRunBoardAttentionItem; now: Date }) => {
   const { t } = useTranslation('home');
   const openDrawer = useOpenRunDrawer();
+  const { compact } = useDensity();
   const failed = item.kind === 'failed';
   const canAct = item.isMine && !failed;
   const elapsed = formatDuration(now.getTime() - item.since.getTime());
@@ -103,7 +109,7 @@ const Item = ({ item, now }: { item: AgentRunBoardAttentionItem; now: Date }) =>
       data-testid={`team-board-attention-${item.kind}`}
       disabled={!item.topicId}
       type={'button'}
-      {...stylex.props(styles.item)}
+      {...stylex.props(styles.item, compact && styles.itemCompact)}
       onClick={() =>
         openDrawer({
           agentId: item.agentId,
@@ -122,7 +128,7 @@ const Item = ({ item, now }: { item: AgentRunBoardAttentionItem; now: Date }) =>
             name={item.agentTitle ?? undefined}
             size={20}
           />
-          <Text ellipsis style={{ flex: 1 }} weight={500}>
+          <Text ellipsis fontSize={compact ? 13 : undefined} style={{ flex: 1 }} weight={500}>
             {title}
           </Text>
           {!item.isMine && <AuthorChip avatarOnly userId={item.ownerUserId} />}
@@ -173,6 +179,7 @@ const Section = ({
 
 const AttentionList = ({ items, now }: { items: AgentRunBoardAttentionItem[]; now: Date }) => {
   const { t } = useTranslation('home');
+  const { compact, tokens } = useDensity();
   const collapsed = useGlobalStore(systemStatusSelectors.teamBoardAttentionCollapsed);
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const setCollapsed = (next: boolean) =>
@@ -188,7 +195,11 @@ const AttentionList = ({ items, now }: { items: AgentRunBoardAttentionItem[]; no
   ].filter((section) => section.items.length > 0);
 
   const card = (
-    <Flexbox gap={16} {...stylex.props(styles.card)} data-testid={'team-board-attention'}>
+    <Flexbox
+      gap={tokens.sectionGap}
+      {...stylex.props(styles.card, compact && styles.cardCompact)}
+      data-testid={'team-board-attention'}
+    >
       {sections.map((section, index) => (
         <Section
           items={section.items}
@@ -233,14 +244,14 @@ const AttentionList = ({ items, now }: { items: AgentRunBoardAttentionItem[]; no
           {...stylex.props(styles.rail)}
           onClick={() => setCollapsed(false)}
         >
-          <Icon icon={PanelRightOpenIcon} size={16} />
+          <Icon icon={PanelRightOpenIcon} size={ICON_SIZE.md} />
           {counts.map(({ count, status }) => (
             <span
               data-testid={`team-board-attention-rail-${status}`}
               key={status}
               {...sx(styles.railCount, { color: RUN_STATUS_VISUALS[status].color })}
             >
-              <Icon icon={RUN_STATUS_VISUALS[status].icon} size={14} />
+              <Icon icon={RUN_STATUS_VISUALS[status].icon} size={ICON_SIZE.sm} />
               {count}
             </span>
           ))}

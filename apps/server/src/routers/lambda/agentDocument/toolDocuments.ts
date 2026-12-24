@@ -1,4 +1,10 @@
-import { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
+import {
+  DocumentLoadFormat,
+  DocumentLoadRule,
+  isLoadRuleRegexpSupported,
+  LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+  MAX_LOAD_RULE_REGEXP_LENGTH,
+} from '@lobechat/agent-templates';
 import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -11,13 +17,14 @@ import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocum
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
 
+import { assertCanUseTopicTargets } from '../_helpers/conversationResourceGuard';
 import {
   agentDocumentProcedure,
   agentDocumentProcedureWrite,
+  assertCanBindAgentDocument,
   handleAgentDocumentVfsError,
+  rethrowMissingAgentForBinding,
 } from './procedures';
-
-const MAX_RULE_REGEXP_LENGTH = 512;
 
 const toolLoadRuleSchema = z.object({
   keywordMatchMode: z.enum(['any', 'all']).optional(),
@@ -25,7 +32,11 @@ const toolLoadRuleSchema = z.object({
   maxTokens: z.number().int().min(0).optional(),
   policyLoadFormat: z.nativeEnum(DocumentLoadFormat).optional(),
   priority: z.number().int().min(0).optional(),
-  regexp: z.string().max(MAX_RULE_REGEXP_LENGTH).optional(),
+  regexp: z
+    .string()
+    .max(MAX_LOAD_RULE_REGEXP_LENGTH)
+    .refine(isLoadRuleRegexpSupported, { message: LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE })
+    .optional(),
   rule: z.nativeEnum(DocumentLoadRule).optional(),
   timeRange: z.object({ from: z.string().optional(), to: z.string().optional() }).optional(),
 });
@@ -130,7 +141,16 @@ export const toolDocumentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.agentDocumentService.associateDocument(input.agentId, input.documentId);
+      await assertCanBindAgentDocument({
+        agentId: input.agentId,
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
+      return ctx.agentDocumentService
+        .associateDocument(input.agentId, input.documentId)
+        .catch(rethrowMissingAgentForBinding);
     }),
   importFile: agentDocumentProcedureWrite
     .input(
@@ -237,6 +257,12 @@ export const toolDocumentsRouter = router({
         const topic = input.title.trim()
           ? undefined
           : await ctx.topicModel.findOwnTopicById(input.topicId);
+        // Workspace ownership matches every member's topics: the document is
+        // attached to this topic (and may copy its title), so it needs `use`.
+        await assertCanUseTopicTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [topic ?? input.topicId],
+        );
         const title = input.title.trim() || topic?.title || '';
         const doc = await ctx.agentDocumentService.createForTopic(
           input.agentId,

@@ -1,91 +1,85 @@
 'use client';
 
-import { Avatar, Block, Button, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import { isDesktopOidcClient } from '@lobechat/const';
+import { Button, Flexbox } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AuthCard from '@/features/AuthCard';
 import { useSession } from '@/libs/better-auth/auth-client';
 import type { OidcClientMetadata } from '@/types/oidc';
 
-import OAuthApplicationLogo from './OAuthApplicationLogo';
+import ConsentAccount from './Consent/ConsentAccount';
+import ConsentActions from './Consent/ConsentActions';
+import ConsentHeader from './Consent/ConsentHeader';
+import { redirectHostOf } from './Consent/scopeItems';
+import DesktopSignInNotice from './DesktopSignInNotice';
 
 interface LoginConfirmProps {
+  clientId: string;
   clientMetadata: OidcClientMetadata;
+  redirectUri?: string;
   uid: string;
 }
 
-const LoginConfirmClient = memo<LoginConfirmProps>(({ uid, clientMetadata }) => {
-  const { t } = useTranslation('oauth'); // Assuming translations are in 'oauth'
+/** Confirms that the signed-in account is the one to sign in to the client with. */
+const LoginConfirmClient = memo<LoginConfirmProps>(
+  ({ clientId, uid, clientMetadata, redirectUri }) => {
+    const { t } = useTranslation('oauth');
 
-  const clientDisplayName = clientMetadata?.clientName || 'the application';
+    const clientDisplayName = clientMetadata?.clientName || clientId;
 
-  const { data: session, isPending } = useSession();
-  const isUserStateInit = !isPending && !!session;
-  const avatar = session?.user?.image || '';
-  const nickName = session?.user?.name || '';
+    const { data: session, isPending } = useSession();
+    const isUserStateInit = !isPending && !!session;
 
-  const [isLoading, setIsLoading] = React.useState(false);
+    const [isLoading, setIsLoading] = React.useState(false);
+    const [isSwitching, setIsSwitching] = React.useState(false);
 
-  const titleText = t('login.title', { clientName: clientDisplayName });
-  const descriptionText = t('login.description', { clientName: clientDisplayName });
-  const buttonText = t('login.button'); // Or "Continue"
-
-  return (
-    <Flexbox gap={16} width={'min(100%,400px)'}>
-      <OAuthApplicationLogo
-        clientDisplayName={clientDisplayName}
-        isFirstParty={clientMetadata.isFirstParty}
-        logoUrl={clientMetadata.logo}
-      />
-      <AuthCard
-        centered
-        subtitle={descriptionText}
-        title={titleText}
-        footer={
+    return (
+      <Flexbox gap={20} style={{ paddingBlockStart: 8 }} width={'min(100%,400px)'}>
+        <ConsentHeader
+          clientDisplayName={clientDisplayName}
+          host={redirectHostOf(redirectUri)}
+          isFirstParty={clientMetadata.isFirstParty}
+          logoUrl={clientMetadata.logo}
+          title={t('login.title', { clientName: clientDisplayName })}
+        />
+        <Flexbox gap={16}>
+          <ConsentAccount
+            disabled={isLoading}
+            switching={isSwitching}
+            uid={uid}
+            onSwitch={() => setIsSwitching(true)}
+          />
+          {isDesktopOidcClient(clientId) && (
+            <DesktopSignInNotice clientDisplayName={clientDisplayName} />
+          )}
+        </Flexbox>
+        <ConsentActions>
           <form
             action="/oidc/consent"
             method="post"
             style={{ width: '100%' }}
             onSubmit={() => setIsLoading(true)}
           >
-            {/* Adjust action URL */}
             <input name="uid" type="hidden" value={uid} />
             <input name="consent" type="hidden" value="accept" />
-            {/* Single confirmation button */}
             <Button
               block
               data-testid="oauth-consent-accept"
-              disabled={!isUserStateInit}
+              disabled={!isUserStateInit || isSwitching}
               htmlType="submit"
               loading={isLoading}
               size="large"
-              type="primary"
+              variant="primary"
             >
-              {buttonText}
+              {t('login.button')}
             </Button>
           </form>
-        }
-      >
-        <Block padding={16} variant={'outlined'}>
-          {isUserStateInit ? (
-            <Flexbox horizontal align={'center'} gap={16}>
-              <Avatar alt={nickName || ''} avatar={avatar} shape={'square'} size={40} />
-              <Text fontSize={18} weight={500}>
-                {nickName}
-              </Text>
-            </Flexbox>
-          ) : (
-            <Flexbox horizontal gap={16}>
-              <Skeleton.Avatar shape={'square'} size={40} />
-              <Skeleton height={36} />
-            </Flexbox>
-          )}
-        </Block>
-      </AuthCard>
-    </Flexbox>
-  );
-});
+        </ConsentActions>
+      </Flexbox>
+    );
+  },
+);
 
 LoginConfirmClient.displayName = 'LoginConfirmClient';
 

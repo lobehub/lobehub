@@ -3,33 +3,32 @@
 import { Flexbox } from '@lobehub/ui';
 import {
   ClipboardListIcon,
+  FrameIcon,
   HardDriveIcon,
   HouseIcon,
   LibraryBigIcon,
   type LucideIcon,
-  ServerIcon,
 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { useBusinessResourceCategories } from '@/business/client/features/ResourceCategories';
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { useArtboardFeature } from '@/features/Artboard/useArtboardFeature';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import {
+  ARTBOARDS_PATH,
   type DocsSection,
   DRIVE_PATH,
   LIBRARY_INDEX_PATH,
   resolveDocsSection,
   RESOURCE_HOME_PATH,
-  SANDBOX_STORAGE_PATH,
   WORKS_PATH,
 } from '../../paths';
 
@@ -42,8 +41,8 @@ interface SectionItem {
 
 /**
  * The Docs sections. Each owns a clearly separate pool — recent activity,
- * every uploaded file, the cloud sandbox's drives, libraries, Agent output —
- * instead of one mixed list of file types, libraries and business entities.
+ * every uploaded file, libraries, artboards, Agent output — instead of one
+ * mixed list of file types, libraries and business entities.
  */
 const CategoryMenu = memo(() => {
   const { t } = useTranslation('file');
@@ -59,36 +58,31 @@ const CategoryMenu = memo(() => {
     location.pathname,
     businessCategories.map((category) => category.url),
   );
-
-  // A workspace always has sandbox drives; a personal account has one only
-  // where the drive service runs — a self-hosted deployment has none.
-  const workspaceId = useActiveWorkspaceId();
-  const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const showSandboxStorage = !!workspaceId || enableBusinessFeatures;
+  const { enabled: showArtboards } = useArtboardFeature();
 
   const items = useMemo<SectionItem[]>(
     () => [
       { icon: HouseIcon, key: 'home', title: t('docs.section.home'), url: RESOURCE_HOME_PATH },
       { icon: HardDriveIcon, key: 'drive', title: t('docs.section.drive'), url: DRIVE_PATH },
-      ...(showSandboxStorage
-        ? [
-            {
-              icon: ServerIcon,
-              key: 'sandboxStorage' as const,
-              title: t('docs.section.sandboxStorage'),
-              url: SANDBOX_STORAGE_PATH,
-            },
-          ]
-        : []),
       {
         icon: LibraryBigIcon,
         key: 'library',
         title: t('docs.section.library'),
         url: LIBRARY_INDEX_PATH,
       },
+      ...(showArtboards
+        ? [
+            {
+              icon: FrameIcon,
+              key: 'artboards' as const,
+              title: t('docs.section.artboards'),
+              url: ARTBOARDS_PATH,
+            },
+          ]
+        : []),
       { icon: ClipboardListIcon, key: 'works', title: t('docs.section.works'), url: WORKS_PATH },
     ],
-    [showSandboxStorage, t],
+    [showArtboards, t],
   );
 
   return (

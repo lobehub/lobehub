@@ -11,10 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const run = promisify(execFile);
 
-// A V8 heap flag of the PARENT process (CLI or NODE_OPTIONS) overrides `resourceLimits` of every
-// worker (Node docs, `new Worker` > `resourceLimits`). It has to be a real parent process: the
-// flag is read at process start, so setting `process.env` inside this test would prove nothing.
-// The runner is bundled once and driven in a child `node`, started with the flags under test.
+// Exercise real parent startup flags and check the heap seen by each child.
 const RUNNER = fileURLToPath(new URL('./runner.ts', import.meta.url));
 const BUDGET_MB = 768;
 
@@ -43,15 +40,15 @@ const outcome = async (promise) => {
 })();
 `;
 
-// What a parser would see: the heap limit of its thread, reported after the marker is written.
+// What a parser would see: the heap limit of its process, reported after the marker is written.
 const SCENARIOS = `
 import { appendFileSync } from 'node:fs';
 import v8 from 'node:v8';
-import { parentPort, workerData as job } from 'node:worker_threads';
+const job = await new Promise(resolve => process.once('message', resolve));
 
 appendFileSync(job.marker, 'x');
 if (job.scenario === 'oom') { const hold = []; for (;;) hold.push(new Array(100000).fill('x'.repeat(16))); }
-parentPort.postMessage({ type: 'result', value: v8.getHeapStatistics().heap_size_limit / 1048576 });
+process.send({ type: 'result', value: v8.getHeapStatistics().heap_size_limit / 1048576 });
 `;
 
 let dir: string;
@@ -95,7 +92,7 @@ describe('parent V8 heap flags vs the worker memory budget', () => {
   it('runs with the configured heap when the parent sets no heap flag, and recovers from OOM', async () => {
     const { marker, results } = await spawnDriver({}, '64');
 
-    // Young generation is on top of the old generation budget; both runs are the same bounded thread.
+    // Young generation is on top of the old generation budget; both runs are the same heap budget.
     expect(results[0].value).toBeGreaterThan(BUDGET_MB);
     expect(results[0].value).toBeLessThan(BUDGET_MB + 400);
     expect(results[1].value).toBe(results[0].value);
@@ -114,78 +111,17 @@ describe('parent V8 heap flags vs the worker memory budget', () => {
     ['NODE_OPTIONS --max-old-space-size', { nodeOptions: '--max-old-space-size=4096' }],
     ['NODE_OPTIONS --max_old_space_size', { nodeOptions: '--max_old_space_size=4096' }],
     ['CLI --max-heap-size', { args: ['--max-heap-size=4096'] }],
+    ['CLI small heap', { args: ['--max_old_space_size=256'] }],
+    ['NODE_OPTIONS small heap', { nodeOptions: '--max-old-space-size=256' }],
   ])(
-    'refuses before loading any parser when the parent has %s above the budget',
+    'isolates the worker budget from %s',
     async (_, flags) => {
       const { marker, results } = await spawnDriver(flags);
-
-      for (const result of results.slice(0, 2)) {
-        expect(result).toMatchObject({ code: 'START_FAILED' });
-        expect(result.message).toMatch(/--max-old-space-size/);
-      }
-      // The scenario (the parser entry) never ran, the slot is free and the queue still moves.
-      expect(existsSync(marker)).toBe(false);
-      expect(results[2]).toEqual({ active: 0, queued: 0 });
-    },
-    60_000,
-  );
-
-  it.each([
-    ['equal to the budget', { nodeOptions: `--max-old-space-size=${BUDGET_MB}` }, 768],
-    ['smaller than the budget', { nodeOptions: '--max-old-space-size=256' }, 256],
-    ['smaller, as CLI', { args: ['--max_old_space_size=256'] }, 256],
-  ])(
-    'keeps working when the parent flag is %s (the heap is not larger)',
-    async (_, flags, mb) => {
-      const { marker, results } = await spawnDriver(flags);
-
-      expect(results[0].value).toBeGreaterThanOrEqual(mb);
-      expect(results[0].value).toBeLessThan(mb + 400);
+      expect(results[0].value).toBeGreaterThanOrEqual(BUDGET_MB);
+      expect(results[0].value).toBeLessThan(BUDGET_MB + 400);
       expect(results[1].value).toBe(results[0].value);
       expect(existsSync(marker)).toBe(true);
-    },
-    60_000,
-  );
-
-  // Node versions differ in which heap option forms they accept. An accepted form must fail
-  // closed in the runner (START_FAILED, parser never started); otherwise Node must reject the
-  // specific option at startup, rather than crash or time out.
-  it.each([
-    [
-      'CLI --max-old-space-size (space-separated)',
-      { args: ['--max-old-space-size', '4096'] },
-      /bad option: --max-old-space-size(?:\s|$)/,
-    ],
-    [
-      'NODE_OPTIONS --max-old-space-size (space-separated)',
-      { nodeOptions: '--max-old-space-size 4096' },
-      /bad option: --max-old-space-size(?:\s|$)/,
-    ],
-    [
-      'NODE_OPTIONS --max-heap-size',
-      { nodeOptions: '--max-heap-size=4096' },
-      /--max-heap-size=? is not allowed in NODE_OPTIONS/,
-    ],
-  ])(
-    'never starts a parser with a larger heap for version-dependent option forms (%s)',
-    async (_, flags, rejection) => {
-      const outcome = await spawnDriver(flags).then(
-        (value) => ({ value }),
-        (error: { code?: number; signal?: string | null; stderr?: string }) => ({ error }),
-      );
-
-      if ('error' in outcome) {
-        // Node rejected the flag itself: an actual option error, not a crash from something else.
-        expect(outcome.error.code).toBe(9);
-        expect(outcome.error.signal).toBeNull();
-        expect(outcome.error.stderr).toMatch(rejection);
-        return;
-      }
-      for (const result of outcome.value.results.slice(0, 2)) {
-        expect(result).toMatchObject({ code: 'START_FAILED' });
-        expect(result.message).toMatch(/--max-old-space-size/);
-      }
-      expect(existsSync(outcome.value.marker)).toBe(false);
+      expect(results[2]).toEqual({ active: 0, queued: 0 });
     },
     60_000,
   );

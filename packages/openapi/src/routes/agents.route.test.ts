@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agents, users } from '@/database/schemas';
+import { agents, trashItems, users } from '@/database/schemas';
 
 const db = await getTestDB();
 
@@ -19,6 +19,9 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 const { default: AgentRoutes } = await import('./agents.route');
+const { default: TrashRoutes } = await import('./trash.route');
+const { AgentDetailSchema, AgentListSchema, AgentSchema } = await import('../types/agent.type');
+const { DeletedResourceSchema } = await import('../types/common.type');
 
 const USER = 'personal-agent-user';
 
@@ -29,6 +32,7 @@ const request = (path: string, init: { body?: unknown; method?: string } = {}) =
     c.set('userId' as never, USER as never);
     await next();
   });
+  app.route('/trash', TrashRoutes);
   app.route('/', AgentRoutes);
 
   return app.request(path, {
@@ -42,6 +46,7 @@ const request = (path: string, init: { body?: unknown; method?: string } = {}) =
 const json = async (res: Response) => ((await res.json()) as { data: any }).data;
 
 beforeEach(async () => {
+  await db.delete(trashItems);
   await db.delete(agents);
   await db.delete(users);
   await db.insert(users).values({ id: USER });
@@ -54,6 +59,7 @@ describe('personal agents', () => {
     expect(res.status).toBe(200);
     const agent = await json(res);
     expect(agent.personal).toBe(true);
+    expect(() => AgentSchema.parse(agent)).not.toThrow();
 
     const [row] = await db.select().from(agents).where(eq(agents.id, agent.id));
     expect(row.metadata).toEqual({ personal: true });
@@ -63,6 +69,21 @@ describe('personal agents', () => {
     const agent = await json(await request('/', { body: { title: 'Writer' }, method: 'POST' }));
 
     expect(agent.personal).toBe(false);
+  });
+
+  it('returns the starter tools on create and keeps an explicit opt-out on subsequent reads', async () => {
+    const agent = await json(await request('/', { body: { title: 'Writer' }, method: 'POST' }));
+    expect(agent.plugins.map((plugin: { identifier: string }) => plugin.identifier)).toEqual([
+      'lobe-image-generation',
+      'builtin-video-generation',
+      'lobe-agent-documents',
+      'lobe-agent',
+    ]);
+
+    const plugins = [{ identifier: 'lobe-image-generation', mode: 'disabled' }];
+    const updated = await request(`/${agent.id}`, { body: { plugins }, method: 'PATCH' });
+    expect(updated.status).toBe(200);
+    expect((await json(await request(`/${agent.id}`))).plugins).toEqual(plugins);
   });
 
   it('filters the list by personal', async () => {
@@ -77,6 +98,7 @@ describe('personal agents', () => {
     expect(personal.total).toBe(1);
     expect(others.agents.map((agent: any) => agent.title)).toEqual(['Writer']);
     expect(all.total).toBe(2);
+    expect(() => AgentListSchema.parse(all)).not.toThrow();
   });
 
   it('treats a non-boolean metadata.personal as not personal instead of failing', async () => {
@@ -105,6 +127,7 @@ describe('personal agents', () => {
 
     expect(copy.id).not.toBe(agent.id);
     expect(copy.personal).toBe(true);
+    expect(() => AgentDetailSchema.parse(copy)).not.toThrow();
     expect((await json(await request('/?personal=true'))).total).toBe(2);
   });
 
@@ -133,5 +156,91 @@ describe('personal agents', () => {
 
     const [row] = await db.select().from(agents).where(eq(agents.id, agent.id));
     expect(row.metadata).toEqual({ personal: false, source: 'import' });
+  });
+});
+
+describe('agent detail and deletion', () => {
+  it('returns the agent with its mounted knowledge', async () => {
+    const agent = await json(await request('/', { body: { title: 'Writer' }, method: 'POST' }));
+
+    const res = await request(`/${agent.id}`);
+    expect(res.status).toBe(200);
+    const detail = await json(res);
+    expect(detail).toMatchObject({ files: [], id: agent.id, knowledgeBases: [] });
+    expect(() => AgentDetailSchema.parse(detail)).not.toThrow();
+  });
+
+  it('answers a delete with the id that is now gone', async () => {
+    const agent = await json(await request('/', { body: { title: 'Doomed' }, method: 'POST' }));
+
+    const res = await request(`/${agent.id}`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    const deleted = await json(res);
+    expect(deleted).toEqual({ deleted: true, id: agent.id });
+    expect(() => DeletedResourceSchema.parse(deleted)).not.toThrow();
+    expect((await request(`/${agent.id}`)).status).toBe(404);
+    expect((await request(`/${agent.id}`, { method: 'DELETE' })).status).toBe(404);
+  });
+
+  it('moves a deleted agent to the trash, from where it restores', async () => {
+    const agent = await json(await request('/', { body: { title: 'Binned' }, method: 'POST' }));
+    expect((await request(`/${agent.id}`, { method: 'DELETE' })).status).toBe(200);
+
+    // Stamped, not dropped: the row is still there for a restore.
+    const [row] = await db.select().from(agents).where(eq(agents.id, agent.id));
+    expect(row.deletedAt).toBeTruthy();
+
+    const bin = await json(await request('/trash'));
+    const item = bin.items.find((entry: any) => entry.resourceId === agent.id);
+    expect(item).toMatchObject({ resourceType: 'agent', title: 'Binned' });
+
+    const restored = await request('/trash/restore', { body: { ids: [item.id] }, method: 'POST' });
+    expect(restored.status).toBe(200);
+    expect((await json(restored)).restored.map((entry: any) => entry.resourceId)).toEqual([
+      agent.id,
+    ]);
+    expect((await request(`/${agent.id}`)).status).toBe(200);
+  });
+});
+
+describe('agent list pagination', () => {
+  const seed = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      await request('/', { body: { title: `Agent ${i}` }, method: 'POST' });
+    }
+  };
+  const titles = (page: { agents: { title: string }[] }) => page.agents.map((agent) => agent.title);
+
+  it('reports hasMore and a nextCursor that fetches the next offset', async () => {
+    await seed(3);
+
+    const first = await json(await request('/?limit=2'));
+    expect(first).toMatchObject({ hasMore: true, total: 3 });
+    expect(first.agents).toHaveLength(2);
+    expect(() => AgentListSchema.parse(first)).not.toThrow();
+
+    const second = await json(
+      await request(`/?limit=2&cursor=${encodeURIComponent(first.nextCursor)}`),
+    );
+    expect(second).toMatchObject({ hasMore: false, nextCursor: null, total: 3 });
+    expect(second.agents).toHaveLength(1);
+    expect(new Set([...titles(first), ...titles(second)]).size).toBe(3);
+  });
+
+  it('still honors the deprecated page/pageSize and matches the cursor pages', async () => {
+    await seed(3);
+
+    const byCursor = await json(await request('/?limit=2'));
+    const next = await json(await request(`/?limit=2&cursor=${byCursor.nextCursor}`));
+    const byPage = await json(await request('/?page=2&pageSize=2'));
+
+    expect(titles(byPage)).toEqual(titles(next));
+    expect(byPage).toMatchObject({ hasMore: false, nextCursor: null, total: 3 });
+  });
+
+  it('rejects a cursor it did not issue', async () => {
+    const res = await request('/?cursor=garbage');
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ code: 'validation_error' });
   });
 });

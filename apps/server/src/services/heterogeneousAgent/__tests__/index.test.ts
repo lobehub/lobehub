@@ -10,11 +10,7 @@ import type { AgentHook, SerializedHook } from '@/server/services/agentRuntime/h
 import * as verifyService from '@/server/services/verify';
 
 import type { HeterogeneousPersistenceHandler } from '..';
-import {
-  HeterogeneousAgentService,
-  normalizeHeterogeneousFinishError,
-  StaleHeteroOperationError,
-} from '..';
+import { HeterogeneousAgentService, StaleHeteroOperationError } from '..';
 import { HeteroTraceRecorder } from '../HeteroTraceRecorder';
 
 // Force queue/production mode so the terminal funnel takes the serialized-webhook
@@ -123,87 +119,6 @@ const queuedFinishInput = (): Parameters<HeterogeneousAgentService['heteroFinish
 });
 
 describe('HeterogeneousAgentService', () => {
-  describe('normalizeHeterogeneousFinishError', () => {
-    it('enriches a flattened weekly limit with the stable quota fields', () => {
-      expect(
-        normalizeHeterogeneousFinishError('claude-code', {
-          message: "You've hit your weekly limit · resets 10pm (Asia/Shanghai)",
-          type: 'AgentRuntimeError',
-        }),
-      ).toMatchObject({
-        errorRef: 'H2001',
-        attribution: 'user',
-        retryable: false,
-        body: { agentType: 'claude-code', code: 'rate_limit', details: { kind: 'usage_limit' } },
-      });
-    });
-
-    it('turns a Kimi Code quota exit into the rate-limit guide instead of a JSON card', () => {
-      // Verbatim stderr from a real run: Kimi Code reports a spent weekly
-      // window through `provider.auth_error`, and used to land as the generic
-      // AgentRuntimeError catch-all with no reset / schedule / transfer action.
-      expect(
-        normalizeHeterogeneousFinishError('kimi-code', {
-          message:
-            "error: failed to run prompt: provider.auth_error: 403 You've reached your weekly (7-day) usage limit. Your quota will reset when the current 7-day window ends. To continue now, purchase extra usage or upgrade your plan: https://www.kimi.com/membership/subscription?tab=quota",
-          type: 'AgentRuntimeError',
-        }),
-      ).toMatchObject({
-        attribution: 'user',
-        category: 'quota',
-        countAsFailure: false,
-        errorRef: 'H2001',
-        body: {
-          agentType: 'kimi-code',
-          code: 'rate_limit',
-          details: { kind: 'usage_limit' },
-          rateLimitInfo: { rateLimitType: 'seven_day', status: 'rejected' },
-        },
-      });
-    });
-
-    it('classifies a flattened Claude Code login failure for the frontend status guide', () => {
-      expect(
-        normalizeHeterogeneousFinishError('claude-code', {
-          message: 'Not logged in · Please run /login',
-          type: 'AgentRuntimeError',
-        }),
-      ).toMatchObject({
-        body: {
-          agentType: 'claude-code',
-          code: 'auth_required',
-          stderr: 'Not logged in · Please run /login',
-        },
-        errorRef: 'H1001',
-        type: 'AgentRuntimeError',
-      });
-    });
-
-    it('classifies auth details nested in a flattened error body', () => {
-      expect(
-        normalizeHeterogeneousFinishError('claude-code', {
-          body: { stderr: 'Not logged in. Please run /login' },
-          message: 'Agent execution failed',
-          type: 'AgentRuntimeError',
-        }),
-      ).toMatchObject({ body: { agentType: 'claude-code', code: 'auth_required' } });
-    });
-
-    it('preserves an existing structured status-guide error', () => {
-      const error = {
-        body: {
-          agentType: 'claude-code',
-          code: 'auth_required',
-          message: 'existing',
-        },
-        message: 'existing',
-        type: 'AgentRuntimeError',
-      };
-
-      expect(normalizeHeterogeneousFinishError('claude-code', error)).toMatchObject(error);
-    });
-  });
-
   describe('heteroIngest', () => {
     it('refreshes the durable operation lease before accepting a batch', async () => {
       const { agentOperationModel, persistenceHandler, service } = createService();
@@ -230,7 +145,7 @@ describe('HeterogeneousAgentService', () => {
           operationId: 'op-1',
           topicId: 'topic-1',
         }),
-      ).resolves.toEqual({ accepted: true });
+      ).resolves.toEqual({ accepted: true, capabilities: ['text-splice'] });
     });
 
     it('reports and records a refusal when the operation lost its lease', async () => {
@@ -345,13 +260,10 @@ describe('HeterogeneousAgentService', () => {
       ).rejects.toThrow('redis down');
     });
 
-    it('republishes nothing and skips the trace fold when an identical batch is redelivered', async () => {
+    it('republishes nothing when an identical batch is redelivered', async () => {
       // Response lost after a fully successful attempt → the CLI BatchIngester
-      // redelivers the same batch. Live subscribers must not see duplicates,
-      // and the execution-trace snapshot must not double-fold.
-      const appendBatch = vi
-        .spyOn(HeteroTraceRecorder.prototype, 'appendBatch')
-        .mockResolvedValue();
+      // redelivers the same batch. Live subscribers must not see duplicates
+      // (the trace side lives in ingestTrace.test.ts).
       const { manager, published, service } = createService();
       const events: AgentStreamEvent[] = [
         buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'hi' }),
@@ -365,8 +277,6 @@ describe('HeterogeneousAgentService', () => {
 
       expect(manager.publishStreamEvent).toHaveBeenCalledTimes(2);
       expect(published).toHaveLength(2);
-      expect(appendBatch).toHaveBeenCalledTimes(1);
-      appendBatch.mockRestore();
     });
 
     it('a retried batch resumes publishing from the first unpublished event (no duplicates, no loss)', async () => {
@@ -374,9 +284,6 @@ describe('HeterogeneousAgentService', () => {
       // latched, the tail is not. The retry must publish ONLY the tail —
       // republishing the head would duplicate live events, skipping the tail
       // would lose them.
-      const appendBatch = vi
-        .spyOn(HeteroTraceRecorder.prototype, 'appendBatch')
-        .mockResolvedValue();
       const published: any[] = [];
       let failOnSecondPublish = true;
       const manager: Partial<IStreamEventManager> = {
@@ -412,9 +319,6 @@ describe('HeterogeneousAgentService', () => {
         'stream_chunk',
         'agent_runtime_end',
       ]);
-      // The recorder folds once — on the attempt that delivered new events.
-      expect(appendBatch).toHaveBeenCalledTimes(1);
-      appendBatch.mockRestore();
     });
 
     it('persists before publishing — DB is the source of truth fetchAndReplace reads', async () => {
@@ -700,7 +604,12 @@ describe('HeterogeneousAgentService', () => {
         topicId: 'topic-1',
       });
 
-      expect(topicModel.settleRunningOperation).toHaveBeenCalledWith('topic-1', 'op-old');
+      expect(topicModel.settleRunningOperation).toHaveBeenCalledWith(
+        'topic-1',
+        'op-old',
+        undefined,
+        { settleWaitingForHuman: true },
+      );
       expect(topicModel.updateMetadata).not.toHaveBeenCalled();
       expect(settleRunningSpy).toHaveBeenCalledWith('op-old', 'done');
       expect(published).toHaveLength(1);
@@ -780,18 +689,25 @@ describe('HeterogeneousAgentService', () => {
     it('routes the terminal transition through CompletionLifecycle with backfilled model/provider', async () => {
       const { service } = createService({ operationId: 'op-verify-align' });
 
-      const finalizeSpy = vi.spyOn(HeteroTraceRecorder.prototype, 'finalize').mockResolvedValue({
-        llmCalls: 3,
-        model: 'claude-opus-4-8',
-        provider: 'anthropic',
-        stepCount: 5,
-        toolCalls: 2,
-        totalCost: 0.12,
-        totalInputTokens: 100,
-        totalOutputTokens: 200,
-        totalTokens: 300,
-        traceS3Key: 'trace-key',
-      } as any);
+      const finalizeSpy = vi
+        .spyOn(HeteroTraceRecorder.prototype, 'prepareFinalize')
+        .mockResolvedValue({
+          cleanup: async () => {},
+          commit: async () => true,
+          totals: {
+            llmCalls: 3,
+            model: 'claude-opus-4-8',
+            provider: 'anthropic',
+            stepCount: 5,
+            toolCalls: 2,
+            totalCost: 0.12,
+            totalInputTokens: 100,
+            totalOutputTokens: 200,
+            totalTokens: 300,
+            traceS3Key: 'trace-key',
+          },
+          upload: async () => true,
+        } as any);
       const dispatchSpy = vi
         .spyOn(CompletionLifecycle.prototype, 'dispatchHooks')
         .mockResolvedValue();

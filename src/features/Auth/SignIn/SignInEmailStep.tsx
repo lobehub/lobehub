@@ -16,6 +16,7 @@ import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthIcons from '@/components/AuthIcons';
+import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
 import AuthAgreement from '@/features/AuthShell/AuthAgreement';
 
@@ -40,8 +41,19 @@ const PROVIDER_ICON_STYLE: CSSProperties = {
 };
 
 // Turn a provider id into a display name, e.g. "google" -> "Google".
-const getProviderName = (provider: string) =>
+export const getProviderName = (provider: string) =>
   provider.toLowerCase().replaceAll(/(^|[_-])([a-z])/g, (_, __, c) => c.toUpperCase());
+
+/** "Continue with Google", localized when the provider has a translated label. */
+export const getProviderLabel = (
+  provider: string,
+  t: (key: string, options: { defaultValue: string }) => string,
+) => {
+  const normalized = getProviderName(provider);
+  const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
+  const key = `betterAuth.signin.continueWith${normalizedKey}`;
+  return t(key, { defaultValue: `Continue with ${normalized}` });
+};
 
 export interface SignInEmailStepProps {
   agreementChecked: boolean;
@@ -56,9 +68,13 @@ export interface SignInEmailStepProps {
   onResetEmail: () => void;
   onSetPassword: () => void;
   onSocialSignIn: (provider: string) => void;
+  /** Why sending the "set a password" email failed, shown under the social-only hint */
+  sendError?: string;
   serverConfigInit: boolean;
   sessionExpired?: boolean;
   setAgreementChecked: (checked: boolean) => void;
+  /** Provider whose sign-in just failed; explained under the provider buttons */
+  socialErrorProvider?: string | null;
   socialLoading: string | null;
 }
 
@@ -71,9 +87,11 @@ export const SignInEmailStep = ({
   lastAuthProvider,
   loading,
   oAuthSSOProviders,
+  sendError,
   serverConfigInit,
   sessionExpired,
   setAgreementChecked,
+  socialErrorProvider,
   socialLoading,
   onGoToSignup,
   onResetEmail,
@@ -94,13 +112,6 @@ export const SignInEmailStep = ({
       </Text>
     </Divider>
   );
-
-  const getProviderLabel = (provider: string) => {
-    const normalized = getProviderName(provider);
-    const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
-    const key = `betterAuth.signin.continueWith${normalizedKey}`;
-    return t(key, { defaultValue: `Continue with ${normalized}` });
-  };
 
   // Config is injected synchronously via window.__SERVER_CONFIG__, so the email
   // form is the primary path unless the account is social-only.
@@ -124,19 +135,19 @@ export const SignInEmailStep = ({
               <Button
                 block
                 htmlType="button"
-                icon={<Icon icon={AuthIcons(provider, 18)} />}
+                icon={<Icon icon={AuthIcons(provider, '1em')} />}
                 key={provider}
                 loading={socialLoading === provider}
                 size="large"
                 styles={{ icon: PROVIDER_ICON_STYLE }}
-                type="fill"
+                variant="secondary"
                 onClick={() =>
                   continueWithAgreement(() => {
                     onSocialSignIn(provider);
                   })
                 }
               >
-                {getProviderLabel(provider)}
+                {getProviderLabel(provider, t)}
               </Button>
             );
             const showLastUsed =
@@ -156,6 +167,13 @@ export const SignInEmailStep = ({
               button
             );
           })}
+          {socialErrorProvider && (
+            <InlineErrorText>
+              {t('betterAuth.signin.socialFailed', {
+                provider: getProviderName(socialErrorProvider),
+              })}
+            </InlineErrorText>
+          )}
           {showEmailForm && divider}
         </Flexbox>
       )}
@@ -186,7 +204,7 @@ export const SignInEmailStep = ({
             />
           </Form.Field>
           <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-          <Button block htmlType="submit" loading={loading} size="large" type="primary">
+          <Button block htmlType="submit" loading={loading} size="large" variant="primary">
             {t('betterAuth.signin.nextStep')}
           </Button>
         </Form>
@@ -216,6 +234,9 @@ export const SignInEmailStep = ({
             </>
           }
         />
+      )}
+      {isSocialOnly && sendError && (
+        <InlineErrorText style={{ marginTop: 12 }}>{sendError}</InlineErrorText>
       )}
       {isSocialOnly && (
         <Text align={'center'} fontSize={13} style={{ marginTop: 12 }} type={'secondary'}>

@@ -1,14 +1,11 @@
+import { isCanvasAddonName } from '@lobechat/canvas/runtime';
 import manifestUrl from 'virtual:canvas-runtime';
 
 import { CanvasRuntimeManager } from './CanvasRuntimeManager';
 import { createCanvasRuntimeSource } from './CanvasRuntimeSource';
 
 const manager = new CanvasRuntimeManager((signal) =>
-  createCanvasRuntimeSource(
-    new URL(manifestUrl, window.location.href),
-    signal,
-    import.meta.env.VITE_VERCEL_DEPLOYMENT_ID,
-  ),
+  createCanvasRuntimeSource(new URL(manifestUrl, window.location.href), signal),
 );
 
 const frames = new WeakMap<HTMLIFrameElement, { detach: () => void; resume: () => void }>();
@@ -37,7 +34,7 @@ export const attachCanvasRuntime = (
       return;
     if (event.data.type === 'load-addon' && event.data.instanceId === instanceId) {
       const { name, requestId } = event.data;
-      if ((name !== 'highlight' && name !== 'mermaid') || typeof requestId !== 'number') return;
+      if (!isCanvasAddonName(name) || typeof requestId !== 'number') return;
       const nextId = instanceId;
       void lease
         .loadAddon(name)

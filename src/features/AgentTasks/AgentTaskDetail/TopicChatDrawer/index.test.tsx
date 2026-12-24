@@ -4,25 +4,43 @@
 import type { TaskDetailActivity } from '@lobechat/types';
 import { fireEvent, render } from '@testing-library/react';
 import type { CSSProperties, ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 
 import TopicChatDrawer, { TopicChatDrawerBody } from './index';
 
+interface CapturedMenuItem {
+  children?: CapturedMenuItem[];
+  disabled?: boolean;
+  key?: string;
+  label?: ReactNode;
+  onClick?: () => void;
+  type?: string;
+}
+
 const mocks = vi.hoisted(() => ({
+  dropdownItems: [] as CapturedMenuItem[],
   agentState: {
     agentMap: {},
     useHydrateAgentConfig: vi.fn(),
   },
+  appOrigin: 'https://app.example.com',
   chatState: {
     closeArtifact: vi.fn(),
+    closeFilePreview: vi.fn(),
     clearPortalStack: vi.fn(),
     dbMessagesMap: {
       'topic-chat-key': [{ id: 'message-1' }],
     } as Record<string, { id: string }[]>,
     messagesMap: {} as Record<string, { id: string }[]>,
-    portalStack: [] as { artifact?: { id: string }; taskId?: string; type: string }[],
+    portalStack: [] as {
+      artifact?: { id: string };
+      file?: { fileId: string };
+      sourceTopicId?: string;
+      taskId?: string;
+      type: string;
+    }[],
     replaceMessages: vi.fn(),
     showPortal: false,
     topicDataMap: {},
@@ -33,6 +51,8 @@ const mocks = vi.hoisted(() => ({
     reason: 'requires member',
   },
   navigate: vi.fn(),
+  openTrustedExternalUrl: vi.fn(),
+  workspaceSlug: undefined as string | undefined,
   serverConfigState: {
     serverConfig: {
       enableBusinessFeatures: false,
@@ -73,24 +93,21 @@ const serializeSize = (size: unknown) =>
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   copyToClipboard: vi.fn(),
-  DropdownMenu: ({
-    children,
-    items,
-  }: {
-    children?: ReactNode;
-    items?: { key: string; label?: ReactNode; onClick?: () => void; type?: string }[];
-  }) => (
-    <>
-      {children}
-      {items?.map((item) =>
-        item.type === 'divider' ? null : (
-          <button key={item.key} onClick={item.onClick}>
-            {item.label}
-          </button>
-        ),
-      )}
-    </>
-  ),
+  DropdownMenu: ({ children, items }: { children?: ReactNode; items?: CapturedMenuItem[] }) => {
+    mocks.dropdownItems = items ?? [];
+    return (
+      <>
+        {children}
+        {items?.map((item) =>
+          item.type === 'divider' ? null : (
+            <button key={item.key} onClick={item.onClick}>
+              {item.label}
+            </button>
+          ),
+        )}
+      </>
+    );
+  },
   ActionIcon: ({
     disabled,
     icon,
@@ -166,13 +183,6 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
     ) : null,
 }));
 
-vi.mock('next/dynamic', () => ({
-  default: () =>
-    function DynamicComponent({ children }: { children?: ReactNode }) {
-      return <>{children}</>;
-    },
-}));
-
 vi.mock('@/features/Conversation/ChatList', () => ({
   default: () => <div data-testid="chat-list" />,
 }));
@@ -205,6 +215,18 @@ vi.mock('@/features/ShareModal', () => ({
 
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => mocks.navigate,
+}));
+
+vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
+  useActiveWorkspaceSlug: () => mocks.workspaceSlug,
+}));
+
+vi.mock('@/hooks/useAppOrigin', () => ({
+  useAppOrigin: () => mocks.appOrigin,
+}));
+
+vi.mock('@/utils/openTrustedExternalUrl', () => ({
+  openTrustedExternalUrl: mocks.openTrustedExternalUrl,
 }));
 
 vi.mock('@/hooks/useGatewayReconnect', () => ({
@@ -269,6 +291,7 @@ vi.mock('./FeedbackInput', () => ({
 
 describe('TopicChatDrawer', () => {
   beforeEach(() => {
+    mocks.dropdownItems = [];
     mocks.agentState.useHydrateAgentConfig.mockClear();
     mocks.chatState.replaceMessages.mockClear();
     mocks.chatState.portalStack = [];
@@ -277,12 +300,19 @@ describe('TopicChatDrawer', () => {
     mocks.chatState.closeArtifact.mockImplementation(() => {
       mocks.chatState.portalStack = mocks.chatState.portalStack.slice(0, -1);
     });
+    mocks.chatState.closeFilePreview.mockClear();
+    mocks.chatState.closeFilePreview.mockImplementation(() => {
+      mocks.chatState.portalStack = mocks.chatState.portalStack.slice(0, -1);
+    });
     mocks.chatState.clearPortalStack.mockClear();
     mocks.chatState.clearPortalStack.mockImplementation(() => {
       mocks.chatState.portalStack = [];
       mocks.chatState.showPortal = false;
     });
     mocks.navigate.mockClear();
+    mocks.openTrustedExternalUrl.mockClear();
+    mocks.appOrigin = 'https://app.example.com';
+    mocks.workspaceSlug = undefined;
     mocks.taskState.closeTopicDrawer.mockClear();
     mocks.taskState.activeTopicDrawerFocusRequest = undefined;
     mocks.taskState.activeTopicDrawerTopicId = 'topic-1';
@@ -296,6 +326,10 @@ describe('TopicChatDrawer', () => {
     mocks.permission.allowed = true;
     mocks.serverConfigState.serverConfig.enableBusinessFeatures = false;
     vi.mocked(useGatewayReconnect).mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   // The run drawer also mounts on the home inbox, where the chat store has no
@@ -571,6 +605,103 @@ describe('TopicChatDrawer', () => {
     expect(view.getByTestId('chat-list')).toBeInTheDocument();
     expect(view.queryByTestId('artifact-portal')).not.toBeInTheDocument();
     expect(mocks.taskState.closeTopicDrawer).not.toHaveBeenCalled();
+  });
+
+  it('shows a file preview opened from its run inside the drawer instead of behind it', () => {
+    mocks.chatState.portalStack = [
+      { file: { fileId: 'file_1' }, sourceTopicId: 'topic-1', type: 'filePreview' },
+    ];
+    mocks.chatState.showPortal = true;
+
+    const view = render(<TopicChatDrawer />);
+
+    expect(view.getByTestId('artifact-portal')).toBeInTheDocument();
+    expect(view.queryByTestId('chat-list')).not.toBeInTheDocument();
+
+    fireEvent.click(view.getByTestId('artifact-portal'));
+    expect(mocks.chatState.closeFilePreview).toHaveBeenCalledOnce();
+    expect(mocks.chatState.closeArtifact).not.toHaveBeenCalled();
+    expect(mocks.taskState.closeTopicDrawer).not.toHaveBeenCalled();
+  });
+
+  it('closes its file preview together with the drawer', () => {
+    mocks.chatState.portalStack = [
+      { file: { fileId: 'file_1' }, sourceTopicId: 'topic-1', type: 'filePreview' },
+    ];
+    mocks.chatState.showPortal = true;
+
+    const view = render(<TopicChatDrawer />);
+    fireEvent.click(view.getByTestId('panel-close-icon'));
+
+    expect(mocks.chatState.closeFilePreview).toHaveBeenCalledOnce();
+    expect(mocks.taskState.closeTopicDrawer).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['another topic', 'topic-2'],
+    ['no conversation', undefined],
+  ])('leaves a file preview opened from %s to the page portal', (_, sourceTopicId) => {
+    mocks.chatState.portalStack = [
+      { file: { fileId: 'file_1' }, sourceTopicId, type: 'filePreview' },
+    ];
+    mocks.chatState.showPortal = true;
+
+    const view = render(<TopicChatDrawer />);
+
+    expect(view.getByTestId('chat-list')).toBeInTheDocument();
+    expect(view.queryByTestId('artifact-portal')).not.toBeInTheDocument();
+
+    fireEvent.click(view.getByTestId('panel-close-icon'));
+    expect(mocks.chatState.closeFilePreview).not.toHaveBeenCalled();
+  });
+
+  it('opens the run conversation in the browser', () => {
+    mocks.workspaceSlug = 'acme';
+    const view = render(<TopicChatDrawer />);
+
+    fireEvent.click(view.getByTitle('report.actions.openInBrowser'));
+
+    expect(mocks.openTrustedExternalUrl).toHaveBeenCalledWith(
+      'https://app.example.com/acme/agent/agt_assignee/topic-1',
+    );
+  });
+
+  it('disables open in browser without an app origin', () => {
+    mocks.appOrigin = '';
+    const view = render(<TopicChatDrawer />);
+
+    expect(view.getByTitle('report.actions.openInBrowser')).toBeDisabled();
+  });
+
+  it('groups copy actions into a Copy submenu on desktop and keeps them flat on mobile', () => {
+    mocks.taskState.taskDetailMap['T-1'].activities[0] = {
+      id: 'topic-1',
+      operationId: 'op-1',
+      status: 'completed',
+      time: '2026-04-29T00:00:00.000Z',
+      title: 'Topic 1',
+      type: 'topic',
+    };
+
+    render(<TopicChatDrawer />);
+
+    const copyMenu = mocks.dropdownItems.find((item) => item.key === 'copy');
+    expect(copyMenu).toMatchObject({ disabled: false, key: 'copy', label: 'copy' });
+    expect(copyMenu?.children).toMatchObject([
+      { disabled: false, key: 'copyTopicId', label: 'Topic ID' },
+      { disabled: false, key: 'copyOperationId', label: 'Operation ID' },
+    ]);
+
+    vi.stubGlobal('__MOBILE__', true);
+    render(<TopicChatDrawer />);
+
+    expect(mocks.dropdownItems.find((item) => item.key === 'copy')).toBeUndefined();
+    expect(mocks.dropdownItems.find((item) => item.key === 'copyTopicId')).toMatchObject({
+      label: 'Copy Topic ID',
+    });
+    expect(mocks.dropdownItems.find((item) => item.key === 'copyOperationId')).toMatchObject({
+      label: 'Copy Operation ID',
+    });
   });
 
   it('uses a resizable bottom-right floating panel', () => {

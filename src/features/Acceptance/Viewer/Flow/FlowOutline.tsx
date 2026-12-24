@@ -83,15 +83,14 @@ export function FlowOutline({
       <Button
         aria-expanded={group ? !data.collapsed : undefined}
         className={stylex.props(styles.item).className}
-        type={data.selected ? 'default' : 'text'}
+        variant={data.selected ? 'outline' : 'ghost'}
         onClick={() => (group ? data.onToggle?.() : onSelect(node.id))}
       >
         <Flexbox horizontal align="center" gap={10} width="100%">
-          {group && <Icon icon={data.collapsed ? ChevronRight : ChevronDown} size={14} />}
+          {group && <Icon icon={data.collapsed ? ChevronRight : ChevronDown} />}
           <Icon
             aria-label={t(`flow.state.${data.state ?? 'pending'}`)}
             icon={glyph}
-            size={18}
             style={{ color: flowStateColor(data.state), flex: 'none' }}
           />
           <Text strong={group} style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
@@ -102,7 +101,7 @@ export function FlowOutline({
               {data.passed}/{data.total}
             </Text>
           ) : (
-            <Icon icon={ChevronRight} size={16} />
+            <Icon icon={ChevronRight} />
           )}
         </Flexbox>
       </Button>
@@ -116,7 +115,7 @@ export function FlowOutline({
       <Button
         className={stylex.props(styles.branch).className}
         key={branch.edge.id}
-        type="text"
+        variant="ghost"
         onClick={() => onSelect(branch.edge.id)}
       >
         {/* Top-aligned: a caption that wraps keeps its glyph on the first line and
@@ -129,7 +128,6 @@ export function FlowOutline({
         >
           <Icon
             icon={reference ? ArrowRight : CornerDownRight}
-            size={12}
             style={{ flex: 'none', marginBlockStart: 3 }}
           />
           <span>{reference ? `${label} → ${branch.target.data.title}` : label}</span>

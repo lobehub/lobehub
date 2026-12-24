@@ -15,6 +15,9 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
+import { densityVars } from '@/styles/densityVars';
+
 import type { GoalExampleKey, GoalExampleSeed } from './goalExamples';
 import { buildGoalExampleSeed, GOAL_EXAMPLE_KEYS } from './goalExamples';
 import { createGoalHowItWorksModal } from './GoalHowItWorksModal';
@@ -23,7 +26,7 @@ const styles = createStaticStyles(({ css }) => ({
   example: css`
     cursor: pointer;
 
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 14px;
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadius};
@@ -143,7 +146,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
       <Flexbox align={'center'} className={styles.hero}>
         <Flexbox align={'center'} className={styles.heroInner} gap={16}>
           <div className={styles.heroIcon}>
-            <InfinityIcon aria-hidden size={64} strokeWidth={1.75} />
+            <InfinityIcon aria-hidden size={ICON_DISPLAY_SIZE.xl} strokeWidth={1.75} />
           </div>
           <Flexbox align={'center'} gap={8}>
             <Text fontSize={20} weight={600}>
@@ -153,7 +156,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
               {t('goalEmpty.lead')}
             </Text>
           </Flexbox>
-          <Button icon={PlusIcon} type={'primary'} onClick={() => onCreate()}>
+          <Button icon={PlusIcon} variant={'primary'} onClick={() => onCreate()}>
             {t('goalEmpty.create')}
           </Button>
         </Flexbox>
@@ -168,7 +171,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
             className={styles.howHint}
             icon={CircleHelpIcon}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => createGoalHowItWorksModal()}
           >
             {t('goalEmpty.howHint')}
@@ -195,7 +198,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
                 }}
               >
                 <div className={styles.exampleIconBox}>
-                  <Icon icon={EXAMPLE_ICONS[key]} size={16} />
+                  <Icon icon={EXAMPLE_ICONS[key]} size={ICON_SIZE.md} />
                 </div>
                 <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                   <Text fontSize={11} type={'secondary'}>
@@ -211,24 +214,14 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
         </div>
 
         <Flexbox className={styles.judge} gap={6}>
-          <Flexbox horizontal align={'flex-start'} gap={8}>
-            <Icon
-              color={cssVar.colorError}
-              icon={XIcon}
-              size={13}
-              style={{ marginBlockStart: 3 }}
-            />
+          <Flexbox horizontal align={'flex-start'} gap={8} style={{ fontSize: 12 }}>
+            <Icon color={cssVar.colorError} icon={XIcon} style={{ marginBlockStart: 3 }} />
             <Text fontSize={12} type={'secondary'}>
               {t('goalEmpty.judge.bad')}
             </Text>
           </Flexbox>
-          <Flexbox horizontal align={'flex-start'} gap={8}>
-            <Icon
-              color={cssVar.colorSuccess}
-              icon={CheckIcon}
-              size={13}
-              style={{ marginBlockStart: 3 }}
-            />
+          <Flexbox horizontal align={'flex-start'} gap={8} style={{ fontSize: 12 }}>
+            <Icon color={cssVar.colorSuccess} icon={CheckIcon} style={{ marginBlockStart: 3 }} />
             <Text fontSize={12}>{t('goalEmpty.judge.good')}</Text>
           </Flexbox>
         </Flexbox>

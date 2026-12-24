@@ -16,7 +16,9 @@ export const BROWSER_MCP_PREFIX = 'mcp__lobe_cc__';
  */
 const TOOL_TO_API = {
   browser_click: 'click',
+  browser_close_tab: 'closeTab',
   browser_fill: 'fill',
+  browser_list_tabs: 'listTabs',
   browser_navigate: 'navigate',
   browser_press: 'press',
   browser_read_page: 'readPage',
@@ -24,6 +26,7 @@ const TOOL_TO_API = {
   browser_scroll: 'scroll',
   browser_set_viewport: 'setViewport',
   browser_snapshot: 'snapshot',
+  browser_switch_tab: 'switchTab',
 } as const;
 
 export type BrowserMcpApi = (typeof TOOL_TO_API)[keyof typeof TOOL_TO_API];
@@ -56,7 +59,9 @@ export const isBrowserMcpApiName = (apiName: string): boolean => !!parseBrowserM
  */
 const API_LABELS: Record<BrowserMcpApi, string> = {
   click: 'Clicked element',
+  closeTab: 'Closed tab',
   fill: 'Filled input',
+  listTabs: 'Listed tabs',
   navigate: 'Opened page',
   press: 'Pressed key',
   readPage: 'Read page text',
@@ -64,6 +69,7 @@ const API_LABELS: Record<BrowserMcpApi, string> = {
   scroll: 'Scrolled page',
   setViewport: 'Set viewport',
   snapshot: 'Read page elements',
+  switchTab: 'Switched tab',
 };
 
 export const browserMcpLabelKey = (api: BrowserMcpApi): string =>

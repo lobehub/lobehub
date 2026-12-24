@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
+import { Text, cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -24,7 +23,7 @@ export const SearchMarketToolsInspector = memo<
     return (
       <div className={inspectorTextStyles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-agent-builder.apiName.searchMarketTools')}
+          {t('builtins.builtin-agent-builder.apiName.searchMarketTools')}
         </span>
       </div>
     );
@@ -36,7 +35,7 @@ export const SearchMarketToolsInspector = memo<
   return (
     <div className={inspectorTextStyles.root}>
       <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-agent-builder.apiName.searchMarketTools')}:{' '}
+        {t('builtins.builtin-agent-builder.apiName.searchMarketTools')}:{' '}
       </span>
       {displayText && <span className={highlightTextStyles.primary}>{displayText}</span>}
       {!isLoading &&
@@ -51,7 +50,7 @@ export const SearchMarketToolsInspector = memo<
             fontSize={12}
             style={{ marginInlineStart: 4 }}
           >
-            ({t('builtins.lobe-agent-builder.inspector.noResults')})
+            ({t('builtins.builtin-agent-builder.inspector.noResults')})
           </Text>
         ))}
     </div>

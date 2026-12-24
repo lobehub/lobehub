@@ -23,6 +23,7 @@ import { memo, type ReactNode, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { FtsSearchResult } from '@/database/repositories/ftsSearch';
 import { goalItemPath } from '@/features/AgentGoals/goalItemPath';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
@@ -37,11 +38,13 @@ import { generationTopicSelectors as videoGenerationTopicSelectors } from '@/sto
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import type { CommandMenuResultClick } from './analytics';
-import { CommandItem } from './components';
+import { CommandItem, HighlightedText } from './components';
 import { styles } from './styles';
 import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
 import { type ValidSearchType } from './utils/queryParser';
+import { getResultGroupOrder } from './utils/resultGroupOrder';
+import { taskResultStatusKey } from './utils/taskResults';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
@@ -83,7 +86,7 @@ const SearchResults = memo<SearchResultsProps>(
     const { t: tImage } = useTranslation('image');
     const { t: tVideo } = useTranslation('video');
     const navigate = useWorkspaceAwareNavigate();
-    const { menuContext } = useCommandMenuContext();
+    const { activeAgentId, menuContext } = useCommandMenuContext();
     const imageTopics = useImageStore(imageGenerationTopicSelectors.generationTopics);
     const activeImageTopicId = useImageStore((s) => s.activeGenerationTopicId);
     const videoTopics = useVideoStore(videoGenerationTopicSelectors.generationTopics);
@@ -151,15 +154,15 @@ const SearchResults = memo<SearchResultsProps>(
           break;
         }
         case 'mcp': {
-          navigate(`/community/mcp/${result.identifier}`);
+          navigate(`/marketplace/mcp/${result.identifier}`);
           break;
         }
         case 'plugin': {
-          navigate(`/community/mcp/${result.identifier}`);
+          navigate(`/marketplace/mcp/${result.identifier}`);
           break;
         }
         case 'communityAgent': {
-          navigate(`/community/agent/${result.identifier}`);
+          navigate(`/marketplace/agent/${result.identifier}`);
           break;
         }
         case 'memory': {
@@ -187,46 +190,46 @@ const SearchResults = memo<SearchResultsProps>(
     const getIcon = (type: FtsSearchResult['type']) => {
       switch (type) {
         case 'agent': {
-          return <Sparkles size={16} />;
+          return <Sparkles size={ICON_SIZE.sm} />;
         }
         case 'chatGroup': {
-          return <Users size={16} />;
+          return <Users size={ICON_SIZE.sm} />;
         }
         case 'topic': {
-          return <MessageSquare size={16} />;
+          return <MessageSquare size={ICON_SIZE.sm} />;
         }
         case 'message': {
-          return <MessageCircle size={16} />;
+          return <MessageCircle size={ICON_SIZE.sm} />;
         }
         case 'file': {
-          return <FileText size={16} />;
+          return <FileText size={ICON_SIZE.sm} />;
         }
         case 'folder': {
-          return <Folder size={16} />;
+          return <Folder size={ICON_SIZE.sm} />;
         }
         case 'page': {
-          return <FileText size={16} />;
+          return <FileText size={ICON_SIZE.sm} />;
         }
         case 'mcp': {
-          return <Puzzle size={16} />;
+          return <Puzzle size={ICON_SIZE.sm} />;
         }
         case 'plugin': {
-          return <Plug size={16} />;
+          return <Plug size={ICON_SIZE.sm} />;
         }
         case 'communityAgent': {
-          return <Bot size={16} />;
+          return <Bot size={ICON_SIZE.sm} />;
         }
         case 'memory': {
-          return <Brain size={16} />;
+          return <Brain size={ICON_SIZE.sm} />;
         }
         case 'knowledgeBase': {
-          return <Library size={16} />;
+          return <Library size={ICON_SIZE.sm} />;
         }
         case 'task': {
-          return <ListTodo size={16} />;
+          return <ListTodo size={ICON_SIZE.sm} />;
         }
         case 'goal': {
-          return <Target size={16} />;
+          return <Target size={ICON_SIZE.sm} />;
         }
       }
     };
@@ -293,8 +296,8 @@ const SearchResults = memo<SearchResultsProps>(
 
     const getDescription = (result: FtsSearchResult) => {
       if (!result.description) return null;
-      // Sanitize markdown content for message search results
-      if (result.type === 'message') {
+      // Message, page and file snippets carry raw markdown
+      if (result.type === 'message' || result.type === 'page' || result.type === 'file') {
         return markdownToTxt(result.description);
       }
       return result.description;
@@ -339,7 +342,7 @@ const SearchResults = memo<SearchResultsProps>(
 
       // Task results: identifier first so the ID the user typed stays visible.
       if (result.type === 'task') {
-        const status = tChat(`taskDetail.status.${result.status}` as any, {
+        const status = tChat(taskResultStatusKey(result) as any, {
           defaultValue: result.status,
         });
         return [result.identifier, status, description].filter(Boolean).join(' · ');
@@ -359,6 +362,10 @@ const SearchResults = memo<SearchResultsProps>(
           return `${description} · ${formattedDate}`;
         }
         return formattedDate;
+      }
+
+      if (description && (result.type === 'page' || result.type === 'file')) {
+        return <HighlightedText query={searchQuery} text={description} />;
       }
 
       return description;
@@ -416,38 +423,29 @@ const SearchResults = memo<SearchResultsProps>(
       localImageTopicResults.length > 0 || localVideoTopicResults.length > 0;
 
     // Group results by type
-    const messageResults = results.filter((r) => r.type === 'message');
-    const chatGroupResults = results.filter((r) => r.type === 'chatGroup');
-    const agentResults = results.filter((r) => r.type === 'agent');
-    const topicResults = results.filter((r) => r.type === 'topic');
-    const fileResults = results.filter((r) => r.type === 'file');
-    const folderResults = results.filter((r) => r.type === 'folder');
-    const pageResults = results.filter((r) => r.type === 'page');
-    const memoryResults = results.filter((r) => r.type === 'memory');
-    const mcpResults = results.filter((r) => r.type === 'mcp');
-    const pluginResults = results.filter((r) => r.type === 'plugin');
-    const knowledgeBaseResults = results.filter((r) => r.type === 'knowledgeBase');
-    const taskResults = results.filter((r) => r.type === 'task');
-    const goalResults = results.filter((r) => r.type === 'goal');
-    const assistantResults = results.filter((r) => r.type === 'communityAgent');
+    const resultsByType: Record<ValidSearchType, FtsSearchResult[]> = {
+      agent: results.filter((r) => r.type === 'agent'),
+      chatGroup: results.filter((r) => r.type === 'chatGroup'),
+      communityAgent: results.filter((r) => r.type === 'communityAgent'),
+      file: results.filter((r) => r.type === 'file'),
+      folder: results.filter((r) => r.type === 'folder'),
+      goal: results.filter((r) => r.type === 'goal'),
+      knowledgeBase: results.filter((r) => r.type === 'knowledgeBase'),
+      mcp: results.filter((r) => r.type === 'mcp'),
+      memory: results.filter((r) => r.type === 'memory'),
+      message: results.filter((r) => r.type === 'message'),
+      page: results.filter((r) => r.type === 'page'),
+      plugin: results.filter((r) => r.type === 'plugin'),
+      task: results.filter((r) => r.type === 'task'),
+      topic: results.filter((r) => r.type === 'topic'),
+    };
+    const orderedGroups = getResultGroupOrder(Boolean(activeAgentId)).map((type) => ({
+      items: resultsByType[type],
+      type,
+    }));
     const localResultCount = localImageTopicResults.length + localVideoTopicResults.length;
     const visibleResultPositions = createVisibleResultPositionMap<FtsSearchResult>(
-      [
-        taskResults,
-        goalResults,
-        messageResults,
-        agentResults,
-        chatGroupResults,
-        topicResults,
-        pageResults,
-        memoryResults,
-        fileResults,
-        folderResults,
-        knowledgeBaseResults,
-        mcpResults,
-        pluginResults,
-        assistantResults,
-      ],
+      orderedGroups.map(({ items }) => items),
       localResultCount,
     );
     const visibleResultCount = localResultCount + visibleResultPositions.size;
@@ -477,7 +475,7 @@ const SearchResults = memo<SearchResultsProps>(
         <>
           <span style={{ opacity: 0.5 }}>{typeLabel}</span>
           <ChevronRight
-            size={14}
+            size="1em"
             style={{
               display: 'inline',
               marginInline: '6px',
@@ -549,7 +547,7 @@ const SearchResults = memo<SearchResultsProps>(
                 <CommandItem
                   forceMount
                   description={formattedDate}
-                  icon={<MessageSquare size={16} />}
+                  icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`image-topic-${result.id}`}
                   value={`local-image-topic ${result.id} ${result.title}`}
                   variant="detailed"
@@ -557,7 +555,7 @@ const SearchResults = memo<SearchResultsProps>(
                     <>
                       <span style={{ opacity: 0.5 }}>{t('tab.image')}</span>
                       <ChevronRight
-                        size={14}
+                        size="1em"
                         style={{
                           display: 'inline',
                           marginInline: '6px',
@@ -587,7 +585,7 @@ const SearchResults = memo<SearchResultsProps>(
                 <CommandItem
                   forceMount
                   description={formattedDate}
-                  icon={<MessageSquare size={16} />}
+                  icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`video-topic-${result.id}`}
                   value={`local-video-topic ${result.id} ${result.title}`}
                   variant="detailed"
@@ -595,7 +593,7 @@ const SearchResults = memo<SearchResultsProps>(
                     <>
                       <span style={{ opacity: 0.5 }}>{t('tab.video')}</span>
                       <ChevronRight
-                        size={14}
+                        size="1em"
                         style={{
                           display: 'inline',
                           marginInline: '6px',
@@ -621,102 +619,14 @@ const SearchResults = memo<SearchResultsProps>(
         )}
 
         {/* Render search results grouped by type without headers */}
-        {taskResults.length > 0 && (
-          <Command.Group forceMount>
-            {taskResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('task', taskResults.length)}
-          </Command.Group>
-        )}
-
-        {goalResults.length > 0 && (
-          <Command.Group forceMount>
-            {goalResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('goal', goalResults.length)}
-          </Command.Group>
-        )}
-
-        {messageResults.length > 0 && (
-          <Command.Group forceMount>
-            {messageResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('message', messageResults.length)}
-          </Command.Group>
-        )}
-
-        {agentResults.length > 0 && (
-          <Command.Group forceMount>
-            {agentResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('agent', agentResults.length)}
-          </Command.Group>
-        )}
-
-        {chatGroupResults.length > 0 && (
-          <Command.Group forceMount>
-            {chatGroupResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('chatGroup', chatGroupResults.length)}
-          </Command.Group>
-        )}
-
-        {topicResults.length > 0 && (
-          <Command.Group forceMount>
-            {topicResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('topic', topicResults.length)}
-          </Command.Group>
-        )}
-
-        {pageResults.length > 0 && (
-          <Command.Group forceMount>
-            {pageResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('page', pageResults.length)}
-          </Command.Group>
-        )}
-
-        {memoryResults.length > 0 && (
-          <Command.Group forceMount>
-            {memoryResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('memory', memoryResults.length)}
-          </Command.Group>
-        )}
-
-        {fileResults.length > 0 && (
-          <Command.Group forceMount>
-            {fileResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('file', fileResults.length)}
-          </Command.Group>
-        )}
-
-        {folderResults.length > 0 && (
-          <Command.Group forceMount>
-            {folderResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('folder', folderResults.length)}
-          </Command.Group>
-        )}
-
-        {knowledgeBaseResults.length > 0 && (
-          <Command.Group forceMount>
-            {knowledgeBaseResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('knowledgeBase', knowledgeBaseResults.length)}
-          </Command.Group>
-        )}
-
-        {mcpResults.length > 0 && (
-          <Command.Group forceMount>
-            {mcpResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('mcp', mcpResults.length)}
-          </Command.Group>
-        )}
-
-        {pluginResults.length > 0 && (
-          <Command.Group forceMount>
-            {pluginResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('plugin', pluginResults.length)}
-          </Command.Group>
-        )}
-
-        {assistantResults.length > 0 && (
-          <Command.Group forceMount>
-            {assistantResults.map((result) => renderResultItem(result))}
-            {renderSearchMore('communityAgent', assistantResults.length)}
-          </Command.Group>
+        {orderedGroups.map(
+          ({ items, type }) =>
+            items.length > 0 && (
+              <Command.Group forceMount key={type}>
+                {items.map((result) => renderResultItem(result))}
+                {renderSearchMore(type, items.length)}
+              </Command.Group>
+            ),
         )}
 
         {/* Marketplace typed-search entries as the no-result fallback; see
@@ -728,9 +638,9 @@ const SearchResults = memo<SearchResultsProps>(
           typeFilter,
         }) && (
           <Command.Group forceMount>
-            {renderSearchMore('mcp', mcpResults.length)}
-            {renderSearchMore('plugin', pluginResults.length)}
-            {renderSearchMore('communityAgent', assistantResults.length)}
+            {renderSearchMore('mcp', resultsByType.mcp.length)}
+            {renderSearchMore('plugin', resultsByType.plugin.length)}
+            {renderSearchMore('communityAgent', resultsByType.communityAgent.length)}
           </Command.Group>
         )}
 

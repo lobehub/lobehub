@@ -20,6 +20,7 @@ import {
   ChevronsUpDown,
   ExternalLink,
   RotateCcw,
+  ShieldCheck,
   Trash,
 } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
@@ -50,16 +51,17 @@ import { useGlobalStore } from '@/store/global';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { useVerifyStore } from '@/store/verify';
+import { densityVars } from '@/styles/densityVars';
 
-import GoalRoundTimeline from './GoalRoundTimeline';
 import { resolveTaskAcceptanceRequirement } from './resolveTaskAcceptanceProjection';
-import { TaskAcceptanceHeader } from './TaskAcceptanceHeader';
+import TaskAcceptanceRounds from './TaskAcceptanceRounds';
+import TaskSectionHeader from './TaskSectionHeader';
 import TaskVerifyConfig from './TaskVerifyConfig';
 
 const styles = createStaticStyles(({ css }) => ({
   error: css`
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorErrorBg};
   `,
@@ -71,7 +73,8 @@ const styles = createStaticStyles(({ css }) => ({
   groupHeader: css`
     cursor: pointer;
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
+    font-size: 12px;
   `,
 }));
 
@@ -87,7 +90,7 @@ const AcceptanceError = memo<AcceptanceErrorProps>(({ onRetry }) => {
       <Text fontSize={12} style={{ flex: 1 }} type={'danger'}>
         {t('taskDetail.acceptance.loadError')}
       </Text>
-      <Button icon={<Icon icon={RotateCcw} />} size={'small'} type={'text'} onClick={onRetry}>
+      <Button icon={<Icon icon={RotateCcw} />} size={'small'} variant={'ghost'} onClick={onRetry}>
         {t('taskDetail.acceptance.retry')}
       </Button>
     </Flexbox>
@@ -108,7 +111,7 @@ const CompactCheckRow = memo<CompactCheckRowProps>(({ check, onOpen }) => {
   return (
     <CriterionRow
       data-task-acceptance-check={check.id}
-      icon={<Icon color={meta.color} icon={meta.icon} size={16} style={{ flex: 'none' }} />}
+      icon={<Icon color={meta.color} icon={meta.icon} style={{ flex: 'none' }} />}
       seq={check.seq}
       title={checkDisplayTitle(check.title, t('acceptance.checks.holisticTitle'))}
       onOpen={onOpen}
@@ -233,7 +236,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
       <Button
         icon={<Icon icon={ExternalLink} />}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => openReport(acceptanceSubject.id)}
       >
         {t('taskDetail.acceptance.openReport')}
@@ -266,8 +269,14 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
           time: acceptedAt ? dayjs(acceptedAt).format('YYYY-MM-DD HH:mm') : '',
         })}
       >
-        <Flexbox data-task-acceptance-accepted horizontal align={'center'} gap={4}>
-          <Icon color={cssVar.colorSuccess} icon={BadgeCheck} size={14} />
+        <Flexbox
+          data-task-acceptance-accepted
+          horizontal
+          align={'center'}
+          gap={4}
+          style={{ fontSize: 12 }}
+        >
+          <Icon color={cssVar.colorSuccess} icon={BadgeCheck} />
           <Text fontSize={12} style={{ color: cssVar.colorSuccess, whiteSpace: 'nowrap' }}>
             {t('taskDetail.acceptanceState.accepted')}
           </Text>
@@ -287,13 +296,15 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
   }
 
   const header = (
-    <TaskAcceptanceHeader
-      count={checks.length}
+    <TaskSectionHeader
+      count={checks.length || undefined}
       // The section shows the rounds and the checklist; the report is the full
       // record behind them — reachable from the block it belongs to, instead
       // of only from the status row at the top of the page.
       extra={reportButton}
+      icon={ShieldCheck}
       isOpen={sectionExpanded}
+      title={t('taskDetail.acceptance.title')}
       onToggle={() => setSectionExpanded((expanded) => !expanded)}
     />
   );
@@ -313,38 +324,36 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
     <Flexbox gap={8}>
       {header}
       <Collapsible open={sectionExpanded}>
-        <Flexbox gap={16}>
+        <Flexbox gap={12}>
           {bundleLoading && <Spin size="middle" />}
           {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
             <>
-              <GoalRoundTimeline rounds={bundle.rounds} />
               {requirement && (
-                <Flexbox gap={6}>
-                  <Text fontSize={12} type={'secondary'}>
+                // The contract, not the result. A goal-dispatched task carries a
+                // generated paragraph here; one line keeps the rounds — what the
+                // reader came for — in view, and a click opens the rest.
+                <Flexbox horizontal align={'baseline'} gap={8} style={{ minWidth: 0 }}>
+                  <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'} weight={500}>
                     {t('taskDetail.acceptance.goal')}
                   </Text>
-                  {/* The contract, not the result. A goal-dispatched task carries
-                      a generated paragraph here, and printing it in full pushed
-                      the checks — the thing the reader came for — below the
-                      fold. Two lines, and the rest on demand. */}
                   <Text
-                    ellipsis={requirementExpanded ? undefined : { rows: 2 }}
-                    style={{ cursor: 'pointer' }}
+                    ellipsis={requirementExpanded ? undefined : { rows: 1 }}
+                    fontSize={12}
+                    style={{ cursor: 'pointer', flex: 1, minWidth: 0 }}
                     title={requirement}
+                    type={'secondary'}
                     onClick={() => setRequirementExpanded((open) => !open)}
                   >
                     {requirement}
                   </Text>
                 </Flexbox>
               )}
-              <Flexbox gap={8}>
-                <Flexbox horizontal align={'center'} gap={8}>
-                  <Text fontSize={12} type={'secondary'}>
-                    {t('taskDetail.acceptance.checklist')}
-                  </Text>
-                  <Flexbox flex={1} />
-                  {grouped && groupKeys.length > 0 && (
+              <TaskAcceptanceRounds
+                bundle={bundle}
+                latestExtra={
+                  grouped &&
+                  groupKeys.length > 0 && (
                     <ActionIcon
                       icon={allGroupsCollapsed ? ChevronsUpDown : ChevronsDownUp}
                       size={'small'}
@@ -357,8 +366,9 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
                         setCollapsedGroups(allGroupsCollapsed ? new Set() : new Set(groupKeys))
                       }
                     />
-                  )}
-                </Flexbox>
+                  )
+                }
+              >
                 <CriterionList>
                   {grouped
                     ? groups.map((group) => {
@@ -381,14 +391,13 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
                               }
                             >
                               <Text fontSize={12}>{group.label}</Text>
-                              <Text fontSize={11} type={'secondary'}>
+                              <Text fontSize={12} type={'secondary'}>
                                 {group.checks.length}
                               </Text>
                               <Flexbox flex={1} />
                               <Icon
                                 color={cssVar.colorTextDescription}
                                 icon={ChevronRight}
-                                size={13}
                                 style={{
                                   transform: collapsed ? 'none' : 'rotate(90deg)',
                                   transition: 'transform 0.2s',
@@ -414,7 +423,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
                         />
                       ))}
                 </CriterionList>
-              </Flexbox>
+              </TaskAcceptanceRounds>
             </>
           )}
         </Flexbox>

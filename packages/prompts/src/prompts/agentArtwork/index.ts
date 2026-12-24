@@ -33,9 +33,10 @@ const STYLE_DIRECTIONS: Record<AgentArtworkStyle, string> = {
  * matching color, or pure white. Both fight the cut-out: a matching color is by
  * definition close to the character's palette, and white collides with the
  * white that anime and line-art styles put on the character. These variants
- * drop that clause so the contrast requirement above is the only backdrop rule.
+ * drop that clause so the keyable-backdrop rule is the only backdrop rule, for
+ * every character image (avatar and full body alike).
  */
-const FULL_BODY_STYLE_OVERRIDES: Record<AgentArtworkStyle, string> = {
+const CUT_OUT_STYLE_OVERRIDES: Record<AgentArtworkStyle, string> = {
   anime: STYLE_DIRECTIONS.anime.replace(
     ' Use a matching solid-color background with no decorations.',
     '',
@@ -67,16 +68,24 @@ const BACKGROUND_STYLE_OVERRIDES: Partial<Record<AgentArtworkStyle, string>> = {
  */
 const MOTIF_DIRECTION = `Ground the imagery in the agent's specific domain and personality. Avoid generic AI and technology clichés — starry space scenes, glowing particles, circuit boards, neural-network lines, holographic grids — unless the agent's subject matter is explicitly about them.`;
 
-const AVATAR_CANVAS_DIRECTION = `Fill the entire square canvas edge to edge with the artwork: use a full-bleed composition with no white background, no white matte, no empty margin, no padding, no frame, and no border. No words, no letters, and no logo. The result must remain clear as a small app avatar.`;
 /**
- * The full-body artwork is composited onto product surfaces, so its backdrop has
- * to come off afterwards. Asking the model for "a transparent background" does
- * NOT work — the returned image has no alpha channel and the model paints a
- * checkerboard *depicting* transparency instead. So we ask for the one thing it
- * can actually deliver: a single flat keyable color, which the client then cuts
- * out (see `cutOutFlatBackground`).
+ * Character artwork (avatar and full body) is composited onto product surfaces,
+ * so its backdrop has to come off afterwards. Asking the model for "a
+ * transparent background" does NOT work — the returned image has no alpha
+ * channel and the model paints a checkerboard *depicting* transparency instead.
+ * So we ask for the one thing it can actually deliver: a single flat keyable
+ * color, which the client then cuts out (see `cutOutFlatBackground`).
  */
-const FULL_BODY_CANVAS_DIRECTION = `Use the entire portrait canvas for a clean character presentation. Place the character against one completely flat, uniform background color that contrasts clearly with the character and appears nowhere on the character itself: exactly one solid color across the whole canvas, with no gradient, no shading, no texture, no scenery, no ground plane, and no cast or drop shadow, so the background can be keyed out cleanly. Never draw a checkerboard, grid, or any other pattern that depicts transparency. No frame, no border, no words, no letters, and no logo.`;
+const KEYABLE_BACKDROP_DIRECTION = `Place the character against one completely flat, uniform background color that contrasts clearly with the character and appears nowhere on the character itself: exactly one solid color across the whole canvas, with no gradient, no shading, no texture, no scenery, no ground plane, and no cast or drop shadow, so the background can be keyed out cleanly. Never draw a checkerboard, grid, or any other pattern that depicts transparency. No frame, no border, no words, no letters, and no logo.`;
+
+/**
+ * Workspace avatars are not cut out — they keep the full-bleed square tile, so
+ * they keep the original edge-to-edge canvas rule.
+ */
+const WORKSPACE_CANVAS_DIRECTION = `Fill the entire square canvas edge to edge with the artwork: use a full-bleed composition with no white background, no white matte, no empty margin, no padding, no frame, and no border. No words, no letters, and no logo. The result must remain clear as a small app avatar.`;
+
+const AVATAR_CANVAS_DIRECTION = `Use the entire square canvas for the character. ${KEYABLE_BACKDROP_DIRECTION} The result must remain clear as a small app avatar.`;
+const FULL_BODY_CANVAS_DIRECTION = `Use the entire portrait canvas for a clean character presentation. ${KEYABLE_BACKDROP_DIRECTION}`;
 
 const AVATAR_COMPOSITION_DIRECTION = `Compose a close-up avatar: the head fills most of the frame, with at most a little of the upper body visible.`;
 const FULL_BODY_COMPOSITION_DIRECTION = `Compose a complete head-to-toe character image: show the entire body clearly, centered in a natural standing or action pose, with comfortable breathing room around the silhouette. Keep the face expressive and readable.`;
@@ -234,9 +243,7 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
   const styleDirection =
     input.kind === 'background'
       ? (BACKGROUND_STYLE_OVERRIDES[style] ?? STYLE_DIRECTIONS[style])
-      : composition === 'fullBody'
-        ? FULL_BODY_STYLE_OVERRIDES[style]
-        : STYLE_DIRECTIONS[style];
+      : CUT_OUT_STYLE_OVERRIDES[style];
 
   const styleReferenceCount = countStyleReferences(input.styleReferenceImageUrls);
   const styleReferenceDirection = buildStyleReferenceDirection(
@@ -264,7 +271,7 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
     const referenceDirection = counterpartReferenceUrl?.trim()
       ? composition === 'fullBody'
         ? `\n\nUse the attached existing avatar as the exact character source of truth. Preserve the same identity, face, hair, outfit, accessories, color palette, materials, and rendering style while extending that character into a complete head-to-toe pose. Do not redesign or reinterpret the character. Take nothing but the character from it — ignore the avatar's background entirely and use the flat keyable backdrop described above instead.`
-        : `\n\nUse the attached existing profile background as the visual source of truth. Preserve its dominant color palette, materials, lighting, atmosphere, and recurring motifs while distilling them into a single avatar subject. The avatar must feel designed as part of the same identity system, not merely depict a related topic.`
+        : `\n\nUse the attached existing profile background as the visual source of truth. Preserve its dominant color palette, materials, lighting, atmosphere, and recurring motifs while distilling them into a single avatar subject. The avatar must feel designed as part of the same identity system, not merely depict a related topic. Carry the background's palette into the character only — never reproduce its scenery behind the character; keep the flat keyable backdrop described above.`
       : '';
 
     const compositionDirection =
@@ -351,5 +358,5 @@ export const buildWorkspaceArtworkPrompt = (input: WorkspaceArtworkPromptInput):
 
 ${workspaceContext}
 
-Translate the team's name, focus, and character into one coherent visual concept. Use a single centered subject with a simple silhouette. ${styleDirection} ${WORKSPACE_MOTIF_DIRECTION} ${AVATAR_CANVAS_DIRECTION}${styleReferenceDirection}`;
+Translate the team's name, focus, and character into one coherent visual concept. Use a single centered subject with a simple silhouette. ${styleDirection} ${WORKSPACE_MOTIF_DIRECTION} ${WORKSPACE_CANVAS_DIRECTION}${styleReferenceDirection}`;
 };

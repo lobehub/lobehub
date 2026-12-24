@@ -1,5 +1,6 @@
 'use client';
 
+import type { FollowUpBehavior } from '@lobechat/types';
 import { ActionIcon, Flexbox, Icon, Image, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -8,10 +9,13 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useSingleton } from '@/hooks/useSingleton';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
+import { sendQueuedMessageNow } from '@/store/chat/slices/agentRun/actions/lifecycle/sendQueuedNow';
 import { canSteerClientRun } from '@/store/chat/slices/agentRun/actions/transports/client/clientSteer';
+import { withdrawLocalSteer } from '@/store/chat/slices/agentRun/actions/transports/hetero/localSteer';
 import {
   isServerDeliveringQueuedMessage,
   type QueuedFile,
@@ -22,15 +26,11 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useConversationResourceAccess } from '../hooks/useConversationResourceAccess';
 import { useConversationStore } from '../store';
-import {
-  createQueueSendNowGate,
-  getQueuedHintKey,
-  putQueuedMessageInEditor,
-  sendQueuedMessageNow,
-} from './utils';
+import { createQueueSendNowGate, getQueuedHintKey, putQueuedMessageInEditor } from './utils';
 
 const PREVIEW_SIZE = 28;
 
@@ -108,8 +108,9 @@ const styles = stylex.create({
   imageThumbImage: { width: '28px', height: '28px', objectFit: 'cover' },
   item: {
     paddingBlock: '6px',
-    paddingInlineStart: '12px',
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
     paddingInlineEnd: '8px',
+    fontSize: '13px',
   },
   itemDivider: {
     borderBlockStartWidth: '1px',
@@ -165,7 +166,7 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
       gap={4}
       title={file.name}
     >
-      <FileIcon fileName={file.name} fileType={file.mimeType} size={14} />
+      <FileIcon fileName={file.name} fileType={file.mimeType} size={ICON_SIZE.xs} />
       <span {...stylex.props(styles.fileChipName)}>{file.name}</span>
     </Flexbox>
   );
@@ -211,6 +212,9 @@ const QueueTray = memo(() => {
   const queuedMessages = useChatStore((s) => operationSelectors.getQueuedMessages(context)(s));
   const waitsForRunEnd = useChatStore(operationSelectors.isQueueDrainedAtRunEnd(context));
   const followUpMode = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
+  const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
+  const steerUnsupported = useChatStore(operationSelectors.isRunSteerUnsupported(context));
+  const serverRunWithdraws = useChatStore(operationSelectors.isClaudeCodeServerRun(context));
   const withdrawQueuedMessage = useChatStore((s) => s.withdrawQueuedMessage);
   const dispatchChatUploadFileList = useFileStore((s) => s.dispatchChatUploadFileList);
   const editor = useConversationStore((s) => s.editor);
@@ -240,22 +244,34 @@ const QueueTray = memo(() => {
     [contextKey, t],
   );
 
+  const [withdrawing, setWithdrawing] = useState<{ action: 'delete' | 'edit'; id: string }>();
   const withdraw = useCallback(
-    async (msg: QueuedMessage) => {
-      const withdrawn = await withdrawQueuedMessage(contextKey, msg.id).catch((error) => {
-        console.error('[QueueTray] withdrawing a queued message failed:', error);
-        toast.error(t('inputQueue.withdrawFailed'));
-        return undefined;
-      });
+    async (msg: QueuedMessage, action: 'delete' | 'edit') => {
+      setWithdrawing({ action, id: msg.id });
+      const taking =
+        msg.localSteer === 'delivering'
+          ? withdrawLocalSteer(msg.id)
+          : withdrawQueuedMessage(
+              contextKey,
+              msg.id,
+              serverRunWithdraws ? { cancelDelivery: true } : undefined,
+            );
+      const withdrawn = await taking
+        .catch((error) => {
+          console.error('[QueueTray] withdrawing a queued message failed:', error);
+          toast.error(t('inputQueue.withdrawFailed'));
+          return undefined;
+        })
+        .finally(() => setWithdrawing(undefined));
       if (withdrawn === false) toastAlreadyDelivered(msg.id);
       return !!withdrawn;
     },
-    [contextKey, toastAlreadyDelivered, withdrawQueuedMessage],
+    [contextKey, serverRunWithdraws, t, toastAlreadyDelivered, withdrawQueuedMessage],
   );
 
   const handleEdit = useCallback(
     async (msg: QueuedMessage) => {
-      if (!(await withdraw(msg))) return;
+      if (!(await withdraw(msg, 'edit'))) return;
       if (editor) putQueuedMessageInEditor(editor, msg);
       editor?.focus();
       if (msg.filesPreview?.length) {
@@ -311,10 +327,24 @@ const QueueTray = memo(() => {
   // CLI run only drains once the whole run ends, not after the current step.
   // One a run already took is no longer part of that merge: it says where it
   // is instead and offers nothing to do with it.
-  const waitingCount = queuedMessages.filter(
+  // A message can be sent with the other behavior than the setting
+  // (Cmd/Ctrl+Enter). The queue keeps its order: rows up to the first one sent
+  // to queue steer; from it on, every row waits for the run end.
+  const waiting = queuedMessages.filter(
     (msg) => !isServerDeliveringQueuedMessage(msg) && !msg.localSteer,
-  ).length;
-  const hintText = t(getQueuedHintKey({ count: waitingCount, mode: followUpMode, waitsForRunEnd }));
+  );
+  const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
+  const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
+  const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
+  const hintTextOf = (mode: FollowUpBehavior) =>
+    t(
+      getQueuedHintKey({
+        count: mode === 'steer' ? steering.size : waiting.length - steering.size,
+        mode,
+        restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
+        waitsForRunEnd,
+      }),
+    );
 
   return (
     <Flexbox {...stylex.props(styles.container)} gap={0}>
@@ -325,14 +355,20 @@ const QueueTray = memo(() => {
         const delivering =
           (isServerDeliveringQueuedMessage(msg) || msg.localSteer === 'delivering') &&
           sendingId !== msg.id;
+        const withdrawable =
+          !delivering ||
+          (msg.localSteer === 'delivering'
+            ? !!msg.localSteerWithdrawable
+            : isServerDeliveringQueuedMessage(msg) && serverRunWithdraws);
+        const busy = sendingId === msg.id || withdrawing?.id === msg.id;
         const rowHint = delivering
           ? t('inputQueue.deliveringHint')
           : msg.localSteer === 'unknown'
             ? t('inputQueue.steerDeliveryUnknownHint')
             : // An attachment or selection cannot join a running turn; it starts the next one.
-              followUpMode === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
+              modeOf(msg) === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
               ? t('inputQueue.queuedHint')
-              : hintText;
+              : hintTextOf(modeOf(msg));
         return (
           <Flexbox
             horizontal
@@ -341,7 +377,7 @@ const QueueTray = memo(() => {
             gap={8}
             key={msg.id}
           >
-            <Icon {...stylex.props(styles.icon)} icon={ListEnd} size={14} />
+            <Icon {...stylex.props(styles.icon)} icon={ListEnd} />
             <Flexbox
               horizontal
               align={'center'}
@@ -372,38 +408,42 @@ const QueueTray = memo(() => {
                   focusable control carrying the wording as its name. */}
               <Tooltip title={rowHint}>
                 <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
-                  <Icon icon={Info} size={13} />
+                  <Icon icon={Info} size={ICON_SIZE.xs} />
                 </button>
               </Tooltip>
               <span {...stylex.props(styles.hintText)}>{rowHint}</span>
             </span>
             <div style={{ flex: 1 }} />
-            {!delivering && (
+            {withdrawable && (
               <>
                 <ActionIcon
                   aria-label={t('inputQueue.edit')}
-                  disabled={sendingId === msg.id}
+                  disabled={busy}
                   icon={Pencil}
+                  loading={withdrawing?.id === msg.id && withdrawing.action === 'edit'}
                   size="small"
                   title={t('inputQueue.edit')}
                   onClick={() => handleEdit(msg)}
                 />
-                <ActionIcon
-                  aria-label={t('inputQueue.sendNow')}
-                  disabled={!!sendingId}
-                  icon={ArrowUp}
-                  loading={sendingId === msg.id}
-                  size="small"
-                  title={t('inputQueue.sendNow')}
-                  onClick={() => handleSendNow(msg)}
-                />
+                {!delivering && (
+                  <ActionIcon
+                    aria-label={t('inputQueue.sendNow')}
+                    disabled={!!sendingId || withdrawing?.id === msg.id}
+                    icon={ArrowUp}
+                    loading={sendingId === msg.id}
+                    size="small"
+                    title={t('inputQueue.sendNow')}
+                    onClick={() => handleSendNow(msg)}
+                  />
+                )}
                 <ActionIcon
                   aria-label={t('inputQueue.delete')}
-                  disabled={sendingId === msg.id}
+                  disabled={busy}
                   icon={Trash2}
+                  loading={withdrawing?.id === msg.id && withdrawing.action === 'delete'}
                   size="small"
                   title={t('inputQueue.delete')}
-                  onClick={() => withdraw(msg)}
+                  onClick={() => withdraw(msg, 'delete')}
                 />
               </>
             )}

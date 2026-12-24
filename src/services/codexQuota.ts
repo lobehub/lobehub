@@ -1,6 +1,7 @@
 import type { CodexQuotaSnapshot } from '@lobechat/heterogeneous-agents/quota';
 
 import { getAgentQuotaStoreState } from '@/store/agentQuota';
+import { getElectronStoreState } from '@/store/electron';
 
 import { agentQuotaService } from './agentQuota';
 import { buildCodexPanelSnapshot } from './codexQuotaViewModel';
@@ -55,7 +56,14 @@ export const createCodexQuotaReader = (source: CodexQuotaSource) => {
     const persisted =
       account && readings.length ? buildCodexPanelSnapshot(account, readings, lastLive) : null;
     const receivedAt = account?.updatedAt ? new Date(account.updatedAt).getTime() : 0;
-    if (persisted && !options.force && !options.revalidate && Date.now() - receivedAt < REFRESH_MS)
+    // Persisted limit readings omit the live account's credit balance.
+    if (
+      lastLive &&
+      persisted &&
+      !options.force &&
+      !options.revalidate &&
+      Date.now() - receivedAt < REFRESH_MS
+    )
       return persisted;
     if (persisted) options.onInterim?.(persisted);
 
@@ -78,9 +86,22 @@ export const createCodexQuotaReader = (source: CodexQuotaSource) => {
       if (persisted) return persisted;
       throw error;
     }
+    const externalAccountId = live?.identity?.externalAccountId;
+    if (live?.status === 'error') {
+      const fallback = externalAccountId
+        ? [persisted, lastLive].find(
+            (snapshot) => snapshot?.identity?.externalAccountId === externalAccountId,
+          )
+        : null;
+      if (!externalAccountId || externalAccountId !== trustedAccountId) {
+        trustedAccountId = undefined;
+        lastLive = null;
+      }
+      return fallback ? { ...fallback, error: live.error, status: 'error' } : live;
+    }
+
     if (live?.status === 'ok') lastLive = live;
     let ingested = false;
-    const externalAccountId = live?.identity?.externalAccountId;
     if (live?.status === 'ok' && externalAccountId) {
       trustedAccountId = externalAccountId;
       account = accounts.find((item) => item.externalAccountId === externalAccountId);
@@ -98,6 +119,9 @@ export const createCodexQuotaReader = (source: CodexQuotaSource) => {
         try {
           ingested = true;
           account = await agentQuotaService.ingestCodexSnapshot({
+            // The login was sampled on this desktop: record it there, so an
+            // account pool can route a run of that account to it.
+            deviceId: await getElectronStoreState().resolveGatewayDeviceId(),
             identity: live.identity!,
             readings: fresh,
           });
@@ -125,7 +149,8 @@ export const createCodexQuotaReader = (source: CodexQuotaSource) => {
       account = undefined;
       readings = [];
     }
-    if (account && readings.length) return buildCodexPanelSnapshot(account, readings, live);
+    if (account && readings.length)
+      return buildCodexPanelSnapshot(account, readings, live ?? lastLive);
     return (
       live ??
       persisted ?? {

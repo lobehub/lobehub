@@ -5,7 +5,7 @@ import { Avatar, createStaticStyles, cx, Flexbox, useTheme } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AgentAvatar, { isDefaultAgentAvatar } from '@/components/AgentAvatar';
+import AgentAvatar, { isGeneratedAgentAvatar } from '@/components/AgentAvatar';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { shinyTextStyles } from '@/styles';
@@ -51,8 +51,9 @@ export const BroadcastInspector = memo<BuiltinInspectorProps<BroadcastParams>>(
     const avatarItems = useMemo(
       () =>
         agents.map((agent) => ({
-          avatar: isDefaultAgentAvatar(agent.avatar) ? (
-            <AgentAvatar agentId={agent.id} name={agent.title} size={24} />
+          // A picked character is drawn like the generated one, never handed over as text.
+          avatar: isGeneratedAgentAvatar(agent.avatar) ? (
+            <AgentAvatar agentId={agent.id} avatar={agent.avatar} name={agent.title} size={24} />
           ) : (
             agent.avatar
           ),
@@ -67,7 +68,7 @@ export const BroadcastInspector = memo<BuiltinInspectorProps<BroadcastParams>>(
       return (
         <div className={styles.root}>
           <span className={shinyTextStyles.shinyText}>
-            {t('builtins.lobe-group-management.apiName.broadcast')}
+            {t('builtins.builtin-group-management.apiName.broadcast')}
           </span>
         </div>
       );
@@ -76,7 +77,7 @@ export const BroadcastInspector = memo<BuiltinInspectorProps<BroadcastParams>>(
     return (
       <Flexbox horizontal align={'center'} className={styles.root} gap={8}>
         <span className={cx(styles.title, isArgumentsStreaming && shinyTextStyles.shinyText)}>
-          {t('builtins.lobe-group-management.inspector.broadcast.title')}
+          {t('builtins.builtin-group-management.inspector.broadcast.title')}
         </span>
         {avatarItems.length > 0 && <Avatar.Group items={avatarItems} shape={'circle'} size={24} />}
       </Flexbox>

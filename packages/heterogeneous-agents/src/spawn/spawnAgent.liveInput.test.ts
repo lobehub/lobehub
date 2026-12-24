@@ -146,6 +146,77 @@ describe('spawnAgent live input (Claude Code)', () => {
     expect(events.at(-1)?.type).toBe('agent_runtime_end');
   });
 
+  // ROOT CAUSE:
+  // The live handle never declared that it takes uploaded images, so the CLI polled
+  // without `acceptsImageAttachments` and the server held every follow-up with an
+  // uploaded image until the Claude Code run ended.
+  /** @example A follow-up with an uploaded image joins the running Claude Code session. */
+  it('takes an uploaded image with a mid-run message', async () => {
+    const fake = createLiveProc();
+    nextFakeProc = fake.proc;
+    const handle = await spawnAgent({
+      agentType: 'claude-code',
+      liveInput: true,
+      operationId: 'op-live',
+      prompt: 'review the layout',
+    });
+    const drained = (async () => {
+      for await (const _event of handle.events) {
+        /* Drain the event contract. */
+      }
+    })();
+    await tick();
+
+    /** @example The CLI asks the server for follow-ups with uploaded images too. */
+    expect(handle.supportsSteerImageAttachments).toBe(true);
+    await expect(
+      handle.sendUserMessage!(
+        [
+          { text: 'this screen is broken', type: 'text' },
+          {
+            source: { data: 'iVBORw0KGgo=', mediaType: 'image/png', type: 'base64' },
+            type: 'image',
+          },
+        ],
+        { uuid: 'u-image' },
+      ),
+    ).resolves.toBe(true);
+    await tick();
+    /** @example The image reaches Claude Code as an image block of the same message. */
+    expect(fake.stdinLines[1]).toMatchObject({
+      message: {
+        content: [
+          { text: 'this screen is broken', type: 'text' },
+          {
+            source: { data: 'iVBORw0KGgo=', media_type: 'image/png', type: 'base64' },
+            type: 'image',
+          },
+        ],
+      },
+      uuid: 'u-image',
+    });
+
+    fake.exit(0);
+    await drained;
+  });
+
+  /** @example A one-shot Claude Code run has no way in, so it claims no image follow-ups. */
+  it('does not take image follow-ups without live input', async () => {
+    const fake = createLiveProc();
+    nextFakeProc = fake.proc;
+    const handle = await spawnAgent({
+      agentType: 'claude-code',
+      operationId: 'op-oneshot',
+      prompt: 'task',
+    });
+
+    expect(handle.supportsSteerImageAttachments).toBeUndefined();
+    fake.exit(0);
+    for await (const _event of handle.events) {
+      /* Drain the event contract. */
+    }
+  });
+
   const runToExit = async (results: Record<string, unknown>[], exitCode: number) => {
     const fake = createLiveProc();
     nextFakeProc = fake.proc;
@@ -393,6 +464,180 @@ describe('spawnAgent live input (Claude Code)', () => {
       type: 'control_request',
     });
     fake.exit(0);
+  });
+
+  it('starts Claude Code while an attached image is still downloading', async () => {
+    // Regression: the image was fetched and base64-encoded before Claude Code
+    // was spawned, so a dispatched run with one screenshot paid the download
+    // (~2s) and then Claude Code's whole boot (~2.5s) back to back.
+    const fake = createLiveProc();
+    nextFakeProc = fake.proc;
+    let respond!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => (respond = resolve)));
+
+    const spawning = spawnAgent({
+      agentType: 'claude-code',
+      inputOptions: { fetcher: fetcher as unknown as typeof fetch },
+      liveInput: true,
+      operationId: 'op-image',
+      prompt: [
+        { text: 'what is this?', type: 'text' },
+        { source: { type: 'url', url: 'https://files.example/shot.png' }, type: 'image' },
+      ],
+    });
+    await tick();
+
+    expect(spawnCalls).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fake.stdinLines).toEqual([]);
+
+    respond(new Response(Buffer.from('png-bytes'), { headers: { 'content-type': 'image/png' } }));
+    await spawning;
+    await tick();
+
+    expect(fake.stdinLines[0].message.content).toEqual([
+      { text: 'what is this?', type: 'text' },
+      {
+        source: {
+          data: Buffer.from('png-bytes').toString('base64'),
+          media_type: 'image/png',
+          type: 'base64',
+        },
+        type: 'image',
+      },
+    ]);
+    fake.exit(0);
+  });
+
+  it('stops the started process and fails the spawn when an image cannot be downloaded', async () => {
+    const fake = createLiveProc();
+    fake.proc.kill = vi.fn(() => fake.exit(143));
+    nextFakeProc = fake.proc;
+
+    await expect(
+      spawnAgent({
+        agentType: 'claude-code',
+        detached: false,
+        inputOptions: {
+          fetcher: (async () =>
+            new Response(null, { status: 404, statusText: 'Not Found' })) as typeof fetch,
+        },
+        liveInput: true,
+        operationId: 'op-image-404',
+        prompt: [{ source: { type: 'url', url: 'https://files.example/gone.png' }, type: 'image' }],
+      }),
+    ).rejects.toThrow('Failed to fetch image at https://files.example/gone.png: 404 Not Found');
+
+    expect(fake.proc.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(fake.stdinLines).toEqual([]);
+  });
+
+  it('SIGKILLs a process that ignores SIGTERM after its image failed', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createLiveProc();
+      fake.proc.kill = vi.fn((signal: NodeJS.Signals) => {
+        // Like Node: a delivered signal marks it killed before it exits.
+        fake.proc.killed = true;
+        if (signal === 'SIGKILL') fake.exit(137);
+      });
+      nextFakeProc = fake.proc;
+
+      const failed = expect(
+        spawnAgent({
+          agentType: 'claude-code',
+          detached: false,
+          inputOptions: {
+            fetcher: (async () =>
+              new Response(null, { status: 404, statusText: 'Not Found' })) as typeof fetch,
+          },
+          liveInput: true,
+          operationId: 'op-image-stuck',
+          prompt: [
+            { source: { type: 'url', url: 'https://files.example/gone.png' }, type: 'image' },
+          ],
+        }),
+      ).rejects.toThrow('404 Not Found');
+      await vi.advanceTimersByTimeAsync(5000);
+      await failed;
+
+      expect(fake.proc.kill).toHaveBeenNthCalledWith(1, 'SIGTERM');
+      expect(fake.proc.kill).toHaveBeenNthCalledWith(2, 'SIGKILL');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns at once when the process is cancelled while its image downloads', async () => {
+    // On a connected device the wrapper's process group delivers the cancel
+    // to Claude Code itself; the run must end now, not after the download.
+    const fake = createLiveProc();
+    nextFakeProc = fake.proc;
+    const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+
+    const spawning = spawnAgent({
+      agentType: 'claude-code',
+      detached: false,
+      inputOptions: { fetcher: fetcher as unknown as typeof fetch },
+      liveInput: true,
+      operationId: 'op-image-cancel',
+      prompt: [{ source: { type: 'url', url: 'https://files.example/slow.png' }, type: 'image' }],
+    });
+    await tick();
+    fake.proc.stdout.end();
+    fake.proc.stderr.end();
+    fake.proc.emit('exit', null, 'SIGTERM');
+
+    const handle = await spawning;
+    await expect(handle.exit).resolves.toMatchObject({ signal: 'SIGTERM' });
+    expect(fake.stdinLines).toEqual([]);
+  });
+
+  it('keeps the output of a process that exits while its image downloads', async () => {
+    // Regression: Node drains a child's unread stdout and stderr when it
+    // exits, so listeners attached after the download lost its output and
+    // the `end` that finishes `events`, and the caller waited forever.
+    const fake = createLiveProc();
+    nextFakeProc = fake.proc;
+    const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+
+    const spawning = spawnAgent({
+      agentType: 'claude-code',
+      detached: false,
+      inputOptions: { fetcher: fetcher as unknown as typeof fetch },
+      liveInput: true,
+      operationId: 'op-image-exit',
+      prompt: [{ source: { type: 'url', url: 'https://files.example/slow.png' }, type: 'image' }],
+    });
+    await tick();
+    fake.emit(assistantText('msg_1', 'failed to start'));
+    fake.proc.stderr.write('Invalid API key\n');
+    fake.proc.stdout.end();
+    fake.proc.stderr.end();
+    // Node's `flushStdio` resumes the unread streams on the tick after
+    // `exit`, ahead of the promise continuations that observe the exit.
+    fake.proc.stdout.resume();
+    fake.proc.stderr.resume();
+    await tick();
+    fake.proc.emit('exit', 1, null);
+
+    const handle = await spawning;
+    const stderr = (async () => {
+      let text = '';
+      for await (const chunk of handle.stderr) text += chunk.toString();
+      return text;
+    })();
+    const events: any[] = [];
+    const drained = (async () => {
+      for await (const event of handle.events) events.push(event);
+      return 'ended';
+    })();
+
+    await expect(
+      Promise.race([drained, new Promise((resolve) => setTimeout(() => resolve('hung'), 500))]),
+    ).resolves.toBe('ended');
+    expect(JSON.stringify(events)).toContain('failed to start');
+    await expect(stderr).resolves.toBe('Invalid API key\n');
   });
 
   it('leaves non-live runs with one-shot stdin and no live controls', async () => {

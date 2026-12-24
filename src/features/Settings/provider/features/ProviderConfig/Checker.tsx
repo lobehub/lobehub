@@ -12,6 +12,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useProviderName } from '@/hooks/useProviderName';
 import { aiProviderService } from '@/services/aiProvider';
@@ -30,7 +31,7 @@ const Error = memo<{ error: ChatMessageError }>(({ error }) => {
     pickTrimmedString(error.message) ?? bodyMessage ?? t('response.UnknownChatFetchError');
 
   return (
-    <Flexbox gap={8} style={{ maxWidth: 600, width: '100%' }}>
+    <Flexbox gap={8} style={{ width: '100%' }}>
       <Alert
         showIcon
         title={getRuntimeErrorMessage(t, error.type, { provider: providerName }, fallbackMessage)}
@@ -58,8 +59,29 @@ export type CheckErrorRender = (props: {
   setError: (error?: ChatMessageError) => void;
 }) => ReactNode;
 
-interface ConnectionCheckerProps {
+interface CheckerErrorProps {
   checkErrorRender?: CheckErrorRender;
+  error: ChatMessageError;
+  setError: (error?: ChatMessageError) => void;
+}
+
+/**
+ * The failed check's details. ProviderConfig renders it as its own full-width form row: inside
+ * the checker row it would be squeezed into the control column.
+ */
+export const CheckerError = memo<CheckerErrorProps>(
+  ({ checkErrorRender: CheckErrorRender, error, setError }) => {
+    const defaultError = <Error error={error} />;
+
+    return CheckErrorRender ? (
+      <CheckErrorRender defaultError={defaultError} error={error} setError={setError} />
+    ) : (
+      defaultError
+    );
+  },
+);
+
+interface ConnectionCheckerProps {
   /**
    * `credentials`: verify the key on the server without a check model, for providers that
    * serve no chat models. Defaults to a chat round-trip with `model`.
@@ -69,17 +91,12 @@ interface ConnectionCheckerProps {
   onAfterCheck: () => Promise<void>;
   onBeforeCheck: () => Promise<boolean>;
   provider: string;
+  /** Reports the check result; the caller renders a failure with {@link CheckerError}. */
+  setError: (error?: ChatMessageError) => void;
 }
 
 const Checker = memo<ConnectionCheckerProps>(
-  ({
-    checkMode = 'chat',
-    model,
-    provider,
-    checkErrorRender: CheckErrorRender,
-    onBeforeCheck,
-    onAfterCheck,
-  }) => {
+  ({ checkMode = 'chat', model, provider, setError, onBeforeCheck, onAfterCheck }) => {
     const { t } = useTranslation('setting');
     const { allowed: canManageProvider } = usePermission('manage_provider_key');
 
@@ -123,8 +140,6 @@ const Checker = memo<ConnectionCheckerProps>(
     const [loading, setLoading] = useState(false);
     const [pass, setPass] = useState(false);
     const [checkModel, setCheckModel] = useState(model);
-
-    const [error, setError] = useState<ChatMessageError | undefined>();
 
     // Sync checkModel state when model prop changes
     useEffect(() => {
@@ -214,81 +229,70 @@ const Checker = memo<ConnectionCheckerProps>(
       });
     };
 
-    const defaultError = error ? <Error error={error as ChatMessageError} /> : null;
-
-    const errorContent = CheckErrorRender ? (
-      <CheckErrorRender defaultError={defaultError} error={error} setError={setError} />
-    ) : (
-      defaultError
-    );
-
     return (
-      <Flexbox gap={8}>
-        <Flexbox horizontal gap={8}>
-          {checkMode !== 'credentials' && (
-            <Select
-              virtual
-              disabled={!canManageProvider}
-              listItemHeight={36}
-              options={sortedModels.map((id) => ({ label: id, value: id }))}
-              popupClassName={stylex.props(styles.popup).className}
-              suffixIcon={isProviderConfigUpdating && <Spin size="small" />}
-              value={checkModel}
-              optionRender={({ value }) => {
-                return (
-                  <Flexbox horizontal align={'center'} gap={6}>
-                    <ModelIcon model={value as string} size={20} />
-                    {value}
-                  </Flexbox>
-                );
-              }}
-              style={{
-                flex: 1,
-                overflow: 'hidden',
-              }}
-              onSelect={async (value) => {
-                if (!canManageProvider) return;
-
-                // Update local state
-                setCheckModel(value);
-                setPass(false);
-                setError(undefined);
-
-                // Persist the selected model to provider config
-                // This allows the model to be retained after page refresh
-                await updateAiProviderConfig(provider, { checkModel: value });
-              }}
-            />
-          )}
-          <Button
-            disabled={!canManageProvider || isProviderConfigUpdating}
-            icon={pass ? CircleCheckIcon : undefined}
-            loading={loading}
-            style={
-              pass
-                ? {
-                    borderColor: cssVar.colorSuccess,
-                    color: cssVar.colorSuccess,
-                  }
-                : undefined
-            }
-            onClick={async () => {
+      <Flexbox horizontal gap={8}>
+        {checkMode !== 'credentials' && (
+          <Select
+            virtual
+            disabled={!canManageProvider}
+            listItemHeight={36}
+            options={sortedModels.map((id) => ({ label: id, value: id }))}
+            popupClassName={stylex.props(styles.popup).className}
+            suffixIcon={isProviderConfigUpdating && <Spin size="small" />}
+            value={checkModel}
+            optionRender={({ value }) => {
+              return (
+                <Flexbox horizontal align={'center'} gap={6}>
+                  <ModelIcon model={value as string} size={ICON_SIZE.xl} />
+                  {value}
+                </Flexbox>
+              );
+            }}
+            style={{
+              flex: 1,
+              overflow: 'hidden',
+            }}
+            onSelect={async (value) => {
               if (!canManageProvider) return;
 
-              try {
-                const shouldCheck = await onBeforeCheck();
-                if (!shouldCheck) return;
+              // Update local state
+              setCheckModel(value);
+              setPass(false);
+              setError(undefined);
 
-                await checkConnection();
-              } finally {
-                await onAfterCheck();
-              }
+              // Persist the selected model to provider config
+              // This allows the model to be retained after page refresh
+              await updateAiProviderConfig(provider, { checkModel: value });
             }}
-          >
-            {pass ? t('llm.checker.pass') : t('llm.checker.button')}
-          </Button>
-        </Flexbox>
-        {error && errorContent}
+          />
+        )}
+        <Button
+          disabled={!canManageProvider || isProviderConfigUpdating}
+          icon={pass ? CircleCheckIcon : undefined}
+          loading={loading}
+          style={
+            pass
+              ? {
+                  borderColor: cssVar.colorSuccess,
+                  color: cssVar.colorSuccess,
+                }
+              : undefined
+          }
+          onClick={async () => {
+            if (!canManageProvider) return;
+
+            try {
+              const shouldCheck = await onBeforeCheck();
+              if (!shouldCheck) return;
+
+              await checkConnection();
+            } finally {
+              await onAfterCheck();
+            }
+          }}
+        >
+          {pass ? t('llm.checker.pass') : t('llm.checker.button')}
+        </Button>
       </Flexbox>
     );
   },

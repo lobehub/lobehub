@@ -94,6 +94,19 @@ describe('AgentDocumentModel binding states', () => {
     expect(await model.listRevokedFromAllAgents([doc.documentId])).toEqual([]);
   });
 
+  it('revokes a deleted agent document that only lives in the agent’s own space', async () => {
+    const doc = await model.create(agentId, 'space.md', 'space');
+    const [row] = await serverDB
+      .select({ knowledgeBaseId: documents.knowledgeBaseId })
+      .from(documents)
+      .where(eq(documents.id, doc.documentId));
+    expect(row.knowledgeBaseId).toBeTruthy();
+    await model.delete(doc.id);
+
+    expect(await model.listKnowledgeBaseMemberIds([doc.documentId])).toEqual([]);
+    expect(await model.listRevokedFromAllAgents([doc.documentId])).toEqual([doc.documentId]);
+  });
+
   it('reports which documents still exist, regardless of owner', async () => {
     const doc = await model.create(agentId, 'exists.md', 'exists');
     const otherModel = new AgentDocumentModel(serverDB, otherUserId);
@@ -121,5 +134,29 @@ describe('AgentDocumentModel binding states', () => {
     expect(
       await serverDB.select().from(agentDocuments).where(eq(agentDocuments.documentId, doc.id)),
     ).toEqual([]);
+  });
+});
+
+describe('AgentDocumentModel binding-state guards', () => {
+  it('ignores refs of no known shape, and a ref list of only one kind', async () => {
+    const doc = await model.create(agentId, 'only.md', 'only');
+
+    // Nothing to look up at all.
+    expect(await model.listBindingStatesByRefs(agentId, [])).toEqual([]);
+    // Only a binding id: the document column takes part in the query alone.
+    const byBinding = await model.listBindingStatesByRefs(agentId, [doc.id]);
+    expect(byBinding.map((row) => row.id)).toEqual([doc.id]);
+    // Only a document id: the binding column takes part alone.
+    const byDocument = await model.listBindingStatesByRefs(agentId, [doc.documentId]);
+    expect(byDocument.map((row) => row.documentId)).toEqual([doc.documentId]);
+  });
+
+  it('answers empty id lists without querying', async () => {
+    expect(await model.listExistingDocumentIds([])).toEqual([]);
+    expect(await model.listExistingDocumentIds(['00000000-0000-4000-8000-000000000000'])).toEqual(
+      [],
+    );
+    expect(await model.listKnowledgeBaseMemberIds([])).toEqual([]);
+    expect(await model.listRevokedFromAllAgents([])).toEqual([]);
   });
 });

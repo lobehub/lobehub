@@ -3,7 +3,15 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { agents, messages, topics, users } from '@/database/schemas';
+import {
+  agents,
+  expertiseBindings,
+  expertiseDomains,
+  expertiseRuns,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { ExpertiseIngestionService } from './ingestion';
@@ -187,5 +195,105 @@ describe('ExpertiseIngestionService historical topic resolution', () => {
     expect(listed.map((t) => t.topicId)).not.toEqual(
       expect.arrayContaining(['topic-visitor-explicit', 'topic-visitor-legacy']),
     );
+  });
+
+  it('lists topic summaries newest-first with pagination, title search, and reviewed status', async () => {
+    await serverDB.insert(expertiseDomains).values([
+      {
+        anchorChosenAt: new Date(),
+        domainFilter: 'filter a',
+        id: 'dom-a',
+        slug: 'dom-a',
+        title: 'Domain A',
+        userId,
+      },
+      {
+        anchorChosenAt: new Date(),
+        domainFilter: 'filter b',
+        id: 'dom-b',
+        slug: 'dom-b',
+        title: 'Domain B',
+        userId,
+      },
+    ]);
+    await serverDB.insert(expertiseBindings).values([{ agentId: 'hist-agent', domainId: 'dom-a' }]);
+    await serverDB.insert(expertiseRuns).values([
+      {
+        actorId: 'hist-agent',
+        actorType: 'agent',
+        domainId: 'dom-a',
+        reflectionKey: 'topic:topic-explicit:historical-v1:topic-explicit',
+        runIndex: 1,
+        subjectId: 'topic-explicit',
+        subjectType: 'topic',
+        userId,
+      },
+    ]);
+
+    const service = new ExpertiseIngestionService(serverDB, userId);
+
+    const first = await service.listHistoricalTopicSummaries('hist-agent', { limit: 1 });
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0]).toMatchObject({
+      messageCount: 2,
+      reviewed: true,
+      title: 'explicit',
+      topicId: 'topic-explicit',
+    });
+    expect(first.nextCursor).toBeDefined();
+
+    const second = await service.listHistoricalTopicSummaries('hist-agent', {
+      cursor: {
+        lastActivityAt: new Date(first.nextCursor!.lastActivityAt),
+        topicId: first.nextCursor!.topicId,
+      },
+      limit: 1,
+    });
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0]).toMatchObject({
+      messageCount: 1,
+      reviewed: false,
+      title: 'legacy',
+      topicId: 'topic-legacy',
+    });
+    expect(second.nextCursor).toBeUndefined();
+
+    // Binding a second domain with no run on topic-explicit clears its reviewed flag.
+    await serverDB.insert(expertiseBindings).values([{ agentId: 'hist-agent', domainId: 'dom-b' }]);
+    const afterNewDomain = await service.listHistoricalTopicSummaries('hist-agent', {
+      search: 'EXP',
+    });
+    expect(afterNewDomain.items.map((t) => ({ id: t.topicId, reviewed: t.reviewed }))).toEqual([
+      { id: 'topic-explicit', reviewed: false },
+    ]);
+  });
+
+  it('resolves explicit topicIds and recent limit subsets in chronological order', async () => {
+    await serverDB
+      .insert(topics)
+      .values([{ agentId: 'hist-agent', id: 'topic-newest', title: 'newest', userId }]);
+    await serverDB.insert(messages).values([
+      {
+        agentId: 'hist-agent',
+        content: 'newest',
+        createdAt: new Date('2026-01-10T00:00:00Z'),
+        id: 'msg-newest-1',
+        role: 'user',
+        topicId: 'topic-newest',
+        userId,
+      },
+    ]);
+
+    const service = new ExpertiseIngestionService(serverDB, userId);
+
+    // Recent 2 picks topic-newest + topic-explicit, replayed oldest-to-newest.
+    const recent = await service.resolveHistoricalTopicSelection('hist-agent', { limit: 2 });
+    expect(recent.map((t) => t.topicId)).toEqual(['topic-explicit', 'topic-newest']);
+
+    // Explicit topicIds ignores other agents / foreign users / duplicates and sorts chronologically.
+    const picked = await service.resolveHistoricalTopicSelection('hist-agent', {
+      topicIds: ['topic-newest', 'topic-other', 'topic-foreign', 'topic-legacy', 'topic-newest'],
+    });
+    expect(picked.map((t) => t.topicId)).toEqual(['topic-legacy', 'topic-newest']);
   });
 });

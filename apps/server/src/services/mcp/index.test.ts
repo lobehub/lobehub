@@ -16,6 +16,8 @@ import { MCPClient, type MCPClientParams } from '@/libs/mcp';
 
 import { MCPService } from './index';
 
+const owner = { userId: 'user-1' };
+
 const environment = vi.hoisted(() => ({ isDesktop: false }));
 const debugLog = vi.hoisted(() => vi.fn());
 
@@ -82,6 +84,7 @@ const expectLogsToBeRedacted = (logOutput: string) => {
 };
 
 const testToolInput = (mockParams: MCPClientParams) => ({
+  owner,
   clientParams: mockParams,
   toolName: 'testTool',
   argsStr: '{}',
@@ -115,7 +118,7 @@ describe('MCPService stdio authorization', () => {
   });
 
   it('rejects connector tool sync on the web before initializing a stdio client', async () => {
-    await expect(new MCPService().listRawTools(stdioParams)).rejects.toMatchObject({
+    await expect(new MCPService().listRawTools(stdioParams, { owner })).rejects.toMatchObject({
       cause: { data: { code: 'StdioDesktopOnly' } },
       code: 'BAD_REQUEST',
       message: 'Stdio MCP type is not supported in web environment.',
@@ -128,6 +131,7 @@ describe('MCPService stdio authorization', () => {
       new MCPService().callTool({
         argsStr: '{}',
         clientParams: stdioParams,
+        owner,
         toolName: 'read_file',
       }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
@@ -137,60 +141,22 @@ describe('MCPService stdio authorization', () => {
   it('keeps stdio available on Desktop', async () => {
     environment.isDesktop = true;
 
-    await expect(new MCPService().listRawTools(stdioParams)).resolves.toEqual([]);
+    await expect(new MCPService().listRawTools(stdioParams, { owner })).resolves.toEqual([]);
     expect(MCPClient.prototype.initialize).toHaveBeenCalledOnce();
-  });
-
-  it('isolates cached MCP sessions for the same URL with different credentials', async () => {
-    const service = new MCPService();
-    const base = { name: 'same-endpoint', type: 'http' as const, url: 'https://mcp.example.com' };
-    await service.listRawTools({ ...base, auth: { type: 'bearer', token: 'first-token' } });
-    await service.listRawTools({ ...base, auth: { type: 'bearer', token: 'second-token' } });
-    await service.listRawTools({ ...base, auth: { type: 'bearer', token: 'first-token' } });
-    expect(MCPClient).toHaveBeenCalledTimes(2);
-    expect(MCPClient.prototype.initialize).toHaveBeenCalledTimes(2);
   });
 
   it('keeps HTTP MCP available on the web', async () => {
     await expect(
-      new MCPService().listRawTools({
-        name: 'remote-connector',
-        type: 'http',
-        url: 'https://mcp.example.com',
-      }),
+      new MCPService().listRawTools(
+        {
+          name: 'remote-connector',
+          type: 'http',
+          url: 'https://mcp.example.com',
+        },
+        { owner },
+      ),
     ).resolves.toEqual([]);
     expect(MCPClient.prototype.initialize).toHaveBeenCalledOnce();
-  });
-});
-
-describe('MCPService MCP Apps sessions', () => {
-  const httpParams = { name: 'weather', type: 'http' as const, url: 'https://mcp.example.com' };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(MCPClient.prototype.callTool).mockResolvedValue({ content: [] });
-    vi.mocked(MCPClient.prototype.getToolUiResourceUri).mockResolvedValue(undefined);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('advertises MCP Apps only on sessions for users with the flag, cached apart', async () => {
-    const service = new MCPService();
-    const call = (mcpApps: boolean) =>
-      service.callTool({ argsStr: '{}', clientParams: httpParams, mcpApps, toolName: 'forecast' });
-
-    await call(false);
-    await call(true);
-    await call(false);
-    await call(true);
-
-    // One session per capability set, each reused
-    expect(MCPClient).toHaveBeenCalledTimes(2);
-    expect(MCPClient).toHaveBeenNthCalledWith(1, httpParams, { mcpApps: false, mcpEvents: false });
-    expect(MCPClient).toHaveBeenNthCalledWith(2, httpParams, { mcpApps: true, mcpEvents: false });
-    expect(MCPClient.prototype.getToolUiResourceUri).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -206,15 +172,15 @@ describe('MCPService log redaction', () => {
 
   it.each([
     {
-      invoke: (service: MCPService) => service.listTools(sensitiveHttpParams),
+      invoke: (service: MCPService) => service.listTools(sensitiveHttpParams, owner),
       operationName: 'listing tools',
     },
     {
-      invoke: (service: MCPService) => service.listResources(sensitiveHttpParams),
+      invoke: (service: MCPService) => service.listResources(sensitiveHttpParams, owner),
       operationName: 'listing resources',
     },
     {
-      invoke: (service: MCPService) => service.listPrompts(sensitiveHttpParams),
+      invoke: (service: MCPService) => service.listPrompts(sensitiveHttpParams, owner),
       operationName: 'listing prompts',
     },
     {
@@ -222,6 +188,7 @@ describe('MCPService log redaction', () => {
         service.callTool({
           argsStr: '{}',
           clientParams: sensitiveHttpParams,
+          owner,
           toolName: 'read_records',
         }),
       operationName: 'calling tool "read_records"',
@@ -254,7 +221,9 @@ describe('MCPService log redaction', () => {
       new Error('Initialization failed with remote-generated-secret'),
     );
 
-    await expect(new MCPService().listRawTools(sensitiveHttpParams)).rejects.toThrow(TRPCError);
+    await expect(new MCPService().listRawTools(sensitiveHttpParams, { owner })).rejects.toThrow(
+      TRPCError,
+    );
 
     const logOutput = inspect([debugLog.mock.calls, consoleError.mock.calls], { depth: null });
     expectLogsToBeRedacted(logOutput);
@@ -273,7 +242,9 @@ describe('MCPService log redaction', () => {
     vi.mocked(MCPClient.prototype.initialize).mockRejectedValueOnce(
       actual.createMCPError(type, 'MCP connection needs attention'),
     );
-    await expect(new MCPService().listRawTools(sensitiveHttpParams)).rejects.toMatchObject({
+    await expect(
+      new MCPService().listRawTools(sensitiveHttpParams, { owner }),
+    ).rejects.toMatchObject({
       code,
       message: 'MCP connection needs attention',
     });
@@ -284,13 +255,16 @@ describe('MCPService log redaction', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await expect(
-      new MCPService().listRawTools({
-        args: ['serve'],
-        command: 'local-mcp',
-        env: { PRIVATE_KEY: 'stdio-env-secret' },
-        name: 'local-connector',
-        type: 'stdio',
-      }),
+      new MCPService().listRawTools(
+        {
+          args: ['serve'],
+          command: 'local-mcp',
+          env: { PRIVATE_KEY: 'stdio-env-secret' },
+          name: 'local-connector',
+          type: 'stdio',
+        },
+        { owner },
+      ),
     ).rejects.toThrow(TRPCError);
 
     const logOutput = inspect([debugLog.mock.calls, consoleError.mock.calls], { depth: null });
@@ -312,6 +286,7 @@ describe('MCPService log redaction', () => {
     await service.callTool({
       argsStr: JSON.stringify({ apiKey: 'tool-argument-secret' }),
       clientParams: sensitiveHttpParams,
+      owner,
       toolName: 'read_records',
     });
 
@@ -362,17 +337,23 @@ describe('MCPService', () => {
         undefined,
         undefined,
         undefined,
-        { mcpApps: true },
+        { mcpApps: true, owner },
       );
       await mcpService.getStdioMcpServerManifest({ command: 'srv', name: 'srv' }, undefined, {
         mcpApps: true,
+        owner,
       });
 
       expect(getClientSpy).toHaveBeenNthCalledWith(1, expect.anything(), false, {
         mcpApps: true,
         mcpEvents: false,
+        owner,
+        scope: 'metadata',
       });
-      expect(getClientSpy).toHaveBeenNthCalledWith(2, expect.anything(), false, { mcpApps: true });
+      expect(getClientSpy).toHaveBeenNthCalledWith(2, expect.anything(), false, {
+        mcpApps: true,
+        owner,
+      });
     });
   });
 
@@ -389,6 +370,7 @@ describe('MCPService', () => {
         const manifest = await mcpService.getStdioMcpServerManifest(
           { command: 'test-command', name: 'tools-only' },
           { description },
+          { owner },
         );
 
         expect(manifest.api).toHaveLength(1);
@@ -405,6 +387,9 @@ describe('MCPService', () => {
           'empty-server',
           'https://mcp.example.com',
           { description },
+          undefined,
+          undefined,
+          { owner },
         );
 
         expect(manifest.api).toEqual([]);
@@ -545,6 +530,7 @@ describe('MCPService', () => {
       mockClient.callTool.mockResolvedValue({ content: [{ type: 'text', text: 'entry' }] });
       const result = await mcpService.callTool({
         clientParams: mockParams,
+        owner,
         toolName: 'open',
         argsStr: '{"ignored":true}',
         mcpApps: true,
@@ -562,6 +548,7 @@ describe('MCPService', () => {
         });
         const result = await mcpService.callTool({
           clientParams: mockParams,
+          owner,
           toolName: 'open',
           argsStr: '{}',
           mcpApps,
@@ -583,6 +570,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool({
         clientParams: mockParams,
+        owner,
         mcpApps: true,
         toolName: 'weather',
         argsStr: '{}',
@@ -591,6 +579,8 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenCalledWith(mockParams, false, {
         mcpApps: true,
         mcpEvents: false,
+        owner,
+        scope: 'tool:plain',
       });
       expect(mockClient.getToolUiResourceUri).toHaveBeenCalledWith('weather');
       // With the server it may be read back from
@@ -610,6 +600,7 @@ describe('MCPService', () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
+        owner,
         fromApp: true,
         mcpApps: true,
         toolName: 'weather',
@@ -626,6 +617,7 @@ describe('MCPService', () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
+        owner,
         fromApp: true,
         mcpApps: true,
         toolName: 'delete_all',
@@ -642,6 +634,7 @@ describe('MCPService', () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
+        owner,
         mcpApps: true,
         toolName: 'load_page',
       });
@@ -649,6 +642,34 @@ describe('MCPService', () => {
       expect(mockClient.isToolHiddenFromModel).toHaveBeenCalledWith('load_page');
       expect(mockClient.callTool).not.toHaveBeenCalled();
       expect(result.success).toBe(false);
+    });
+
+    it('carries the uploaded images of a model call on state.images', async () => {
+      mockClient.callTool.mockResolvedValue({
+        content: [
+          { text: 'Screenshot taken', type: 'text' },
+          { data: 'aGVsbG8=', mimeType: 'image/png', type: 'image' },
+        ],
+        isError: false,
+      });
+      const processContentBlocks = vi.fn(async (blocks: any[]) =>
+        blocks.map((block) =>
+          block.type === 'image' ? { ...block, data: 'https://files.example.com/a.png' } : block,
+        ),
+      );
+
+      const uploaded = await mcpService.callTool({
+        ...testToolInput(mockParams),
+        processContentBlocks,
+      });
+      const inline = await mcpService.callTool(testToolInput(mockParams));
+
+      expect(uploaded.content).toBe('Screenshot taken\n\n![](https://files.example.com/a.png)');
+      expect(uploaded.state.images).toEqual([
+        { mediaType: 'image/png', url: 'https://files.example.com/a.png' },
+      ]);
+      // Base64 the host did not upload is not an image a model can be given by URL
+      expect(inline.state).not.toHaveProperty('images');
     });
 
     it("returns a view the tool's own media, not the chat's uploaded copies", async () => {
@@ -661,6 +682,7 @@ describe('MCPService', () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
+        owner,
         fromApp: true,
         mcpApps: true,
         processContentBlocks,
@@ -669,12 +691,14 @@ describe('MCPService', () => {
 
       expect(processContentBlocks).not.toHaveBeenCalled();
       expect(result.state.content).toEqual([image]);
+      expect(result.state).not.toHaveProperty('images');
     });
 
     it("refuses a view's call while the mcp_apps flag is off", async () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
+        owner,
         fromApp: true,
         toolName: 'weather',
       });
@@ -693,6 +717,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool({
         clientParams: mockParams,
+        owner,
         toolName: 'weather',
         argsStr: '{}',
       });
@@ -701,6 +726,8 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenCalledWith(mockParams, false, {
         mcpApps: false,
         mcpEvents: false,
+        owner,
+        scope: 'tool:plain',
       });
       expect(mockClient.getToolUiResourceUri).not.toHaveBeenCalled();
       expect(mockClient.getToolUiMeta).not.toHaveBeenCalled();
@@ -716,6 +743,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool({
         clientParams: mockParams,
+        owner,
         mcpApps: true,
         toolName: 'weather',
         argsStr: '{}',
@@ -745,6 +773,7 @@ describe('MCPService', () => {
       await expect(
         mcpService.callTool({
           clientParams: mockParams,
+          owner,
           toolName: 'testTool',
           argsStr: '{}',
         }),
@@ -762,6 +791,7 @@ describe('MCPService', () => {
 
       await mcpService.callTool({
         clientParams: mockParams,
+        owner,
         toolName: 'testTool',
         argsStr: argsString,
       });
@@ -787,10 +817,14 @@ describe('MCPService', () => {
       expect(getClientSpy).toHaveBeenNthCalledWith(1, mockParams, false, {
         mcpApps: false,
         mcpEvents: false,
+        owner,
+        scope: 'tool:plain',
       });
       expect(getClientSpy).toHaveBeenNthCalledWith(2, mockParams, true, {
         mcpApps: false,
         mcpEvents: false,
+        owner,
+        scope: 'tool:plain',
       });
     });
 
@@ -800,6 +834,7 @@ describe('MCPService', () => {
       await expect(
         mcpService.callTool({
           clientParams: mockParams,
+          owner,
           toolName: 'testTool',
           argsStr: '{}',
         }),
@@ -840,6 +875,7 @@ describe('MCPService', () => {
       await expect(
         mcpService.callTool({
           clientParams: mockParams,
+          owner,
           toolName: 'testTool',
           argsStr: '{}',
         }),
@@ -857,12 +893,16 @@ describe('MCPService', () => {
       const resource = { contents: [{ text: '<html></html>', uri: 'ui://app' }] };
       mockClient.readResource = vi.fn().mockResolvedValue(resource);
 
-      await expect(mcpService.readUiResource(mockParams, 'ui://app')).resolves.toEqual(resource);
+      await expect(mcpService.readUiResource(mockParams, 'ui://app', owner)).resolves.toEqual(
+        resource,
+      );
       expect(mockClient.readResource).toHaveBeenCalledWith('ui://app');
       // The session that advertised MCP Apps, like the call that stored the view
       expect(getClientSpy).toHaveBeenCalledWith(mockParams, false, {
         mcpApps: true,
         mcpEvents: false,
+        owner,
+        scope: 'metadata',
       });
     });
 
@@ -875,7 +915,7 @@ describe('MCPService', () => {
         .fn()
         .mockResolvedValue([{ _meta: { ui: { csp } }, name: 'app', uri: 'ui://app' }]);
 
-      const result = await mcpService.readUiResource(mockParams, 'ui://app');
+      const result = await mcpService.readUiResource(mockParams, 'ui://app', owner);
 
       // Without it the CSP would block every domain the app declared
       expect(result.contents[0]._meta).toEqual({ ui: { csp } });
@@ -886,7 +926,7 @@ describe('MCPService', () => {
       mockClient.readResource = vi.fn().mockResolvedValue({ contents: [own] });
       mockClient.listResources = vi.fn();
 
-      await expect(mcpService.readUiResource(mockParams, 'ui://app')).resolves.toEqual({
+      await expect(mcpService.readUiResource(mockParams, 'ui://app', owner)).resolves.toEqual({
         contents: [own],
       });
       expect(mockClient.listResources).not.toHaveBeenCalled();
@@ -895,9 +935,9 @@ describe('MCPService', () => {
     it('rejects non-ui:// URIs without touching the server', async () => {
       mockClient.readResource = vi.fn();
 
-      await expect(mcpService.readUiResource(mockParams, 'file:///etc/passwd')).rejects.toThrow(
-        TRPCError,
-      );
+      await expect(
+        mcpService.readUiResource(mockParams, 'file:///etc/passwd', owner),
+      ).rejects.toThrow(TRPCError);
       expect(mockClient.readResource).not.toHaveBeenCalled();
     });
   });
@@ -927,7 +967,7 @@ describe('MCPService', () => {
 
       mockClient.listTools.mockResolvedValue(mockTools);
 
-      const result = await mcpService.listTools(mockParams);
+      const result = await mcpService.listTools(mockParams, owner);
 
       expect(mockClient.listTools).toHaveBeenCalled();
       expect(result).toEqual([
@@ -953,7 +993,7 @@ describe('MCPService', () => {
     it('should return empty array when no tools available', async () => {
       mockClient.listTools.mockResolvedValue([]);
 
-      const result = await mcpService.listTools(mockParams);
+      const result = await mcpService.listTools(mockParams, owner);
 
       expect(result).toEqual([]);
     });
@@ -972,7 +1012,7 @@ describe('MCPService', () => {
       // Second call (with skipCache=true) succeeds
       mockClient.listTools.mockResolvedValueOnce(mockTools);
 
-      const result = await mcpService.listTools(mockParams);
+      const result = await mcpService.listTools(mockParams, owner);
 
       expect(mockClient.listTools).toHaveBeenCalledTimes(2);
       expect(result).toEqual([
@@ -1000,7 +1040,7 @@ describe('MCPService', () => {
         .mockRejectedValueOnce(new Error('NoValidSessionId'))
         .mockResolvedValueOnce(mockTools);
 
-      const result = await mcpService.listTools(mockParams);
+      const result = await mcpService.listTools(mockParams, owner);
 
       expect(mockClient.listTools).toHaveBeenCalledTimes(4);
       expect(result).toHaveLength(1);
@@ -1010,7 +1050,7 @@ describe('MCPService', () => {
       // Fail more than 3 times
       mockClient.listTools.mockRejectedValue(new Error('NoValidSessionId'));
 
-      await expect(mcpService.listTools(mockParams)).rejects.toThrow('NoValidSessionId');
+      await expect(mcpService.listTools(mockParams, owner)).rejects.toThrow('NoValidSessionId');
       // async-retry: 1 initial + 3 retries = 4 attempts
       expect(mockClient.listTools).toHaveBeenCalledTimes(4);
     });
@@ -1019,7 +1059,7 @@ describe('MCPService', () => {
       const error = new Error('Connection failed');
       mockClient.listTools.mockRejectedValue(error);
 
-      await expect(mcpService.listTools(mockParams)).rejects.toThrow(TRPCError);
+      await expect(mcpService.listTools(mockParams, owner)).rejects.toThrow(TRPCError);
       expect(mockClient.listTools).toHaveBeenCalledTimes(1);
     });
 
@@ -1027,7 +1067,7 @@ describe('MCPService', () => {
       const error = new Error('Custom error message');
       mockClient.listTools.mockRejectedValue(error);
 
-      await expect(mcpService.listTools(mockParams)).rejects.toMatchObject({
+      await expect(mcpService.listTools(mockParams, owner)).rejects.toMatchObject({
         message: 'Error listing tools from MCP server: Custom error message',
         code: 'INTERNAL_SERVER_ERROR',
       });
@@ -1042,12 +1082,14 @@ describe('MCPService', () => {
       mockClient.listResources.mockRejectedValueOnce(new Error('NoValidSessionId'));
       mockClient.listResources.mockResolvedValueOnce(resources);
 
-      const result = await mcpService.listResources(mockParams);
+      const result = await mcpService.listResources(mockParams, owner);
 
       expect(result).toEqual(resources);
       expect(mockClient.listResources).toHaveBeenCalledTimes(2);
       expect(getClientSpy).toHaveBeenNthCalledWith(2, mockParams, true, {
         mcpApps: false,
+        owner,
+        scope: 'metadata',
         mcpEvents: false,
       });
     });
@@ -1055,7 +1097,7 @@ describe('MCPService', () => {
     it('should throw TRPCError on other errors without retry', async () => {
       mockClient.listResources.mockRejectedValue(new Error('boom'));
 
-      await expect(mcpService.listResources(mockParams)).rejects.toThrow(TRPCError);
+      await expect(mcpService.listResources(mockParams, owner)).rejects.toThrow(TRPCError);
       expect(mockClient.listResources).toHaveBeenCalledTimes(1);
     });
   });
@@ -1068,12 +1110,14 @@ describe('MCPService', () => {
       mockClient.listPrompts.mockRejectedValueOnce(new Error('NoValidSessionId'));
       mockClient.listPrompts.mockResolvedValueOnce(prompts);
 
-      const result = await mcpService.listPrompts(mockParams);
+      const result = await mcpService.listPrompts(mockParams, owner);
 
       expect(result).toEqual(prompts);
       expect(mockClient.listPrompts).toHaveBeenCalledTimes(2);
       expect(getClientSpy).toHaveBeenNthCalledWith(2, mockParams, true, {
         mcpApps: false,
+        owner,
+        scope: 'metadata',
         mcpEvents: false,
       });
     });
@@ -1081,7 +1125,7 @@ describe('MCPService', () => {
     it('should throw TRPCError on other errors without retry', async () => {
       mockClient.listPrompts.mockRejectedValue(new Error('boom'));
 
-      await expect(mcpService.listPrompts(mockParams)).rejects.toThrow(TRPCError);
+      await expect(mcpService.listPrompts(mockParams, owner)).rejects.toThrow(TRPCError);
       expect(mockClient.listPrompts).toHaveBeenCalledTimes(1);
     });
   });

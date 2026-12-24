@@ -88,7 +88,7 @@ const TaskRow = memo<TaskRowProps>(({ item }) => {
   if (status === 'processing') {
     return (
       <div {...stylex.props(styles.itemRow, styles.processingRow)}>
-        <Icon icon={CircleArrowRight} size={17} style={{ color: cssVar.colorInfo }} />
+        <Icon icon={CircleArrowRight} style={{ color: cssVar.colorInfo }} />
         <span {...stylex.props(styles.textProcessing)}>{text}</span>
       </div>
     );
@@ -161,7 +161,7 @@ const TaskHeader = memo<TaskHeaderProps>(({ completed, total, inProgress, overri
 
   return (
     <div {...stylex.props(styles.header)}>
-      <Icon icon={icon} size={16} style={{ color, flexShrink: 0 }} />
+      <Icon icon={icon} style={{ color, flexShrink: 0 }} />
       <div {...stylex.props(styles.headerLabel)}>
         <span>{label}</span>
         {detail && (

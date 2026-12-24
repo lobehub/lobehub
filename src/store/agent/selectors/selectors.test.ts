@@ -9,17 +9,12 @@ import {
 import { KnowledgeType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { type AgentStoreState } from '@/store/agent/initialState';
-import { initialAgentSliceState } from '@/store/agent/slices/agent/initialState';
-import { initialAgentArtworkSliceState } from '@/store/agent/slices/artwork/initialState';
-import { initialBuiltinAgentSliceState } from '@/store/agent/slices/builtin';
+import { type AgentStoreState, initialState } from '@/store/agent/initialState';
 
 import { agentSelectors, currentAgentConfig } from './selectors';
 
 const createState = (overrides: Partial<AgentStoreState> = {}): AgentStoreState => ({
-  ...initialAgentArtworkSliceState,
-  ...initialAgentSliceState,
-  ...initialBuiltinAgentSliceState,
+  ...initialState,
   ...overrides,
 });
 
@@ -155,6 +150,30 @@ describe('agentSelectors', () => {
       expect(agentSelectors.currentAgentMode(state)).toBe('auto');
       expect(agentSelectors.isAgentModeEnabled(state)).toBe(true);
     });
+
+    it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', () => {
+      const legacyState = createState({
+        activeAgentId: 'agent-1',
+        agentMap: {
+          'agent-1': {
+            chatConfig: { enableAgentMode: false },
+          },
+        },
+      });
+      expect(agentSelectors.currentAgentMode(legacyState)).toBe('auto');
+      expect(agentSelectors.isAgentModeEnabled(legacyState)).toBe(true);
+
+      const customState = createState({
+        activeAgentId: 'verify',
+        agentMap: {
+          verify: {
+            chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+          },
+        },
+      });
+      expect(agentSelectors.currentAgentMode(customState)).toBeUndefined();
+      expect(agentSelectors.isAgentModeEnabled(customState)).toBe(false);
+    });
   });
 
   describe('currentAgentMeta', () => {
@@ -268,23 +287,6 @@ describe('agentSelectors', () => {
       const state = createState(mixedPluginsInput());
 
       expect(agentSelectors.currentAgentPlugins(state)).toEqual(['plugin-1', 'plugin-3']);
-    });
-  });
-
-  describe('currentAgentDisabledPlugins', () => {
-    it('returns only the disabled identifiers from a mixed-shape plugins array', () => {
-      const state = createState(mixedPluginsInput());
-
-      expect(agentSelectors.currentAgentDisabledPlugins(state)).toEqual(['plugin-2']);
-    });
-
-    it('returns an empty array when there are no plugins', () => {
-      const state = createState({
-        activeAgentId: 'agent-1',
-        agentMap: { 'agent-1': {} },
-      });
-
-      expect(agentSelectors.currentAgentDisabledPlugins(state)).toEqual([]);
     });
   });
 

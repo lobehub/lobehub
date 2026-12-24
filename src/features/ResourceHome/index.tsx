@@ -3,7 +3,9 @@
 import { memo, useLayoutEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ResourceManager from '@/features/ResourceManager';
+import UnlinkedFiles from '@/features/ResourceManager/components/UnlinkedFiles';
 import { useInitFileCheck } from '@/features/ResourceManager/hooks/useInitFileCheck';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import WorkGallery from '@/features/WorkGallery';
@@ -26,7 +28,12 @@ const ResourceHomePage = memo(() => {
   const redirectTo = view.kind === 'redirect' ? view.to : null;
   // The bare /resource route is the home dashboard (an opened page or file is
   // overlaid on it); the drive lists files by category under /resource/drive.
-  const categoryParam = view.kind === 'drive' ? view.category : FilesTabs.Home;
+  const categoryParam =
+    view.kind === 'drive'
+      ? view.category
+      : view.kind === 'driveUnlinked'
+        ? FilesTabs.All
+        : FilesTabs.Home;
 
   useLayoutEffect(() => {
     if (redirectTo) navigate(redirectTo, { replace: true });
@@ -58,11 +65,21 @@ const ResourceHomePage = memo(() => {
 
   // Sync the open item from the URL: `/resource/{file,page}/:id` paths, or
   // the drive explorer's own `?file=` preview.
-  useInitFileCheck(view.kind === 'file' || view.kind === 'page' ? view.id : null);
+  const { isOpeningItem } = useInitFileCheck(
+    view.kind === 'file' || view.kind === 'page' ? view.id : null,
+    view.kind === 'page',
+  );
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
+  if (view.kind === 'driveUnlinked') return <ResourceManager content={<UnlinkedFiles />} />;
 
-  return <ResourceManager content={view.kind === 'drive' ? undefined : <HomeDashboard />} />;
+  return (
+    <ResourceManager
+      content={
+        view.kind === 'drive' ? undefined : isOpeningItem ? <RouteLoading /> : <HomeDashboard />
+      }
+    />
+  );
 });
 
 ResourceHomePage.displayName = 'ResourceHomePage';

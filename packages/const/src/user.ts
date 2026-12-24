@@ -9,12 +9,12 @@ export const DEFAULT_PREFERENCE: UserPreference = {
   },
   lab: {
     enableAgentGraphConfig: false,
-    enableMessageTextSelectionActions: false,
     enableOAuthApps: false,
   },
   projectTopicGroupMode: 'byAgent',
   topicGroupMode: 'byTime',
   topicIncludeCompleted: false,
+  topicShowRunningTime: true,
   topicSortBy: 'updatedAt',
   useCmdEnterToSend: false,
 };

@@ -237,6 +237,94 @@ describe('MessageModel.listMessagePluginsByTopic', () => {
   });
 });
 
+describe('MessageModel.findMessagePluginByToolCallId', () => {
+  it('returns the scoped plugin row for a tool call id', async () => {
+    await seedToolMessage({ id: 'plug-by-tc', state: { status: 'pending' }, toolCallId: 'call-a' });
+
+    await expect(messageModel.findMessagePluginByToolCallId('call-a')).resolves.toEqual({
+      id: 'plug-by-tc',
+      state: { status: 'pending' },
+      toolCallId: 'call-a',
+    });
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-unknown'),
+    ).resolves.toBeUndefined();
+  });
+
+  it("never resolves another user's row that reuses the id", async () => {
+    await seedToolMessage({
+      id: 'plug-by-tc-foreign',
+      ownerId: otherUserId,
+      state: { asyncShell: { commandId: 'sh-foreign' } },
+      toolCallId: 'call-shared',
+      topicId: 'plugin-other-topic',
+    });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-shared'),
+    ).resolves.toBeUndefined();
+
+    await seedToolMessage({ id: 'plug-by-tc-own', toolCallId: 'call-shared' });
+
+    await expect(messageModel.findMessagePluginByToolCallId('call-shared')).resolves.toMatchObject({
+      id: 'plug-by-tc-own',
+    });
+  });
+
+  it('skips a share-visitor row the backfill could not write', async () => {
+    await seedToolMessage({
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      id: 'plug-by-tc-creator',
+      state: { asyncShell: { commandId: 'sh-creator' } },
+      toolCallId: 'call-visitor-reuse',
+    });
+    // Newer, same owner, same id, also parked — but a share-visitor turn.
+    await seedToolMessage({
+      createdAt: new Date('2026-10-02T00:00:00Z'),
+      id: 'plug-by-tc-visitor',
+      state: { asyncShell: { commandId: 'sh-visitor' } },
+      toolCallId: 'call-visitor-reuse',
+      topicId: 'plugin-visitor-topic',
+    });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-visitor-reuse'),
+    ).resolves.toMatchObject({ id: 'plug-by-tc-creator' });
+  });
+
+  it('narrows a reused id to the row whose state contains the given fields', async () => {
+    // Two live parked shells in one scope share a provider id; only the
+    // operation recorded on the row tells them apart.
+    await seedToolMessage({
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      id: 'plug-by-tc-op-a',
+      state: { asyncShell: { commandId: 'sh-a', operationId: 'op-a' }, status: 'pending' },
+      toolCallId: 'call-reused',
+    });
+    await seedToolMessage({
+      createdAt: new Date('2026-10-02T00:00:00Z'),
+      id: 'plug-by-tc-op-b',
+      state: { asyncShell: { commandId: 'sh-b', operationId: 'op-b' }, status: 'pending' },
+      toolCallId: 'call-reused',
+    });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-reused', {
+        stateContains: { asyncShell: { operationId: 'op-a' } },
+      }),
+    ).resolves.toMatchObject({ id: 'plug-by-tc-op-a' });
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-reused', {
+        stateContains: { asyncShell: { operationId: 'op-unknown' } },
+      }),
+    ).resolves.toBeUndefined();
+    // Without a narrowing the newest row wins.
+    await expect(messageModel.findMessagePluginByToolCallId('call-reused')).resolves.toMatchObject({
+      id: 'plug-by-tc-op-b',
+    });
+  });
+});
+
 describe('MessageModel.listToolCallIndexByTopic', () => {
   const interventionStateKey = 'heterogeneousIntervention';
   const pendingIntervention = { deadline: 1_700_000_000_000, transition: 'pending' };
@@ -351,6 +439,17 @@ describe('MessageModel.listToolCallIndexByTopic', () => {
 
     expect(rows.map((row) => row.id)).toEqual(['plug-index-in-scope']);
   });
+
+  it('leaves toolCallId undefined for a row stored without one', async () => {
+    await seedToolMessage({ id: 'plug-index-no-call', toolCallId: null });
+
+    const [row] = await messageModel.listToolCallIndexByTopic('plugin-topic', {
+      interventionStateKey,
+    });
+
+    expect(row.id).toBe('plug-index-no-call');
+    expect(row.toolCallId).toBeUndefined();
+  });
 });
 
 describe('MessageModel.listMessagePluginsByIds', () => {
@@ -443,6 +542,67 @@ describe('MessageModel.listMessagePluginsByIds', () => {
   });
 });
 
+describe('MessageModel.getInterventionSnapshot', () => {
+  const snapshot = (ids: string[]) =>
+    messageModel.getInterventionSnapshot({ ids, topicId: 'plugin-topic' });
+
+  it('returns each card status and null for a card outside the topic or owner', async () => {
+    await seedToolMessage({ id: 'snap-pending', intervention: { status: 'pending' } });
+    await seedToolMessage({ id: 'snap-plain' });
+    await seedToolMessage({ id: 'snap-other-topic', topicId: 'plugin-topic-2' });
+    await seedToolMessage({ id: 'snap-theirs', ownerId: otherUserId });
+
+    const { statuses } = await snapshot([
+      'snap-pending',
+      'snap-plain',
+      'snap-other-topic',
+      'snap-theirs',
+      'snap-missing',
+    ]);
+
+    expect(statuses).toEqual({
+      'snap-missing': null,
+      'snap-other-topic': null,
+      'snap-pending': 'pending',
+      'snap-plain': null,
+      'snap-theirs': null,
+    });
+  });
+
+  it('moves the revision when a message is added or a card argument is edited', async () => {
+    await seedToolMessage({
+      arguments: '{"q":1}',
+      id: 'snap-card',
+      intervention: { status: 'pending' },
+    });
+    const initial = (await snapshot(['snap-card'])).revision;
+    expect((await snapshot(['snap-card'])).revision).toBe(initial);
+
+    // Plugin rows do not bump the message updatedAt, so the arguments must count.
+    await serverDB
+      .update(messagePlugins)
+      .set({ arguments: '{"q":2}' })
+      .where(eq(messagePlugins.id, 'snap-card'));
+    const edited = (await snapshot(['snap-card'])).revision;
+    expect(edited).not.toBe(initial);
+
+    await seedAssistantMessage('snap-new-row');
+    expect((await snapshot(['snap-card'])).revision).not.toBe(edited);
+  });
+
+  it('reports a bare revision for no cards and a topic that holds no message', async () => {
+    const { revision, statuses } = await messageModel.getInterventionSnapshot({
+      ids: [],
+      topicId: 'plugin-topic-without-messages',
+    });
+
+    expect(statuses).toEqual({});
+    // `max(updatedAt)` is NULL for a topic with no message; the probe must not
+    // leak `null` into the revision string.
+    expect(revision).toBe('0||');
+  });
+});
+
 describe('MessageModel.findToolMessageIdByToolCallId', () => {
   it('resolves the message id for a tool call id', async () => {
     await seedToolMessage({ id: 'plug-tc-a', toolCallId: 'call-1', topicId: 'plugin-topic' });
@@ -490,5 +650,43 @@ describe('MessageModel.findToolMessageIdByToolCallId', () => {
     });
 
     await expect(messageModel.findToolMessageIdByToolCallId('call-other')).resolves.toBeNull();
+  });
+});
+
+describe('MessageModel.listToolCallIndexByTopic', () => {
+  it('carries the run metadata and leaves absent columns undefined', async () => {
+    await seedToolMessage({
+      id: 'idx-full',
+      identifier: 'lobe-tool',
+      metadata: {
+        heterogeneousToolStateOperationId: 'op-hetero',
+        heterogeneousToolStateSeq: 4,
+        operationId: 'op-run',
+      },
+      state: { answer_render: 'streaming' },
+    });
+    // A row with no api name, no identifier and no intervention state at all.
+    await seedToolMessage({ id: 'idx-bare' });
+    await serverDB
+      .update(messagePlugins)
+      .set({ apiName: null, identifier: null })
+      .where(eq(messagePlugins.id, 'idx-bare'));
+
+    const rows = await messageModel.listToolCallIndexByTopic('plugin-topic', {
+      interventionStateKey: 'answer_render',
+    });
+    const full = rows.find((row) => row.id === 'idx-full');
+    const bare = rows.find((row) => row.id === 'idx-bare');
+
+    expect(full?.metadata).toMatchObject({
+      heterogeneousToolStateOperationId: 'op-hetero',
+      heterogeneousToolStateSeq: 4,
+      operationId: 'op-run',
+    });
+    expect(full?.state).toEqual({ answer_render: 'streaming' });
+    expect(bare?.apiName).toBeUndefined();
+    expect(bare?.identifier).toBeUndefined();
+    expect(bare?.state).toBeUndefined();
+    expect(bare?.metadata).toEqual({});
   });
 });

@@ -8,18 +8,28 @@ const NUL = String.fromCodePoint(0);
  */
 const CORRUPTED_ESCAPE = new RegExp(`${NUL}([0-9a-f]{2})`, 'gi');
 
+/**
+ * Half of a UTF-16 surrogate pair, e.g. an emoji cut by `slice`. With the `u`
+ * flag a complete pair matches as one code point outside this range.
+ */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+
 const sanitizeString = (value: string): string =>
-  value.includes(NUL)
+  (value.includes(NUL)
     ? value
         .replaceAll(CORRUPTED_ESCAPE, (_match, hex: string) =>
           String.fromCharCode(Number.parseInt(hex, 16)),
         )
         .replaceAll(NUL, '')
-    : value;
+    : value
+  ).replaceAll(LONE_SURROGATE, '\uFFFD');
 
 /**
- * Sanitize null bytes from values before PostgreSQL insertion — PostgreSQL
- * cannot store U+0000 in text/jsonb columns.
+ * Make values safe for PostgreSQL insertion: U+0000 cannot be stored in
+ * text/jsonb columns, and a lone surrogate, which `JSON.stringify` writes as an
+ * unpaired `\\ud8xx` escape, makes jsonb reject the whole statement (22P02). The
+ * lone half becomes U+FFFD, the character UTF-8 encoding already gives it in a
+ * text column.
  *
  * Walks the value and rewrites every string in place. It deliberately does NOT
  * round-trip through `JSON.stringify` -> string surgery -> `JSON.parse`.

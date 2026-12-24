@@ -81,6 +81,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
@@ -211,7 +212,7 @@ describe('AiAgentService.execAgent - share-visitor historical activations', () =
         plugin: { apiName: 'activateTools', identifier: 'lobe-activator' },
         pluginState: {
           activatedTools: [
-            { apiCount: 1, identifier: 'lobe-calculator', name: 'Calculator' },
+            { apiCount: 1, identifier: 'builtin-calculator', name: 'Calculator' },
             { apiCount: 9, identifier: 'lobe-agent-management', name: 'Agent Management' },
             { apiCount: 1, identifier: 'mcp-private', name: 'Private MCP' },
           ],
@@ -253,7 +254,8 @@ describe('AiAgentService.execAgent - share-visitor historical activations', () =
       prompt: 'Calculate again',
       shareGate: {
         agentId: 'agent-1',
-        shareConfig: { toolGrants: [{ identifier: 'lobe-calculator' }] },
+        canUseDevice: false,
+        shareConfig: { toolGrants: [{ identifier: 'builtin-calculator' }] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
       },
@@ -262,7 +264,7 @@ describe('AiAgentService.execAgent - share-visitor historical activations', () =
     expect(mockMessageQuery).toHaveBeenCalled();
     expect(mockCreateOperation).toHaveBeenCalledTimes(1);
     expect(mockCreateOperation.mock.calls[0][0].toolSet.activatableToolIds).toEqual([
-      'lobe-calculator',
+      'builtin-calculator',
     ]);
   });
 
@@ -276,7 +278,7 @@ describe('AiAgentService.execAgent - share-visitor historical activations', () =
     });
 
     expect(mockCreateOperation.mock.calls[0][0].toolSet.activatableToolIds).toEqual([
-      'lobe-calculator',
+      'builtin-calculator',
       'lobe-agent-management',
       'mcp-private',
     ]);

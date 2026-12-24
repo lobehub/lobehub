@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Center, CopyButton, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -50,13 +51,14 @@ export const useDeliveryLabel = () => {
   const { t } = useTranslation('plugin');
   return (deliversTo: WebhookSummary['deliversTo']) => {
     if (!deliversTo) return undefined;
-    const channel = deliversTo.channelTitle?.trim() || t('builtins.lobe-webhook.render.aChannel');
+    const channel =
+      deliversTo.channelTitle?.trim() || t('builtins.builtin-webhook.render.aChannel');
     if (deliversTo.threadId)
-      return t('builtins.lobe-webhook.render.deliversToThread', {
+      return t('builtins.builtin-webhook.render.deliversToThread', {
         channel,
-        thread: deliversTo.threadTitle?.trim() || t('builtins.lobe-webhook.render.aThread'),
+        thread: deliversTo.threadTitle?.trim() || t('builtins.builtin-webhook.render.aThread'),
       });
-    return t('builtins.lobe-webhook.render.deliversToChannel', { channel });
+    return t('builtins.builtin-webhook.render.deliversToChannel', { channel });
   };
 };
 
@@ -80,7 +82,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
 
   const meta = [
     tAgent(webhook.topicMode === 'reuse' ? 'webhook.topicMode.reuse' : 'webhook.topicMode.new'),
-    deliveryLabel(webhook.deliversTo),
+    !webhook.routes?.some((route) => route.enabled) && deliveryLabel(webhook.deliversTo),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -89,7 +91,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
     <Flexbox gap={8}>
       <Flexbox horizontal align={'center'} gap={10} style={{ minWidth: 0 }}>
         <Center {...stylex.props(styles.iconTile)}>
-          <Icon icon={WebhookIcon} size={16} />
+          <Icon icon={WebhookIcon} size={ICON_SIZE.md} />
         </Center>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }} wrap={'wrap'}>
@@ -101,7 +103,7 @@ const WebhookCard = ({ keyAction, webhook }: WebhookCardProps) => {
           </Flexbox>
           <span {...stylex.props(styles.meta)}>
             <span
-              title={t('builtins.lobe-webhook.render.identifier')}
+              title={t('builtins.builtin-webhook.render.identifier')}
               {...stylex.props(styles.identifier)}
             >
               {webhook.identifier}

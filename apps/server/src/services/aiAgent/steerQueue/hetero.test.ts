@@ -21,7 +21,10 @@ const mocks = vi.hoisted(() => ({
   drain: vi.fn(),
   findById: vi.fn(),
   isRunAlive: vi.fn(),
+  mergeMetadata: vi.fn(),
+  queryByIds: vi.fn(),
   renew: vi.fn(),
+  resolveAttachmentMetadata: vi.fn(),
   resolveInlineImages: vi.fn(),
   settle: vi.fn(),
 }));
@@ -29,6 +32,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/server/services/file/inlineImages', async (importOriginal) => ({
   ...(await importOriginal<typeof InlineImagesModule>()),
   resolveInlineImages: mocks.resolveInlineImages,
+}));
+
+vi.mock('@/server/services/file/resolveAttachments', () => ({
+  resolveAttachmentMetadata: mocks.resolveAttachmentMetadata,
 }));
 
 vi.mock('@/server/services/redis', () => ({
@@ -51,9 +58,21 @@ vi.mock('@/server/services/redis', () => ({
   },
 }));
 vi.mock('./liveRuns', () => ({ isRunAlive: mocks.isRunAlive }));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn().mockImplementation(function () {
+    return { mergeMetadata: mocks.mergeMetadata };
+  }),
+}));
 vi.mock('@/database/models/message', () => ({
   MessageModel: vi.fn().mockImplementation(function () {
     return { create: mocks.create, findById: mocks.findById };
+  }),
+}));
+vi.mock('@/database/models/user', () => ({
+  UserModel: vi.fn().mockImplementation(function () {
+    return {
+      getUserSettings: vi.fn().mockResolvedValue({ general: { timezone: 'Asia/Shanghai' } }),
+    };
   }),
 }));
 vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
@@ -84,7 +103,11 @@ const followUp = (
 const scope = { threadId: null, topicId: 'tpc-1', userId: 'user-1' };
 const ctx = { db: {} as any, userId: 'user-1', workspaceId: 'ws-1' };
 const take = () => takeHeteroSteer(ctx, { agentId: 'agt-1', operationId: 'op-1', scope });
-const messageModel = { create: mocks.create, findById: mocks.findById } as any;
+const messageModel = {
+  create: mocks.create,
+  findById: mocks.findById,
+  queryByIds: mocks.queryByIds,
+} as any;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -92,8 +115,12 @@ beforeEach(() => {
   mocks.boundOperations.mockResolvedValue({ operationIds: ['op-1'], total: 1 });
   mocks.drain.mockResolvedValue([]);
   mocks.findById.mockResolvedValue(undefined);
+  mocks.isRunAlive.mockResolvedValue(true);
+  mocks.mergeMetadata.mockResolvedValue(true);
+  mocks.queryByIds.mockResolvedValue([]);
   mocks.settle.mockResolvedValue(undefined);
   mocks.renew.mockResolvedValue(true);
+  mocks.resolveAttachmentMetadata.mockResolvedValue([]);
   mocks.resolveInlineImages.mockResolvedValue([]);
 });
 
@@ -114,20 +141,8 @@ describe('canSteerHeteroRun', () => {
 });
 
 describe('takeHeteroSteer', () => {
-  it('hands out the first follow-up and returns the rest to the queue', async () => {
-    mocks.drain.mockResolvedValue([followUp('a', 1), followUp('b', 2)]);
-
-    await expect(take()).resolves.toEqual({ content: 'prompt a', messageId: 'msg-a' });
-
-    // `b` goes back; `a` stays in the leased batch until Claude Code picks it up.
-    const [, drained, returned] = mocks.settle.mock.calls[0];
-    expect(returned).toEqual(['b']);
-    expect(mocks.deliveries.get('msg-a')).toContain(`"drainId":"${drained}"`);
-  });
-
-  describe('Steer mode', () => {
-    const steer = () =>
-      takeHeteroSteer(ctx, { agentId: 'agt-1', mode: 'steer', operationId: 'op-1', scope });
+  describe('merging', () => {
+    const steer = take;
 
     it('merges every leading follow-up that can join into one message', async () => {
       mocks.drain.mockResolvedValue([
@@ -150,12 +165,56 @@ describe('takeHeteroSteer', () => {
       expect(delivery.entryIds).toEqual(['a', 'b']);
     });
 
+    it('stops at a follow-up sent to queue (Cmd/Ctrl+Enter); it and the rest wait for the run end', async () => {
+      mocks.drain.mockResolvedValue([
+        followUp('a', 1),
+        { ...followUp('b', 2), followUpMode: 'queue' as const },
+        followUp('c', 3),
+      ]);
+
+      const message = await steer();
+
+      expect(message).toMatchObject({ content: 'prompt a' });
+      expect(mocks.settle.mock.calls[0][2]).toEqual(['b', 'c']);
+    });
+
+    it('steers a follow-up sent to steer while the setting is Queue', async () => {
+      mocks.drain.mockResolvedValue([
+        { ...followUp('a', 1), followUpMode: 'steer' as const },
+        followUp('b', 2),
+      ]);
+
+      const message = await takeHeteroSteer(ctx, {
+        agentId: 'agt-1',
+        operationId: 'op-1',
+        resolveMode: async (mode) => (mode === 'setting' ? 'queue' : mode),
+        scope,
+      });
+
+      expect(message).toMatchObject({ content: 'prompt a' });
+      expect(mocks.settle.mock.calls[0][2]).toEqual(['b']);
+    });
+
     it('sends a single follow-up as it is', async () => {
       mocks.drain.mockResolvedValue([followUp('a', 1)]);
 
       await expect(steer()).resolves.toEqual({
         content: 'prompt a',
         messageId: 'msg-a',
+      });
+      expect(mocks.mergeMetadata).not.toHaveBeenCalled();
+    });
+
+    it('clears requesterAuthored before delivering an agent-authored steer', async () => {
+      const writer = { agentId: 'agt-writer', hop: 1, topicId: 'tpc-writer' };
+      mocks.drain.mockResolvedValue([{ ...followUp('a', 1), agentSender: writer }]);
+
+      await expect(steer()).resolves.toEqual({
+        content: 'prompt a',
+        messageId: 'msg-a',
+      });
+      expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', {
+        channelRun: { requesterAuthored: false },
       });
     });
 
@@ -186,13 +245,83 @@ describe('takeHeteroSteer', () => {
     });
   });
 
-  it('leaves the queue to the run end when the first follow-up cannot join', async () => {
+  it('leaves uploaded attachments queued for a producer that only opts into inline images', async () => {
     mocks.drain.mockResolvedValue([followUp('a', 1, { fileIds: ['f1'] }), followUp('b', 2)]);
 
-    await expect(take()).resolves.toBeUndefined();
+    await expect(
+      takeHeteroSteer(ctx, { acceptsImages: true, agentId: 'agt-1', operationId: 'op-1', scope }),
+    ).resolves.toBeUndefined();
 
     expect(mocks.settle.mock.calls[0][2]).toEqual(['a', 'b']);
     expect(mocks.deliveries.size).toBe(0);
+  });
+
+  describe('uploaded image attachments', () => {
+    const screenshot = {
+      fileType: 'image/png',
+      id: 'file_screen',
+      name: 'screen.png',
+      url: 'https://bucket.example.com/screen.png?sig=s',
+    };
+    const steer = () =>
+      takeHeteroSteer(ctx, {
+        acceptsImageAttachments: true,
+        acceptsImages: true,
+        agentId: 'agt-1',
+        operationId: 'op-1',
+        scope,
+      });
+
+    it('delivers an uploaded screenshot with the text and persists the attachment on replay', async () => {
+      mocks.drain.mockResolvedValue([
+        followUp('a', 1, { fileIds: [screenshot.id], prompt: 'add the department filter' }),
+      ]);
+      mocks.resolveAttachmentMetadata.mockResolvedValue([screenshot]);
+
+      await expect(steer()).resolves.toEqual({
+        content: 'add the department filter',
+        imageList: [{ id: screenshot.id, url: screenshot.url }],
+        messageId: 'msg-a',
+        requiresImages: true,
+      });
+
+      const imageList = [{ alt: screenshot.name, id: screenshot.id, url: '/f/file_screen' }];
+      mocks.queryByIds.mockResolvedValue([{ id: 'msg-a', imageList }]);
+      await expect(
+        consumeHeteroSteer(messageModel, {
+          agentId: 'agt-1',
+          messageId: 'msg-a',
+          operationId: 'op-1',
+          parentId: 'asst-1',
+          topicId: 'tpc-1',
+        }),
+      ).resolves.toMatchObject({ id: 'msg-a', imageList });
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ files: [screenshot.id] }),
+        'msg-a',
+      );
+    });
+
+    it.each([
+      ['an inaccessible file', [screenshot]],
+      [
+        'a PDF',
+        [
+          screenshot,
+          { fileType: 'application/pdf', id: 'file_other', url: 'https://x/report.pdf' },
+        ],
+      ],
+    ])('keeps a batch with %s and the messages behind it in order', async (_kind, files) => {
+      mocks.drain.mockResolvedValue([
+        followUp('a', 1),
+        followUp('b', 2, { fileIds: [screenshot.id, 'file_other'] }),
+        followUp('c', 3),
+      ]);
+      mocks.resolveAttachmentMetadata.mockResolvedValue(files);
+
+      await expect(steer()).resolves.toEqual({ content: 'prompt a', messageId: 'msg-a' });
+      expect(mocks.settle).toHaveBeenCalledWith(scope, expect.any(String), ['b', 'c']);
+    });
   });
 
   describe('images pasted into the body', () => {
@@ -200,7 +329,7 @@ describe('takeHeteroSteer', () => {
     const image = { id: 'file_1', url: 'https://bucket.example.com/files/1.png?X-Amz-Signature=s' };
 
     it('hands them over with the text when the session takes images', async () => {
-      mocks.drain.mockResolvedValue([followUp('a', 1, { prompt: pasted }), followUp('b', 2)]);
+      mocks.drain.mockResolvedValue([followUp('a', 1, { prompt: pasted })]);
       mocks.resolveInlineImages.mockResolvedValue([image]);
 
       await expect(
@@ -208,7 +337,6 @@ describe('takeHeteroSteer', () => {
       ).resolves.toEqual({ content: pasted, imageList: [image], messageId: 'msg-a' });
 
       expect(mocks.resolveInlineImages).toHaveBeenCalledWith(ctx, pasted);
-      expect(mocks.settle.mock.calls[0][2]).toEqual(['b']);
       expect(mocks.deliveries.has('msg-a')).toBe(true);
     });
 
@@ -241,6 +369,18 @@ describe('takeHeteroSteer', () => {
     });
   });
 
+  it("holds the delivery with when it was sent, in the sender's timezone", async () => {
+    mocks.drain.mockResolvedValue([followUp('a', Date.parse('2026-12-11T15:40:00Z'))]);
+
+    await take();
+
+    const [delivery] = [...mocks.deliveries.values()].map((raw) => JSON.parse(raw));
+    expect(delivery.sentAt).toEqual({
+      time: '2026-12-11T23:40:00+08:00',
+      timezone: 'Asia/Shanghai',
+    });
+  });
+
   it('does not send a follow-up twice when its batch lapsed back', async () => {
     mocks.deliveries.set(
       'msg-a',
@@ -261,6 +401,38 @@ describe('takeHeteroSteer', () => {
 
     expect(mocks.settle).toHaveBeenLastCalledWith(scope, expect.any(String));
     expect(mocks.deliveries.size).toBe(0);
+  });
+  // A poll of a killed producer can outlive it (the host does not cancel the
+  // request), and take what the stop just returned. Nothing renews or returns
+  // that hold, so every later send would queue behind it until its lease lapsed.
+  describe('for a run that ended meanwhile', () => {
+    beforeEach(() => {
+      mocks.isRunAlive.mockResolvedValue(false);
+    });
+
+    it('gives the follow-up back instead of holding it', async () => {
+      mocks.drain.mockResolvedValue([followUp('a', 1)]);
+
+      await expect(take()).resolves.toBeUndefined();
+
+      expect(mocks.isRunAlive).toHaveBeenCalledWith(ctx, 'user-1', 'op-1');
+      const [, drainId] = mocks.settle.mock.calls[0];
+      expect(mocks.settle).toHaveBeenLastCalledWith(scope, drainId, ['a']);
+      expect(mocks.deliveries.size).toBe(0);
+    });
+
+    it('gives back a delivery that lapsed back instead of holding it again', async () => {
+      mocks.deliveries.set(
+        'msg-a',
+        JSON.stringify({ content: 'prompt a', drainId: 'old', entryId: 'a', scope }),
+      );
+      mocks.drain.mockResolvedValue([followUp('a', 1)]);
+
+      await expect(take()).resolves.toBeUndefined();
+
+      expect(mocks.settle).toHaveBeenLastCalledWith(scope, expect.any(String), ['a']);
+      expect(mocks.deliveries.size).toBe(0);
+    });
   });
 });
 
@@ -328,22 +500,38 @@ describe('consumeHeteroSteer', () => {
     expect(mocks.deliveries.size).toBe(0);
   });
 
+  it('stamps the written message with the send time its delivery held', async () => {
+    const sentAt = { time: '2026-12-11T23:40:00+08:00', timezone: 'Asia/Shanghai' };
+    mocks.deliveries.set(
+      'msg-a',
+      JSON.stringify({ content: 'use pnpm', drainId: 'd1', entryId: 'a', scope, sentAt }),
+    );
+
+    await consume();
+
+    expect(mocks.create.mock.calls[0][0].metadata.sentAt).toEqual(sentAt);
+  });
+
   it('ignores a replay that is not a delivery (the run prompt)', async () => {
     await expect(consume('uuid-prompt')).resolves.toBeUndefined();
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it('returns the written message on a retried batch', async () => {
-    mocks.findById.mockResolvedValue({
-      content: 'use pnpm',
+  it('returns the written message with its attachments on a retried batch', async () => {
+    const imageList = [{ alt: 'screen.png', id: 'file_screen', url: '/f/file_screen' }];
+    const written = {
+      content: 'see the screenshot',
       id: 'msg-a',
+      imageList,
       metadata: { steer: true },
       parentId: 'asst-1',
       role: 'user',
       topicId: 'tpc-1',
-    });
+    };
+    mocks.findById.mockResolvedValue(written);
+    mocks.queryByIds.mockResolvedValue([written]);
 
-    await expect(consume()).resolves.toMatchObject({ id: 'msg-a', parentId: 'asst-1' });
+    await expect(consume()).resolves.toMatchObject({ id: 'msg-a', imageList, parentId: 'asst-1' });
     expect(mocks.create).not.toHaveBeenCalled();
   });
 });

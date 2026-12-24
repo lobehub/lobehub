@@ -71,4 +71,30 @@ describe('buildMessageContextSelections', () => {
     ]);
     expect(result.pageSelections).toEqual([]);
   });
+
+  it('keeps a reply as a message selection with its source message and sender', () => {
+    const result = buildMessageContextSelections([
+      {
+        content: 'quoted words',
+        id: 'reply-1',
+        messageId: 'msg_abc',
+        senderName: 'Sienna',
+        source: 'message',
+        surrounding: 'before quoted words after',
+        type: 'text',
+      },
+    ]);
+
+    expect(result.contextSelections).toEqual([
+      {
+        content: 'quoted words',
+        id: 'reply-1',
+        messageId: 'msg_abc',
+        senderName: 'Sienna',
+        source: 'message',
+        surrounding: 'before quoted words after',
+      },
+    ]);
+    expect(result.pageSelections).toEqual([]);
+  });
 });

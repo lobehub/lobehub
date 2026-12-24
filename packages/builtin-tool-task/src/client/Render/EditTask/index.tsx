@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Markdown, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -87,7 +88,7 @@ export const EditTaskRender = memo<BuiltinRenderProps<EditTaskParams, EditTaskSt
             )}
             {hasPriority && (
               <InlineField label={t('builtins.lobe-task.edit.priority')}>
-                <TaskPriorityTag disableDropdown priority={params.priority!} size={16} />
+                <TaskPriorityTag disableDropdown priority={params.priority!} size={ICON_SIZE.xs} />
               </InlineField>
             )}
             {hasAssignee && (

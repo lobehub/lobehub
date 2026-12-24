@@ -1,4 +1,4 @@
-import type { ExecAgentResult } from '@lobechat/types';
+import type { ExecAgentResult, LobeAgentChatConfig } from '@lobechat/types';
 import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
@@ -6,6 +6,7 @@ import type { TopicModel } from '@/database/models/topic';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { isAbortError } from '@/server/services/agentRuntime/abort';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
@@ -38,10 +39,15 @@ export type StartOperationInit =
   | { pendingRequest: OperationInitRequest };
 
 export interface StartOperationInput {
+  acceptsArtboardWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsFileWorks}. */
   acceptsFileWorks?: boolean;
+  /** See {@link InternalExecAgentParams.acceptsImageToolErrorCard}. */
+  acceptsImageToolErrorCard?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
+  additionalContexts?: InternalExecAgentParams['additionalContexts'];
+  apiKeyId?: string;
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
   approvalSourceToolMessageIds: string[];
@@ -69,6 +75,7 @@ export interface StartOperationInput {
   /** See InternalExecAgentParams.markTopicRunning. */
   markTopicRunning?: boolean;
   maxSteps?: number;
+  oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   /**
    * Called once the first step is queued. A later startup failure (a marker
@@ -84,13 +91,18 @@ export interface StartOperationInput {
   queueRetryDelay?: string;
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
+  runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
+  shareGrantChatConfig?: LobeAgentChatConfig;
   signal?: AbortSignal;
   stream?: boolean;
+  timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
+  toolChoice?: InternalExecAgentParams['toolChoice'];
   topicStartOwnerOperationId?: string;
   updateAbortedAssistantMessage: (errorMessage: string) => Promise<void>;
   userAgent?: string;
   userInterventionConfig: InternalExecAgentParams['userInterventionConfig'];
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
 }
 
 /**
@@ -124,8 +136,12 @@ export const startOperation = async (
     userMessageId,
   } = ctx;
   const {
+    acceptsArtboardWorks,
     acceptsFileWorks,
+    acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd,
+    apiKeyId,
+    oauthClientId,
     approvalClaim,
     approvalSourceOperationId,
     approvalSourceToolMessageIds,
@@ -137,20 +153,25 @@ export const startOperation = async (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
+    toolChoice,
     hooks,
     init,
     initialLlmCalls,
     initialStepCount,
     maxSteps,
     operationId,
+    timeLimitMs,
     operationTaskId,
     parentOperationId,
     providedApprovalResolutionRequestId,
     queueRetries,
     queueRetryDelay,
     reservedOperation,
+    shareGrantChatConfig,
     signal,
     stream,
     topicStartOwnerOperationId,
@@ -212,10 +233,20 @@ export const startOperation = async (
         : undefined);
     // Its `file_works` declaration too, or the continuation's terminal push
     // would drop the file Work card the parked client can render.
+    const artboardWorksAccepted =
+      acceptsArtboardWorks ??
+      (approvalSourceOperationId
+        ? await deps.agentRuntimeService.acceptsArtboardWorks(approvalSourceOperationId)
+        : undefined);
     const fileWorksAccepted =
       acceptsFileWorks ??
       (approvalSourceOperationId
         ? await deps.agentRuntimeService.acceptsFileWorks(approvalSourceOperationId)
+        : undefined);
+    const imageToolErrorCardAccepted =
+      acceptsImageToolErrorCard ??
+      (approvalSourceOperationId
+        ? await deps.agentRuntimeService.acceptsImageToolErrorCard(approvalSourceOperationId)
         : undefined);
     // The Group Agent Builder target is server state captured on the parked
     // operation row. A continuation is the SAME builder conversation: it must
@@ -236,8 +267,10 @@ export const startOperation = async (
         : await resolveOperationInitSlots(init);
     const result = await deps.agentRuntimeService.createOperation({
       ...initSlots,
+      acceptsArtboardWorks: artboardWorksAccepted,
       pendingInitRequest,
       acceptsFileWorks: fileWorksAccepted,
+      acceptsImageToolErrorCard: imageToolErrorCardAccepted,
       acceptsMemberRuntimeEnd: memberRuntimeEndAccepted,
       clientProtocol: input.clientProtocol,
       includeFinalState: input.includeFinalState,
@@ -262,7 +295,7 @@ export const startOperation = async (
             // (`agentConfig.knowledgeBases`, already blanked by
             // `applyShareGateToAgentConfig` in `execAgent`), never from visitor
             // input. Lets `isShareBlockedDataToolCall` scope
-            // `lobe-knowledge-base.viewKnowledgeBase`'s `id` argument to
+            // `builtin-knowledge-base.viewKnowledgeBase`'s `id` argument to
             // knowledge bases actually mounted on this agent.
             knowledgeBaseIds: (agentConfig.knowledgeBases ?? [])
               .filter((kb: { enabled?: boolean | null; id?: string | null }) => kb.enabled && kb.id)
@@ -281,13 +314,12 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
-            showErrorDetails: shareGate.shareConfig.showErrorDetails,
-            showModelInfo: shareGate.shareConfig.showModelInfo,
             visitorUserId: shareGate.visitorUserId,
           }
         : undefined,
       autoSkillIds,
       disabledPluginIds,
+      shareGrantChatConfig,
       userTimezone,
       appContext: {
         // Background self-iteration runs execute under a builtin slug (so they
@@ -302,7 +334,9 @@ export const startOperation = async (
         // state.metadata (via the `...appContext` spread in createOperation) so
         // downstream LLM-call metadata can carry them for auditing and spend
         // attribution.
+        apiKeyId,
         clientIp,
+        oauthClientId,
         userAgent,
         // When scope === 'agent_builder', agentId stays as the builder builtin so
         // message ownership and queryUiMessages remain correct. editingAgentId
@@ -354,11 +388,15 @@ export const startOperation = async (
       botPlatformContext,
       deviceAccessPolicy: { canUseDevice, reason: deviceAccessReason },
       discordContext,
+      additionalContexts,
       evalContext,
       evalRuntime,
+      runtimePrompt,
+      toolChoice,
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
+      ...(approvalSourceOperationId && { continuesOperationId: approvalSourceOperationId }),
       ...(providedApprovalResolutionRequestId && approvalSourceOperationId
         ? {
             interventionResolution: {
@@ -376,6 +414,7 @@ export const startOperation = async (
           }
         : {}),
       maxSteps,
+      timeLimitMs,
       modelRuntimeConfig: { ...modelCapabilities, model, provider },
       hooks,
       operationId,
@@ -387,6 +426,7 @@ export const startOperation = async (
       stream,
       userId: deps.userId,
       userInterventionConfig,
+      webhookRouteGrant: input.webhookRouteGrant,
       workspaceId: deps.workspaceId,
     });
     approvalClaim.continuationStarted = true;

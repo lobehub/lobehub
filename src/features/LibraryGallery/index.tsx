@@ -19,6 +19,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { densityTokens } from '@/styles/density.stylex';
 
 import AgentSpaceGallery from './AgentSpaceGallery';
 import { CreateLibraryCard, LibraryCard, libraryCardStyles } from './LibraryCard';
@@ -32,9 +33,9 @@ const styles = stylex.create({
     width: '100%',
     maxWidth: '1200px',
     marginInline: 'auto',
-    paddingBlockStart: '32px',
+    paddingBlockStart: densityTokens['--lobe-density-page-padding-block-start'],
     paddingBlockEnd: '64px',
-    paddingInline: '32px',
+    paddingInline: densityTokens['--lobe-density-space4xl'],
   },
   scroll: {
     overflowX: 'hidden',
@@ -84,9 +85,8 @@ const LibraryGallery = memo(() => {
       <NavHeader
         style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
         left={
-          <Flexbox horizontal align={'center'} gap={12} style={{ marginLeft: 8 }}>
-            <span style={{ whiteSpace: 'nowrap' }}>{t('docs.section.library')}</span>
-            {showAgentSpaces && (
+          <Flexbox horizontal align={'center'} style={{ marginLeft: 8 }}>
+            {showAgentSpaces ? (
               <Tabs
                 activeKey={showingAgents ? AGENTS_TAB : MINE_TAB}
                 size={'small'}
@@ -101,6 +101,8 @@ const LibraryGallery = memo(() => {
                   })
                 }
               />
+            ) : (
+              <span style={{ whiteSpace: 'nowrap' }}>{t('docs.section.library')}</span>
             )}
           </Flexbox>
         }
@@ -110,7 +112,7 @@ const LibraryGallery = memo(() => {
               disabled={!canCreate}
               icon={PlusIcon}
               title={canCreate ? undefined : reason}
-              type={'primary'}
+              variant={'primary'}
               onClick={handleCreate}
             >
               {t('library.new')}

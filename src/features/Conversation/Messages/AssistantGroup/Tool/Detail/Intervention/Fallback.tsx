@@ -4,6 +4,7 @@ import {
   LobeActivatorIdentifier,
 } from '@lobechat/builtin-tool-activator';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { ActionIcon, Avatar, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -18,6 +19,7 @@ import { pluginHelpers, useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors } from '@/store/user/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { dataSelectors, useConversationStore } from '../../../../../store';
 import Arguments from '../Arguments';
@@ -36,7 +38,7 @@ const styles = stylex.create({
   },
   description: {
     paddingBlock: '8px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     fontSize: cssVar.fontSize,
     fontWeight: 600,
     color: cssVar.colorText,
@@ -44,7 +46,7 @@ const styles = stylex.create({
   reason: {
     marginBlockStart: '-4px',
     paddingBlockEnd: '8px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     fontSize: cssVar.fontSizeSM,
     lineHeight: 1.45,
     color: cssVar.colorTextSecondary,
@@ -78,14 +80,18 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     const pendingEditedArgumentsRef = useRef<Record<string, unknown> | undefined>(undefined);
 
     const pluginMeta = useToolStore(toolSelectors.getMetaById(identifier));
-    const isBuiltin = builtinToolIdentifiers.includes(identifier);
+    const builtinIdentifier = normalizeBuiltinToolIdentifier(identifier);
+    const isBuiltin = builtinToolIdentifiers.includes(builtinIdentifier);
 
     const toolTitle = isBuiltin
-      ? t(`builtins.${identifier}.title`, { defaultValue: identifier, ns: 'plugin' })
+      ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
       : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier);
 
     const actionTitle = isBuiltin
-      ? t(`builtins.${identifier}.apiName.${apiName}`, { defaultValue: apiName, ns: 'plugin' })
+      ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
+          defaultValue: apiName,
+          ns: 'plugin',
+        })
       : apiName;
 
     const parsedArgs = useMemo(
@@ -227,7 +233,7 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
               gap={4}
               onClick={() => setShowArgs(!showArgs)}
             >
-              <Icon icon={showArgs ? ChevronDown : ChevronRight} size={14} />
+              <Icon icon={showArgs ? ChevronDown : ChevronRight} />
               <span>
                 {t('tool.intervention.viewParameters', {
                   count: argCount,

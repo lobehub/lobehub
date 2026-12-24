@@ -5,7 +5,7 @@ import {
   type ServerDefaultHeterogeneousRelayInvocation,
   type VerifyRunStatus,
 } from '@lobechat/types';
-import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
@@ -20,6 +20,7 @@ import type { LobeChatDatabase } from '../type';
 import { notShareVisitorTopicRef } from '../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
+import { listClientWaits, moveOperationStatus } from './agentOperationWaits';
 
 /**
  * Verify rollup states. Aliases the single `VerifyRunStatus` source of truth in
@@ -63,7 +64,8 @@ export interface RecordOperationStartParams {
    * (`metadata.agentSignal`) at tool-call time.
    */
   metadata?: Record<string, unknown>;
-  model?: string;
+  /** `null` clears a reservation's model; omit to keep it. */
+  model?: string | null;
   modelRuntimeConfig?: Record<string, unknown>;
   operationId: string;
   parentOperationId?: string | null;
@@ -267,11 +269,12 @@ export class AgentOperationModel {
    * Update the row when the operation reaches a terminal state. Scoped by
    * `userId` so a leaked operationId can't be used to flip another user's
    * row. No-op when the start row was never written.
+   *
+   * Returns the written row's provenance and the status it held before this write, so a caller
+   * can act once per transition: a replay of the same terminal status is accepted again and
+   * reads back that status. `undefined` when nothing was written.
    */
-  async recordCompletion(
-    operationId: string,
-    params: RecordOperationCompletionParams,
-  ): Promise<boolean> {
+  async recordCompletion(operationId: string, params: RecordOperationCompletionParams) {
     const updates: Partial<NewAgentOperation> = {
       completionReason: params.completionReason,
       status: params.status,
@@ -298,27 +301,42 @@ export class AgentOperationModel {
     if (params.interruption !== undefined) updates.interruption = params.interruption;
     if (params.traceS3Key !== undefined) updates.traceS3Key = params.traceS3Key;
 
-    const [row] = await this.db
-      .update(agentOperations)
-      .set(updates)
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          or(
-            inArray(agentOperations.status, [
-              'running',
-              'waiting_for_human',
-              'waiting_for_async_tool',
-              'waiting_for_client',
-            ]),
-            eq(agentOperations.status, params.status),
-          ),
-          this.ownership(),
-        ),
-      )
-      .returning({ id: agentOperations.id });
+    return this.db.transaction(async (tx) => {
+      // Lock the row before reading its status: two overlapping terminal writes would otherwise
+      // both read the status from before either committed, and both look like the first one.
+      const [previous] = await tx
+        .select({ status: agentOperations.status })
+        .from(agentOperations)
+        .where(and(eq(agentOperations.id, operationId), this.ownership()))
+        .for('update');
+      if (!previous) return undefined;
 
-    return Boolean(row);
+      const [row] = await tx
+        .update(agentOperations)
+        .set(updates)
+        .where(
+          and(
+            eq(agentOperations.id, operationId),
+            or(
+              inArray(agentOperations.status, [
+                'running',
+                'waiting_for_human',
+                'waiting_for_async_tool',
+                'waiting_for_client',
+              ]),
+              eq(agentOperations.status, params.status),
+            ),
+            this.ownership(),
+          ),
+        )
+        .returning({
+          id: agentOperations.id,
+          parentOperationId: agentOperations.parentOperationId,
+          trigger: agentOperations.trigger,
+        });
+
+      return row && { ...row, previousStatus: previous.status };
+    });
   }
 
   /**
@@ -604,6 +622,23 @@ export class AgentOperationModel {
       .update(agentOperations)
       .set({
         metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+      })
+      .where(and(eq(agentOperations.id, operationId), this.ownership()))
+      .returning({ id: agentOperations.id });
+    return Boolean(row);
+  }
+
+  /**
+   * Append one item to a top-level array in the run's `metadata`. A single
+   * statement, so tool calls of one step that each add an entry cannot drop
+   * each other's the way a read followed by `mergeMetadata` would.
+   */
+  async appendMetadataItem(operationId: string, key: string, item: unknown): Promise<boolean> {
+    const current = sql`coalesce(${agentOperations.metadata}, '{}'::jsonb)`;
+    const [row] = await this.db
+      .update(agentOperations)
+      .set({
+        metadata: sql`${current} || jsonb_build_object(${key}::text, (case when jsonb_typeof(${current} -> ${key}::text) = 'array' then ${current} -> ${key}::text else '[]'::jsonb end) || jsonb_build_array(${JSON.stringify(item)}::jsonb))`,
       })
       .where(and(eq(agentOperations.id, operationId), this.ownership()))
       .returning({ id: agentOperations.id });
@@ -1062,18 +1097,8 @@ export class AgentOperationModel {
    * double-resuming the parent.
    */
   async tryResumeFromAsyncTool(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'running' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          eq(agentOperations.userId, this.userId),
-          eq(agentOperations.status, 'waiting_for_async_tool'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    const owner = eq(agentOperations.userId, this.userId);
+    return moveOperationStatus(this.db, owner, operationId, 'waiting_for_async_tool', 'running');
   }
 
   /**
@@ -1082,18 +1107,13 @@ export class AgentOperationModel {
    * automatic one resumes the run once.
    */
   async tryResumeFromClientWait(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'running' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          eq(agentOperations.status, 'waiting_for_client'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    return moveOperationStatus(
+      this.db,
+      this.ownership(),
+      operationId,
+      'waiting_for_client',
+      'running',
+    );
   }
 
   /**
@@ -1102,18 +1122,13 @@ export class AgentOperationModel {
    * sitting in `running` with nothing scheduled.
    */
   async revertClientWaitResume(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'waiting_for_client' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          eq(agentOperations.status, 'running'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    return moveOperationStatus(
+      this.db,
+      this.ownership(),
+      operationId,
+      'running',
+      'waiting_for_client',
+    );
   }
 
   /**
@@ -1129,29 +1144,21 @@ export class AgentOperationModel {
   }
 
   /**
+   * Retire a stopped op still parked in `waiting_for_async_tool`. Only matches
+   * the parked row, so a run its tool result already resumed is left alone.
+   */
+  async settleAsyncToolWait(operationId: string): Promise<boolean> {
+    return this.settleFrom(operationId, 'interrupted', ['waiting_for_async_tool']);
+  }
+
+  /**
    * Operations of this user parked in `waiting_for_client`, newest first.
    * `providers` narrows to the ones the asking client can run before the
    * limit applies, so waits for another device's providers cannot crowd out
    * the ones it could take.
    */
   async listWaitingForClient(options: { limit?: number; providers?: string[] } = {}) {
-    const { limit = 20, providers } = options;
-    return this.db
-      .select({
-        id: agentOperations.id,
-        provider: agentOperations.provider,
-        topicId: agentOperations.topicId,
-      })
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.status, 'waiting_for_client'),
-          this.ownership(),
-          providers ? inArray(agentOperations.provider, providers) : undefined,
-        ),
-      )
-      .orderBy(desc(agentOperations.createdAt))
-      .limit(limit);
+    return listClientWaits(this.db, this.ownership(), options);
   }
 
   // ============================================

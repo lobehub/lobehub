@@ -38,6 +38,9 @@ const SHELL_COMMAND_SOURCES: Record<string, string> = {
   [LocalSystemIdentifier]: 'runCommand',
 };
 
+/** Identifiers whose `content` and `state` the shell scan reads. */
+export const SHELL_COMMAND_IDENTIFIERS = Object.keys(SHELL_COMMAND_SOURCES);
+
 /** One tool-call row from the operation tree, as collected by the works scan. */
 export interface ShellWorkScanRecord {
   apiName: string;
@@ -151,8 +154,8 @@ export const registerShellWorks = async (params: {
   cumulativeUsage: WorkVersionCumulativeUsage | null;
   operationId: string;
   /**
-   * Better Coding Experience pull request linking; omitted (lab off) the scan
-   * registers exactly what it always did.
+   * Pull request linking; omitted (a share visitor's run) the scan registers
+   * only what the commands name.
    */
   pullRequestLinking?: ShellPullRequestLinking;
   records: ShellWorkScanRecord[];

@@ -33,10 +33,24 @@ const carrierColumns = (
     : { boundUserId: owner.userId };
 };
 
-export const listDomainsBoundTo = async (ctx: ExpertiseContext, carrierWhere?: SQL) => {
+/**
+ * The enabled domains bound to a carrier. The owner's own groups are added unless
+ * `includeOwner` is false: a project or an acceptance outside one reads them, an Agent does not
+ * (a group mounted on the owner is not mounted on every Agent).
+ */
+export const listDomainsBoundTo = async (
+  ctx: ExpertiseContext,
+  carrierWhere?: SQL,
+  { includeOwner = true }: { includeOwner?: boolean } = {},
+) => {
   const ownerWhere = ctx.workspaceId
     ? eq(expertiseBindings.boundWorkspaceId, ctx.workspaceId)
     : eq(expertiseBindings.boundUserId, ctx.userId);
+  const reachWhere = !carrierWhere
+    ? ownerWhere
+    : includeOwner
+      ? or(carrierWhere, ownerWhere)
+      : carrierWhere;
 
   const rows = await ctx.db
     .select({
@@ -55,7 +69,7 @@ export const listDomainsBoundTo = async (ctx: ExpertiseContext, carrierWhere?: S
         eq(expertiseBindings.enabled, true),
         isNotNull(expertiseDomains.anchorChosenAt),
         domainScopeWhere(ctx),
-        carrierWhere ? or(carrierWhere, ownerWhere) : ownerWhere,
+        reachWhere,
       ),
     )
     // Every binding starts at sortOrder 0, so without a tiebreak the order of a reviewer's

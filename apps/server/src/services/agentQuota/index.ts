@@ -17,9 +17,12 @@ import {
   type QuotaTokenUsage,
   rankAccounts,
   selectAccount,
+  summarizeAvailability,
   windowSecondsForKind,
   windowsToCalibrationIntervals,
 } from '@lobechat/heterogeneous-agents/quota';
+import type { QuotaAgentAvailability, RunAccountHeadroom, RunAccountSkip } from '@lobechat/types';
+import debug from 'debug';
 import pMap from 'p-map';
 
 import type { AccountIdentityInput, SafeAccount } from '@/database/models/agentQuota';
@@ -44,6 +47,8 @@ import {
 
 import { claudeModelPrice, codexModelPrice } from './pricing';
 import { resolveDeviceRowId } from './resolveDeviceRowId';
+
+const log = debug('lobe-server:agent-quota');
 
 const readQuotaWindowMetadata = (raw: Record<string, unknown> | null) => ({
   ...(typeof raw?.windowMinutes === 'number' &&
@@ -119,6 +124,38 @@ const isForeignKeyViolation = (error: unknown): boolean => {
 /** Where a pin came from: the run's own device, or the legacy agent-wide pin. */
 export type AccountPinScope = 'agent' | 'device';
 
+/** An account a device can sign in with, and what the device is told to look for. */
+interface RoutableAccount {
+  id: string;
+  routed: ClaudeCodeRoutedAccount;
+}
+
+export interface DeviceRunPlan {
+  accountIds: string[];
+  headroom?: RunAccountHeadroom;
+  routing: ClaudeCodeAccountRouting | null;
+  skipped: RunAccountSkip[];
+}
+
+const headroomOf = (load?: AccountLoad): RunAccountHeadroom | undefined => {
+  if (!load) return;
+  const headroom: RunAccountHeadroom = {
+    ...(load.sessionUtil !== undefined && { session: Math.max(0, 100 - load.sessionUtil) }),
+    ...(load.weeklyUtil !== undefined && { weekly: Math.max(0, 100 - load.weeklyUtil) }),
+  };
+  return Object.keys(headroom).length > 0 ? headroom : undefined;
+};
+
+/** The accounts a device run may use, before quota is weighed; see `planDeviceAccounts`. */
+type DeviceAccountPlan =
+  | { mode: 'pinned'; pin: RoutableAccount }
+  | {
+      mode: 'balanced';
+      /** A legacy pin picked on another machine: tried first, whatever its load. */
+      pinnedElsewhere?: RoutableAccount;
+      pool: { account: RoutableAccount; priority: number }[];
+    };
+
 export class AgentQuotaService {
   private accounts: AgentProviderAccountModel;
   private bindings: AgentAccountBindingModel;
@@ -154,6 +191,8 @@ export class AgentQuotaService {
    * caller can wire bindings / show it in the switcher.
    */
   ingestSnapshot = async (params: {
+    /** Custom CLI profile dir (e.g. `CLAUDE_CONFIG_DIR`) on `deviceId`; `null` = default profile. */
+    configDir?: string | null;
     credentialRef?: QuotaAccountCredentialRef;
     deviceId?: string;
     extraUsage?: KimiCodeExtraUsage | null;
@@ -171,20 +210,56 @@ export class AgentQuotaService {
     if (!account) return undefined;
     // A sample read on a device proves the account is signed in there.
     if (params.deviceId) await this.logins.record(account.id, params.deviceId);
-    // The wallet is not a limit reading, so it can't ride the snapshots table —
-    // keep the latest sample on the account row or the persisted view loses the
-    // Extra Usage section between live samples.
+    // The wallet and per-device profile dir are not limit readings, so keep
+    // them on the account row's metadata without a schema migration.
+    const nextMetadata: Record<string, unknown> = { ...account.metadata };
+    let metadataChanged = false;
     if (params.extraUsage !== undefined) {
-      await this.accounts.update(account.id, {
-        metadata: { ...account.metadata, extraUsage: params.extraUsage },
-      });
+      nextMetadata.extraUsage = params.extraUsage;
+      metadataChanged = true;
     }
-    await this.ingestReadings(account.id, params.readings, params.deviceId);
+    if (params.deviceId && params.configDir !== undefined) {
+      const prevDirs =
+        account.metadata?.deviceConfigDirs &&
+        typeof account.metadata.deviceConfigDirs === 'object' &&
+        !Array.isArray(account.metadata.deviceConfigDirs)
+          ? (account.metadata.deviceConfigDirs as Record<string, string | null>)
+          : {};
+      if (prevDirs[params.deviceId] !== params.configDir) {
+        nextMetadata.deviceConfigDirs = { ...prevDirs, [params.deviceId]: params.configDir };
+        metadataChanged = true;
+      }
+    }
+    if (metadataChanged) {
+      await this.accounts.update(account.id, { metadata: nextMetadata });
+    }
+    const readings = await this.dropStoredReadings(account.id, params.readings);
+    await this.ingestReadings(account.id, readings, params.deviceId);
     // Ingestion is the only moment new evidence arrives, so it is also the only
     // sensible calibration trigger. Cheap and self-guarding: without enough clean
     // windows `recalibrate` writes nothing rather than guessing.
-    await this.recalibrate(account.id);
+    if (readings.length > 0) await this.recalibrate(account.id);
     return account;
+  };
+
+  /**
+   * Drop readings already stored as a bucket's newest. Two reporters on one
+   * machine (the desktop panel and its gateway connection) can hand in the
+   * same cached sample, and snapshots are append-only.
+   */
+  private dropStoredReadings = async (
+    accountId: string,
+    readings: QuotaLimitReading[],
+  ): Promise<QuotaLimitReading[]> => {
+    if (readings.length === 0) return readings;
+    const stored = new Set(
+      (await this.snapshots.latestPerBucket(accountId)).map((row) =>
+        JSON.stringify([row.limitType, row.scopeKey, row.capturedAt.getTime()]),
+      ),
+    );
+    return readings.filter(
+      (r) => !stored.has(JSON.stringify([r.limitType, r.scopeKey, r.capturedAt])),
+    );
   };
 
   /**
@@ -342,19 +417,30 @@ export class AgentQuotaService {
       reasoningTokens: params.usage.reasoning ?? null,
     };
 
+    const links = {
+      agentId: params.agentId ?? null,
+      messageId: params.messageId ?? null,
+      operationId: params.operationId ?? null,
+      topicId: params.topicId ?? null,
+    };
+
     try {
-      await this.ledger.append({
-        ...row,
-        agentId: params.agentId ?? null,
-        messageId: params.messageId ?? null,
-        operationId: params.operationId ?? null,
-        topicId: params.topicId ?? null,
-      });
+      // The client races the message batcher, and a linked row may since be
+      // deleted: `append` stores a link whose target is missing as NULL instead
+      // of failing the insert on its foreign key.
+      const [inserted] = await this.ledger.append({ ...row, ...links });
+      const dropped = inserted
+        ? (Object.keys(links) as (keyof typeof links)[]).filter(
+            (key) => links[key] && !inserted[key],
+          )
+        : [];
+      if (dropped.length > 0) {
+        log('recordUsage %s: stored without missing %s', externalEventId, dropped.join(', '));
+      }
     } catch {
-      // The provenance links are FK-checked and the client races the message
-      // batcher (or the row may since be deleted). The spend record itself is
-      // the valuable part — land it without the links (the message id survives
-      // inside externalEventId) rather than silently losing the turn.
+      // A linked row deleted between that check and the insert. The spend
+      // record itself is the valuable part — land it without the links (the
+      // message id survives inside externalEventId) rather than lose the turn.
       await this.ledger.append(row);
     }
   };
@@ -457,8 +543,11 @@ export class AgentQuotaService {
           const account = byId.get(accountId);
           const buckets = await this.listLatestReadings(accountId);
           const scopedWeeklyUtil: Record<string, number> = {};
-          let sessionUtil = 0;
-          let weeklyUtil = 0;
+          const scopedWeeklyResetsAt: Record<string, number | null> = {};
+          let sessionUtil: number | undefined;
+          let sessionResetsAt: number | null = null;
+          let weeklyUtil: number | undefined;
+          let weeklyResetsAt: number | null = null;
           let rateLimitedUntil: number | null = null;
 
           for (const b of buckets) {
@@ -469,13 +558,20 @@ export class AgentQuotaService {
 
             if (isSessionLimit(b)) {
               sessionUtil = utilization;
+              sessionResetsAt = b.resetsAt ?? null;
               // `utilization` is already 0 once the window rolled over, so a
               // stale 100% cannot bench the account past its own reset.
               if (utilization >= 100 && b.resetsAt) rateLimitedUntil = b.resetsAt;
             } else if (isScopedWeeklyLimit(b)) {
               scopedWeeklyUtil[b.scopeKey] = utilization;
-            } else if (isWeeklyAllLimit(b)) {
-              weeklyUtil = Math.max(weeklyUtil, utilization);
+              scopedWeeklyResetsAt[b.scopeKey] = b.resetsAt ?? null;
+            } else if (
+              isWeeklyAllLimit(b) &&
+              (weeklyUtil === undefined || utilization >= weeklyUtil)
+            ) {
+              // The fullest weekly window decides when the account frees up.
+              weeklyUtil = utilization;
+              weeklyResetsAt = b.resetsAt ?? null;
             }
           }
 
@@ -488,8 +584,11 @@ export class AgentQuotaService {
             label: account?.label ?? null,
             priority: 0,
             rateLimitedUntil,
+            scopedWeeklyResetsAt,
             scopedWeeklyUtil,
+            sessionResetsAt,
             sessionUtil,
+            weeklyResetsAt,
             weeklyUtil,
           } satisfies AccountLoadView;
         }),
@@ -612,74 +711,191 @@ export class AgentQuotaService {
    * The account choice for a run on an execution device, which picks the
    * login itself (only it knows which accounts it is signed in to): the pin,
    * or the whole eligible pool best-first. `null` = no routing, and the device
-   * spawns on its default login as before.
-   *
-   * Only `referenced` accounts map to a device login; a run pinned to any
-   * other account keeps the default login, as on the desktop.
-   *
-   * With the run's `deviceId`, that device's own choice is the pin. A legacy
-   * agent-wide pin stays strict only where its login is recorded; elsewhere
-   * it was picked on another machine, so it becomes the first Auto candidate
-   * and the device falls through to the pool (or its default login).
+   * spawns on its default login as before. Which accounts count is
+   * `planDeviceAccounts`; this only ranks them.
    */
   planDeviceRouting = async (
     agentId: string,
     options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'> = {},
-  ): Promise<ClaudeCodeAccountRouting | null> => {
+  ): Promise<ClaudeCodeAccountRouting | null> =>
+    (await this.planDeviceRun(agentId, options))?.routing ?? null;
+
+  planDeviceRun = async (
+    agentId: string,
+    options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'> = {},
+  ): Promise<DeviceRunPlan | null> => {
+    const plan = await this.planDeviceAccounts(agentId, options);
+    if (!plan) return null;
+    const now = options.now ?? Date.now();
+    if (plan.mode === 'pinned') {
+      const [load] = await this.resolveAccountLoads([plan.pin.id], now);
+      const headroom = headroomOf(load);
+      return {
+        accountIds: [plan.pin.id],
+        ...(headroom && { headroom }),
+        routing: { candidates: [plan.pin.routed], mode: 'pinned' },
+        skipped: [],
+      };
+    }
+
+    const loads = await this.poolLoads(plan.pool, now);
+    const accountById = new Map(plan.pool.map(({ account }) => [account.id, account]));
+    const ranked = rankAccounts(loads, { modelScope: options.modelScope, now });
+    const accounts = ranked.flatMap((load) => accountById.get(load.accountId) ?? []);
+    const elsewhere = plan.pinnedElsewhere;
+    if (
+      elsewhere &&
+      !accounts.some((a) => a.routed.externalAccountId === elsewhere.routed.externalAccountId)
+    )
+      accounts.unshift(elsewhere);
+
+    const rankedIds = new Set(ranked.map((load) => load.accountId));
+    const skipped: RunAccountSkip[] = plan.pool
+      .filter(({ account }) => !rankedIds.has(account.id))
+      .map(({ account }) => ({ accountId: account.id, reason: 'exhausted' }));
+
+    return {
+      accountIds: accounts.map((a) => a.id),
+      routing:
+        accounts.length > 0
+          ? { candidates: accounts.map((a) => a.routed), mode: 'balanced' }
+          : null,
+      skipped,
+    };
+  };
+
+  /**
+   * Whether a run of `agentId` would find quota on `deviceId`, judged on the
+   * accounts `planDeviceAccounts` routes it to — the same ones the dispatcher
+   * uses, so presence cannot read "idle" while every run lands on a spent
+   * account.
+   *
+   * Auto mode is judged on the whole candidate list the dispatcher sends, not
+   * narrowed to the logins recorded for the device: that record is no
+   * inventory. Only a desktop syncs its own full set; a remote device has
+   * just the accounts sampled there, and an emptied set reads like one never
+   * reported. Which candidate the device can sign in with stays its call.
+   */
+  resolveAgentAvailability = async (
+    agentId: string,
+    options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'> = {},
+  ): Promise<QuotaAgentAvailability> => {
+    const plan = await this.planDeviceAccounts(agentId, options);
+    if (!plan) return { accountIds: [], status: 'untracked' };
+
+    // A pin is sent to the device whatever the account's state, so its quota
+    // decides; a disabled pool account is out of the rotation the dispatcher
+    // ranks (`rankAccounts` drops it).
+    const pins = new Set(
+      plan.mode === 'pinned'
+        ? [plan.pin.id]
+        : plan.pinnedElsewhere
+          ? [plan.pinnedElsewhere.id]
+          : [],
+    );
+    const candidateIds = [
+      ...new Set([
+        ...pins,
+        ...(plan.mode === 'balanced' ? plan.pool.map(({ account }) => account.id) : []),
+      ]),
+    ];
+
+    const now = options.now ?? Date.now();
+    const loads = (await this.resolveAccountLoads(candidateIds, now))
+      .map((load) => (pins.has(load.accountId) ? { ...load, enabled: true } : load))
+      .filter((load) => load.enabled);
+    // Every account in the rotation is disabled: the dispatcher routes
+    // nothing and the device's default login runs.
+    if (loads.length === 0) return { accountIds: [], mode: plan.mode, status: 'untracked' };
+
+    const { available, resetsAt } = summarizeAvailability(loads, {
+      modelScope: options.modelScope,
+      now,
+    });
+
+    return {
+      accountIds: loads.map((load) => load.accountId),
+      mode: plan.mode,
+      status: available ? 'available' : 'exhausted',
+      ...(resetsAt !== undefined && { resetsAt }),
+    };
+  };
+
+  /**
+   * The accounts a run of `agentId` on `deviceId` may use, before quota is
+   * weighed. The dispatcher (`planDeviceRouting`) and the availability read
+   * (`resolveAgentAvailability`) both start here, so they cannot disagree:
+   *
+   * 1. the device's own account choice, strict;
+   * 2. a legacy agent-wide pin, strict where its login is recorded (or with no
+   *    device named); elsewhere it was picked on another machine, so it
+   *    becomes the first Auto candidate and the device falls through to
+   *    the pool;
+   * 3. the pool.
+   *
+   * Only `referenced` accounts map to a device login; a pin on any other
+   * account keeps the default login, as on the desktop (`null`).
+   */
+  private planDeviceAccounts = async (
+    agentId: string,
+    options: Pick<SelectAccountOptions, 'deviceId' | 'provider'>,
+  ): Promise<DeviceAccountPlan | null> => {
     const bindings = await this.enabledBindings(agentId, options.provider);
     const accounts = new Map((await this.accounts.list()).map((a) => [a.id, a]));
-    const routed = (accountId: string): ClaudeCodeRoutedAccount | undefined => {
+    const routable = (accountId: string): RoutableAccount | undefined => {
       const account = accounts.get(accountId);
       if (account?.credentialMode !== QuotaCredentialMode.referenced) return;
       if (!account.externalAccountId) return;
       const name = account.label || account.email;
-      return { externalAccountId: account.externalAccountId, ...(name ? { name } : {}) };
+      return {
+        id: accountId,
+        routed: { externalAccountId: account.externalAccountId, ...(name ? { name } : {}) },
+      };
     };
 
     const deviceChoice = await this.deviceChoiceOf(agentId, bindings, options.deviceId);
     if (deviceChoice) {
-      const account = routed(deviceChoice);
-      return account ? { candidates: [account], mode: 'pinned' } : null;
+      const pin = routable(deviceChoice);
+      return pin ? { mode: 'pinned', pin } : null;
     }
 
     const pinned = bindings.find((b) => b.role === QuotaBindingRole.pinned);
-    let pinnedElsewhere: ClaudeCodeRoutedAccount | undefined;
+    let pinnedElsewhere: RoutableAccount | undefined;
     if (pinned) {
-      const account = routed(pinned.accountId);
-      if (!account) return null;
+      const pin = routable(pinned.accountId);
+      if (!pin) return null;
       const strict =
         !options.deviceId ||
         (await this.logins.listByAccount(pinned.accountId)).some(
           (login) => login.deviceId === options.deviceId,
         );
-      if (strict) return { candidates: [account], mode: 'pinned' };
-      pinnedElsewhere = account;
+      if (strict) return { mode: 'pinned', pin };
+      pinnedElsewhere = pin;
     }
 
-    const pool = bindings.filter((b) => b.role === QuotaBindingRole.pool);
-    if (pool.length === 0)
-      return pinnedElsewhere ? { candidates: [pinnedElsewhere], mode: 'balanced' } : null;
+    const pool = bindings
+      .filter((b) => b.role === QuotaBindingRole.pool)
+      .flatMap((b) => {
+        const account = routable(b.accountId);
+        return account ? [{ account, priority: b.priority }] : [];
+      });
+    if (pool.length === 0 && !pinnedElsewhere) return null;
 
-    const now = options.now ?? Date.now();
-    const priorityById = new Map(pool.map((b) => [b.accountId, b.priority]));
+    return { mode: 'balanced', pinnedElsewhere, pool };
+  };
+
+  /** Load views of a plan's pool, carrying each binding's priority. */
+  private poolLoads = async (
+    pool: Extract<DeviceAccountPlan, { mode: 'balanced' }>['pool'],
+    now: number,
+  ) => {
+    if (pool.length === 0) return [];
+    const priorityById = new Map(pool.map(({ account, priority }) => [account.id, priority]));
     const loads = await this.resolveAccountLoads(
-      pool.map((b) => b.accountId),
+      pool.map(({ account }) => account.id),
       now,
     );
-    const candidates = rankAccounts(
-      loads.map((l) => ({ ...l, priority: priorityById.get(l.accountId) ?? 0 })),
-      { modelScope: options.modelScope, now },
-    ).flatMap((load) => routed(load.accountId) ?? []);
-    if (pinnedElsewhere)
-      candidates.splice(
-        0,
-        0,
-        ...[pinnedElsewhere].filter(
-          (account) => !candidates.some((c) => c.externalAccountId === account.externalAccountId),
-        ),
-      );
-
-    return candidates.length > 0 ? { candidates, mode: 'balanced' } : null;
+    return loads.map((l) => ({ ...l, priority: priorityById.get(l.accountId) ?? 0 }));
   };
 
   /**
@@ -711,7 +927,7 @@ export class AgentQuotaService {
     // Insert-if-absent rather than reading the choices first: another device's
     // first choice may commit concurrently, and the handed-down pin must not
     // replace it.
-    const logins = await this.logins.listByAccount(pinned.accountId);
+    const logins = await this.logins.listAllByAccount(pinned.accountId);
     await pMap(
       logins,
       (login) => this.deviceBindings.setIfAbsent(agentId, login.deviceId, pinned.accountId),

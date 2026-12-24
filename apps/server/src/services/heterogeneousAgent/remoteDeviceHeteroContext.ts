@@ -1,3 +1,8 @@
+import {
+  formatUncommittedChangesContext,
+  type UncommittedChanges,
+} from '@/helpers/uncommittedChanges';
+
 import type { ConversationHistoryEntry } from './cloudHeteroContext';
 import type { UnansweredUserTurn } from './unansweredUserTurns';
 import { formatUnansweredUserTurns } from './unansweredUserTurns';
@@ -14,7 +19,9 @@ import { formatUnansweredUserTurns } from './unansweredUserTurns';
  *
  * What remains is only what's genuinely useful on a device:
  * - the agent-level static context (workspace conventions / rules),
- * - the selected git worktree, which is not the process cwd, and
+ * - the agent's learned expertise, when the session starts fresh,
+ * - the selected git worktree, which is not the process cwd,
+ * - someone's uncommitted work in the working directory, to be left alone, and
  * - prior conversation turns when a session is resumed without a native session
  *   file.
  *
@@ -36,16 +43,49 @@ export function buildRemoteDeviceHeteroContext(params: {
    * context is unavailable (e.g. a fresh CLI process on the device).
    */
   conversationHistory?: ConversationHistoryEntry[];
+  /**
+   * The agent's learned expertise (`buildHeteroExpertiseContext`). Only for a
+   * session that starts fresh, as with {@link buildCloudHeteroContext}.
+   */
+  expertiseContext?: string;
+  /** Repositories selected on the topic, not paths on the device. */
+  repos?: string[];
   /** User messages a resumed session may have missed (see `collectUnansweredUserTurns`). */
   unansweredUserTurns?: UnansweredUserTurn[];
+  /**
+   * The working directory is a git repository holding uncommitted changes the
+   * run did not make (`readUncommittedChanges`): the agent works in a worktree
+   * of its own instead of on top of them.
+   */
+  uncommittedChanges?: UncommittedChanges;
 }): string | undefined {
-  const { activeWorktree, agentSystemContext, conversationHistory, unansweredUserTurns } = params;
+  const {
+    activeWorktree,
+    agentSystemContext,
+    conversationHistory,
+    expertiseContext,
+    unansweredUserTurns,
+    uncommittedChanges,
+  } = params;
 
   const parts: string[] = [];
 
   // --- Agent-level static context (highest priority, goes first) ---
   if (agentSystemContext?.trim()) {
     parts.push(agentSystemContext.trim());
+  }
+
+  // --- Learned expertise (fresh sessions only) ---
+  if (expertiseContext?.trim()) parts.push(expertiseContext.trim());
+
+  const repos = params.repos?.flatMap((repo) => {
+    const match = /^(?:https:\/\/github\.com\/)?([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(repo);
+    return match ? [match[1]] : [];
+  });
+  if (repos?.length) {
+    parts.push(
+      `Selected GitHub repositories: ${repos.join(', ')}. These names are not local paths. For a requested checkout, use git in this device's working directory with access authorized on this device. Check the remote and HEAD before using an existing checkout.`,
+    );
   }
 
   // --- Selected worktree ---
@@ -58,6 +98,9 @@ export function buildRemoteDeviceHeteroContext(params: {
       `<active_worktree>\nThis conversation's selected git worktree is ${path}. Your process starts in the source repository, so read, edit and run git commands in the worktree.${fallback}\n</active_worktree>`,
     );
   }
+
+  // --- Someone's uncommitted work in the working directory ---
+  if (uncommittedChanges) parts.push(formatUncommittedChangesContext(uncommittedChanges));
 
   // --- Previous conversation context (injected when session was reset) ---
   // Mirrors buildCloudHeteroContext truncation: user 1 KB, assistant 2 KB.

@@ -1,8 +1,15 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { buildProjectContextPrompt } from '@lobechat/prompts';
+import {
+  buildCoordinatorHandoffPrompt,
+  buildProjectContextPrompt,
+  HETERO_ARTBOARD_RULES,
+} from '@lobechat/prompts';
 import debug from 'debug';
 
 import { ProjectModel } from '@/database/models/project';
+
+import type { AgentShareGate } from '../shareGate';
+import { readProjectRunnersContext } from './projectRunners';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -33,11 +40,14 @@ export const buildRunProjectContextPrompt = async (
 
   try {
     const projectModel = new ProjectModel(deps.db, deps.userId, deps.workspaceId);
-    const [project, members, knowledgeBases, tasks] = await Promise.all([
+    const [project, members, knowledgeBases, tasks, place] = await Promise.all([
       projectModel.findById(projectId),
       projectModel.listAgents(projectId),
       projectModel.listKnowledgeBases(projectId),
       projectModel.listTasks(projectId),
+      // Where the work can run and what each runner prepares, so the agent can
+      // say where a task belongs; a failed read leaves only this part out.
+      readProjectRunnersContext(deps, projectId).catch(() => ({})),
     ]);
     if (!project) return;
     const [resolvedProject] = await projectModel.resolveCoordinatorAgents([project]);
@@ -47,6 +57,7 @@ export const buildRunProjectContextPrompt = async (
       channelMessaging: options.channelMessaging,
       coordinationRules: options.coordinationRules,
       currentAgentId: agentId,
+      environment: 'environment' in place ? place.environment : undefined,
       knowledgeBases: (knowledgeBases ?? [])
         .filter(({ binding }) => binding.enabled)
         .map(({ knowledgeBase }) => ({
@@ -58,6 +69,7 @@ export const buildRunProjectContextPrompt = async (
         .filter(({ binding }) => binding.enabled)
         .map(({ agent, binding }) => ({
           agentId: agent.id,
+          name: agent.name,
           responsibility: binding.responsibility,
           role: binding.role,
           title: agent.title,
@@ -70,6 +82,7 @@ export const buildRunProjectContextPrompt = async (
         status: task.status,
       })),
       project: resolvedProject,
+      runners: 'runners' in place ? place.runners : undefined,
       totalOpenTasks: openTasks.length,
     });
   } catch (error) {
@@ -79,9 +92,36 @@ export const buildRunProjectContextPrompt = async (
 };
 
 /**
+ * For a run outside any project: when the agent coordinates exactly one project, the
+ * hand-off rules for it, so "have Cook do this" asked in an unbound Channel still lands
+ * in that project's group Channel instead of a private conversation. The conversation
+ * stays outside the project (no binding, no full context); an agent leading several
+ * projects gets nothing, since which one is meant cannot be told.
+ */
+export const buildCoordinatorHandoffContext = async (
+  deps: ProjectContextDeps,
+  agentId: string,
+  shareGate?: AgentShareGate,
+): Promise<string | undefined> => {
+  // A share visitor's run acts as the creator but never enters the creator's projects.
+  if (shareGate) return;
+
+  try {
+    const projectModel = new ProjectModel(deps.db, deps.userId, deps.workspaceId);
+    const coordinated = await projectModel.listCoordinatedBy(agentId, 2);
+    if (coordinated.length !== 1) return;
+    return buildCoordinatorHandoffPrompt({ project: coordinated[0] });
+  } catch (error) {
+    log('execAgent: failed to build coordinator hand-off context for %s: %O', agentId, error);
+    return;
+  }
+};
+
+/**
  * The same project context for a heterogeneous (CLI) agent's system context,
  * which has no context engine to wrap it and no LobeHub task tools to follow
- * delegation rules with.
+ * delegation rules with. It carries the artboard rules instead: a CLI agent
+ * reaches the project's artboard only through `lh artboard`.
  */
 export const buildHeteroProjectContext = async (
   deps: ProjectContextDeps,
@@ -91,5 +131,5 @@ export const buildHeteroProjectContext = async (
   const prompt = await buildRunProjectContextPrompt(deps, projectId, agentId, {
     coordinationRules: false,
   });
-  return prompt && `<project_context>\n${prompt}\n</project_context>`;
+  return prompt && `<project_context>\n${prompt}\n${HETERO_ARTBOARD_RULES}\n</project_context>`;
 };

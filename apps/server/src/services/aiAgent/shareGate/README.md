@@ -28,7 +28,7 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   `replaceSkillContentCAS` are unconditional creator-scoped mutations, and
   share grants are `none`/`read` only.
 
-- `lobe-skill-maintainer` / `agent-signal-skill-management`: hidden,
+- `builtin-skill-maintainer` / `agent-signal-skill-management`: hidden,
   system-only tools whose every API WRITES agent-document rows under the
   creator's account. No write grant exists to honor.
 
@@ -46,19 +46,19 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   model args with no check against `context.agentId`; the messenger APIs act
   on the creator's whole personal messenger account.
 
-- `lobe-skill-store`: the `importFrom*` family fetches attacker-chosen
+- `builtin-skill-store`: the `importFrom*` family fetches attacker-chosen
   remote code/zip content and persists it into the creator's skill catalog.
 
-- `lobe-agent-builder`: `updateConfig`/`updatePrompt` overwrite the shared
+- `builtin-agent-builder`: `updateConfig`/`updatePrompt` overwrite the shared
   agent's own `systemRole`/config wholesale — a visitor rewriting the
   creator's live agent. `installPlugin` installs an arbitrary market MCP
   plugin onto it as the creator, with no consent step.
 
-- `lobe-brief`: `createBrief` unconditionally persists a row via
+- `builtin-brief`: `createBrief` unconditionally persists a row via
   `BriefModel.create` under `context.userId` (the creator) from
   model-supplied content, with no intervention marker to gate it.
 
-- `lobe-group-agent-builder` / `lobe-group-management`: group-orchestration
+- `builtin-group-agent-builder` / `builtin-group-management`: group-orchestration
   tools operating on the creator's group-agent collection and membership,
   with no share-run scoping designed in — same risk class as
   `lobe-agent-management`.
@@ -72,9 +72,17 @@ tool does not ship):
   device(s). A visitor executing arbitrary commands or driving a live
   browser session on the CREATOR's own machine is a far larger blast radius
   than any single data store, so they are never offered through the tool
-  picker. They are granted only by `shareConfig.deviceAccess` (`all`, or
-  `allowlist` matching the visitor's verified email), an explicit creator
-  choice resolved once per gate by `resolveShareVisitorDeviceAccess` into
+  picker. They are granted only by `shareConfig.deviceAccess`: `contacts`
+  admits everyone currently in the address book of the Agent's scope
+  (personal contacts, or the workspace's members and external contacts),
+  including people added later; `allowlist` admits only visitors named in
+  `deviceAllowUserIds`, and only while they are still in that address book.
+  A listed visitor the owner admitted by approving their request to use the
+  Agent (a live `request` share grant) is admitted outside the book, under
+  either setting, until the grant is revoked.
+  `everyone` admits every signed-in visitor holding the link, set only
+  after the creator confirms that it reaches strangers; a legacy stored `all`
+  stays denied. The explicit creator choice is resolved once per gate by `resolveShareVisitorDeviceAccess` into
   `canUseDevice` and re-applied at dispatch. The same grant admits
   device-only MCP servers (which still need their own tool grant). The device
   is always the Agent's configured execution environment; a visitor never
@@ -82,19 +90,15 @@ tool does not ship):
   engine's device tools (`DEVICE_TOOL_IDENTIFIERS`, so computer use too)
   except the `lobe-remote-device` picker: with it the visitor's model could
   list and activate the creator's other machines, so it stays default-denied
-  even under the grant. Heterogeneous agents
-  (Claude Code / Codex) stay unavailable even with the grant: their dispatch
-  path signs the gateway token for the creator and registers no visitor
-  stream owner, so `setupTurn` rejects them for every share run.
+  even under the grant. The same grant lets the visitor run a heterogeneous
+  Agent that runs locally (Claude Code, Codex and the other local CLIs) on that device; without it the run is refused,
+  and a share run never falls back to the cloud sandbox.
 
-- `lobe-web-onboarding`: reads and WRITES the creator's own onboarding
-  `SOUL.md` document and persona.
-
-- `lobe-self-feedback-intent` / `agent-signal-reflection` /
+- `builtin-self-feedback-intent` / `agent-signal-reflection` /
   `agent-signal-feedback-intent`: hidden, system-only self-iteration tools
   whose write paths were never audited for share safety.
 
-- `lobe-page-agent`: not unsafe — genuinely unreachable for a share
+- `builtin-page-agent`: not unsafe — genuinely unreachable for a share
   visitor's run (`execAgent` strips it whenever `appContext?.scope !==
 'page'`, and the share visitor path never sets `scope`), so allowlisting
   it would only let the owner-facing tool picker confirm a grant no visitor
@@ -145,9 +149,9 @@ absence of a known exploit.
   historical activations as already enabled (`shareGate/toolSet.ts:166`). A
   kept activator gets the share-visitor `systemRole`
   (`getSystemPromptForShareVisitor`), which omits the default prompt's push
-  to activate `lobe-skill-store` / `lobe-creds` first (both stay denied
-  above) and keeps its `activateSkill` lines only when `lobe-skills` itself
-  survived the gate.
+  to activate `builtin-skill-store` first and keeps its `activateSkill` lines
+  only when `builtin-skills` itself survived the gate. Credential discovery
+  lives in the `lobe-creds` manifest, which the gate excludes.
 
   1. What it can see. `<available_tools>` is the operation's `manifestMap`
      minus enabled tools (`apps/server/src/modules/AgentRuntime/executorHelpers.ts:644`), and
@@ -179,7 +183,8 @@ absence of a known exploit.
      skills runtime enforces, so it cannot reach a skill the share did not
      grant.
 
-- `lobe-skills`: the tool DOES resolve skills out of the creator's personal
+- `builtin-skills` (legacy id `lobe-skills`, which both dispatch gates
+  normalize to the current one before any check): the tool DOES resolve skills out of the creator's personal
   catalog — that is what it is for, and it was denied for exactly that reason
   until the catalog stopped being the unit of authorization. What changed is
   that the creator now names individual skills (`shareConfig.skillGrants`),
@@ -199,9 +204,38 @@ absence of a known exploit.
      (`AGENT_SHARE_SKILL_API_NAMES`, enforced by the rule above): both are
      pure reads of granted skill content. The exec-class APIs, which are what
      would turn a granted skill into arbitrary code running as the creator,
-     stay blocked.
+     stay blocked, and so do the authoring APIs (`listSkills` / `getSkill` /
+     `createSkill` / `updateSkill`): they would read the shared agent's whole
+     skill registry or publish new versions of its skills under the
+     creator's account, rewriting what the agent does in every later
+     conversation. The skills server runtime also builds no authoring service
+     for a run with `agentShareVisitor`, so a call that got past the gate is
+     still refused.
 
   The grant deliberately carries whatever the granted skill itself does —
   a creator who opens a skill opens that skill's instructions, and that is
   the premise of Agent Share, not a hole in it. The gate's job is to execute
   the grant exactly, not to second-guess which skills a creator should share.
+
+- `builtin-work`: the one builtin a visitor run gets WITHOUT a creator grant
+  (`AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS`): `resolveEffectiveShareToolGrants`
+  implies it, `getShareGrantActivatedPluginIds` enables it, and
+  `filterPluginsByShareGate` keeps it, so the owner's picker shows no toggle
+  for it. It only registers what the run produced as Work cards:
+
+  1. the run (operation, topic, tool call, assistant message) comes from the
+     execution context, never from model arguments;
+  2. writes go through `WorkModel` under the share scope pinned to the
+     visitor topic (`resolveRunWorkAccessScope`), so the Works never reach the
+     creator's ordinary lists; a visitor run without a topic is refused;
+  3. `updateWork` / `deleteWork` reach only Works this conversation created
+     through the tool or `lh work` (`agentEditable`), never ones collected
+     automatically or made in another conversation;
+  4. collection images must be images of the run's account
+     (`resolveAgentWorkCollectionItems`): a generated image or run output must
+     also appear in a tool result of the visitor topic, and any other image must
+     come from an `exportFile` call of that topic (its state's `fileId`), so a
+     guessed id of another creator image is refused as not found.
+
+  Its implied grant is added after the activator check, so it never implies
+  `lobe-activator` on its own.

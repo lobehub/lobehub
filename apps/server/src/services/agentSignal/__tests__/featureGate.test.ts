@@ -1,5 +1,10 @@
 // @vitest-environment node
-import { isAgentSignalEnabledForUser, resetAgentSignalUserGateCache } from '../featureGate';
+import {
+  isAgentSignalEnabledForUser,
+  isNightlyReviewEnabledForUser,
+  isNightlyReviewEnabledInPreference,
+  resetAgentSignalUserGateCache,
+} from '../featureGate';
 
 const mocks = vi.hoisted(() => ({
   getServerFeatureFlagsStateFromRuntimeConfig: vi.fn(),
@@ -87,5 +92,37 @@ describe('isAgentSignalEnabledForUser', () => {
 
     await expect(isAgentSignalEnabledForUser(db, 'user-1')).resolves.toBe(false);
     consoleError.mockRestore();
+  });
+});
+
+describe('isNightlyReviewEnabledForUser', () => {
+  const db = {} as never;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /**
+   * Nightly review is the one Self-evolving path on by default: Labs off, or no preference at
+   * all, still runs it. Only its own switch set to `false` turns it off.
+   */
+  it.each([
+    [undefined, true],
+    [{}, true],
+    [{ lab: { enableSelfLearning: false } }, true],
+    [{ lab: { enableNightlyReview: true } }, true],
+    [{ lab: { enableNightlyReview: false, enableSelfLearning: true } }, false],
+  ])('reads %j as %s', async (preference, expected) => {
+    expect(isNightlyReviewEnabledInPreference(preference as never)).toBe(expected);
+
+    mocks.getUserPreference.mockResolvedValue(preference);
+    await expect(isNightlyReviewEnabledForUser(db, 'user-1')).resolves.toBe(expected);
+  });
+
+  it('fails closed when the preference read errors', async () => {
+    mocks.getUserPreference.mockRejectedValue(new Error('db down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(isNightlyReviewEnabledForUser(db, 'user-1')).resolves.toBe(false);
   });
 });

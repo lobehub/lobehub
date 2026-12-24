@@ -21,6 +21,24 @@ const withoutGroupMemberAnchors = (messages: Message[]): Message[] => {
   return messages.some(isAnchor) ? messages.filter((message) => !isAnchor(message)) : messages;
 };
 
+// Normalize sub-agent identity before grouping, just as the conversation display does.
+const prepareMessages = (messages: Message[]): Message[] =>
+  withoutGroupMemberAnchors(messages).map((message) => {
+    if (message.metadata?.scope === 'sub_agent' && message.metadata?.subAgentId) {
+      return { ...message, agentId: message.metadata.subAgentId };
+    }
+    return message;
+  });
+
+/** Resolve the visible user turns without building a context tree or serializing the message map. */
+export const getActiveUserMessageIds = (messages: Message[]): Set<string> => {
+  const prepared = prepareMessages(messages);
+  const flatList = new Transformer(buildHelperMaps(prepared)).flatten(prepared);
+  return new Set(
+    flatList.filter((message) => message.role === 'user').map((message) => message.id),
+  );
+};
+
 /**
  * Main parse function - the brain of the conversation flow engine
  *
@@ -48,12 +66,7 @@ export function parse(
   // This ensures FlatListBuilder and MessageCollector see the correct agentId
   // and won't merge messages from different agents into the same group
   // Only applies to scope: 'sub_agent' (agent-to-agent calls, not group orchestration)
-  const processedMessages = withoutGroupMemberAnchors(messages).map((msg) => {
-    if (msg.metadata?.scope === 'sub_agent' && msg.metadata?.subAgentId) {
-      return { ...msg, agentId: msg.metadata.subAgentId };
-    }
-    return msg;
-  });
+  const processedMessages = prepareMessages(messages);
 
   // Phase 1: Indexing
   // Build helper maps for O(1) access patterns

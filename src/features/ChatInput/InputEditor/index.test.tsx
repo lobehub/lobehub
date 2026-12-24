@@ -1,5 +1,5 @@
 import { RequestTrigger } from '@lobechat/types';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InputEditor from './index';
@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     }),
     getMessages: vi.fn(() => []),
     inputCompletionError: undefined as { message: string } | undefined,
+    resolveAlternateSend: undefined as (() => boolean) | undefined,
     inputCompletionErrorDismissed: false,
     pauseInputCompletion: vi.fn((error: { message: string }) => {
       chatInputState.inputCompletionError = error;
@@ -38,12 +39,21 @@ const mocks = vi.hoisted(() => {
     chainInputCompletion: vi.fn(),
     chatInputState,
     generateJSON: vi.fn(),
+    handleSendButton: vi.fn(),
     inputCompletionConfig: {
       enabled: false,
       model: 'gpt-4o-mini',
       provider: 'openai',
     },
+    mention: {
+      /** Offer Market skills, which turns the mention menu on. */
+      marketSkills: false,
+      /** `enabled` of every `MentionSourceSync` render, in order. */
+      syncEnabled: [] as boolean[],
+    },
     recordTracingFeedback: vi.fn(),
+    /** What the editor's `getRootElement()` returns once it is mounted. */
+    rootElement: null as HTMLElement | null,
   };
 });
 
@@ -104,7 +114,7 @@ vi.mock('@lobechat/prompts', () => ({
 vi.mock('@lobechat/utils', () => ({
   isRecord: (value: unknown): value is Record<PropertyKey, unknown> =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value),
-  isCommandPressed: vi.fn(() => false),
+  isCommandPressed: vi.fn((event: Partial<KeyboardEvent>) => !!event.metaKey),
   merge: vi.fn((...args) => Object.assign({}, ...args)),
 }));
 vi.mock('@lobehub/editor', () => ({
@@ -217,13 +227,14 @@ vi.mock('../hooks/useLargeFileLocalPath', () => ({
 vi.mock('../store', () => {
   const editor = {
     dispatchCommand: vi.fn(),
+    getRootElement: () => mocks.rootElement,
   };
   const state = {
     disableMention: true,
     disableSlash: true,
     editor,
     expand: false,
-    handleSendButton: vi.fn(),
+    handleSendButton: mocks.handleSendButton,
     slashMenuRef: { current: null },
     slashPlacement: 'top',
     updateMarkdownContent: vi.fn(),
@@ -269,6 +280,10 @@ vi.mock('./marketMentionItems', () => ({
   toMarketSkillItem: vi.fn(),
 }));
 vi.mock('./useMentionCategories', () => ({
+  MentionSourceSync: ({ enabled }: { enabled: boolean }) => {
+    mocks.mention.syncEnabled.push(enabled);
+    return null;
+  },
   useMentionCategories: () => ({
     categories: [],
     market: {
@@ -278,7 +293,7 @@ vi.mock('./useMentionCategories', () => ({
       installedAgentSources: new Set(),
       installedSkills: new Set(),
       skillCategory: { icon: null, id: 'skill', label: 'Skills' },
-      skills: false,
+      skills: mocks.mention.marketSkills,
     },
   }),
 }));
@@ -290,10 +305,13 @@ describe('ChatInput InputEditor', () => {
     platform.isMobile = false;
     userSettings.enablePasteAutoConvert = true;
     mocks.inputCompletionConfig.enabled = false;
+    mocks.mention.marketSkills = false;
+    mocks.mention.syncEnabled = [];
     mocks.inputCompletionConfig.model = 'gpt-4o-mini';
     mocks.inputCompletionConfig.provider = 'openai';
     mocks.chatInputState.inputCompletionError = undefined;
     mocks.chatInputState.inputCompletionErrorDismissed = false;
+    mocks.rootElement = null;
     mocks.chainInputCompletion.mockReturnValue({
       messages: [],
       schema: {
@@ -303,10 +321,63 @@ describe('ChatInput InputEditor', () => {
     });
   });
 
+  describe('Cmd/Ctrl+Enter where Enter sends', () => {
+    const pressCommandEnter = async () => {
+      render(<InputEditor />);
+      const { onPressEnter } = (await getEditorProps()) as {
+        onPressEnter: (params: { event: Partial<KeyboardEvent> }) => boolean | undefined;
+      };
+      let handled: boolean | undefined;
+      act(() => {
+        handled = onPressEnter({ event: { ctrlKey: true, metaKey: true, shiftKey: false } });
+      });
+      return handled;
+    };
+
+    beforeEach(() => {
+      mocks.handleSendButton.mockClear();
+      mocks.chatInputState.resolveAlternateSend = undefined;
+    });
+
+    it('sends the alternate way when the host offers it now', async () => {
+      mocks.chatInputState.resolveAlternateSend = () => true;
+
+      expect(await pressCommandEnter()).toBe(true);
+      expect(mocks.handleSendButton).toHaveBeenCalledWith({ alternate: true });
+    });
+
+    it('breaks the line as before when the host does not offer it now', async () => {
+      mocks.chatInputState.resolveAlternateSend = () => false;
+
+      expect(await pressCommandEnter()).toBeUndefined();
+      expect(mocks.handleSendButton).not.toHaveBeenCalled();
+    });
+
+    it('breaks the line as before when the host has no alternate send', async () => {
+      expect(await pressCommandEnter()).toBeUndefined();
+      expect(mocks.handleSendButton).not.toHaveBeenCalled();
+    });
+  });
+
   it('renders as read-only when create-content permission is denied', () => {
     render(<InputEditor />);
 
     expect(screen.getByTestId('mock-editor')).toHaveAttribute('data-editable', 'false');
+  });
+
+  it('focuses the editor on mount without scrolling the page to it', async () => {
+    // A scrolled Home page jumped back to the top when this editor replaced the
+    // loading placeholder: the editor's `autoFocus` scrolls the input into view.
+    const root = document.createElement('div');
+    const focus = vi.spyOn(root, 'focus');
+    mocks.rootElement = root;
+
+    const { rerender } = render(<InputEditor />);
+    rerender(<InputEditor />);
+
+    expect((await getEditorProps()).autoFocus).toBeUndefined();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('initializes the editor with content captured by a fallback input', () => {
@@ -326,7 +397,7 @@ describe('ChatInput InputEditor', () => {
     expect(props.markdownOption).toBeUndefined();
   });
 
-  it('converts pasted markdown when paste auto-convert is on', async () => {
+  it('enables the editor markdown-paste option when auto-convert is on', async () => {
     render(<InputEditor />);
 
     const props = await getEditorProps();
@@ -334,7 +405,7 @@ describe('ChatInput InputEditor', () => {
     expect(props.pasteAsPlainText).toBe(true);
   });
 
-  it('pastes verbatim when paste auto-convert is off', async () => {
+  it('disables the editor markdown-paste option when auto-convert is off', async () => {
     userSettings.enablePasteAutoConvert = false;
 
     render(<InputEditor />);
@@ -359,6 +430,24 @@ describe('ChatInput InputEditor', () => {
     render(<InputEditor />);
 
     expect((await getEditorStyle())?.fontSize).toBeUndefined();
+  });
+
+  it('starts the mention source syncs only when the mention menu first opens', async () => {
+    // Mentions are rare; opening a conversation must not fetch the menu's
+    // market and installed-skill lists or re-render the editor for them.
+    mocks.mention.marketSkills = true;
+    render(<InputEditor />);
+
+    expect(mocks.mention.syncEnabled).not.toContain(true);
+
+    const { mentionOption } = (await getEditorProps()) as {
+      mentionOption?: { items: (search: null) => Promise<unknown> };
+    };
+    await act(async () => {
+      await mentionOption!.items(null);
+    });
+
+    expect(mocks.mention.syncEnabled.at(-1)).toBe(true);
   });
 
   it('tags autocomplete requests with the input completion trigger', async () => {

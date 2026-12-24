@@ -21,7 +21,7 @@ const SendTestWebhookRender = ({
   if (pluginState.accepted)
     return (
       <Text style={{ fontSize: 13 }} type={'secondary'}>
-        {t('builtins.lobe-webhook.render.testSent')}
+        {t('builtins.builtin-webhook.render.testSent')}
       </Text>
     );
 
@@ -29,8 +29,8 @@ const SendTestWebhookRender = ({
     <Text style={{ fontSize: 13 }} type={'warning'}>
       {t(
         pluginState.status === 409
-          ? 'builtins.lobe-webhook.render.testPaused'
-          : 'builtins.lobe-webhook.render.testRefused',
+          ? 'builtins.builtin-webhook.render.testPaused'
+          : 'builtins.builtin-webhook.render.testRefused',
         { status: pluginState.status },
       )}
     </Text>

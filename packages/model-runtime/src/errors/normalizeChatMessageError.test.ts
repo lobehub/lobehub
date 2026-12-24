@@ -3,6 +3,27 @@ import { describe, expect, it } from 'vitest';
 import { normalizeChatMessageError } from './normalizeChatMessageError';
 
 describe('normalizeChatMessageError', () => {
+  it.each(['ProviderBizError', 'RateLimitExceeded', 'QuotaLimitReached'] as const)(
+    'keeps an explicit upstream quota rejection distinct from HTTP 429 for %s',
+    (errorType) => {
+      const error = {
+        error: { error: { code: 'insufficient_user_quota' }, status: 429 },
+        errorType,
+      };
+
+      expect(normalizeChatMessageError(error).type).toBe('InsufficientQuota');
+    },
+  );
+
+  it('keeps an HTTP 429 rate limit without a quota code', () => {
+    const error = {
+      error: { code: 'rate_limit_exceeded', status: 429 },
+      errorType: 'ProviderBizError',
+    };
+
+    expect(normalizeChatMessageError(error).type).toBe('RateLimitExceeded');
+  });
+
   it.each([
     { body: { error: { message: 'insufficient quota' } }, type: 'ProviderBizError' },
     { error: { message: 'insufficient quota' }, errorType: 'ProviderBizError' },
@@ -172,5 +193,15 @@ describe('platform admission 403s', () => {
 
     expect(normalized.category).toBeUndefined();
     expect(normalized.attribution).toBeUndefined();
+  });
+
+  it('drops a reference that belonged to the type the error had before it was refined', () => {
+    const cliError = { errorRef: 'H9002', type: 'HeteroAgentRuntimeError' as const };
+    const refined = normalizeChatMessageError({ ...cliError, message: 'Failed query: select 1' });
+    expect(refined.type).toBe('DatabasePersistError');
+    expect(refined).not.toHaveProperty('errorRef');
+
+    const kept = normalizeChatMessageError({ ...cliError, message: 'boom' });
+    expect(kept).toMatchObject({ ...cliError, message: 'boom' });
   });
 });

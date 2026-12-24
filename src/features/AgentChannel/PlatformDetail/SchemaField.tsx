@@ -490,10 +490,10 @@ const ObjectListField = memo<ObjectListFieldProps>(
               )}
               <Button
                 disabled={editDisabled || (limit !== undefined && rows.length >= limit)}
-                icon={<Plus size={14} />}
+                icon={<Plus size="1em" />}
                 size="small"
                 style={{ alignSelf: 'flex-start' }}
-                type="text"
+                variant="ghost"
                 onClick={() => add({ id: '', name: '' })}
               >
                 {addLabel}

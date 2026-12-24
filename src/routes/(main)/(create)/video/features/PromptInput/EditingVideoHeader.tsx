@@ -5,10 +5,14 @@ import { LocateFixedIcon, SquarePenIcon, VideoIcon, XIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   container: css`
     margin-block-end: 4px;
-    padding-block: 8px;
+    padding-block: ${densityVars.spaceSm};
     padding-inline: 8px;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
@@ -48,8 +52,14 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     &:hover > span {
       opacity: 1;
     }
+
+    html[data-density='compact'] & {
+      width: 64px;
+      height: 40px;
+    }
   `,
   title: css`
+    font-size: 13px;
     color: ${cssVar.colorPrimary};
   `,
 }));
@@ -65,9 +75,10 @@ interface EditingVideoHeaderProps {
 const EditingVideoHeader = memo<EditingVideoHeaderProps>(
   ({ coverUrl, prompt, version, onCancel, onLocate }) => {
     const { t } = useTranslation('video');
+    const { spaceBase } = useDensityTokens();
 
     return (
-      <Flexbox horizontal align={'center'} className={styles.container} gap={12}>
+      <Flexbox horizontal align={'center'} className={styles.container} gap={spaceBase}>
         <div
           className={styles.preview}
           role={'button'}
@@ -90,15 +101,15 @@ const EditingVideoHeader = memo<EditingVideoHeaderProps>(
               style={{ height: '100%', objectFit: 'cover', width: '100%' }}
             />
           ) : (
-            <VideoIcon size={18} />
+            <VideoIcon size={ICON_SIZE.lg} />
           )}
           <span className={styles.locate}>
-            <LocateFixedIcon size={16} />
+            <LocateFixedIcon size={ICON_SIZE.md} />
           </span>
         </div>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} className={styles.title} gap={6}>
-            <SquarePenIcon size={14} />
+            <SquarePenIcon size="1em" />
             <Text fontSize={13} style={{ color: 'inherit' }} weight={500}>
               {t('generation.editing.title', { version: String(version) })}
             </Text>

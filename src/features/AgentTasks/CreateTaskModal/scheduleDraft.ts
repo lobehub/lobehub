@@ -19,9 +19,9 @@ const resolveLocalTimezone = (): string => {
   }
 };
 
-export const createDefaultScheduleDraft = (): ScheduleDraft => ({
+export const createDefaultScheduleDraft = (pattern = DEFAULT_SCHEDULE_PATTERN): ScheduleDraft => ({
   maxExecutions: null,
-  pattern: DEFAULT_SCHEDULE_PATTERN,
+  pattern,
   timezone: resolveLocalTimezone(),
 });
 

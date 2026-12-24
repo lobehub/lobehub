@@ -1,17 +1,22 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { recordDeviceOperation } from '@/business/server/deviceOperationAudit';
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import {
   requireWorkspaceRole,
   type WorkspaceRole,
   wsProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { DeviceModel, WorkspaceDevicePrivateConflictError } from '@/database/models/device';
+import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { signWorkspaceDeviceToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { assertWorkspaceDeviceEditable, canEditWorkspaceDevice } from '../deviceWorkspaceGuard';
@@ -22,6 +27,7 @@ import {
   toRegistrationError,
 } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { assertOwnDeviceSlot, withOwnDeviceSlot } from './ownDeviceLimit';
 
 /**
  * Fixed workspace agents promise every member the same execution device. Keep
@@ -50,6 +56,20 @@ const assertDeviceNotBoundToFixedAgent = async (
 const wsWritableProcedure = wsProcedure.use(requireWorkspaceRole('member'));
 
 export const workspaceRouter = router({
+  /**
+   * The fixed workspace agents pinning this device, so the remove / make-private
+   * dialogs can name them up front instead of failing on confirm. Any member
+   * may read it; a teammate's private agent is only counted, never described
+   * (see `DeviceModel.listFixedAgentBindings`).
+   */
+  getFixedAgentBindings: wsProcedure
+    .use(serverDatabase)
+    .input(z.object({ deviceId: z.string() }))
+    .query(async ({ ctx, input }) =>
+      new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId).listFixedAgentBindings(
+        input.deviceId,
+      ),
+    ),
   /**
    * Mint a short-lived connect token for enrolling a WORKSPACE-owned device.
    * Workspace members (and owners) can call — enrolling a machine into the
@@ -96,9 +116,11 @@ export const workspaceRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
+      const scope = { userId: ctx.userId, workspaceId: ctx.workspaceId };
       try {
-        return await model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId });
+        return await withOwnDeviceSlot(ctx.serverDB, input.deviceId, scope, (model) =>
+          model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId }),
+        );
       } catch (error) {
         throw toRegistrationError(error);
       }
@@ -178,6 +200,13 @@ export const workspaceRouter = router({
         throw error;
       }
 
+      // A machine new to the workspace takes one of its plan's device slots;
+      // refuse it here, before the machine opens a share connection.
+      await assertOwnDeviceSlot(model, probe.identity.deviceId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
       // Caller-invisible rows (another member's private enrollment) were
       // rejected above, so an undefined here really means "no row yet".
       const existing = await model.findWorkspaceDeviceById(probe.identity.deviceId);
@@ -195,10 +224,11 @@ export const workspaceRouter = router({
           };
         }
         const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-        if (!canEditWorkspaceDevice(role, ctx.userId, existing.userId)) {
+        if (!canEditWorkspaceDevice(role, ctx.userId, existing.userId, existing)) {
           throw new TRPCError({
             code: 'FORBIDDEN',
-            message: 'Only the enrolling member or a workspace owner can overwrite this device.',
+            message:
+              'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can overwrite this device.',
           });
         }
         if ((input.visibility ?? 'private') === 'private') {
@@ -240,15 +270,24 @@ export const workspaceRouter = router({
 
       let row;
       try {
-        row = await model.registerWorkspaceDevice({
-          deviceId: result.identity.deviceId,
-          hostname: personal.hostname,
-          identitySource: parseReportedIdentitySource(result.identity.identitySource),
-          platform: personal.platform,
-          sharedFromDeviceId: personal.deviceId,
-          visibility: input.visibility,
-          workspaceId: ctx.workspaceId,
-        });
+        // Re-checked under the pool lock: another machine may have taken the
+        // last slot during the gateway round trip.
+        const { identity } = result;
+        row = await withOwnDeviceSlot(
+          ctx.serverDB,
+          identity.deviceId,
+          { userId: ctx.userId, workspaceId: ctx.workspaceId },
+          (slot) =>
+            slot.registerWorkspaceDevice({
+              deviceId: identity.deviceId,
+              hostname: personal.hostname,
+              identitySource: parseReportedIdentitySource(identity.identitySource),
+              platform: personal.platform,
+              sharedFromDeviceId: personal.deviceId,
+              visibility: input.visibility,
+              workspaceId: ctx.workspaceId,
+            }),
+        );
       } catch (error) {
         // The machine has already opened and persisted a share connection
         // above, and this (private-by-default) row is what hides it from other
@@ -275,11 +314,11 @@ export const workspaceRouter = router({
    * Publish a private workspace device to the shared pool, or pull a public one
    * back to private. Mirrors the agent/file `setVisibility` contract:
    *   - the enrolling member may toggle their own device both ways;
-   * - nobody else may touch visibility: owners demoting another
-   *     member's public device would appropriate it into that member's private
-   *     list, and other members' private devices are invisible to everyone
-   *     else by design (the lookup below already fails closed with NOT_FOUND),
-   *     so the whole toggle is effectively enroller-only.
+   *   - a workspace owner / admin manages a PUBLIC device with the enroller's
+   *     rights, so they may pull it back to private (it returns to the
+   *     enroller's private list — `userId` is never rewritten);
+   *   - other members' private devices are invisible to everyone else by
+   *     design (the lookup below already fails closed with NOT_FOUND).
    */
   setWorkspaceDeviceVisibility: wsWritableProcedure
     .use(serverDatabase)
@@ -296,16 +335,38 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       if (row.visibility === input.visibility) return { success: true };
-      if (row.userId !== ctx.userId) {
+      const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
+      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the enrolling member can change this device visibility.',
+          message:
+            'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can change this device visibility.',
         });
       }
       if (input.visibility === 'private') {
         await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
       }
-      await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+      if (isManagedCloudDevice(row)) {
+        await ctx.serverDB.transaction(async (tx) => {
+          const db = tx as LobeChatDatabase;
+          const updated = await new DeviceModel(
+            db,
+            ctx.userId,
+            ctx.workspaceId,
+          ).setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+          if (!updated) return;
+
+          await managedDeviceProvider.onVisibilityChanged?.({
+            db,
+            deviceId: updated.deviceId,
+            userId: updated.userId,
+            visibility: input.visibility,
+            workspaceId: ctx.workspaceId,
+          });
+        });
+      } else {
+        await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+      }
       return { success: true };
     }),
   /**
@@ -330,17 +391,31 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-      assertWorkspaceDeviceEditable(role, ctx.userId, row.userId);
+      assertWorkspaceDeviceEditable(role, ctx.userId, row.userId, row);
       const nextWorkingDirs = workingDirs
         ? preserveWorkspaceCache(workingDirs, row.workingDirs ?? [])
         : undefined;
       await model.updateWorkspaceDevice(deviceId, { ...value, workingDirs: nextWorkingDirs });
+      if (value.friendlyName !== undefined && (value.friendlyName ?? null) !== row.friendlyName) {
+        const record = {
+          deviceId,
+          input: {
+            deviceId,
+            friendlyName: value.friendlyName ?? null,
+            previousName: row.friendlyName ?? null,
+          },
+          operation: 'device.renameWorkspaceDevice',
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        };
+        afterUnscoped(() => recordDeviceOperation(record));
+      }
       return { success: true };
     }),
   /**
    * Remove a WORKSPACE device. Scoped by `workspace_id` and gated by
-   * {@link canEditWorkspaceDevice}: owners may remove any device in the pool;
-   * members may remove only devices they enrolled themselves.
+   * {@link canEditWorkspaceDevice}: owners may remove any device in the pool,
+   * admins any public device; members only devices they enrolled themselves.
    */
   removeWorkspaceDevice: wsWritableProcedure
     .use(serverDatabase)
@@ -352,10 +427,11 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId)) {
+      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the enrolling member or a workspace owner can remove this device.',
+          message:
+            'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can remove this device.',
         });
       }
       await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
@@ -391,8 +467,20 @@ export const workspaceRouter = router({
           }
         }
       }
-      const removed = await model.deleteWorkspaceDevice(input.deviceId);
+      const removed = await new DeviceDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId,
+      ).deleteWorkspaceDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
+      const record = {
+        deviceId: input.deviceId,
+        input: { deviceId: input.deviceId, name: row.friendlyName ?? row.hostname ?? null },
+        operation: 'device.removeWorkspaceDevice',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      };
+      afterUnscoped(() => recordDeviceOperation(record));
       return { success: true };
     }),
 });

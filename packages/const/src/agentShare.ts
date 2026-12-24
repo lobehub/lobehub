@@ -1,30 +1,21 @@
 import type { AgentShareToolGrant } from '@lobechat/types';
+import {
+  LocalExecutionHeterogeneousAgentTypeSchema,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 
 /**
- * Default `AgentShareConfig.maxTopicsPerVisitor` applied when a share is
- * first created and whenever a legacy/partial config is normalized. Kept
+ * Default `AgentShareConfig.maxMessagesPerVisitor` applied when a share is
+ * first created and whenever a partial config is normalized. Kept
  * conservative — the creator can raise it explicitly via `updateShareConfig`.
  */
-export const AGENT_SHARE_DEFAULT_MAX_TOPICS_PER_VISITOR = 5;
+export const AGENT_SHARE_DEFAULT_MAX_MESSAGES_PER_VISITOR = 100;
 
 /**
- * Page size of a visitor's own topic list on a shared agent.
- *
- * Deliberately NOT tied to the share's live `maxTopicsPerVisitor`: that cap
- * only gates the ADMISSION of new topics (a COUNT check at creation time).
- * Using it as the read-side LIMIT would hide a visitor's older conversations
- * the moment the creator lowers the cap below what the visitor had already
- * created — and the visitor surface has no pagination or deep links to reach
- * them. A fixed, generous bound keeps every topic a visitor was ever allowed
- * to create reachable.
+ * Page size of a visitor's own topic list on a shared agent. A fixed, generous
+ * bound: no share setting caps how many topics a visitor has.
  */
 export const AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT = 200;
-
-/**
- * Default `AgentShareConfig.maxTurnsPerTopic` applied when a share is first
- * created and whenever a legacy/partial config is normalized.
- */
-export const AGENT_SHARE_DEFAULT_MAX_TURNS_PER_TOPIC = 20;
 
 /**
  * Default `AgentShareConfig.monthlySpendLimit` (in USD credits) applied when a
@@ -147,6 +138,7 @@ export const RESERVED_AGENT_SHARE_SLUGS: string[] = [
   'page-agent',
   'self-feedback-intent',
   'self-reflection',
+  'skill-curator',
   'skill-management',
   'task-agent',
   'verify-agent',
@@ -175,8 +167,10 @@ export const resolveShareToolGrants = (
 ): Map<string, ShareToolGrant> => {
   const grants = new Map<string, ShareToolGrant>();
 
-  for (const { identifier, apis } of toolGrants ?? []) {
-    if (!identifier) continue;
+  for (const { identifier: storedIdentifier, apis } of toolGrants ?? []) {
+    if (!storedIdentifier) continue;
+    // A grant saved before its tool was renamed still names the legacy id.
+    const identifier = normalizeBuiltinToolIdentifier(storedIdentifier);
     if (grants.get(identifier) === 'all') continue;
 
     if (!apis) {
@@ -238,7 +232,45 @@ export const isShareToolApiGranted = (
 };
 
 /**
- * Upper bound on `AgentShareConfig.deviceAllowEmails`. Device access is meant
- * for a handful of trusted people; a larger audience should use `all`.
+ * Upper bound on `AgentShareConfig.deviceAllowUserIds`. Device access hands
+ * over the creator's machine, so it is meant for a handful of trusted people.
  */
-export const AGENT_SHARE_DEVICE_ALLOW_EMAILS_LIMIT = 100;
+export const AGENT_SHARE_DEVICE_ALLOW_USERS_LIMIT = 100;
+
+/**
+ * Whether a share visitor may run this heterogeneous runtime type, on a device
+ * the share grants them: every runtime that executes on the creator's machine
+ * (descriptor-backed CLIs such as Claude Code / Codex / OpenCode, plus
+ * protocol-driven ones such as DeepSeek Harness). They share one device
+ * dispatch, so the device grant covers them alike. Platform agents (OpenClaw /
+ * Hermes) run as remote tasks with no visitor-scoped dispatch and stay excluded.
+ *
+ * The schema is read on call, not at module load: `@lobechat/const` is imported
+ * almost everywhere, and a module-level read would crash every test that
+ * replaces `@lobechat/types` with a partial `vi.mock` factory.
+ */
+export const isAgentShareVisitorHeteroType = (type?: string | null): boolean =>
+  !!type &&
+  (LocalExecutionHeterogeneousAgentTypeSchema.options as readonly string[]).includes(type);
+
+/**
+ * Whether an agent's effective config is exempt from the shared-agent model
+ * provider restriction (`AGENT_SHARE_ALLOWED_PROVIDERS`).
+ *
+ * The restriction keeps visitors from spending the creator's third-party model
+ * quota. An agent on a locally executed runtime (Claude Code, Codex, OpenCode, …)
+ * runs its own CLI on the creator's device and calls none of `provider`'s models — `provider` only stamps the runtime type — so
+ * it is exempt. Every other driver, including heterogeneous runtimes a visitor
+ * cannot run, stays restricted. Server save/publish checks and every client hint
+ * must use this one predicate so they never disagree.
+ *
+ * `provider` must still be a runtime stamp: a real provider saved next to the driver
+ * would become the agent's native model the moment the driver is cleared, so it is
+ * checked like any other selection.
+ */
+export const isAgentShareModelRestrictionExempt = (config?: {
+  agencyConfig?: { heterogeneousProvider?: { type?: string } | null } | null;
+  provider?: string | null;
+}): boolean =>
+  isAgentShareVisitorHeteroType(config?.agencyConfig?.heterogeneousProvider?.type) &&
+  isAgentShareVisitorHeteroType(config?.provider);

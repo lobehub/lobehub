@@ -26,7 +26,7 @@ interface TopicPullRequestChipProps {
 }
 
 /**
- * Better Coding Experience: the pull requests the agent's own commands linked
+ * The pull requests the agent's own commands linked
  * to this topic. Shows the latest one still open (else the latest), plus how
  * many more; with more than one, a click lists them all. Nothing renders until
  * a PR is linked.
@@ -49,10 +49,9 @@ const TopicPullRequestChip = memo<TopicPullRequestChipProps>(({ deviceId, path, 
               aria-label={tChat('workingPanel.overview.pr.unvouched')}
               color={cssVar.colorWarning}
               icon={TriangleAlertIcon}
-              size={12}
             />
           ),
-          icon: <Icon color={visual.color} icon={visual.icon} size={14} />,
+          icon: <Icon color={visual.color} icon={visual.icon} />,
           key: view.identifier,
           label: `#${view.number} ${view.title}`,
           onClick: () => openTrustedExternalUrl(view.url),
@@ -71,7 +70,7 @@ const TopicPullRequestChip = memo<TopicPullRequestChipProps>(({ deviceId, path, 
       role="button"
       onClick={extra > 0 ? undefined : () => openTrustedExternalUrl(primary.url)}
     >
-      <Icon icon={GitPullRequest} size={12} />
+      <Icon icon={GitPullRequest} />
       <span>#{primary.number}</span>
       {extra > 0 && <span {...stylex.props(styles.extra)}>+{extra}</span>}
     </div>

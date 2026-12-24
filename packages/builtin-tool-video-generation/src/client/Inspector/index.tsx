@@ -92,14 +92,14 @@ const VideoGenerationInspector = memo<BuiltinInspectorProps<VideoGenerationInspe
     const prompt = stringValue(currentArgs.prompt);
     const generationId = stringValue(currentArgs.generationId);
     const meta = apiMeta[apiName as VideoGenerationApiName] ?? apiMeta.generateVideo;
-    const label = t(`builtins.lobe-video-generation.apiName.${apiName}`, {
+    const label = t(`builtins.builtin-video-generation.apiName.${apiName}`, {
       defaultValue: meta.defaultLabel,
     });
     const Icon = meta.Icon;
 
     return (
       <div className={cx(inspectorTextStyles.root, styles.root)}>
-        <Icon className={styles.icon} size={14} />
+        <Icon className={styles.icon} size="1em" />
         <span
           className={cx(
             styles.label,

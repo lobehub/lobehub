@@ -71,7 +71,7 @@ describe('validateOIDCJWT token purposes', () => {
 
   it('rejects the other device gateway tokens as a login', async () => {
     const { validateOIDCJWT } = await import('./jwt');
-    const { signTunnelAccessToken, signWorkspaceDeviceToken } =
+    const { signDeviceExecToken, signTunnelAccessToken, signWorkspaceDeviceToken } =
       await import('@/libs/trpc/utils/internalJwt');
 
     await expect(
@@ -80,6 +80,12 @@ describe('validateOIDCJWT token purposes', () => {
     await expect(
       validateOIDCJWT(await signWorkspaceDeviceToken('workspace-1')),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    const { token: execToken } = await signDeviceExecToken({
+      deviceId: 'device-1',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+    });
+    await expect(validateOIDCJWT(execToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
   it('still accepts an OIDC access token', async () => {

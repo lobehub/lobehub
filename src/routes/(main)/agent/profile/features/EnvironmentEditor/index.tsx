@@ -1,47 +1,55 @@
 'use client';
 
-import { isDesktop } from '@lobechat/const';
-import {
-  HETEROGENEOUS_TYPE_LABELS,
-  isHeterogeneousProviderBindingSupported,
-  isRemoteHeterogeneousType,
-  isServerDefaultHeterogeneousAgentType,
-} from '@lobechat/heterogeneous-agents';
-import type { HeterogeneousApiConfig, HeterogeneousAuthMode } from '@lobechat/types';
+import { HETEROGENEOUS_TYPE_LABELS, isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import { Alert, Flexbox, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Fingerprint, MonitorSmartphone } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ClaudeCodeEntrypointSetting } from '@/features/HeterogeneousAgent/ClaudeCodeEntrypointSetting';
+import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
+import { AgentDefaultWorkingDirectoryCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentDefaultWorkingDirectoryCard';
+import AgentEnvironment from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironment';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
-import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
-import { HeteroExecutionTargetSelect } from '@/features/HeterogeneousAgent/ExecutionEnvironment/HeteroExecutionTargetSelect';
+import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
+import { useExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope';
 import { useProfileExecutionTarget } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useProfileExecutionTarget';
-import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/modelPicker';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
+import { agentSelectors } from '@/store/agent/selectors';
+import { useDeviceList } from '@/store/device';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
+import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
 import HeterogeneousAgentStatusCard from '../ProfileEditor/HeterogeneousAgentStatusCard';
-import RemoteAgentConfigCard from '../ProfileEditor/RemoteAgentConfigCard';
 import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
-import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyCard';
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
   const { allowed: canEdit } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
-  const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
   // Where this caller's new topics run. The environment picker and the panel
   // below both follow it, so the panel never describes this client by default.
   const executionTarget = useProfileExecutionTarget(agentId);
+  const scopeView = useExecutionScope(agentId);
+  const isPrivateWorkspaceAgent = useAgentStore(
+    (s) => !!s.agentMap[agentId]?.workspaceId && s.agentMap[agentId]?.visibility === 'private',
+  );
+  const { data: devices } = useDeviceList();
+  const device =
+    executionTarget.target === 'device'
+      ? devices?.find((d) => d.deviceId === executionTarget.deviceId)
+      : undefined;
+  // A shared device reached through "Only me" keeps its account with the workspace.
+  const showsDeviceAccount =
+    !!device &&
+    (!scopeView.scoped ||
+      !scopeView.hasOverride ||
+      device.scope === 'personal' ||
+      device.visibility === 'private');
 
   const updateHeterogeneousCommand = async (command: string) => {
     if (!canEdit) return;
@@ -63,23 +71,11 @@ const EnvironmentEditor = memo(() => {
     });
   };
 
-  const updateHeterogeneousAuthMode = async (
-    authMode: HeterogeneousAuthMode,
-    apiConfig?: HeterogeneousApiConfig,
-  ) => {
+  const switchToSubscription = async () => {
     if (!canEdit || !heterogeneousProvider) return;
     await updateAgentConfigById(agentId, {
       agencyConfig: {
-        heterogeneousProvider: { ...heterogeneousProvider, apiConfig, authMode },
-      },
-    });
-  };
-
-  const updateHeterogeneousApiConfig = async (apiConfig: HeterogeneousApiConfig | undefined) => {
-    if (!canEdit || !heterogeneousProvider) return;
-    await updateAgentConfigById(agentId, {
-      agencyConfig: {
-        heterogeneousProvider: { ...heterogeneousProvider, apiConfig },
+        heterogeneousProvider: { ...heterogeneousProvider, authMode: 'subscription' },
       },
     });
   };
@@ -91,56 +87,7 @@ const EnvironmentEditor = memo(() => {
   };
 
   const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
-  const localDesktopAvailable =
-    isDesktop && !!heterogeneousProvider && executionTarget.target === 'local';
-  // Workspace agents are excluded even when the author could spawn them
-  // locally: the binding UI would list workspace-scoped providers, but Desktop
-  // main resolves the reference in the personal scope only (see
-  // `selectRuntimeType`'s personal-scope guard). The deployment-default API
-  // source is not a user-provider binding, so it stays available whenever
-  // local Desktop execution is available.
-  const apiModeAvailable =
-    localDesktopAvailable &&
-    !isWorkspaceAgent &&
-    isHeterogeneousProviderBindingSupported(heterogeneousProvider.type);
-  const useFetchServerDefaultCapability = useAgentStore(
-    (s) => s.useFetchServerDefaultHeterogeneousCapability,
-  );
-  // The shared matrix owns which native drivers can reach the deployment relay;
-  // model/runtime compatibility continues to come from the server capability below.
-  const serverDefaultAgentType =
-    heterogeneousProvider && isServerDefaultHeterogeneousAgentType(heterogeneousProvider.type)
-      ? heterogeneousProvider.type
-      : undefined;
-  const serverCapabilityEnabled = localDesktopAvailable && !!serverDefaultAgentType;
-  const serverCapabilitySync = useFetchServerDefaultCapability(serverCapabilityEnabled);
-  // The last confirmed capability paints at once; the sync only confirms it, and
-  // a failed background refresh keeps it instead of turning into an error.
-  const serverCapability = useAgentStore(agentSelectors.heteroServerDefaultCapability);
-  const serverCapabilityError = !serverCapability && serverCapabilitySync.error;
-  const serverCapabilityLoading =
-    serverCapabilityEnabled && !serverCapability && !serverCapabilitySync.error;
-  const serverDefaultModels =
-    serverCapability?.enabled === true && serverDefaultAgentType
-      ? resolveServerDefaultAgentModels(serverCapability.models, serverDefaultAgentType)
-      : [];
-  const serverDefaultAvailable = serverCapabilityEnabled && serverDefaultModels.length > 0;
-  const serverDefaultUnavailableReason = !localDesktopAvailable
-    ? t('heterogeneousStatus.apiMode.localOnly')
-    : serverCapabilityError
-      ? t('heterogeneousStatus.apiMode.serverDefault.loadFailed')
-      : serverCapability?.enabled === false
-        ? t(
-            serverCapability.reason === 'disabled'
-              ? 'heterogeneousStatus.apiMode.serverDefault.disabled'
-              : 'heterogeneousStatus.apiMode.serverDefault.invalidConfiguration',
-          )
-        : serverCapabilityEnabled && !serverCapabilityLoading && !serverDefaultAvailable
-          ? t('heterogeneousStatus.apiMode.serverDefault.unsupported')
-          : undefined;
+    isHeterogeneous && !!heterogeneousProvider && isExternalAgentType(heterogeneousProvider.type);
   const renderHeterogeneousPanelBody = () => {
     if (!heterogeneousProvider) return null;
 
@@ -156,25 +103,15 @@ const EnvironmentEditor = memo(() => {
         );
       }
       case 'device': {
-        return <DeviceCliStatusCard deviceId={panel.deviceId} provider={heterogeneousProvider} />;
+        // The device's own row says when its CLI is missing or unreachable.
+        return null;
       }
       case 'local':
       case 'runtime': {
         return (
           <HeterogeneousAgentStatusCard
-            apiModeAvailable={apiModeAvailable}
-            apiModeWorkspaceBlocked={isWorkspaceAgent}
             provider={heterogeneousProvider}
-            serverDefaultAvailable={serverDefaultAvailable}
-            serverDefaultLoading={serverCapabilityLoading}
-            serverDefaultModels={serverDefaultModels}
-            serverDefaultUnavailableReason={serverDefaultUnavailableReason}
-            onApiConfigChange={updateHeterogeneousApiConfig}
-            onAuthModeChange={updateHeterogeneousAuthMode}
             onCommandChange={updateHeterogeneousCommand}
-            onServerDefaultRetry={() => {
-              void serverCapabilitySync.revalidate();
-            }}
           />
         );
       }
@@ -201,19 +138,11 @@ const EnvironmentEditor = memo(() => {
 
     return (
       <>
-        {/* Dispatch rejects API auth off this desktop, and only the local card
-            edits auth — so every other environment offers the way back. */}
+        {/* Dispatch rejects API auth off this desktop: offer the way back right
+            where the environment that cannot use it was picked. */}
         {executionTarget.isApiAuthBlocked && (
           <ApiAuthLocalOnlyNotice
-            onUseSubscription={
-              canEdit
-                ? () =>
-                    void updateHeterogeneousAuthMode(
-                      'subscription',
-                      heterogeneousProvider.apiConfig,
-                    )
-                : undefined
-            }
+            onUseSubscription={canEdit ? () => void switchToSubscription() : undefined}
           />
         )}
         {renderHeterogeneousPanelBody()}
@@ -221,60 +150,81 @@ const EnvironmentEditor = memo(() => {
     );
   };
 
+  const targetHint = getTargetHint({
+    isOverridden: executionTarget.isOverridden,
+    isSelectable: executionTarget.isSelectable,
+  });
+
   return (
     <Flexbox gap={32} paddingBlock={'8px 48px'}>
       <Flexbox gap={4}>
         <Text fontSize={24} weight={600}>
           {t('settingAgent.environment.title')}
         </Text>
-        <Text type={'secondary'}>{t('settingAgent.environment.desc')}</Text>
+        <Text type={'secondary'}>
+          {isRemoteHetero
+            ? t('settingAgent.environment.desc')
+            : isPrivateWorkspaceAgent
+              ? t('settingAgent.envScope.privateOwner')
+              : t(
+                  scopeView.scoped
+                    ? 'heterogeneousStatus.target.desc'
+                    : targetHint === 'fixed'
+                      ? 'heterogeneousStatus.target.fixed'
+                      : targetHint === 'overridden'
+                        ? 'heterogeneousStatus.target.overridden'
+                        : 'heterogeneousStatus.target.desc',
+                )}
+        </Text>
       </Flexbox>
-      <Flexbox gap={8} style={{ containerType: 'inline-size' }}>
+      <Flexbox gap={24} style={{ containerType: 'inline-size' }}>
         {isRemoteHetero && heterogeneousProvider ? (
           // Remote platform agents (openclaw / hermes): show device config panel
           <>
-            <RemoteAgentConfigCard
+            <ExternalAgentConfigCard
               provider={heterogeneousProvider}
               onBoundDeviceChange={updateBoundDeviceId}
             />
+            {config?.agencyConfig?.boundDeviceId && (
+              <AgentDefaultWorkingDirectoryCard
+                agentId={agentId}
+                deviceId={config.agencyConfig.boundDeviceId}
+                isPending={executionTarget.isPending}
+                isSelectable={executionTarget.isSelectable}
+                target={'device'}
+              />
+            )}
             <WorkspaceAgentDevicePolicy agentId={agentId} showDevicePicker={false} />
           </>
         ) : isHeterogeneous && heterogeneousProvider ? (
           // CLI agents: pick where new topics run, then configure that environment.
           <>
-            <WorkspaceAgentPolicyCard
-              fullWidth
-              icon={MonitorSmartphone}
-              title={t('settingAgent.devicePolicy.title')}
-            >
-              <HeteroExecutionTargetSelect
+            <AgentEnvironment
+              agentId={agentId}
+              canEdit={canEdit}
+              executionTarget={executionTarget}
+              provider={heterogeneousProvider}
+              view={scopeView}
+              onEnvChange={updateHeterogeneousEnv}
+            />
+            {showsDeviceAccount && (
+              <HeteroDeviceAccountField
                 agentId={agentId}
-                deviceId={executionTarget.deviceId}
-                isOverridden={executionTarget.isOverridden}
-                isPending={executionTarget.isPending}
-                isSelectable={executionTarget.isSelectable}
+                deviceId={device.deviceId}
                 providerType={heterogeneousProvider.type}
-                target={executionTarget.target}
               />
-            </WorkspaceAgentPolicyCard>
+            )}
             {renderHeterogeneousPanel()}
-            {/* Follows the engine and its sign-in, not where the run lands. */}
-            {heterogeneousProvider.type === 'claude-code' &&
-              (heterogeneousProvider.authMode ?? 'subscription') === 'subscription' && (
-                <WorkspaceAgentPolicyCard
-                  fullWidth
-                  icon={Fingerprint}
-                  title={t('heterogeneousStatus.entrypoint.label')}
-                >
-                  <ClaudeCodeEntrypointSetting
-                    disabled={!canEdit}
-                    env={heterogeneousProvider.env}
-                    onEnvChange={updateHeterogeneousEnv}
-                  />
-                </WorkspaceAgentPolicyCard>
-              )}
           </>
-        ) : null}
+        ) : (
+          // A LobeHub agent: the model runs here, its tools reach the environment picked here.
+          <AgentEnvironment
+            agentId={agentId}
+            canEdit={canEdit}
+            executionTarget={executionTarget}
+            view={scopeView}
+          />
+        )}
       </Flexbox>
     </Flexbox>
   );

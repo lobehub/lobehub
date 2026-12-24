@@ -1,9 +1,13 @@
 import {
   HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR,
-  isRemoteHeterogeneousType,
+  isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { ExecAgentResult } from '@lobechat/types';
-import { resolveHeterogeneousRuntimeConfig } from '@lobechat/types';
+import {
+  ChatErrorType,
+  HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
+  resolveHeterogeneousRuntimeConfig,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -14,11 +18,14 @@ import {
 } from '@/server/modules/AgentRuntime/factory';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
+import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
+import { recordHeteroDeviceRoute } from './deviceRoute';
+import { queueToExternalInbox } from './inbox';
 import { prepareHeteroRun } from './prepare';
 import { dispatchToPlatformDevice } from './remote';
 import { resolveHeteroRouting } from './routing';
@@ -32,7 +39,7 @@ const log = debug('lobe-server:ai-agent-service');
 
 /**
  * Stage 3.5 of {@link AiAgentService.execAgent}: heterogeneous-agent early
- * exit. Local CLI and remote platform agents bypass the server-side LLM
+ * exit. Local CLI and external agents bypass the server-side LLM
  * pipeline — after topic + message creation we hand off to the device gateway
  * (desktop) or cloud sandbox, which will push events back via `heteroIngest` /
  * `heteroFinish` (amp / claude-code / codebuddy / codex / cursor / droid /
@@ -72,7 +79,13 @@ const dispatchHeteroAgentImpl = async (
     topicStartOwnerOperationId,
   } = input;
 
-  const isRemoteHetero = isRemoteHeterogeneousType(heteroType);
+  const isRemoteHetero = isExternalAgentType(heteroType);
+  const { shareGate } = ctx;
+  // A share visitor's run executes as the creator but streams only to the
+  // visitor: the gateway registers the op under this id, the token it returns
+  // is the visitor's, and `streamOwnerUserId` on the op metadata is what tells
+  // the ingest/finish requests (other processes) to redact for a visitor.
+  const shareStream = shareGate ? { streamOwnerUserId: shareGate.visitorUserId } : undefined;
   // Same structured shape as the built-in path (`op_{ts}_{agentId}_{topicId}_{rand}`)
   // so hetero ops aren't visually distinct bare nanoids in the trace/op tables.
   const operationId =
@@ -89,6 +102,13 @@ const dispatchHeteroAgentImpl = async (
     ),
     operationId,
   };
+  // The row records the model the CLI is told to run, not the Agent's chat model a
+  // reservation (a Channel claim) was seeded with. A device default stays NULL until
+  // heteroFinish backfills the model the run reported. No operation token carries a
+  // model claim on this path, so the row may change before the token is minted.
+  const runtimeModel = runtimeConfig.fields.find((field) => field.key === 'model')?.value;
+  const operationModel =
+    runtimeModel && runtimeModel !== HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? runtimeModel : null;
 
   // Hooks belong to this operation's lifecycle. Persist their serializable
   // form on the durable operation row before dispatch; runningOperation below
@@ -104,7 +124,9 @@ const dispatchHeteroAgentImpl = async (
   // also an authentication prerequisite: every callback
   // re-authorizes its operation token against this exact principal. Do not
   // mint a token or dispatch/spawn when persistence fails.
-  const completionLifecycle = new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId);
+  const completionLifecycle = new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
+    includeShareVisitor: deps.includeShareVisitor,
+  });
   const operationPersisted = await traceHeteroStage('record_start', () =>
     completionLifecycle.recordStart({
       requireReservation: !!input.reservedOperationId,
@@ -114,9 +136,19 @@ const dispatchHeteroAgentImpl = async (
       maxSteps,
       metadata: {
         _hooks: serializedHooks,
+        // Read back by heteroIngest / heteroFinish, which run in other
+        // requests and must scope to (and settle) the visitor's rows.
+        ...(shareGate && {
+          agentShareVisitor: { shareId: shareGate.shareId, visitorUserId: shareGate.visitorUserId },
+        }),
+        ...(input.apiKeyId && { apiKeyId: input.apiKeyId }),
+        ...(input.oauthClientId && { clientId: input.oauthClientId }),
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
+        // GET /runs reads the pending caller tool calls only for such a run.
+        ...(input.callerTools?.length && { heteroCallerTools: true }),
       },
+      model: operationModel,
       operationId,
       parentOperationId,
       provider: heteroType,
@@ -158,14 +190,25 @@ const dispatchHeteroAgentImpl = async (
   //   the builder finds no criteria to file evidence against. It never throws,
   //   and neither the preparation nor the routing reads the plan;
   // - the run preparation: resume session, operation JWT, topic repos, GitHub
-  //   token, recovery history, sandbox placement, system contexts and the CLI
-  //   request (the JWT is still minted only after the row above persisted);
+  //   token (sandbox runs only, so it waits for the routing), recovery
+  //   history, sandbox placement, system contexts and the CLI request (the
+  //   JWT is still minted only after the row above persisted);
   // - the routing: execution plans and device workspaces, reads only.
   // A failure rethrows in this order, the order they used to run in.
+  const routingPromise = traceHeteroStage('resolve_routing', () =>
+    resolveHeteroRouting(deps, ctx, input),
+  );
   const [, prepared, routing] = await settleInOrder([
     traceHeteroStage('wait_verify_plan', () => completionLifecycle.waitForVerifyPlan(operationId)),
-    traceHeteroStage('prepare', () => prepareHeteroRun(deps, ctx, input, operationId)),
-    traceHeteroStage('resolve_routing', () => resolveHeteroRouting(deps, ctx, input)),
+    traceHeteroStage('prepare', () =>
+      prepareHeteroRun(deps, ctx, input, operationId, {
+        runsInSandbox: routingPromise.then(
+          (resolved) => resolved.deviceHeteroPlan?.kind === 'sandbox',
+          () => false,
+        ),
+      }),
+    ),
+    routingPromise,
   ]);
   const {
     cliDeviceId,
@@ -220,6 +263,16 @@ const dispatchHeteroAgentImpl = async (
     scope: appContext?.scope ?? undefined,
     threadId: appContext?.threadId ?? undefined,
   };
+  // A sub-agent child is only in the marker while its parent's turn runs;
+  // keep the device route on its own row for a Stop that comes later.
+  if (appContext?.isolationThread && childOperation.deviceId) {
+    await recordHeteroDeviceRoute(deps, operationId, {
+      deviceId: childOperation.deviceId,
+      deviceUserId: childOperation.deviceUserId,
+      deviceWorkspaceId: childOperation.deviceWorkspaceId,
+      heteroType,
+    });
+  }
   if (topicStartOwnerOperationId) {
     const attached = await traceHeteroStage('running_marker', () =>
       deps.topicModel.appendRunningOperationChild(
@@ -234,11 +287,13 @@ const dispatchHeteroAgentImpl = async (
       // dispatch settles and unregisters it, so the caller learns whether this
       // failure was already announced to its own surfaces.
       const terminalReported = hookDispatcher.canDeliver(operationId, 'onComplete');
-      await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId).completeOperation(
+      await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
+        includeShareVisitor: deps.includeShareVisitor,
+      }).completeOperation(
         {
           agentId: persistAgentId,
           assistantMessageId,
-          error: { message, type: 'AgentRuntimeError' },
+          error: { message, type: 'HeteroAgentRuntimeError' },
           operationId,
           orchestrationRole: appContext?.orchestrationRole,
           serializedHooks,
@@ -294,19 +349,22 @@ const dispatchHeteroAgentImpl = async (
   // callAgent has no metadata row, the callback 401s, and the parent
   // operation is never resumed (stays parked until the inactivity
   // watchdog abandons it).
-  const persistOperationMetadata = async () => {
+  const persistOperationMetadata = async (): Promise<boolean> => {
     try {
       await traceHeteroStage('operation_metadata', () =>
         createAgentStateManager().createOperationMetadata(operationId, {
           ...(topicStartOwnerOperationId && {
             mirrorToOperationId: topicStartOwnerOperationId,
           }),
+          ...shareStream,
           userId: deps.userId,
           workspaceId: deps.workspaceId,
         }),
       );
+      return true;
     } catch (err) {
       log('execAgent: failed to persist hetero operation metadata: %O', err);
+      return false;
     }
   };
 
@@ -325,14 +383,50 @@ const dispatchHeteroAgentImpl = async (
     );
   }
 
-  if (isRemoteHetero) {
+  // Only Claude Code can be held to the caller's tools: Qoder has no switch for
+  // its own, and every other runtime would run without them.
+  const callerToolsRequested = !!input.callerTools?.length || input.builtinTools === 'none';
+  const callerToolRefusal =
+    prepared.callerToolConflict ??
+    (callerToolsRequested && heteroType !== 'claude-code'
+      ? `Caller tools and builtinTools 'none' are not supported on ${heteroType} agents yet`
+      : undefined) ??
+    (input.callerTools?.length && !(await redisService.heteroCallerTools.available())
+      ? 'Caller tools need Redis, which this server does not have'
+      : undefined);
+  if (callerToolRefusal) {
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail: callerToolRefusal, message: callerToolRefusal },
+      { error: callerToolRefusal, message: callerToolRefusal },
+    );
+  }
+
+  if (isRemoteHetero && agentConfig.agencyConfig?.heterogeneousProvider?.delivery === 'inbox') {
+    const failure = await traceHeteroStage('platform_dispatch', () =>
+      queueToExternalInbox(deps, run, {
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
+        heteroType,
+        persistOperationMetadata: async () => {
+          await persistOperationMetadata();
+        },
+        prompt,
+        topicStartOwnerOperationId,
+      }),
+    );
+    if (failure) return failure;
+  } else if (isRemoteHetero) {
     const failure = await traceHeteroStage('platform_dispatch', () =>
       dispatchToPlatformDevice(deps, run, {
         agentConfig,
         canUseDevice,
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
         deviceAccessReason,
         heteroType,
-        persistOperationMetadata,
+        persistOperationMetadata: async () => {
+          await persistOperationMetadata();
+        },
         prompt,
         remoteDeviceId,
         remoteDeviceUserId,
@@ -374,14 +468,28 @@ const dispatchHeteroAgentImpl = async (
     // Best-effort: a stream-manager/Redis failure must never block dispatch —
     // the init only powers reconnect, not the run. `createStreamEventManager`
     // probes Redis synchronously, so guard construction too, not just publish.
+    // A share run's stream owner and redaction live only in this metadata: a
+    // later heteroIngest worker reads them back, and without them it would
+    // publish the creator's unredacted stream. So a share run that cannot
+    // persist them does not dispatch.
+    const metadataPersisted = await persistOperationMetadata();
+    if (shareGate && !metadataPersisted) {
+      const message = 'Share run metadata could not be persisted';
+      return failHeteroDispatch(
+        deps,
+        run,
+        { detail: message, errorType: ChatErrorType.ServerAgentRuntimeError, message },
+        { error: ChatErrorType.ServerAgentRuntimeError, message },
+      );
+    }
     try {
-      await persistOperationMetadata();
       await traceHeteroStage('stream_init', () =>
         createStreamEventManager().publishAgentRuntimeInit(operationId, {
           agentId: resolvedAgentId,
           assistantMessageId,
           heteroType,
           mirrorToOperationId: topicStartOwnerOperationId,
+          ...shareStream,
           topicId,
           userId: deps.userId,
         }),
@@ -391,6 +499,37 @@ const dispatchHeteroAgentImpl = async (
     }
 
     const heteroPlan = deviceHeteroPlan!;
+    if (
+      callerToolsRequested &&
+      heteroPlan.kind !== 'device' &&
+      heteroPlan.kind !== 'device-wakeable'
+    ) {
+      const detail = 'Caller tools need an online device to run this agent on';
+      return failHeteroDispatch(
+        deps,
+        run,
+        { detail, message: detail },
+        { error: detail, message: detail },
+      );
+    }
+    // `setupTurn` already refused a share run whose device is not online; this
+    // keeps the sandbox (creator JWT + GitHub token in a box the visitor's
+    // prompt controls) out of reach even if routing changed in between.
+    if (shareGate && heteroPlan.kind !== 'device' && heteroPlan.kind !== 'device-wakeable') {
+      return failHeteroDispatch(
+        deps,
+        run,
+        {
+          detail: ChatErrorType.ShareHeteroDeviceUnavailable,
+          errorType: ChatErrorType.ShareHeteroDeviceUnavailable,
+          message: ChatErrorType.ShareHeteroDeviceUnavailable,
+        },
+        {
+          error: ChatErrorType.ShareHeteroDeviceUnavailable,
+          message: ChatErrorType.ShareHeteroDeviceUnavailable,
+        },
+      );
+    }
     const cliDispatchParams = {
       agentConfig,
       appContext,
@@ -403,7 +542,12 @@ const dispatchHeteroAgentImpl = async (
     switch (heteroPlan.kind) {
       case 'sandbox': {
         failure = await traceHeteroStage('sandbox_spawn', () =>
-          spawnInCloudSandbox(deps, run, { deviceAccessDenied, heteroType, prepared }),
+          spawnInCloudSandbox(deps, run, {
+            deviceAccessDenied,
+            disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+            heteroType,
+            prepared,
+          }),
         );
         break;
       }
@@ -443,7 +587,9 @@ const dispatchHeteroAgentImpl = async (
   let gatewayToken: string | undefined;
   if (!deps.withholdGatewayToken) {
     try {
-      gatewayToken = await traceHeteroStage('sign_gateway_token', () => signUserJWT(deps.userId));
+      gatewayToken = await traceHeteroStage('sign_gateway_token', () =>
+        signUserJWT(shareGate?.visitorUserId ?? deps.userId),
+      );
     } catch {
       // non-critical
     }

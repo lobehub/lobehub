@@ -75,6 +75,7 @@ Connect a Lark custom app bot to your agent. Lark is the international version o
    - \`im:message.group_msg\` — "获取群组中所有消息", read **group** chat history; required *in addition to* \`im:message:readonly\`, otherwise history reads in groups fail with \`230027 Permission denied\`. Search Permissions & Scopes by that display name — the console does not match on the code. No review is required, but the app must be re-published for it to take effect. Do NOT confuse it with \`im:message.group_msg.include_bot:read\`, which governs the receive-message event, not history reads
    - \`docx:document:readonly\` — "View new docs", lets \`readDocument\` pull the text of docx documents (meeting minutes, specs) shared into the chat. The document must ALSO be visible to the app: sharing it into a group the bot is in is not enough — the owner adds the app as a collaborator (Share → add collaborator → search the app name), or the wiki space grants the app access
    - \`wiki:wiki:readonly\` — only if users share \`/wiki/\` links; resolves a wiki page to the docx behind it
+   - Bitable (多维表格): \`base:app:read\`, \`base:table:read\`, \`base:field:read\`, \`base:view:read\`, \`base:record:read\`, plus \`base:record:create\` / \`base:record:update\` / \`base:record:delete\` to write. Without them reads fail with \`99991672 app_scope_not_applied\`. As with docs, each base must also be shared with the app (add it as a collaborator). The scan-to-create flow adds these automatically
 
 ### Step 7: Publish the App
 

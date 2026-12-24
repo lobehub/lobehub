@@ -38,7 +38,7 @@ const WorkflowExpandedList = memo<WorkflowExpandedListProps>(
             <Button
               size={'small'}
               style={{ alignSelf: 'center' }}
-              type={'text'}
+              variant={'ghost'}
               onClick={showEarlier}
             >
               {t('workflow.showEarlierSteps', { count: hiddenCount })}

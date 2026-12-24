@@ -9,11 +9,15 @@ import {
   resolveEffectiveReasoningChatConfig,
 } from '@lobechat/model-runtime/utils/modelExtendParams';
 import type { LobeAgentChatConfig } from '@lobechat/types';
+import { normalizeAgentChatConfigMode } from '@lobechat/types';
 import debug from 'debug';
 import {
+  type AiModelChatConfig,
   type AiModelReasoningConfig,
   type ExtendParamsType,
-  MODEL_REASONING_EXTEND_PARAMS,
+  pickReasoningConfig,
+  resolveReasoningEffortLevel,
+  resolveReasoningEffortSettings,
 } from 'model-bank';
 import { ModelProvider } from 'model-bank/modelProvider';
 
@@ -28,8 +32,6 @@ import type {
 } from './types';
 
 const log = debug('mecha:modelParams');
-
-const REASONING_EXTEND_PARAMS = MODEL_REASONING_EXTEND_PARAMS as readonly string[];
 
 const attempt = async <T>(
   label: string,
@@ -59,7 +61,10 @@ export const resolveHistoryCount = (historyCount?: number | null): number | unde
  * Which extend params the model can consume for this user: the user's own
  * row (an explicit empty array opts out), else the provider's card, else the
  * canonical card matched by id across providers — aggregation providers may
- * serve a model without copying its origin `settings.extendParams`.
+ * serve a model without copying its origin `settings.extendParams`. The
+ * reasoning effort control follows the same order, except that a user row
+ * without its own control (a builtin model the user only toggled) inherits the
+ * card's, so the card stays the single source of defaults.
  */
 export const resolveModelExtendParamList = async (
   request: Pick<ModelParamsRequest, 'model' | 'provider'>,
@@ -78,52 +83,102 @@ export const resolveModelExtendParamList = async (
   );
 
   let modelExtendParams = userModelRow?.extendParams ?? undefined;
+  // The levels follow the provider that serves the request: a provider card without its own
+  // list keeps the defaults rather than inheriting a level another provider's upstream serves.
+  // A user row declaring the control still takes its provider card's list (same upstream).
+  let modelImageResolutions = modelCard?.imageResolutions ?? undefined;
   if (modelExtendParams === undefined) {
     modelExtendParams = modelCard?.extendParams ?? undefined;
-    if (!modelExtendParams || modelExtendParams.length === 0) {
+    // A row or card that declares only an effort control has declared its controls: inheriting
+    // another provider's `enableReasoning` would turn an unset preference into disabled thinking.
+    if (
+      (!modelExtendParams || modelExtendParams.length === 0) &&
+      !userModelRow?.reasoningEffort &&
+      !modelCard?.reasoningEffort
+    ) {
       modelExtendParams = canonicalModelCard?.extendParams ?? undefined;
+      modelImageResolutions = canonicalModelCard?.imageResolutions ?? undefined;
     }
   }
+
+  const modelReasoningEffort = resolveReasoningEffortSettings(
+    userModelRow?.reasoningEffort ?? modelCard?.reasoningEffort ?? undefined,
+    // The own card first, so a user row without a default inherits the card's.
+    [modelCard, ...cards.filter((card) => card !== modelCard && matchesModel(card, model))].map(
+      (card) => card?.reasoningEffort ?? undefined,
+    ),
+  );
 
   return {
     canonicalModelCard,
     modelCard,
     modelExtendParams,
-    modelHasReasoningExtendParams: (modelExtendParams ?? []).some((param) =>
-      REASONING_EXTEND_PARAMS.includes(param),
-    ),
+    modelHasReasoningControls:
+      !!modelReasoningEffort || (modelExtendParams ?? []).includes('reasoningMode'),
+    modelImageResolutions,
+    modelReasoningEffort,
     userModelRow,
   };
 };
 
-/**
- * Reasoning fields resolve as: topic pin → user-level model-instance config.
- * The pin only counts when the topic pinned exactly this model (a sub-agent
- * `modelOverride` or a stale snapshot must not leak another model's effort)
- * and, in a group topic, when it belongs to the agent that is answering.
- */
-const resolveReasoningConfig = async (
+/** The topic's reasoning pin, when it applies to this very model and agent. */
+const resolveTopicReasoningPin = async (
   request: ModelParamsRequest,
   providers: ModelParamsProviders,
 ): Promise<AiModelReasoningConfig | undefined> => {
   const { model, provider, topicId } = request;
-  if (topicId && providers.findTopicReasoningPin) {
-    const { findTopicReasoningPin } = providers;
-    const pin = await attempt('topicReasoningPin', () => findTopicReasoningPin(topicId));
-    // An empty pin is a pin (the model defaults); a legacy topic without one
-    // follows the user-level config until the user pins something.
-    if (
-      pin?.model === model &&
-      pin.provider === provider &&
-      (!pin.groupId || pin.agentId === request.agent.id) &&
-      pin.reasoningConfig
-    ) {
-      return pin.reasoningConfig;
-    }
-  }
-  return attempt('modelReasoningConfig', () =>
-    providers.getModelReasoningConfig?.(model, provider),
-  );
+  const { findTopicReasoningPin } = providers;
+  if (!topicId || !findTopicReasoningPin) return;
+
+  const pin = await attempt('topicReasoningPin', () => findTopicReasoningPin(topicId));
+  // An empty pin is a pin (the model defaults); a legacy topic without one
+  // follows the user-level config until the user pins something.
+  if (
+    pin?.model === model &&
+    pin.provider === provider &&
+    (!pin.groupId || pin.agentId === request.agent.id) &&
+    pin.reasoningConfig
+  )
+    return pin.reasoningConfig;
+};
+
+/**
+ * The per-model chat settings that apply to this run, read only for models that
+ * can consume them.
+ *
+ * Reasoning fields resolve as: topic pin → user-level model-instance config.
+ * The pin only counts when the topic pinned exactly this model (a sub-agent
+ * `modelOverride` or a stale snapshot must not leak another model's effort)
+ * and, in a group topic, when it belongs to the agent that is answering.
+ *
+ * `preserveThinking` is never pinned: it always comes from the user-level
+ * config, so a change reaches topics that already exist.
+ */
+const resolveModelChatConfig = async (
+  request: ModelParamsRequest,
+  providers: ModelParamsProviders,
+  {
+    modelExtendParams,
+    modelHasReasoningControls,
+  }: Pick<ResolvedModelExtendParamList, 'modelExtendParams' | 'modelHasReasoningControls'>,
+): Promise<AiModelChatConfig | undefined> => {
+  const declaresPreserveThinking = !!modelExtendParams?.includes('preserveThinking');
+  const pin = modelHasReasoningControls
+    ? await resolveTopicReasoningPin(request, providers)
+    : undefined;
+  const needsUserConfig = declaresPreserveThinking || (modelHasReasoningControls && !pin);
+  const userConfig = needsUserConfig
+    ? await attempt('modelReasoningConfig', () =>
+        providers.getModelReasoningConfig?.(request.model, request.provider),
+      )
+    : undefined;
+  if (!pin) return userConfig;
+
+  const preserveThinking = declaresPreserveThinking ? userConfig?.preserveThinking : undefined;
+  return {
+    ...pickReasoningConfig(pin),
+    ...(preserveThinking === undefined ? {} : { preserveThinking }),
+  };
 };
 
 /**
@@ -139,13 +194,18 @@ export const readFrozenModelFacts = async (
   providers: ModelParamsProviders,
 ): Promise<FrozenModelFacts> => {
   const { model, provider } = request;
-  const { canonicalModelCard, modelCard, modelHasReasoningExtendParams, userModelRow } =
-    await resolveModelExtendParamList(request, providers);
-  // Read the reasoning sources only for models that can consume them, exactly
-  // as the per-attempt rules do: a non-reasoning model freezes none.
-  const reasoningConfig = modelHasReasoningExtendParams
-    ? await resolveReasoningConfig(request, providers)
-    : undefined;
+  const {
+    canonicalModelCard,
+    modelCard,
+    modelExtendParams,
+    modelHasReasoningControls,
+    modelReasoningEffort,
+    userModelRow,
+  } = await resolveModelExtendParamList(request, providers);
+  const reasoningConfig = await resolveModelChatConfig(request, providers, {
+    modelExtendParams,
+    modelHasReasoningControls,
+  });
 
   // Deployment-catalog providers (Azure, Volcengine Ark, Spark) address the
   // request model by the card's `config.deploymentName`, and the transport
@@ -153,12 +213,26 @@ export const readFrozenModelFacts = async (
   // (`ai_models.config.deploymentName`) replaces the bundled one — otherwise
   // calls 404 wherever only the user's endpoint exists.
   const deploymentName = userModelRow?.deploymentName || modelCard?.deploymentName || undefined;
+  // The effort control is frozen resolved, on the source that answers first
+  // (the user row, else the own card): its spec or default may come from a
+  // same-model card the snapshot does not keep (OpenRouter `openai/o3` takes
+  // its spec from the Vercel AI Gateway card).
+  const frozenUserModelRow =
+    userModelRow?.reasoningEffort && modelReasoningEffort
+      ? { ...userModelRow, reasoningEffort: modelReasoningEffort }
+      : userModelRow;
+  const cardReasoningEffort =
+    !userModelRow?.reasoningEffort && modelReasoningEffort ? modelReasoningEffort : undefined;
+  const cardOverrides = {
+    ...(deploymentName ? { deploymentName } : {}),
+    ...(cardReasoningEffort ? { reasoningEffort: cardReasoningEffort } : {}),
+  };
   const mergedModelCard: ModelCardFacts | undefined = modelCard
-    ? { ...modelCard, ...(deploymentName ? { deploymentName } : {}) }
-    : userModelRow?.deploymentName
-      ? // A custom model has no bundled card; the user row alone still names
-        // its deployment, so freeze a minimal card for the transport.
-        { deploymentName: userModelRow.deploymentName, id: model, providerId: provider }
+    ? { ...modelCard, ...cardOverrides }
+    : Object.keys(cardOverrides).length > 0
+      ? // A custom model has no bundled card; freeze a minimal one for the
+        // user's deployment alias and the inherited effort control.
+        { ...cardOverrides, id: model, providerId: provider }
       : undefined;
 
   return {
@@ -179,7 +253,7 @@ export const readFrozenModelFacts = async (
     model,
     provider,
     reasoningConfig,
-    userModelRow,
+    userModelRow: frozenUserModelRow,
   };
 };
 
@@ -230,7 +304,9 @@ export const resolveModelParams = async (
     canonicalModelCard,
     modelCard,
     modelExtendParams,
-    modelHasReasoningExtendParams,
+    modelHasReasoningControls,
+    modelImageResolutions,
+    modelReasoningEffort,
     userModelRow,
   } = extendParamList;
 
@@ -245,25 +321,28 @@ export const resolveModelParams = async (
     (provider === ModelProvider.LobeHub ? canonicalModelCard?.displayName : undefined) ??
     undefined;
 
-  // Only read the reasoning sources when the model can actually consume them
-  // (`applyModelExtendParams` ignores them otherwise) — this runs on every
-  // LLM attempt, so non-reasoning models must not pay the extra reads.
-  const modelReasoningConfig = modelHasReasoningExtendParams
-    ? await resolveReasoningConfig(request, providers)
-    : undefined;
+  const modelChatConfig = await resolveModelChatConfig(request, providers, {
+    modelExtendParams,
+    modelHasReasoningControls,
+  });
 
   const subAgentChatConfigOverride = request.agent.subAgentChatConfigOverride ?? undefined;
-  const effectiveChatConfig =
-    chatConfig || modelReasoningConfig || subAgentChatConfigOverride
+  const { preserveThinkingOverride } = request.agent;
+  const preserveThinkingConfigured =
+    preserveThinkingOverride === undefined
+      ? modelChatConfig?.preserveThinking
+      : (preserveThinkingOverride ?? undefined);
+  // A model with an effort control always resolves, so its card default is sent
+  // even when nothing else is configured.
+  const effectiveChatConfig: LobeAgentChatConfig | undefined =
+    chatConfig || modelChatConfig || subAgentChatConfigOverride || modelReasoningEffort
       ? resolveEffectiveReasoningChatConfig({
           agentChatConfig: chatConfig ?? {},
-          modelReasoningConfig,
+          modelReasoningConfig: modelChatConfig,
           subAgentReasoningOverrides: subAgentChatConfigOverride,
         })
       : undefined;
 
-  const preserveThinkingConfigured =
-    typeof chatConfig?.preserveThinking === 'boolean' ? chatConfig.preserveThinking : undefined;
   const modelSupportsPreserveThinkingFromCard =
     Array.isArray(modelExtendParams) && modelExtendParams.includes('preserveThinking');
   // Kimi K2.7+ Code has preserved thinking always active and cannot opt out.
@@ -278,8 +357,9 @@ export const resolveModelParams = async (
   // must not suppress replay for the thinking-only `deepseek-reasoner`.
   const deepseekV4ThinkingDisabled =
     isDeepSeekV4FamilyModel(model) &&
-    (effectiveChatConfig?.deepseekV4GAReasoningEffort === 'none' ||
-      effectiveChatConfig?.deepseekV4ReasoningEffort === 'none');
+    !!modelReasoningEffort?.controlsThinking &&
+    resolveReasoningEffortLevel(modelReasoningEffort, effectiveChatConfig?.reasoningEffort) ===
+      'none';
   const deepseekForcesPreserveThinking =
     isDeepSeekThinkingEligibleModel(model) && !deepseekV4ThinkingDisabled;
   // Meta always uses Responses with stateless encrypted reasoning replay; the
@@ -288,12 +368,8 @@ export const resolveModelParams = async (
   const metaForcesPreserveThinking = provider === ModelProvider.Meta;
   const modelForcesPreserveThinking =
     kimiForcesPreserveThinking || deepseekForcesPreserveThinking || metaForcesPreserveThinking;
-  const providerSupportsPreserveThinkingFallback =
-    provider === 'qwen' || provider === 'zhipu' || provider === 'moonshot';
   const modelSupportsPreserveThinking =
-    modelForcesPreserveThinking ||
-    modelSupportsPreserveThinkingFromCard ||
-    (!modelCard && providerSupportsPreserveThinkingFallback);
+    modelForcesPreserveThinking || modelSupportsPreserveThinkingFromCard;
 
   const shouldReplayAssistantReasoning =
     (modelForcesPreserveThinking || preserveThinkingConfigured === true) &&
@@ -308,7 +384,10 @@ export const resolveModelParams = async (
     ? applyModelExtendParams({
         chatConfig: effectiveChatConfig,
         extendParams: modelExtendParams as ExtendParamsType[] | undefined,
+        imageResolutions: modelImageResolutions,
         model,
+        preserveThinking: preserveThinkingConfigured,
+        reasoningEffort: modelReasoningEffort,
       })
     : undefined;
   const { searchDecision } = request;
@@ -357,7 +436,9 @@ export const resolveModelParams = async (
       isCanUseVideo: (m, p) => findMediaCapabilities(m, p)?.video ?? false,
       isCanUseVision: (m, p) => findMediaCapabilities(m, p)?.vision ?? false,
     },
-    enableAgentMode: chatConfig?.enableAgentMode ?? undefined,
+    enableAgentMode: chatConfig
+      ? normalizeAgentChatConfigMode(chatConfig).enableAgentMode
+      : undefined,
     historyCount: resolveHistoryCount(chatConfig?.historyCount),
     modelDisplayName,
     modelKnowledgeCutoff,

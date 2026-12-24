@@ -2,9 +2,7 @@
 
 import type { ReplaceTextArgs } from '@lobechat/editor-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { createStaticStyles, cx, Icon, Text } from '@lobehub/ui';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,7 +38,7 @@ export const ReplaceTextInspector = memo<BuiltinInspectorProps<ReplaceTextArgs, 
       return (
         <div className={inspectorTextStyles.root}>
           <span className={shinyTextStyles.shinyText}>
-            {t('builtins.lobe-page-agent.apiName.replaceText.init')}
+            {t('builtins.builtin-page-agent.apiName.replaceText.init')}
           </span>
         </div>
       );
@@ -52,19 +50,19 @@ export const ReplaceTextInspector = memo<BuiltinInspectorProps<ReplaceTextArgs, 
     return (
       <div className={inspectorTextStyles.root}>
         <span className={cx(styles.title, isArgumentsStreaming && shinyTextStyles.shinyText)}>
-          {t('builtins.lobe-page-agent.apiName.replaceText')}
+          {t('builtins.builtin-page-agent.apiName.replaceText')}
         </span>
         {hasResult && (
           <>
             <span className={styles.from}>{from}</span>
-            <Icon className={styles.arrow} icon={ArrowRight} size={12} />
+            <Icon className={styles.arrow} icon={ArrowRight} />
             <span className={highlightTextStyles.gold}>
-              {to || t('builtins.lobe-page-agent.apiName.replaceText.empty')}
+              {to || t('builtins.builtin-page-agent.apiName.replaceText.empty')}
             </span>
             {count > 0 && (
               <Text code as={'span'} fontSize={12} type={'secondary'}>
                 {' '}
-                ({t('builtins.lobe-page-agent.apiName.replaceText.count', { count })})
+                ({t('builtins.builtin-page-agent.apiName.replaceText.count', { count })})
               </Text>
             )}
           </>

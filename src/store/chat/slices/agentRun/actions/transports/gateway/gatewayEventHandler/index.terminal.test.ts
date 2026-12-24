@@ -490,7 +490,7 @@ describe('createGatewayEventHandler — terminal and error events', () => {
             message: 'Codex CLI was not found',
           },
           message: 'Codex CLI was not found',
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         }),
         expect.any(Object),
       );
@@ -508,7 +508,7 @@ describe('createGatewayEventHandler — terminal and error events', () => {
                 message: 'Codex CLI was not found',
               },
               message: 'Codex CLI was not found',
-              type: 'AgentRuntimeError',
+              type: 'HeteroAgentRuntimeError',
             }),
           },
         }),
@@ -671,6 +671,37 @@ describe('createGatewayEventHandler — terminal and error events', () => {
       handler(makeEvent('agent_runtime_end'));
       await flush();
       expect(store.completeOperation).toHaveBeenCalledWith('op-1');
+    });
+  });
+
+  describe('topic status after the run ends', () => {
+    // Rejecting a Claude Code approval ends the run while the response refetch
+    // is still in flight; its queued 'running' write then re-marked the
+    // settled topic and the sidebar spun forever.
+    it('drops the resume write of an approval answered as the run ended', async () => {
+      const store = createMockStore();
+      const handler = createHandler(store, { gatewayOperationId: 'server-op-1' });
+
+      handler(makeEvent('agent_intervention_request', { toolCallId: 'tc-1' }));
+      await flush();
+      expect(store.updateTopicStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ runOperationId: 'server-op-1', status: 'waitingForHuman' }),
+      );
+
+      const releaseRead = holdNextRead();
+      handler(
+        makeEvent('agent_intervention_response', {
+          result: { approved: false },
+          toolCallId: 'tc-1',
+        }),
+      );
+      handler(makeEvent('agent_runtime_end', { reason: 'interrupted' }));
+      releaseRead([]);
+      await flush();
+
+      expect(store.updateTopicStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'running' }),
+      );
     });
   });
 });

@@ -64,6 +64,10 @@ export interface AgentSignalReceiptMetadata {
     /** Evidence window used by the run when available. */
     window?: { end: string; start: string };
   };
+  /** Registry skill a refine published a version of; undo republishes the version before it. */
+  skillId?: string;
+  /** Registry version the refine published; undo requires it to still be the latest. */
+  skillVersion?: number;
   /** Source type that produced the receipt. */
   sourceType?: string;
   /** IANA timezone used for nightly receipt projection. */

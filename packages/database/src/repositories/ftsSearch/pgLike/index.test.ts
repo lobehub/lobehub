@@ -16,6 +16,8 @@ import {
 } from '../../../schemas/userMemories';
 import { workspaces } from '../../../schemas/workspace';
 import type { LobeChatDatabase } from '../../../type';
+import { describeFtsSearchAgentTrashBehavior } from '../__tests__/agentTrashBehavior';
+import { describeFtsSearchFileContentBehavior } from '../__tests__/fileContentBehavior';
 import {
   describeFtsSearchProductBehavior,
   otherUserId,
@@ -49,6 +51,8 @@ const createRepo = (
 describe('FtsSearchRepo (pg_like)', () => {
   describeFtsSearchProductBehavior({ createRepo, db: serverDB });
   describeFtsSearchTimeRangeBehavior({ createRepo, db: serverDB, supportsCandidates: true });
+  describeFtsSearchFileContentBehavior({ createRepo, db: serverDB });
+  describeFtsSearchAgentTrashBehavior({ createRepo, db: serverDB });
 
   describe('LIKE wildcard escaping', () => {
     beforeEach(async () => {

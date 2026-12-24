@@ -22,13 +22,10 @@
 
   | 持有方            | 条件                                                                                            | 出站路径                                                                                                                                                      |
   | ----------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `in-process`      | 没有外部 message gateway、也不是 Vercel：单个长驻服务进程自己维持连接                           | 连接把自己登记在进程内注册表（`registry.ts`，挂在 `globalThis`），adapter /messenger 从注册表取连接发送；本进程没有连接时抛 `WeComConnectionUnavailableError` |
+  | `in-process`      | 没有外部 message gateway：单个长驻服务进程自己维持连接                                          | 连接把自己登记在进程内注册表（`registry.ts`，挂在 `globalThis`），adapter /messenger 从注册表取连接发送；本进程没有连接时抛 `WeComConnectionUnavailableError` |
   | `message-gateway` | 开了外部 message gateway，且 `wecom` 在 `MESSAGE_GATEWAY_NODE_PLATFORMS` 里（路由到 Node 网关） | Node 网关持有连接和回复状态；服务端经 `MessageGatewayClient.sendText` / `startTyping` 让网关代发（`wecom/outbound.ts`）                                       |
 
-  两种部署不行（返回 `undefined`）：
-
-  - Vercel 等 serverless 且没有 gateway：连接活在 gateway cron 那次调用里，webhook 和回调落在别的调用，摸不到 socket；
-  - 开了 gateway 但企微留在默认（Cloudflare）网关上：它只转发入站，不中继出站帧。
+  开了 gateway 但企微留在默认（Cloudflare）网关上时不行（返回 `undefined`）：它只转发入站，不中继出站帧。
 
   不能用时：平台目录把它标为 `unavailableReason`，渠道列表对没有企微 bot 的 agent 隐藏（已配置的仍可打开、停用、删除），新建被拒绝，reconcile 和 cron 不拉起连接，直接 connect 写 failed 状态并抛错说明原因。
 

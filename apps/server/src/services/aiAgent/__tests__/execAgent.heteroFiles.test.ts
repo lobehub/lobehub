@@ -10,7 +10,6 @@ import { AiAgentService } from '../index';
 const {
   mockDeviceFindByDeviceId,
   mockDeviceFindWorkspaceDeviceById,
-  mockBuildRemoteDeviceHeteroContext,
   mockCreateOperationMetadata,
   mockDispatchAgentRun,
   mockExecuteToolCall,
@@ -25,7 +24,6 @@ const {
   mockPublishAgentRuntimeInit,
   mockPublishAgentRuntimeEnd,
 } = vi.hoisted(() => ({
-  mockBuildRemoteDeviceHeteroContext: vi.fn().mockReturnValue('device context'),
   mockCreateOperationMetadata: vi.fn().mockResolvedValue(undefined),
   mockDeviceFindByDeviceId: vi.fn(),
   mockDeviceFindWorkspaceDeviceById: vi.fn(),
@@ -100,6 +98,7 @@ vi.mock('@/database/models/message', () => ({
       getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
       query: mockMessageQuery,
       update: mockMessageUpdate,
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
     };
   }),
 }));
@@ -120,6 +119,7 @@ vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn().mockImplementation(function () {
     return {
       getAgentConfig: vi.fn().mockResolvedValue(heteroAgentConfig),
+      getAgentToolPolicy: vi.fn().mockResolvedValue(undefined),
       queryAgents: vi.fn().mockResolvedValue([]),
     };
   }),
@@ -151,6 +151,7 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 
 const topicMock = {
+  resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
   appendRunningOperationChild: vi.fn().mockResolvedValue(true),
   create: vi.fn().mockResolvedValue({ id: 'topic-1', metadata: undefined }),
   findById: vi.fn().mockResolvedValue(undefined),
@@ -194,6 +195,7 @@ vi.mock('@/server/services/heterogeneousAgent', () => ({
   HeterogeneousAgentService: vi.fn().mockImplementation(function () {
     return {
       getHeterogeneousResumeSessionId: mockGetHeterogeneousResumeSessionId,
+      getThreadResumeSessionId: vi.fn().mockResolvedValue(undefined),
     };
   }),
 }));
@@ -248,10 +250,6 @@ vi.mock('@/server/services/deviceGateway', () => ({
 
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('@/server/services/heterogeneousAgent/remoteDeviceHeteroContext', () => ({
-  buildRemoteDeviceHeteroContext: mockBuildRemoteDeviceHeteroContext,
 }));
 
 const deviceClaudeConfig = () => ({
@@ -314,10 +312,6 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     mockDispatchAgentRun.mockResolvedValue({ success: true });
     mockExecuteToolCall.mockResolvedValue({ success: true });
     mockGetHeterogeneousResumeSessionId.mockResolvedValue(undefined);
-    mockMessageQuery.mockResolvedValue([]);
-    mockBuildRemoteDeviceHeteroContext.mockImplementation(function ({ conversationHistory }) {
-      return conversationHistory ? 'device recovery context' : 'device context';
-    });
     mockDeviceFindByDeviceId.mockResolvedValue({ defaultCwd: '/Users/alice/repo' });
     mockDeviceFindWorkspaceDeviceById.mockResolvedValue(undefined);
     mockCreateOperationMetadata.mockResolvedValue(undefined);
@@ -328,7 +322,6 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     delete (heteroAgentConfig as any).userId;
     delete (heteroAgentConfig as any).visibility;
     delete (heteroAgentConfig as any).workspaceId;
-
     service = new AiAgentService(mockDb, userId);
   });
 
@@ -377,6 +370,8 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       '--speed',
       'fast',
     ]);
+    // The op row carries the model the CLI runs, not the Agent's chat model.
+    expect(recordStartSpy.mock.calls[0][0]).toMatchObject({ model: 'gpt-5.4', provider: 'codex' });
 
     topicMock.findById.mockResolvedValue({
       agentId: 'agent-1',
@@ -434,6 +429,26 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     taskResolveSpy.mockRestore();
   });
 
+  it.each([
+    ['the configured CLI model', { args: ['--model', 'opus'], type: 'claude-code' }, 'opus'],
+    ['NULL for an unresolved device default', { type: 'claude-code' }, null],
+  ])('records %s as the operation model', async (_, heterogeneousProvider, expected) => {
+    Object.assign(heteroAgentConfig.agencyConfig, {
+      boundDeviceId: 'device-1',
+      executionTarget: 'device',
+      heterogeneousProvider,
+    });
+    heteroAgentConfig.model = 'deepseek-flash';
+    heteroAgentConfig.provider = 'lobehub';
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Run it' });
+
+    expect(recordStartSpy.mock.calls[0][0]).toMatchObject({
+      model: expected,
+      provider: 'claude-code',
+    });
+  });
+
   it('keeps the Topic native model when a Task continue sends its runtime snapshot', async () => {
     const taskResolveSpy = vi.spyOn(TaskModel.prototype, 'resolve').mockResolvedValue({
       id: 'task-1',
@@ -464,9 +479,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -502,9 +517,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
     expect(args).not.toContain('gpt-4o-mini');
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -982,12 +997,11 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     });
 
     expect(mockMessageQuery.mock.calls.some(([params]) => 'pageSize' in params)).toBe(false);
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenCalledOnce();
     expect(mockDispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
         resumeFallbackSystemContext: undefined,
         resumeSessionId: 'amp-thread-existing',
-        systemContext: 'device context',
+        systemContext: expect.stringMatching(/^<sent_at [^>]+ \/>$/),
       }),
     );
   });
@@ -1347,23 +1361,12 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       prompt: 'Continue on my device',
     });
 
-    expect(mockDispatchAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        resumeFallbackSystemContext: 'device recovery context',
-        resumeSessionId: 'native-session-existing',
-        systemContext: 'device context',
-      }),
-    );
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenNthCalledWith(1, {
-      agentSystemContext: undefined,
-    });
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenNthCalledWith(2, {
-      agentSystemContext: undefined,
-      conversationHistory: [
-        { content: 'Earlier question', role: 'user' },
-        { content: 'Earlier answer', role: 'assistant' },
-      ],
-    });
+    const { resumeFallbackSystemContext, resumeSessionId, systemContext } =
+      mockDispatchAgentRun.mock.calls[0][0];
+    expect(resumeSessionId).toBe('native-session-existing');
+    expect(systemContext ?? '').not.toContain('Earlier question');
+    expect(resumeFallbackSystemContext).toContain('Earlier question');
+    expect(resumeFallbackSystemContext).toContain('Earlier answer');
   });
 
   /**
@@ -1386,20 +1389,12 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       prompt: 'Delete it',
     });
 
-    expect(mockDispatchAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        resumeFallbackSystemContext: undefined,
-        resumeSessionId: undefined,
-        systemContext: 'device recovery context',
-      }),
-    );
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenCalledWith({
-      agentSystemContext: undefined,
-      conversationHistory: [
-        { content: 'Create the GPU pod', role: 'user' },
-        { content: 'The pod is electron-gpu-shell', role: 'assistant' },
-      ],
-    });
+    const { resumeFallbackSystemContext, resumeSessionId, systemContext } =
+      mockDispatchAgentRun.mock.calls[0][0];
+    expect(resumeSessionId).toBeUndefined();
+    expect(resumeFallbackSystemContext).toBeUndefined();
+    expect(systemContext).toContain('Create the GPU pod');
+    expect(systemContext).toContain('The pod is electron-gpu-shell');
   });
 
   it('dispatches OpenCode to a bound device with its model args', async () => {
@@ -2144,14 +2139,14 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       });
 
       expect(mockExecuteToolCall).toHaveBeenCalledWith(
-        {
-          deviceId: 'author-desktop',
-          userId: 'author-user',
-          workspaceId: undefined,
-        },
+        { deviceId: 'author-desktop', userId: 'author-user', workspaceId: undefined },
         expect.objectContaining({
           apiName: 'cancelHeteroTask',
-          arguments: JSON.stringify({ signal: 'SIGINT', taskId: 'operation-codex' }),
+          arguments: JSON.stringify({
+            heteroType: 'codex',
+            signal: 'SIGINT',
+            taskId: 'operation-codex',
+          }),
         }),
         10_000,
       );
@@ -2248,14 +2243,14 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       await service.interruptTask({ operationId: 'operation-child', topicId: 'topic-1' });
 
       expect(mockExecuteToolCall).toHaveBeenCalledWith(
-        {
-          deviceId: 'member-desktop',
-          userId: 'member-user',
-          workspaceId: undefined,
-        },
+        { deviceId: 'member-desktop', userId: 'member-user', workspaceId: undefined },
         expect.objectContaining({
           apiName: 'cancelHeteroTask',
-          arguments: JSON.stringify({ signal: 'SIGINT', taskId: 'operation-child' }),
+          arguments: JSON.stringify({
+            heteroType: 'hermes',
+            signal: 'SIGINT',
+            taskId: 'operation-child',
+          }),
         }),
         10_000,
       );
@@ -2364,8 +2359,7 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
 
       await service.execAgent(isolatedChildInput() as any);
 
-      // Otherwise this child would never be recognized by
-      // heteroIngest/heteroFinish at all.
+      // Otherwise this child would never be recognized by heteroIngest/heteroFinish at all.
       expect(findRunningOpSeed()).toBeDefined();
     });
   });

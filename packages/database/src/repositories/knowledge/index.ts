@@ -45,10 +45,17 @@ import {
   users,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { notDeletedFromAgentSpace } from '../../utils/agentSpaceOwnership';
+import { notAgentShareDocument } from '../../utils/documentVisibility';
 import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../utils/fileTypeCategory';
 import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { naturalNameKey } from './naturalSort';
+import {
+  inspectDocumentTree as inspectTree,
+  type KnowledgeTreeHealth,
+  reRootUnreachableDocuments as reRootTree,
+} from './treeHealth';
 
 /**
  * Both UNION arms reach the same two tables, and the file arm joins `documents`
@@ -406,7 +413,9 @@ export class KnowledgeRepo {
       notAgentShareFile(f.metadata),
     );
 
-  private documentScope = () => buildWorkspaceWhere(this.scope(), d);
+  /** Ownership, minus what an Agent Share visitor produced: that belongs to the visitor. */
+  private documentScope = () =>
+    and(buildWorkspaceWhere(this.scope(), d), notAgentShareDocument(d.metadata));
 
   /**
    * `has_children` for one arm. It depends on the caller's scope, so it can't
@@ -605,6 +614,8 @@ export class KnowledgeRepo {
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
           ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
           : undefined,
+        // A page created in the library keeps its file row while it is in the agent's trash.
+        knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
       ],
       knowledgeBaseId,
       sourceFilter,
@@ -632,6 +643,7 @@ export class KnowledgeRepo {
         knowledgeBaseId
           ? sql`NOT (${d.filename} IS NOT DISTINCT FROM ${AGENT_TOOL_RESULTS_DIR_NAME} AND ${inArray(d.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES])})`
           : undefined,
+        knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
           ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
           : undefined,
@@ -904,6 +916,20 @@ export class KnowledgeRepo {
     if (filter === 'all') return undefined;
     return filter === 'none' ? sql`false` : filter;
   };
+
+  /** Rows the library root cannot reach (orphans and cycles); see `treeHealth`. */
+  inspectDocumentTree = (knowledgeBaseId: string): Promise<KnowledgeTreeHealth> =>
+    inspectTree(this.db, {
+      knowledgeBaseId,
+      scope: buildWorkspaceWhere(this.scope(), documents),
+    });
+
+  /** Re-root the rows `inspectDocumentTree` reports; see `treeHealth`. */
+  reRootUnreachableDocuments = (knowledgeBaseId: string): Promise<{ repaired: number }> =>
+    reRootTree(this.db, {
+      knowledgeBaseId,
+      scope: buildWorkspaceWhere(this.scope(), documents),
+    });
 
   /** Persist a sibling order without turning a move into a content edit. */
   reorderItems = async (params: ReorderKnowledgeItemsParams): Promise<{ success: boolean }> => {

@@ -106,6 +106,15 @@ vi.mock('./WorkflowCollapse', () => ({
   ),
 }));
 
+vi.mock('./WorkflowExpandedList', () => ({
+  default: ({ blocks }: { blocks: Array<{ tools?: unknown[] }> }) => (
+    <div
+      data-testid="bare-workflow"
+      data-tool-count={blocks.reduce((sum, block) => sum + (block.tools?.length ?? 0), 0)}
+    />
+  ),
+}));
+
 vi.mock('./ProcessFold', () => ({
   default: ({
     children,
@@ -534,8 +543,77 @@ describe('Group', () => {
     // Folding only ever collapses the process; the final answer stays a visible
     // sibling for every turn, latest or not — never swallowed into the fold.
     expect(fold.contains(answer)).toBe(false);
-    expect(fold.contains(screen.getByTestId('workflow-segment'))).toBe(true);
+    expect(fold.contains(screen.getByTestId('bare-workflow'))).toBe(true);
+    expect(screen.queryByTestId('workflow-segment')).not.toBeInTheDocument();
     expect(fold).toHaveAttribute('data-step-count', '2');
+  });
+
+  it('shows the lone multi-tool workflow bare when an image-read tool is broken out beside it', () => {
+    render(
+      <Group
+        enableProcessFold
+        id="assistant-1"
+        isLatestItem={false}
+        messageIndex={0}
+        blocks={[
+          blk({
+            content: '',
+            id: 'block-1',
+            tools: [
+              { apiName: 'Bash', id: 'tool-0', identifier: 'claude-code' } as any,
+              { apiName: 'Bash', id: 'tool-1', identifier: 'claude-code' } as any,
+              {
+                apiName: 'Read',
+                id: 'tool-2',
+                identifier: 'claude-code',
+                result: {
+                  content: 'ok',
+                  id: 'r2',
+                  state: { images: [{ url: 'https://x/a.png' }] },
+                },
+              } as any,
+            ],
+          }),
+          blk({ content: 'Here is the final answer.', id: 'block-2' }),
+        ]}
+      />,
+    );
+
+    const fold = screen.getByTestId('process-fold');
+    // The image read renders inline on its own, so the two Bash calls are the
+    // only collapsible workflow and must not get a nested summary row.
+    expect(fold.contains(screen.getByTestId('bare-workflow'))).toBe(true);
+    expect(screen.getByTestId('bare-workflow')).toHaveAttribute('data-tool-count', '2');
+    expect(screen.queryByTestId('workflow-segment')).not.toBeInTheDocument();
+  });
+
+  it('keeps per-workflow summary rows when narration splits the folded process', () => {
+    render(
+      <Group
+        enableProcessFold
+        id="assistant-1"
+        isLatestItem={false}
+        messageIndex={0}
+        blocks={[
+          blk(runningChecksInput()),
+          blk({
+            content: 'The checks passed, so now I will inspect the build output in detail.',
+            id: 'block-2',
+            tools: [
+              { apiName: 'readFile', id: 'tool-3', result: { content: 'ok' } } as any,
+              { apiName: 'readFile', id: 'tool-4', result: { content: 'ok' } } as any,
+            ],
+          }),
+          blk({ content: 'Here is the final answer.', id: 'block-3' }),
+        ]}
+      />,
+    );
+
+    const fold = screen.getByTestId('process-fold');
+    const workflows = screen.getAllByTestId('workflow-segment');
+    expect(workflows).toHaveLength(2);
+    expect(workflows.every((node) => fold.contains(node))).toBe(true);
+    expect(screen.queryByTestId('bare-workflow')).not.toBeInTheDocument();
   });
 
   it('folds as soon as the operation’s visible output ends, before terminal completion', () => {
@@ -601,7 +679,8 @@ describe('Group', () => {
     );
     // Latest turn: the answer stays out of the fold so it reads without expanding.
     expect(fold.contains(answer)).toBe(false);
-    expect(fold.contains(screen.getByTestId('workflow-segment'))).toBe(true);
+    expect(fold.contains(screen.getByTestId('bare-workflow'))).toBe(true);
+    expect(screen.queryByTestId('workflow-segment')).not.toBeInTheDocument();
   });
 
   it('keeps assistant runtime errors outside the workflow collapse', () => {
@@ -1060,6 +1139,40 @@ describe('Group', () => {
       expect(folds).toHaveLength(1);
       expect(folds[0]!.getAttribute('data-step-count')).toBe('2');
       expect(screen.getByTestId('steer-message')).toBeInTheDocument();
+    });
+
+    it('marks earlier steered chain workflow chrome complete while the continuation streams', () => {
+      mockIsGenerating = true;
+      const done = (id: string) =>
+        ({ apiName: 'command_execution', id, result: { content: 'ok' } }) as any;
+
+      render(
+        <Group
+          isLatestItem
+          blocks={[blk({ content: '', id: 'a1', tools: [done('t1'), done('t2')] })]}
+          id="group-1"
+          messageIndex={0}
+          continuations={[
+            {
+              blocks: [
+                blk({
+                  content: '',
+                  id: 'b1',
+                  tools: [done('t3'), { apiName: 'command_execution', id: 't4' } as any],
+                }),
+              ],
+              id: 'group-2',
+              steerUserId: 'steer-1',
+            },
+          ]}
+        />,
+      );
+
+      const workflows = screen.getAllByTestId('workflow-segment');
+      expect(workflows.map((node) => node.getAttribute('data-chrome-complete'))).toEqual([
+        'true',
+        'false',
+      ]);
     });
   });
 });

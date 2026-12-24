@@ -16,14 +16,29 @@
  */
 export const RedisKeyNamespace = {
   /**
+   * Whether Agents can take work: device presence per principal pool and each agent's quota
+   * verdict per caller, read by the dispatch layer and the contact card's status.
+   */
+  AGENT_AVAILABILITY: 'agent-availability',
+  /**
    * Agent Signal keys — the same `agent-signal` keyspace the Agent Signal runtime
    * stores (receipts, dedupe, policy state) already use.
    */
   AGENT_SIGNAL: 'agent-signal',
   /**
+   * An agent's lifetime profile figures (tokens, delivered tasks, mean task time),
+   * cached so opening the profile does not re-aggregate every run of the agent.
+   */
+  AGENT_STATS: 'agentStats',
+  /**
    * Leases on the agent runs a user has in flight, used to cap how many run at once.
    */
   AGENT_RUN: 'agentRun',
+  /**
+   * What a running heterogeneous agent (Claude Code) printed, appended once per ingest batch
+   * until the run finishes and its execution trace is written.
+   */
+  AGENT_TRACE: 'agentTrace',
   /**
    * Follow-ups a user queued behind a running agent turn ("steer"). The server
    * drains them into the next turn itself when the running one hands back.
@@ -61,13 +76,19 @@ export const RedisKeyNamespace = {
    */
   AI_GENERATION: 'aiGeneration',
   /**
-   * Third-party integrations (Linear, …): OAuth hand-off state.
+   * Third-party integrations (Linear, GitHub, …): OAuth hand-off state and
+   * short-lived answers from their APIs.
    */
   INTEGRATIONS: 'integrations',
   /**
    * Core LOBEHUB application keys (sessions, cache, etc.)
    */
   LOBEHUB: 'lobechat',
+  /**
+   * Public REST API (`packages/openapi`): per-API-key rate-limit windows and
+   * the first response stored for each `Idempotency-Key`.
+   */
+  OPENAPI: 'openapi',
   /**
    * Short-lived derived answers the send path would otherwise re-fetch per
    * turn (device system info, a skill's live tool list) and the one-shot
@@ -91,6 +112,20 @@ export const RedisKeyNamespace = {
  * ```
  */
 export const RedisKeys = {
+  /** Agent availability scope — see {@link RedisKeyNamespace.AGENT_AVAILABILITY}. */
+  agentAvailability: {
+    /**
+     * One device's presence (connected, managed phase) as one principal pool sees it.
+     * Full key: agent-availability:device:v1:{pool}:{deviceId}
+     */
+    device: (pool: string, deviceId: string): string => `device:v1:${pool}:${deviceId}`,
+    /**
+     * Whether one agent's quota is spent where it runs, as one caller sees its accounts.
+     * Full key: agent-availability:quota:v1:{userId}:{pool}:{agentId}:{deviceId|none}
+     */
+    quota: (userId: string, pool: string, agentId: string, deviceId?: string): string =>
+      `quota:v1:${userId}:${pool}:${agentId}:${deviceId ?? 'none'}`,
+  },
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
     check: (id: string) => `check:v1:${id}`,
@@ -128,6 +163,12 @@ export const RedisKeys = {
      */
     nightlyTopics: (userId: string, localDate: string): string =>
       `nightly_topics:v1:${userId}:${localDate}`,
+    /**
+     * Skill Curator runs the nightly review started for one user on one UTC day.
+     * Full key: agent-signal:skill_curations:v1:{userId}:{utcDay}
+     */
+    skillCurations: (userId: string, utcDay: string): string =>
+      `skill_curations:v1:${userId}:${utcDay}`,
   },
   /** Bot deferred-replay scope — see {@link RedisKeyNamespace.BOT_DEFERRED}. */
   botDeferred: {
@@ -196,20 +237,70 @@ export const RedisKeys = {
     schedulerLock: (key: string): string => `scheduler_lock:v1:${key}`,
   },
   /**
+   * Trace log scope — see {@link RedisKeyNamespace.AGENT_TRACE}. Its own scope, so a slow
+   * append opens only this circuit and never switches off the run leases.
+   */
+  agentTrace: {
+    /**
+     * One heterogeneous run's ingest batches, oldest first, each a compressed JSON array of
+     * its events. Full key: agentTrace:hetero_log:v1:{operationId}
+     */
+    heteroLog: (operationId: string): string => `hetero_log:v1:${operationId}`,
+  },
+  /** Agent profile figures scope — see {@link RedisKeyNamespace.AGENT_STATS}. */
+  agentStats: {
+    /**
+     * One agent's profile figures as one caller's data scope sees them. `{scope}` is the
+     * workspace id, or `personal` outside one.
+     * Full key: agentStats:profile:v1:{userId}:{scope}:{agentId}
+     */
+    profile: (userId: string, scope: string, agentId: string): string =>
+      `profile:v1:${userId}:${scope}:${agentId}`,
+  },
+  /**
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
+    managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
+    managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
      */
-    runSlots: (userId: string): string => `run_slots:v1:${userId}`,
+    /**
+     * The `additionalContexts` a caller last sent for one live run.
+     * Full key: agentRun:run_context:v1:{operationId}
+     */
+    runContext: (operationId: string): string => `run_context:v1:${operationId}`,
+    /**
+     * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
+     * Full key: agentRun:hetero_caller_tools:v1:{operationId}
+     */
+    heteroCallerTools: (operationId: string): string => `hetero_caller_tools:v1:${operationId}`,
+    heteroCallerToolsSettled: (operationId: string): string =>
+      `hetero_caller_tools:v1:${operationId}:settled`,
+    /** Runs in flight that count toward one cap: a user's personal runs, or a whole Workspace's. */
+    runSlots: (owner: string | { workspaceId: string }): string =>
+      `run_slots:v1:${typeof owner === 'string' ? owner : `workspace:${owner.workspaceId}`}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
      * its Task run, so a redelivery is not applied a second time.
      * Full key: agentRun:task_run_delivery:v1:{operationId}
      */
     taskRunDelivery: (operationId: string): string => `task_run_delivery:v1:${operationId}`,
+  },
+  /**
+   * Context-replay snapshots, kept in the `agentRun` namespace. A scope of its own so its
+   * circuit opens only on its own failures: a failed run-lease or task-delivery command must
+   * not hide the snapshots every later step replays its context from.
+   */
+  contextReplay: {
+    /**
+     * The replay snapshot one agent step committed.
+     * Full key: agentRun:context_replay:v1:{userId}:{messageId}
+     */
+    snapshot: (userId: string, messageId: string): string =>
+      `context_replay:v1:${userId}:${messageId}`,
   },
   /**
    * Steer queue scope — see {@link RedisKeyNamespace.AGENT_STEER}.
@@ -222,6 +313,11 @@ export const RedisKeys = {
      */
     followUps: (userId: string, topicId: string, threadId?: string | null): string =>
       `follow_ups:v1:${userId}:${topicId}:${threadId || 'main'}`,
+    /**
+     * Set when a Channel Thread watch (`lobe-channel.watchThreads`) is stopped, so its next
+     * scheduled report is dropped. Full key: agentSteer:channel_watch_stopped:v1:{watchId}
+     */
+    channelWatchStopped: (watchId: string): string => `channel_watch_stopped:v1:${watchId}`,
     /**
      * Ids of follow-ups a drain already took from that queue, so a retried
      * append of the same id is recognized instead of queued again.
@@ -306,10 +402,21 @@ export const RedisKeys = {
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
     /**
+     * The commit a public GitHub ref pointed at when it was last resolved.
+     * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}
+     */
+    gitHubRefCommit: (owner: string, repo: string, ref: string): string =>
+      `github_ref_commit:v1:${owner}/${repo}:${ref}`,
+    /**
      * Single-use state of one "Connect Linear" OAuth hand-off.
      * Full key: integrations:linear_oauth_state:v1:{state}
      */
     linearOAuthState: (state: string): string => `linear_oauth_state:v1:${state}`,
+    /**
+     * What a public post on X said when it was last read, or that it was unavailable.
+     * Full key: integrations:tweet:v1:{tweetId}
+     */
+    tweet: (tweetId: string): string => `tweet:v1:${tweetId}`,
   },
   /**
    * Lobechat core scope - for application-level caching
@@ -322,10 +429,33 @@ export const RedisKeys = {
     agentDocumentIndex: (topicId: string, threadId: string | undefined, agentId: string): string =>
       `agent_document_index:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
     /**
+     * The skill-index snapshot one conversation renders `<available_skills>` from, and its change notes.
+     * Full key: lobechat:skill_index:v1:{topicId}:{threadId|main}:{agentId}
+     */
+    skillIndex: (topicId: string, threadId: string | undefined, agentId: string): string =>
+      `skill_index:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
+    /**
+     * The cloud-sandbox facts (placement, uploaded files) one conversation's system prompt renders from, and their change notes.
+     * Full key: lobechat:sandbox_context:v1:{topicId}:{threadId|main}:{agentId}
+     */
+    sandboxContext: (topicId: string, threadId: string | undefined, agentId: string): string =>
+      `sandbox_context:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
+    /**
      * Digest of the body the last projection of a page's collaboration room wrote.
      * Full key: lobechat:page_projection:v1:{documentId}
      */
     pageProjection: (documentId: string): string => `page_projection:v1:${documentId}`,
+    /**
+     * Yjs state vector of the room state a page's stored body was last written from.
+     * Full key: lobechat:page_room_state:v1:{documentId}
+     */
+    pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
+    /**
+     * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
+     * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}
+     */
+    ephemeralSandbox: (userId: string, topicId: string): string =>
+      `ephemeral_sandbox:v1:${userId}:${topicId}`,
   },
   /**
    * Send-path cache scope — see {@link RedisKeyNamespace.SEND_PATH_CACHE}.
@@ -340,6 +470,22 @@ export const RedisKeys = {
     deviceSystemInfo: (userId: string, pool: string, deviceId: string): string =>
       `device_system_info:v1:${userId}:${pool}:${deviceId}`,
     /**
+     * The MCP features a device client reports for tunneled MCP calls.
+     * Full key: sendPathCache:mcp_device_features:v1:{userId}:{pool}:{deviceId}:{clientKinds}
+     */
+    mcpDeviceFeatures: (
+      userId: string,
+      pool: string,
+      deviceId: string,
+      clientKinds: string,
+    ): string => `mcp_device_features:v1:${userId}:${pool}:${deviceId}:${clientKinds}`,
+    /**
+     * The device a connector's MCP App view is relayed to, as last resolved.
+     * Full key: sendPathCache:mcp_relay_target:v1:{userId}:{pool}:{connectorId}:{deviceId}
+     */
+    mcpRelayTarget: (userId: string, pool: string, connectorId: string, deviceId: string): string =>
+      `mcp_relay_target:v1:${userId}:${pool}:${connectorId}:${deviceId}`,
+    /**
      * One connected LobeHub skill's live tool list, per connection identity.
      * Full key: sendPathCache:lobehub_skill_tools:v1:{userId}:{providerId}:{identity}
      */
@@ -351,6 +497,23 @@ export const RedisKeys = {
      */
     workspaceRescanClaim: (userId: string, pool: string, deviceId: string, cwd: string): string =>
       `workspace_rescan_claim:v1:${userId}:${pool}:${deviceId}:${cwd}`,
+  },
+  /**
+   * Public REST API scope — see {@link RedisKeyNamespace.OPENAPI}.
+   */
+  openapi: {
+    /**
+     * Requests one caller identity sent to one rate-limit bucket in one fixed window.
+     * Full key: openapi:rate_limit:v1:{identity}:{bucket}:{windowStart}
+     */
+    rateLimit: (identity: string, bucket: string, windowStart: number): string =>
+      `rate_limit:v1:${identity}:${bucket}:${windowStart}`,
+    /**
+     * The claim, then the stored first response, of one user's `Idempotency-Key`.
+     * `{keyHash}` hashes the client key so arbitrary header bytes never reach the key.
+     * Full key: openapi:idempotency:v1:{userId}:{keyHash}
+     */
+    idempotency: (userId: string, keyHash: string): string => `idempotency:v1:${userId}:${keyHash}`,
   },
   /**
    * QQ passive-reply scope — see {@link RedisKeyNamespace.QQ_PASSIVE}. `{key}` is
@@ -376,17 +539,22 @@ export const RedisKeys = {
  * land under another scope's prefix. Every scope must be mapped.
  */
 export const RedisKeyScopeNamespace = {
+  agentAvailability: RedisKeyNamespace.AGENT_AVAILABILITY,
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,
+  contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
+  agentStats: RedisKeyNamespace.AGENT_STATS,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
+  agentTrace: RedisKeyNamespace.AGENT_TRACE,
   aiGeneration: RedisKeyNamespace.AI_GENERATION,
   botDeferred: RedisKeyNamespace.BOT_DEFERRED,
   botReply: RedisKeyNamespace.BOT_REPLY,
   botWake: RedisKeyNamespace.BOT_WAKE,
   integrations: RedisKeyNamespace.INTEGRATIONS,
   lobechat: RedisKeyNamespace.LOBEHUB,
+  openapi: RedisKeyNamespace.OPENAPI,
   qqPassive: RedisKeyNamespace.QQ_PASSIVE,
   sendPathCache: RedisKeyNamespace.SEND_PATH_CACHE,
 } as const satisfies Record<

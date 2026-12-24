@@ -77,13 +77,13 @@ const styles = stylex.create({
   productPrefix: {
     flexShrink: 0,
     marginInlineEnd: '2px',
-    fontSize: '13px',
     fontWeight: 500,
     color: cssVar.colorTextSecondary,
   },
+  root: { fontSize: '13px' },
 });
 
-const LinearLogomark = memo<{ size?: number }>(({ size = 14 }) => (
+const LinearLogomark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
     aria-hidden="true"
     {...stylex.props(styles.icon)}
@@ -226,7 +226,7 @@ const LinearInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
     const { primary, parentId } = pickChip(parsed, effectiveArgs);
 
     return (
-      <div className={inspectorTextStyles.root}>
+      <div className={cx(inspectorTextStyles.root, stylex.props(styles.root).className)}>
         <LinearLogomark />
         <span
           className={cx(
@@ -243,7 +243,7 @@ const LinearInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
               <span {...stylex.props(styles.chipDivider)} />
               <span {...stylex.props(styles.chipValue)}>
                 {primary.iconType === 'parent' ? (
-                  <CornerLeftUp className={stylex.props(styles.chipIcon).className} size={12} />
+                  <CornerLeftUp className={stylex.props(styles.chipIcon).className} size="1em" />
                 ) : (
                   primary.key && <span {...stylex.props(styles.chipKey)}>{primary.key}:</span>
                 )}
@@ -254,7 +254,7 @@ const LinearInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
         </span>
         {parentId && (
           <span {...stylex.props(styles.parentBadge)} title={`parent: ${parentId}`}>
-            <CornerLeftUp className={stylex.props(styles.parentBadgeIcon).className} size={12} />
+            <CornerLeftUp className={stylex.props(styles.parentBadgeIcon).className} size="1em" />
             <span>{parentId}</span>
           </span>
         )}

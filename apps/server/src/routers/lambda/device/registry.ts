@@ -20,14 +20,18 @@ import { z } from 'zod';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
+import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
+import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
+import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
 import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/scopedDevicePresence';
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { clientIdentitySourceSchema, toRegistrationError } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { readOwnDeviceQuota, withOwnDeviceSlot } from './ownDeviceLimit';
 import { deviceProcedure } from './procedures';
 
 const log = debug('lobe-server:device-registry');
@@ -201,6 +205,22 @@ export const registryRouter = router({
       return deviceGateway.queryDeviceSystemInfo(ctx.userId, input.deviceId, ctx.workspaceId);
     }),
   /**
+   * The native runtimes of the connection an agent run on this device would
+   * reach (`lh connect` before the Desktop app, as the dispatch routes it),
+   * for controls that depend on them — e.g. the Codex Plan switch needs
+   * `codex-collaboration-mode-v1`. Empty when nothing answered.
+   */
+  getAgentRunRuntimes: deviceProcedure
+    .input(z.object({ deviceId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const probe = await probeAgentRunRuntimes((clientKinds) =>
+        deviceGateway.readDeviceSystemInfo(ctx.userId, input.deviceId, ctx.workspaceId, {
+          clientKinds,
+        }),
+      );
+      return { runtimes: [...(probe.runtimes ?? [])] };
+    }),
+  /**
    * All devices the user has ever registered (incl. offline). A device is keyed
    * by its `deviceId`; the gateway's live WS sessions are NOT separate devices —
    * each session is surfaced as a `channel` nested under its device. A single
@@ -337,6 +357,7 @@ export const registryRouter = router({
           managedPhase: isManagedCloudDevice(d) ? phases[d.deviceId] : undefined,
           metadata: d.metadata,
           online: channels.length > 0,
+          ownedByCaller: d.userId === ctx.userId,
           platform: d.platform ?? live?.platform ?? null,
           registered: true,
           scope,
@@ -377,6 +398,9 @@ export const registryRouter = router({
           identitySource: null,
           lastSeen: channels[0]?.connectedAt ?? new Date().toISOString(),
           online: true,
+          // Ghosts only survive in the personal pool (workspace presence must
+          // be backed by a row), and a personal socket is always the caller's.
+          ownedByCaller: scope === 'personal',
           platform: channels[0]?.platform ?? null,
           registered: false,
           scope,
@@ -392,10 +416,19 @@ export const registryRouter = router({
     // and their ghosts have to be merged first, then ordered as one list.
     // Consumers (settings list, picker) filter this down to a single scope, and
     // filtering preserves order, so one pass serves every surface.
-    return sortDevicesByActivity([
-      ...buildItems(personalRows, personalOnline, 'personal', personalPhases),
-      ...buildItems(workspaceRows, workspaceOnline, 'workspace', workspacePhases),
+    const personalItems = buildItems(personalRows, personalOnline, 'personal', personalPhases);
+    const workspaceItems = buildItems(workspaceRows, workspaceOnline, 'workspace', workspacePhases);
+
+    // Record what each pool's gateway reports online, so an offline row's
+    // `lastSeen` is when it was last alive rather than when it registered.
+    const onlineRegistered = (items: DeviceListItem[]) =>
+      new Set(items.filter((item) => item.registered && item.online).map((item) => item.deviceId));
+    await Promise.all([
+      recordDevicesSeen(ctx.deviceModel, personalRows, onlineRegistered(personalItems)),
+      recordDevicesSeen(ctx.deviceModel, workspaceRows, onlineRegistered(workspaceItems)),
     ]);
+
+    return sortDevicesByActivity([...personalItems, ...workspaceItems]);
   }),
 
   // ─── Tunnel links ───
@@ -428,15 +461,40 @@ export const registryRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       try {
-        return await ctx.deviceModel.register(input);
+        return await withOwnDeviceSlot(
+          ctx.serverDB,
+          input.deviceId,
+          { userId: ctx.userId },
+          (model) => model.register(input),
+        );
       } catch (error) {
         throw toRegistrationError(error);
       }
     }),
+  /** Own devices in the caller's pool against its plan limit, for the device page. */
+  getOwnDeviceQuota: deviceProcedure
+    .input(
+      z
+        .object({
+          /** `personal` reads the caller's own pool even inside a workspace. */
+          scope: z.enum(['personal', 'workspace']).optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) =>
+      readOwnDeviceQuota(ctx.deviceModel, {
+        userId: ctx.userId,
+        workspaceId: input?.scope === 'personal' ? undefined : ctx.workspaceId,
+      }),
+    ),
   removeDevice: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const removed = await ctx.deviceModel.delete(input.deviceId);
+      const removed = await new DeviceDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deletePersonalDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
       return { success: true };
     }),

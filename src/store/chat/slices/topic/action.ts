@@ -35,7 +35,6 @@ import { mutate } from '@/libs/swr';
 import { cronKeys, topicKeys } from '@/libs/swr/keys';
 import { getCacheScope } from '@/libs/swr/useCacheScope';
 import { aiChatService } from '@/services/aiChat';
-import { type GitLinkedPRSummary } from '@/services/git';
 import { messageService } from '@/services/message';
 import type { TopicBatchDeleteScope } from '@/services/topic';
 import { topicService } from '@/services/topic';
@@ -48,14 +47,6 @@ import {
   isAudioOnlyFirstUserMessage,
   normalizeTopicTitleMessages,
 } from '@/store/chat/utils/topicTitle';
-import {
-  canReadTopicGitTransport,
-  getTopicLinkedPullRequestBase,
-  isSuccessfulLinkedPullRequestLookup,
-  mergeWorkingDirGithubState,
-  resolveTopicGitTransport,
-  toWorkingDirGithubState,
-} from '@/store/chat/utils/topicWorkingDirGit';
 import { useGlobalStore } from '@/store/global';
 import { getHomeStoreState } from '@/store/home';
 import { type StoreSetter } from '@/store/types';
@@ -74,6 +65,7 @@ import { type PendingTopicStatusSource, PendingTopicStatusWrites } from './pendi
 import {
   applyTopicDispatchToBucket,
   normalizeTopicListParams,
+  toPersistedTopicPage,
   type TopicAgentViewParams,
   topicAgentViewResource,
   type TopicListParams,
@@ -82,11 +74,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, RUN_WATCH_INTERVAL } from './topicDetail';
-import {
-  type TopicLinkedPullRequestRefreshParams,
-  useTopicLinkedPullRequestSync,
-} from './topicLinkedPullRequest';
+import { createTopicDetailSlice, type RunWatch, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -232,9 +220,6 @@ export class ChatTopicActionImpl {
     this.#get = get;
     // In-flight first-send rows: kept across refetches, never persisted.
     const isClientOnly = (topic: ChatTopic) => get().creatingTopicIds.includes(topic.id);
-    // The page-size expansion flag is transient UI state.
-    const toPersisted = ({ isExpandingPageSize: _expanding, ...data }: TopicData) => data;
-
     this.#topicList = createReplicaSlice(topicListResource, {
       actionPrefix: n('topicList'),
       fetcher: this.#fetchTopicListPage,
@@ -242,7 +227,7 @@ export class ChatTopicActionImpl {
       isClientOnly,
       set,
       stateKey: 'topicListReplica',
-      toPersisted,
+      toPersisted: toPersistedTopicPage,
       view: recordLens<ChatStore, TopicData>('topicDataMap'),
       viewFields: topicListViewFields,
     });
@@ -253,16 +238,16 @@ export class ChatTopicActionImpl {
       isClientOnly,
       set,
       stateKey: 'agentTopicsViewReplica',
-      toPersisted,
+      toPersisted: toPersistedTopicPage,
       view: recordLens<ChatStore, TopicData>('agentTopicsViewMap'),
       viewFields: ({ withDetails }) => ({ withDetails }),
     });
     this.#topicDetail = createTopicDetailSlice({
       get,
-      onRunningOperation: (fresh) =>
-        this.#topicEntity.update(fresh.id, (topic) => ({
+      onRunningOperation: ({ id, metadata }) =>
+        this.#topicEntity.update(id, (topic) => ({
           ...topic,
-          metadata: { ...topic.metadata, runningOperation: fresh.metadata!.runningOperation },
+          metadata: { ...topic.metadata, runningOperation: metadata?.runningOperation ?? null },
         })),
       set,
     });
@@ -273,29 +258,6 @@ export class ChatTopicActionImpl {
     ]);
     subscribeCacheScope((scope) => this.#topicList.ensureScope(scope));
   }
-
-  #resolveTopicLinkedPullRequestRefreshParams = (
-    topicId: string,
-    metadata?: ChatTopicMetadata,
-  ): TopicLinkedPullRequestRefreshParams | undefined => {
-    const sourceMetadata = metadata ?? topicSelectors.getTopicById(topicId)(this.#get())?.metadata;
-    const base = getTopicLinkedPullRequestBase(sourceMetadata);
-    if (!base) return undefined;
-
-    const { activeAgentId } = this.#get();
-    if (!activeAgentId) return undefined;
-
-    const transport = resolveTopicGitTransport(activeAgentId);
-    if (!canReadTopicGitTransport(transport)) return undefined;
-
-    return {
-      branch: base.branch,
-      deviceId: transport.deviceId,
-      path: base.path,
-      pullRequestNumber: base.pullRequestNumber,
-      topicId,
-    };
-  };
 
   closeAllTopicsDrawer = (): void => {
     this.#set({ allTopicsDrawerOpen: false }, false, n('closeAllTopicsDrawer'));
@@ -316,14 +278,18 @@ export class ChatTopicActionImpl {
    * project list, the sidebar's project grouping and its execution routing.
    */
   setPendingNewTopicDirectory = (value?: PendingNewTopicDirectory): void => {
-    this.#set({ pendingNewTopicDirectory: value }, false, n('setPendingNewTopicDirectory'));
+    // A project draft is another blank conversation: it starts on the agent's model.
+    const model = value ? { pendingNewTopicModel: undefined } : {};
+    this.#set({ pendingNewTopicDirectory: value, ...model });
   };
+
+  setPendingNewTopicModel = (value?: ChatStore['pendingNewTopicModel']): void =>
+    this.#set({ pendingNewTopicModel: value }, false, n('setPendingNewTopicModel'));
 
   openNewTopicOrSaveTopic = async (): Promise<void> => {
     const { switchTopic, saveToTopic, refreshMessages, activeTopicId } = this.#get();
-    // An explicit new topic supersedes whatever a group "+" staged — the user
-    // asked for a plain conversation, not one inside that project directory.
-    this.#get().setPendingNewTopicDirectory();
+    // An explicit new topic drops what a group "+" or a carried model staged: a plain conversation.
+    this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
     const hasTopic = !!activeTopicId;
 
     if (hasTopic) switchTopic(null);
@@ -590,10 +556,7 @@ export class ChatTopicActionImpl {
     );
   };
 
-  updateTopicMetadata = async (
-    id: string,
-    metadata: UpdateTopicMetadataInput & Pick<ChatTopicMetadata, 'onboardingSession'>,
-  ): Promise<void> => {
+  updateTopicMetadata = async (id: string, metadata: UpdateTopicMetadataInput): Promise<void> => {
     const topic = topicSelectors.getTopicById(id)(this.#get());
     if (!topic) {
       await topicService.updateTopicMetadata(id, metadata);
@@ -721,10 +684,10 @@ export class ChatTopicActionImpl {
     provider: string;
   }): Promise<AiModelReasoningConfig | undefined> => {
     const aiInfraStore = getAiInfraStoreState();
-    if (!aiModelSelectors.isModelHasReasoningExtendParams(model, provider)(aiInfraStore)) return;
+    if (!aiModelSelectors.isModelHasReasoningControls(model, provider)(aiInfraStore)) return;
 
     await aiInfraStore.ensureModelReasoningConfig(model, provider);
-    return aiModelSelectors.modelReasoningConfig(model, provider)(getAiInfraStoreState()) ?? {};
+    return aiModelSelectors.modelReasoningPin(model, provider)(getAiInfraStoreState());
   };
 
   /**
@@ -962,30 +925,26 @@ export class ChatTopicActionImpl {
    * sidebar reflects it at once; persistence is fire-and-forget so a network
    * blip never tears down the agent run that owns the write.
    *
-   * Pass `agentId`/`groupId` when the call originates from an agent run rather
-   * than the active UI — without them, the lookup falls back to the currently
-   * active agent, and a write arriving after the user switched agents lands in
-   * the wrong bucket. The DB write is unconditional so even if no bucket is
-   * loaded for this topic, the next refetch picks up the persisted status.
+   * Pass `agentId`/`groupId` when the call comes from an agent run, not the
+   * active UI: otherwise a write after the user switched agents lands in the
+   * wrong bucket. The DB write does not need a loaded bucket.
    */
   updateTopicStatus = async (params: {
     agentId?: string;
     /** Write even when the local row already reads `status`; the server's may differ. */
     force?: boolean;
     groupId?: string;
+    /** Server id of the run writing this status; the server drops it once that run settled. */
+    runOperationId?: string;
     scope?: TopicMapScope;
     status: ChatTopicStatus;
     topicId: string;
   }): Promise<void> => {
-    const { agentId, force, groupId, scope, status, topicId } = params;
+    const { agentId, force, groupId, runOperationId, scope, status, topicId } = params;
     const state = this.#get();
     const scopedAgentId = scope ? agentId : (agentId ?? state.activeAgentId);
     const scopedGroupId = scope ? groupId : (groupId ?? state.activeGroupId);
-    const key = topicMapKey({
-      agentId: scopedAgentId,
-      groupId: scopedGroupId,
-      scope,
-    });
+    const key = topicMapKey({ agentId: scopedAgentId, groupId: scopedGroupId, scope });
     const topic = state.topicDataMap[key]?.items?.find((t) => t.id === topicId);
 
     // Already at the target status — both the in-memory and DB writes are no-ops.
@@ -1000,7 +959,10 @@ export class ChatTopicActionImpl {
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    await topicService.updateTopic(topicId, patch).catch((err) => {
+    const persisted = runOperationId
+      ? topicService.updateTopic(topicId, patch, { runOperationId })
+      : topicService.updateTopic(topicId, patch);
+    await persisted.catch((err) => {
       console.error('[updateTopicStatus] persist failed:', err);
       // The DB never got the write — stop pinning it over fetched rows.
       this.#pendingTopicStatusWrites.drop(topicId);
@@ -1260,13 +1222,6 @@ export class ChatTopicActionImpl {
     return true;
   };
 
-  /** Keep a topic's recorded PR state current (see `useTopicLinkedPullRequestSync`). */
-  useFetchTopicLinkedPullRequest = (topicId?: string, metadata?: ChatTopicMetadata) =>
-    useTopicLinkedPullRequestSync(
-      topicId ? this.#resolveTopicLinkedPullRequestRefreshParams(topicId, metadata) : undefined,
-      (params, pr) => this.#get().internal_updateTopicLinkedPullRequest(params, pr),
-    );
-
   autoRenameTopicTitle = async (id: string, topicAgentId?: string): Promise<void> => {
     const { activeAgentId, summaryTopicTitle } = this.#get();
     const agentId = topicAgentId ?? activeAgentId;
@@ -1365,14 +1320,8 @@ export class ChatTopicActionImpl {
   };
 
   /** By-id details and background run discovery. An absent id disables the read. */
-  useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
-    this.#topicDetail.useSync(topicId || null, {
-      dedupingInterval: 1000,
-      focusThrottleInterval: 5000,
-      refreshInterval: watchRuns ? RUN_WATCH_INTERVAL : 0,
-      refreshWhenHidden: false,
-      refreshWhenOffline: false,
-    });
+  useFetchTopicDetail = (topicId?: string | null, watch?: RunWatch): ReplicaSyncResult =>
+    useTopicDetailSync(this.#topicDetail, topicId, watch);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
@@ -1431,6 +1380,7 @@ export class ChatTopicActionImpl {
       excludeStatuses: currentData?.excludeStatuses,
       excludeTriggers: currentData?.excludeTriggers,
       groupId: activeGroupId,
+      includeTriggers: currentData?.includeTriggers,
       isInbox: currentData?.isInbox,
       onlyMine: currentData?.onlyMine,
       pageSize: currentData?.pageSize || useGlobalStore.getState().status.topicPageSize || 20,
@@ -1543,12 +1493,8 @@ export class ChatTopicActionImpl {
       return;
 
     const epoch = ++this.#switchTopicEpoch;
-    // A staged project directory only describes the blank conversation it was
-    // opened from; moving to a real topic ends that window. Cleared here (after
-    // the guards) so a switch the guards dropped does not discard it.
-    if (id) {
-      this.#set({ pendingNewTopicDirectory: undefined }, false, n('clearPendingNewTopicDirectory'));
-    }
+    // A real topic ends the blank conversation of the staged directory and model (after the guards).
+    if (id) this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
 
     this.#set(
       { activeTopicId: id || (null as any), activeThreadId: undefined },
@@ -1619,13 +1565,12 @@ export class ChatTopicActionImpl {
 
   removeTopic = async (id: string, removeFiles?: boolean): Promise<void> => {
     const { activeAgentId, activeGroupId, activeTopicId, switchTopic, refreshTopic } = this.#get();
-    // Allow deletion when either agentId or groupId is active
-    if (!activeAgentId && !activeGroupId) return;
 
     // remove topic (and optionally its uploaded attachments)
     await topicService.removeTopic(id, removeFiles);
     this.#get().internal_dispatchTopic({ type: 'deleteTopic', id }, 'removeTopic');
-    await refreshTopic();
+    // A project page deletes with no agent or group open and refreshes its own list.
+    if (activeAgentId || activeGroupId) await refreshTopic();
     // drop the deleted topic's message cache so it doesn't orphan in IndexedDB
     void this.#get().evictConversationMessages((ctx) => ctx.topicId === id);
 
@@ -1756,70 +1701,6 @@ export class ChatTopicActionImpl {
       topicService.updateTopic(id, data),
     );
     await this.#get().refreshTopic(containerKey);
-  };
-
-  internal_updateTopicLinkedPullRequest = async (
-    params: TopicLinkedPullRequestRefreshParams,
-    prData?: GitLinkedPRSummary,
-  ): Promise<void> => {
-    if (!isSuccessfulLinkedPullRequestLookup(prData)) return;
-
-    const topic = topicSelectors.getTopicById(params.topicId)(this.#get());
-    if (!topic) return;
-
-    const base = getTopicLinkedPullRequestBase(topic.metadata);
-    if (
-      !base ||
-      base.branch !== params.branch ||
-      base.path !== params.path ||
-      base.pullRequestNumber !== params.pullRequestNumber
-    ) {
-      return;
-    }
-
-    const github = toWorkingDirGithubState(prData);
-    if (!github) return;
-
-    if (
-      base.pullRequestNumber !== undefined &&
-      github.pullRequest?.number !== base.pullRequestNumber
-    ) {
-      return;
-    }
-
-    const nextConfig = mergeWorkingDirGithubState({
-      branch: base.branch,
-      currentConfig: base.currentConfig,
-      github,
-      path: base.path,
-      upstream: prData?.upstream,
-    });
-
-    if (isEqual(base.currentConfig, nextConfig)) return;
-
-    this.#get().internal_dispatchTopic(
-      {
-        id: params.topicId,
-        type: 'updateTopic',
-        value: {
-          metadata: {
-            ...topic.metadata,
-            workingDirectoryConfig: nextConfig,
-          },
-        },
-      },
-      n('refreshTopicLinkedPullRequest'),
-    );
-
-    try {
-      await topicService.updateTopicMetadata(params.topicId, {
-        workingDirectoryConfig: nextConfig,
-      });
-      await this.#get().refreshTopic();
-    } catch (error) {
-      await this.#get().refreshTopic();
-      throw error;
-    }
   };
 
   internal_createTopic = async (params: CreateTopicParams): Promise<string> => {
@@ -1979,6 +1860,7 @@ export class ChatTopicActionImpl {
           excludeStatuses: currentData?.excludeStatuses,
           excludeTriggers: currentData?.excludeTriggers,
           hasMore: total > nextItems.length,
+          includeTriggers: currentData?.includeTriggers,
           isInbox: currentData?.isInbox,
           isExpandingPageSize: false,
           isLoadingMore: false,

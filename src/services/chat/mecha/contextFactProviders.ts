@@ -1,7 +1,7 @@
 import { AGENT_PLAN_FILE_TYPE, isDesktop } from '@lobechat/const';
 import type { AvailablePluginInfo } from '@lobechat/context-engine';
 import type { ContextFactProviders, ContextFactRequest, CredentialSummary } from '@lobechat/mecha';
-import { type AgentShareVisitorContext, getActivePluginIds } from '@lobechat/types';
+import { type AgentShareVisitorContext, getOptedInPluginIds } from '@lobechat/types';
 
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -9,7 +9,6 @@ import { agentDocumentService } from '@/services/agentDocument';
 import { messageService } from '@/services/message';
 import { notebookService } from '@/services/notebook';
 import { sandboxStorageService } from '@/services/sandboxStorage';
-import { userService } from '@/services/user';
 import { getAgentStoreState } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { getChatGroupStoreState } from '@/store/agentGroup';
@@ -146,7 +145,7 @@ export const createBrowserContextFactProviders = ({
       openingMessage: config.openingMessage,
       openingQuestions: config.openingQuestions,
       params: config.params as Record<string, unknown> | undefined,
-      plugins: getActivePluginIds(config.plugins),
+      plugins: getOptedInPluginIds(config.plugins),
       provider: config.provider,
       systemRole: config.systemRole,
       tags: meta?.tags,
@@ -169,9 +168,6 @@ export const createBrowserContextFactProviders = ({
       title: group.title,
     };
   },
-
-  // Single combined trpc call — the server runs state/soul/persona queries in parallel.
-  getOnboardingContext: () => userService.getOnboardingAgentContext(),
 
   getPlanDocument: async (topicId) => {
     const { data } = await notebookService.listDocuments({ topicId, type: AGENT_PLAN_FILE_TYPE });

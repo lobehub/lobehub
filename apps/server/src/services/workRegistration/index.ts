@@ -13,21 +13,29 @@
  *   runtime state, used to suppress the early `visible_output_end` when
  *   completion will export files.
  *
+ * - `resolveAgentWorkRun` / `resolveAgentWorkFile` — resolve the running
+ *   operation and uploaded file behind an agent's own `lh work create|update`.
+ *
  * Execution-time registrations (skill structured tools, task / document
  * works) live with their owning features — see `WorkModel` and the agent-work
  * skill's file map.
  */
 export {
+  type AgentWorkRun,
+  AgentWorkRunError,
+  parseCollectionImageRef,
+  resolveAgentWorkCollectionItems,
+  resolveAgentWorkFile,
+  resolveAgentWorkRun,
+} from './agentWork';
+export {
   type LocalRunShellWorksResult,
   registerShellWorksForLocalRun,
 } from './localRunWorkRegistration';
-export {
-  isBetterCodingExperienceEnabled,
-  resolveShellPullRequestLinking,
-  type ShellPullRequestLinking,
-} from './pullRequestLinking';
+export { createShellPullRequestLinking, type ShellPullRequestLinking } from './pullRequestLinking';
 export {
   registerWorksForOperation,
+  type RegisterWorksForOperationOptions,
   type RegisterWorksForOperationParams,
   type WorksRegistrationOutcome,
 } from './registerWorksForOperation';
@@ -43,4 +51,5 @@ export {
   linkPushedPullRequests,
   type LinkPushedPullRequestsResult,
   listTopicPullRequestsWithStatus,
+  listTopicsPullRequestsWithStatus,
 } from './topicPullRequests';

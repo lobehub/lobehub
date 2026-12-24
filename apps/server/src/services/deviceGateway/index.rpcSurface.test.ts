@@ -245,7 +245,7 @@ const cases: RpcCase[] = [
     payload: { method: 'removeGitWorktree', params: { path: '/p', worktreePath: '/w' } },
   },
   {
-    address: address(30_000),
+    address: address(75_000),
     call: (g) => g.addGitWorktree({ ...base, branch: 'b', path: '/p', worktreePath: '/w' }),
     failure: errorResult('Add worktree failed'),
     name: 'addGitWorktree',
@@ -255,7 +255,7 @@ const cases: RpcCase[] = [
     },
   },
   {
-    address: address(30_000),
+    address: address(75_000),
     call: (g) =>
       g.addGitWorktree({ ...base, branch: 'b', path: '/p', startPoint: 's', worktreePath: '/w' }),
     failure: errorResult('Add worktree failed'),
@@ -384,10 +384,10 @@ const cases: RpcCase[] = [
   },
   {
     address: address(10_000),
-    call: (g) => g.listListeningPorts({ ...base, cwd: '/p' }),
+    call: (g) => g.listListeningPorts({ ...base, cwd: '/p', topicId: 'tpc_1' }),
     failure: UNDEFINED,
     name: 'listListeningPorts',
-    payload: { method: 'listListeningPorts', params: { cwd: '/p' } },
+    payload: { method: 'listListeningPorts', params: { cwd: '/p', topicId: 'tpc_1' } },
   },
   // ─── project files (reads) ───
   {
@@ -660,6 +660,32 @@ describe('DeviceGateway RPC surface', () => {
     await expectFailure(c.call(new DeviceGateway()), c.failure, NET_DOWN);
   });
 
+  describe('runManagedCredentialCommand', () => {
+    const run = () => new DeviceGateway().runManagedCredentialCommand(base, 'ticket-1');
+
+    it('returns a fixed code, never the words of the device, when it refuses', async () => {
+      configureGateway();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockClient.invokeRpc.mockResolvedValue({
+        error: 'This is not a managed device: secret-value',
+        success: false,
+      });
+
+      expect(await run()).toEqual({ reason: 'unmanaged', success: false });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-value');
+    });
+
+    it('passes the answer of the device through', async () => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({
+        data: { exitCode: 0, success: true },
+        success: true,
+      });
+
+      expect(await run()).toEqual({ exitCode: 0, success: true });
+    });
+  });
+
   describe('PR actions with an explicit URL', () => {
     const url = 'https://github.com/owner/repo/pull/5';
     const run = () =>
@@ -812,6 +838,28 @@ describe('DeviceGateway RPC surface', () => {
       await expect(new DeviceGateway().dispatchAgentRun(params)).resolves.toEqual({
         error: NET_DOWN,
         success: false,
+      });
+    });
+  });
+
+  describe('claudeCodeQuota unsupported-client classification', () => {
+    it.each([
+      ['Unknown device RPC method: getClaudeCodeQuota'],
+      ['This device is connected for external agents only'],
+      ['Disabled in lh connect external mode'],
+    ])('returns an unsupported-client unavailable snapshot for %s', async (error) => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ error, success: false });
+
+      await expect(new DeviceGateway().claudeCodeQuota({ ...base })).resolves.toEqual({
+        error: null,
+        provider: 'claude-code',
+        reason: 'unsupported-client',
+        scopedWeekly: null,
+        session: null,
+        status: 'unavailable',
+        updatedAt: expect.any(Number),
+        weekly: null,
       });
     });
   });

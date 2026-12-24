@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox } from '@lobehub/ui';
-import { Alert, Text } from '@lobehub/ui';
-import { createStaticStyles } from '@lobehub/ui';
+import { Alert, Block, createStaticStyles, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -114,7 +112,7 @@ export const GetVideoModelParametersRender = memo<
       <Alert
         showIcon
         description={pluginError.message}
-        title={t('builtins.lobe-video-generation.render.parameterList.failed')}
+        title={t('builtins.builtin-video-generation.render.parameterList.failed')}
         type={'error'}
       />
     );
@@ -146,13 +144,13 @@ export const GetVideoModelParametersRender = memo<
           <Flexbox horizontal align={'center'} className={styles.headerMeta} gap={8}>
             {typeof pluginState.avgLatencyMs === 'number' && (
               <span className={styles.count}>
-                {t('builtins.lobe-video-generation.render.averageDuration', {
+                {t('builtins.builtin-video-generation.render.averageDuration', {
                   duration: formatDuration(pluginState.avgLatencyMs),
                 })}
               </span>
             )}
             <span className={styles.count}>
-              {t('builtins.lobe-video-generation.render.parameterList.parameters', {
+              {t('builtins.builtin-video-generation.render.parameterList.parameters', {
                 count: parameters.length,
               })}
             </span>
@@ -161,7 +159,7 @@ export const GetVideoModelParametersRender = memo<
 
         {parameters.length === 0 ? (
           <Text as={'div'} className={styles.empty}>
-            {t('builtins.lobe-video-generation.render.parameterList.empty')}
+            {t('builtins.builtin-video-generation.render.parameterList.empty')}
           </Text>
         ) : (
           <div>

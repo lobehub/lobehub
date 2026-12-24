@@ -79,3 +79,87 @@ describe('failed dispatch recovery boundary', () => {
     expect([attempt !== null, settled].filter(Boolean)).toHaveLength(1);
   });
 });
+
+describe('trusted dispatch consumes an idle reservation', () => {
+  it('starts an idle operation and merges the run metadata into it', async () => {
+    await db.insert(agentOperations).values({ id: 'reserved-1', status: 'idle', userId });
+
+    await model().recordStart({
+      metadata: { agentSignal: { runId: 'run-1' } },
+      operationId: 'reserved-1',
+      requireReservation: true,
+      trigger: 'agent',
+    });
+
+    expect(await model().findById('reserved-1')).toMatchObject({
+      metadata: { agentSignal: { runId: 'run-1' } },
+      status: 'running',
+    });
+  });
+
+  it('replaces the reservation model with the dispatched one, and clears it with null', async () => {
+    await db.insert(agentOperations).values([
+      {
+        id: 'reserved-model',
+        model: 'chat-model',
+        provider: 'chat-provider',
+        status: 'idle',
+        userId,
+      },
+      {
+        id: 'reserved-null',
+        model: 'chat-model',
+        provider: 'chat-provider',
+        status: 'idle',
+        userId,
+      },
+      {
+        id: 'reserved-keep',
+        model: 'chat-model',
+        provider: 'chat-provider',
+        status: 'idle',
+        userId,
+      },
+    ]);
+
+    await model().recordStart({
+      model: 'opus',
+      operationId: 'reserved-model',
+      provider: 'claude-code',
+      requireReservation: true,
+    });
+    await model().recordStart({
+      model: null,
+      operationId: 'reserved-null',
+      provider: 'claude-code',
+      requireReservation: true,
+    });
+    await model().recordStart({ operationId: 'reserved-keep', requireReservation: true });
+
+    expect(await model().findById('reserved-model')).toMatchObject({
+      model: 'opus',
+      provider: 'claude-code',
+      status: 'running',
+    });
+    expect(await model().findById('reserved-null')).toMatchObject({
+      model: null,
+      provider: 'claude-code',
+    });
+    expect(await model().findById('reserved-keep')).toMatchObject({
+      model: 'chat-model',
+      provider: 'chat-provider',
+    });
+  });
+
+  it('refuses a reservation that was already consumed', async () => {
+    await db.insert(agentOperations).values({ id: 'reserved-2', status: 'running', userId });
+
+    await expect(
+      model().recordStart({
+        operationId: 'reserved-2',
+        requireReservation: true,
+        trigger: 'agent',
+      }),
+    ).rejects.toThrow('Operation reservation is no longer available');
+  });
+});

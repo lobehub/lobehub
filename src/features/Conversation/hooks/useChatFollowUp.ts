@@ -57,7 +57,6 @@ export const useChatFollowUp = ({
       onAssistantTurnSettled: async (_messageId, { reason }) => {
         if (reason === 'stopped') return;
         await useFollowUpActionStore.getState().fetchFor(conversationKey, {
-          hint: { kind: 'chat' },
           modelConfig: { model: globalConfig.model, provider: globalConfig.provider },
           threadId,
           topicId,

@@ -71,6 +71,47 @@ const createClient = (messages: Array<HeteroSteerMessage | null>) => {
 };
 
 describe('withHeteroSteer', () => {
+  it('waits for runtime negotiation and never drains the queue when unsupported', async () => {
+    const { client, wait } = createClient([]);
+    const stream = createStream();
+    const ready = Promise.withResolvers<false>();
+    const out = collect(
+      withHeteroSteer(
+        {
+          events: stream.events,
+          sendUserMessage: async () => true,
+          steerCapabilities: ready.promise,
+        },
+        { getTrpcClient: async () => client, operationId: 'op-1' },
+      ),
+    );
+    await flush();
+    ready.resolve(false);
+    stream.push({ type: 'stream_start' });
+    stream.end();
+    expect(await out).toEqual([{ data: { liveSteer: false }, type: 'stream_start' }]);
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it('leaves images in the queue when the negotiated session only accepts text', async () => {
+    const { client, wait } = createClient([]);
+    const stream = createStream();
+    const out = collect(
+      withHeteroSteer(
+        {
+          events: stream.events,
+          sendUserMessage: async () => true,
+          steerCapabilities: Promise.resolve({ acceptsImages: false }),
+        },
+        { getTrpcClient: async () => client, operationId: 'op-1' },
+      ),
+    );
+    await vi.waitFor(() => expect(wait).toHaveBeenCalled());
+    expect(wait.mock.calls[0][0]).toMatchObject({ acceptsImages: false });
+    stream.end();
+    await out;
+  });
+
   it('types a queued follow-up into the session and forwards only its replay', async () => {
     const { client, wait } = createClient([null, { content: 'use pnpm', messageId: 'msg-1' }]);
     const sendUserMessage = vi.fn(async () => true);
@@ -176,6 +217,37 @@ describe('withHeteroSteer', () => {
     expect(giveBack).not.toHaveBeenCalled();
   });
 
+  it('returns an uploaded image follow-up intact when its image cannot be loaded', async () => {
+    const { client, giveBack, wait } = createClient([
+      {
+        content: 'see the screenshot',
+        imageList: [{ id: 'f', url: 'https://x/expired' }],
+        messageId: 'msg-1',
+        requiresImages: true,
+      },
+    ]);
+    const sendUserMessage = vi.fn(async (prompt: unknown) => {
+      if (typeof prompt !== 'string') throw new Error('image fetch failed: 403');
+      return true;
+    });
+    const stream = createStream();
+
+    const out = collect(
+      withHeteroSteer(
+        { events: stream.events, sendUserMessage, supportsSteerImageAttachments: true },
+        { getTrpcClient: async () => client, operationId: 'op-1' },
+      ),
+    );
+    await vi.waitFor(() => expect(sendUserMessage).toHaveBeenCalled());
+    await flush();
+    stream.end();
+    await out;
+
+    expect(wait.mock.calls[0][0]).toMatchObject({ acceptsImageAttachments: true });
+    expect(sendUserMessage).toHaveBeenCalledTimes(1);
+    expect(giveBack).toHaveBeenCalledWith({ messageId: 'msg-1', operationId: 'op-1' });
+  });
+
   it('gives a refused message back and stops polling', async () => {
     const { client, giveBack, wait } = createClient([{ content: 'hi', messageId: 'msg-1' }]);
     const stream = createStream();
@@ -218,6 +290,37 @@ describe('withHeteroSteer', () => {
     expect(wait).toHaveBeenCalledTimes(1);
   });
 
+  it('stops polling once the server says the operation has already ended', async () => {
+    const wait = vi.fn(async () => {
+      throw Object.assign(new Error('Operation has already ended'), {
+        data: { code: 'CONFLICT' },
+      });
+    });
+    const client = {
+      aiAgent: { returnHeteroSteer: { mutate: vi.fn() }, waitHeteroSteer: { mutate: wait } },
+    } as unknown as HeteroSteerClient;
+    const stream = createStream();
+
+    vi.useFakeTimers();
+    try {
+      const out = collect(
+        withHeteroSteer(
+          { events: stream.events, sendUserMessage: async () => true },
+          { getTrpcClient: async () => client, operationId: 'op-1' },
+        ),
+      );
+      // The local session outlives the server's run: several retry intervals pass.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(wait).toHaveBeenCalledTimes(1);
+
+      stream.end();
+      await out;
+    } finally {
+      stream.end();
+      vi.useRealTimers();
+    }
+  });
+
   it('stops polling, and never marks the run, when the server says it is not steerable', async () => {
     const wait = vi.fn(async () => ({ message: null, steerable: false as const }));
     const client = {
@@ -238,6 +341,30 @@ describe('withHeteroSteer', () => {
 
     expect(await out).toEqual([{ data: {}, type: 'stream_start' }]);
     expect(wait).toHaveBeenCalledTimes(1);
+  });
+
+  // A run whose session takes no input (an ACP agent, Codex exec) used to say
+  // nothing, so the client could not tell it from a steerable run whose first
+  // poll was not answered yet, and could only wait for the run to end.
+  it('marks the first main stream_start of a run whose session takes no input', async () => {
+    const stream = createStream();
+    stream.push({ data: { subagent: { id: 's' } }, type: 'stream_start' });
+    stream.push({ data: { newStep: true }, type: 'stream_start' });
+    stream.push({ data: { newStep: true }, type: 'stream_start' });
+    stream.end();
+
+    expect(
+      await collect(
+        withHeteroSteer(
+          { events: stream.events },
+          { getTrpcClient: async () => createClient([]).client, operationId: 'op-1' },
+        ),
+      ),
+    ).toEqual([
+      { data: { subagent: { id: 's' } }, type: 'stream_start' },
+      { data: { liveSteer: false, newStep: true }, type: 'stream_start' },
+      { data: { newStep: true }, type: 'stream_start' },
+    ]);
   });
 
   it('passes events through without a server or a live session', async () => {

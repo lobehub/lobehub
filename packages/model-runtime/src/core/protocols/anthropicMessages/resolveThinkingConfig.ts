@@ -2,6 +2,7 @@ import {
   isAdaptiveThinkingDefaultOnModel,
   isAlwaysThinkingClaudeModel,
   isThinkingDisplayOmittedByDefaultModel,
+  rejectsManualThinkingBudget,
 } from '../../../providers/anthropic/modelId';
 import type { ChatStreamPayload } from '../../../types';
 
@@ -51,8 +52,18 @@ export const resolveClaudeThinkingConfig = ({
       ? { display: 'summarized' as const }
       : {};
 
+  const isAlwaysThinking = [model, requestModel].some(
+    (id) => !!id && isAlwaysThinkingClaudeModel(id),
+  );
+
   switch (thinking?.type) {
     case 'enabled': {
+      // Callers still turn thinking on with a manual budget, whatever the model. How much these
+      // models think is set by `effort`, so the budget has nothing to carry over to.
+      if ([model, requestModel].some((id) => !!id && rejectsManualThinkingBudget(id))) {
+        return { type: 'adaptive', ...displayConfig };
+      }
+
       return {
         budget_tokens: Math.min(thinking.budget_tokens || 1024, maxTokens - 1),
         type: 'enabled',
@@ -69,9 +80,7 @@ export const resolveClaudeThinkingConfig = ({
       // config is the documented fallback: they think regardless, and their `omitted` display
       // default already keeps the reasoning text out of the response, which is what turning the
       // switch off asks for.
-      if ([model, requestModel].some((id) => !!id && isAlwaysThinkingClaudeModel(id))) {
-        return undefined;
-      }
+      if (isAlwaysThinking) return undefined;
 
       // `display` is invalid alongside `disabled` — there is nothing to display — so any caller
       // value is dropped here rather than forwarded.

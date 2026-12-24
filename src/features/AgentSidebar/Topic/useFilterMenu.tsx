@@ -12,6 +12,7 @@ import { useAgentTopicGroupMode } from './hooks/useAgentTopicGroupMode';
 import { useTopicListScope } from './TopicListScope';
 import { useOnlyMineFilterItem } from './useOnlyMineFilterItem';
 import { useProjectTopicFilterItems } from './useProjectTopicFilterItems';
+import { useSourceFilterItem } from './useSourceFilterItem';
 
 export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
   const { t } = useTranslation('topic');
@@ -19,6 +20,7 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
   const scope = useTopicListScope();
   const projectFilterItems = useProjectTopicFilterItems();
   const onlyMineItem = useOnlyMineFilterItem();
+  const sourceFilterItem = useSourceFilterItem();
 
   const [topicSortBy, topicIncludeCompleted, updatePreference] = useUserStore((s) => [
     preferenceSelectors.topicSortBy(s),
@@ -67,6 +69,8 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
       { type: 'divider' as const },
       {
         children: [
+          // Sources are an agent setting; a project list spans agents.
+          ...(scope ? [] : [sourceFilterItem()]),
           // A project spans agents and devices; narrow its topics by either.
           ...projectFilterItems(),
           {
@@ -92,6 +96,7 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
     updatePreference,
     updateTopicGroupMode,
     projectFilterItems,
+    sourceFilterItem,
     scope,
     t,
   ]);

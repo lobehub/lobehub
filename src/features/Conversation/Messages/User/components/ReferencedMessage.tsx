@@ -44,7 +44,7 @@ const ReferencedMessage = memo<{ reference: ReferencedMessageData }>(({ referenc
     gap={2}
   >
     <Flexbox horizontal className={stylex.props(styles.header).className} gap={4}>
-      <Reply size={12} />
+      <Reply size="1em" />
       <span>{reference.sender}</span>
     </Flexbox>
     {reference.text && <div {...stylex.props(styles.text)}>{reference.text}</div>}

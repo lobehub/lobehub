@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
+import { SubAgentBridgeUndeliverableError } from '../subAgentBridgeError';
 import { buildPersistedToolChain, setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -312,6 +313,57 @@ describe('AgentRuntimeService', () => {
         'tool-msg-1',
         expect.objectContaining({ content: 'final answer' }),
       );
+    });
+
+    // lobehub#17284: a step-capped child still ends `done`, so the parent must be
+    // told its answer may be partial and how to continue it.
+    describe('child stopped at its step limit', () => {
+      const cappedState = { ...childState, forceFinish: true, maxSteps: 100 };
+
+      it('marks a callSubAgent result as partial and continuable', async () => {
+        (service as any).messageModel.findMessagePlugin = vi
+          .fn()
+          .mockResolvedValue({ apiName: 'callSubAgent', identifier: 'lobe-agent' });
+
+        await service.completeSubAgentBridge({ ...bridgeParams, finalState: cappedState as any });
+
+        expect(updateToolMessage).toHaveBeenCalledWith(
+          'tool-msg-1',
+          expect.objectContaining({
+            content:
+              'final answer\n\nNote: the sub-agent stopped at its step limit (100 steps) before finishing, so the answer above may be incomplete. To finish the remaining work, call callSubAgent again with this subAgentId.\n\n<sub_agent id="thread-1" />',
+          }),
+        );
+      });
+
+      it('marks the result when the capped state is loaded on the webhook path', async () => {
+        mockCoordinator.loadAgentState.mockResolvedValue(cappedState);
+
+        await service.completeSubAgentBridge(bridgeParams);
+
+        expect(updateToolMessage).toHaveBeenCalledWith(
+          'tool-msg-1',
+          expect.objectContaining({
+            content: expect.stringContaining('stopped at its step limit (100 steps)'),
+          }),
+        );
+      });
+
+      it('marks a callAgent result as partial without a continue hint', async () => {
+        (service as any).messageModel.findMessagePlugin = vi
+          .fn()
+          .mockResolvedValue({ apiName: 'callAgent', identifier: 'lobe-agent-management' });
+
+        await service.completeSubAgentBridge({ ...bridgeParams, finalState: cappedState as any });
+
+        expect(updateToolMessage).toHaveBeenCalledWith(
+          'tool-msg-1',
+          expect.objectContaining({
+            content:
+              'final answer\n\nNote: the sub-agent stopped at its step limit (100 steps) before finishing, so the answer above may be incomplete.',
+          }),
+        );
+      });
     });
 
     it('loads the child state from the coordinator when finalState is not passed (webhook path)', async () => {
@@ -647,12 +699,48 @@ describe('AgentRuntimeService', () => {
       // acking 200 here would strand the parent: the barrier stays unsatisfied
       // and QStash never retries an acknowledged delivery.
       updateToolMessage.mockResolvedValue({ success: false });
+      // The parent is still parked, so the answer is worth a redelivery.
+      vi.spyOn(mockCoordinator, 'loadAgentStatus').mockResolvedValue('waiting_for_async_tool');
 
       await expect(
         service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
       ).rejects.toThrow(/failed to backfill/);
       expect(resumeSpy).not.toHaveBeenCalled();
     });
+
+    it('reports a deleted placeholder as undeliverable instead of asking for a redelivery', async () => {
+      // `no tool message matched id`: the run was interrupted and cleaned up,
+      // or the message / topic was deleted. A redelivery can never land.
+      updateToolMessage.mockResolvedValue({ applied: false, notFound: true, success: false });
+
+      const error = await service
+        .completeSubAgentBridge({ ...bridgeParams, finalState: childState as any })
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(SubAgentBridgeUndeliverableError);
+      expect(error).toMatchObject({
+        parentOperationId: 'parent-op-1',
+        reason: 'placeholder_gone',
+        toolMessageId: 'tool-msg-1',
+      });
+      expect(resumeSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([['done'], ['error'], ['interrupted'], [null]])(
+      'reports a failed backfill as undeliverable once the parent run is over (status=%s)',
+      async (status) => {
+        updateToolMessage.mockResolvedValue({ success: false });
+        vi.spyOn(mockCoordinator, 'loadAgentStatus').mockResolvedValue(status);
+
+        await expect(
+          service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
+        ).rejects.toMatchObject({
+          name: 'SubAgentBridgeUndeliverableError',
+          reason: 'parent_ended',
+        });
+        expect(resumeSpy).not.toHaveBeenCalled();
+      },
+    );
 
     it('propagates backfill infrastructure errors for the same redelivery', async () => {
       updateToolMessage.mockRejectedValue(new Error('db down'));
@@ -737,6 +825,18 @@ describe('AgentRuntimeService', () => {
         expect(release).not.toHaveBeenCalled();
       });
 
+      it('marks a step-capped answer as partial in the delivered result', async () => {
+        await service.completeSubAgentBridge({
+          ...bridgeParams,
+          finalState: { ...childState, forceFinish: true, maxSteps: 100 } as any,
+        });
+
+        const [, update] = updateToolMessage.mock.calls[0];
+        expect(update.pluginState.result).toBe(
+          'final answer\n\nNote: the sub-agent stopped at its step limit (100 steps) before finishing, so the answer above may be incomplete.',
+        );
+      });
+
       it('stores a failure as an error result', async () => {
         await service.completeSubAgentBridge({
           ...bridgeParams,
@@ -819,6 +919,18 @@ describe('AgentRuntimeService', () => {
         await expect(
           service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
         ).rejects.toThrow(/failed to record the result/);
+        expect(deliver).not.toHaveBeenCalled();
+      });
+
+      it('reports a deleted placeholder as undeliverable', async () => {
+        updateToolMessage.mockResolvedValue({ applied: false, notFound: true, success: false });
+
+        await expect(
+          service.completeSubAgentBridge({ ...bridgeParams, finalState: childState as any }),
+        ).rejects.toMatchObject({
+          name: 'SubAgentBridgeUndeliverableError',
+          reason: 'placeholder_gone',
+        });
         expect(deliver).not.toHaveBeenCalled();
       });
     });

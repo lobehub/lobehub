@@ -193,6 +193,67 @@ describe('ToolResolver', () => {
     });
   });
 
+  describe('deferred manifests', () => {
+    const shellOnlyManifest: LobeToolManifest = {
+      ...mockLocalSystemManifest,
+      api: [mockLocalSystemManifest.api[0]],
+      systemRole: 'shell only',
+    };
+    const fullManifest: LobeToolManifest = { ...mockLocalSystemManifest, systemRole: 'full' };
+    const activation: ActivatedStepTool = {
+      activatedAtStep: 1,
+      id: 'local-system',
+      manifest: fullManifest,
+      source: 'discovery',
+    };
+
+    it('should keep the narrowed manifest until the tool is activated', () => {
+      const result = resolver.resolve(
+        {
+          ...makeOperationToolSet([shellOnlyManifest]),
+          deferredManifestMap: { 'local-system': fullManifest },
+        },
+        { activatedTools: [] },
+      );
+
+      expect(result.manifestMap['local-system']).toBe(shellOnlyManifest);
+      expect(result.tools).toHaveLength(1);
+    });
+
+    it('should promote an enabled narrowed tool to its full manifest without duplicating schemas', () => {
+      const result = resolver.resolve(
+        {
+          ...makeOperationToolSet([shellOnlyManifest]),
+          deferredManifestMap: { 'local-system': fullManifest },
+        },
+        { activatedTools: [] },
+        [activation, { ...activation, activatedAtStep: 2 }],
+      );
+
+      expect(result.manifestMap['local-system']).toBe(fullManifest);
+      expect(result.enabledToolIds).toEqual(['local-system']);
+      expect(result.tools.map((tool) => tool.function.name)).toEqual([
+        toolNameResolver.generate('local-system', 'run_command', 'builtin'),
+        toolNameResolver.generate('local-system', 'read_file', 'builtin'),
+      ]);
+    });
+
+    it('should enable a tool that was left out of the operation entirely', () => {
+      const result = resolver.resolve(
+        {
+          ...makeOperationToolSet([mockSearchManifest]),
+          deferredManifestMap: { 'local-system': fullManifest },
+        },
+        { activatedTools: [] },
+        [activation],
+      );
+
+      expect(result.enabledToolIds).toEqual(['web-search', 'local-system']);
+      expect(result.manifestMap['local-system']).toBe(fullManifest);
+      expect(result.tools).toHaveLength(3);
+    });
+  });
+
   describe('deactivation', () => {
     it('should strip all tools when deactivatedToolIds contains wildcard', () => {
       const opSet = makeOperationToolSet([mockSearchManifest, mockCalcManifest]);
@@ -311,7 +372,7 @@ describe('ToolResolver', () => {
       });
     });
 
-    it('should clear manifest systemRole when only part of the manifest is offered to the model', () => {
+    it('should keep the systemRole and name the removed APIs when only part of the manifest is offered', () => {
       const manifestWithSystemRole: LobeToolManifest = {
         ...mockLocalSystemManifest,
         systemRole: 'Use all local-system tools.',
@@ -328,10 +389,45 @@ describe('ToolResolver', () => {
       expect(result.promptManifestMap['local-system']).toEqual(
         expect.objectContaining({
           api: [expect.objectContaining({ name: 'read_file' })],
-          systemRole: undefined,
+          systemRole: expect.stringMatching(
+            /^Use all local-system tools\.\n\n<unavailable_apis>Not available in this run: `run_command`\./,
+          ),
         }),
       );
+      expect(result.promptManifestMap['local-system']?.systemRole).not.toContain('`read_file`');
       expect(result.manifestMap['local-system']?.systemRole).toBe('Use all local-system tools.');
+    });
+
+    it('should keep a manifest untouched when every API is offered', () => {
+      const manifestWithSystemRole: LobeToolManifest = {
+        ...mockLocalSystemManifest,
+        systemRole: 'Use all local-system tools.',
+      };
+      const opSet = makeOperationToolSet([manifestWithSystemRole]);
+      const allowed = manifestWithSystemRole.api.map((api) =>
+        toolNameResolver.generate(
+          manifestWithSystemRole.identifier,
+          api.name,
+          manifestWithSystemRole.type,
+        ),
+      );
+
+      const result = resolver.resolve(opSet, emptyDelta, [], allowed);
+
+      expect(result.promptManifestMap['local-system']).toBe(manifestWithSystemRole);
+    });
+
+    it('should leave a manifest without a systemRole without one after a partial filter', () => {
+      const opSet = makeOperationToolSet([mockLocalSystemManifest]);
+      const allowedToolName = toolNameResolver.generate(
+        mockLocalSystemManifest.identifier,
+        'read_file',
+        mockLocalSystemManifest.type,
+      );
+
+      const result = resolver.resolve(opSet, emptyDelta, [], [allowedToolName]);
+
+      expect(result.promptManifestMap['local-system']?.systemRole).toBeUndefined();
     });
 
     it('should return empty prompt manifests when an explicit empty allowlist is provided', () => {

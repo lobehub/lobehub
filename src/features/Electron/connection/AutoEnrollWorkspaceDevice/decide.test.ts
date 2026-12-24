@@ -6,6 +6,7 @@ import {
   type AutoEnrollInput,
   autoEnrollStorageKey,
   decideAutoEnroll,
+  isOwnDeviceLimitRefusal,
   isPermanentEnrollRefusal,
 } from './decide';
 
@@ -73,5 +74,17 @@ describe('autoEnrollStorageKey', () => {
     expect(autoEnrollStorageKey('personal', 'ws-1')).not.toBe(
       autoEnrollStorageKey('other-account', 'ws-1'),
     );
+  });
+});
+
+describe('own device limit refusal', () => {
+  const full = Object.assign(new Error('full'), {
+    data: { code: 'FORBIDDEN', errorData: { code: 'OwnDeviceLimitReached' } },
+  });
+
+  it('is recognised and not retried on the next launch', () => {
+    expect(isOwnDeviceLimitRefusal(full)).toBe(true);
+    expect(isPermanentEnrollRefusal(full)).toBe(true);
+    expect(isOwnDeviceLimitRefusal(new Error('offline'))).toBe(false);
   });
 });

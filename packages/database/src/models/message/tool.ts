@@ -25,7 +25,13 @@ export class MessageToolMutations extends MessageScope {
       /** Finalize a deferred placeholder once; later callbacks cannot replace its result. */
       onlyIfEmpty?: boolean;
     },
-  ): Promise<{ applied: boolean; snapshotSeq?: number; success: boolean }> => {
+  ): Promise<{
+    applied: boolean;
+    /** No tool message with this id is visible in this model's scope. */
+    notFound?: boolean;
+    snapshotSeq?: number;
+    success: boolean;
+  }> => {
     const {
       content,
       heterogeneousToolState,
@@ -162,7 +168,7 @@ export class MessageToolMutations extends MessageScope {
 
       if (matchedRow === false) {
         console.error(`Update tool message error: no tool message matched id ${id}`);
-        return { applied: false, success: false };
+        return { applied: false, notFound: true, success: false };
       }
 
       return { applied, snapshotSeq, success: true };
