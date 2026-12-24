@@ -18,12 +18,13 @@ EXPOSE 8081
 ENTRYPOINT ["/gateway"]
 
 FROM runtime AS watchdog
+# Like the worker it contains image libraries and translations of some.
+COPY loop/picture/NOTICE loop/picture/licenses /licenses/
 COPY --from=build /out/loop-watchdog /watchdog
 EXPOSE 8082
 ENTRYPOINT ["/watchdog"]
 
 FROM runtime AS worker
-# The worker contains translations of image libraries.
 COPY loop/picture/NOTICE loop/picture/licenses /licenses/
 COPY --from=build /out/loop-worker /worker
 EXPOSE 8080

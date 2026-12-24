@@ -32,5 +32,7 @@
 // codes to 16 bits are those of the JPEG standard (ITU-T T.81), and the tables
 // of lengths and distances those of RFC 1951. Go's decoders and those of
 // golang.org/x/image read the files, and github.com/gen2brain/webp, which is
-// libwebp, writes WebP.
+// libwebp, writes WebP. github.com/gen2brain/avif, which is libavif and dav1d in
+// WebAssembly, reads AVIF. Its colors are now and then one or two apart from those
+// of sharp, and more below an alpha channel that hides nearly all.
 package picture

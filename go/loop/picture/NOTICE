@@ -114,3 +114,19 @@ profile.go
 
     cmsopt.c, cmsgamma.c, cmsintrp.c, cmsmtrx.c, cmstypes.c, lcms2_internal.h
         Copyright (c) 1998-2024 Marti Maria Saguer
+
+avif.go
+    Not a translation. It calls github.com/gen2brain/avif 0.6.0 (MIT License,
+    Copyright (c) 2024 gen2brain), which contains these libraries compiled to
+    WebAssembly:
+
+    libavif 1.4.2 with libyuv: licenses/libavif.txt
+        Copyright 2019 Joe Drago. All rights reserved.
+        Copyright 2011 The LibYuv Project Authors. All rights reserved.
+    dav1d 1.5.3: licenses/dav1d.txt
+        Copyright © 2018-2025, VideoLAN and dav1d authors
+    libaom 3.14.1: licenses/aom.txt
+        Copyright (c) 2016, Alliance for Open Media. All rights reserved.
+
+    github.com/tetratelabs/wazero 1.12.0 runs them: licenses/wazero.txt
+        Copyright 2020-2023 wazero authors

@@ -137,8 +137,8 @@ func drawing(t testing.TB, row *js.Object) []byte {
 	return slices.Concat(data[:33], stated, data[33:])
 }
 
-// exact tells whether the result has the bytes of sharp. Go decodes a JPEG with
-// other rounding, and a lossy WebP with a filter that libwebp leaves out when
+// exact tells whether the result has the bytes of sharp. A JPEG and an AVIF are
+// decoded with other rounding, and a lossy WebP with a filter that libwebp leaves out when
 // the image becomes much smaller.
 func exact(t *testing.T, source provider.Media, size image.Point) bool {
 	config, format, err := image.DecodeConfig(bytes.NewReader(source.Data))
@@ -150,7 +150,7 @@ func exact(t *testing.T, source provider.Media, size image.Point) bool {
 		size.X, size.Y = size.Y, size.X
 	}
 	lossless := bytes.Contains(source.Data[:min(len(source.Data), 1000)], []byte("VP8L"))
-	return format != "jpeg" && (format != "webp" || lossless || size.X >= whole.X*3/4 || size.Y >= whole.Y*3/4)
+	return format != "jpeg" && format != "avif" && (format != "webp" || lossless || size.X >= whole.X*3/4 || size.Y >= whole.Y*3/4)
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -273,7 +273,7 @@ func TestBrokenImages(t *testing.T) {
 		t.Error(err)
 	}
 	for name, data := range map[string][]byte{
-		"nothing": nil, "text": []byte("hello"), "svg": []byte("<svg/>"), "cut": whole[:len(whole)/2], "huge": huge, "avif": []byte("\x00\x00\x00\x20ftypavif\x00\x00\x00\x00"),
+		"nothing": nil, "text": []byte("hello"), "svg": []byte("<svg/>"), "cut": whole[:len(whole)/2], "huge": huge, "no avif": []byte("\x00\x00\x00\x20ftypavif\x00\x00\x00\x00"),
 		"huge moving": moving(60_000, 60_000, 0, frame), "beyond the format": moving(1<<24, 1<<24, 0, frame), "frame outside": moving(8, 8, 4, frame),
 		"webp": []byte("RIFF\x10\x00\x00\x00WEBPVP8X\xff\xff\xff\xff"),
 	} {

@@ -371,3 +371,17 @@ for (const type of [2, 6] as const) {
 }
 const grain = plainPNG({ at: (x, y) => [0, 1, 2].map((k) => (Math.imul(x * 3 + k + y * 1009, 48_271) >>> 7) & 255), height: 50, width: 80 });
 for (const limit of [9000, 5000]) await record(`png of ${limit} bytes`, 'image/png', grain, 100, limit);
+
+// Claude and others take no AVIF, so sharp makes a PNG of one over the limits.
+const avifs: Record<string, any> = {
+  'avif 4:2:0': small('photo').avif({ chromaSubsampling: '4:2:0' }),
+  'avif 4:4:4': small('photo').avif(),
+  'clear avif': small('photo', 4).avif(),
+  'opaque avif with alpha': small('photo').ensureAlpha().avif(),
+  'gray avif': small('photo').grayscale().avif(),
+  'avif with p3 colors': quarters(300, 200).removeAlpha().withIccProfile('p3').avif(),
+};
+for (let turn = 1; turn <= 8; turn++) avifs[`avif turned ${turn}`] = quarters(300, 200).removeAlpha().withMetadata({ orientation: turn }).avif();
+for (const [name, image] of Object.entries(avifs)) await record(`${name} to 100`, 'image/avif', await image.toBuffer(), 100);
+const page420 = await avifs['avif 4:2:0'].toBuffer();
+await record('avif with the brand mif1 to 100', 'image/avif', Buffer.concat([page420.subarray(0, 8), Buffer.from('mif1'), page420.subarray(12)]), 100);

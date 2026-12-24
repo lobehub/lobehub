@@ -8,15 +8,23 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gen2brain/avif"
 	_ "golang.org/x/image/webp"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 )
+
+func init() {
+	// The other name that an AVIF can start with. A HEIC has it as well: sharp
+	// also reads the size of one, and fails on its pixels.
+	image.RegisterFormat("avif", "????ftypmif1", func(r io.Reader) (image.Image, error) { return avif.Decode(r) }, avif.DecodeConfig)
+}
 
 // Asset is a media file a conversion inlines.
 type Asset struct {

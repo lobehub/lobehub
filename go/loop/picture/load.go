@@ -378,6 +378,8 @@ func hasAlpha(data []byte, format string, m image.Image) bool {
 	switch format {
 	case "jpeg":
 		return false
+	case "avif":
+		return avifHasAlpha(data)
 	case "tiff":
 		switch m.(type) {
 		case *image.NRGBA, *image.NRGBA64:

@@ -36,15 +36,17 @@ Images over the size limits are encoded again. The worker repeats the numbers of
 sharp 0.34.5 on x86-64, so PNG, GIF, TIFF and lossless WebP images get the same
 bytes as in LobeHub. Known exceptions:
 
-- JPEG images, which Go decodes with other rounding, and lossy WebP images that
+- JPEG and AVIF images, which are decoded with other rounding, and lossy WebP images that
   shrink below three quarters. Their size is mostly within a few percent.
 - Color profiles that are not applied: those with tables, for gray images, for
   images of 16 bits, and in a TIFF file. The colors differ then.
 - Damaged files that sharp reads as far as it can. Go keeps the original.
+  It is the other way round for AVIF.
 - Images that would take more than 1.5 GiB of memory while they are read. Go
   keeps the original. sharp takes up to 16383 x 16383 pixels, and so does Go for a
   PNG that is not interlaced and for a baseline JPEG. A progressive JPEG with full
-  colors reaches the limit at 107 million pixels, a lossless WebP at 230 million.
+  colors reaches the limit at 107 million pixels, a lossless WebP at 230 million and
+  an AVIF at 35 million.
 
 So such calls are compared in two runs:
 
@@ -58,7 +60,7 @@ So such calls are compared in two runs:
   smaller WebP versions for an image that is still too large. When both stop at
   step 0, `sameShape` has to be true. Without `sent` the request is still sent,
   and `onlyDifference` is absent. `error` names an image that this process
-  cannot read (AVIF, HEIC, SVG) and sends as it is.
+  cannot read (HEIC, SVG) and sends as it is.
 
 `apiType` is one of LobeHub's channel types or,
 for a user's own key, the id of the provider's runtime. Providers without a chat

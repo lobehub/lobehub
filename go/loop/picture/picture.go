@@ -18,8 +18,8 @@ import (
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
-// Port of inlineImageNormalizer.ts. A JPEG source is decoded by Go, whose samples
-// are now and then one apart from those of sharp.
+// Port of inlineImageNormalizer.ts. The samples of a JPEG or an AVIF source are now
+// and then one or two apart from those of sharp.
 
 // ladder are the WebP fallbacks for an image that is still too large, best
 // first. The steps are fixed, so that a source always gives the same bytes.
@@ -84,6 +84,9 @@ func Steps(source provider.Media, maxEdge int, mime string, size image.Point) []
 		return nil
 	}
 	whole, turn := image.Pt(config.Width, config.Height), orientation(source.Data)
+	if avifLies(source.Data) {
+		whole.X, whole.Y = whole.Y, whole.X
+	}
 	fit := min(max(whole.X, whole.Y), maxEdge)
 	matches := func(format string, edge int) bool {
 		out := scaled(sizeOnLoad(kind, whole, edge), edge)
@@ -201,6 +204,8 @@ func decodeAs(data []byte, format string, config image.Config) (image.Image, err
 			return nil, err
 		}
 		return frame, nil
+	case "avif":
+		return decodeAVIF(data)
 	}
 	return nil, fmt.Errorf("%s images are not resized", format)
 }

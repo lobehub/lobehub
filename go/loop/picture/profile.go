@@ -327,7 +327,7 @@ func profileOf(data []byte) []byte {
 			return chunk
 		}
 	}
-	return nil
+	return avifProfile(data)
 }
 
 // jpegProfile puts the parts of a profile together.

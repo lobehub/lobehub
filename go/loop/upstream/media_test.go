@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gen2brain/avif"
+
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/picture"
@@ -84,6 +86,32 @@ func TestPicturesAreLoadedOnce(t *testing.T) {
 	}
 	if len(sizes) != 3 || sizes[0] != image.Pt(30, 20) || sizes[1] != image.Pt(2000, 1000) || sizes[2] != image.Pt(2000, 667) {
 		t.Errorf("%v", sizes)
+	}
+}
+
+// Claude takes no AVIF. One within the limits is left out, and a larger one
+// becomes a PNG while it is made smaller.
+func TestLargeAVIFReachesClaude(t *testing.T) {
+	var file bytes.Buffer
+	if err := avif.Encode(&file, image.NewNRGBA(image.Rect(0, 0, 2400, 1200))); err != nil {
+		t.Fatal(err)
+	}
+	u, w, _ := library(t, func(out http.ResponseWriter, _ *http.Request) {
+		out.Header().Set("Content-Type", "image/avif")
+		_, _ = out.Write(file.Bytes())
+	})
+	_, err := u.Call(t.Context(), u.shown("anthropic", "claude-sonnet-4-5", "image_url", "https://files/large"), none)
+	failureOf(t, err)
+	value, _ := js.Parse(w.said[0].body)
+	messages, _ := js.AsArray(js.AsObject(value).Get("messages"))
+	parts, _ := js.AsArray(js.AsObject(messages[0]).Get("content"))
+	if len(parts) != 2 {
+		t.Fatalf("the picture is missing: %d parts", len(parts))
+	}
+	source := js.AsObject(js.AsObject(parts[1]).Get("source"))
+	data, _ := base64.StdEncoding.DecodeString(js.AsString(source.Get("data")))
+	if m, err := picture.Decode(data); source.Get("media_type") != "image/png" || err != nil || m.Bounds().Size() != image.Pt(2000, 1000) {
+		t.Errorf("%v, %v", source.Get("media_type"), err)
 	}
 }
 

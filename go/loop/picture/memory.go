@@ -117,6 +117,8 @@ func decodedSize(data []byte, format string, config image.Config) int64 {
 		return jpegSize(data, pixels)
 	case "webp":
 		return webPSize(data, pixels)
+	case "avif":
+		return 44*pixels + 64<<20 // the memory of the decoder grows in large steps
 	case "gif":
 		return 5 * pixels // indexes, and colors when a frame does not fill the canvas
 	case "png":
