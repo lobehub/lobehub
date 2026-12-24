@@ -130,10 +130,7 @@ const main = async () => {
     );
   }
 
-  // Passes differ only in their dictionaries, so CI proves the build with the default one.
-  const remaining = process.env.AUTH_BUILD_DEFAULT_LOCALE_ONLY
-    ? []
-    : PRERENDER_LOCALES.filter((locale) => locale !== DEFAULT_PRERENDER_LOCALE);
+  const remaining = PRERENDER_LOCALES.filter((locale) => locale !== DEFAULT_PRERENDER_LOCALE);
   console.log(`\n=== ${remaining.length} locale passes, ${CONCURRENCY} at a time ===`);
 
   let done = 0;
