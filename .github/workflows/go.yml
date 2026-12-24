@@ -99,7 +99,7 @@ jobs:
       - name: Committed copies are current
         run: |
           git add --intent-to-add go packages/proto
-          git diff --exit-code -- go packages/proto || {
+          git diff --exit-code HEAD -- go packages/proto || {
             echo '::error::Run "bun run go:generate" and commit the result.'
             exit 1
           }

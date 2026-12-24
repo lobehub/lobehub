@@ -68,7 +68,7 @@ func run(ctx context.Context, slots business.Slots) error {
 		// The cause can repeat the password.
 		return errors.New("the address of the database is not valid")
 	}
-	defer pool.Close()
+	defer closePool(pool)
 	handler, err := Handler(slots, config.Credentials, pool)
 	if err != nil {
 		return err
@@ -78,6 +78,20 @@ func run(ctx context.Context, slots business.Slots) error {
 		return err
 	}
 	return serve(ctx, listener, handler, defaultTimeouts)
+}
+
+// closePool ends the connections to the database. The pool waits for one that
+// is being opened, however long the database takes, and the process does not.
+func closePool(pool *pgxpool.Pool) {
+	closed := make(chan struct{})
+	go func() {
+		pool.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+	}
 }
 
 // serve cancels requests that take too long. It lets the others finish when ctx

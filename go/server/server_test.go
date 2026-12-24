@@ -112,6 +112,7 @@ func TestTheServiceMayOnlyDoWhatItIsGranted(t *testing.T) {
 	for _, sql := range []string{
 		"SELECT id FROM users",
 		"UPDATE oidc_clients SET enabled = false",
+		"SELECT client_secret FROM oidc_clients",
 	} {
 		if _, err := pool.Exec(t.Context(), sql); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", sql, err)
