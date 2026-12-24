@@ -28,6 +28,18 @@ describe('resolveClaudeThinkingConfig', () => {
       expect(resolve('claude-fable-5', { type: 'disabled' })).toBeUndefined();
     });
 
+    it.each(['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-6'])(
+      'should replace a manual budget with adaptive thinking for %s',
+      (model) => {
+        // These models return a 400 for `thinking.type: 'enabled'`, which is what turning the
+        // reasoning switch on sends.
+        expect(resolve(model, { budget_tokens: 1024, type: 'enabled' })).toEqual({
+          display: 'summarized',
+          type: 'adaptive',
+        });
+      },
+    );
+
     it('should omit disabled thinking when the mapped request model always thinks', () => {
       // A channel may redirect Sonnet 5 (which accepts `disabled`) to Sonnet 5.5 upstream.
       expect(
