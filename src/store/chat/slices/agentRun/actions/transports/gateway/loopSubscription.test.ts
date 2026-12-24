@@ -143,6 +143,68 @@ describe('loop subscription', () => {
     sub.dispose();
   });
 
+  it('reads the view for a call it does not know, and for nothing else', async () => {
+    const { client, sub } = create();
+    const onToolCall = vi.fn();
+    sub.onToolCall = onToolCall;
+    const update = (viewSeq: number, openCalls?: unknown) =>
+      sub.accept(
+        event(
+          frame({
+            entityVersion: viewSeq,
+            eventId: 'e' + viewSeq,
+            payload: { openCalls, status: 'running' },
+            viewSeq,
+          }),
+        ),
+      );
+    const settled = () => new Promise((resolve) => setTimeout(resolve));
+    client.view.mockResolvedValueOnce(base);
+    sub.refresh();
+    await settled();
+    update(5);
+    await settled();
+    expect(client.view).toHaveBeenCalledTimes(1);
+
+    client.view.mockResolvedValueOnce({ ...base, openCalls: [call], viewSeq: 6 });
+    update(6, [call.dispatchId]);
+    // It is part of the answer that is on its way.
+    update(7, [call.dispatchId]);
+    await settled();
+    expect(client.view).toHaveBeenCalledTimes(2);
+    expect(onToolCall.mock.lastCall).toEqual([call]);
+    update(8, [call.dispatchId]);
+    update(9);
+    await settled();
+    expect(client.view).toHaveBeenCalledTimes(2);
+
+    // A view without the call is not asked for again.
+    client.view.mockResolvedValueOnce({ ...base, viewSeq: 10 });
+    update(10, ['answer/1']);
+    await settled();
+    update(11, ['answer/1']);
+    await settled();
+    expect(client.view).toHaveBeenCalledTimes(3);
+    expect(sub.getSnapshot()).toMatchObject({ openCalls: [], status: 'running', viewSeq: 11 });
+
+    // Unless the view could not be read.
+    vi.useFakeTimers();
+    client.view.mockRejectedValue(new Error('unavailable'));
+    update(12, ['answer/2']);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(client.view).toHaveBeenCalledTimes(8);
+    client.view.mockResolvedValue({
+      ...base,
+      openCalls: [{ ...call, dispatchId: 'answer/2' }],
+      viewSeq: 13,
+    });
+    update(13, ['answer/2']);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(client.view).toHaveBeenCalledTimes(9);
+    expect(onToolCall.mock.lastCall?.[0].dispatchId).toBe('answer/2');
+    sub.dispose();
+  });
+
   it('ends the stream when the turn waits for a person, and only then', async () => {
     const { client, sub } = create();
     const onParked = vi.fn();

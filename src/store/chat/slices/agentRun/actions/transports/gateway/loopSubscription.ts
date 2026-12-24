@@ -43,6 +43,8 @@ export class LoopSubscription {
   #attempts = 0;
   #resync = false;
   #waits: boolean;
+  /** Calls the view was read for. Reading it again for the same one brings nothing new. */
+  readonly #sought = new Set<string>();
 
   constructor(
     readonly operationId: string,
@@ -149,6 +151,7 @@ export class LoopSubscription {
         this.#pending = [];
         this.#text = new LoopText();
       }
+      for (const id of this.#projection?.unknownCalls ?? []) this.#sought.add(id);
       this.#projection = new LoopProjection(snapshot);
       this.#text.seed(this.#projection.view, this.emit);
       const pending = this.#pending;
@@ -192,6 +195,7 @@ export class LoopSubscription {
     if (view?.status === 'waiting_for_human' && this.#waits) this.onParked?.();
     for (const call of view?.openCalls ?? [])
       if (call.kind === 'tool_execute') this.onToolCall?.(call);
+    if (this.#projection?.unknownCalls.some((id) => !this.#sought.has(id))) this.refresh();
   }
 
   #notify() {

@@ -2,12 +2,13 @@ import { type LoopViewEvent, loopViewEventSchema, type LoopViewSnapshot } from '
 import { z } from 'zod';
 
 const history = z.object({ historyRev: z.number().int().nonnegative() });
-const turn = z.object({ status: z.string().min(1) });
+const turn = z.object({ openCalls: z.array(z.string()).optional(), status: z.string().min(1) });
 
 /** A projection is valid for exactly one authorized scope and one snapshot. */
 export class LoopProjection {
   readonly #versions = new Map<string, number>();
   readonly #seen = new Set<string>();
+  #announced: string[] = [];
   view: LoopViewSnapshot;
 
   constructor(snapshot: LoopViewSnapshot) {
@@ -15,6 +16,13 @@ export class LoopProjection {
     // their model, their calls or the identity of their request.
     const { attemptId: _attempt, model: _model, provider: _provider, ...shared } = snapshot;
     this.view = snapshot.scope === 'owner' ? snapshot : { ...shared, openCalls: [] };
+  }
+
+  /** The calls a window may run that this view does not have, by dispatch ID. */
+  get unknownCalls(): string[] {
+    return this.#announced.filter(
+      (id) => !this.view.openCalls.some(({ dispatchId }) => dispatchId === id),
+    );
   }
 
   /** A false result asks the caller to replace the base with a fresh snapshot. */
@@ -54,8 +62,10 @@ export class LoopProjection {
         return rev.success && rev.data.historyRev >= this.view.historyRev ? rev.data : undefined;
       }
       case 'turn.updated': {
-        const status = turn.safeParse(event.payload);
-        return status.success ? status.data : undefined;
+        const update = turn.safeParse(event.payload);
+        if (!update.success) return;
+        this.#announced = update.data.openCalls ?? [];
+        return { status: update.data.status };
       }
       case 'result.available': {
         // Fetch the authorized result. The notification does not carry it.
