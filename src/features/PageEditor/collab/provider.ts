@@ -27,6 +27,11 @@ export interface PageCollabFailure {
 /** How long a subscription may wait for the room's first sync before it counts as failed. */
 export const PAGE_ROOM_SYNC_TIMEOUT_MS = 10_000;
 
+// A sync timer that runs this much past its time ran late because the page's own
+// main thread was busy, not because the room was silent: the room's answer may be
+// queued right behind it.
+const SYNC_TIMER_STALL_MS = 1000;
+
 /** The server refused to store the room's page for the plan's per-page character limit. */
 export interface PageCollabCharLimitRefusal {
   actual: number;
@@ -233,10 +238,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
     this.synced = false;
     this.subscribed = false;
     this.subscribedAt = Date.now();
-    clearTimeout(this.syncTimer);
-    this.syncTimer = setTimeout(() => {
-      if (!this.synced) this.fail('sync_timeout');
-    }, PAGE_ROOM_SYNC_TIMEOUT_MS);
+    this.armSyncTimer();
     this.channel?.send({
       crdt: 'loro',
       documentId: this.documentId,
@@ -245,6 +247,17 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
       version: toBase64(this.doc.oplogVersion().encode()),
     });
   };
+
+  // A stalled page gets the room a fresh window instead of failing the join.
+  private armSyncTimer() {
+    clearTimeout(this.syncTimer);
+    const due = Date.now() + PAGE_ROOM_SYNC_TIMEOUT_MS;
+    this.syncTimer = setTimeout(() => {
+      if (this.synced) return;
+      if (Date.now() - due > SYNC_TIMER_STALL_MS) this.armSyncTimer();
+      else this.fail('sync_timeout');
+    }, PAGE_ROOM_SYNC_TIMEOUT_MS);
+  }
 
   // The mux notices a dead socket only after missed heartbeats, minutes later; the
   // browser says at once that it lost the network.
@@ -403,9 +416,11 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
           }
           return;
         }
-        // Not a sync failure: retrying cannot help, the page stays read-only.
+        // Not a sync failure: retrying cannot help, the page stays read-only. Nor is
+        // the room's silence after it.
         const blocked = BLOCKED_REASON[message.code];
         if (blocked) {
+          if (!this.synced) clearTimeout(this.syncTimer);
           this.events.onBlocked?.(blocked);
           return;
         }
