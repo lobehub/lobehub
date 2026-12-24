@@ -5,6 +5,7 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
+import { assertLegacyMessageTargets } from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
 import { assertCanUseAgentRunConversation } from './guards';
@@ -108,6 +109,11 @@ export const clientTaskThreadRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
+        // The client would run the agent itself.
+        await assertLegacyMessageTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [{ agentId: subAgentId, topicId }],
+        );
 
         // 1. Create Thread for isolated task execution
         // Use subAgentId as the thread's agentId (the executing agent)
@@ -218,6 +224,11 @@ export const clientTaskThreadRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
+        // The client would run the agent itself.
+        await assertLegacyMessageTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [{ agentId, topicId }],
+        );
 
         // 1. Create Thread for isolated task execution
         const startedAt = new Date().toISOString();

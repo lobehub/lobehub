@@ -21,6 +21,7 @@ import {
   type ShellWait,
 } from './continuation';
 import { renewCredentialGrants } from './credentialGrants';
+import { withDeviceQuestions } from './deviceQuestion';
 import { handAnswer, keepReply, pollMs, readReply, ToolExecution, wait } from './execution';
 import { answerUnkept, INTERNAL_IDENTIFIER, isUnkept, runInternalCall } from './internalCalls';
 import { returnResult } from './lateResult';
@@ -395,6 +396,14 @@ export class ToolHost {
     let question: McpQuestion | undefined;
     const interaction: McpInteraction = {
       host: (deadline) => this.openQuestions(execution, call, deadline),
+      onDevice: (device, work) =>
+        withDeviceQuestions(
+          store,
+          { ...device, userId: operation.userId },
+          this.openQuestions(execution, call, device.deadline),
+          signal,
+          work,
+        ),
       suspend: (value) => {
         question = value;
       },

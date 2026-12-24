@@ -919,7 +919,7 @@ export class ToolExecutionService {
       !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
-      !context.mcpInteraction && context.operationId && context.assistantMessageId
+      context.operationId && context.assistantMessageId
         ? {
             apiName,
             assistantMessageId: context.assistantMessageId,
@@ -941,37 +941,41 @@ export class ToolExecutionService {
             deadline,
           )
         : undefined;
-    const result = await deviceGateway.executeMcpCall(
-      {
-        apiName,
-        arguments: args,
-        deviceId: target.deviceId,
-        identifier,
-        // Only the token fields of the auth travel to the device
-        params: {
-          ...toGatewayMcpParams(mcpParams),
-          ...(mcpApps && { mcpCall: { mcpApps: true } }),
-          ...(identity && {
-            elicitation: {
-              delegation,
-              identity,
-              deadline,
-              workspaceId: context.workspaceId ?? target.workspaceId,
-              continuation: context.mcpContinuation,
-            },
-          }),
+    const elicitation = identity && {
+      delegation,
+      identity,
+      deadline,
+      workspaceId: context.workspaceId ?? target.workspaceId,
+      continuation: context.mcpContinuation,
+    };
+    const work = () =>
+      deviceGateway.executeMcpCall(
+        {
+          apiName,
+          arguments: args,
+          deviceId: target.deviceId,
+          identifier,
+          // Only the token fields of the auth travel to the device
+          params: {
+            ...toGatewayMcpParams(mcpParams),
+            ...(mcpApps && { mcpCall: { mcpApps: true } }),
+            ...(elicitation && { elicitation }),
+          },
+          // Pin the client resolved for this device, so the call never lands on
+          // one of its clients that cannot run it.
+          clientKinds: target.clientKinds,
+          userId: context.userId!,
+          // Address the workspace device pool when the run is workspace-scoped —
+          // omitting this would route the call to the personal pool and miss an
+          // online workspace-shared device.
+          workspaceId: target.workspaceId,
         },
-        // Pin the client resolved for this device, so the call never lands on
-        // one of its clients that cannot run it.
-        clientKinds: target.clientKinds,
-        userId: context.userId!,
-        // Address the workspace device pool when the run is workspace-scoped —
-        // omitting this would route the call to the personal pool and miss an
-        // online workspace-shared device.
-        workspaceId: target.workspaceId,
-      },
-      context.executionTimeoutMs,
-    );
+        context.executionTimeoutMs,
+      );
+    const result =
+      elicitation && context.mcpInteraction
+        ? await context.mcpInteraction.onDevice(elicitation, work)
+        : await work();
 
     const existingToolMessageId =
       context.serverDB && context.userId && context.assistantMessageId

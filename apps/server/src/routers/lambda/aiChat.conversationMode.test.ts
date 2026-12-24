@@ -124,4 +124,27 @@ describe('local execution conversation mode contract', () => {
     await caller().sendMessageInServer({ ...input(), agentId: 'agent-1' });
     expect(savePair).toHaveBeenCalledTimes(1);
   });
+
+  it('stores a question to an agent that is mentioned directly in a topic bound to Go', async () => {
+    resolveMode.mockImplementation(
+      async (_id: string, _mode: string, validate?: (metadata: object) => void) => {
+        validate?.({ harness: 'go-v1' });
+        return 'agent';
+      },
+    );
+    agentPolicy.mockResolvedValue({ model: 'gpt-4o' });
+    const mention = {
+      ...input(),
+      agentId: 'agent-1',
+      newAssistantMessage: { agentId: 'agent-2', model: 'gpt-4o', provider: 'openai' },
+    };
+    await caller().sendMessageInServer(mention);
+    expect(savePair).toHaveBeenCalledTimes(1);
+
+    // A member of a group answers in the conversation itself.
+    await expect(
+      caller().sendMessageInServer({ ...mention, groupId: 'group-1' }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(savePair).toHaveBeenCalledTimes(1);
+  });
 });

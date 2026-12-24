@@ -234,6 +234,9 @@ export const aiChatRouter = router({
               )
             ).agentId
           : replyId;
+      // An agent that is mentioned directly answers in a thread of its own, which
+      // picks its engine. Only the question and the place of the answer are stored here.
+      const directMention = !!replyAgentId && !rawInput.groupId;
       const input = {
         ...rawInput,
         agentId: context.agentId ?? undefined,
@@ -271,10 +274,11 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
-        await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
-          topicId: input.newTopic.id,
-          userMessageId: input.newUserMessage.id,
-        });
+        if (!directMention)
+          await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
+            topicId: input.newTopic.id,
+            userMessageId: input.newUserMessage.id,
+          });
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (
@@ -290,7 +294,8 @@ export const aiChatRouter = router({
           () => {
             const payload = {
               agentId: input.agentId,
-              creationContext: 'admitted-turn' as const,
+              // Without a turn of its own, the topic takes the engine its agent is set to.
+              creationContext: directMention ? undefined : ('admitted-turn' as const),
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,
@@ -346,15 +351,17 @@ export const aiChatRouter = router({
         .resolveConversationMode(
           topicId,
           defaultMode,
-          // A just-created topic is already a write, so it cannot be retried.
-          input.newTopic
-            ? assertLegacyTopic
-            : (metadata) =>
-                assertLegacyTopic(metadata, {
-                  agentId: input.agentId,
-                  topicId: input.topicId,
-                  userMessageId: input.newUserMessage.id,
-                }),
+          directMention
+            ? undefined
+            : // A just-created topic is already a write, so it cannot be retried.
+              input.newTopic
+              ? assertLegacyTopic
+              : (metadata) =>
+                  assertLegacyTopic(metadata, {
+                    agentId: input.agentId,
+                    topicId: input.topicId,
+                    userMessageId: input.newUserMessage.id,
+                  }),
         )
         .catch(async (error) => {
           // Only a topic bound to Go pays for this read.

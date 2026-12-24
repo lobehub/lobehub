@@ -4,13 +4,16 @@
  *
  * Runs like start/parity.integration.test.ts.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
+import { buildLlmRelayChannelId, llmRelayChannelScope } from '@lobechat/agent-gateway-client';
 import { countRequestPayloadTokens } from '@lobechat/context-engine';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
+import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
 import { and, asc, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TopicModel } from '@/database/models/topic';
 import {
@@ -21,18 +24,33 @@ import {
   messages,
   threads,
   topics,
+  userInstalledPlugins,
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
+import { aiChatRouter } from '@/server/routers/lambda/aiChat';
+import { mcpElicitationRouter } from '@/server/routers/lambda/mcpElicitation';
+import { messageRouter } from '@/server/routers/lambda/message';
 import { AiAgentService } from '@/server/services/aiAgent';
 import {
   listFollowUps,
   queueFollowUp,
   withdrawFollowUp,
 } from '@/server/services/aiAgent/steerQueue/followUps';
+import { deviceGateway } from '@/server/services/deviceGateway';
+import { HeterogeneousAgentService } from '@/server/services/heterogeneousAgent';
+import * as deviceTunnel from '@/server/services/mcp/deviceTunnel';
 
+import {
+  createProducerElicitationHost,
+  DeviceMcpRuntime,
+  mcpInvocationFingerprint,
+  McpInvocationRegistry,
+  runProducedMcpCall,
+} from '../../../../../../packages/device-mcp/src';
 import { openVendor } from '../start/vendor.testHelper';
 import { openWorker } from '../start/worker.testHelper';
 import { contextSummary, previewContext } from './context';
@@ -42,6 +60,13 @@ import { turnServices } from './services';
 import { turnSnapshot } from './view';
 
 const { database } = vi.hoisted(() => {
+  const { privateKey } = process
+    .getBuiltinModule('node:crypto')
+    .generateKeyPairSync('rsa', { modulusLength: 2048 });
+  // An external agent signs in with a token of its run.
+  process.env.JWKS_KEY = JSON.stringify({
+    keys: [{ ...privateKey.export({ format: 'jwk' }), alg: 'RS256', kid: 'test' }],
+  });
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
@@ -404,6 +429,501 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
         expect(expected.result).toContain(outcome === 'submitted' ? 'saved' : 'skipped');
         expect(await play('go-v1', outcome)).toEqual(expected);
       });
+  });
+
+  describe('an MCP server on the computer of the user', () => {
+    const questions = mcpElicitationRouter.createCaller({ userId } as never);
+    const mcpServer = {
+      args: [
+        fileURLToPath(
+          new URL(
+            '../../../../../../src/libs/mcp/__tests__/fixtures/legacyElicitationStdio.mjs',
+            import.meta.url,
+          ),
+        ),
+      ],
+      command: process.execPath,
+      name: 'asker',
+      type: 'stdio' as const,
+    };
+    const runtime = new DeviceMcpRuntime({
+      getMediaUrl: async (key) => key,
+      uploadMedia: async () => undefined,
+    });
+    afterEach(() => void vi.restoreAllMocks());
+    afterAll(() => runtime.dispose());
+
+    /** Runs a call as the computer does. Only the way there is left out. */
+    const onComputer: typeof deviceGateway.executeMcpCall = async (call) => {
+      const elicitation = call.params.elicitation as McpElicitationCall | undefined;
+      const { content, state, success } = elicitation
+        ? await runProducedMcpCall({
+            call: elicitation,
+            execute: () =>
+              runtime.runTool(mcpServer, call.apiName, call.arguments, {
+                interaction: {
+                  host: createProducerElicitationHost(elicitation, {
+                    requestInput: (input) => questions.legacyRequest(input) as never,
+                  }),
+                  signal: AbortSignal.timeout(elicitation.deadline - Date.now()),
+                },
+              }),
+            fingerprint: mcpInvocationFingerprint(mcpServer, call.apiName, call.arguments),
+            invocations: new McpInvocationRegistry(),
+            producerId: randomUUID(),
+            scope: 'computer',
+            server: { beginProducer: (input) => questions.beginProducer(input) },
+          })
+        : await runtime.runTool(mcpServer, call.apiName, call.arguments, {});
+      return { content, state, success };
+    };
+
+    const play = async (engine: 'go-v1' | 'legacy', actions: ('accept' | 'decline')[]) => {
+      await setUp(engine);
+      await db.insert(userInstalledPlugins).values({
+        customParams: { mcp: mcpServer },
+        identifier: 'asker',
+        manifest: {
+          api: [
+            { description: 'Asks.', name: 'form', parameters: { properties: {}, type: 'object' } },
+          ],
+          identifier: 'asker',
+          meta: { title: 'Asker' },
+        } as never,
+        type: 'customPlugin',
+        userId,
+      });
+      await db
+        .update(agents)
+        .set({ plugins: ['asker'] })
+        .where(eq(agents.id, agentId));
+      vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+      vi.spyOn(deviceTunnel, 'findPersonalMcpDevice').mockResolvedValue({
+        clientKinds: ['cli'],
+        deviceId: 'computer',
+      });
+      const sent = vi.spyOn(deviceGateway, 'executeMcpCall').mockImplementation(onComputer);
+      sent.mockClear();
+      const activate = {
+        args: { identifiers: ['asker'] },
+        id: 'call_0',
+        name: 'lobe-activator____activateTools',
+      };
+      vendor.plan([
+        { calls: [activate] },
+        { calls: [{ args: {}, id: 'call_1', name: 'asker____form' }] },
+        { text: 'I can write.' },
+      ]);
+      await new AiAgentService(db, userId).execAgent({
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1'],
+        interactiveStart: true,
+        prompt: 'What can you do?',
+        trigger: 'chat',
+        userInterventionConfig: { approvalMode: 'headless' },
+      });
+      const shown = [];
+      for (const action of actions) {
+        const [question] = await vi.waitFor(async () => {
+          const pending = await questions.pending({ topicId });
+          expect(pending).toHaveLength(1);
+          expect(pending[0].resolving).toBe(false);
+          return pending;
+        }, wait);
+        const { apiName, identifier, requests, serverName, toolCallId } = question;
+        shown.push({ apiName, identifier, requests, serverName, toolCallId });
+        const content = { label: `answer ${shown.length}` };
+        await questions.resolve({
+          itemId: question.id,
+          resolutionRequestId: randomUUID(),
+          responses: { input: { action, ...(action === 'accept' && { content }) } },
+        });
+      }
+      await asked(3);
+      await vi.waitFor(async () => {
+        const runs = await db
+          .select({ status: agentOperations.status })
+          .from(agentOperations)
+          .where(eq(agentOperations.userId, userId));
+        expect(runs.map(({ status }) => status)).toEqual(['done']);
+      }, wait);
+      expect(await questions.pending({ topicId })).toEqual([]);
+      expect(sent).toHaveBeenCalledOnce();
+      return {
+        request: body(2).messages.at(-1),
+        result: (await rows()).findLast(({ role }) => role === 'tool')!.content,
+        shown,
+      };
+    };
+
+    for (const [name, actions, result] of [
+      ['answers', ['accept', 'accept'], 'saved:answer 2'],
+      ['declines', ['decline'], 'decline'],
+    ] as const)
+      it(`asks a user who ${name}`, async () => {
+        const expected = await play('legacy', [...actions]);
+        expect(expected.result).toBe(result);
+        expect(await play('go-v1', [...actions])).toEqual(expected);
+      });
+  });
+
+  describe('an agent that is mentioned directly', () => {
+    const [mentionedId, externalId] = ['agt_mentioned', 'agt_external'];
+    const user = { userId } as never;
+    const [chat, run, message] = [
+      aiChatRouter.createCaller(user),
+      aiAgentRouter.createCaller(user),
+      messageRouter.createCaller(user),
+    ];
+    const settled = () =>
+      vi.waitFor(async () => {
+        const runs = await db
+          .select({ status: agentOperations.status })
+          .from(agentOperations)
+          .where(eq(agentOperations.userId, userId));
+        expect(
+          runs.map(({ status }) => status),
+          worker.log.slice(-5).join(''),
+        ).not.toContain('running');
+      }, wait);
+    const say = async (prompt: string) => {
+      await new AiAgentService(db, userId).execAgent({
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1'],
+        interactiveStart: true,
+        prompt,
+        trigger: 'chat',
+        userInterventionConfig: { approvalMode: 'headless' },
+      });
+    };
+    /** Stores the question and the place for the answer, as the client does first. */
+    const ask = (id: string, content: string) =>
+      chat.sendMessageInServer({
+        agentId,
+        newAssistantMessage: { agentId: id, ...model },
+        newUserMessage: { content },
+        topicId,
+      });
+    const prepare = async (engine: 'go-v1' | 'legacy') => {
+      await setUp(engine);
+      await db.insert(agents).values([
+        {
+          ...model,
+          chatConfig: { enableAgentMode: true },
+          id: mentionedId,
+          plugins: [],
+          systemRole: 'You name colors.',
+          title: 'Colors',
+          userId,
+        },
+        {
+          agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+          id: externalId,
+          title: 'Coder',
+          // The prompt lists the other agents by the time of their last change.
+          updatedAt: new Date('2026-01-01'),
+          userId,
+        },
+      ]);
+    };
+    /** What both engines have to leave behind, without IDs and times. */
+    const outcome = async () => {
+      const found = await rows();
+      const at = (id: string | null) => found.findIndex((row) => row.id === id);
+      const stored = await db.select().from(threads).where(eq(threads.topicId, topicId));
+      const runs = await db
+        .select()
+        .from(agentOperations)
+        .where(eq(agentOperations.userId, userId))
+        .orderBy(asc(agentOperations.createdAt));
+      return {
+        messages: found.map(({ agentId, content, parentId, role, threadId }) => ({
+          agentId,
+          content,
+          parent: at(parentId),
+          role,
+          thread: stored.findIndex(({ id }) => id === threadId),
+        })),
+        requests: vendor.requests.map(({ body }) =>
+          JSON.parse(body.replaceAll(/sent_at time=\\"[^"]+"/g, 'sent_at')),
+        ),
+        runs: runs.map(({ agentId, parentOperationId, status, threadId, trigger }) => ({
+          agentId,
+          parentOperationId,
+          status,
+          thread: stored.findIndex(({ id }) => id === threadId),
+          trigger,
+        })),
+        threads: stored.map(({ agentId, metadata, sourceMessageId, status, title, type }) => ({
+          agentId,
+          source: at(sourceMessageId),
+          status,
+          title,
+          totalLlmCalls: metadata?.totalLlmCalls,
+          totalSteps: metadata?.totalSteps,
+          totalTokens: metadata?.totalTokens,
+          type,
+        })),
+      };
+    };
+    const answered = (threadId: string) =>
+      vi.waitFor(async () => {
+        const task = await run.getSubAgentTaskStatus({ threadId });
+        expect(task.status, JSON.stringify(task)).toBe('completed');
+        return task.result!;
+      }, wait);
+    const mention = async (id: string, content: string) => {
+      const pair = await ask(id, content);
+      const task = await run.execSubAgentTask({
+        agentId: id,
+        instruction: content,
+        // A window with a provider of its own offers it for any mention.
+        llmExecutor: { capabilities: [], clientId: 'window', providers: ['ollama'] },
+        llmRelayChannel: buildLlmRelayChannelId(
+          userId,
+          `${llmRelayChannelScope()}-${randomUUID()}`,
+        ),
+        parentMessageId: pair.assistantMessageId,
+        parentOperationId: 'op_of_the_tab',
+        title: content,
+        topicId,
+      });
+      expect(task).toMatchObject({ success: true });
+      return { ...task, shownId: pair.assistantMessageId };
+    };
+
+    /** Shows the answer in the conversation, as the client does last. */
+    const show = (id: string, content: string) =>
+      message.update({ agentId, id, topicId, value: { content } });
+    /** One engine after the other, with the same script. */
+    const compare = async (play: (engine: 'go-v1' | 'legacy') => ReturnType<typeof outcome>) => {
+      const expected = await play('legacy');
+      expect(await play('go-v1')).toEqual(expected);
+      return expected;
+    };
+
+    it('answers in a thread of its own, and the conversation goes on after it', async () => {
+      const { messages: found, threads: stored } = await compare(async (engine) => {
+        await prepare(engine);
+        vendor.plan([{ text: 'I can write.' }, { text: 'Red.' }, { text: 'Blue is calm.' }]);
+        await say('What can you do?');
+        await settled();
+        const task = await mention(mentionedId, 'Name a color.');
+        expect(task.engine).toBe(engine === 'go-v1' ? engine : undefined);
+        const answer = await answered(task.threadId);
+        await show(task.shownId, answer);
+        await settled();
+        await say('And blue?');
+        await settled();
+        return outcome();
+      });
+      expect(found.map(({ content, parent, thread }) => [content, parent, thread])).toEqual([
+        ['What can you do?', -1, -1],
+        ['I can write.', 0, -1],
+        ['Name a color.', 1, -1],
+        ['Red.', 2, -1],
+        ['Name a color.', -1, 0],
+        ['Red.', 4, 0],
+        ['And blue?', 3, -1],
+        ['Blue is calm.', 6, -1],
+      ]);
+      expect(stored).toMatchObject([{ agentId: mentionedId, source: 3, status: 'completed' }]);
+    });
+
+    it('may be asked while the conversation is answered', async () => {
+      await compare(async (engine) => {
+        await prepare(engine);
+        const { promise, resolve } = Promise.withResolvers<void>();
+        vendor.plan([
+          { calls: [listSkills], hold: promise },
+          { text: 'Red.' },
+          { text: 'I can write.' },
+          { text: 'Blue is calm.' },
+        ]);
+        await say('What can you do?');
+        await asked(1);
+        const { shownId, threadId } = await mention(mentionedId, 'Name a color.');
+        await show(shownId, await answered(threadId));
+        resolve();
+        await settled();
+        await say('And blue?');
+        await settled();
+        const { requests, ...left } = await outcome();
+        // The previous engine reads the conversation again before each step. A
+        // turn goes on with what it has, and the next one sees the rest.
+        const [first, mentioned, , next] = requests;
+        return { ...left, requests: [first, mentioned, next] };
+      });
+    });
+
+    it('runs an external agent on the previous engine, and the conversation goes on', async () => {
+      await compare(async (engine) => {
+        await prepare(engine);
+        vendor.plan([{ text: 'Blue is calm.' }]);
+        const pair = await chat.sendMessageInServer({
+          agentId,
+          newAssistantMessage: { agentId: externalId, provider: 'claude-code' },
+          newUserMessage: { content: 'Look at the code.' },
+          topicId,
+        });
+        // The desktop runs it in this thread, and stores what it says itself.
+        const task = await run.createClientTaskThread({
+          agentId: externalId,
+          assistantMessage: { provider: 'claude-code' },
+          instruction: 'Look at the code.',
+          parentMessageId: pair.assistantMessageId,
+          title: 'Look at the code.',
+          topicId,
+        });
+        const { threadId } = task;
+        await message.createMessage({
+          agentId: externalId,
+          content: 'It is fine.',
+          parentId: task.assistantMessageId,
+          role: 'assistant',
+          threadId,
+          topicId,
+        });
+        await run.updateClientTaskThreadStatus({
+          completionReason: 'done',
+          resultContent: 'It is fine.',
+          threadId,
+        });
+        await say('And blue?');
+        await settled();
+        return outcome();
+      });
+    });
+
+    /** Queued in the database, so that no computer has to take it. */
+    const hostExternal = () => {
+      const hosted = { delivery: 'inbox', externalAgentId: 'dot', type: 'external' };
+      return db
+        .update(agents)
+        .set({
+          agencyConfig: { heterogeneousProvider: hosted as never },
+          updatedAt: new Date('2026-01-01'),
+        })
+        .where(eq(agents.id, externalId));
+    };
+    /** What the computer of an external agent reports. */
+    const reports = ({
+      assistantMessageId,
+      operationId,
+    }: {
+      assistantMessageId: string;
+      operationId: string;
+    }) => {
+      const external = new HeterogeneousAgentService(db, userId);
+      const run = {
+        agentType: 'claude-code' as const,
+        assistantMessageId,
+        operationId,
+        topicId,
+      };
+      return {
+        ends: () => external.heteroFinish({ ...run, result: 'success' }),
+        says: (content: string) =>
+          external.heteroIngest({
+            ...run,
+            events: [
+              {
+                data: { chunkType: 'text', content },
+                operationId,
+                stepIndex: 0,
+                timestamp: Date.now(),
+                type: 'stream_chunk',
+              },
+            ],
+          }),
+      };
+    };
+
+    it('runs an external agent that reports to the server, and the conversation goes on', async () => {
+      await compare(async (engine) => {
+        await prepare(engine);
+        await hostExternal();
+        vendor.plan([{ text: 'I can write.' }, { text: 'Blue is calm.' }]);
+        await say('What can you do?');
+        await settled();
+        const task = await mention(externalId, 'Look at the code.');
+        expect(task.engine).toBeUndefined();
+        await reports(task).says('It is fine.');
+        await reports(task).ends();
+        await show(task.shownId, await answered(task.threadId));
+        await say('And blue?');
+        await settled();
+        return outcome();
+      });
+    });
+
+    it('lets an external agent go on in its thread while the conversation is answered', async () => {
+      await compare(async (engine) => {
+        await prepare(engine);
+        await hostExternal();
+        const { promise, resolve } = Promise.withResolvers<void>();
+        vendor.plan([{ hold: promise, text: 'I can write.' }]);
+        const task = await mention(externalId, 'Look at the code.');
+        await reports(task).says('It is fine.');
+        await reports(task).ends();
+        await show(task.shownId, await answered(task.threadId));
+        await say('What can you do?');
+        await asked(1);
+
+        const more = await new AiAgentService(db, userId).execAgent({
+          agentId: externalId,
+          appContext: { threadId: task.threadId, topicId },
+          clientCapabilities: ['go-v1'],
+          interactiveStart: true,
+          prompt: 'And the tests?',
+          trigger: 'chat',
+        });
+        await reports(more).says('They pass.');
+        await reports(more).ends();
+        expect((await rows()).map(({ content }) => content)).toContain('They pass.');
+        resolve();
+        await settled();
+        return outcome();
+      });
+    });
+
+    it('is the only one that the previous engine lets into the conversation', async () => {
+      await prepare('go-v1');
+      const question = {
+        agentId,
+        newAssistantMessage: model,
+        newUserMessage: { content: 'What can you do?' },
+        topicId,
+      };
+      const refused = { code: 'PRECONDITION_FAILED' };
+      await expect(chat.sendMessageInServer(question)).rejects.toMatchObject(refused);
+      // A client that would run the mentioned agent by itself.
+      await expect(
+        run.createClientTaskThread({
+          agentId: mentionedId,
+          instruction: 'Name a color.',
+          parentMessageId: (await ask(mentionedId, 'Name a color.')).assistantMessageId,
+          topicId,
+        }),
+      ).rejects.toMatchObject(refused);
+      expect(await db.select().from(threads).where(eq(threads.topicId, topicId))).toEqual([]);
+    });
+
+    it('can be the first one that a new conversation asks', async () => {
+      await prepare('go-v1');
+      const chatConfig = { enableAgentMode: true, newTopicHarness: 'go-v1' as const };
+      await db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
+      const { topicId: created } = await chat.sendMessageInServer({
+        agentId,
+        newAssistantMessage: { agentId: mentionedId, ...model },
+        newTopic: { title: 'New' },
+        newUserMessage: { content: 'Name a color.' },
+      });
+      const [topic] = await db.select().from(topics).where(eq(topics.id, created));
+      expect(topic.metadata?.harness).toBe('go-v1');
+    });
   });
 
   it('ends and leaves nothing behind when its conversation is deleted', async () => {

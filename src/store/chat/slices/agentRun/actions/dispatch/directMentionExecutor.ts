@@ -109,7 +109,6 @@ export const executeDirectMention = async (
           // The full-record panel resolves the thread's agent from this list.
           void get().refreshThreads();
           // Follow the child live, so its thread fills in as it streams.
-          if (!dispatch.token) return;
           stopWatching = get().watchSubAgentRun({
             assistantMessageId: dispatch.assistantMessageId,
             context: {
@@ -118,6 +117,7 @@ export const executeDirectMention = async (
               threadId: dispatch.threadId,
               topicId,
             },
+            engine: dispatch.engine,
             operationId: dispatch.operationId,
             token: dispatch.token,
           });

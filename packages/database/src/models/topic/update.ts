@@ -9,6 +9,7 @@ import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
 import { carriedOwnedWorktrees, withOwnedWorktreeClaim } from './ownedWorktree';
+import { withChildOperation } from './runningOperation';
 import type { TopicMetadataPatch, TopicUpdateOptions } from './types';
 import { topicWriteTime } from './writeTime';
 
@@ -301,14 +302,20 @@ export const updateMetadata = async (
         : metadata.onboardingSession;
 
     const { conversationMode: _ignoredMode, ...writable } = withoutBranch(metadata);
+    const live = existing.metadata?.runningOperation;
+    const claim = writable.runningOperation;
     const mergedMetadata = withOwnedWorktreeClaim({
       ...existing.metadata,
       ...writable,
       ...(existing.metadata?.harness === 'go-v1' && { harness: 'go-v1' }),
-      // Only the turn that takes the branch may take over the mark of another.
-      ...(existing.metadata?.runningOperation?.engine === 'go-v1' &&
+      // Only the turn that takes the branch may take over the mark of another. A
+      // run of the previous engine in a thread is named next to it, or its output is dropped.
+      ...(live?.engine === 'go-v1' &&
         !options?.loopBranch && {
-          runningOperation: existing.metadata.runningOperation,
+          runningOperation:
+            claim?.threadId && claim.operationId !== live.operationId
+              ? withChildOperation(live, claim)
+              : live,
         }),
       ...(mergedOnboardingSession && { onboardingSession: mergedOnboardingSession }),
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a

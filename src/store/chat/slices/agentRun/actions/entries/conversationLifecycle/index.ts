@@ -435,7 +435,7 @@ export class ConversationLifecycleActionImpl {
       context = { ...context, topicId: undefined };
     }
 
-    const { boundTopic, go, unavailable } = await resolveSendHarness(this.#get, context);
+    const { boundTopic, go, unavailable } = await resolveSendHarness(this.#get, context, agentId);
     const topicBinding = applyTopicDeviceBinding(
       {
         agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
@@ -476,10 +476,7 @@ export class ConversationLifecycleActionImpl {
       workspaceScoped,
     });
 
-    if (
-      unavailable ||
-      (go && (directMentionRoute || runtimeType !== 'gateway' || onlyAddUserMessage))
-    ) {
+    if (unavailable || (go && (runtimeType !== 'gateway' || onlyAddUserMessage))) {
       const key = unavailable ? 'runHarness.unavailable' : 'runHarness.unsupported';
       showSendErrorInContext(this.#get(), context, t(key, { ns: 'chat' }));
       if (inputEditorData) targetInputEditor?.setJSONState(inputEditorData);
