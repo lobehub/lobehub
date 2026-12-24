@@ -21,10 +21,7 @@ interface Fixture {
   root: string;
   /** What the provider got, by the ID of the call. */
   sent: Record<string, string>;
-  states: Record<
-    string,
-    { index?: Record<string, unknown>; latest: LatestTrace; snapshot?: string }
-  >;
+  states: Record<string, { latest: LatestTrace; snapshot?: string }>;
 }
 
 const directory = path.join(import.meta.dirname, '__fixtures__');
@@ -51,13 +48,6 @@ export class MemoryObjects {
     return file;
   }
 
-  async listFileKeys(prefix: string, limit = 1000, startAfter = '') {
-    return [...this.files.keys()]
-      .filter((key) => key.startsWith(prefix) && key > startAfter)
-      .sort()
-      .slice(0, limit);
-  }
-
   putJson(key: string, value: unknown) {
     this.files.set(key, Buffer.from(JSON.stringify(value)));
   }
@@ -65,13 +55,12 @@ export class MemoryObjects {
 
 export function openFixture(name: string, state = 'finished') {
   const fixture = readFixture(name);
-  const { index, latest, snapshot } = fixture.states[state];
+  const { latest, snapshot } = fixture.states[state];
   const recordings = new MemoryObjects();
   const snapshots = new MemoryObjects();
   for (const [name, bytes] of Object.entries(fixture.objects))
     recordings.files.set(fixture.root + name, Buffer.from(bytes, 'base64'));
   recordings.putJson(`${fixture.root}latest.json`, latest);
-  for (const [key, entry] of Object.entries(index ?? {})) recordings.putJson(key, entry);
   if (snapshot) snapshots.files.set(fixture.path, Buffer.from(snapshot, 'base64'));
 
   const synthetic = fixture.operationId === 'op';
