@@ -3,11 +3,13 @@ package server_test
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -87,16 +89,18 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 
 	t.Run("a second signal stops at once", func(t *testing.T) {
 		p := launch(t, binary, db.URL)
+		answered := make(chan error, 1)
 		go func() {
 			r, _ := http.NewRequest(http.MethodPost, p.address+"/lobehub.cloud/wait", nil)
 			r.Header.Set("Authorization", "Bearer "+token)
-			if answer, err := http.DefaultClient.Do(r); err == nil {
+			answer, err := http.DefaultClient.Do(r)
+			if err == nil {
 				_ = answer.Body.Close()
+				err = errors.New(answer.Status)
 			}
+			answered <- err
 		}()
-		if line, err := p.stdout.ReadString('\n'); err != nil || line != "waiting\n" {
-			t.Fatalf("got %q, %v", line, err)
-		}
+		p.waiting(t, answered)
 		p.signal(t)
 		// The first signal is handled when the port is closed.
 		for deadline := time.Now().Add(shutdownLimit); ; time.Sleep(10 * time.Millisecond) {
@@ -171,6 +175,26 @@ func launch(t *testing.T, binary, databaseURL string) process {
 	return p
 }
 
+// waiting returns when the program has the request that it never answers.
+func (p process) waiting(t *testing.T, answered <-chan error) {
+	t.Helper()
+	line := make(chan string, 1)
+	go func() {
+		text, _ := p.stdout.ReadString('\n')
+		line <- text
+	}()
+	select {
+	case got := <-line:
+		if got != "waiting\n" {
+			t.Fatalf("got %q", got)
+		}
+	case err := <-answered:
+		t.Fatalf("the request did not wait: %v", err)
+	case <-time.After(shutdownLimit):
+		t.Fatal("the request did not arrive")
+	}
+}
+
 func (p process) signal(t *testing.T) {
 	t.Helper()
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -213,7 +237,7 @@ func buildDeployment(t *testing.T) string {
 	}
 	text := "module example.com/deployment\n" + strings.TrimPrefix(string(mod), name) +
 		"\nrequire github.com/lobehub/lobehub/go v0.0.0\n" +
-		"\nreplace github.com/lobehub/lobehub/go => " + root + "\n"
+		"\nreplace github.com/lobehub/lobehub/go => " + strconv.Quote(root) + "\n"
 	dir := t.TempDir()
 	check(os.WriteFile(filepath.Join(dir, "go.mod"), []byte(text), 0o600))
 	check(os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600))

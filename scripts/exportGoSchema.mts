@@ -8,17 +8,19 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const [schema = 'packages/database/src/schemas', target = 'go/schema.sql'] = process.argv.slice(2);
 const root = process.cwd();
-const out = mkdtempSync(path.join(tmpdir(), 'go-schema-'));
+// Not in the temp directory: on Windows it can be on another drive, with no relative path to it.
+const out = mkdtempSync(path.join(root, 'node_modules/.go-schema-'));
 
 try {
   execFileSync(
-    path.join(root, 'node_modules/.bin/drizzle-kit'),
+    process.execPath,
     [
+      // Not the link in `.bin`, which is a shell script that Windows cannot run.
+      path.join(root, 'node_modules/drizzle-kit/bin.cjs'),
       'generate',
       '--dialect=postgresql',
       `--schema=./${schema}`,

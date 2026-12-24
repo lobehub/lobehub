@@ -159,11 +159,14 @@ func with(t testing.TB, address, database, role string) string {
 	u, err := url.Parse(address)
 	check(t, err)
 	u.Path = "/" + database
+	query := u.Query()
+	// Either of them would win over the path.
+	query.Del("database")
+	query.Del("dbname")
 	if role != "" {
-		query := u.Query()
 		query.Set("role", role)
-		u.RawQuery = query.Encode()
 	}
+	u.RawQuery = query.Encode()
 	return u.String()
 }
 
