@@ -640,8 +640,9 @@ const AgentViewAllPage = memo(() => {
         aria-label={t('navPanel.searchAgent')}
         placeholder={t('navPanel.searchAgent')}
         size={controlSize}
-        style={mobile ? { flex: 1, minWidth: 0 } : { flex: '0 1 200px', minWidth: 0 }}
+        style={mobile ? { flex: 1, minWidth: 0 } : { minWidth: 0, width: 200 }}
         value={keyword}
+        variant={'filled'}
         onChange={(e) => setKeyword(e.target.value)}
       />
       {/* Private and shared rows only exist side by side inside a workspace. */}
@@ -657,9 +658,10 @@ const AgentViewAllPage = memo(() => {
   );
 
   return (
-    <Flexbox flex={1} height={'100%'}>
+    <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }} width={'100%'}>
       <NavHeader
-        styles={{ right: { gap: 8, minWidth: 0 } }}
+        // The search box gives up width first on a narrow window, not the title.
+        styles={{ left: { flex: 'none' }, right: { gap: 8, minWidth: 0 } }}
         left={
           <Text style={{ paddingInlineStart: 4 }} weight={500}>
             {t('agentViewAll.title')}
