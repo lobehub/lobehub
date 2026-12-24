@@ -210,7 +210,7 @@ const HeterogeneousChatInput = memo(() => {
   // instead of failing at dispatch time.
   const isDeviceExecution = executionTarget === 'device' && !!agencyConfig?.boundDeviceId;
 
-  const { status, refresh } = useRemoteAgentDeviceGuard({
+  const { deviceName, status, refresh } = useRemoteAgentDeviceGuard({
     agentId,
     enabled: isDeviceExecution,
     topicId: scopeTopicId,
@@ -241,6 +241,7 @@ const HeterogeneousChatInput = memo(() => {
   const renderDeviceGuard = () => {
     if (!deviceBlocked) return null;
 
+    const device = deviceName || t('heteroAgent.executionTarget.unknownDevice');
     let title: string;
     let desc: string;
 
@@ -248,14 +249,14 @@ const HeterogeneousChatInput = memo(() => {
       title = t('platformAgent.deviceGuard.noDevice.title');
       desc = t('platformAgent.deviceGuard.noDevice.desc');
     } else if (status === 'device-offline') {
-      title = t('platformAgent.deviceGuard.deviceOffline.title');
+      title = t('platformAgent.deviceGuard.deviceOffline.title', { name: device });
       desc = t('platformAgent.deviceGuard.deviceOffline.desc');
     } else {
       // `platform-unavailable` only arises for remote-typed agents (the guard's
       // capability check), so providerType is always set here — fall back safely.
       const name = (providerType && HETEROGENEOUS_TYPE_LABELS[providerType]) || providerType || '';
-      title = t('platformAgent.deviceGuard.platformUnavailable.title', { name });
-      desc = t('platformAgent.deviceGuard.platformUnavailable.desc', { name });
+      title = t('platformAgent.deviceGuard.platformUnavailable.title', { device, name });
+      desc = t('platformAgent.deviceGuard.platformUnavailable.desc');
     }
 
     return (
@@ -268,7 +269,11 @@ const HeterogeneousChatInput = memo(() => {
               {t('platformAgent.deviceGuard.refresh')}
             </Button>
             <Button size={'small'} variant={'primary'} onClick={goToAgentProfile}>
-              {t('platformAgent.deviceGuard.configure')}
+              {t(
+                status === 'no-device'
+                  ? 'platformAgent.deviceGuard.configure'
+                  : 'platformAgent.deviceGuard.changeDevice',
+              )}
             </Button>
           </Flexbox>
         }
