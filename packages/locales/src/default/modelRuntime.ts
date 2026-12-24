@@ -75,6 +75,8 @@ export default {
     'The model provider returned an empty response. This request cost ${{credits}}. Retrying may incur a similar cost, or you can switch models.',
   ModelRefusal:
     'The model declined to answer this request. Try rephrasing it or choose another model.',
+  ModelOutputLimitReached:
+    'The model used up its output limit on thinking and stopped before writing an answer. Retrying as is will likely stop the same way and use the same tokens again. Try a lower reasoning effort or split the work into smaller requests. If you set an output limit for this agent, you can also raise it.',
   ModelNotFound:
     'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API key or adjusting your access permissions.',
   NoAvailableChannel:

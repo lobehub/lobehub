@@ -399,6 +399,13 @@ export const AgentRuntimeErrorType = {
    */
   ModelEmptyCompletion: 'ModelEmptyCompletion',
   /**
+   * The output-token limit ended the turn before the model wrote any answer,
+   * usually because thinking used up the whole limit. Separate from
+   * ModelEmptyCompletion because the user can act on it (lower the reasoning
+   * effort, raise the limit), while an unchanged retry burns the same tokens.
+   */
+  ModelOutputLimitReached: 'ModelOutputLimitReached',
+  /**
    * The model explicitly refused an otherwise empty completion. This stays
    * separate from ModelEmptyCompletion so users receive an actionable refusal
    * message and operations can distinguish intentional provider behavior from

@@ -978,6 +978,22 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider explicitly refused to produce an otherwise empty completion.',
   },
+  [AgentRuntimeErrorType.ModelOutputLimitReached]: {
+    code: AgentRuntimeErrorType.ModelOutputLimitReached,
+    numericId: 8016,
+    category: 'provider',
+    severity: 'warning',
+    // The default limit is ours (`stepOutputCap`), so the fix is too.
+    attribution: 'harness',
+    httpStatus: 471,
+    // The same request thinks just as long on a retry or another channel, and
+    // the used-up output is billed every time.
+    retryable: false,
+    routeFallback: false,
+    countAsFailure: true,
+    description:
+      'The output-token limit ended the turn before any answer, typically because thinking used it up.',
+  },
 
   // ─── 9xxx Config ──────────────────────────────────────────────────────
   [AgentRuntimeErrorType.InvalidOllamaArgs]: {

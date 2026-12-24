@@ -265,6 +265,7 @@ type SystemStrings = {
   errorDeviceResponseTimeout: string;
   errorEmptyCompletion: string;
   errorModelRefusal: string;
+  errorOutputLimitReached: string;
   errorHarnessInternal: string;
   errorFreePlanLimit: string;
   errorInsufficientCredits: string;
@@ -379,6 +380,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       "**Couldn't reach the device this agent runs on.**\nThe run never started. Check that the LobeHub desktop app (or the `lh` CLI) is running and connected, then try again — or bind this agent to another online device in its settings.",
     errorEmptyCompletion:
       "**The model provider returned an empty response.**\nEven without visible content, this request may still incur charges. You can retry, or switch models in the agent's settings and try again.",
+    errorOutputLimitReached:
+      '**The model used up its output limit before answering.**\nThinking took all of it. Retrying as is will likely stop the same way and use the same tokens again. Set a lower reasoning effort, or split the work into smaller requests.',
     errorModelRefusal:
       '**The model declined to answer this request.**\nTry rephrasing it, or switch models in the agent settings and try again.',
     errorHarnessInternal:
@@ -511,6 +514,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**无法连接到运行该 Agent 的设备**\n本次执行没有启动。请确认 LobeHub 桌面端（或 `lh` CLI）正在运行且已连接后重试，也可以在 Agent 设置中改绑其他在线设备。',
     errorEmptyCompletion:
       '**模型供应商返回了空内容**\n即使没有可显示的内容，本次请求仍可能产生费用。你可以重试，或在 Agent 设置中切换模型后再试。',
+    errorOutputLimitReached:
+      '**模型还没写出回答，输出上限就用完了**\n上限都用在了思考上。直接重试很可能还是这样，并再次消耗同样多的 Token。请调低推理强度，或把任务拆小后再试。',
     errorModelRefusal:
       '**模型拒绝回答该请求**\n请尝试调整表述，或在 Agent 设置中切换其他模型后重试。',
     errorHarnessInternal:
@@ -652,6 +657,7 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   WorkspaceSubscriptionInactive: 'errorWorkspaceSubscriptionInactive',
   // ── transient provider / capacity (attribution: provider) ──
   ModelEmptyCompletion: 'errorEmptyCompletion',
+  ModelOutputLimitReached: 'errorOutputLimitReached',
   ModelRefusal: 'errorModelRefusal',
   NoAvailableChannel: 'errorProviderUnavailable',
   ProviderContentPolicyViolation: 'errorContentModeration',
