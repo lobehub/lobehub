@@ -14,12 +14,12 @@ const (
 	lobotClientID     = "lobot-desktop"
 	cliClientID       = "lobehub-cli"
 	reviewClientID    = "lobehub-acceptance"
-	extensionClientID = "lobehub-acceptance-extension"
+	ExtensionClientID = "lobehub-acceptance-extension"
 
 	extensionID       = "fjgpjfdackkmgdldjiebkhkdacbibhnb"
 	extensionResource = "urn:lobehub:acceptance-extension"
 	extensionScope    = "acceptance:extension"
-	reviewScope       = "acceptance:review"
+	ReviewScope       = "acceptance:review"
 )
 
 // apiScopes are the scopes of LobeHub's public API that an app may ask for.
@@ -74,7 +74,7 @@ var apiScopes = []string{
 }
 
 func supportedScopes(flags Flags) []string {
-	out := []string{"openid", "profile", "email", "offline_access", reviewScope, extensionScope}
+	out := []string{"openid", "profile", "email", "offline_access", ReviewScope, extensionScope}
 	if flags.APIScopes {
 		out = append(out, apiScopes...)
 	}
@@ -138,14 +138,14 @@ func builtinClients(config Config) []clients.Client {
 			Name:            "LobeHub Acceptance",
 			ApplicationType: "web",
 			GrantTypes:      []string{clients.GrantDeviceCode, clients.GrantAuthorizationCode},
-			Scope:           reviewScope,
+			Scope:           ReviewScope,
 			LogoURI:         logo,
 			RedirectURIs:    []string{app + "/oidc/acceptance/callback"},
 			ResponseTypes:   code,
 			AuthMethod:      "none",
 		},
 		{
-			ID:              extensionClientID,
+			ID:              ExtensionClientID,
 			Name:            "LobeHub Acceptance Extension",
 			ApplicationType: "web",
 			GrantTypes:      login,

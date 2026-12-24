@@ -10,6 +10,9 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `business`                           | Business Slots: what a deployment may replace                                |
 | `oidc/store`                         | Queries, the generated code for them, and `grants.sql`                       |
 | `oidc/provider`                      | The OAuth and OpenID Connect endpoints                                       |
+| `oidc/tokens`                        | The kinds of internal tokens, and who may ask for them                       |
+| `verify`                             | For services that check a token: a copy of the public keys                   |
+| `oidc/apps`                          | The OAuth apps that users create                                             |
 | `oidc/rpc`, `oidc/host`              | The internal API, and the calls back to the main service                     |
 | `oidc/clients`, `oidc/keys`          | Client metadata; signing keys, cookie signatures and stored secrets          |
 | `testdb`                             | A database for each test, built from the real migrations                     |
@@ -52,6 +55,8 @@ Code that a deployment needs must not be in an `internal` package.
 | `OIDC_INTERNAL_ADDR`                       | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                                                                        |
 
 The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
+
+The main server signs internal tokens itself. `OIDC_SERVICE_TOKEN_TYPES` there lists the types that this service signs instead, such as `device-exec,tunnel-access`, so that they can move one at a time. The names are in [`oidc/tokens/types.go`](oidc/tokens/types.go). Taking a name out of the list goes back at once, since the keys and the claims are the same.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 

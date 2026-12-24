@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/oidc/v1/token.proto.
  */
 export const file_lobehub_oidc_v1_token: GenFile = /*@__PURE__*/
-  fileDesc("Chtsb2JlaHViL29pZGMvdjEvdG9rZW4ucHJvdG8SD2xvYmVodWIub2lkYy52MSKDAQoRSXNzdWVUb2tlblJlcXVlc3QSDAoEdHlwZRgBIAEoCRIPCgdzdWJqZWN0GAIgASgJEicKBmNsYWltcxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSJgoDdHRsGAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIlMKEklzc3VlVG9rZW5SZXNwb25zZRINCgV0b2tlbhgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIwChFDaGVja1Rva2VuUmVxdWVzdBIMCgR0eXBlGAEgASgJEg0KBXRva2VuGAIgASgJIk0KEkNoZWNrVG9rZW5SZXNwb25zZRIOCgZhY3RpdmUYASABKAgSJwoGY2xhaW1zGAIgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCIYChZHZXRJbnRlcm5hbEtleXNSZXF1ZXN0IicKF0dldEludGVybmFsS2V5c1Jlc3BvbnNlEgwKBGp3a3MYASABKAkiYQoKVG9rZW5Vc2FnZRIQCgh2ZXJpZmllchgBIAEoCRIOCgZpc3N1ZXIYAiABKAkSEQoJYXVkaWVuY2VzGAMgAygJEg8KB3B1cnBvc2UYBCABKAkSDQoFY291bnQYBSABKAMiRgoXUmVwb3J0VG9rZW5Vc2FnZVJlcXVlc3QSKwoGdXNhZ2VzGAEgAygLMhsubG9iZWh1Yi5vaWRjLnYxLlRva2VuVXNhZ2UiGgoYUmVwb3J0VG9rZW5Vc2FnZVJlc3BvbnNlMosDCgxUb2tlblNlcnZpY2USVQoKSXNzdWVUb2tlbhIiLmxvYmVodWIub2lkYy52MS5Jc3N1ZVRva2VuUmVxdWVzdBojLmxvYmVodWIub2lkYy52MS5Jc3N1ZVRva2VuUmVzcG9uc2USVQoKQ2hlY2tUb2tlbhIiLmxvYmVodWIub2lkYy52MS5DaGVja1Rva2VuUmVxdWVzdBojLmxvYmVodWIub2lkYy52MS5DaGVja1Rva2VuUmVzcG9uc2USZAoPR2V0SW50ZXJuYWxLZXlzEicubG9iZWh1Yi5vaWRjLnYxLkdldEludGVybmFsS2V5c1JlcXVlc3QaKC5sb2JlaHViLm9pZGMudjEuR2V0SW50ZXJuYWxLZXlzUmVzcG9uc2USZwoQUmVwb3J0VG9rZW5Vc2FnZRIoLmxvYmVodWIub2lkYy52MS5SZXBvcnRUb2tlblVzYWdlUmVxdWVzdBopLmxvYmVodWIub2lkYy52MS5SZXBvcnRUb2tlblVzYWdlUmVzcG9uc2VCuQEKE2NvbS5sb2JlaHViLm9pZGMudjFCClRva2VuUHJvdG9QAVo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvb2lkYy92MTtvaWRjdjGiAgNMT1iqAg9Mb2JlaHViLk9pZGMuVjHKAg9Mb2JlaHViXE9pZGNcVjHiAhtMb2JlaHViXE9pZGNcVjFcR1BCTWV0YWRhdGHqAhFMb2JlaHViOjpPaWRjOjpWMWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("Chtsb2JlaHViL29pZGMvdjEvdG9rZW4ucHJvdG8SD2xvYmVodWIub2lkYy52MSKDAQoRSXNzdWVUb2tlblJlcXVlc3QSDAoEdHlwZRgBIAEoCRIPCgdzdWJqZWN0GAIgASgJEicKBmNsYWltcxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSJgoDdHRsGAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIlMKEklzc3VlVG9rZW5SZXNwb25zZRINCgV0b2tlbhgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIwChFDaGVja1Rva2VuUmVxdWVzdBIMCgR0eXBlGAEgASgJEg0KBXRva2VuGAIgASgJIk0KEkNoZWNrVG9rZW5SZXNwb25zZRIOCgZhY3RpdmUYASABKAgSJwoGY2xhaW1zGAIgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCIYChZHZXRJbnRlcm5hbEtleXNSZXF1ZXN0IicKF0dldEludGVybmFsS2V5c1Jlc3BvbnNlEgwKBGp3a3MYASABKAkiFQoTR2V0TG9naW5LZXlzUmVxdWVzdCIrCgtMb2dpbklzc3VlchIOCgZpc3N1ZXIYASABKAkSDAoEandrcxgCIAEoCSJFChRHZXRMb2dpbktleXNSZXNwb25zZRItCgdpc3N1ZXJzGAEgAygLMhwubG9iZWh1Yi5vaWRjLnYxLkxvZ2luSXNzdWVyInQKClRva2VuVXNhZ2USEAoIdmVyaWZpZXIYASABKAkSDgoGaXNzdWVyGAIgASgJEhEKCWF1ZGllbmNlcxgDIAMoCRIPCgdwdXJwb3NlGAQgASgJEg0KBWNvdW50GAUgASgDEhEKCWNsaWVudF9pZBgGIAEoCSJGChdSZXBvcnRUb2tlblVzYWdlUmVxdWVzdBIrCgZ1c2FnZXMYASADKAsyGy5sb2JlaHViLm9pZGMudjEuVG9rZW5Vc2FnZSIaChhSZXBvcnRUb2tlblVzYWdlUmVzcG9uc2Uy6AMKDFRva2VuU2VydmljZRJVCgpJc3N1ZVRva2VuEiIubG9iZWh1Yi5vaWRjLnYxLklzc3VlVG9rZW5SZXF1ZXN0GiMubG9iZWh1Yi5vaWRjLnYxLklzc3VlVG9rZW5SZXNwb25zZRJVCgpDaGVja1Rva2VuEiIubG9iZWh1Yi5vaWRjLnYxLkNoZWNrVG9rZW5SZXF1ZXN0GiMubG9iZWh1Yi5vaWRjLnYxLkNoZWNrVG9rZW5SZXNwb25zZRJkCg9HZXRJbnRlcm5hbEtleXMSJy5sb2JlaHViLm9pZGMudjEuR2V0SW50ZXJuYWxLZXlzUmVxdWVzdBooLmxvYmVodWIub2lkYy52MS5HZXRJbnRlcm5hbEtleXNSZXNwb25zZRJbCgxHZXRMb2dpbktleXMSJC5sb2JlaHViLm9pZGMudjEuR2V0TG9naW5LZXlzUmVxdWVzdBolLmxvYmVodWIub2lkYy52MS5HZXRMb2dpbktleXNSZXNwb25zZRJnChBSZXBvcnRUb2tlblVzYWdlEigubG9iZWh1Yi5vaWRjLnYxLlJlcG9ydFRva2VuVXNhZ2VSZXF1ZXN0GikubG9iZWh1Yi5vaWRjLnYxLlJlcG9ydFRva2VuVXNhZ2VSZXNwb25zZUK5AQoTY29tLmxvYmVodWIub2lkYy52MUIKVG9rZW5Qcm90b1ABWjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi9nby9nZW4vbG9iZWh1Yi9vaWRjL3YxO29pZGN2MaICA0xPWKoCD0xvYmVodWIuT2lkYy5WMcoCD0xvYmVodWJcT2lkY1xWMeICG0xvYmVodWJcT2lkY1xWMVxHUEJNZXRhZGF0YeoCEUxvYmVodWI6Ok9pZGM6OlYxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message lobehub.oidc.v1.IssueTokenRequest
@@ -153,6 +153,60 @@ export const GetInternalKeysResponseSchema: GenMessage<GetInternalKeysResponse> 
   messageDesc(file_lobehub_oidc_v1_token, 5);
 
 /**
+ * @generated from message lobehub.oidc.v1.GetLoginKeysRequest
+ */
+export type GetLoginKeysRequest = Message<"lobehub.oidc.v1.GetLoginKeysRequest"> & {
+};
+
+/**
+ * Describes the message lobehub.oidc.v1.GetLoginKeysRequest.
+ * Use `create(GetLoginKeysRequestSchema)` to create a new message.
+ */
+export const GetLoginKeysRequestSchema: GenMessage<GetLoginKeysRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_oidc_v1_token, 6);
+
+/**
+ * @generated from message lobehub.oidc.v1.LoginIssuer
+ */
+export type LoginIssuer = Message<"lobehub.oidc.v1.LoginIssuer"> & {
+  /**
+   * @generated from field: string issuer = 1;
+   */
+  issuer: string;
+
+  /**
+   * A JSON Web Key Set.
+   *
+   * @generated from field: string jwks = 2;
+   */
+  jwks: string;
+};
+
+/**
+ * Describes the message lobehub.oidc.v1.LoginIssuer.
+ * Use `create(LoginIssuerSchema)` to create a new message.
+ */
+export const LoginIssuerSchema: GenMessage<LoginIssuer> = /*@__PURE__*/
+  messageDesc(file_lobehub_oidc_v1_token, 7);
+
+/**
+ * @generated from message lobehub.oidc.v1.GetLoginKeysResponse
+ */
+export type GetLoginKeysResponse = Message<"lobehub.oidc.v1.GetLoginKeysResponse"> & {
+  /**
+   * @generated from field: repeated lobehub.oidc.v1.LoginIssuer issuers = 1;
+   */
+  issuers: LoginIssuer[];
+};
+
+/**
+ * Describes the message lobehub.oidc.v1.GetLoginKeysResponse.
+ * Use `create(GetLoginKeysResponseSchema)` to create a new message.
+ */
+export const GetLoginKeysResponseSchema: GenMessage<GetLoginKeysResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_oidc_v1_token, 8);
+
+/**
  * @generated from message lobehub.oidc.v1.TokenUsage
  */
 export type TokenUsage = Message<"lobehub.oidc.v1.TokenUsage"> & {
@@ -184,6 +238,13 @@ export type TokenUsage = Message<"lobehub.oidc.v1.TokenUsage"> & {
    * @generated from field: int64 count = 5;
    */
   count: bigint;
+
+  /**
+   * The app of a login.
+   *
+   * @generated from field: string client_id = 6;
+   */
+  clientId: string;
 };
 
 /**
@@ -191,7 +252,7 @@ export type TokenUsage = Message<"lobehub.oidc.v1.TokenUsage"> & {
  * Use `create(TokenUsageSchema)` to create a new message.
  */
 export const TokenUsageSchema: GenMessage<TokenUsage> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_token, 6);
+  messageDesc(file_lobehub_oidc_v1_token, 9);
 
 /**
  * @generated from message lobehub.oidc.v1.ReportTokenUsageRequest
@@ -208,7 +269,7 @@ export type ReportTokenUsageRequest = Message<"lobehub.oidc.v1.ReportTokenUsageR
  * Use `create(ReportTokenUsageRequestSchema)` to create a new message.
  */
 export const ReportTokenUsageRequestSchema: GenMessage<ReportTokenUsageRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_token, 7);
+  messageDesc(file_lobehub_oidc_v1_token, 10);
 
 /**
  * @generated from message lobehub.oidc.v1.ReportTokenUsageResponse
@@ -221,7 +282,7 @@ export type ReportTokenUsageResponse = Message<"lobehub.oidc.v1.ReportTokenUsage
  * Use `create(ReportTokenUsageResponseSchema)` to create a new message.
  */
 export const ReportTokenUsageResponseSchema: GenMessage<ReportTokenUsageResponse> = /*@__PURE__*/
-  messageDesc(file_lobehub_oidc_v1_token, 8);
+  messageDesc(file_lobehub_oidc_v1_token, 11);
 
 /**
  * TokenService issues the tokens that LobeHub's services show each other.
@@ -230,8 +291,8 @@ export const ReportTokenUsageResponseSchema: GenMessage<ReportTokenUsageResponse
  */
 export const TokenService: GenService<{
   /**
-   * Returns PERMISSION_DENIED when this caller may not ask for the type, and
-   * INVALID_ARGUMENT when the claims do not match the type.
+   * Returns NOT_FOUND for an unknown type, PERMISSION_DENIED when this caller may
+   * not ask for it, and INVALID_ARGUMENT when the claims do not match it.
    *
    * @generated from rpc lobehub.oidc.v1.TokenService.IssueToken
    */
@@ -260,6 +321,17 @@ export const TokenService: GenService<{
     methodKind: "unary";
     input: typeof GetInternalKeysRequestSchema;
     output: typeof GetInternalKeysResponseSchema;
+  },
+  /**
+   * Returns the issuers of logins that are still valid, with their public keys.
+   * A key belongs to its issuer only.
+   *
+   * @generated from rpc lobehub.oidc.v1.TokenService.GetLoginKeys
+   */
+  getLoginKeys: {
+    methodKind: "unary";
+    input: typeof GetLoginKeysRequestSchema;
+    output: typeof GetLoginKeysResponseSchema;
   },
   /**
    * Counts the tokens that a service has accepted, so that a stricter check can

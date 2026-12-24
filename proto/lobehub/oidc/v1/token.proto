@@ -8,14 +8,17 @@ import "google/protobuf/timestamp.proto";
 
 // TokenService issues the tokens that LobeHub's services show each other.
 service TokenService {
-  // Returns PERMISSION_DENIED when this caller may not ask for the type, and
-  // INVALID_ARGUMENT when the claims do not match the type.
+  // Returns NOT_FOUND for an unknown type, PERMISSION_DENIED when this caller may
+  // not ask for it, and INVALID_ARGUMENT when the claims do not match it.
   rpc IssueToken(IssueTokenRequest) returns (IssueTokenResponse);
   // For the few tokens that have to stop working at once. Every other token is
   // verified locally with GetInternalKeys.
   rpc CheckToken(CheckTokenRequest) returns (CheckTokenResponse);
   // Returns the public keys of internal tokens. Callers cache them.
   rpc GetInternalKeys(GetInternalKeysRequest) returns (GetInternalKeysResponse);
+  // Returns the issuers of logins that are still valid, with their public keys.
+  // A key belongs to its issuer only.
+  rpc GetLoginKeys(GetLoginKeysRequest) returns (GetLoginKeysResponse);
   // Counts the tokens that a service has accepted, so that a stricter check can
   // be planned with data. A report never contains a token or an account.
   rpc ReportTokenUsage(ReportTokenUsageRequest) returns (ReportTokenUsageResponse);
@@ -54,6 +57,18 @@ message GetInternalKeysResponse {
   string jwks = 1;
 }
 
+message GetLoginKeysRequest {}
+
+message LoginIssuer {
+  string issuer = 1;
+  // A JSON Web Key Set.
+  string jwks = 2;
+}
+
+message GetLoginKeysResponse {
+  repeated LoginIssuer issuers = 1;
+}
+
 message TokenUsage {
   // The code that accepted the token, such as "trpc" or "openapi".
   string verifier = 1;
@@ -62,6 +77,8 @@ message TokenUsage {
   // The "purpose" claim. Empty for a login.
   string purpose = 4;
   int64 count = 5;
+  // The app of a login.
+  string client_id = 6;
 }
 
 message ReportTokenUsageRequest {

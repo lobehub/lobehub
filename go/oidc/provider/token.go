@@ -296,7 +296,7 @@ func (r *request) issue(code *store.Token, grantType, label, key string) error {
 		return err
 	}
 	if r.client.AllowsGrant(clients.GrantRefreshToken) &&
-		(slices.Contains(code.Scopes(), "offline_access") || r.client.ID == extensionClientID) {
+		(slices.Contains(code.Scopes(), "offline_access") || r.client.ID == ExtensionClientID) {
 		refresh := &store.Token{
 			Meta:               meta(store.RefreshToken, newID(), refreshTokenTTL),
 			AccountID:          code.AccountID,

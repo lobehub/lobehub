@@ -9,12 +9,16 @@ const RANDOM: [RegExp, string][] = [
   [/\blcs_[\w-]{43}/g, 'secret'],
   [/\blc[ad]_[\w-]{24}/g, 'client'],
   [/\b[\da-f]{48}\b/g, 'xsrf'],
+  // A `jti` is a UUID in Node, and random letters in Go.
+  [/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/g, 'id'],
+  [/\b[2-7A-Z]{26}\b/g, 'id'],
   [/(?<![\w-])[\w-]{43}(?![\w-])/g, 'id'],
   [/(?<![\w-])[\w-]{27}(?![\w-])/g, 'signature'],
   [/\b[BCDFGHJKLMNPQRSTVWXZ]{4}-?[BCDFGHJKLMNPQRSTVWXZ]{4}\b/g, 'code'],
   [/\b[bcdfghjklmnpqrstvwxz]{4}-[bcdfghjklmnpqrstvwxz]{4}\b/g, 'code'],
 ];
 const HTTP_DATE = /[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT/g;
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
 const CLOCK_SLACK_SECONDS = 20;
 
 /**
@@ -50,6 +54,7 @@ export class Normalizer {
         const seconds = Date.parse(date) / 1000;
         return seconds === 0 ? date : String(this.time(seconds));
       })
+      .replaceAll(ISO_DATE, (date) => String(this.time(Date.parse(date) / 1000)))
       .replaceAll(JWT, (token) =>
         JSON.stringify(
           this.apply({ header: decodeProtectedHeader(token), payload: decodeJwt(token) }),
@@ -94,6 +99,7 @@ export class Normalizer {
     if (typeof value === 'string') return this.text(value);
     if (typeof value === 'number' && value > 1_500_000_000 && value < 6_000_000_000)
       return this.time(value);
+    if (typeof value === 'number' && value > 1_500_000_000_000) return this.time(value / 1000);
     if (value instanceof Date) return this.time(value.getTime() / 1000);
     if (Array.isArray(value)) return value.map((it) => this.apply(it));
     if (value && typeof value === 'object')

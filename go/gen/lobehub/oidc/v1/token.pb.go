@@ -333,6 +333,139 @@ func (x *GetInternalKeysResponse) GetJwks() string {
 	return ""
 }
 
+type GetLoginKeysRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLoginKeysRequest) Reset() {
+	*x = GetLoginKeysRequest{}
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLoginKeysRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLoginKeysRequest) ProtoMessage() {}
+
+func (x *GetLoginKeysRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLoginKeysRequest.ProtoReflect.Descriptor instead.
+func (*GetLoginKeysRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{6}
+}
+
+type LoginIssuer struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Issuer string                 `protobuf:"bytes,1,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// A JSON Web Key Set.
+	Jwks          string `protobuf:"bytes,2,opt,name=jwks,proto3" json:"jwks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LoginIssuer) Reset() {
+	*x = LoginIssuer{}
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoginIssuer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoginIssuer) ProtoMessage() {}
+
+func (x *LoginIssuer) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoginIssuer.ProtoReflect.Descriptor instead.
+func (*LoginIssuer) Descriptor() ([]byte, []int) {
+	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *LoginIssuer) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *LoginIssuer) GetJwks() string {
+	if x != nil {
+		return x.Jwks
+	}
+	return ""
+}
+
+type GetLoginKeysResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Issuers       []*LoginIssuer         `protobuf:"bytes,1,rep,name=issuers,proto3" json:"issuers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLoginKeysResponse) Reset() {
+	*x = GetLoginKeysResponse{}
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLoginKeysResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLoginKeysResponse) ProtoMessage() {}
+
+func (x *GetLoginKeysResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLoginKeysResponse.ProtoReflect.Descriptor instead.
+func (*GetLoginKeysResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetLoginKeysResponse) GetIssuers() []*LoginIssuer {
+	if x != nil {
+		return x.Issuers
+	}
+	return nil
+}
+
 type TokenUsage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The code that accepted the token, such as "trpc" or "openapi".
@@ -340,15 +473,17 @@ type TokenUsage struct {
 	Issuer    string   `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	Audiences []string `protobuf:"bytes,3,rep,name=audiences,proto3" json:"audiences,omitempty"`
 	// The "purpose" claim. Empty for a login.
-	Purpose       string `protobuf:"bytes,4,opt,name=purpose,proto3" json:"purpose,omitempty"`
-	Count         int64  `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
+	Purpose string `protobuf:"bytes,4,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	Count   int64  `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
+	// The app of a login.
+	ClientId      string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TokenUsage) Reset() {
 	*x = TokenUsage{}
-	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[6]
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -360,7 +495,7 @@ func (x *TokenUsage) String() string {
 func (*TokenUsage) ProtoMessage() {}
 
 func (x *TokenUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[6]
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -373,7 +508,7 @@ func (x *TokenUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenUsage.ProtoReflect.Descriptor instead.
 func (*TokenUsage) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{6}
+	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *TokenUsage) GetVerifier() string {
@@ -411,6 +546,13 @@ func (x *TokenUsage) GetCount() int64 {
 	return 0
 }
 
+func (x *TokenUsage) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
 type ReportTokenUsageRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Usages        []*TokenUsage          `protobuf:"bytes,1,rep,name=usages,proto3" json:"usages,omitempty"`
@@ -420,7 +562,7 @@ type ReportTokenUsageRequest struct {
 
 func (x *ReportTokenUsageRequest) Reset() {
 	*x = ReportTokenUsageRequest{}
-	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[7]
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +574,7 @@ func (x *ReportTokenUsageRequest) String() string {
 func (*ReportTokenUsageRequest) ProtoMessage() {}
 
 func (x *ReportTokenUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[7]
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +587,7 @@ func (x *ReportTokenUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportTokenUsageRequest.ProtoReflect.Descriptor instead.
 func (*ReportTokenUsageRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{7}
+	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ReportTokenUsageRequest) GetUsages() []*TokenUsage {
@@ -463,7 +605,7 @@ type ReportTokenUsageResponse struct {
 
 func (x *ReportTokenUsageResponse) Reset() {
 	*x = ReportTokenUsageResponse{}
-	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[8]
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -475,7 +617,7 @@ func (x *ReportTokenUsageResponse) String() string {
 func (*ReportTokenUsageResponse) ProtoMessage() {}
 
 func (x *ReportTokenUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[8]
+	mi := &file_lobehub_oidc_v1_token_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -488,7 +630,7 @@ func (x *ReportTokenUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportTokenUsageResponse.ProtoReflect.Descriptor instead.
 func (*ReportTokenUsageResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_oidc_v1_token_proto_rawDescGZIP(), []int{11}
 }
 
 var File_lobehub_oidc_v1_token_proto protoreflect.FileDescriptor
@@ -513,23 +655,31 @@ const file_lobehub_oidc_v1_token_proto_rawDesc = "" +
 	"\x06claims\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06claims\"\x18\n" +
 	"\x16GetInternalKeysRequest\"-\n" +
 	"\x17GetInternalKeysResponse\x12\x12\n" +
-	"\x04jwks\x18\x01 \x01(\tR\x04jwks\"\x8e\x01\n" +
+	"\x04jwks\x18\x01 \x01(\tR\x04jwks\"\x15\n" +
+	"\x13GetLoginKeysRequest\"9\n" +
+	"\vLoginIssuer\x12\x16\n" +
+	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x12\n" +
+	"\x04jwks\x18\x02 \x01(\tR\x04jwks\"N\n" +
+	"\x14GetLoginKeysResponse\x126\n" +
+	"\aissuers\x18\x01 \x03(\v2\x1c.lobehub.oidc.v1.LoginIssuerR\aissuers\"\xab\x01\n" +
 	"\n" +
 	"TokenUsage\x12\x1a\n" +
 	"\bverifier\x18\x01 \x01(\tR\bverifier\x12\x16\n" +
 	"\x06issuer\x18\x02 \x01(\tR\x06issuer\x12\x1c\n" +
 	"\taudiences\x18\x03 \x03(\tR\taudiences\x12\x18\n" +
 	"\apurpose\x18\x04 \x01(\tR\apurpose\x12\x14\n" +
-	"\x05count\x18\x05 \x01(\x03R\x05count\"N\n" +
+	"\x05count\x18\x05 \x01(\x03R\x05count\x12\x1b\n" +
+	"\tclient_id\x18\x06 \x01(\tR\bclientId\"N\n" +
 	"\x17ReportTokenUsageRequest\x123\n" +
 	"\x06usages\x18\x01 \x03(\v2\x1b.lobehub.oidc.v1.TokenUsageR\x06usages\"\x1a\n" +
-	"\x18ReportTokenUsageResponse2\x8b\x03\n" +
+	"\x18ReportTokenUsageResponse2\xe8\x03\n" +
 	"\fTokenService\x12U\n" +
 	"\n" +
 	"IssueToken\x12\".lobehub.oidc.v1.IssueTokenRequest\x1a#.lobehub.oidc.v1.IssueTokenResponse\x12U\n" +
 	"\n" +
 	"CheckToken\x12\".lobehub.oidc.v1.CheckTokenRequest\x1a#.lobehub.oidc.v1.CheckTokenResponse\x12d\n" +
-	"\x0fGetInternalKeys\x12'.lobehub.oidc.v1.GetInternalKeysRequest\x1a(.lobehub.oidc.v1.GetInternalKeysResponse\x12g\n" +
+	"\x0fGetInternalKeys\x12'.lobehub.oidc.v1.GetInternalKeysRequest\x1a(.lobehub.oidc.v1.GetInternalKeysResponse\x12[\n" +
+	"\fGetLoginKeys\x12$.lobehub.oidc.v1.GetLoginKeysRequest\x1a%.lobehub.oidc.v1.GetLoginKeysResponse\x12g\n" +
 	"\x10ReportTokenUsage\x12(.lobehub.oidc.v1.ReportTokenUsageRequest\x1a).lobehub.oidc.v1.ReportTokenUsageResponseB\xb9\x01\n" +
 	"\x13com.lobehub.oidc.v1B\n" +
 	"TokenProtoP\x01Z8github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1;oidcv1\xa2\x02\x03LOX\xaa\x02\x0fLobehub.Oidc.V1\xca\x02\x0fLobehub\\Oidc\\V1\xe2\x02\x1bLobehub\\Oidc\\V1\\GPBMetadata\xea\x02\x11Lobehub::Oidc::V1b\x06proto3"
@@ -546,7 +696,7 @@ func file_lobehub_oidc_v1_token_proto_rawDescGZIP() []byte {
 	return file_lobehub_oidc_v1_token_proto_rawDescData
 }
 
-var file_lobehub_oidc_v1_token_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_lobehub_oidc_v1_token_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_lobehub_oidc_v1_token_proto_goTypes = []any{
 	(*IssueTokenRequest)(nil),        // 0: lobehub.oidc.v1.IssueTokenRequest
 	(*IssueTokenResponse)(nil),       // 1: lobehub.oidc.v1.IssueTokenResponse
@@ -554,32 +704,38 @@ var file_lobehub_oidc_v1_token_proto_goTypes = []any{
 	(*CheckTokenResponse)(nil),       // 3: lobehub.oidc.v1.CheckTokenResponse
 	(*GetInternalKeysRequest)(nil),   // 4: lobehub.oidc.v1.GetInternalKeysRequest
 	(*GetInternalKeysResponse)(nil),  // 5: lobehub.oidc.v1.GetInternalKeysResponse
-	(*TokenUsage)(nil),               // 6: lobehub.oidc.v1.TokenUsage
-	(*ReportTokenUsageRequest)(nil),  // 7: lobehub.oidc.v1.ReportTokenUsageRequest
-	(*ReportTokenUsageResponse)(nil), // 8: lobehub.oidc.v1.ReportTokenUsageResponse
-	(*structpb.Struct)(nil),          // 9: google.protobuf.Struct
-	(*durationpb.Duration)(nil),      // 10: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),    // 11: google.protobuf.Timestamp
+	(*GetLoginKeysRequest)(nil),      // 6: lobehub.oidc.v1.GetLoginKeysRequest
+	(*LoginIssuer)(nil),              // 7: lobehub.oidc.v1.LoginIssuer
+	(*GetLoginKeysResponse)(nil),     // 8: lobehub.oidc.v1.GetLoginKeysResponse
+	(*TokenUsage)(nil),               // 9: lobehub.oidc.v1.TokenUsage
+	(*ReportTokenUsageRequest)(nil),  // 10: lobehub.oidc.v1.ReportTokenUsageRequest
+	(*ReportTokenUsageResponse)(nil), // 11: lobehub.oidc.v1.ReportTokenUsageResponse
+	(*structpb.Struct)(nil),          // 12: google.protobuf.Struct
+	(*durationpb.Duration)(nil),      // 13: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),    // 14: google.protobuf.Timestamp
 }
 var file_lobehub_oidc_v1_token_proto_depIdxs = []int32{
-	9,  // 0: lobehub.oidc.v1.IssueTokenRequest.claims:type_name -> google.protobuf.Struct
-	10, // 1: lobehub.oidc.v1.IssueTokenRequest.ttl:type_name -> google.protobuf.Duration
-	11, // 2: lobehub.oidc.v1.IssueTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	9,  // 3: lobehub.oidc.v1.CheckTokenResponse.claims:type_name -> google.protobuf.Struct
-	6,  // 4: lobehub.oidc.v1.ReportTokenUsageRequest.usages:type_name -> lobehub.oidc.v1.TokenUsage
-	0,  // 5: lobehub.oidc.v1.TokenService.IssueToken:input_type -> lobehub.oidc.v1.IssueTokenRequest
-	2,  // 6: lobehub.oidc.v1.TokenService.CheckToken:input_type -> lobehub.oidc.v1.CheckTokenRequest
-	4,  // 7: lobehub.oidc.v1.TokenService.GetInternalKeys:input_type -> lobehub.oidc.v1.GetInternalKeysRequest
-	7,  // 8: lobehub.oidc.v1.TokenService.ReportTokenUsage:input_type -> lobehub.oidc.v1.ReportTokenUsageRequest
-	1,  // 9: lobehub.oidc.v1.TokenService.IssueToken:output_type -> lobehub.oidc.v1.IssueTokenResponse
-	3,  // 10: lobehub.oidc.v1.TokenService.CheckToken:output_type -> lobehub.oidc.v1.CheckTokenResponse
-	5,  // 11: lobehub.oidc.v1.TokenService.GetInternalKeys:output_type -> lobehub.oidc.v1.GetInternalKeysResponse
-	8,  // 12: lobehub.oidc.v1.TokenService.ReportTokenUsage:output_type -> lobehub.oidc.v1.ReportTokenUsageResponse
-	9,  // [9:13] is the sub-list for method output_type
-	5,  // [5:9] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	12, // 0: lobehub.oidc.v1.IssueTokenRequest.claims:type_name -> google.protobuf.Struct
+	13, // 1: lobehub.oidc.v1.IssueTokenRequest.ttl:type_name -> google.protobuf.Duration
+	14, // 2: lobehub.oidc.v1.IssueTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	12, // 3: lobehub.oidc.v1.CheckTokenResponse.claims:type_name -> google.protobuf.Struct
+	7,  // 4: lobehub.oidc.v1.GetLoginKeysResponse.issuers:type_name -> lobehub.oidc.v1.LoginIssuer
+	9,  // 5: lobehub.oidc.v1.ReportTokenUsageRequest.usages:type_name -> lobehub.oidc.v1.TokenUsage
+	0,  // 6: lobehub.oidc.v1.TokenService.IssueToken:input_type -> lobehub.oidc.v1.IssueTokenRequest
+	2,  // 7: lobehub.oidc.v1.TokenService.CheckToken:input_type -> lobehub.oidc.v1.CheckTokenRequest
+	4,  // 8: lobehub.oidc.v1.TokenService.GetInternalKeys:input_type -> lobehub.oidc.v1.GetInternalKeysRequest
+	6,  // 9: lobehub.oidc.v1.TokenService.GetLoginKeys:input_type -> lobehub.oidc.v1.GetLoginKeysRequest
+	10, // 10: lobehub.oidc.v1.TokenService.ReportTokenUsage:input_type -> lobehub.oidc.v1.ReportTokenUsageRequest
+	1,  // 11: lobehub.oidc.v1.TokenService.IssueToken:output_type -> lobehub.oidc.v1.IssueTokenResponse
+	3,  // 12: lobehub.oidc.v1.TokenService.CheckToken:output_type -> lobehub.oidc.v1.CheckTokenResponse
+	5,  // 13: lobehub.oidc.v1.TokenService.GetInternalKeys:output_type -> lobehub.oidc.v1.GetInternalKeysResponse
+	8,  // 14: lobehub.oidc.v1.TokenService.GetLoginKeys:output_type -> lobehub.oidc.v1.GetLoginKeysResponse
+	11, // 15: lobehub.oidc.v1.TokenService.ReportTokenUsage:output_type -> lobehub.oidc.v1.ReportTokenUsageResponse
+	11, // [11:16] is the sub-list for method output_type
+	6,  // [6:11] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_oidc_v1_token_proto_init() }
@@ -593,7 +749,7 @@ func file_lobehub_oidc_v1_token_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_oidc_v1_token_proto_rawDesc), len(file_lobehub_oidc_v1_token_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

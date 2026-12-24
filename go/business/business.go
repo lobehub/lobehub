@@ -80,6 +80,8 @@ type RulePolicy interface {
 	ForNewGrant(ctx context.Context, entry Entry, client *clients.Client) (Rules, error)
 	// ForRefresh decides for a grant that exists.
 	ForRefresh(ctx context.Context, grant *store.Grant) (Rules, error)
+	// Issuers returns every issuer whose logins are still accepted.
+	Issuers() []Rules
 }
 
 // Resource is a target of access tokens.
@@ -105,16 +107,29 @@ func (d Documents) Enabled() bool { return d.AllowFetch != nil && d.AllowClient 
 
 // TokenType is a registered kind of internal token.
 type TokenType struct {
-	// Issuer and Audience are left out of the token when empty.
+	// Header is the "typ" of the token. Left out when empty, like Issuer,
+	// Audience and Purpose.
+	Header   string
 	Issuer   string
 	Audience string
 	// Purpose is the "purpose" claim, which keeps kinds apart that share a key.
 	Purpose string
+	// Audiences lets the caller name the audience, in the claim "aud", instead
+	// of Audience. It decides which ones are allowed.
+	Audiences func(string) bool
+	// Fixed are other claims that every token of the type has.
+	Fixed map[string]any
+	// ID gives every token a "jti".
+	ID bool
+	// Subject tells that a token acts for somebody. Without it, it has no "sub".
+	Subject bool
 	// Required and Optional are the claims a caller may set. Others are refused.
 	Required []string
 	Optional []string
-	TTL      time.Duration
-	MaxTTL   time.Duration
+	// Check refuses claims that contradict each other. It may be nil.
+	Check  func(subject string, claims map[string]any) error
+	TTL    time.Duration
+	MaxTTL time.Duration
 	// Callers may ask for the type. They are the names of the credentials.
 	Callers []string
 	Keys    *keys.Set
@@ -122,13 +137,19 @@ type TokenType struct {
 
 // Usage is something that a stricter rule would affect.
 type Usage struct {
-	// Kind is what was counted, such as "token-check" or "refresh".
+	// Kind is what was counted: "refresh" for a renewed login, or "token-check"
+	// for tokens that a service has accepted.
 	Kind     string
 	ClientID string
 	Issuer   string
-	Host     string
+	// Host is the domain of a renewal.
+	Host string
+	// Verifier is the code that accepted a token.
 	Verifier string
-	// Problem says which check would fail. Empty when none would.
+	Audience string
+	Purpose  string
+	// Problem says which stricter check would refuse the token. Empty when none
+	// would.
 	Problem string
 	Count   int64
 }
@@ -194,4 +215,12 @@ func (p singleIssuer) ForRefresh(_ context.Context, grant *store.Grant) (Rules, 
 		return Rules{Issuer: p.legacy, Keys: p.keys}, nil
 	}
 	return Rules{Issuer: grant.Issuer, Keys: p.keys}, nil
+}
+
+func (p singleIssuer) Issuers() []Rules {
+	out := []Rules{{Issuer: p.current, Keys: p.keys}}
+	if p.legacy != p.current {
+		out = append(out, Rules{Issuer: p.legacy, Keys: p.keys})
+	}
+	return out
 }

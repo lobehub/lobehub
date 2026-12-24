@@ -246,7 +246,7 @@ func (r *request) identified(client *clients.Client) error {
 	case reviewClientID:
 		// The page under review can be anywhere.
 		allowed = true
-	case extensionClientID:
+	case ExtensionClientID:
 		allowed = origin == "chrome-extension://"+extensionID
 	}
 	if !allowed {

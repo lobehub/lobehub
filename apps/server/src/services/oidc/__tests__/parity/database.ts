@@ -27,22 +27,45 @@ const TABLES = [
 /** Written by the database or by Drizzle on every change, whatever the change is. */
 const IGNORED_COLUMNS = new Set(['accessed_at', 'created_at', 'updated_at']);
 
+const TEMPLATE = 'oidc_parity_template';
+/** Any number, as long as nothing else on the server uses it. */
+const LOCK = 7_106_042;
+
+const exists = async (admin: Client, name: string) => {
+  const { rowCount } = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
+  return !!rowCount;
+};
+
 /**
- * Opens a database of its own on a disposable PostgreSQL and brings it up to date. Test files run
- * side by side, so each one names its own.
+ * Opens a new database on a disposable PostgreSQL. Test files run side by side, so each one names
+ * its own. The migrations run once and one file at a time: together they need more locks than a
+ * server has by default. The others are copies.
  */
 export const openDatabase = async (serverUrl: string, name: string) => {
+  const at = (database: string) => {
+    const url = new URL(serverUrl);
+    url.pathname = `/${database}`;
+    return url;
+  };
+
   const admin = new Client({ connectionString: serverUrl });
   await admin.connect();
-  const { rowCount } = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
-  if (!rowCount) await admin.query(`CREATE DATABASE ${name}`);
-  await admin.end();
+  try {
+    await admin.query('SELECT pg_advisory_lock($1)', [LOCK]);
+    if (!(await exists(admin, TEMPLATE))) await admin.query(`CREATE DATABASE ${TEMPLATE}`);
+    const template = new Pool({ connectionString: at(TEMPLATE).toString() });
+    await migrate(drizzle(template), { migrationsFolder: MIGRATIONS }).finally(() =>
+      template.end(),
+    );
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.query(`CREATE DATABASE ${name} TEMPLATE ${TEMPLATE}`);
+  } finally {
+    await admin.end(); // which releases the lock
+  }
 
-  const url = new URL(serverUrl);
-  url.pathname = `/${name}`;
+  const url = at(name);
   const pool = new Pool({ connectionString: url.toString() });
   const db = drizzle(pool, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS });
 
   // The service gets the rights it has in production, and nothing more.
   await pool.query(

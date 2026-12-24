@@ -40,6 +40,9 @@ const (
 	// TokenServiceGetInternalKeysProcedure is the fully-qualified name of the TokenService's
 	// GetInternalKeys RPC.
 	TokenServiceGetInternalKeysProcedure = "/lobehub.oidc.v1.TokenService/GetInternalKeys"
+	// TokenServiceGetLoginKeysProcedure is the fully-qualified name of the TokenService's GetLoginKeys
+	// RPC.
+	TokenServiceGetLoginKeysProcedure = "/lobehub.oidc.v1.TokenService/GetLoginKeys"
 	// TokenServiceReportTokenUsageProcedure is the fully-qualified name of the TokenService's
 	// ReportTokenUsage RPC.
 	TokenServiceReportTokenUsageProcedure = "/lobehub.oidc.v1.TokenService/ReportTokenUsage"
@@ -47,14 +50,17 @@ const (
 
 // TokenServiceClient is a client for the lobehub.oidc.v1.TokenService service.
 type TokenServiceClient interface {
-	// Returns PERMISSION_DENIED when this caller may not ask for the type, and
-	// INVALID_ARGUMENT when the claims do not match the type.
+	// Returns NOT_FOUND for an unknown type, PERMISSION_DENIED when this caller may
+	// not ask for it, and INVALID_ARGUMENT when the claims do not match it.
 	IssueToken(context.Context, *v1.IssueTokenRequest) (*v1.IssueTokenResponse, error)
 	// For the few tokens that have to stop working at once. Every other token is
 	// verified locally with GetInternalKeys.
 	CheckToken(context.Context, *v1.CheckTokenRequest) (*v1.CheckTokenResponse, error)
 	// Returns the public keys of internal tokens. Callers cache them.
 	GetInternalKeys(context.Context, *v1.GetInternalKeysRequest) (*v1.GetInternalKeysResponse, error)
+	// Returns the issuers of logins that are still valid, with their public keys.
+	// A key belongs to its issuer only.
+	GetLoginKeys(context.Context, *v1.GetLoginKeysRequest) (*v1.GetLoginKeysResponse, error)
 	// Counts the tokens that a service has accepted, so that a stricter check can
 	// be planned with data. A report never contains a token or an account.
 	ReportTokenUsage(context.Context, *v1.ReportTokenUsageRequest) (*v1.ReportTokenUsageResponse, error)
@@ -89,6 +95,12 @@ func NewTokenServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tokenServiceMethods.ByName("GetInternalKeys")),
 			connect.WithClientOptions(opts...),
 		),
+		getLoginKeys: connect.NewClient[v1.GetLoginKeysRequest, v1.GetLoginKeysResponse](
+			httpClient,
+			baseURL+TokenServiceGetLoginKeysProcedure,
+			connect.WithSchema(tokenServiceMethods.ByName("GetLoginKeys")),
+			connect.WithClientOptions(opts...),
+		),
 		reportTokenUsage: connect.NewClient[v1.ReportTokenUsageRequest, v1.ReportTokenUsageResponse](
 			httpClient,
 			baseURL+TokenServiceReportTokenUsageProcedure,
@@ -103,6 +115,7 @@ type tokenServiceClient struct {
 	issueToken       *connect.Client[v1.IssueTokenRequest, v1.IssueTokenResponse]
 	checkToken       *connect.Client[v1.CheckTokenRequest, v1.CheckTokenResponse]
 	getInternalKeys  *connect.Client[v1.GetInternalKeysRequest, v1.GetInternalKeysResponse]
+	getLoginKeys     *connect.Client[v1.GetLoginKeysRequest, v1.GetLoginKeysResponse]
 	reportTokenUsage *connect.Client[v1.ReportTokenUsageRequest, v1.ReportTokenUsageResponse]
 }
 
@@ -133,6 +146,15 @@ func (c *tokenServiceClient) GetInternalKeys(ctx context.Context, req *v1.GetInt
 	return nil, err
 }
 
+// GetLoginKeys calls lobehub.oidc.v1.TokenService.GetLoginKeys.
+func (c *tokenServiceClient) GetLoginKeys(ctx context.Context, req *v1.GetLoginKeysRequest) (*v1.GetLoginKeysResponse, error) {
+	response, err := c.getLoginKeys.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ReportTokenUsage calls lobehub.oidc.v1.TokenService.ReportTokenUsage.
 func (c *tokenServiceClient) ReportTokenUsage(ctx context.Context, req *v1.ReportTokenUsageRequest) (*v1.ReportTokenUsageResponse, error) {
 	response, err := c.reportTokenUsage.CallUnary(ctx, connect.NewRequest(req))
@@ -144,14 +166,17 @@ func (c *tokenServiceClient) ReportTokenUsage(ctx context.Context, req *v1.Repor
 
 // TokenServiceHandler is an implementation of the lobehub.oidc.v1.TokenService service.
 type TokenServiceHandler interface {
-	// Returns PERMISSION_DENIED when this caller may not ask for the type, and
-	// INVALID_ARGUMENT when the claims do not match the type.
+	// Returns NOT_FOUND for an unknown type, PERMISSION_DENIED when this caller may
+	// not ask for it, and INVALID_ARGUMENT when the claims do not match it.
 	IssueToken(context.Context, *v1.IssueTokenRequest) (*v1.IssueTokenResponse, error)
 	// For the few tokens that have to stop working at once. Every other token is
 	// verified locally with GetInternalKeys.
 	CheckToken(context.Context, *v1.CheckTokenRequest) (*v1.CheckTokenResponse, error)
 	// Returns the public keys of internal tokens. Callers cache them.
 	GetInternalKeys(context.Context, *v1.GetInternalKeysRequest) (*v1.GetInternalKeysResponse, error)
+	// Returns the issuers of logins that are still valid, with their public keys.
+	// A key belongs to its issuer only.
+	GetLoginKeys(context.Context, *v1.GetLoginKeysRequest) (*v1.GetLoginKeysResponse, error)
 	// Counts the tokens that a service has accepted, so that a stricter check can
 	// be planned with data. A report never contains a token or an account.
 	ReportTokenUsage(context.Context, *v1.ReportTokenUsageRequest) (*v1.ReportTokenUsageResponse, error)
@@ -182,6 +207,12 @@ func NewTokenServiceHandler(svc TokenServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tokenServiceMethods.ByName("GetInternalKeys")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tokenServiceGetLoginKeysHandler := connect.NewUnaryHandlerSimple(
+		TokenServiceGetLoginKeysProcedure,
+		svc.GetLoginKeys,
+		connect.WithSchema(tokenServiceMethods.ByName("GetLoginKeys")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tokenServiceReportTokenUsageHandler := connect.NewUnaryHandlerSimple(
 		TokenServiceReportTokenUsageProcedure,
 		svc.ReportTokenUsage,
@@ -196,6 +227,8 @@ func NewTokenServiceHandler(svc TokenServiceHandler, opts ...connect.HandlerOpti
 			tokenServiceCheckTokenHandler.ServeHTTP(w, r)
 		case TokenServiceGetInternalKeysProcedure:
 			tokenServiceGetInternalKeysHandler.ServeHTTP(w, r)
+		case TokenServiceGetLoginKeysProcedure:
+			tokenServiceGetLoginKeysHandler.ServeHTTP(w, r)
 		case TokenServiceReportTokenUsageProcedure:
 			tokenServiceReportTokenUsageHandler.ServeHTTP(w, r)
 		default:
@@ -217,6 +250,10 @@ func (UnimplementedTokenServiceHandler) CheckToken(context.Context, *v1.CheckTok
 
 func (UnimplementedTokenServiceHandler) GetInternalKeys(context.Context, *v1.GetInternalKeysRequest) (*v1.GetInternalKeysResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.TokenService.GetInternalKeys is not implemented"))
+}
+
+func (UnimplementedTokenServiceHandler) GetLoginKeys(context.Context, *v1.GetLoginKeysRequest) (*v1.GetLoginKeysResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.TokenService.GetLoginKeys is not implemented"))
 }
 
 func (UnimplementedTokenServiceHandler) ReportTokenUsage(context.Context, *v1.ReportTokenUsageRequest) (*v1.ReportTokenUsageResponse, error) {

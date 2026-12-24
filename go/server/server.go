@@ -21,6 +21,7 @@ import (
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/rpc"
 	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/oidc/tokens"
 )
 
 const maxMessageBytes = 4 << 20
@@ -136,8 +137,13 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 		return nil, err
 	}
 
+	registry, err := tokens.New(config.Provider.Deployment, slots.TokenTypes)
+	if err != nil {
+		return nil, err
+	}
+
 	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()
-	rpc.Mount(internal, state, oidc, config.Provider, connect.WithReadMaxBytes(maxMessageBytes))
+	rpc.Mount(internal, state, oidc, config.Provider, registry, slots.Usage, connect.WithReadMaxBytes(maxMessageBytes))
 	mounts := business.Mounts{Public: public, Forwarded: forwarded, Internal: internal}
 	if err := slots.Routes(config.Provider.Deployment, mounts); err != nil {
 		return nil, err

@@ -413,7 +413,7 @@ func (r *request) earlierGrant() (*store.Grant, error) {
 			return r.store.Grant(ctx, id)
 		}
 	}
-	if r.client.ID != extensionClientID {
+	if r.client.ID != ExtensionClientID {
 		return nil, nil
 	}
 	// LobeHub's own browser extension needs no consent for the little it can do.

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { oidcSessions } from '@lobechat/database/schemas';
 import Keygrip from 'keygrip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

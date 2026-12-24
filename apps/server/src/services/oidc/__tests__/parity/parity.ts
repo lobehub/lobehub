@@ -2,6 +2,8 @@ import { exportJWK, generateKeyPair } from 'jose';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
+
 import { Browser, type Exchange } from './browser';
 import { openDatabase, type ParityDatabase } from './database';
 import { buildGoService, freePort, startGoService } from './goService';
@@ -88,6 +90,7 @@ export const describeParity = (
         ...env,
         OIDC_SERVICE_HOST_TOKEN: HOST_TOKEN,
         OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
+        OIDC_SERVICE_TOKEN_TYPES: Object.keys(TOKEN_TYPES).join(','),
         OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
       });
       services = [node, forwarding];

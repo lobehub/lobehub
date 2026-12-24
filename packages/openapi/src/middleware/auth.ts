@@ -135,6 +135,7 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
           allowClientCredentials: getOpenPlatformFlags().clientCredentials,
           allowScopedTokens: true,
           pathname: new URL(c.req.url).pathname,
+          verifier: 'openapi',
         });
         if (tokenInfo.tokenData?.purpose === 'hetero-operation') {
           throw new Error('Operation tokens are only accepted by heterogeneous model endpoints');

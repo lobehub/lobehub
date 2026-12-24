@@ -76,7 +76,7 @@ func (r *request) loginPrompt() (*openPrompt, error) {
 			add("id_token_hint", "id_token_hint and authenticated subject do not match")
 		}
 	}
-	if (r.client.ID == extensionClientID || r.client.OwnSignIn || r.session.temporary) && !answered {
+	if (r.client.ID == ExtensionClientID || r.client.OwnSignIn || r.session.temporary) && !answered {
 		add("web_session_login", "the web session decides who signs in")
 	}
 	for _, name := range []string{"max_age", "login_hint", "id_token_hint"} {
@@ -183,7 +183,7 @@ func (r *request) cookiePath() string {
 func (r *request) pageFor(it *store.Interaction) string {
 	page := "/oauth/consent/"
 	switch {
-	case r.client.ID == extensionClientID && it.Prompt.Name == "login":
+	case r.client.ID == ExtensionClientID && it.Prompt.Name == "login":
 		page = "/oidc/extension-sign-in/"
 	case r.client.OwnSignIn:
 		page = "/oidc/app-sign-in/"
@@ -198,7 +198,7 @@ func (r *request) pageFor(it *store.Interaction) string {
 // expiresWithSession tells whether tokens end when the user signs out of the
 // browser: a client that did not ask for more only acts while the user is there.
 func (r *request) expiresWithSession(scopes []string) bool {
-	return !r.session.temporary && !slices.Contains(scopes, "offline_access") && r.client.ID != extensionClientID
+	return !r.session.temporary && !slices.Contains(scopes, "offline_access") && r.client.ID != ExtensionClientID
 }
 
 // grantedScopes returns everything the grant allows of what was asked for.

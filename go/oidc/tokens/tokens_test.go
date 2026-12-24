@@ -1,0 +1,192 @@
+package tokens_test
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"errors"
+	"maps"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+
+	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/keys"
+	"github.com/lobehub/lobehub/go/oidc/tokens"
+	"github.com/lobehub/lobehub/go/verify"
+)
+
+type types = map[string]business.TokenType
+
+func newKeys(t *testing.T, id string) *keys.Set {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key, KeyID: id, Algorithm: "RS256", Use: "sig"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := keys.Parse(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+func registry(t *testing.T, change func(types)) (*tokens.Registry, error) {
+	t.Helper()
+	return tokens.New(business.Deployment{Keys: newKeys(t, "main")}, func(_ business.Deployment, all map[string]business.TokenType) error {
+		if change != nil {
+			change(all)
+		}
+		return nil
+	})
+}
+
+func TestIssue(t *testing.T) {
+	r, err := registry(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := func() tokens.Request {
+		return tokens.Request{
+			Caller: "lobehub", Type: "device-exec", Subject: "user_a",
+			Claims: map[string]any{"device_id": "device-1"},
+		}
+	}
+	token, expires, err := r.Issue(valid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(expires); left < 4*time.Minute || left > 5*time.Minute {
+		t.Errorf("expires in %s", left)
+	}
+	claims, err := r.Check("device-exec", token)
+	if err != nil || claims.String("device_id") != "device-1" || claims.String("sub") != "user_a" {
+		t.Errorf("got %v, %v", claims, err)
+	}
+	if _, err := r.Check("managed-device", token); !errors.Is(err, verify.ErrInvalid) {
+		t.Errorf("as another type: %v", err)
+	}
+
+	long, none := time.Hour, time.Duration(0)
+	for name, change := range map[string]func(*tokens.Request){
+		"may not ask":       func(q *tokens.Request) { q.Caller = "market" },
+		"no such":           func(q *tokens.Request) { q.Type = "unknown" },
+		"subject":           func(q *tokens.Request) { q.Subject = "" },
+		"device_id":         func(q *tokens.Request) { q.Claims = nil },
+		`no claim "admin"`:  func(q *tokens.Request) { q.Claims["admin"] = true },
+		`no claim "sub"`:    func(q *tokens.Request) { q.Claims["sub"] = "user_b" },
+		"at most 5m":        func(q *tokens.Request) { q.TTL = &long },
+		"positive":          func(q *tokens.Request) { q.TTL = &none },
+		"not the workspace": func(q *tokens.Request) { q.Type, q.Claims["workspace_id"] = "managed-device", "workspace" },
+		"another user": func(q *tokens.Request) {
+			q.Type, q.Claims = "mcp-device-callback", map[string]any{"grant": map[string]any{"userId": "user_b"}}
+		},
+		"audience": func(q *tokens.Request) {
+			q.Type, q.Claims = "acceptance-review", map[string]any{"aud": "urn:lobehub:chat"}
+		},
+	} {
+		q := valid()
+		q.Claims = maps.Clone(q.Claims)
+		change(&q)
+		if _, _, err := r.Issue(q); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestReviewTokensAreForOneAcceptance(t *testing.T) {
+	r, err := registry(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := r.Issue(tokens.Request{
+		Caller: "lobehub", Type: "acceptance-review", Subject: "user_a",
+		Claims: map[string]any{"aud": "urn:lobehub:acceptance:acc_1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := r.Check("acceptance-review", token)
+	if err != nil || claims.String("aud") != "urn:lobehub:acceptance:acc_1" || claims.String("scope") != "acceptance:review" {
+		t.Errorf("got %v, %v", claims, err)
+	}
+}
+
+func TestADeploymentMovesATypeToItsOwnKey(t *testing.T) {
+	internal := newKeys(t, "internal")
+	r, err := registry(t, func(all types) {
+		it := all["device-exec"]
+		it.Issuer, it.Audience, it.ID, it.Keys = tokens.InternalIssuer, "urn:lobehub:device-gateway", true, internal
+		all["device-exec"] = it
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := r.Issue(tokens.Request{
+		Caller: "lobehub", Type: "device-exec", Subject: "user_a", Claims: map[string]any{"device_id": "d"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verify.Token(internal.Public(), token, time.Now(), verify.Expect{
+		Issuer: tokens.InternalIssuer, Audience: "urn:lobehub:device-gateway", Purpose: "device-exec",
+		Subject: true, Claims: []string{"device_id", "jti"},
+	}); err != nil {
+		t.Error(err)
+	}
+	if public := r.Keys(); len(public.Keys) != 2 || !public.Keys[0].IsPublic() || !public.Keys[1].IsPublic() {
+		t.Errorf("got %d keys", len(public.Keys))
+	}
+}
+
+func TestAWrongRegistrationStopsTheStart(t *testing.T) {
+	for want, change := range map[string]func(*business.TokenType){
+		"no keys":            func(it *business.TokenType) { it.Keys = nil },
+		"nobody":             func(it *business.TokenType) { it.Callers = nil },
+		"lifetime":           func(it *business.TokenType) { it.MaxTTL = time.Second },
+		"sub is set by":      func(it *business.TokenType) { it.Optional = []string{"sub"} },
+		"listed twice":       func(it *business.TokenType) { it.Optional = it.Required },
+		"named by the calle": func(it *business.TokenType) { it.Audiences = func(string) bool { return true } },
+	} {
+		_, err := registry(t, func(all types) {
+			it := all["device-exec"]
+			change(&it)
+			all["device-exec"] = it
+		})
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "device-exec") {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+}
+
+func TestProblem(t *testing.T) {
+	r, err := registry(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuer, api = "https://app.test/oidc", "urn:lobehub:chat"
+	for _, it := range []struct {
+		accepted tokens.Accepted
+		want     string
+	}{
+		{tokens.Accepted{Issuer: issuer, Audiences: []string{api}}, ""},
+		{tokens.Accepted{Audiences: []string{api}}, "issuer-missing"},
+		{tokens.Accepted{Issuer: "https://other.test", Audiences: []string{api}}, "issuer-unknown"},
+		{tokens.Accepted{Issuer: issuer}, "audience-missing"},
+		{tokens.Accepted{Issuer: issuer, Audiences: []string{"lobehub-cli"}}, "audience-unknown"},
+		{tokens.Accepted{Issuer: tokens.InternalIssuer, Audiences: []string{"urn:lobehub:hetero-operation"}, Purpose: "hetero-operation"}, ""},
+		{tokens.Accepted{Issuer: issuer, Audiences: []string{api}, Purpose: "hetero-operation"}, "issuer-unknown"},
+		{tokens.Accepted{Purpose: "cli-sandbox"}, "issuer-missing"},
+		{tokens.Accepted{Purpose: "other"}, "purpose-unknown"},
+	} {
+		if got := r.Problem(it.accepted, []string{issuer}, []string{api}); got != it.want {
+			t.Errorf("%+v: got %q, want %q", it.accepted, got, it.want)
+		}
+	}
+}

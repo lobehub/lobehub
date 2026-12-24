@@ -110,6 +110,19 @@ func New(config Config, state *store.Store, host Host, slots business.Slots) (*P
 	return p, nil
 }
 
+// Issuers returns every issuer whose logins are still accepted.
+func (p *Provider) Issuers() []business.Rules { return p.rules.Issuers() }
+
+// Audiences returns the values of "aud" in access tokens for LobeHub's API and
+// for the resources of the deployment.
+func (p *Provider) Audiences() []string {
+	out := []string{APIAudience}
+	for _, it := range p.resources {
+		out = append(out, it.Audience)
+	}
+	return out
+}
+
 // Client returns a client that may be used, or nil.
 func (p *Provider) Client(ctx context.Context, id string) (*clients.Client, error) {
 	if client := p.builtin[id]; client != nil {

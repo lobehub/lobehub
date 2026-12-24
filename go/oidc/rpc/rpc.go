@@ -9,16 +9,19 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
 	"github.com/lobehub/lobehub/go/oidc/apps"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/oidc/tokens"
 )
 
 // Mount adds the services to a mux that has identified the caller.
-func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, config provider.Config, options ...connect.HandlerOption) {
+func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, config provider.Config, registry *tokens.Registry, usage func(context.Context, business.Usage), options ...connect.HandlerOption) {
 	options = append(options, connect.WithInterceptors(unexpected()))
+	mux.Handle(oidcv1connect.NewTokenServiceHandler(&tokenService{oidc: oidc, registry: registry, usage: usage}, options...))
 	// They act for any user the caller names, so only the main service may.
 	trusted := append(options, connect.WithInterceptors(caller.Only(caller.MainService)))
 	mux.Handle(oidcv1connect.NewClientServiceHandler(&clients{

@@ -34,9 +34,15 @@ func matches(pattern *regexp.Regexp, value string) bool {
 	return err == nil
 }
 
+// IsReviewResource tells whether the value names what a reviewer can open: one
+// acceptance or one site.
+func IsReviewResource(value string) bool {
+	return matches(acceptancePattern, value) || matches(sitePattern, value)
+}
+
 // defaultResource is the target when the client names none.
 func defaultResource(client *clients.Client) string {
-	if client != nil && client.ID == extensionClientID {
+	if client != nil && client.ID == ExtensionClientID {
 		return extensionResource
 	}
 	return APIAudience
@@ -45,7 +51,7 @@ func defaultResource(client *clients.Client) string {
 // target decides what a client gets for a resource.
 func (r *request) target(id string) (*resource, error) {
 	switch r.client.ID {
-	case extensionClientID:
+	case ExtensionClientID:
 		if id != extensionResource {
 			return nil, invalidTarget("")
 		}
@@ -66,7 +72,7 @@ func (r *request) target(id string) (*resource, error) {
 				return nil, invalidTarget(reason)
 			}
 		}
-		return &resource{id, id, reviewScope, 8 * time.Hour}, nil
+		return &resource{id, id, ReviewScope, 8 * time.Hour}, nil
 	}
 	if it, ok := r.resources[id]; ok {
 		return &resource{id, it.Audience, it.Scope, it.TTL}, nil
