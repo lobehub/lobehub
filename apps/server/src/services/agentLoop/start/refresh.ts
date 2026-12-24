@@ -31,7 +31,7 @@ import { sha256 } from '../host/seal';
 import { toolState } from '../host/toolRun';
 import type { CollectedRun } from './collect';
 import { readConversation } from './conversation';
-import { noteDevice } from './followUpDevice';
+import { noteFollowUpSettings } from './followUpSettings';
 import { type ContextInput, contextInput, type Materials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 
@@ -318,7 +318,7 @@ export const materialsRefresher =
     const { late, operation, request, result, run } = call;
     if (!run.live) return;
     const device = await pickedDevice(call);
-    if (device) await noteDevice(db, operation.id, device.id!);
+    if (device) await noteFollowUpSettings(db, operation.id, { deviceId: device.id! });
     const facts: LiveFacts = {
       ...run.live,
       // From here on the list is read where it is kept.
