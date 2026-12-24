@@ -32,6 +32,7 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import type { ServerUserMemoryConfig } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -54,7 +55,11 @@ import type {
   InternalExecAgentParams,
   ResolvedWorkspaceInit,
 } from '../types';
-import { isWorkspaceCacheFresh, upsertWorkspaceScan } from '../workspaceInitCache';
+import {
+  isSelectedSkillMissing,
+  isWorkspaceCacheFresh,
+  upsertWorkspaceScan,
+} from '../workspaceInitCache';
 import { buildArtboardCommentsPrompt } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
@@ -89,6 +94,7 @@ export const createHistoryMessagesLoader = (
     isolatedVisitorUserId?: string;
     isShareVisitorRun: boolean;
     messageModel: MessageModel;
+    shareGate?: InternalExecAgentParams['shareGate'];
     userId: string;
     workspaceId?: string;
   },
@@ -137,10 +143,14 @@ export const createHistoryMessagesLoader = (
     }
 
     // Resolve file URLs before visual tool activation checks and context build.
-    const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
+    const attachmentOwner = visitorFileOwner(deps.shareGate);
+    const owner = attachmentOwner ?? deps;
+    const fileService = new FileService(deps.db, owner.userId, owner.workspaceId);
     const postProcessUrl = (path: string | null, file: { id?: string | null }) =>
-      fileService.getFileAccessUrl({ id: file.id, url: path });
-    const historyQueryOptions = { allowShareVisitor, postProcessUrl };
+      attachmentOwner
+        ? fileService.createCachedPreSignedUrlForPreview(path)
+        : fileService.getFileAccessUrl({ id: file.id, url: path });
+    const historyQueryOptions = { allowShareVisitor, attachmentOwner, postProcessUrl };
     // Group runs must scope the query by `groupId`: without it `query()` falls
     // into its standard branch (`groupId IS NULL`) and returns none of the group
     // conversation, so a group supervisor's run starts with no history and loses
@@ -164,7 +174,7 @@ export const createHistoryMessagesLoader = (
       // must be the PRIOR turns only; the current prompt is appended separately
       // as the in-memory `userMessage`, so leaving it in would double-count it.
       const messages = priorMessages
-        ? await resolveMessageFileUrls(priorMessages, (file) => fileService.getFileAccessUrl(file))
+        ? await resolveMessageFileUrls(priorMessages, (file) => postProcessUrl(file.url, file))
         : await deps.messageModel.query(
             {
               groupId: appContext?.groupId ?? undefined,
@@ -297,6 +307,8 @@ const resolveWorkspaceInit = async (
      * device is never scanned: only a cached scan is served.
      */
     deviceWaking?: boolean;
+    /** Skills this turn's request selected. */
+    selectedSkillIds?: string[];
     topicId: string;
   },
 ): Promise<ResolvedWorkspaceInit> => {
@@ -386,7 +398,12 @@ const resolveWorkspaceInit = async (
     const needsApproval =
       !!params.desktopConnection &&
       (cached?.workspaceScannedAt ?? 0) < Date.parse(params.desktopConnection.connectedAt);
-    if (!needsApproval && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
+    // A skill picked for this turn that the cached scan lacks was installed
+    // after it. Serving the cache would run the turn without that skill.
+    const mustScan =
+      needsApproval ||
+      (!!cached?.workspace && isSelectedSkillMissing(cached.workspace, params.selectedSkillIds));
+    if (!mustScan && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
       log('execAgent: reusing cached workspace init for %s', boundCwd);
       return { ...resolved, workspace: cached.workspace };
     }
@@ -457,7 +474,7 @@ const resolveWorkspaceInit = async (
     // that read the same stale entry would each schedule their own 30s walk
     // and the same writeback. One of them wins the claim for the length of a
     // scan; the others leave the refresh to it.
-    if (!needsApproval && cached?.workspace) {
+    if (!mustScan && cached?.workspace) {
       log('execAgent: serving stale workspace init for %s, refreshing in background', boundCwd);
       afterUnscoped(async () => {
         try {
@@ -710,6 +727,7 @@ export const prepareOperation = async (
       agencyConfig: agentConfig.agencyConfig ?? undefined,
       desktopConnection: desktopConnectionForWorkspace,
       deviceWaking: !activeDeviceId && !!wakingDeviceId,
+      selectedSkillIds: input.selectedSkillIds,
       topicId,
     }),
   );

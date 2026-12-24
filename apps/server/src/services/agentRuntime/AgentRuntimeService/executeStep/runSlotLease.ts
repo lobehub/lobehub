@@ -1,5 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
+import { visitorRunOwnerOf } from '@/server/services/agentRuntime/runOwner';
 import { type AgentRunSlotOwner, renewAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 
 /** Renewal cadence, well inside the lease lifetime so one missed tick does not drop it. */
@@ -13,7 +14,8 @@ export const RUN_SLOT_RENEW_MS = 60_000;
  *
  * @returns stops the periodic renewal
  */
-export const startRunSlotLease = (owner: AgentRunSlotOwner, state: AgentState): (() => void) => {
+export const startRunSlotLease = (executor: AgentRunSlotOwner, state: AgentState): (() => void) => {
+  const owner = visitorRunOwnerOf(state.principal?.actor?.shareVisitor) ?? executor;
   const holderId = state.origin?.lineage?.parentOperationId ?? state.operationId;
 
   const renew = () => {

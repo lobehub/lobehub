@@ -99,7 +99,7 @@ describe('run slot claim', () => {
     await claimRunSlot(claim, { owner, policy: 'exempt' });
 
     expect(slots.acquireAgentRunSlot).not.toHaveBeenCalled();
-    await releaseUnstartedRunSlot(claim, owner);
+    await releaseUnstartedRunSlot(claim);
     expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
   });
 
@@ -120,7 +120,7 @@ describe('run slot claim', () => {
     expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith(
       expect.objectContaining({ holderId: 'channel:job_1' }),
     );
-    await bindRunSlot(claim, owner, 'op_1');
+    await bindRunSlot(claim, 'op_1');
     expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(owner, 'channel:job_1', 'op_1');
   });
 
@@ -130,10 +130,10 @@ describe('run slot claim', () => {
     await claimRunSlot(claim, { owner, policy: 'enforced' });
     const provisional = claim.holderId!;
 
-    await bindRunSlot(claim, owner, 'op_1');
+    await bindRunSlot(claim, 'op_1');
     expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(owner, provisional, 'op_1');
 
-    await releaseUnstartedRunSlot(claim, owner);
+    await releaseUnstartedRunSlot(claim);
     expect(slots.releaseAgentRunSlot).toHaveBeenCalledWith(owner, 'op_1');
   });
 
@@ -143,7 +143,7 @@ describe('run slot claim', () => {
     await claimRunSlot(claim, { owner, policy: 'enforced' });
     claim.handedOff = true;
 
-    await releaseUnstartedRunSlot(claim, owner);
+    await releaseUnstartedRunSlot(claim);
     expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
   });
 });

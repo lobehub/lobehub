@@ -199,6 +199,7 @@ export function displayPermissions(): DisplayPermissions;
 export function requestDisplayPermissions(): DisplayPermissions;
 
 export function mainDisplay(): MainDisplay;
+export function displayAsleep(): boolean;
 
 /** Whether the console session shows the lock screen. */
 export function screenLocked(): boolean;

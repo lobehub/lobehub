@@ -12,6 +12,8 @@ export const clampSemanticSearchTopK = (topK: number, fallback: number): number 
 };
 
 export const SemanticSearchSchema = z.object({
+  /** Also search this agent's own library, if it has one. */
+  agentId: z.string().optional(),
   fileIds: z.array(z.string()).optional(),
   knowledgeIds: z.array(z.string()).optional(),
   query: z.string(),

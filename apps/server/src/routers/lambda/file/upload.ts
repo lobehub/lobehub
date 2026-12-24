@@ -8,12 +8,20 @@ import { z } from 'zod';
 import { businessFileUploadCheck } from '@/business/server/lambda-routers/file';
 import { checkFileStorageUsage } from '@/business/server/trpc-middlewares/lambda';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import type { AgentModel } from '@/database/models/agent';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
 import {
+  FILE_REF_KINDS,
+  FILE_REF_TYPES,
+  type FileRef,
   FileSource,
+  LIBRARY_FILE_REF,
+  refTypeOfSource,
   stripAgentShareFileProvenance,
   toFileSource,
   UploadFileSchema,
@@ -39,29 +47,52 @@ const isStoredObjectAvailable = async (fileService: FileService, url: string): P
  * A run's operation token reaches `createFile` only to upload evidence into its
  * own acceptance round, or an image its tools returned (see
  * `authorizeHeteroOperationEvidence`). Keep what it creates out of the
- * creator's library: no folder or document parent, no knowledge base, never
- * public, and always filed under a source the resource listings hide.
+ * creator's library: no folder or document parent, no knowledge base, no
+ * visibility of its choice, and always filed under a source the resource
+ * listings hide.
  *
  * An upload that names no source is evidence when the token may file evidence
  * (the acceptance CLI sends none), and a tool-result image otherwise (so does
  * the image uploader of a CLI released before `ToolResult` existed).
+ *
+ * One that names its conversation agent is a file the agent uploads on purpose
+ * (`lh file upload`). In a public agent's run it is public: the members who read
+ * the conversation, and the agent itself, cannot open a private file. The agent
+ * is the one the run was recorded with, never the one the caller names.
  */
-const scopeOperationTokenUpload = <
+const scopeOperationTokenUpload = async <
   T extends {
+    conversationAgentId?: string;
     knowledgeBaseId?: string;
     parentId?: string;
     source?: string;
     visibility?: 'private' | 'public';
   },
 >(
+  ctx: {
+    agentModel: AgentModel;
+    heteroOperationCapabilities?: HeteroOperationCapability[];
+    serverDB: LobeChatDatabase;
+    userId: string;
+    workspaceId?: string | null;
+  },
+  operationId: string,
   input: T,
-  capabilities: HeteroOperationCapability[] = [],
-): T => {
+): Promise<T> => {
+  const capabilities = ctx.heteroOperationCapabilities ?? [];
+  const isAgentUpload =
+    !!input.conversationAgentId &&
+    input.source === undefined &&
+    capabilities.includes('hetero:ingest');
   const allowed = [
     ...(capabilities.includes('acceptance:evidence') ? [FileSource.Acceptance] : []),
     ...(capabilities.includes('hetero:ingest') ? [FileSource.ToolResult] : []),
   ];
-  const source = input.source === undefined ? allowed[0] : toFileSource(input.source);
+  const source = isAgentUpload
+    ? FileSource.ToolResult
+    : input.source === undefined
+      ? allowed[0]
+      : toFileSource(input.source);
 
   if (
     input.parentId ||
@@ -76,7 +107,18 @@ const scopeOperationTokenUpload = <
     });
   }
 
-  return { ...input, source, visibility: 'private' };
+  if (!isAgentUpload || !ctx.workspaceId || input.visibility) {
+    return { ...input, source, visibility: 'private' };
+  }
+
+  const operation = await new AgentOperationModel(
+    ctx.serverDB,
+    ctx.userId,
+    ctx.workspaceId,
+  ).findById(operationId);
+  const agentVisibility =
+    operation?.agentId && (await ctx.agentModel.getAgentVisibility(operation.agentId));
+  return { ...input, source, visibility: agentVisibility === 'public' ? 'public' : 'private' };
 };
 
 export const uploadRouter = router({
@@ -104,6 +146,18 @@ export const uploadRouter = router({
          * `global_files` row by this hash, so an upload without one is malformed.
          */
         hash: z.string().min(1),
+        /**
+         * What the upload belongs to. The owning object's id is never taken from
+         * the client: the server binds it when it saves that object, which already
+         * checks the caller may write it. Clients that predate refs send none,
+         * and their uploads count as library material.
+         */
+        ref: z
+          .strictObject({
+            kind: z.enum(FILE_REF_KINDS).optional(),
+            type: z.enum(FILE_REF_TYPES),
+          })
+          .optional(),
         parentId: z.string().optional(),
         url: z.string(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -111,7 +165,7 @@ export const uploadRouter = router({
     )
     .mutation(async ({ ctx, input: requested }) => {
       const input = ctx.heteroOperationScope
-        ? scopeOperationTokenUpload(requested, ctx.heteroOperationCapabilities)
+        ? await scopeOperationTokenUpload(ctx, ctx.heteroOperationScope, requested)
         : requested;
       const metadata = stripAgentShareFileProvenance(input.metadata);
       const existingFile = await ctx.fileModel.checkHash(input.hash);
@@ -194,6 +248,15 @@ export const uploadRouter = router({
             : 'private'))
         : undefined;
 
+      // Filing into a knowledge base or a folder makes the upload library material.
+      // An upload that names no ref (an older client, an operation token) is
+      // owned by what its source says it was made for, else it is library material.
+      const sourceRefType = refTypeOfSource(fileSource);
+      const ref: FileRef =
+        input.knowledgeBaseId || resolvedParentId
+          ? LIBRARY_FILE_REF
+          : (input.ref ?? (sourceRefType ? { type: sourceRefType } : LIBRARY_FILE_REF));
+
       if (latestUpload?.status === 'settled') {
         const settledFile = latestUpload.fileId
           ? await ctx.fileModel.findById(latestUpload.fileId)
@@ -211,7 +274,12 @@ export const uploadRouter = router({
           (settledFile.source ?? undefined) === fileSource &&
           settledFile.url === input.url &&
           (!ctx.workspaceId || settledFile.visibility === resolvedVisibility) &&
-          isEqual(settledFile.metadata, metadata ?? null);
+          // The same bytes uploaded for another ref are a new file, not a retry.
+          (settledFile.refType ?? LIBRARY_FILE_REF.type) === ref.type &&
+          isEqual(
+            settledFile.metadata,
+            ref.kind ? { ...metadata, refKind: ref.kind } : (metadata ?? null),
+          );
 
         if (isRetry) {
           return {
@@ -319,6 +387,7 @@ export const uploadRouter = router({
               knowledgeBaseId: input.knowledgeBaseId,
               metadata,
               name: input.name,
+              ref,
               parentId: resolvedParentId,
               size: actualSize,
               // Attribution the caller supplied (e.g. a page-editor paste). The
@@ -393,7 +462,7 @@ export const uploadRouter = router({
             userId: ctx.userId,
             workspaceId: ctx.workspaceId,
           }),
-        { source: FileSource.PageEditor, visibility: 'private' },
+        { ref: { type: 'document' }, source: FileSource.PageEditor, visibility: 'private' },
       );
       return { fileId: result.fileId, url: result.url };
     }),

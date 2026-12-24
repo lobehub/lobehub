@@ -16,6 +16,7 @@ import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE } from '@/server/services/inboundWebhook
 import { isAbortError, throwIfAborted } from '../abort';
 import { hookDispatcher, parseSerializedHooks } from '../hooks';
 import { endRunMeter } from '../runMeterReport';
+import { visitorRunOwnerOf } from '../runOwner';
 import {
   type GroupActionMemberBridgeParams,
   type OperationCreationParams,
@@ -132,6 +133,7 @@ export async function createOperation(
     (hook) => hook.type === 'afterToolCall' && hook.webhook?.responseHandling === 'toolCall',
   );
   const operationGrant = webhookRouteGrant && { ...webhookRouteGrant, operationId };
+  const visitorRunOwner = visitorRunOwnerOf(agentShareVisitor);
   const operationStartPersisted = await traceStartStage('record_start', () =>
     deps.completionLifecycle.recordStart({
       ...(continuesOperationId && { continuesOperationId }),
@@ -158,6 +160,7 @@ export async function createOperation(
         ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
         ...(appContext?.oauthClientId ? { clientId: appContext.oauthClientId } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
+        ...(visitorRunOwner && { visitorRunOwner }),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }
           : {}),

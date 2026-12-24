@@ -25,6 +25,9 @@ const { signCount } = vi.hoisted(() => ({ signCount: { value: 0 } }));
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      createCachedPreSignedUrlForPreview: vi.fn(
+        async (path: string) => `https://signed.test/${path}`,
+      ),
       getFileAccessUrl: vi.fn(async (file: { id?: string | null }) => {
         return `https://app.example.com/f/${file.id}`;
       }),
@@ -170,6 +173,37 @@ describe('agent runtime message reads keep <files_info> byte-stable across steps
     expect(FileService).not.toHaveBeenCalled();
     expect(deps.messageService.prepareUiMessages).not.toHaveBeenCalled();
     expect(query.mock.calls.every(([, options]) => !options.postProcessUrl)).toBe(true);
+  });
+
+  it('scopes the step and resume queries to visitor attachments and signs them for the model', async () => {
+    const query = vi.fn(async () => [userMessage()]);
+    const deps = {
+      messageModel: { query },
+      messageService: { prepareUiMessages: async () => [] },
+      serverDB: {},
+      userId: 'creator',
+    } as unknown as MessagesDeps;
+    const state = createState();
+    state.principal = {
+      actor: {
+        shareVisitor: {
+          shareId: 'share',
+          visitorScope: { provider: 'provider', workspaceId: 'ws' },
+          visitorUserId: 'visitor',
+        },
+      },
+    } as AgentState['principal'];
+    await queryStepEntryMessages(deps, state);
+    expect(renderFilesInfo(state.messages as UIChatMessage[])).toContain(
+      'https://signed.test/files/u1/chart.png',
+    );
+    await queryMessagesFromDB(deps, state);
+    for (const index of [1, 2])
+      expect(query).toHaveBeenNthCalledWith(
+        index,
+        expect.anything(),
+        expect.objectContaining({ attachmentOwner: { userId: 'visitor', workspaceId: 'ws' } }),
+      );
   });
 
   it('hydrates step-entry messages with the same file URLs on every step', async () => {

@@ -1,3 +1,5 @@
+import { redeemOwnRunCredentials } from '@lobechat/device-control/run-credentials';
+
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 /**
@@ -47,6 +49,13 @@ export const postAgentNotify = async (
     headers: authedHeaders(token, workspaceId),
     method: 'POST',
   });
+};
+
+/** The saved keys the signed-in person allowed a run on this computer to use. */
+export const redeemRunCredentials = (ticket: string, { serverUrl, token }: ServerAuth) => {
+  const headers: Record<string, string> = {};
+  setDesktopUserAgentHeader(headers);
+  return redeemOwnRunCredentials({ headers, serverUrl, ticket, token });
 };
 
 /** `errorData.code` the server sends when the plan's own-device slots are all taken. */

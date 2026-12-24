@@ -4,6 +4,7 @@ import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
+  resolveAgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
@@ -454,6 +455,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: AgentDocumentsManifest.identifier,
     manifest: AgentDocumentsManifest,
+    resolveManifest: resolveAgentDocumentsManifest,
     resolveRestrictedManifest: resolveAgentDocumentsRestrictedManifest,
     type: 'builtin',
   },

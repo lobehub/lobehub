@@ -93,9 +93,10 @@ export const FeatureFlagsSchema = z.object({
   webhook: FeatureFlagValue.optional(),
 
   /**
-   * Rollout gate for moving an agent's documents into its dedicated knowledge
-   * base at runtime, and for showing those spaces in the library. Off: no space
-   * is created and existing ones stay hidden. Array values are user ids.
+   * Shows every agent's own knowledge base in the library, the agent profile and the
+   * conversation sidebar, and gives agents one tool for documents and knowledge bases instead
+   * of two. On by default. Off: the libraries stay hidden and agents keep the two tools; their
+   * documents are filed into the libraries either way. Array values are user ids.
    */
   agent_knowledge_space: FeatureFlagValue.optional(),
 
@@ -228,7 +229,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Off until an admin publishes a user allowlist or flips it to true.
   mcp_apps: false,
   webhook: false,
-  agent_knowledge_space: false,
+  agent_knowledge_space: true,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   channel: false,

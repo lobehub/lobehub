@@ -42,6 +42,7 @@ const toolProjectors: Record<string, Record<string, ToolProjector>> = {
   'lobe-agent-documents': {
     listDocuments: listDocumentsProjector,
     readDocument: readDocumentProjector,
+    searchKnowledgeBase: searchKnowledgeBaseProjector,
   },
   // `grepContent` is the same tool on both hosts, down to the shared inspector.
   'lobe-cloud-sandbox': {
@@ -91,6 +92,7 @@ const eventBodyUnused: ReadonlySet<string> = new Set([
   // `result.success`; a read is neither.
   'lobe-agent-documents/listDocuments',
   'lobe-agent-documents/readDocument',
+  'lobe-agent-documents/searchKnowledgeBase',
   // `lobe-cloud-sandbox` registers no hook, and `lobe-local-system`'s is scoped
   // to `runCommand`.
   'lobe-cloud-sandbox/grepContent',

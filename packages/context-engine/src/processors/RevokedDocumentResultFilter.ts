@@ -263,7 +263,10 @@ const buildRevokedSets = (revokedDocumentReads?: readonly RevokedDocumentReads[]
 };
 
 const replacementForToolRead = (tool: ToolLike, set: RevokedSet): string | undefined => {
-  const isAgentDocumentRead = tool.apiName === 'readDocument';
+  // A `readDocument` that went through a knowledge base is judged like `readKnowledge`.
+  const isAgentDocumentRead =
+    tool.apiName === 'readDocument' &&
+    (tool.state as { source?: unknown } | undefined)?.source !== 'library';
   const isRevoked = (id: string) =>
     set.any.has(id) || (isAgentDocumentRead && set.agentDocumentRead.has(id));
 

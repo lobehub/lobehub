@@ -80,8 +80,8 @@ export type IFeatureFlagsState = {
   /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
   enableWebhook: boolean | undefined;
   /**
-   * Agent documents move into a dedicated knowledge base at runtime
-   * (`agent_knowledge_space`). Off by default.
+   * Every agent has a knowledge base of its own, and one tool for all of them
+   * (`agent_knowledge_space`). On by default.
    */
   enableAgentKnowledgeSpace: boolean | undefined;
   enableOnboardingV2: boolean | undefined;

@@ -22,6 +22,10 @@ import { GenerationBatchModel } from '@/database/models/generationBatch';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { GenerationService } from '@/server/services/generation';
+import {
+  assertVisitorGenerationInput,
+  generationProviderConfig,
+} from '@/server/services/generation/visitor';
 import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
 import { categorizeImageGenerationError } from './imageError';
@@ -108,12 +112,14 @@ export const imageRouter = router({
         taskId,
       });
 
-      // Check if generationBatch exists before processing
+      const asyncTask = await asyncTaskModel.findById(taskId);
+      const taskMetadata = asyncTask?.metadata as
+        { precharge?: unknown; requestedModelId?: string; spendOrigin?: SpendOrigin } | undefined;
+      const spendOrigin = taskMetadata?.spendOrigin;
+      const prechargeResult = taskMetadata?.precharge;
       const generationBatch = await generationBatchModel.findById(generationBatchId);
-      if (!generationBatch) {
-        log('Generation batch not found: %s, skipping image generation', generationBatchId);
+      if (!generationBatch && !spendOrigin?.visitorShare)
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Invalid Request!' });
-      }
 
       // Billing context is loaded inside the guarded section below so that a
       // failure (e.g. a stale model mapping) still marks the task as Error and
@@ -123,11 +129,11 @@ export const imageRouter = router({
       // undefined even though it defaults to the raw model id.
       let requestedModelId: string | undefined = model;
       let resolvedModelId = model;
-      let prechargeResult: unknown;
-      let spendOrigin: SpendOrigin | undefined;
 
       log('Updating task status to Processing: %s', taskId);
-      await asyncTaskModel.update(taskId, { status: AsyncTaskStatus.Processing });
+      // A visitor task was already claimed by the admission middleware.
+      if (!spendOrigin?.visitorShare)
+        await asyncTaskModel.update(taskId, { status: AsyncTaskStatus.Processing });
 
       // Use AbortController to prevent resource leaks
       const abortController = new AbortController();
@@ -138,17 +144,23 @@ export const imageRouter = router({
         Boolean(params.imageUrls && params.imageUrls.length > 0);
 
       try {
-        // Opaque billing handle stored on the task at submission time; threaded
-        // to the completion charge so it can reconcile the pre-submission
-        // billing. Loaded before the model mapping so the handle is available
-        // for reconciliation even when mapping resolution throws.
-        const asyncTask = await asyncTaskModel.findById(taskId);
-        const taskMetadata = asyncTask?.metadata as
-          { precharge?: unknown; requestedModelId?: string; spendOrigin?: SpendOrigin } | undefined;
-        prechargeResult = taskMetadata?.precharge;
-        // Origin of the submitting request, stamped on the completion charge so
-        // spend keeps its attribution across the async boundary.
-        spendOrigin = taskMetadata?.spendOrigin;
+        if (!generationBatch) throw new TRPCError({ code: 'FORBIDDEN' });
+        if (spendOrigin?.visitorShare) {
+          const generation = await generationModel.findByAsyncTaskId(taskId);
+          if (
+            generation?.id !== generationId ||
+            generation.generationBatchId !== generationBatchId ||
+            generation.userId !== ctx.userId ||
+            generation.workspaceId !== (workspaceId ?? null) ||
+            generationBatch.generationTopicId !== generationTopicId ||
+            generationBatch.provider !== provider ||
+            generationBatch.model !== model ||
+            generationBatch.userId !== ctx.userId ||
+            generationBatch.workspaceId !== (workspaceId ?? null)
+          )
+            throw new TRPCError({ code: 'FORBIDDEN' });
+          assertVisitorGenerationInput(params);
+        }
         // Upstream routed/virtual model id (when resolved at submission time)
         // must survive the async boundary and take precedence over any model
         // alias mapping for both personal and workspace settlement.
@@ -174,6 +186,7 @@ export const imageRouter = router({
             ctx.userId,
             provider,
             workspaceId,
+            ...generationProviderConfig(spendOrigin, provider, ctx.userId, workspaceId),
           );
 
           // Check if operation has been cancelled
@@ -185,6 +198,7 @@ export const imageRouter = router({
               generationId,
               taskId,
               trigger: RequestTrigger.Image,
+              ...(spendOrigin?.visitorShare && spendOrigin),
             },
           };
           const response = await modelRuntime.createImage!(

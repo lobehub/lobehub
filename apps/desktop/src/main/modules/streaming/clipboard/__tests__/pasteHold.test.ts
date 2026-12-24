@@ -33,13 +33,17 @@ describe('PasteHold', () => {
     expect(sent).toEqual(input);
   });
 
-  it('lets go after three seconds when the clipboard is still on its way', async () => {
+  it('cancels the paste after three seconds instead of pasting the old clipboard', async () => {
     const { hold, sent } = setup(new Promise(() => {}));
     for (const item of PASTE) hold.push(item);
     await vi.advanceTimersByTimeAsync(2900);
     expect(sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(200);
-    expect(sent).toEqual(PASTE);
+    expect(sent).toEqual(
+      PASTE.filter(
+        (input) => !(input.t === 'key' && input.code === 'KeyV' && input.phase === 'down'),
+      ),
+    );
   });
 
   it('passes typing, clicks and shortcuts straight on otherwise', () => {

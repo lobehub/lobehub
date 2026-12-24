@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "ツール & スキルアクティベーター",
   "tools.builtins.lobe-agent-browser.description": "AI エージェント向けのブラウザ自動化 CLI。ナビゲーション、フォーム入力、クリック、スクリーンショット、データ取得、ログインフロー、E2E テストなど、Web や Electron 操作が必要なタスクに使用します。",
   "tools.builtins.lobe-agent-browser.title": "エージェントブラウザー",
-  "tools.builtins.lobe-agent-documents.description": "エージェントスコープのドキュメントを管理（一覧、作成、読み取り、編集、削除、名称変更）し、読み込みルールを設定します",
-  "tools.builtins.lobe-agent-documents.title": "ドキュメント",
   "tools.builtins.lobe-agent-management.description": "AI エージェントの作成、管理、オーケストレーションを行います",
   "tools.builtins.lobe-agent-management.title": "エージェント管理",
   "tools.builtins.lobe-agent.description": "組み込みのLobeエージェント機能: 計画とTODO管理、サブエージェントのディスパッチ、視覚メディア分析",

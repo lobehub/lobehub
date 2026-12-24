@@ -150,6 +150,7 @@ export const reserveShareVisitorTurnOrThrow = async (params: {
   /** See {@link reserveShareVisitorTopicOrThrow}'s `expectedShareId` param JSDoc. */
   expectedShareId: string;
   ownerId: string;
+  visitorFunded?: boolean;
   visitorUserId: string;
   workspaceId?: string;
 }): Promise<DBMessageItem | undefined> => {
@@ -170,6 +171,11 @@ export const reserveShareVisitorTurnOrThrow = async (params: {
     // Fail closed BEFORE any row is written.
     await assertShareStillAuthorized(tx, agentId, expectedShareId, visitorUserId, workspaceId);
 
+    const messages = new MessageModel(tx, ownerId, workspaceId, undefined, {
+      includeShareVisitor: true,
+    });
+    if (params.visitorFunded) return create(messages);
+
     // Fresh read under the lock, not a caller-supplied value.
     const { maxMessagesPerVisitor } = await AgentShareModel.readCurrentVisitorCaps(tx, agentId);
     const sent = await new TopicModel(tx, ownerId, workspaceId, undefined, {
@@ -182,10 +188,7 @@ export const reserveShareVisitorTurnOrThrow = async (params: {
       });
     }
 
-    // Share-runtime scope: visitor rows are excluded by default.
-    return create(
-      new MessageModel(tx, ownerId, workspaceId, undefined, { includeShareVisitor: true }),
-    );
+    return create(messages);
   });
 };
 
@@ -196,6 +199,7 @@ export const reserveShareVisitorTurn = (
     db: LobeChatDatabase;
     expectedShareId: string;
     ownerId: string;
+    visitorFunded?: boolean;
     visitorUserId: string;
     workspaceId?: string;
   },

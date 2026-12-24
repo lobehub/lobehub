@@ -158,6 +158,28 @@ lh file view <id> [--json [fields]]
 
 **Displays**: Name, type, size, chunking status, embedding status.
 
+### `lh file upload <path>`
+
+```bash
+lh file upload <path> [--parent-id <folderId>] [--json [fields]]
+```
+
+Upload a local file via S3 presigned URL and print its id and link. `-f, --file <path>` is an alternative to the positional path.
+
+| Option             | Description      |
+| ------------------ | ---------------- |
+| `--parent-id <id>` | Parent folder ID |
+
+**JSON fields**: `id`, `url` (link to the file itself), `appUrl` (the file's page in LobeHub).
+
+### `lh file edit <id>`
+
+```bash
+lh file edit <id> --parent-id <folderId>
+```
+
+Move a file to a folder; `--parent-id null` moves it out.
+
 ### `lh file delete <ids...>`
 
 ```bash
@@ -175,6 +197,14 @@ lh file recent [-L <n>] [--json [fields]]
 | Option            | Description     | Default |
 | ----------------- | --------------- | ------- |
 | `-L, --limit <n>` | Number of items | `10`    |
+
+### `lh file kb-items <id>`
+
+```bash
+lh file kb-items <id> [-L <n>] [--json [fields]]
+```
+
+List the knowledge base items associated with a file.
 
 ---
 

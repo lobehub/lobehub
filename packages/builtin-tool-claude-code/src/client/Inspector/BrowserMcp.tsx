@@ -147,17 +147,16 @@ const BrowserMcpInspector = memo<BuiltinInspectorProps<BrowserMcpArgs>>(
     const api = parseBrowserMcpApi(apiName);
     if (!api) return null;
 
-    const label = t(browserMcpLabelKey(api) as any, {
-      defaultValue: browserMcpLabelFallback(api),
+    const isRunning = isArgumentsStreaming || isLoading;
+    const label = t(browserMcpLabelKey(api, isRunning) as any, {
+      defaultValue: browserMcpLabelFallback(api, isRunning),
     });
     const value = getChipValue(api, args || partialArgs || {});
     const Icon = API_ICONS[api];
 
-    const isShiny = isArgumentsStreaming || isLoading;
-
     return (
       <div className={inspectorTextStyles.root}>
-        <span className={cx(isShiny && shinyTextStyles.shinyText)}>
+        <span className={cx(isRunning && shinyTextStyles.shinyText)}>
           {value ? `${label}:` : label}
         </span>
         {value && (

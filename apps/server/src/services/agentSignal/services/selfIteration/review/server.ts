@@ -14,7 +14,7 @@ import type { BriefItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AGENT_SIGNAL_DEFAULTS } from '@/server/services/agentSignal/constants';
 import {
-  isAgentSignalEnabledForUser,
+  hasUserTurnedSelfLearningOff,
   isNightlyReviewEnabledForUser,
 } from '@/server/services/agentSignal/featureGate';
 import { runMemoryActionAgent } from '@/server/services/agentSignal/policies/analyzeIntent/actions/userMemory';
@@ -905,7 +905,7 @@ export const createServerSelfReviewPolicyOptions = ({
         since: new Date(input.reviewWindowStart),
       }),
     db,
-    isSelfLearningEnabled: (targetUserId) => isAgentSignalEnabledForUser(db, targetUserId),
+    hasTurnedSelfLearningOff: (targetUserId) => hasUserTurnedSelfLearningOff(db, targetUserId),
     workspaceId,
   };
 };

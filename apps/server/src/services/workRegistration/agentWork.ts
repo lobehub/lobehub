@@ -1,3 +1,4 @@
+import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { LegacySkillsIdentifier, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { WorkIdentifier } from '@lobechat/builtin-tool-work';
 import { CLOUD_SANDBOX_IDENTIFIER } from '@lobechat/builtin-tools/fileEditScan';
@@ -14,6 +15,8 @@ import { AgentWorkError, WorkModel } from '@/database/models/work';
 import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { agentOperations, generations, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { VISITOR_EXPORT_PREFIX, type VisitorFileOwner } from '@/database/utils/visitorFile';
+import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import type { HeteroOperationJwtClaims } from '@/libs/trpc/utils/internalJwt';
 import { FileService } from '@/server/services/file';
 import {
@@ -252,6 +255,7 @@ export const resolveAgentWorkCollectionItems = async (params: {
   /** The run's conversation, whose tool results prove where an image came from. */
   topicId?: string;
   userId: string;
+  visitorFileOwner?: VisitorFileOwner;
   workspaceId?: string;
 }): Promise<CollectionWorkItem[]> => {
   const { db, items, shareVisitor, topicId, userId, workspaceId } = params;
@@ -266,8 +270,10 @@ export const resolveAgentWorkCollectionItems = async (params: {
       `A collection holds at most ${COLLECTION_WORK_MAX_ITEMS} images`,
     );
   }
-  const fileModel = new FileModel(db, userId, workspaceId);
-  const fileService = new FileService(db, userId, workspaceId);
+  const visitor = params.visitorFileOwner;
+  const owner = visitor ?? { userId, workspaceId };
+  const fileModel = new FileModel(db, owner.userId, owner.workspaceId);
+  const fileService = new FileService(db, owner.userId, owner.workspaceId);
 
   const files = await Promise.all(
     items.map(async ({ caption, image }) => {
@@ -278,19 +284,52 @@ export const resolveAgentWorkCollectionItems = async (params: {
         const [generation] = await db
           .select({ fileId: generations.fileId })
           .from(generations)
-          .where(and(eq(generations.id, ref), eq(generations.userId, userId)))
+          .where(
+            and(
+              eq(generations.id, ref),
+              eq(generations.userId, owner.userId),
+              visitor && buildWorkspaceWhere(visitor, generations),
+            ),
+          )
           .limit(1);
         if (!generation?.fileId) throw new AgentWorkRunError(`Image ${image} not found`, 404);
         fileId = generation.fileId;
       }
       const file = await fileModel.findById(fileId);
-      if (!file || file.userId !== userId) {
+      if (!file || file.userId !== owner.userId || (visitor && !topicId)) {
         throw new AgentWorkRunError(`Image ${image} not found`, 404);
+      }
+      // A tool can echo arbitrary ids in its text. For a visitor-funded run, only
+      // a server-issued export in this topic or a generation the topic started counts.
+      if (visitor && topicId && !file.url.startsWith(`${VISITOR_EXPORT_PREFIX}${topicId}/`)) {
+        const [generated] = await db
+          .select({ id: generations.id })
+          .from(generations)
+          .innerJoin(
+            messagePlugins,
+            sql`${messagePlugins.state} -> 'generations' @> jsonb_build_array(jsonb_build_object('generationId', ${generations.id}))`,
+          )
+          .innerJoin(messages, eq(messages.id, messagePlugins.id))
+          .where(
+            and(
+              eq(generations.fileId, fileId),
+              eq(generations.userId, visitor.userId),
+              buildWorkspaceWhere(visitor, generations),
+              eq(messages.topicId, topicId),
+              eq(messages.userId, userId),
+              eq(messagePlugins.identifier, ImageGenerationIdentifier),
+              eq(messagePlugins.apiName, 'generateImage'),
+            ),
+          )
+          .limit(1);
+        if (!generated) throw new AgentWorkRunError(`Image ${image} not found`, 404);
       }
       if (!file.fileType.startsWith('image/')) {
         throw new AgentWorkRunError(`File ${fileId} is not an image`, 409);
       }
-      const exported = !COLLECTION_IMAGE_SOURCES.has(file.source ?? '');
+      const exported = visitor
+        ? file.url.startsWith(VISITOR_EXPORT_PREFIX)
+        : !COLLECTION_IMAGE_SOURCES.has(file.source ?? '');
       return { caption, exported, file, image, ref };
     }),
   );
@@ -325,7 +364,7 @@ export const resolveAgentWorkCollectionItems = async (params: {
     if (missing) throw new AgentWorkRunError(`Image ${missing.image} not found`, 404);
   }
 
-  const shownToVisitor = files.filter(({ exported }) => shareVisitor && !exported);
+  const shownToVisitor = files.filter(({ exported }) => shareVisitor && !visitor && !exported);
   if (shownToVisitor.length > 0) {
     if (!topicId) throw new AgentWorkRunError(`Image ${shownToVisitor[0].image} not found`, 404);
     // Generated images live in generation topics; the conversation only holds
@@ -366,7 +405,9 @@ export const resolveAgentWorkCollectionItems = async (params: {
       ...(caption?.trim() ? { caption: caption.trim() } : {}),
       fileId: file.id,
       mimeType: file.fileType,
-      url: await fileService.getFileAccessUrl(file),
+      url: visitor
+        ? fileService.getVisitorFileAccessUrl(file.id)
+        : await fileService.getFileAccessUrl(file),
     })),
   );
 };

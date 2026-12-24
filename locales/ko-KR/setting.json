@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "도구 및 스킬 활성화",
   "tools.builtins.lobe-agent-browser.description": "AI 에이전트를 위한 브라우저 자동화 CLI. 웹사이트 또는 Electron 상호작용(네비게이션, 폼 작성, 클릭, 스크린샷, 데이터 스크래핑, 로그인 흐름, E2E 테스트 등) 작업에 사용합니다.",
   "tools.builtins.lobe-agent-browser.title": "에이전트 브라우저",
-  "tools.builtins.lobe-agent-documents.description": "에이전트 범위의 문서를 관리합니다(목록, 생성, 읽기, 편집, 삭제, 이름 변경) 및 로드 규칙 설정",
-  "tools.builtins.lobe-agent-documents.title": "문서",
   "tools.builtins.lobe-agent-management.description": "AI 에이전트를 생성, 관리, 오케스트레이션합니다",
   "tools.builtins.lobe-agent-management.title": "에이전트 관리",
   "tools.builtins.lobe-agent.description": "내장된 Lobe 에이전트 기능: 계획 및 할 일 관리, 하위 에이전트 디스패치, 시각적 미디어 분석",

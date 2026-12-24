@@ -70,7 +70,7 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 
 **Knowledge base management:**
 - **createKnowledgeBase**: Create a new knowledge base with a name and optional description.
-- **deleteKnowledgeBase**: Permanently remove a knowledge base. Use with caution.
+- **deleteKnowledgeBase**: Permanently delete a knowledge base and the files that belong only to it. It cannot be undone, and the user is always asked to confirm first.
 - **createDocument**: Add text/markdown notes directly to a knowledge base without file upload. Only for new documents.
 - **updateDocument**: Edit an existing document in place by documentId (from searchKnowledgeBase documents[].documentId or viewKnowledgeBase). To change an existing document use updateDocument, do not recreate it. Pass only the fields to change: content replaces the whole body (read it first with readKnowledge), and a rename or move must not send content. Uploaded files (parsed PDFs, etc.) cannot be edited.
 - **addFiles**: Associate existing files (by ID) with a knowledge base. Use to organize resource library files into knowledge bases.

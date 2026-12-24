@@ -7,6 +7,7 @@ import {
 import type { AgentWorkRunContext, WorkItem } from '@lobechat/types';
 
 import { AgentWorkError, WorkModel } from '@/database/models/work';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import {
   AgentWorkRunError,
   parseCollectionImageRef,
@@ -109,6 +110,7 @@ export const createWorkToolService = (context: ToolExecutionContext): WorkToolSe
       userId,
       shareVisitor: !!agentShareVisitor,
       topicId,
+      visitorFileOwner: visitorFileOwner(agentShareVisitor),
       workspaceId,
     });
     // The cover names one of the items the same way; map it to that item's

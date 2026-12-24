@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "Ubicación",
   "builtins.lobe-agent-documents.ref.root": "Raíz",
   "builtins.lobe-agent-documents.ref.unknown": "Documento desconocido {{id}}",
-  "builtins.lobe-agent-documents.title": "Documentos del Agente",
   "builtins.lobe-agent-management.apiName.callAgent": "Agente de llamada",
   "builtins.lobe-agent-management.apiName.createAgent": "Crear agente",
   "builtins.lobe-agent-management.apiName.deleteAgent": "Eliminar agente",

@@ -2,6 +2,7 @@ import { ActivatorApiName, LobeActivatorIdentifier } from '@lobechat/builtin-too
 import {
   AgentDocumentsApiName,
   AgentDocumentsIdentifier,
+  LibraryKnowledgeApiName,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentManagementIdentifier } from '@lobechat/builtin-tool-agent-management';
 import { BrowserIdentifier } from '@lobechat/builtin-tool-browser';
@@ -283,6 +284,13 @@ describe('isShareBlockedBuiltinDispatch', () => {
         MemoryApiName.addContextMemory,
       ),
     ).toBe(true);
+  });
+
+  it('blocks every knowledge-base API of the merged documents tool, even when it is granted', () => {
+    const enabled = { toolGrants: [{ identifier: AgentDocumentsIdentifier }] };
+
+    for (const apiName of Object.values(LibraryKnowledgeApiName))
+      expect(isShareBlockedBuiltinDispatch(enabled, AgentDocumentsIdentifier, apiName)).toBe(true);
   });
 
   it('allows granted Agent Documents authoring APIs but blocks destructive and policy APIs', () => {

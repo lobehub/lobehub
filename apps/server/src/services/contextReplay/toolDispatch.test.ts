@@ -1,3 +1,4 @@
+import { AgentDocumentsIdentifier, LibraryManifest } from '@lobechat/builtin-tool-agent-documents';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -279,4 +280,20 @@ it('an unset target switched to "none" mid-run refuses execution', async () => {
       expectedDeviceId: 'pc',
     }),
   ).rejects.toThrow(/from the default to "none"/);
+});
+
+it('runs every API of the documents tool that also covers the knowledge bases', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  const call = (apiName: string) =>
+    assertCurrentToolDispatch({
+      agentId: 'policy-agent',
+      apiName,
+      db,
+      identifier: AgentDocumentsIdentifier,
+      userId,
+    });
+
+  for (const { name } of LibraryManifest.api) await expect(call(name)).resolves.toBeUndefined();
+  await expect(call('viewKnowledgeBase')).rejects.toThrow('Tool API is no longer available');
 });

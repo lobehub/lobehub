@@ -306,7 +306,12 @@ export class MessagePageQueries extends MessageScope {
       worksByMessageId,
     ] = await Promise.all([
       messageGroupNodesPromise,
-      this.relations.queryMessageFileRelations(messageIds, postProcessUrl, timing),
+      this.relations.queryMessageFileRelations(
+        messageIds,
+        postProcessUrl,
+        timing,
+        options.attachmentOwner,
+      ),
       this.relations.queryMessageKnowledgeRelations(messageIds, timing),
       this.relations.queryMessageThreadRelations(taskMessageIds, timing),
       skipWorks

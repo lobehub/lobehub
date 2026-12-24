@@ -227,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "这条消息超出了分享 Agent 允许的长度，请缩短后重新发送。",
   "receipt.errorShareSpendLimit": "这个分享的 Agent 已达到创作者设置的每月用量上限，下个月会恢复。",
   "receipt.errorUnavailable": "未记录具体原因，请检查 Agent 的模型与设备设置后重新发送。",
+  "receipt.errorVisitorBillingUnavailable": "Agent 暂时无法回复。请检查当前空间的额度和使用权限，并确认 Agent 已获授权。",
   "receipt.failedHint": "再次 @ 它即可重试。",
   "receipt.worktree": "在独立 worktree 中工作 · {{branch}}",
   "recipients.all": "全部 {{count}} 位 Agent 都会回复",
@@ -393,5 +394,8 @@
   "userCard.unavailable.title": "暂不可用",
   "userCard.unnamed": "LobeHub 用户",
   "visibilityFailed": "修改频道可见范围失败，请重试。",
-  "visibilityForbidden": "只有频道所有者或管理员可以修改可见范围。"
+  "visibilityForbidden": "只有频道所有者或管理员可以修改可见范围。",
+  "visitorBilling.personal": "使用个人额度",
+  "visitorBilling.unconfirmed": "暂时无法确认使用哪个空间的额度，请刷新页面后再发送。",
+  "visitorBilling.workspace": "使用「{{name}}」额度"
 }

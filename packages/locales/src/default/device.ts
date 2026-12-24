@@ -308,6 +308,10 @@ export default {
   'workingDirectory.newFolderUnsupported':
     'This device’s app doesn’t support creating folders yet. Update it and try again.',
   'workingDirectory.openPath': 'Open',
+  'workingDirectory.openInFileManager': 'Open in file manager',
+  'workingDirectory.openInFinder': 'Open in Finder',
+  'workingDirectory.openInSystemFailed':
+    'Couldn’t open “{{name}}”. The folder may have been moved or deleted.',
   'workingDirectory.parentFolder': 'Parent folder',
   'workingDirectory.refreshFolders': 'Refresh folders',
   'workingDirectory.useFolder': 'Use this folder',
@@ -333,6 +337,7 @@ export default {
   'workingDirectory.chooseDifferentFolder': 'Choose a folder...',
   'workingDirectory.clear': 'Clear selection',
   'workingDirectory.clearDefault': 'Clear default',
+  'workingDirectory.clearFailed': 'Couldn’t clear the working directory. Try again.',
   'workingDirectory.clean': 'clean',
   'workingDirectory.createBranchAction': 'Checkout new branch…',
   'workingDirectory.createBranchTitle': 'Create new branch',

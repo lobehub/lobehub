@@ -10,6 +10,9 @@ import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
 import { setUpService } from './testUtils';
 
+const settleRunResources = vi.hoisted(() => vi.fn());
+vi.mock('../../settleRunResources', () => ({ settleRunResources }));
+
 const meter = vi.hoisted(() => ({
   finishAgentRunMeter: vi.fn(async (_params: unknown) => {}),
   signalAgentRunMeter: vi.fn(async (_params: unknown) => {}),
@@ -323,6 +326,27 @@ describe('AgentRuntimeService', () => {
 
       afterEach(() => {
         settleStale.mockRestore();
+      });
+
+      it('returns the visitor hold only when this stop wins the stale lease', async () => {
+        settleRunResources.mockClear();
+        const visitorRunOwner = { userId: 'visitor', workspaceId: null };
+        vi.mocked(AgentOperationModel.prototype.findById, { partial: true }).mockResolvedValue({
+          id: 'op-visitor',
+          metadata: { visitorRunOwner },
+          status: 'running',
+          updatedAt: new Date(0),
+          userId: 'creator',
+        });
+        settleStale.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        expect(await service.interruptOperation('op-visitor')).toBe(false);
+        expect(settleRunResources).not.toHaveBeenCalled();
+        expect(await service.interruptOperation('op-visitor')).toBe(true);
+        expect(settleRunResources).toHaveBeenCalledExactlyOnceWith(
+          visitorRunOwner,
+          'op-visitor',
+          'abandoned',
+        );
       });
 
       it('retires a dead operation so the stop is confirmed', async () => {

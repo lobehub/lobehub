@@ -25,6 +25,7 @@ import type {
 } from '@lobechat/context-engine';
 import {
   applyConnectorActivation,
+  areLibraryToolsMerged,
   dropInvalidManifests,
   getImplicitBuiltinSkillIds,
   hasConnectorActivator,
@@ -48,6 +49,7 @@ import debug from 'debug';
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
+import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import type { ServerAgentToolsContext } from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import {
@@ -677,6 +679,20 @@ export const discoverTools = async (
     // the bot is not a chat member and has no regular channel tools.
     // The discovery pool below resolves with the same context, so a tool
     // activated mid-run carries the trimmed manifest too.
+    const toolRuleChatConfig = isGoalTurn
+      ? { ...agentConfig.chatConfig, toolMode: 'custom' as const }
+      : (agentConfig.chatConfig ?? undefined);
+    // Documents and knowledge bases as one tool, for users whose agents have a library of their
+    // own. An exclusive run names its tools itself, and a visitor has no library to reach.
+    const libraryToolsMerged = areLibraryToolsMerged({
+      chatConfig: toolRuleChatConfig,
+      disabledPluginIds,
+      enabled:
+        !shareGate &&
+        !exclusivePluginIds &&
+        (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
+          ?.enableAgentKnowledgeSpace === true,
+    });
     const manifestContext: BuiltinToolResolveContext = {
       ...(botContext?.platform && {
         botPlatform: {
@@ -691,6 +707,7 @@ export const discoverTools = async (
       executionEnvUnroutedReason:
         executionPlan.kind === 'device-unrouted' ? executionPlan.reason : undefined,
       isSubAgent: appContext?.isSubAgent,
+      libraryToolsMerged,
       scope: appContext?.scope ?? undefined,
     };
 
@@ -706,9 +723,7 @@ export const discoverTools = async (
         ...activeDiscoverableConnectorManifests,
       ],
       agentConfig: {
-        chatConfig: isGoalTurn
-          ? { ...agentConfig.chatConfig, toolMode: 'custom' }
-          : (agentConfig.chatConfig ?? undefined),
+        chatConfig: toolRuleChatConfig,
         plugins: agentPlugins,
       },
       allowedConnectorIds,

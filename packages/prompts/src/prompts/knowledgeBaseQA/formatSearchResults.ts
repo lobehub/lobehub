@@ -73,6 +73,8 @@ export const formatSearchResults = (
   query: string,
   documentResults: DocumentSearchResult[] = [],
   errors?: SearchResultErrors,
+  /** The API that reads a result in full. */
+  readApiName = 'readKnowledge',
 ): string => {
   const totalCount = fileResults.length + documentResults.length;
 
@@ -117,7 +119,7 @@ ${docsXml}
       : fileResults.length > 0
         ? 'Source type: <files> (vector search, chunk-level). '
         : 'Source type: <documents> (full-text search, document-level). '
-  }Use the readKnowledge tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
+  }Use the ${readApiName} tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
 
   return `<knowledge_base_search_results query="${query}" totalCount="${totalCount}">
 <instruction>${instruction}</instruction>
