@@ -21,10 +21,17 @@ import (
 	"github.com/lobehub/lobehub/go/hello"
 )
 
-const (
-	maxMessageBytes = 4 << 20
-	shutdownGrace   = 10 * time.Second
-)
+const maxMessageBytes = 4 << 20
+
+type timeouts struct {
+	// read bounds a whole request, so a client cannot hold a connection by
+	// never finishing its body.
+	read time.Duration
+	// grace is how long requests may go on after the process is told to stop.
+	grace time.Duration
+}
+
+var defaultTimeouts = timeouts{read: 30 * time.Second, grace: 10 * time.Second}
 
 // Run serves until the process is told to stop. A main package calls it with
 // the slots of its deployment.
@@ -32,6 +39,8 @@ func Run(slots business.Slots) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// From then on, a second signal ends the process at once.
+	context.AfterFunc(ctx, stop)
 	if err := run(ctx, slots); err != nil {
 		slog.Error("stopped", "error", err)
 		os.Exit(1)
@@ -56,18 +65,23 @@ func run(ctx context.Context, slots business.Slots) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, listener, handler)
+	return serve(ctx, listener, handler, defaultTimeouts)
 }
 
-// serve lets requests finish when ctx ends.
-func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	s := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+// serve lets requests finish when ctx ends, and cancels those that take longer
+// than the grace period.
+func serve(ctx context.Context, listener net.Listener, handler http.Handler, limits timeouts) error {
+	s := &http.Server{Handler: handler, ReadTimeout: limits.read, IdleTimeout: 2 * time.Minute}
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
-		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), limits.grace)
 		defer cancel()
-		stopped <- s.Shutdown(grace)
+		err := s.Shutdown(grace)
+		if err != nil {
+			_ = s.Close()
+		}
+		stopped <- err
 	}()
 	slog.Info("listening", "addr", listener.Addr().String())
 	if err := s.Serve(listener); !errors.Is(err, http.ErrServerClosed) {

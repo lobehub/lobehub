@@ -12,20 +12,38 @@ var (
 	second = strings.Repeat("b", minTokenLength)
 )
 
+// secret looks like the output of "openssl rand -base64 32": its padding reads
+// like the separator between a name and a token.
+const secret = "HI/qEIKa2mXv0T5cJrW8sYb1NfLdGu9oPz4hQe7RkyZ="
+
 func TestParseCredentialsRefusesWhatCannotTellCallersApart(t *testing.T) {
 	for name, value := range map[string]string{
 		"nothing":      " , ",
 		"no name":      "=" + first,
 		"no separator": first,
+		"padded token": secret,
+		"only padding": secret + "=",
+		"wrong order":  secret + "=server",
 		"short token":  "server=short",
+		"bad name":     "Server 1=" + first,
 		"shared token": "server=" + first + ",gateway=" + first,
 	} {
 		_, err := ParseCredentials(value)
 		if err == nil {
 			t.Errorf("%s: accepted", name)
-		} else if strings.Contains(err.Error(), first) {
+		} else if strings.Contains(err.Error(), first) || strings.Contains(err.Error(), secret[:8]) {
 			t.Errorf("%s: the error repeats the token: %v", name, err)
 		}
+	}
+}
+
+func TestAPaddedTokenIsAccepted(t *testing.T) {
+	credentials, err := ParseCredentials("server=" + secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, known := credentials.identify(secret); !known || name != "server" {
+		t.Errorf("got %q, %v", name, known)
 	}
 }
 

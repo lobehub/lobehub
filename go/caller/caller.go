@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"connectrpc.com/connect"
 )
 
 const minTokenLength = 32
+
+var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
 type credential struct {
 	name   string
@@ -26,6 +29,9 @@ type Credentials []credential
 // ParseCredentials reads "name=token" pairs separated by commas. Every caller
 // has a token of its own. To replace one without downtime, list the caller
 // twice, with the old and the new token.
+//
+// An error names an entry only by its position: a token in the wrong place
+// would otherwise end up in the log.
 func ParseCredentials(value string) (Credentials, error) {
 	var out Credentials
 	owners := map[[sha256.Size]byte]string{}
@@ -36,16 +42,15 @@ func ParseCredentials(value string) (Credentials, error) {
 		}
 		name, token, ok := strings.Cut(pair, "=")
 		name, token = strings.TrimSpace(name), strings.TrimSpace(token)
-		if !ok || name == "" {
-			// The entry can be a bare token, so do not repeat it.
-			return nil, fmt.Errorf("entry %d is not name=token", i+1)
+		if !ok || !namePattern.MatchString(name) {
+			return nil, fmt.Errorf("entry %d is not name=token with a name of lowercase letters, digits and hyphens", i+1)
 		}
 		if len(token) < minTokenLength {
-			return nil, fmt.Errorf("the token of %q is shorter than %d characters", name, minTokenLength)
+			return nil, fmt.Errorf("the token of entry %d is shorter than %d characters", i+1, minTokenLength)
 		}
 		digest := sha256.Sum256([]byte(token))
 		if owner, taken := owners[digest]; taken && owner != name {
-			return nil, fmt.Errorf("%q and %q have the same token", owner, name)
+			return nil, fmt.Errorf("entry %d has the token of another caller", i+1)
 		}
 		owners[digest] = name
 		out = append(out, credential{name: name, digest: digest})

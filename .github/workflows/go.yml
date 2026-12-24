@@ -10,6 +10,7 @@ on:
     paths: &paths
       - '.github/workflows/go.yml'
       - 'go/**'
+      - 'package.json'
       - 'packages/database/migrations/**'
       - 'packages/database/src/schemas/**'
       - 'packages/proto/**'
@@ -61,7 +62,7 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test -race ./...
+        run: go test -race -count=1 ./...
 
   generated:
     name: Generated Files and TypeScript Client
@@ -71,6 +72,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # The base of a pull request is the first parent of its merge commit.
+          fetch-depth: 2
 
       - name: Setup environment
         uses: ./.github/actions/setup-env
@@ -99,12 +103,9 @@ jobs:
 
       - name: Protobuf changes keep old callers working
         if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE"
-          if git cat-file -e FETCH_HEAD:proto/buf.yaml; then
-            git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          if git cat-file -e HEAD^1:proto/buf.yaml; then
+            git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
             cd proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 breaking --against "$RUNNER_TEMP/base/proto"
           fi
 

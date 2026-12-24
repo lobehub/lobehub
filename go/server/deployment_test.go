@@ -1,8 +1,9 @@
 package server_test
 
 import (
+	"bufio"
+	"encoding/json"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ const deployment = `package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/server"
@@ -25,6 +27,10 @@ import (
 func main() {
 	slots := business.Default()
 	slots.Greeting = func(_ context.Context, name string) (string, error) {
+		if name == "nobody" {
+			fmt.Println("waiting")
+			select {}
+		}
 		return "Cloud greets " + name, nil
 	}
 	server.Run(slots)
@@ -37,54 +43,118 @@ func main() {
 func TestAnotherModuleReplacesASlot(t *testing.T) {
 	db := open(t)
 	binary := buildDeployment(t)
-	address := freeAddress(t)
-	cmd := exec.Command(binary)
-	cmd.Env = append(os.Environ(),
-		"OIDC_INTERNAL_ADDR="+address, "OIDC_DATABASE_URL="+db.URL, "OIDC_SERVICE_TOKENS=lobehub-server="+token)
-	var logs strings.Builder
-	cmd.Stderr = &logs
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
 
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if r, err := http.Get("http://" + address + "/readyz"); err == nil {
-			_ = r.Body.Close()
-			if r.StatusCode == 200 {
+	t.Run("answers and stops", func(t *testing.T) {
+		p := launch(t, binary, db.URL)
+		if code := status(t, p.address+"/readyz"); code != 200 {
+			t.Fatalf("/readyz: %d", code)
+		}
+		got, err := say(t.Context(), p.address, token, "Go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.GetMessage() != "Cloud greets Go" {
+			t.Errorf("got %q", got.GetMessage())
+		}
+		p.signal(t)
+		if err := p.wait(t, shutdownLimit); err != nil {
+			t.Errorf("stopped with %v", err)
+		}
+	})
+
+	t.Run("a second signal stops at once", func(t *testing.T) {
+		p := launch(t, binary, db.URL)
+		go func() { _, _ = say(t.Context(), p.address, token, "nobody") }()
+		if line, err := p.stdout.ReadString('\n'); err != nil || line != "waiting\n" {
+			t.Fatalf("got %q, %v", line, err)
+		}
+		p.signal(t)
+		// The first signal is handled when the port is closed.
+		for deadline := time.Now().Add(shutdownLimit); ; time.Sleep(10 * time.Millisecond) {
+			conn, err := net.Dial("tcp", strings.TrimPrefix(p.address, "http://"))
+			if err != nil {
 				break
 			}
+			_ = conn.Close()
+			if time.Now().After(deadline) {
+				t.Fatal("still listening")
+			}
 		}
-		select {
-		case err := <-exited:
-			t.Fatalf("exited: %v\n%s", err, &logs)
-		default:
+		p.signal(t)
+		if err := p.wait(t, 3*time.Second); err == nil {
+			t.Error("stopped as if the request had finished")
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("not ready in time")
-		}
-	}
+	})
+}
 
-	got, err := say(t.Context(), "http://"+address, token, "Go")
+type process struct {
+	address string
+	cmd     *exec.Cmd
+	exited  chan error
+	stdout  *bufio.Reader
+}
+
+// launch starts the program on a free port and reads the address from its log.
+func launch(t *testing.T, binary, databaseURL string) process {
+	t.Helper()
+	cmd := exec.Command(binary)
+	cmd.Env = append(os.Environ(),
+		"OIDC_INTERNAL_ADDR=127.0.0.1:0", "OIDC_DATABASE_URL="+databaseURL, "OIDC_SERVICE_TOKENS=lobehub-server="+token)
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetMessage() != "Cloud greets Go" {
-		t.Errorf("got %q", got.GetMessage())
-	}
-
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-exited:
-		if err != nil {
-			t.Errorf("stopped with %v\n%s", err, &logs)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := process{cmd: cmd, exited: make(chan error, 1), stdout: bufio.NewReader(stdout)}
+	listening := make(chan string, 1)
+	logged := make(chan struct{})
+	go func() {
+		defer close(logged)
+		for lines := bufio.NewScanner(stderr); lines.Scan(); {
+			t.Log(lines.Text())
+			var entry struct{ Msg, Addr string }
+			if json.Unmarshal(lines.Bytes(), &entry) == nil && entry.Msg == "listening" {
+				listening <- entry.Addr
+			}
 		}
-	case <-time.After(shutdownLimit):
-		t.Error("did not stop")
+		p.exited <- cmd.Wait()
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-logged
+	})
+	select {
+	case address := <-listening:
+		p.address = "http://" + address
+	case err := <-p.exited:
+		t.Fatalf("exited: %v", err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("did not start")
+	}
+	return p
+}
+
+func (p process) signal(t *testing.T) {
+	t.Helper()
+	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p process) wait(t *testing.T, limit time.Duration) error {
+	t.Helper()
+	select {
+	case err := <-p.exited:
+		return err
+	case <-time.After(limit):
+		t.Fatal("did not stop")
+		return nil
 	}
 }
 
@@ -125,14 +195,4 @@ func buildDeployment(t *testing.T) string {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	return binary
-}
-
-func freeAddress(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().String()
 }
