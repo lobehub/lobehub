@@ -280,7 +280,7 @@ describe('the conversation the engine goes on with', () => {
       apiName: 'calculate',
       arguments: '{}',
       id: 'call_old',
-      identifier: 'lobe-calculator',
+      identifier: 'builtin-calculator',
       type: 'builtin' as const,
     };
     await db.insert(messages).values([
@@ -468,7 +468,7 @@ describe('what a call changes', () => {
         request: {
           apiName: 'calculate',
           argumentsJson: '{}',
-          identifier: 'lobe-calculator',
+          identifier: 'builtin-calculator',
           source: 'builtin',
           toolCallId: 'call_1',
           ...call,
