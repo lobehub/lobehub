@@ -24,6 +24,7 @@ import { retentionDays } from '../traceDestination';
 import type { CollectedRun } from './collect';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
+import { liveFacts } from './refresh';
 import { buildModelRoute, type RouteOwner, type RouteTarget } from './route';
 
 /** Hooks for what the engine does itself: a child's result for its parent, and its thread. */
@@ -190,26 +191,28 @@ async function contextOf({
   const { built, state } = run;
   const owner = ownerOf(db, state);
   const { provider } = state.modelRuntimeConfig!;
-  const [apiMode, policy, toolRun] = await Promise.all([
+  const facts = toolRunFacts(state);
+  const [apiMode, policy] = await Promise.all([
     resolveProviderResponseApiMode(db, owner.userId, provider, owner.workspaceId),
     buildPolicy(
       { ...owner, topicId: state.origin?.topicId, trigger: state.origin?.trigger },
-      state,
+      facts,
       mentionedIds(state.messages),
     ),
-    sealToolRun(deployment, state.operationId, toolRunFacts(state)),
   ]);
+  const materials = buildMaterials({
+    ...run,
+    apiMode,
+    hosted: isWatched(state, hookTypes),
+    policy,
+  });
+  const live = liveFacts(run, materials.input, policy);
   return {
     firstMessagesJson: JSON.stringify(built.processedMessages),
-    materialsJson: JSON.stringify(
-      buildMaterials({
-        ...run,
-        apiMode,
-        hosted: isWatched(state, hookTypes),
-        policy,
-        toolRun,
-      }),
-    ),
+    materialsJson: JSON.stringify({
+      ...materials,
+      toolRun: await sealToolRun(deployment, state.operationId, { ...facts, live }),
+    }),
     snapshotsJson: snapshots,
     sourceIds: built.contextReplaySnapshot?.sourceIds ?? [],
   };

@@ -13,6 +13,8 @@ import { WidgetModel } from '@/database/models/widget';
 import type { LobeChatDatabase } from '@/database/type';
 import { holdsMailFromOutside } from '@/server/services/agentRuntime/AgentRuntimeService/serverInterventionAudits';
 
+import type { ToolRunFacts } from '../host/runtime';
+
 export interface PolicyScope {
   db: LobeChatDatabase;
   topicId?: string;
@@ -29,16 +31,17 @@ export const mentionedIds = (messages: unknown) => [
 ];
 
 /** What the rules of single tools need to decide whether a call waits for approval. */
-export async function buildPolicy(scope: PolicyScope, state: AgentState, ids: string[]) {
+export async function buildPolicy(
+  scope: PolicyScope,
+  { plan, tools }: Pick<ToolRunFacts, 'plan' | 'tools'>,
+  ids: string[],
+) {
   const { db, userId, workspaceId } = scope;
-  const tools = state.operationToolSet;
-  const known = { ...tools?.manifestMap, ...tools?.deferredManifestMap };
+  const hasWidgets = tools.knownIds.includes(DashboardIdentifier);
   const [holdEmail, versions, grants] = await Promise.all([
     holdsMailFromOutside(scope),
-    known[DashboardIdentifier] && ids.length > 0
-      ? new WidgetModel(db, userId, workspaceId).findVersions(ids)
-      : [],
-    known[DashboardIdentifier]
+    hasWidgets && ids.length > 0 ? new WidgetModel(db, userId, workspaceId).findVersions(ids) : [],
+    hasWidgets
       ? new UserModel(db, userId)
           .getUserSettings()
           .then((settings) => (settings?.tool as UserToolConfig | null)?.widgetDryRunGrants)
@@ -55,7 +58,7 @@ export async function buildPolicy(scope: PolicyScope, state: AgentState, ids: st
     })),
     // Paths outside it need approval. It stays the agent's own setting even on
     // a device with another directory.
-    workingDirectory: state.plan?.workingDirectory,
+    workingDirectory: plan?.workingDirectory,
   };
 }
 

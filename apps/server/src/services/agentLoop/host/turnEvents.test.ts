@@ -21,7 +21,11 @@ import {
   threads,
 } from '@/database/schemas';
 import { TurnEventSchema } from '@/server/modules/AgentLoop/proto/host_pb';
-import { SignalResponseSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
+import {
+  SignalResponseSchema,
+  SignalStatus,
+  type ToolResult,
+} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -30,7 +34,18 @@ import { memoryStore } from '@/server/services/redis/loopHost';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import { clean, ids, parse, scope, seed, toolRow } from './host.testHelper';
+import {
+  clean,
+  deployment,
+  ids,
+  parse,
+  request as toolRequest,
+  scope,
+  seed,
+  toolRow,
+} from './host.testHelper';
+import { keepParentCall, type RefreshMaterials } from './refresh';
+import { toolRunFacts } from './runtime';
 import { keepSteer } from './steers';
 import { type EventServices, type FollowUps, TurnEvents } from './turnEvents';
 
@@ -70,6 +85,7 @@ const services = ({
     attachTrace: vi.fn(attachTrace),
     cancelTools: vi.fn(async (_dispatchIds: string[]) => {}),
     db,
+    deployment,
     followUps: {
       deliverBackgroundResults: vi.fn<FollowUps['deliverBackgroundResults']>(async () => {}),
       startNext: vi.fn<FollowUps['startNext']>(async () => {}),
@@ -695,6 +711,41 @@ describe('children', () => {
     // The row is Go's, and a child never starts the queue of its parent.
     expect((await toolRow(db)).content).toBe('');
     expect(values.followUps.startNext).not.toHaveBeenCalled();
+  });
+
+  it('say what they changed for the parent', async () => {
+    await seedChild();
+    const refreshMaterials = vi.fn<RefreshMaterials>(async () => ({ input: { a: 1 } }));
+    const values = { ...services(), refreshMaterials };
+    const patches = () =>
+      values.signal.mock.calls.map(
+        ([request]) => (request.kind.value as ToolResult).materialsPatchJson,
+      );
+    // The call is not known when the server that started the child was older.
+    await new TurnEvents(values).handle(childFinished());
+    expect(patches()).toEqual(['']);
+
+    const facts = toolRunFacts({ operationToolSet: { enabledToolIds: ['a'] } as never });
+    await keepParentCall(values, await toolRequest(facts));
+    await new TurnEvents(values).handle(childFinished());
+    expect(patches()[1]).toBe('{"input":{"a":1}}');
+    expect(refreshMaterials).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        late: true,
+        operation: expect.objectContaining({ id: ids.turn }),
+        request: expect.objectContaining({ toolCallId: ids.toolCall }),
+        result: expect.objectContaining({
+          content: expect.stringMatching(/^Result of op_go_child/),
+          success: true,
+        }),
+        run: expect.objectContaining({ tools: expect.objectContaining({ enabledIds: ['a'] }) }),
+      }),
+      deployment,
+    );
+
+    refreshMaterials.mockRejectedValueOnce(new Error('unreachable'));
+    await new TurnEvents(values).handle(childFinished());
+    expect(patches()[2]).toBe('');
   });
 
   it('are repeated until the parent has the answer', async () => {

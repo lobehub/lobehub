@@ -3,14 +3,12 @@ import { MCP_CONTINUATION_CONTROL } from '@lobechat/mcp-elicitation/types';
 import { isRecord } from '@lobechat/utils/object';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type {
   ExecuteToolEvent,
   ExecuteToolRequest,
 } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { SignalRequest, SignalResponse } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import type { HostStore } from '@/server/services/redis/loopHost';
 import type { McpInteraction, McpQuestion } from '@/server/services/toolExecution/types';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
@@ -35,28 +33,18 @@ import {
   readAnswers,
   unanswered,
 } from './question';
+import { keepParentCall, materialsAfter, type RefreshServices } from './refresh';
 import { acceptedEvent, deferredEvent, resultEvent } from './reply';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
 import { sha256 } from './seal';
 import { shellExpired } from './shell';
 import { runTool, type ToolCall, type ToolRunReply } from './toolRun';
 
-export interface HostServices {
+export interface HostServices extends RefreshServices {
   children: ChildLauncher;
   db: LobeChatDatabase;
-  deployment: LoopDeployment;
-  /**
-   * Material values that changed with a call and that Go cannot derive from its
-   * result, such as the credentials a tool may name.
-   */
-  refreshMaterials?: (
-    call: Pick<ExecuteToolRequest, 'apiName' | 'identifier'>,
-    operation: HostOperation,
-    run: ToolRunFacts,
-  ) => Promise<Record<string, unknown> | undefined>;
   /** `TurnService.Signal`. */
   signal: (request: SignalRequest) => Promise<SignalResponse>;
-  store: HostStore;
 }
 
 interface PreparedCall {
@@ -339,7 +327,7 @@ export class ToolHost {
     call: PreparedCall,
     startedAt: number,
   ): Promise<ExecuteToolEvent> {
-    const { children, db, deployment, refreshMaterials, store } = this.services;
+    const { children, db, deployment, store } = this.services;
     const { continuation, operation, request, run, step } = call;
     const { dispatchId, turnId } = request;
     const { signal } = execution;
@@ -384,7 +372,17 @@ export class ToolHost {
     const reply = await this.oneBackgroundStart(call, async () =>
       runTool({
         answered,
-        children,
+        children: {
+          ...children,
+          startMember: async (...params) => {
+            await keepParentCall(this.services, request);
+            return children.startMember(...params);
+          },
+          startSubAgent: async (...params) => {
+            await keepParentCall(this.services, request);
+            return children.startSubAgent(...params);
+          },
+        },
         cleared: (await store.get(clearedKey(dispatchId))) !== null,
         db,
         interaction,
@@ -400,10 +398,13 @@ export class ToolHost {
     if (!reply.result.deferred) {
       const materials = reply.retry
         ? undefined
-        : await refreshMaterials?.(request, operation, run).catch((error) => {
-            console.error('[AgentLoop] Cannot refresh materials', error);
-            return undefined;
-          });
+        : await materialsAfter(this.services, () => ({
+            operation,
+            request,
+            result: reply.result,
+            run,
+            step,
+          }));
       return resultEvent(dispatchId, startedAt, reply, materials);
     }
     if (question) {

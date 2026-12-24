@@ -7,13 +7,32 @@ import type {
   DiscoveredAgentFiles,
   RunAgentSnapshot,
 } from '@lobechat/agent-runtime';
-import type { LobeToolManifest, ToolSource } from '@lobechat/context-engine';
-import type { StepContextTodoItem } from '@lobechat/types';
+import type { LobeToolManifest, ToolDiscoveryConfig, ToolSource } from '@lobechat/context-engine';
+import type {
+  FrozenCredentialFacts,
+  RuntimeMentionedAgent,
+  StepContextTodoItem,
+} from '@lobechat/types';
 import { z } from 'zod';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { open, seal } from './seal';
+
+/** What the prompt says about LobeHub, as far as a tool may change it. */
+export interface LiveFacts {
+  /** Read when the turn started. Unset once the turn may have changed them. */
+  credentials?: FrozenCredentialFacts;
+  /** Tools that can be activated. Only the first request decides which. */
+  discovery?: ToolDiscoveryConfig;
+  /** Tools the first request offers. */
+  enabledIds: string[];
+  mentionedAgents?: RuntimeMentionedAgent[];
+  /** Digests of what the engine has, by name. */
+  sent: Record<string, string>;
+  /** Versions of widgets the approval rules know. */
+  widgetVersions: string[];
+}
 
 /**
  * What tools read about the run and no table keeps. This server fixes it when
@@ -24,7 +43,15 @@ export interface ToolRunFacts {
   /** Parts of the agent definition as it was when the turn started. */
   agent?: Pick<
     RunAgentSnapshot,
-    'agencyConfig' | 'chatConfig' | 'model' | 'preserveThinkingOverride' | 'provider'
+    | 'agencyConfig'
+    | 'chatConfig'
+    | 'description'
+    | 'model'
+    | 'name'
+    | 'preserveThinkingOverride'
+    | 'provider'
+    | 'slug'
+    | 'title'
   >;
   /** The device and working directory the turn started on. */
   binding?: Pick<AgentRunBinding, 'device' | 'executionBinding'>;
@@ -35,9 +62,10 @@ export interface ToolRunFacts {
   /** Paths of the instruction files the first request already shows. */
   instructionPaths?: string[];
   lineage?: AgentRunLineage;
+  live?: LiveFacts;
   /** Connections of the MCP tools, credentials included, by identifier. */
   mcpParams?: Record<string, unknown>;
-  plan?: Pick<AgentRunPlan, 'eval' | 'execution' | 'skills'>;
+  plan?: Pick<AgentRunPlan, 'eval' | 'execution' | 'skills' | 'workingDirectory'>;
   principal?: AgentRunPrincipal;
   projectId?: string;
   tools: {
@@ -125,9 +153,13 @@ export function toolRunFacts(state: Partial<AgentState>): ToolRunFacts {
     agent: world?.agent && {
       agencyConfig: world.agent.agencyConfig,
       chatConfig: world.agent.chatConfig,
+      description: world.agent.description,
       model: world.agent.model,
+      name: world.agent.name,
       preserveThinkingOverride: world.agent.preserveThinkingOverride,
       provider: world.agent.provider,
+      slug: world.agent.slug,
+      title: world.agent.title,
     },
     binding: binding && { device: binding.device, executionBinding: binding.executionBinding },
     disabledPluginIds: world?.disabledPluginIds,
@@ -150,6 +182,7 @@ export function toolRunFacts(state: Partial<AgentState>): ToolRunFacts {
         // Tools look a skill up by name. Its text is read where it is stored.
         skills: plan.skills.skills?.map(({ content: _content, ...skill }: any) => skill),
       },
+      workingDirectory: plan.workingDirectory,
     },
     principal,
     projectId: origin?.projectId,

@@ -41,9 +41,9 @@ import type {
   GroupActionMemberBridgeParams,
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime/types';
-import type { HostStore } from '@/server/services/redis/loopHost';
 
 import { type HostOperation, isEnded } from './operation';
+import { materialsAfterChild, type RefreshServices } from './refresh';
 import type { ToolReplyMetadata } from './reply';
 import type { MemberAnchor } from './toolRow';
 import { includesVisitor, operationState } from './turnState';
@@ -51,7 +51,7 @@ import { includesVisitor, operationState } from './turnState';
 type BridgeDeps = GroupMemberDeps & SubAgentBridgeDeps;
 type BackfillValue = Parameters<MessageModel['updateToolMessage']>[1];
 
-export interface ChildResultServices {
+export interface ChildResultServices extends RefreshServices {
   db: LobeChatDatabase;
   /**
    * Hands the stored answers of background sub-agents of the topic to their
@@ -60,7 +60,6 @@ export interface ChildResultServices {
   deliverBackgroundResults?: (operation: HostOperation, topicId: string) => Promise<void>;
   /** `TurnService.Signal`. */
   signal: (request: SignalRequest) => Promise<SignalResponse>;
-  store: HostStore;
 }
 
 /** The members a group action started. The last one to end finishes the action. */
@@ -158,18 +157,26 @@ function resultOf(dispatchId: string, startedAtMs: number, value: BackfillValue)
 
 /** Gives a result to the parent. Returns it while the parent still waits for more. */
 async function hand(
-  { db, signal }: ChildResultServices,
+  services: ChildResultServices,
   parent: HostOperation,
   signalId: string,
   dispatchId: string,
   startedAtMs: number,
   { filled, model }: Bridge,
 ): Promise<BackfillValue | undefined> {
+  const { db, signal } = services;
   const row = filled();
   if (!row) return;
+  const result = resultOf(dispatchId, startedAtMs, row.value);
+  const materials = await materialsAfterChild(services, parent, dispatchId, {
+    content: result.content,
+    state: row.value.pluginState,
+    success: result.success,
+  });
+  if (materials) result.materialsPatchJson = JSON.stringify(materials);
   const status = await signal(
     create(SignalRequestSchema, {
-      kind: { case: 'toolResult', value: resultOf(dispatchId, startedAtMs, row.value) },
+      kind: { case: 'toolResult', value: result },
       sentAtMs: BigInt(Date.now()),
       signalId,
       turnId: parent.id,

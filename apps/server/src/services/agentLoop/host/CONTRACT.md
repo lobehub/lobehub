@@ -81,9 +81,13 @@ Go may therefore see one result twice, over a stream and as a signal.
 | `error_json`                      | The error as stored on the row, any JSON value. `kind: "retry"` asks for another try and only appears on attempts 1 and 2 |
 | `success`, `stop`                 | As the tool returned them                                                                                                 |
 | `started_at_ms`, `finished_at_ms` | Clock of this server                                                                                                      |
-| `materials_patch_json`            | Only sent when a tool changed materials Go cannot derive itself (credentials)                                             |
+| `materials_patch_json`            | Only sent when a call changed materials Go cannot derive itself. Also on the answer of a child                            |
 | `metadata_json`                   | One object, see below                                                                                                     |
 | `grant`                           | Never set                                                                                                                 |
+
+`materials_patch_json` holds what the previous engine would look up again before
+the next request and that is not the same as before: fields of `input` (null
+when gone), `policy` as a whole, and `toolRun`, which the next call has to carry.
 
 `metadata_json`, only the keys that exist:
 

@@ -4,6 +4,7 @@ export * from './callLlmFinalizer';
 export * from './compressContext';
 export * from './finish';
 export * from './humanApprove';
+export * from './persistActivatedTools';
 export * from './registry';
 export * from './resolveTools';
 export * from './subAgent';

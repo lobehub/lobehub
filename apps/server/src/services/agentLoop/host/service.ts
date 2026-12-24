@@ -25,8 +25,14 @@ export function createHostService(
   store: HostStore = createHostStore(deployment.LOOP_DEPLOYMENT_ID),
 ): ServiceImpl<typeof HostService> {
   const { attachTrace, signal } = turnClient(deployment);
-  const common = { db, signal: (request: Parameters<typeof signal>[0]) => signal(request), store };
-  const tools = new ToolHost({ ...common, children, deployment, refreshMaterials });
+  const common = {
+    db,
+    deployment,
+    refreshMaterials,
+    signal: (request: Parameters<typeof signal>[0]) => signal(request),
+    store,
+  };
+  const tools = new ToolHost({ ...common, children });
   const events = new TurnEvents({
     ...common,
     attachTrace: (request) => attachTrace(request),
@@ -53,6 +59,8 @@ export function reportExternalChildOf(
   const services: ChildResultServices = {
     db,
     deliverBackgroundResults: (_parent, topicId) => deliverBackgroundResults(topicId),
+    deployment,
+    refreshMaterials: hostDependencies(db).refreshMaterials,
     signal: (request) => signal(request),
     store: createHostStore(deployment.LOOP_DEPLOYMENT_ID),
   };
