@@ -8,6 +8,7 @@ import {
   releaseAgentRunSlot,
 } from '@/business/server/agent-run/runConcurrency';
 import { holdAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
+import { finishAgentRunMeter, startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentOperations,
@@ -64,6 +65,7 @@ vi.mock('@/business/server/agent-run/runFee', () => ({
   releaseAgentRunFee: vi.fn(),
   settleAgentRunFee: vi.fn(),
 }));
+vi.mock('@/business/server/agent-run/runMeter', { spy: true });
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', async (original) => ({
   ...(await original<object>()),
   resolveProviderRelay: vi.fn(),
@@ -299,13 +301,62 @@ describe('an accepted turn', () => {
     const created = vi.fn(async () => {
       throw new Error('The caller gave up.');
     });
+    const steps: string[] = [];
+    vi.mocked(startAgentRunMeter).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      steps.push('started');
+    });
+    vi.mocked(finishAgentRunMeter).mockImplementationOnce(async () => void steps.push('finished'));
     await expect(send({ onOperationCreated: created })).rejects.toThrow('The caller gave up.');
     const [operation] = await operations();
     expect(created).toHaveBeenCalledWith(operation.id);
     expect(operation.status).toBe('error');
     expect((await topicOf(operation.topicId!)).metadata?.runningOperation ?? null).toBeNull();
+    // It was measured from its start, and that is over as well.
+    expect(steps).toEqual(['started', 'finished']);
+    expect(finishAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: operation.id, reason: 'error', userId }),
+    );
     await settle();
     expect(launch).not.toHaveBeenCalled();
+  });
+
+  it('is measured before the engine gets it, and runs without the meter as well', async () => {
+    const steps: string[] = [];
+    vi.mocked(startAgentRunMeter).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      steps.push('measured');
+      throw new Error('The meter is down.');
+    });
+    vi.mocked(launch).mockImplementationOnce(async () => void steps.push('launched'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { operationId, topicId: topic } = await send({ trigger: RequestTrigger.Cli });
+    await settle();
+    expect(steps).toEqual(['measured', 'launched']);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(startAgentRunMeter).toHaveBeenCalledExactlyOnceWith({
+      agentId,
+      model: 'gpt-4o',
+      operationId,
+      parentOperationId: null,
+      provider: 'openai',
+      runtime: 'server',
+      taskId: null,
+      topicId: topic,
+      trigger: RequestTrigger.Cli,
+      userId,
+    });
+    errors.mockRestore();
+  });
+
+  it.each([
+    ['1', 'full'],
+    ['0', 'off'],
+  ])('says whether it leaves a trace (setting %s)', async (setting, tracePolicy) => {
+    vi.stubEnv('ENABLE_AGENT_S3_TRACING', setting);
+    const { operationId } = await send();
+    vi.unstubAllEnvs();
+    expect((await operationOf(operationId)).metadata?.loop).toMatchObject({ tracePolicy });
   });
 });
 
@@ -313,6 +364,7 @@ describe('a refused turn', () => {
   it('leaves nothing behind, and the same command may be sent again', async () => {
     await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
     await nothingWritten();
+    expect(startAgentRunMeter).not.toHaveBeenCalled();
     expect(releaseAgentRunFee).toHaveBeenCalledOnce();
     expect(releaseAgentRunSlot).toHaveBeenCalledOnce();
     await expect(send()).resolves.toMatchObject({ engine: 'go-v1' });

@@ -15,12 +15,11 @@ import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapte
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks';
-import { shouldUseAgentS3Tracing } from '@/server/services/agentRuntime/snapshotStore';
 
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
 import { inlineManifest, toolCatalog } from '../toolCatalog';
-import { archiveRoot, retentionDays } from '../traceDestination';
+import { retentionDays } from '../traceDestination';
 import type { CollectedRun } from './collect';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
@@ -40,6 +39,12 @@ export interface TurnPlace {
   parentDispatchId?: string;
 }
 
+/** Where the trace of a turn goes, if it is kept. */
+export interface TurnTrace {
+  tracePolicy: 'full' | 'off';
+  traceRef: string;
+}
+
 export interface TurnLimitsInput {
   /** Only what the caller asked for, as epoch milliseconds. */
   deadlineMs?: number;
@@ -54,7 +59,7 @@ export interface RequestInput {
   /** Types of the caller's hooks, stored or registered in this process. */
   hookTypes: string[];
   limits?: TurnLimitsInput;
-  place: TurnPlace;
+  place: TurnPlace & TurnTrace;
   run: CollectedRun;
   /** Snapshots only this server's own store has. */
   snapshots: Record<string, string>;
@@ -244,8 +249,8 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
     toolset: toolsetOf(state),
     trace: {
       captureSignals: true,
-      prefix: archiveRoot(JSON.stringify([workspaceId ?? null, userId]), turnId),
-      record: shouldUseAgentS3Tracing(),
+      prefix: place.traceRef,
+      record: place.tracePolicy === 'full',
       retentionDays: retentionDays(),
     },
     turnId,
@@ -255,7 +260,10 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
 
 /** Measures a context without starting anything. */
 export async function buildEstimateRequest(
-  input: Omit<RequestInput, 'cause' | 'hookTypes' | 'limits'> & { pendingActions?: number },
+  input: Omit<RequestInput, 'cause' | 'hookTypes' | 'limits' | 'place'> & {
+    pendingActions?: number;
+    place: TurnPlace;
+  },
 ): Promise<EstimateContextRequest> {
   const { db, pendingActions, place, run } = input;
   const [context, route] = await Promise.all([

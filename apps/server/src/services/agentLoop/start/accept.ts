@@ -5,6 +5,7 @@ import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, messages } from '@/database/schemas';
@@ -18,8 +19,10 @@ import {
 } from '@/server/modules/AgentLoop/configuration';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { toRunMeterStart } from '@/server/services/agentRuntime/CompletionLifecycle/runMeter';
 import { parseSerializedHooks } from '@/server/services/agentRuntime/hooks';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
+import { shouldUseAgentS3Tracing } from '@/server/services/agentRuntime/snapshotStore';
 import type { ExecAgentTurnDeps } from '@/server/services/aiAgent/pipeline/execTurn';
 import {
   bindRunFee,
@@ -207,6 +210,31 @@ async function verifyParent(
   if (!parent || !allowedParent(parent, appContext.threadId, thread)) unsupported();
 }
 
+/** The run is measured from here on. That must never keep it from running. */
+const startMeter = (
+  { id, metadata, provider, trigger, userId, workspaceId, ...row }: HostOperation,
+  continuesOperationId: string | undefined,
+) =>
+  startAgentRunMeter(
+    toRunMeterStart(
+      {
+        agentId: row.agentId,
+        continuesOperationId,
+        metadata: metadata ?? undefined,
+        model: row.model,
+        operationId: id,
+        parentOperationId: row.parentOperationId,
+        provider: provider ?? undefined,
+        taskId: row.taskId,
+        topicId: row.topicId,
+        trigger: trigger ?? undefined,
+      },
+      { userId, workspaceId: workspaceId ?? undefined },
+    ),
+  ).catch((error) => {
+    console.error('[AgentLoop] The start of a turn could not be metered', { error, turnId: id });
+  });
+
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
 export async function acceptTurn(
   deps: ExecAgentTurnDeps,
@@ -305,11 +333,15 @@ export async function acceptTurn(
   runSlot.handedOff = true;
   runFee.handedOff = true;
 
+  // Awaited before anything can report a sign of life or the end.
+  const metered = startMeter(operation, params.approvalSourceOperationId);
+
   const hooks = callerHooks(params.hooks);
   registerLocalHooks(turnId, hooks);
   try {
     await params.onOperationCreated?.(turnId);
   } catch (error) {
+    await metered;
     await endUnstarted(db, turnId, turnServices(db, deployment).report, {
       message: error instanceof Error ? error.message : 'Unknown error starting agent',
     });
@@ -317,6 +349,7 @@ export async function acceptTurn(
   }
   for (const work of afterCommit) afterUnscoped(work);
   afterUnscoped(async () => {
+    await metered;
     await signalRunMeter({ operationId: turnId, state: 'working', userId });
     // The plan has to be there before the turn can end.
     await planVerification(db, operation).catch((error) =>
@@ -564,7 +597,7 @@ const write = async (
       historyRev: branch.historyRev,
       parentDispatchId: child?.dispatchId,
       stopAtMs: child?.stopAtMs,
-      tracePolicy: 'full',
+      tracePolicy: shouldUseAgentS3Tracing() ? 'full' : 'off',
       traceRef: archiveRoot(JSON.stringify([workspaceId ?? null, userId]), turnId),
       trigger: params.trigger,
     };
