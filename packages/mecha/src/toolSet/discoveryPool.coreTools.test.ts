@@ -60,7 +60,7 @@ describe('first-call core tools', () => {
   it('can read a local file and page a large attachment without an activation turn', () => {
     const functions = firstRequestFunctions();
     expect(functions).toContain('lobe-local-system____readFile');
-    expect(functions).toContain('lobe-attachments____readAttachment');
+    expect(functions).toContain('builtin-attachments____readAttachment');
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(true);
     expect(
       functions.some(
@@ -84,7 +84,7 @@ describe('first-call core tools', () => {
       disabledPluginIds: ['lobe-web-browsing'],
     });
     expect(functions).not.toContain('lobe-local-system____readFile');
-    expect(functions).not.toContain('lobe-attachments____readAttachment');
+    expect(functions).not.toContain('builtin-attachments____readAttachment');
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(false);
   });
 
@@ -92,7 +92,7 @@ describe('first-call core tools', () => {
     const functions = firstRequestFunctions({
       agent: { chatConfig: { enableAgentMode: false }, plugins: [] },
     });
-    expect(functions).toContain('lobe-attachments____readAttachment');
+    expect(functions).toContain('builtin-attachments____readAttachment');
     expect(functions).toContain('lobe-local-system____readFile');
   });
 
@@ -102,6 +102,6 @@ describe('first-call core tools', () => {
     });
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(true);
     expect(functions).not.toContain('lobe-local-system____readFile');
-    expect(functions).not.toContain('lobe-attachments____readAttachment');
+    expect(functions).not.toContain('builtin-attachments____readAttachment');
   });
 });

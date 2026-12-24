@@ -1,7 +1,7 @@
 import type { AsyncTaskError, AsyncTaskStatus, Generation } from '@lobechat/types';
 import type { Pricing, RuntimeVideoGenParams, VideoModelParamsSchema } from 'model-bank';
 
-export const VideoGenerationIdentifier = 'lobe-video-generation';
+export const VideoGenerationIdentifier = 'builtin-video-generation';
 
 export const VideoGenerationApiName = {
   generateVideo: 'generateVideo',

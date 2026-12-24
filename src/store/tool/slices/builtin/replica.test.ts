@@ -92,12 +92,12 @@ describe('uninstalled builtin tools replica', () => {
     const read = useToolStore.getState().getUninstalledBuiltinToolsForRun;
     const first = read();
     const second = read();
-    settings.resolve(userState({ uninstalledBuiltinTools: ['lobe-calculator'] }));
+    settings.resolve(userState({ uninstalledBuiltinTools: ['builtin-calculator'] }));
     await expect(Promise.all([first, second])).resolves.toEqual([
-      ['lobe-calculator'],
-      ['lobe-calculator'],
+      ['builtin-calculator'],
+      ['builtin-calculator'],
     ]);
-    await expect(read()).resolves.toEqual(['lobe-calculator']);
+    await expect(read()).resolves.toEqual(['builtin-calculator']);
     expect(userService.getUserState).toHaveBeenCalledTimes(1);
   });
 
@@ -378,7 +378,7 @@ describe('uninstalled builtin tools replica', () => {
 
   it('drops the previous workspace view immediately on a scope switch without a mounted hook', async () => {
     vi.mocked(userService.getUserState).mockResolvedValue(
-      userState({ uninstalledBuiltinTools: ['lobe-calculator'] }),
+      userState({ uninstalledBuiltinTools: ['builtin-calculator'] }),
     );
     await useToolStore.getState().getUninstalledBuiltinToolsForRun();
     expect(

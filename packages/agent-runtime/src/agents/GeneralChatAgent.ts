@@ -5,6 +5,7 @@ import {
   type ExtendedHumanInterventionConfig,
   type HumanInterventionConfig,
   type HumanInterventionPolicy,
+  normalizeBuiltinToolKey,
 } from '@lobechat/types';
 
 import { createDefaultGlobalAudits, DEFAULT_SECURITY_BLACKLIST } from '../audit';
@@ -218,14 +219,16 @@ export class GeneralChatAgent implements Agent {
 
     // Get user config (default to 'manual' mode)
     const userConfig = selectUserInterventionConfig(state) || { approvalMode: 'manual' };
-    const { approvalMode, allowList = [] } = userConfig;
+    const { approvalMode } = userConfig;
+    // Approvals remembered before a tool was renamed are stored under its legacy id.
+    const allowList = (userConfig.allowList ?? []).map(normalizeBuiltinToolKey);
 
     // Global audits: default to security blacklist audit if not provided
     const globalResolvers = this.config.globalInterventionAudits ?? createDefaultGlobalAudits();
 
     for (const toolCalling of toolsCalling) {
       const { identifier, apiName } = toolCalling;
-      const toolKey = `${identifier}/${apiName}`;
+      const toolKey = normalizeBuiltinToolKey(`${identifier}/${apiName}`);
 
       // Parse arguments for intervention checking
       let toolArgs: Record<string, any> = {};
