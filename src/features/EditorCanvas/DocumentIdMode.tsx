@@ -15,6 +15,7 @@ import { useDocumentStore } from '@/store/document';
 import { editorSelectors } from '@/store/document/slices/editor';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
+import { bodyHostStyle } from './bodyHost';
 import { type EditorCanvasProps } from './EditorCanvas';
 import InternalEditor from './InternalEditor';
 import UnsavedChangesGuard from './UnsavedChangesGuard';
@@ -342,7 +343,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
         {isAwaitingBody && <EditorSkeleton />}
         {/* A room binds to the mounted editor, so it stays mounted behind the pending body;
             a long body loads into the hidden editor after the switch paints. */}
-        <div style={{ display: pendingBody || isAwaitingBody ? 'none' : 'contents' }}>
+        <div style={bodyHostStyle(!!pendingBody || isAwaitingBody, !!editorProps.virtualized)}>
           <InternalEditor
             contentChangeLockRef={contentChangeLockRef}
             editor={editor}
