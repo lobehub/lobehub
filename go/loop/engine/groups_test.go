@@ -59,13 +59,16 @@ func TestMembersOfAGroup(t *testing.T) {
 	w.start(w.request())
 	w.engine()
 	event(w, (*loopv1.TurnEvent).GetParked)
-	w.is(`2`, `SELECT count(*) FROM messages WHERE id IN ('m1', 'm2') AND parent_id = 'a1' AND role = 'tool'`)
+	// They belong to the row of the call, where the card and the page look for them.
+	w.is(`["a1/0","a1/0"]`, `SELECT jsonb_agg(p.metadata #>> '{loopAction,actionId}') FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id IN ('m1', 'm2') AND m.role = 'tool'`)
+	w.is(`"a1"`, `SELECT DISTINCT p.parent_id FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id IN ('m1', 'm2')`)
 	for _, id := range []string{"m2", "m1", "a1/0"} {
 		w.signal("r"+id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
 	}
 	w.finished("done", "done")
 	w.is(`["result of m1","result of m2"]`, `SELECT jsonb_agg(content ORDER BY id) FROM messages WHERE id IN ('m1', 'm2')`)
 	w.is(`"result of a1/0"`, `SELECT content FROM messages WHERE role = 'tool' AND id NOT IN ('m1', 'm2')`)
+	w.equal(w.sent(1), "system: Be brief.\nuser: hi\nassistant:  +1\ntool: result of a1/0")
 }
 
 func TestLongHistoryIsSummarized(t *testing.T) {

@@ -752,9 +752,10 @@ func (t *turn) anchor(r *run, a object) {
 		change.Set("agentId", agent)
 	}
 	if !known {
-		row := t.openRow(place{Action: id, Row: id}, call, change)
+		// It hangs on the row of the call, not on the reply that made it.
+		row := t.openRow(place{Action: id, Row: id}, call, change.With("parentId", r.Row))
 		row.AgentID = str(a.Get("agentId"))
-		t.write(write{Tools: []store.NewTool{row}, Parent: t.Round.Answer})
+		t.write(write{Tools: []store.NewTool{row}, Parent: r.Row})
 		if r.Anchors == nil {
 			r.Anchors = map[string]bool{}
 		}

@@ -128,7 +128,8 @@ type write struct {
 	Drop    string           `json:"drop,omitempty"`
 	Answer  *store.Answer    `json:"answer,omitempty"`
 	Refused []store.NewTool  `json:"refused,omitempty"`
-	// Tools are the rows of calls that Parent made.
+	// Tools are the rows of calls below Parent: the reply that made them, or the
+	// call whose further rows they are.
 	Tools  []store.NewTool    `json:"tools,omitempty"`
 	Parent string             `json:"parent,omitempty"`
 	Result *store.ToolOutcome `json:"result,omitempty"`

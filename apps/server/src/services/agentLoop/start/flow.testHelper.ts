@@ -2,10 +2,13 @@ import { asc, eq } from 'drizzle-orm';
 
 import {
   agentOperations,
-  type agents,
+  agents,
+  chatGroups,
+  chatGroupsAgents,
   messagePlugins,
   messages,
   threads,
+  topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { AiAgentService } from '@/server/services/aiAgent';
@@ -49,6 +52,31 @@ export interface Scenario {
   replies: Reply[];
   send?: Partial<InternalExecAgentParams>;
 }
+
+/** Makes the agent of the conversation lead a group of others. */
+export const leadGroup = async (db: LobeChatDatabase, chatGroupId: string, members: string[]) => {
+  await db.insert(chatGroups).values({ id: chatGroupId, title: 'Numbers', userId });
+  await db.update(topics).set({ groupId: chatGroupId }).where(eq(topics.id, topicId));
+  await db.insert(agents).values(
+    members.map((id) => ({
+      id,
+      model: 'gpt-4o',
+      provider: 'openai',
+      systemRole: 'You are good with numbers.',
+      title: id,
+      userId,
+    })),
+  );
+  await db.insert(chatGroupsAgents).values(
+    [agentId, ...members].map((id, order) => ({
+      agentId: id,
+      chatGroupId,
+      order,
+      role: order ? 'participant' : 'supervisor',
+      userId,
+    })),
+  );
+};
 
 /** Every run of the user, oldest first. */
 export const operationsOf = (db: LobeChatDatabase) =>

@@ -37,6 +37,7 @@ import type * as SkillAuthoring from '@/server/services/skillRegistry/skillAutho
 import {
   agentId,
   type Engine,
+  leadGroup,
   now,
   operationsOf,
   rowsOf,
@@ -1053,6 +1054,47 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
       expect(flow.requests).toHaveLength(3);
       expect(flow.stored.at(-1)).toMatchObject({ threads: [{ status: 'cancel' }] });
     });
+  });
+
+  it('asks two members of a group at once', { timeout: 120_000 }, async () => {
+    const members = ['agt_flow_one', 'agt_flow_two'];
+    const groupId = 'cg_flow';
+    const broadcast = { agentIds: members, instruction: 'Compute it.' };
+    // The two answer in any order, so only the rows of the call are compared.
+    const callRows = async (engine: Engine) => {
+      const { stored } = await play(
+        {
+          act: () =>
+            vi.waitFor(
+              async () =>
+                expect((await operations()).map(({ status }) => status)).toEqual([
+                  'done',
+                  'done',
+                  'done',
+                ]),
+              { interval: 100, timeout: 45_000 },
+            ),
+          prepare: (db) => leadGroup(db, groupId, members),
+          replies: [
+            {
+              calls: [
+                { args: broadcast, id: 'call_1', name: 'builtin-group-management____broadcast' },
+              ],
+            },
+            { text: 'I say 42.' },
+            { text: 'I say 42.' },
+            { text: 'They agree.' },
+          ],
+          send: { appContext: { groupId, topicId } },
+        },
+        engine,
+      );
+      const { messages } = stored.at(-1) as { messages: { parentId: string; role: string }[] };
+      return messages.filter(({ role }) => role === 'tool');
+    };
+    const expected = await callRows('legacy');
+    expect(expected.map(({ parentId }) => parentId)).toEqual(['assistant#0', 'tool#0', 'tool#0']);
+    expect(await callRows('go-v1')).toEqual(expected);
   });
 
   describe('control', { timeout: 120_000 }, () => {

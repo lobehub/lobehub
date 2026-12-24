@@ -270,7 +270,8 @@ func openTools(ctx context.Context, q *db.Queries, t Turn, parent string, rows [
 	return q.OpenToolPlugins(ctx, db.OpenToolPluginsParams{UserID: t.UserID, WorkspaceID: t.WorkspaceID, Rows: rows})
 }
 
-// OpenTools adds the tool messages of one answer.
+// OpenTools adds the tool messages of one answer, or further ones below a tool
+// message.
 func (s *Store) OpenTools(ctx context.Context, t Turn, parent string, tools []NewTool) error {
 	rows, err := toolRows(tools)
 	if err != nil || rows == nil {
