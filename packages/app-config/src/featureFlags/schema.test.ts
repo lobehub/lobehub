@@ -431,10 +431,13 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableArtboard).toBe(false);
   });
 
-  it('should keep agent knowledge spaces off by default and enable them per user', () => {
-    expect(DEFAULT_FEATURE_FLAGS.agent_knowledge_space).toBe(false);
+  it('should turn agent knowledge spaces on by default and still limit them per user', () => {
+    expect(DEFAULT_FEATURE_FLAGS.agent_knowledge_space).toBe(true);
     expect(
       mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAgentKnowledgeSpace,
+    ).toBe(true);
+    expect(
+      mapFeatureFlagsEnvToState({ agent_knowledge_space: false }).enableAgentKnowledgeSpace,
     ).toBe(false);
 
     const config = { agent_knowledge_space: ['user-123'] };

@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "工具與技能啟動器",
   "tools.builtins.lobe-agent-browser.description": "用於 AI 代理的瀏覽器自動化 CLI。適用於涉及網站或 Electron 互動的任務，如導覽、表單填寫、點擊、螢幕截圖、資料擷取、登入流程與端到端應用測試。",
   "tools.builtins.lobe-agent-browser.title": "代理瀏覽器",
-  "tools.builtins.lobe-agent-documents.description": "管理代理範圍內的文件（列出、建立、閱讀、編輯、移除、重新命名）與載入規則",
-  "tools.builtins.lobe-agent-documents.title": "文件",
   "tools.builtins.lobe-agent-management.description": "建立、管理並協調 AI 代理",
   "tools.builtins.lobe-agent-management.title": "代理管理",
   "tools.builtins.lobe-agent.description": "內建 Lobe Agent 功能：計劃和待辦事項管理、子代理分派和視覺媒體分析",

@@ -489,7 +489,6 @@
   "builtins.lobe-agent-documents.ref.location": "Местоположение",
   "builtins.lobe-agent-documents.ref.root": "Корен",
   "builtins.lobe-agent-documents.ref.unknown": "Неизвестен документ {{id}}",
-  "builtins.lobe-agent-documents.title": "Документи на агент",
   "builtins.lobe-agent-management.apiName.callAgent": "Обаждане на агент",
   "builtins.lobe-agent-management.apiName.createAgent": "Създаване на агент",
   "builtins.lobe-agent-management.apiName.deleteAgent": "Изтриване на агент",

@@ -2851,8 +2851,6 @@
   "tools.builtins.lobe-activator.title": "Tools & Skills Aktivator",
   "tools.builtins.lobe-agent-browser.description": "Browser‑Automatisierungs‑CLI für KI-Agenten. Nutzen Sie sie bei Aufgaben mit Webseiten- oder Electron‑Interaktion wie Navigation, Formularausfüllung, Klicken, Screenshot-Erfassung, Datenscraping, Login‑Abläufen und End‑to‑End‑App‑Tests.",
   "tools.builtins.lobe-agent-browser.title": "Agent Browser",
-  "tools.builtins.lobe-agent-documents.description": "Agentenbezogene Dokumente verwalten (auflisten, erstellen, lesen, bearbeiten, löschen, umbenennen) und Lade‑Regeln steuern",
-  "tools.builtins.lobe-agent-documents.title": "Dokumente",
   "tools.builtins.lobe-agent-management.description": "KI‑Agenten erstellen, verwalten und orchestrieren",
   "tools.builtins.lobe-agent-management.title": "Agentenverwaltung",
   "tools.builtins.lobe-agent.description": "Eingebaute Lobe-Agent-Funktionen: Plan- und Aufgabenverwaltung, Sub-Agenten-Dispatch und visuelle Medienanalyse",

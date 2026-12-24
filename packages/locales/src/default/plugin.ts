@@ -779,7 +779,7 @@ export default {
   'builtins.lobe-agent-documents.inspector.opsResult': '{{success}}/{{total}} ops',
   'builtins.lobe-agent-documents.inspector.scope.agent': 'in agent',
   'builtins.lobe-agent-documents.inspector.scope.currentTopic': 'in topic',
-  'builtins.lobe-agent-documents.title': 'Agent documents',
+  'builtins.lobe-agent-documents.title': 'Knowledge base',
   'builtins.lobe-message.apiName.replyToThread': 'Reply in thread',
   'builtins.lobe-message.apiName.sendDirectMessage': 'Send direct message',
   'builtins.lobe-message.apiName.sendMessage': 'Send message',

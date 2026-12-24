@@ -23,6 +23,7 @@ import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revok
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
 
 import { createKnowledgeBaseRuntime } from './knowledgeBase';
+import { withKnowledgeBaseSwitches } from './knowledgeBaseSwitches';
 import { resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
 
@@ -389,7 +390,11 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
 
     return new LibraryExecutionRuntime(
       documents,
-      () => createKnowledgeBaseRuntime(context, LIBRARY_RUNTIME_WORDING),
+      () =>
+        withKnowledgeBaseSwitches(
+          createKnowledgeBaseRuntime(context, LIBRARY_RUNTIME_WORDING),
+          context,
+        ),
       {
         getDocumentUrl: async ({ agentId, documentId }) =>
           (await getWorkRegistrar()).buildRegisteredDocumentUrl(agentId, documentId),
