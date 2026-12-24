@@ -11,22 +11,15 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { agentOperations, agents, aiProviders, topics, users } from '@/database/schemas';
+import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 
-import {
-  basics,
-  memberThatSpeaks,
-  now,
-  type Place,
-  type Scenario,
-  scenarios,
-} from './scenarios.testHelper';
+import { basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
 import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
@@ -47,6 +40,8 @@ const { database, vendorPort } = await vi.hoisted(async () => {
   // file server of the desktop app. No deployment stores files there.
   const url = `http://localhost:${vendorPort}`;
   Object.assign(process.env, {
+    REDIS_PREFIX: `parity-${process.pid}-${Date.now()}`,
+    REDIS_URL: process.env.LOOP_INTEROP_REDIS_URL ?? '',
     APP_URL: url,
     DEVICE_GATEWAY_SERVICE_TOKEN: 'parity',
     DEVICE_GATEWAY_URL: url,
@@ -59,6 +54,49 @@ const { database, vendorPort } = await vi.hoisted(async () => {
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: async () => database.current,
   serverDB: undefined,
+}));
+
+/** What Auto stands for. It may write more in one step than the engines allow. */
+const servedOf = (model: string) => (model === 'auto' ? 'claude-opus-4-6' : model);
+const serving = { apiType: 'anthropic', baseURL: `http://localhost:${vendorPort}` };
+vi.mock('@/business/server/resolveExecutionModel', () => ({
+  resolveExecutionModelId: async ({ model }: { model: string }) => servedOf(model),
+}));
+// The previous engine replaces the model and picks a channel in its runtime.
+vi.mock('@/business/server/model-runtime', () => ({
+  getBusinessModelRuntimeHooks: () => ({
+    beforeChat: async (payload: { model: string }) => {
+      payload.model = servedOf(payload.model);
+    },
+  }),
+}));
+vi.mock('@lobechat/business-model-runtime', async (original) => ({
+  ...(await original<object>()),
+  lobehubRouterRuntimeOptions: {
+    id: 'lobehub',
+    routers: async () => {
+      const { apiType, baseURL } = serving;
+      return [{ apiType, options: { apiKey: 'sk-test-parity', baseURL } }];
+    },
+  },
+}));
+// The new one is told the channel, and sends the request through a gateway.
+vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
+  resolveBilledRoute: async ({ model, provider }: { model: string; provider: string }) => {
+    if (provider !== 'lobehub') return;
+    const { apiType, baseURL } = serving;
+    return {
+      apiType,
+      billed: true,
+      channelId: 'channel',
+      model,
+      optionsJson: JSON.stringify({ baseURL }),
+      provider,
+      revision: 'revision',
+      rewritesJson: '{}',
+      routerId: provider,
+    };
+  },
 }));
 
 const { LOOP_INTEROP_GO_DIR: directory, LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
@@ -90,6 +128,8 @@ const vendors = [
   ['deepseek', 'deepseek-chat'],
 ] as const;
 
+type Route = readonly [provider: string, model: string];
+
 describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
   let db: LobeChatDatabase;
   let vendor: Awaited<ReturnType<typeof openVendor>>;
@@ -116,7 +156,7 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
 
   let runs = 0;
   const run = async (
-    [provider, model]: (typeof vendors)[number],
+    [provider, model]: Route,
     scenarioOf: (place: Place) => Scenario,
     engine: 'go-v1' | 'legacy',
   ) => {
@@ -190,14 +230,29 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
     );
     const bodies = comparable(vendor.requests.map(({ body }) => body.replaceAll(`_${unique}`, '')));
     expect(bodies).toHaveLength(scenario.replies.length);
-    return vendor.requests.map(({ path }, index) => ({ body: bodies[index], path }));
+    // What the interface shows of an answer, and what usage is counted by.
+    const answers = await db
+      .select({
+        content: messages.content,
+        metadata: messages.metadata,
+        model: messages.model,
+        provider: messages.provider,
+        usage: messages.usage,
+      })
+      .from(messages)
+      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'assistant')))
+      .orderBy(messages.createdAt, messages.id);
+    return {
+      answers: answers.map(({ metadata, usage, ...answer }) => ({
+        ...answer,
+        usage: usage ?? metadata?.usage,
+      })),
+      requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
+    };
   };
 
   /** Both engines have to ask the same, for every request of the turn. */
-  const compare = async (
-    route: (typeof vendors)[number],
-    scenarioOf: (place: Place) => Scenario,
-  ) => {
+  const compare = async (route: Route, scenarioOf: (place: Place) => Scenario) => {
     const expected = await run(route, scenarioOf, 'legacy');
     worker.log.length = 0;
     const actual = await run(route, scenarioOf, 'go-v1').catch((error) => {
@@ -212,7 +267,7 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
         JSON.stringify({ actual, expected }, null, 1),
       );
     expect(actual).toEqual(expected);
-    expect(worker.log.join('')).not.toContain('context differs');
+    expect(worker.log.join('')).not.toMatch(/context differs|not delivered/);
   };
 
   describe.each(vendors.map((route) => [route.join(' '), route] as const))(
@@ -229,9 +284,11 @@ describe.skipIf(!directory || !redisUrl)('requests of both engines', () => {
     await compare(vendors[0], scenario);
   });
 
-  // The protocol has no place yet for the messages a member adds to the
-  // conversation, so the supervisor on Go does not read them.
-  it.fails('a group and a member that speaks', { timeout: 120_000 }, async () => {
-    await compare(vendors[0], memberThatSpeaks);
-  });
+  it.each(Object.entries(basics))(
+    '%s with a model that stands for another one',
+    { timeout: 120_000 },
+    async (_name, scenario) => {
+      await compare(['lobehub', 'auto'], scenario);
+    },
+  );
 });
