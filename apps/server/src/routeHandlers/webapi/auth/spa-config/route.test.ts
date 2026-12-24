@@ -10,8 +10,10 @@ const mocks = vi.hoisted(() => ({
     posthog: { debug: false, host: 'https://ph', key: 'phc' },
   })),
   getServerAuthConfig: vi.fn(() => ({
+    appOrigin: 'https://app.example.com',
     disableEmailPassword: false,
     enableEmailVerification: true,
+    enableLegacyPasskey: true,
     enableMagicLink: false,
     oAuthSSOProviders: ['github'],
   })),
@@ -45,5 +47,17 @@ describe('GET /webapi/auth/spa-config', () => {
 
     expect(mocks.getServerFeatureFlagsValue).toHaveBeenCalled();
     expect(body.featureFlags).toEqual({ auth_captcha: true });
+  });
+
+  it('tells the sign-in page whether legacy passkeys still work', async () => {
+    const body = await (await GET()).json();
+
+    expect(body.config.enableLegacyPasskey).toBe(true);
+  });
+
+  it('tells the sign-in page where the app runs, so it can return there', async () => {
+    const body = await (await GET()).json();
+
+    expect(body.config.appOrigin).toBe('https://app.example.com');
   });
 });

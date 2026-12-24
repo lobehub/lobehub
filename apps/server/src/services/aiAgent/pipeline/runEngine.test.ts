@@ -1,0 +1,42 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { RunFacts } from '../runFacts';
+import type { InternalExecAgentParams } from '../types';
+import type { ExecAgentTurnDeps } from './execTurn';
+import { resolveRunEngine } from './runEngine';
+import { resolveRunAgent } from './runInit';
+import { resolveRunStartingModel } from './topicModelPin';
+
+vi.mock('./runInit', () => ({ resolveRunAgent: vi.fn() }));
+vi.mock('./topicModelPin', () => ({ resolveRunStartingModel: vi.fn() }));
+
+const engineOf = async (params: Partial<InternalExecAgentParams>) => {
+  const run = await resolveRunEngine(
+    { db: {}, userId: 'creator' } as ExecAgentTurnDeps,
+    { appContext: { topicId: 'tpc' }, prompt: 'Hi', ...params } as InternalExecAgentParams,
+    { runFacts: {} as RunFacts, throwIfExecutionAborted: async () => {} },
+  );
+  return run.engine;
+};
+
+describe('resolveRunEngine', () => {
+  beforeEach(() => {
+    vi.mocked(resolveRunAgent).mockResolvedValue({
+      agentConfig: { chatConfig: { newTopicHarness: 'go-v1' } },
+      resolvedAgentId: 'agt',
+    } as never);
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      topic: { metadata: { harness: 'go-v1' } },
+    } as never);
+  });
+
+  it('follows the engine of the topic', async () => {
+    expect(await engineOf({})).toBe('go-v1');
+  });
+
+  // Only the previous engine keeps the context of the owner out of the turn.
+  it('gives a turn of an isolated visitor to the previous engine', async () => {
+    expect(await engineOf({ isolatedVisitorUserId: 'visitor' })).toBe('legacy');
+  });
+});
