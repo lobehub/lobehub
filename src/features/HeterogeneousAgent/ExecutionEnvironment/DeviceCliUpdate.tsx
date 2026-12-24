@@ -67,7 +67,7 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
     const newerVersion = getNewerAgentCliVersion(version, latestVersion);
     const canUpdate = !!update && !!updatable && canOperateDevice(device);
 
-    const { error, failed, job, start, starting } = useDeviceAgentCliJob({
+    const { endedHere, error, failed, job, start, starting } = useDeviceAgentCliJob({
       action: 'update',
       agentType,
       deviceId,
@@ -93,15 +93,18 @@ export const DeviceCliUpdate = memo<DeviceCliUpdateProps>(
     // The updater ran but the CLI stayed put (e.g. its release channel lags
     // npm `latest`): a second click would do the same, so say so instead.
     const upToDate =
+      endedHere &&
       job?.action === 'update' &&
       job.status === 'succeeded' &&
       !!job.version &&
       job.version === job.fromVersion;
+    // Updated since by hand, or by the CLI itself.
+    const outdatedFailure = !!job?.fromVersion && !!version && job.fromVersion !== version;
     const updateCommands = getDeviceCommands(update.commands, device.platform);
 
     return (
       <>
-        {failed && (
+        {failed && !outdatedFailure && (
           <Flexbox horizontal align="center" gap={4}>
             <Text {...stylex.props(styles.failed)}>{t('heterogeneousStatus.update.failed')}</Text>
             {error && (

@@ -79,6 +79,10 @@ export const runInstallCommand = (
       } catch {
         // It ended in the meantime.
       }
+      // A process that moved to a session of its own survives the kill and holds
+      // the pipes open, and `close` waits for them.
+      child.stdout.destroy();
+      child.stderr.destroy();
     }, timeoutMs);
 
     child.once('error', (error) => {

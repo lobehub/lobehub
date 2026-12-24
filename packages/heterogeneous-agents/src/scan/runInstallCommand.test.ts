@@ -54,6 +54,23 @@ describe.skipIf(process.platform === 'win32')('runInstallCommand', () => {
     );
   });
 
+  it('stops waiting for a process that left the install’s session', async () => {
+    const pidFile = path.join(dir, 'pid');
+    // `detached` is a portable `setsid`, which macOS lacks.
+    const escape = `require('child_process').spawn('sleep',['20'],{detached:true,stdio:'inherit'})`;
+    try {
+      await expect(
+        run(
+          `"${process.execPath}" -e "const c=${escape};require('fs').writeFileSync('${pidFile}',String(c.pid))"`,
+          {},
+          1500,
+        ),
+      ).rejects.toThrow('did not finish within');
+    } finally {
+      process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL');
+    }
+  });
+
   it('ends an install that hangs, together with what it started', async () => {
     const pidFile = path.join(dir, 'pid');
     await expect(run(`sleep 60 & echo $! > ${pidFile}; wait`, {}, 1500)).rejects.toThrow(

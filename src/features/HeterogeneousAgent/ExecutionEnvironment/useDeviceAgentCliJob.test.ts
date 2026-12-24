@@ -1,8 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { createElement, type ReactNode } from 'react';
-import { SWRConfig } from 'swr';
+import { createElement, type ReactNode, useEffect } from 'react';
+import { SWRConfig, useSWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setScopedMutate } from '@/libs/swr/mutate';
 import { deviceService } from '@/services/device';
 import { useAgentCliStore } from '@/store/device';
 import { initialAgentCliState } from '@/store/device/agentCli/store';
@@ -23,9 +24,21 @@ const succeeded = {
   version: '2.1.316',
 };
 
+/** The replica driver writes to the cache through the app's `mutate`, as the root provider wires it. */
+const MutateBridge = () => {
+  const { mutate } = useSWRConfig();
+  useEffect(() => setScopedMutate(mutate), [mutate]);
+  return null;
+};
+
 // A fresh SWR cache and store per test, so one test's job never answers another's.
 const wrapper = ({ children }: { children: ReactNode }) =>
-  createElement(SWRConfig, { value: { dedupingInterval: 0, provider: () => new Map() } }, children);
+  createElement(
+    SWRConfig,
+    { value: { dedupingInterval: 0, provider: () => new Map() } },
+    createElement(MutateBridge),
+    children,
+  );
 
 const renderUpdate = (enabled = true, action: 'install' | 'update' = 'update') => {
   const onFinish = vi.fn();
@@ -184,6 +197,40 @@ describe('useDeviceAgentCliJob', () => {
     await act(async () => answerFirst({ canInstall: true, job: null, status: 'ok' }));
     expect(result.current.job).toEqual(running);
     expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it('follows a job started after the first read failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(deviceService, 'getAgentCliJob')
+      .mockRejectedValueOnce(new Error('gateway timeout'))
+      .mockResolvedValueOnce({ canInstall: true, job: running, status: 'ok' })
+      .mockResolvedValue({ canInstall: true, job: succeeded, status: 'ok' });
+    vi.spyOn(deviceService, 'startAgentCliUpdate').mockResolvedValue({
+      job: running,
+      status: 'ok',
+    });
+
+    const { onFinish, result } = renderUpdate();
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(() => result.current.start());
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+
+    await waitFor(() => expect(result.current.job).toEqual(succeeded));
+    expect(onFinish).toHaveBeenCalledExactlyOnceWith(succeeded);
+    expect(result.current.endedHere).toBe(true);
+  });
+
+  it('tells a job that ended before from one it followed', async () => {
+    vi.spyOn(deviceService, 'getAgentCliJob').mockResolvedValue({
+      canInstall: true,
+      job: succeeded,
+      status: 'ok',
+    });
+
+    const { result } = renderUpdate();
+
+    await waitFor(() => expect(result.current.job).toEqual(succeeded));
+    expect(result.current.endedHere).toBe(false);
   });
 
   it('does not report the failure of another kind of job', async () => {

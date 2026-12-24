@@ -28,6 +28,7 @@ export const useDeviceAgentCliJob = ({
 }: UseDeviceAgentCliJobParams) => {
   const [starting, setStarting] = useState(false);
   const [requestError, setRequestError] = useState<string>();
+  const [endedHere, setEndedHere] = useState(false);
   const wasRunning = useRef(false);
 
   const { data, isLoading } = useFetchAgentCliJob({ agentType, deviceId }, enabled);
@@ -40,7 +41,10 @@ export const useDeviceAgentCliJob = ({
     const running = job?.status === 'running';
     // A job that ended, or that a restarted device client no longer knows, may
     // have changed the CLI, so what the page shows must be read again.
-    if (wasRunning.current && !running) onFinishRef.current(job);
+    if (wasRunning.current && !running) {
+      setEndedHere(true);
+      onFinishRef.current(job);
+    }
     wasRunning.current = running;
   }, [job]);
 
@@ -67,6 +71,11 @@ export const useDeviceAgentCliJob = ({
   return {
     /** Whether the caller may install here; `undefined` until the device has answered. */
     canInstall: data?.canInstall,
+    /**
+     * Whether the job ended while this view followed it. A device keeps its last
+     * job until its client restarts, so an older one may no longer describe the CLI.
+     */
+    endedHere,
     error: requestError ?? (jobFailed ? job.error : undefined),
     failed: !!requestError || jobFailed,
     isLoading,

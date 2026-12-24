@@ -198,7 +198,7 @@ const DeviceCliNotice = ({
           {t('heterogeneousStatus.install.desc', params)}
         </Text>
       )}
-      {missing && failed && (
+      {missing && failed && !askOwner && (
         <Flexbox horizontal align={'center'} gap={4} wrap={'wrap'}>
           <Text fontSize={12} type={'danger'}>
             {t('heterogeneousStatus.install.failed', params)}
