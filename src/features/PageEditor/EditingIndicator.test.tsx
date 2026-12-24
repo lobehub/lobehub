@@ -62,3 +62,30 @@ describe('EditingIndicator while the agent edits', () => {
     expect(screen.getByText('pageEditor.editMode.lockedBySomeone')).toBeInTheDocument();
   });
 });
+
+describe('EditingIndicator for a room page', () => {
+  beforeEach(() => {
+    lock.lockedByOther = false;
+    mockPage.current = { documentId: 'doc-1', isWorkspacePage: true };
+  });
+
+  it('says the room is connecting', () => {
+    mockPage.current = { ...mockPage.current, collab: { status: 'connecting' } };
+
+    render(<EditingIndicator />);
+
+    expect(screen.getByText('pageEditor.collab.status.connecting')).toBeInTheDocument();
+  });
+
+  // The page banner says why (too large, deleted); the room will not sync it.
+  it('stops saying "connecting" once the room refused the page', () => {
+    mockPage.current = {
+      ...mockPage.current,
+      collab: { blocked: 'too_large', status: 'connecting' },
+    };
+
+    render(<EditingIndicator />);
+
+    expect(screen.queryByText('pageEditor.collab.status.connecting')).not.toBeInTheDocument();
+  });
+});
