@@ -75,6 +75,17 @@ const clampInteger = (value: number | undefined, fallback: number, max: number) 
 const formatErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : fallback;
 
+/**
+ * The bare quota code (`storage_block:upgrade_required`) reads like a model
+ * restriction, so models retried it with one image model after another.
+ */
+const explainStorageBlock = (message: string) => {
+  const code = message.match(/storage_block:[\w-]+/)?.[0];
+  if (!code) return message;
+
+  return `The user's LobeHub file storage is full (${code}), so a generated image cannot be saved. This applies to every image model: do not retry with another one. Tell the user to delete unused files on the Library page or upgrade their plan.`;
+};
+
 const formatGenerationTopicTitle = (prompt: string) =>
   prompt.replaceAll(/\s+/g, ' ').trim().slice(0, MAX_GENERATION_TOPIC_TITLE_LENGTH);
 
@@ -700,7 +711,9 @@ export class ImageGenerationExecutionRuntime {
     } catch (error) {
       if (context.signal?.aborted) throw error;
 
-      const message = formatErrorMessage(error, 'Failed to start image generation');
+      const message = explainStorageBlock(
+        formatErrorMessage(error, 'Failed to start image generation'),
+      );
       return errorOutput('GenerateImageFailed', message, {
         model: requestedModel ?? fallbackModel,
         provider: requestedProvider ?? fallbackProvider,

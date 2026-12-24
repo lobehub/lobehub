@@ -579,6 +579,19 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(service.createGenerationTopic).not.toHaveBeenCalled();
   });
 
+  it('explains a full file storage instead of returning the bare quota code', async () => {
+    const service = createService({
+      createImage: vi.fn().mockRejectedValue(new Error('storage_block:upgrade_required')),
+    });
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    const result = await runtime.generateImage({ prompt: 'A poster' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('file storage is full (storage_block:upgrade_required)');
+    expect(result.content).toContain('do not retry with another one');
+  });
+
   it('rejects createImage responses without generation task identifiers', async () => {
     const service = createService({
       createImage: vi.fn().mockResolvedValue({
