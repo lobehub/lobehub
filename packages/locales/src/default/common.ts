@@ -21,6 +21,7 @@ export default {
   'agentViewAll.author.left': '{{name}} (left)',
   'agentViewAll.groupBy.author': 'Author',
   'agentViewAll.groupBy.label': 'Label',
+  'agentViewAll.groupBy.leftMembers': 'Members who left',
   'agentViewAll.groupBy.noLabel': 'No label',
   'agentViewAll.groupBy.none': 'No grouping',
   'agentViewAll.groupBy.unknownAuthor': 'Unknown author',

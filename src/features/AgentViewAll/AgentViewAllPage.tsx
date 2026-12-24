@@ -1,6 +1,5 @@
 'use client';
 
-import { DEFAULT_USER_AVATAR_URL } from '@lobechat/const';
 import { agentDisplayName, type SidebarAgentItem } from '@lobechat/types';
 import {
   Avatar,
@@ -56,6 +55,7 @@ import AgentCard, { AgentCardGrid } from './AgentCard';
 import AgentRow from './AgentRow';
 import { buildAuthorMap } from './buildAuthorMap';
 import { flattenAgentBuckets } from './flattenBuckets';
+import { groupItemsByAuthor } from './groupByAuthor';
 import { groupItemsByFolder } from './groupByFolder';
 import ListConfig from './ListConfig';
 import { type AgentListViewOptions, normalizeAgentListViewOptions } from './listViewOptions';
@@ -71,11 +71,26 @@ interface GroupHeaderProps {
   collapsed: boolean;
   color?: string | null;
   count: number;
+  /** Greyed out: the group of members who left, and each member inside it. */
+  dimmed?: boolean;
   /** Position in the group list — drives the alternating bar tint. */
   index: number;
   label: string;
   onToggle: () => void;
 }
+
+interface AgentListGroup {
+  avatar?: string | null;
+  /** Sections shown inside this group in place of its own rows. */
+  children?: AgentListGroup[];
+  color?: string | null;
+  dimmed?: boolean;
+  items: SidebarAgentItem[];
+  key: string;
+  label: string;
+}
+
+const LEFT_MEMBERS_GROUP_KEY = 'author:left-members';
 
 // Linear-style group header: a full-width subtle bar with chevron +
 // identity (color dot / avatar) + name + count.
@@ -108,10 +123,17 @@ const groupHeaderStyles = createStaticStyles(({ css, cssVar }) => ({
       background: ${cssVar.colorFillSecondary};
     }
   `,
+  dimmedAvatar: css`
+    opacity: 0.6;
+    filter: grayscale(1);
+  `,
+  nested: css`
+    padding-inline-start: ${densityVars.contentGap};
+  `,
 }));
 
 const GroupHeader = memo<GroupHeaderProps>(
-  ({ avatar, collapsed, color, count, index, label, onToggle }) => {
+  ({ avatar, collapsed, color, count, dimmed, index, label, onToggle }) => {
     const compact = useInterfaceDensity() === 'compact';
 
     return (
@@ -127,11 +149,15 @@ const GroupHeader = memo<GroupHeaderProps>(
         onClick={onToggle}
       >
         <Icon
-          color={cssVar.colorTextSecondary}
+          color={dimmed ? cssVar.colorTextTertiary : cssVar.colorTextSecondary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
         />
         {avatar ? (
-          <Avatar avatar={avatar} size={20} />
+          <Avatar
+            avatar={avatar}
+            className={dimmed ? groupHeaderStyles.dimmedAvatar : undefined}
+            size={20}
+          />
         ) : color ? (
           <span
             style={{
@@ -143,7 +169,7 @@ const GroupHeader = memo<GroupHeaderProps>(
             }}
           />
         ) : null}
-        <Text fontSize={13} weight={500}>
+        <Text fontSize={13} type={dimmed ? 'secondary' : undefined} weight={500}>
           {label}
         </Text>
         <Text fontSize={12} type={'secondary'}>
@@ -394,29 +420,26 @@ const AgentViewAllPage = memo(() => {
   // Author sections (workspace tab only — every private item is the viewer's
   // own, so author buckets would be a single redundant group): items are
   // already sorted, so buckets keep the in-group order; groups themselves
-  // read alphabetically.
-  const groupedItems = useMemo(() => {
+  // read alphabetically, with members who left folded into one trailing group.
+  const groupedItems = useMemo<AgentListGroup[] | null>(() => {
     if (groupBy === 'author') {
       if (!activeWorkspaceId || segment === 'private') return null;
-      const buckets = new Map<string, SidebarAgentItem[]>();
-      for (const item of filteredItems) {
-        // Every author we can't resolve shares one bucket, not one per user id.
-        const key = item.userId && authorByUserId.has(item.userId) ? item.userId : '';
-        const bucket = buckets.get(key);
-        if (bucket) bucket.push(item);
-        else buckets.set(key, [item]);
-      }
-      const groups = [...buckets.entries()].map(([userId, groupItems]) => ({
-        // Same fallback as the row avatars — a member without a profile
-        // avatar still gets the default one instead of a bare name.
-        avatar: (userId && authorByUserId.get(userId)?.avatar) || DEFAULT_USER_AVATAR_URL,
-        color: undefined as string | null | undefined,
-        items: groupItems,
-        key: `author:${userId || 'unknown'}`,
-        label:
-          (userId && authorByUserId.get(userId)?.name) || t('agentViewAll.groupBy.unknownAuthor'),
-      }));
-      return groups.sort((a, b) => a.label.localeCompare(b.label));
+      const { current, left } = groupItemsByAuthor(
+        filteredItems,
+        authorByUserId,
+        t('agentViewAll.groupBy.unknownAuthor'),
+      );
+      if (left.length === 0) return current;
+      return [
+        ...current,
+        {
+          children: left.map((section) => ({ ...section, dimmed: true })),
+          dimmed: true,
+          items: left.flatMap((section) => section.items),
+          key: LEFT_MEMBERS_GROUP_KEY,
+          label: t('agentViewAll.groupBy.leftMembers'),
+        },
+      ];
     }
 
     if (groupBy === 'folder') {
@@ -430,8 +453,6 @@ const AgentViewAllPage = memo(() => {
       if (sections.every((section) => !section.folder)) return null;
 
       return sections.map((section) => ({
-        avatar: null as string | null,
-        color: undefined as string | null | undefined,
         items: section.items,
         key: section.key,
         label: section.label,
@@ -459,8 +480,7 @@ const AgentViewAllPage = memo(() => {
         }
       }
       const groups = [...buckets.entries()]
-        .map(([labelId, bucket]) => ({
-          avatar: null as string | null,
+        .map(([labelId, bucket]): AgentListGroup => ({
           color: bucket.color,
           items: bucket.items,
           key: `label:${labelId}`,
@@ -469,8 +489,6 @@ const AgentViewAllPage = memo(() => {
         .sort((a, b) => a.label.localeCompare(b.label));
       if (unlabeled.length > 0)
         groups.push({
-          avatar: null,
-          color: undefined,
           items: unlabeled,
           key: 'label:none',
           label: t('agentViewAll.groupBy.noLabel'),
@@ -550,6 +568,38 @@ const AgentViewAllPage = memo(() => {
     ),
     [showAuthor, authorByUserId, handleToggleSidebar, isListed],
   );
+
+  // Both view modes share the headers and the outer rhythm (gap 8), so toggling
+  // the mode doesn't shift the bars; only the body of an open group differs.
+  const renderGroup = (group: AgentListGroup, index: number) => {
+    const collapsed = !searching && !expandedGroupSet.has(group.key);
+    const isCard = viewMode === 'card';
+
+    return (
+      <Flexbox gap={group.children ? 8 : isCard ? 12 : 2} key={group.key}>
+        <GroupHeader
+          avatar={group.avatar}
+          collapsed={collapsed}
+          color={group.color}
+          count={group.items.length}
+          dimmed={group.dimmed}
+          index={index}
+          label={group.label}
+          onToggle={() => toggleGroupCollapsed(group.key)}
+        />
+        {!collapsed &&
+          (group.children ? (
+            <Flexbox className={groupHeaderStyles.nested} gap={8}>
+              {group.children.map(renderGroup)}
+            </Flexbox>
+          ) : isCard ? (
+            <AgentCardGrid>{group.items.map(renderCard)}</AgentCardGrid>
+          ) : (
+            group.items.map(renderRow)
+          ))}
+      </Flexbox>
+    );
+  };
 
   const { allowed: canCreate, reason: createBlockedReason } = usePermission('create_content');
   const { createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem } =
@@ -687,54 +737,12 @@ const AgentViewAllPage = memo(() => {
               }
             />
           </Center>
+        ) : groupedItems ? (
+          <Flexbox gap={8}>{groupedItems.map(renderGroup)}</Flexbox>
         ) : viewMode === 'card' ? (
-          groupedItems ? (
-            <Flexbox gap={8}>
-              {groupedItems.map((group, index) => {
-                const collapsed = !searching && !expandedGroupSet.has(group.key);
-                return (
-                  <Flexbox gap={12} key={group.key}>
-                    <GroupHeader
-                      avatar={group.avatar}
-                      collapsed={collapsed}
-                      color={group.color}
-                      count={group.items.length}
-                      index={index}
-                      label={group.label}
-                      onToggle={() => toggleGroupCollapsed(group.key)}
-                    />
-                    {!collapsed && <AgentCardGrid>{group.items.map(renderCard)}</AgentCardGrid>}
-                  </Flexbox>
-                );
-              })}
-            </Flexbox>
-          ) : (
-            <AgentCardGrid>{filteredItems.map(renderCard)}</AgentCardGrid>
-          )
+          <AgentCardGrid>{filteredItems.map(renderCard)}</AgentCardGrid>
         ) : (
-          // Grouped list shares the card branch's wrapper rhythm (outer gap 8,
-          // bare GroupHeader) so toggling the view mode doesn't shift the bars.
-          <Flexbox gap={groupedItems ? 8 : 2}>
-            {groupedItems
-              ? groupedItems.map((group, index) => {
-                  const collapsed = !searching && !expandedGroupSet.has(group.key);
-                  return (
-                    <Flexbox gap={2} key={group.key}>
-                      <GroupHeader
-                        avatar={group.avatar}
-                        collapsed={collapsed}
-                        color={group.color}
-                        count={group.items.length}
-                        index={index}
-                        label={group.label}
-                        onToggle={() => toggleGroupCollapsed(group.key)}
-                      />
-                      {!collapsed && group.items.map(renderRow)}
-                    </Flexbox>
-                  );
-                })
-              : filteredItems.map(renderRow)}
-          </Flexbox>
+          <Flexbox gap={2}>{filteredItems.map(renderRow)}</Flexbox>
         )}
       </WideScreenContainer>
     </Flexbox>
