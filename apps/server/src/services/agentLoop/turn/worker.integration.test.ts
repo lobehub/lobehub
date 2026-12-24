@@ -8,12 +8,21 @@ import { createHash } from 'node:crypto';
 
 import { countRequestPayloadTokens } from '@lobechat/context-engine';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TopicModel } from '@/database/models/topic';
-import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  aiProviders,
+  messagePlugins,
+  messages,
+  threads,
+  topics,
+  users,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -133,7 +142,7 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     redis?.disconnect();
   });
 
-  beforeEach(async () => {
+  const setUp = async (engine: 'go-v1' | 'legacy' = 'go-v1') => {
     await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
     await db.insert(users).values({ id: userId });
@@ -157,10 +166,15 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
       title: 'Turn',
       userId,
     });
-    await db
-      .insert(topics)
-      .values({ agentId, id: topicId, metadata: { harness: 'go-v1' }, title: 'T', userId });
-  });
+    await db.insert(topics).values({
+      agentId,
+      id: topicId,
+      metadata: engine === 'go-v1' ? { harness: engine } : {},
+      title: 'T',
+      userId,
+    });
+  };
+  beforeEach(() => setUp());
 
   it('is shown while it answers and after it ended', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -272,6 +286,125 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     // Too late, and the message is not sent anew.
     expect(await withdrawFollowUp({ db }, scope, 'steer-1')).toMatchObject({ removed: false });
     expect(await listFollowUps({ db }, scope)).toEqual([]);
+  });
+
+  it('takes the sub-agent it waits for with it when it is stopped', async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const subAgent = {
+      args: { agentId, description: 'Look it up', instruction: 'Look up the color.' },
+      id: 'call_1',
+      name: 'lobe-agent____callSubAgent',
+    };
+    const activate = {
+      args: { identifiers: ['lobe-agent'] },
+      id: 'call_0',
+      name: 'lobe-activator____activateTools',
+    };
+    vendor.plan([{ calls: [activate] }, { calls: [subAgent] }, { hold: promise, text: 'Red' }]);
+    const turnId = await send('What can you do?');
+    await asked(3);
+    const runs = () => db.select().from(agentOperations).where(eq(agentOperations.userId, userId));
+    const child = (await runs()).find(({ parentOperationId }) => parentOperationId === turnId)!;
+    expect(child).toMatchObject({ id: expect.stringMatching(/^op_go_/), status: 'running' });
+
+    await new AiAgentService(db, userId).interruptTask({ operationId: turnId, topicId });
+    await vi.waitFor(async () => {
+      const found = await runs();
+      expect(
+        found.map(({ status }) => status),
+        worker.log.slice(-5).join(''),
+      ).toEqual(['interrupted', 'interrupted']);
+      expect([...(await kept(turnId)), ...(await kept(child.id))]).toEqual([]);
+    }, wait);
+    const [thread] = await db.select().from(threads).where(eq(threads.id, child.threadId!));
+    expect(thread.status).toBe('cancel');
+    const [{ id: callId }] = await db
+      .select({ id: messagePlugins.id })
+      .from(messagePlugins)
+      .where(and(eq(messagePlugins.userId, userId), eq(messagePlugins.toolCallId, 'call_1')));
+    const call = (await rows()).find(({ id }) => id === callId)!;
+    expect(call.content).toContain('aborted');
+    resolve();
+  });
+
+  describe('a tool other than a question that always asks', () => {
+    const credential = {
+      args: { fieldNames: ['TOKEN'], key: 'github-token', name: 'GitHub', type: 'kv-env' },
+      id: 'call_1',
+      name: 'lobe-creds____requestCredsInput',
+    };
+    const activate = {
+      args: { identifiers: ['lobe-creds'] },
+      id: 'call_0',
+      name: 'lobe-activator____activateTools',
+    };
+    const operations = () =>
+      db
+        .select()
+        .from(agentOperations)
+        .where(eq(agentOperations.userId, userId))
+        .orderBy(asc(agentOperations.createdAt));
+
+    /** Plays it on one engine: the call waits, and the user fills in the form or leaves. */
+    const play = async (engine: 'go-v1' | 'legacy', outcome: 'skipped' | 'submitted') => {
+      await setUp(engine);
+      vendor.plan([{ calls: [activate] }, { calls: [credential] }, { text: 'I can write.' }]);
+      const service = new AiAgentService(db, userId);
+      const run = {
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1' as const],
+        interactiveStart: true,
+        trigger: 'chat' as const,
+      };
+      await service.execAgent({
+        ...run,
+        prompt: 'What can you do?',
+        userInterventionConfig: { approvalMode: 'auto-run' },
+      });
+      await vi.waitFor(async () => {
+        expect((await operations()).at(-1)!.status).toBe('waiting_for_human');
+      }, wait);
+      const [{ id }] = await db
+        .select({ id: messagePlugins.id })
+        .from(messagePlugins)
+        .where(and(eq(messagePlugins.userId, userId), eq(messagePlugins.toolCallId, 'call_1')));
+      await service.execAgent({
+        ...run,
+        parentMessageId: id,
+        prompt: '',
+        resumeToolResult: {
+          content: outcome === 'submitted' ? 'Credential saved.' : 'User skipped.',
+          outcome,
+          parentMessageId: id,
+          pluginState: outcome === 'submitted' ? { key: 'github-token' } : {},
+          toolCallId: 'call_1',
+        },
+      });
+      await vi.waitFor(async () => {
+        expect((await operations()).at(-1)!.status).toBe('done');
+      }, wait);
+      const [plugin] = await db.select().from(messagePlugins).where(eq(messagePlugins.id, id));
+      const {
+        batchId: _,
+        operationId: __,
+        ...intervention
+      } = (plugin.intervention ?? {}) as Record<string, unknown>;
+      return {
+        intervention: Object.keys(intervention).length ? intervention.status : undefined,
+        request: body(2).messages.at(-1),
+        result: (await rows()).find((row) => row.id === id)!.content,
+        state: plugin.state,
+        status: (await operations()).at(-1)!.status,
+      };
+    };
+
+    for (const outcome of ['submitted', 'skipped'] as const)
+      it(`goes on as before once it is ${outcome}`, async () => {
+        const expected = await play('legacy', outcome);
+        expect(expected.result).toContain(outcome === 'submitted' ? 'saved' : 'skipped');
+        expect(await play('go-v1', outcome)).toEqual(expected);
+      });
   });
 
   it('ends and leaves nothing behind when its conversation is deleted', async () => {
