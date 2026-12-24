@@ -25,6 +25,8 @@ SELECT o.id, o.status, o.user_id, o.workspace_id, o.agent_id, o.topic_id, o.thre
   o.parent_operation_id, o.trigger, coalesce(o.model, '')::text AS model, coalesce(o.provider, '')::text AS provider,
   coalesce((o.metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
   coalesce((o.metadata #>> '{loop,generation}')::bigint, 0)::bigint AS generation,
+  coalesce(o.metadata #>> '{loop,parentDispatchId}', '')::text AS parent_dispatch_id,
+  coalesce(o.metadata #>> '{loop,agentShare,shareId}', '')::text AS share_id,
   coalesce(o.step_count, 0)::int AS step_count, coalesce(o.llm_calls, 0)::int AS llm_calls,
   coalesce(o.tool_calls, 0)::int AS tool_calls, coalesce(o.total_cost, 0)::float8 AS total_cost,
   coalesce(o.total_input_tokens, 0)::bigint AS total_input_tokens,

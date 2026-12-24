@@ -63,8 +63,12 @@ type Remains struct {
 	Status, Trigger string
 	Model, Provider string
 	Generation      int64
+	// ParentCall is the call of the parent that waits for this turn, or empty.
+	ParentCall string
 	// Sender is the person who talks to somebody else's agent, or empty.
 	Sender string
+	// Share is what gave the sender access, or empty.
+	Share string
 	Totals
 	Approvals int32
 	WaitingMs int64
@@ -91,6 +95,7 @@ func (s *Store) Remains(ctx context.Context, id string) (*Remains, error) {
 			ThreadID: row.ThreadID, GroupID: row.ChatGroupID, ParentID: row.ParentOperationID, Epoch: row.Epoch,
 		},
 		Status: row.Status, Model: row.Model, Provider: row.Provider, Generation: row.Generation,
+		ParentCall: row.ParentDispatchID, Share: row.ShareID,
 		Totals: Totals{UsageDetail: json.RawMessage(row.Usage), CostDetail: json.RawMessage(row.Cost), Progress: Progress{
 			Steps: row.StepCount, LLMCalls: row.LlmCalls, ToolCalls: row.ToolCalls, Cost: row.TotalCost,
 			InputTokens: row.TotalInputTokens, OutputTokens: row.TotalOutputTokens, TotalTokens: row.TotalTokens,

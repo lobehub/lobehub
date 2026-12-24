@@ -51,8 +51,11 @@ func (e *Engine) Lost(ctx context.Context, id string) (bool, error) {
 	if left.AgentID != nil {
 		scope.AgentId = *left.AgentID
 	}
+	if left.ParentCall != "" {
+		scope.ParentDispatchId = &left.ParentCall
+	}
 	if left.Sender != "" {
-		scope.Visitor = &loopv1.Visitor{UserId: left.Sender}
+		scope.Visitor = &loopv1.Visitor{UserId: left.Sender, ShareId: left.Share}
 	}
 	body, err := proto.Marshal(&loopv1.StartRequest{TurnId: id, Scope: scope, Route: &loopv1.ModelRoute{Provider: left.Provider, Model: left.Model}})
 	if err != nil {

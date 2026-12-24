@@ -146,6 +146,12 @@ func (w *world) die(id string) {
 
 func (w *world) finished(id string) *loopv1.Finished {
 	w.t.Helper()
+	return w.end(id).GetFinished()
+}
+
+// end is the event that tells the host of the end of a turn.
+func (w *world) end(id string) *loopv1.TurnEvent {
+	w.t.Helper()
 	for {
 		event, err := w.ledger("worker").NextEvent(w.ctx, time.Minute)
 		w.ok(err)
@@ -156,7 +162,7 @@ func (w *world) finished(id string) *loopv1.Finished {
 		w.ok(proto.Unmarshal(event.Body, message))
 		w.ok(event.Confirm(w.ctx))
 		if message.GetTurnId() == id && message.GetFinished() != nil {
-			return message.GetFinished()
+			return message
 		}
 	}
 }
@@ -293,6 +299,18 @@ func TestATurnOfAnotherDeploymentIsNotLost(t *testing.T) {
 	}
 	if got := w.read(`SELECT string_agg(status || (metadata #>> '{loop,epoch}'), ' ' ORDER BY id) FROM agent_operations WHERE id <> 'op_go_new'`); got != "waiting_for_human3 running3 running3" {
 		t.Fatal(got)
+	}
+}
+
+// The host tells the parent of a child, and looks at the share of a visitor.
+func TestALostTurnStillKnowsWhoWaitsForIt(t *testing.T) {
+	w := newWorld(t)
+	w.turn("op_go_child", "running", `{"epoch":3,"parentDispatchId":"call","agentShare":{"shareId":"share","canUseDevice":true}}`, false)
+	w.exec(`UPDATE topics SET sender_id = 'visitor' WHERE id = 'tpc_op_go_child'`)
+	scan(w.watchdog())
+	scope := w.end("op_go_child").GetScope()
+	if scope.GetParentDispatchId() != "call" || scope.GetVisitor().GetUserId() != "visitor" || scope.GetVisitor().GetShareId() != "share" {
+		t.Fatal(scope)
 	}
 }
 
