@@ -5,7 +5,7 @@ import type { Context } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { FileS3, FileTooLargeError } from '@/server/modules/S3';
-import { getDocumentCharLimitErrorData } from '@/server/services/document/writeLimit';
+import { getDocumentSizeLimitErrorData } from '@/server/services/document/writeLimit';
 import { persistPageState, resolveRoomAccess } from '@/server/services/pageCollab';
 import type { PageCollabCrdt } from '@/server/services/pageCollab/crdt';
 import {
@@ -265,9 +265,9 @@ export async function documentProjection(c: Context): Promise<Response> {
     }
     // The room grew the page past its plan's limit. The stored page keeps its
     // last accepted version; the room relays the refusal to the people editing.
-    const charLimit = getDocumentCharLimitErrorData(error);
-    if (charLimit) {
-      return c.json({ ...charLimit, error: (error as Error).message }, 422);
+    const sizeLimit = getDocumentSizeLimitErrorData(error);
+    if (sizeLimit) {
+      return c.json({ ...sizeLimit, error: (error as Error).message }, 422);
     }
     console.error('[document-projection] failed for %s:', documentId, error);
     return c.json({ code: 'INTERNAL', error: (error as Error).message }, 500);

@@ -240,14 +240,14 @@ describe('documentProjection', () => {
       new TRPCError({
         cause: {
           data: {
-            actual: 501_502,
-            code: 'DocumentCharLimitExceeded',
-            limit: 500_000,
+            bodyBytes: 5_767_169,
+            code: 'DocumentSizeLimitExceeded',
+            limit: 5_242_880,
             plan: 'plus',
           },
         },
         code: 'BAD_REQUEST',
-        message: 'Document is too long',
+        message: 'Document is too large',
       }),
     );
 
@@ -255,10 +255,10 @@ describe('documentProjection', () => {
 
     expect(res.status).toBe(422);
     expect(await res.json()).toEqual({
-      actual: 501_502,
-      code: 'DocumentCharLimitExceeded',
-      error: 'Document is too long',
-      limit: 500_000,
+      bodyBytes: 5_767_169,
+      code: 'DocumentSizeLimitExceeded',
+      error: 'Document is too large',
+      limit: 5_242_880,
       plan: 'plus',
     });
   });

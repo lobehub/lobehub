@@ -1,26 +1,55 @@
 import { AUTHORED_DOCUMENT_SOURCE_TYPES, isCountedAuthoredDocumentFileType } from '@lobechat/const';
 import {
-  DOCUMENT_CHAR_LIMIT_EXCEEDED,
   DOCUMENT_COUNT_LIMIT_EXCEEDED,
-  type DocumentCharLimitErrorData,
+  DOCUMENT_SIZE_LIMIT_EXCEEDED,
   type DocumentCountLimitErrorData,
+  type DocumentSizeInfo,
+  type DocumentSizeLimitErrorData,
+  type DocumentSizeState,
   type DocumentWriteSource,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { checkDocumentCountLimit } from '@/business/server/document/countLimit';
-import { checkDocumentCharLimit } from '@/business/server/document/writeLimit';
+import { checkDocumentSizeLimit } from '@/business/server/document/writeLimit';
 
-export interface AssertDocumentWriteWithinLimitParams {
-  /** Length of the document after the write, in UTF-16 code units. */
-  charCount: number;
-  /** Length before the write; `0` for a new document. */
-  previousCharCount?: number;
+export interface AssertDocumentWriteWithinSizeLimitParams {
+  /** UTF-8 bytes of the body after the write; see {@link documentBodyBytes}. */
+  bodyBytes: number;
+  /** Bytes before the write; `0` for a new document. */
+  previousBytes?: number;
   /** Defaults to `user`; pass `system` for writes the user did not ask for. */
   source?: DocumentWriteSource;
   userId: string;
   workspaceId?: string | null;
 }
+
+/** A document body as a size check reads it. */
+export interface MeasuredDocumentBody {
+  content?: string | null;
+  editorData?: unknown;
+}
+
+/**
+ * UTF-8 bytes of a body as it is stored: the serialized editor JSON, the same
+ * string `toStoredDocumentBody` stores, or the content of a body without editor
+ * data (HTML pages, notebooks, plans, raw text). Pass `json` when the caller
+ * already serialized the editor data, so it is not serialized twice.
+ */
+export const documentBodyBytes = (body?: MeasuredDocumentBody | null, json?: string): number => {
+  if (json !== undefined) return Buffer.byteLength(json);
+  if (body?.editorData != null) return Buffer.byteLength(JSON.stringify(body.editorData));
+  return Buffer.byteLength(body?.content ?? '');
+};
+
+/** Where `bodyBytes` stands against `limit`; integer math, so 80% / 110% are exact. */
+const documentSizeStateOf = (bodyBytes: number, limit: number | null): DocumentSizeState => {
+  if (limit === null) return 'ok';
+  if (bodyBytes * 10 > limit * 11) return 'blocked';
+  if (bodyBytes > limit) return 'grace';
+  if (bodyBytes * 5 >= limit * 4) return 'warn';
+  return 'ok';
+};
 
 export interface AssertDocumentCreateWithinCountLimitParams {
   /** Number of new authored documents being created; defaults to `1`. */
@@ -52,12 +81,12 @@ export interface AssertPersonalDocumentTransferWithinCountLimitParams {
  * digits: tool error classification treats a 3-digit 4xx/5xx token as an HTTP
  * status.
  */
-export const formatDocumentCharLimitMessage = ({
-  actual,
+export const formatDocumentSizeLimitMessage = ({
+  bodyBytes,
   limit,
   plan,
-}: Omit<DocumentCharLimitErrorData, 'code'>) =>
-  `Document is too long: ${actual} characters, over the ${limit}-character limit per document` +
+}: Omit<DocumentSizeLimitErrorData, 'code'>) =>
+  `Document is too large: ${bodyBytes} bytes, over the ${limit}-byte limit per document` +
   `${plan ? ` on the current plan (${plan})` : ''}. ` +
   'Split the content into several documents or shorten it.';
 
@@ -76,32 +105,44 @@ export const formatDocumentCountLimitMessage = ({
   'Reply directly in the conversation, update an existing document, or ask the user to delete unused documents or upgrade their plan.';
 
 /**
- * Refuses a write that would leave a document longer than the caller's
- * per-document character limit. A write that does not make the document longer
- * always passes, so a document already over the limit stays editable.
+ * Measures a write against the caller's per-document size limit and returns
+ * where the body stands, for the save response. Refuses (`BAD_REQUEST`,
+ * {@link DOCUMENT_SIZE_LIMIT_EXCEEDED}) only a write that grows the body past
+ * 110% of the limit: a write that does not grow it always passes, so a document
+ * already over stays editable and can be shrunk, and reports `blocked`. System
+ * writes pass without asking the plan and report no limit.
  */
-export const assertDocumentWriteWithinLimit = async ({
-  charCount,
-  previousCharCount = 0,
+export const assertDocumentWriteWithinSizeLimit = async ({
+  bodyBytes,
+  previousBytes = 0,
   source = 'user',
   userId,
   workspaceId,
-}: AssertDocumentWriteWithinLimitParams): Promise<void> => {
-  if (source === 'system' || charCount <= previousCharCount) return;
+}: AssertDocumentWriteWithinSizeLimitParams): Promise<DocumentSizeInfo> => {
+  if (source === 'system') return { bodyBytes, limit: null, state: 'ok' };
 
-  const result = await checkDocumentCharLimit({ charCount, source, userId, workspaceId });
-  if (result.allowed) return;
+  const { limit, plan } = await checkDocumentSizeLimit({
+    bodyBytes,
+    previousBytes,
+    source,
+    userId,
+    workspaceId,
+  });
+  const state = documentSizeStateOf(bodyBytes, limit);
+  if (state !== 'blocked' || limit === null || bodyBytes <= previousBytes) {
+    return { bodyBytes, limit, plan, state };
+  }
 
-  const data: DocumentCharLimitErrorData = {
-    actual: charCount,
-    code: DOCUMENT_CHAR_LIMIT_EXCEEDED,
-    limit: result.limit,
-    plan: result.plan,
+  const data: DocumentSizeLimitErrorData = {
+    bodyBytes,
+    code: DOCUMENT_SIZE_LIMIT_EXCEEDED,
+    limit,
+    plan,
   };
   throw new TRPCError({
     cause: { data },
     code: 'BAD_REQUEST',
-    message: formatDocumentCharLimitMessage(data),
+    message: formatDocumentSizeLimitMessage(data),
   });
 };
 
@@ -175,14 +216,14 @@ export const assertPersonalDocumentTransferWithinCountLimit = async ({
   });
 };
 
-/** Reads the refusal data of an error thrown by {@link assertDocumentWriteWithinLimit}. */
-export const getDocumentCharLimitErrorData = (
+/** Reads the refusal data of an error thrown by {@link assertDocumentWriteWithinSizeLimit}. */
+export const getDocumentSizeLimitErrorData = (
   error: unknown,
-): DocumentCharLimitErrorData | undefined => {
+): DocumentSizeLimitErrorData | undefined => {
   if (!(error instanceof TRPCError)) return;
-  const data = (error.cause as { data?: Partial<DocumentCharLimitErrorData> } | undefined)?.data;
-  if (data?.code !== DOCUMENT_CHAR_LIMIT_EXCEEDED || typeof data.limit !== 'number') return;
-  return data as DocumentCharLimitErrorData;
+  const data = (error.cause as { data?: Partial<DocumentSizeLimitErrorData> } | undefined)?.data;
+  if (data?.code !== DOCUMENT_SIZE_LIMIT_EXCEEDED || typeof data.limit !== 'number') return;
+  return data as DocumentSizeLimitErrorData;
 };
 
 /** Reads the refusal data of an error thrown by {@link assertDocumentCreateWithinCountLimit}. */

@@ -59,6 +59,8 @@ export type LargeDocumentGate = boolean | (() => Promise<boolean>);
 
 export interface ToStoredDocumentBodyOptions {
   largeDocument: LargeDocumentGate;
+  /** `JSON.stringify(editorData)` when the caller already has it (its size check). */
+  serialized?: string;
 }
 
 /** The columns a body occupies on a `documents` or `document_histories` row. */
@@ -94,19 +96,20 @@ const getBodyS3 = (): FileS3 | null => {
 export const toStoredDocumentBody = async (
   documentId: string,
   editorData: Record<string, any> | null,
-  { largeDocument }: ToStoredDocumentBodyOptions,
+  { largeDocument, serialized }: ToStoredDocumentBodyOptions,
 ): Promise<StoredDocumentBody> => {
   const inline = { bodyBytes: null, bodyKey: null, editorData };
   if (editorData === null || largeDocument === false) return inline;
 
-  const json = Buffer.from(JSON.stringify(editorData));
-  if (json.byteLength <= DOCUMENT_BODY_INLINE_MAX_BYTES) return inline;
+  const text = serialized ?? JSON.stringify(editorData);
+  if (Buffer.byteLength(text) <= DOCUMENT_BODY_INLINE_MAX_BYTES) return inline;
 
   if (typeof largeDocument === 'function' && !(await largeDocument())) return inline;
 
   const s3 = getBodyS3();
   if (!s3) return inline;
 
+  const json = Buffer.from(text);
   const key = documentBodyKey(documentId, createHash('sha256').update(json).digest('hex'));
   await s3.uploadBuffer(key, await gzip(json), GZIP_BODY_CONTENT_TYPE, undefined, {
     private: true,
