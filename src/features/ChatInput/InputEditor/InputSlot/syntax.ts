@@ -94,8 +94,7 @@ export const createInputTemplateDocument = (template: string) => {
 };
 
 const storeSlots = (node: SerializedNode): SerializedNode => {
-  if (node.type === INPUT_SLOT_NODE_TYPE)
-    return { ...toStoredSlot({ hint: node.hint, text: node.text }), format: node.format ?? 0 };
+  if (node.type === INPUT_SLOT_NODE_TYPE) return toStoredSlot({ hint: node.hint, text: node.text });
   if (!node.children) return node;
 
   const children = node.children.map(storeSlots);

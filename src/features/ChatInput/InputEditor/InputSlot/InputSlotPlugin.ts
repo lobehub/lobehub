@@ -44,6 +44,8 @@ export class InputSlotPlugin {
       // A cancelled IME composition leaves the slot empty instead of deleting it.
       editor.registerNodeTransform(InputSlotNode, (slot) => {
         if (slot.getTextContent() === '') $resetSlot(slot);
+        // Bold and the like are not sent with a slot, so do not show them either.
+        if (slot.getFormat() !== 0) slot.setFormat(0);
       }),
       editor.registerCommand(
         SELECT_FIRST_INPUT_SLOT_COMMAND,

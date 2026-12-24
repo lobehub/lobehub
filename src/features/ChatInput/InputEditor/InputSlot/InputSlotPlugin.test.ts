@@ -1,17 +1,20 @@
+import { $createListItemNode, $createListNode } from '@lexical/list';
 import type { IEditor } from '@lobehub/editor';
-import { CommonPlugin, Kernel, MarkdownPlugin } from '@lobehub/editor';
+import { CommonPlugin, Kernel, ListPlugin, MarkdownPlugin } from '@lobehub/editor';
 import {
+  $createTextNode,
   $getRoot,
   $getSelection,
   $isRangeSelection,
   $isTextNode,
+  COMMAND_PRIORITY_LOW,
   createEditor,
   DELETE_CHARACTER_COMMAND,
   KEY_TAB_COMMAND,
   type LexicalEditor,
   SELECTION_CHANGE_COMMAND,
 } from 'lexical';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getInputHistory } from '../../inputHistoryStorage';
 import { createStore } from '../../store';
@@ -20,9 +23,14 @@ import { InputSlotPlugin } from './InputSlotPlugin';
 
 const TEMPLATE = '审一下 [[仓库地址]] 的源码，对 [[域名]] 做评估';
 
-const createComposer = () => {
+const createComposer = ({ lists = false } = {}) => {
   const kernel = new Kernel();
-  kernel.registerPlugins([CommonPlugin, MarkdownPlugin, InputSlotPlugin]);
+  kernel.registerPlugins([
+    CommonPlugin,
+    MarkdownPlugin,
+    ...(lists ? [ListPlugin] : []),
+    InputSlotPlugin,
+  ]);
   kernel.initNodeEditor();
   const lexical = kernel.getLexicalEditor()!;
   const sent: { editorData?: Record<string, any>; markdown: string }[] = [];
@@ -125,6 +133,22 @@ describe('InputSlotPlugin', () => {
       expect(state.read(() => $getRoot().getTextContent())).toBe(TEMPLATE);
     });
 
+    it('shows no formatting on a slot, as none is sent', () => {
+      const { lexical, store } = createComposer();
+      store.getState().setTemplate('审一下 [[仓库地址]]');
+      type(lexical, 'lobehub');
+      update(lexical, () => {
+        const selection = $getRoot().select(0, $getRoot().getChildrenSize());
+        selection.formatText('bold');
+      });
+      const bold = lexical.read(() =>
+        $getRoot()
+          .getAllTextNodes()
+          .map((node) => node.hasFormat('bold')),
+      );
+      expect(bold).toEqual([true, false]);
+    });
+
     it('restores the slots of a stored document', () => {
       const { lexical, sent, store } = createComposer();
       store.getState().setTemplate(TEMPLATE);
@@ -205,6 +229,35 @@ describe('InputSlotPlugin', () => {
       putCaret(lexical, ' 的源码，对 ', 2);
       pressTab(lexical, true);
       expect(selectedText(lexical)).toBe('仓库地址');
+    });
+
+    it('reaches an empty slot the text ends with', () => {
+      const { lexical, store } = createComposer();
+      store.getState().setTemplate('修这个报错 [[报错内容]]');
+      for (const shiftKey of [false, true]) {
+        update(lexical, () => {
+          $getRoot().selectEnd();
+        });
+        expect(selectedText(lexical)).toBe('');
+        pressTab(lexical, shiftKey);
+        expect(selectedText(lexical)).toBe('报错内容');
+      }
+    });
+
+    it('leaves Tab to a list written below the template', () => {
+      const { lexical, store } = createComposer({ lists: true });
+      store.getState().setTemplate(TEMPLATE);
+      update(lexical, () => {
+        const item = $createListItemNode().append($createTextNode('其他要求'));
+        $getRoot().append($createListNode('bullet').append(item));
+        item.selectStart();
+      });
+      const listTab = vi.fn(() => true);
+      lexical.registerCommand(KEY_TAB_COMMAND, listTab, COMMAND_PRIORITY_LOW);
+
+      pressTab(lexical);
+      pressTab(lexical, true);
+      expect(listTab).toHaveBeenCalledTimes(2);
     });
 
     it('is untouched without slots', () => {

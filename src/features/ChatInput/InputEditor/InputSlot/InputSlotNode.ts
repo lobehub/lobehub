@@ -105,6 +105,5 @@ export const $restoreInputSlot = (node: TextNode): InputSlotNode | undefined => 
 
   const text = node.getTextContent();
   const slot = $createInputSlotNode(hint, text === formatInputSlot(hint) ? hint : text);
-  slot.setFormat(node.getFormat());
   return node.replace(slot);
 };

@@ -2,6 +2,7 @@ import {
   $getRoot,
   $getSelection,
   $isElementNode,
+  $isParagraphNode,
   $isRangeSelection,
   type ElementNode,
   type LexicalNode,
@@ -70,8 +71,9 @@ const $getNodeAtPoint = (point: PointType, backward: boolean): LexicalNode => {
  * Moves between slots in document order.
  *
  * Returns:
- * - `false` when the caret is outside every slot, no slot lies ahead and none is left
- *   empty, so Tab keeps its usual meaning (indent a list, insert a tab).
+ * - `false` when the caret is outside every slot, and either in a list or another
+ *   structured block, or with no slot ahead and none left empty. Tab then keeps its
+ *   usual meaning (indent the list, insert a tab).
  */
 export const $moveToAdjacentSlot = (backward: boolean): boolean => {
   const selection = $getSelection();
@@ -79,8 +81,13 @@ export const $moveToAdjacentSlot = (backward: boolean): boolean => {
   const slots = $collectSlots($getRoot());
   if (slots.length === 0) return false;
 
-  const current = $getSelectedSlot(selection);
+  const selected = $getSelectedSlot(selection);
+  // A caret on the edge of an empty slot is beside it: the slot is still to be reached.
+  const current =
+    selected && (selected.isFilled() || !selection.isCollapsed()) ? selected : undefined;
   const from = $getNodeAtPoint(selection.focus, backward);
+  if (!current && !$isParagraphNode(from.getTopLevelElement())) return false;
+
   // A slot next to a caret that is not in it is the first one to reach.
   const reachable = (slot: InputSlotNode) => !current && slot.is(from);
   const ahead = backward
