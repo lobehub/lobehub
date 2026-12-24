@@ -13,7 +13,6 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { memo, useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { bodyHostStyle } from './bodyHost';
 import InternalEditor from './InternalEditor';
 import { type InternalEditorProps } from './InternalEditor';
 import { registerBlockDecoratorCaretGuard } from './registerBlockDecoratorCaretGuard';
@@ -998,8 +997,10 @@ describe('InternalEditor', () => {
     });
   });
 
-  // A room page keeps its editor mounted, hidden, behind the stored body until the
-  // room fills it. Layout below is simulated: a box under display:none has none.
+  // A room page keeps its editor mounted under display:none behind the stored body
+  // until the room fills it. Layout below is simulated: a box under display:none has
+  // none. The virtualized surface used to measure every row there at zero height and
+  // lay out again without end (React #185); it now waits for a layout box.
   describe('virtualized surface in a hidden body host', () => {
     const ROWS = 300;
     const longBody = JSON.stringify({
@@ -1087,7 +1088,7 @@ describe('InternalEditor', () => {
       const scrollContainer = useRef<HTMLDivElement>(null);
       return (
         <div data-testid="scroll-pane" ref={scrollContainer} style={{ overflowY: 'auto' }}>
-          <div style={bodyHostStyle(true, true)}>
+          <div style={{ display: 'none' }}>
             <MinimalTestWrapper
               virtualized={{ scrollContainer }}
               onInit={(editor) => editor.setDocument('json', longBody)}

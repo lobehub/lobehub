@@ -336,24 +336,6 @@ describe('DocumentIdMode', () => {
     expect(screen.getByTestId('internal-editor')).toBeVisible();
   });
 
-  it('keeps a virtualized editor laid out, invisible, behind the pending body', () => {
-    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
-    render(
-      <DocumentIdMode
-        collab
-        documentId="doc-1"
-        editor={editor}
-        pendingBody={<div data-testid="pending-body" />}
-        virtualized={{}}
-      />,
-    );
-
-    const host = screen.getByTestId('internal-editor').parentElement!;
-    expect(host.style.display).not.toBe('none');
-    expect(host.style.visibility).toBe('hidden');
-    expect(host.style.height).toBe('0px');
-  });
-
   describe('long bodies', () => {
     const LONG_BODY = 'x'.repeat(50_000);
     // Only readiness is read on these paths.
