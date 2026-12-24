@@ -843,6 +843,31 @@ Volcengine speech synthesis, text-to-speech only; separate from the Volcengine A
 - Default: Unset; uses the built-in model list.
 - Example: `-all,+seed-tts-2.0`
 
+## Aniwaffle
+
+Text-to-speech only. See [Using Aniwaffle in LobeHub](/docs/usage/providers/aniwaffle) for setup instructions.
+
+### `ANIWAFFLE_API_KEY`
+
+- Type: Optional for the deployment; required when providing a shared server key. Users can instead enter their own key in Aniwaffle provider settings, which takes precedence.
+- Description: A workspace API key created on the [Aniwaffle API keys](https://aniwaffle.com/app/keys) page. Setting a non-empty key automatically enables Aniwaffle in the server configuration. `ENABLED_ANIWAFFLE` is derived from this key, not a separate environment switch. Without a key from either source, speech requests to Aniwaffle fail with an `InvalidProviderAPIKey` error.
+- Default: Unset; no shared server key.
+- Example: `awp_xxxxxx...xxxxxx`
+
+### `ANIWAFFLE_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the Aniwaffle API base URL, for example the Japan region. It receives the server key, and also the personal key of every user who leaves **API Proxy URL** empty in the Aniwaffle settings. A user who enters a URL there sends their own key to that URL; without a key of their own the request fails, and the server key is never sent to a user's URL. Use an HTTPS address of a host you trust. A trailing `/v1` is accepted.
+- Default: `https://aniwaffle.com`
+- Example: `https://jp.aniwaffle.com`
+
+### `ANIWAFFLE_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the Aniwaffle model list using the shared [model-list syntax][model-list].
+- Default: Unset; uses the built-in model list.
+- Example: `-all,+waffle:0.1-flash-preview`
+
 ## ComfyUI
 
 ### `ENABLED_COMFYUI`

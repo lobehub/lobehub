@@ -62,6 +62,9 @@ export const getLLMConfig = () => {
       ENABLED_FISHAUDIO: z.boolean(),
       FISHAUDIO_API_KEY: z.string().optional(),
 
+      ENABLED_ANIWAFFLE: z.boolean(),
+      ANIWAFFLE_API_KEY: z.string().optional(),
+
       ENABLED_DOUBAOSPEECH: z.boolean(),
       DOUBAOSPEECH_API_KEY: z.string().optional(),
       DOUBAOSPEECH_APP_ID: z.string().optional(),
@@ -323,6 +326,9 @@ export const getLLMConfig = () => {
 
       ENABLED_FISHAUDIO: !!process.env.FISHAUDIO_API_KEY,
       FISHAUDIO_API_KEY: process.env.FISHAUDIO_API_KEY,
+
+      ENABLED_ANIWAFFLE: !!process.env.ANIWAFFLE_API_KEY,
+      ANIWAFFLE_API_KEY: process.env.ANIWAFFLE_API_KEY,
 
       ENABLED_DOUBAOSPEECH:
         !!process.env.DOUBAOSPEECH_API_KEY ||

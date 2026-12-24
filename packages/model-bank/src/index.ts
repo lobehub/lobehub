@@ -2,6 +2,9 @@ export * from './aiModels';
 export * from './const/knowledgeCutoff';
 export * from './const/modelProvider';
 export {
+  ANIWAFFLE_DEFAULT_VOICE_ID,
+  ANIWAFFLE_EMOTIONS,
+  ANIWAFFLE_VOICE_IDS,
   DOUBAO_SPEECH_DEFAULT_VOICE_ID,
   DOUBAO_SPEECH_VOICE_IDS,
   ELEVENLABS_DEFAULT_VOICE_ID,

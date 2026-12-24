@@ -1,6 +1,7 @@
 import type { LobeRuntimeAI } from '../BaseAI';
 
 export type ApiType =
+  | 'aniwaffle'
   | 'anthropic'
   | 'azure'
   | 'azureopenai'

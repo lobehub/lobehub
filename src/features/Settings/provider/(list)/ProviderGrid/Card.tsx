@@ -21,9 +21,11 @@ const isCodingPlanProvider = (id: string) => id.endsWith('codingplan');
  * mark — ProviderCombine renders the OpenAI wordmark and the card reads as a
  * duplicate of the OpenAI one right beside it. Name these providers after the
  * plan instead, the way the detail page header does. Doubao Speech borrows the Doubao
- * mark, whose wordmark reads 豆包大模型 (the Ark models), so it is named too.
+ * mark, whose wordmark reads 豆包大模型 (the Ark models), so it is named too. Aniwaffle has
+ * no artwork in @lobehub/icons yet, so its combined logo would be the generic mark alone.
  */
-const sharesVendorMark = (id: string) => id === 'chatgpt' || id === 'doubaospeech';
+const showsNameBesideMark = (id: string) =>
+  id === 'chatgpt' || id === 'doubaospeech' || id === 'aniwaffle';
 
 interface ProviderCardProps extends AiProviderListItem {
   loading?: boolean;
@@ -70,7 +72,7 @@ const ProviderCard = memo<ProviderCardProps>(
               <Flexbox horizontal align={'center'} justify={'space-between'}>
                 {source === 'builtin' ? (
                   <Flexbox horizontal align={'center'} gap={8}>
-                    {sharesVendorMark(id) ? (
+                    {showsNameBesideMark(id) ? (
                       <Flexbox horizontal align={'center'} gap={12}>
                         <ProviderIcon
                           provider={id}

@@ -185,8 +185,9 @@ const splitChannels = (pcm: PcmAudio): Int16Array[] => {
 /**
  * Encode 16-bit PCM to MP3 with the pure-JS LAME port, so the audio fits the inline
  * response of every caller and plays everywhere. The encoder is loaded on first use.
+ * `kbps` defaults to the Gemini speech bitrate; other PCM providers pass their own.
  */
-export const encodeMp3 = async (pcm: PcmAudio): Promise<Buffer> => {
+export const encodeMp3 = async (pcm: PcmAudio, kbps = GEMINI_MP3_KBPS): Promise<Buffer> => {
   if (pcm.bitsPerSample !== 16) {
     throw new SpeechAudioError(`Cannot encode ${pcm.bitsPerSample}-bit PCM to MP3`);
   }
@@ -198,7 +199,7 @@ export const encodeMp3 = async (pcm: PcmAudio): Promise<Buffer> => {
   }
 
   const { Mp3Encoder } = await import('@breezystack/lamejs');
-  const encoder = new Mp3Encoder(pcm.channels, pcm.sampleRate, GEMINI_MP3_KBPS);
+  const encoder = new Mp3Encoder(pcm.channels, pcm.sampleRate, kbps);
   const [left, right] = splitChannels(pcm);
   const chunks: Buffer[] = [];
   // The encoder hands back Int8Array views despite its typings; copy-free wrap as bytes.

@@ -1,0 +1,76 @@
+---
+title: Using Aniwaffle API Key in LobeHub
+description: >-
+  Configure an Aniwaffle API key in LobeHub and generate expressive anime-style speech in English and Japanese with Waffle Mono, Waffle Mono Flash and Waffle Stereo.
+tags:
+  - Aniwaffle
+  - Waffle
+  - Text to Speech
+  - TTS
+  - API Key
+---
+
+# Using Aniwaffle in LobeHub
+
+[Aniwaffle](https://aniwaffle.com) offers Waffle, an expressive anime-style text-to-speech API for English and Japanese. You direct how a line is spoken with tags written into the text, and Waffle Stereo places the voice in a two-channel stereo field. In LobeHub, Aniwaffle is a text-to-speech provider only: it has no chat models.
+
+<Steps>
+  ### Step 1: Obtain your Aniwaffle API key
+
+  - Sign in to [Aniwaffle](https://aniwaffle.com) and open [API keys](https://aniwaffle.com/app/keys) in Studio. Creating keys requires the Owner, Admin or Builder role.
+  - Select **Create API key** and copy the key (`awp_...`). It is shown only once.
+  - Store the key securely. Its usage is billed to the workspace that owns it.
+
+  ### Step 2: Configure Aniwaffle in LobeHub
+
+  - Open **App Settings → AI Providers** and select **Aniwaffle**.
+  - Paste your key into **API Key**. Changes are saved automatically, and the key is encrypted with AES-GCM before it is stored.
+  - Turn on the switch next to the provider name.
+  - Optional: for listeners in Japan, enter `https://jp.aniwaffle.com` in **API Proxy URL**; Waffle Mono Flash runs in Japan there. Leave it empty to use `https://aniwaffle.com`. On a self-hosted server whose administrator set `ANIWAFFLE_PROXY_URL`, an empty field uses that address instead.
+
+  <Callout type={'warning'}>
+    Your key and the text to speak are sent to the address in use: the one you enter here, or the server's `ANIWAFFLE_PROXY_URL` when you leave the field empty. Enter only an HTTPS address of a host you trust. If you enter an address without a key of your own, the server's shared key is not used and speech fails until you add a key.
+  </Callout>
+
+  ### Step 3: Choose models
+
+  The **Model List** shows Waffle Mono, Waffle Mono Flash and Waffle Stereo under the **TTS** tab, all enabled by default. Every voice works with every model.
+
+  Aniwaffle has no chat model, so the provider page shows no **Check** button. Verify the key by generating speech as described below.
+
+  <Callout type={'info'}>
+    Aniwaffle bills by the duration of audio delivered, at a rate that depends on the model. Some earlier plans bill by input character. The Waffle models therefore carry no price in LobeHub: usage records the characters sent, without a cost. See [Usage and billing](https://aniwaffle.com/docs/api-reference#billing) for the rates.
+  </Callout>
+</Steps>
+
+## Generate speech
+
+Speech synthesis runs through the LobeHub text-to-speech API, which the LobeHub CLI (`lh`) and the OpenAI-compatible `POST /api/v1/audio/speech` endpoint both use:
+
+```bash
+lh generate tts '<happy>Good morning!</happy> It is a lovely day today.' -m aniwaffle/waffle:0.1-preview -o hello-en.mp3
+lh generate tts '<happy>おはよう！</happy>今日もがんばろうね。' -m aniwaffle/waffle:0.1-preview -o hello-ja.mp3
+```
+
+- **Voice**: Kohana (`builtin_voice_068`) by default. Pick another built-in voice as the model's default voice in its settings, or pass any voice your workspace can use with `--voice <voice_id>`, including voices you cloned. [`GET /v1/voices`](https://aniwaffle.com/docs/api-voices) lists the IDs.
+- **Commercial use**: voices differ in whether their audio may be used commercially. `GET /v1/voices` reports it as `commercial_use`; only voices marked `allowed` may be used commercially. Among the built-in voices these are Kohana, Miharu (`builtin_voice_067`) and Shiho (`builtin_voice_069`). You also need an eligible [Aniwaffle plan](https://aniwaffle.com/docs/api-reference#billing) when you generate the audio; the Free plan is for personal use.
+- **Tags**: write [emotion and sound tags](https://aniwaffle.com/docs/emotion-tags) inline, for example `<sad>…</sad>`, `<whispering>…</whispering>` or `[laughing]`. Waffle Stereo also takes position tags such as `<left:near>…</left:near>`. Tags are sent as you wrote them: Aniwaffle answers with an error if one is not closed or is nested in the wrong order, or if a mono model gets a position tag.
+- **Plain text**: Waffle rejects a request with an unknown tag, so LobeHub puts a backslash before every other `[`, `<` and `\`, and the text is spoken as it is: `Press [Enter]`, `a < b` or `[笑]`. To speak a Waffle tag itself, put the backslash there yourself: `\[laughing]`. Markdown is read as it is, like with the other speech providers, so send plain text.
+- **Emotion**: `--emotion` takes `happy`, `sad`, `angry`, `afraid`, `disgusted`, `surprised` or `embarrassed` and wraps the whole text in that emotion tag. `neutral` (the default) adds none. Text that already has an emotion or position tag gets no extra emotion tag.
+- **Format**: `mp3`, encoded from 24 kHz audio by default. `--sample-rate 44100` or `48000` raises the quality. Waffle Mono and Waffle Mono Flash also return `--format aac` at 44.1 kHz.
+- **Length**: each request is limited to 4,096 characters, because the audio is returned in a single response. Several minutes of speech can still be too large for one response on some hosts, so split long texts into shorter requests. On the Free plan, Aniwaffle itself accepts up to 500 characters per request, tags included.
+- Speed, pitch, volume and instructions are not supported.
+
+## Troubleshooting
+
+**"Aniwaffle API Key is incorrect or empty, please check your Aniwaffle API Key and try again."** — No key was found, or Aniwaffle rejected it. Enter a valid key in **App Settings → AI Providers → Aniwaffle**, or ask the administrator to set `ANIWAFFLE_API_KEY` on the server.
+
+**"Aniwaffle API error (402): insufficient\_credit…"** — The workspace balance is too low, or the text is over the Free plan's 500 characters per request. Shorten the text, or check your plan and credits under **Billing** in Aniwaffle Studio.
+
+**"Aniwaffle API error (400): invalid\_voice…"** — The voice is not available to this workspace. Pass a voice ID from `GET /v1/voices`, or omit `--voice`.
+
+**"Aniwaffle API error (400): invalid\_request…"** — Usually a tag problem: a span that is not closed, spans nested in the wrong order, or a position tag on a mono model. Nest them from outside to inside as position, emotion, delivery.
+
+**"Aniwaffle API error (429): rate\_limited…"** — Speech capacity is busy, or the workspace is running its maximum number of generations at once. Retry later.
+
+For self-hosted deployments, see `ANIWAFFLE_API_KEY` in the [model provider environment variables](/docs/self-hosting/environment-variables/model-provider#aniwaffle).

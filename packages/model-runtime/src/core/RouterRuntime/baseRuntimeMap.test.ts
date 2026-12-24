@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { LobeAniwaffleAI } from '../../providers/aniwaffle';
 import { LobeDoubaoSpeechAI } from '../../providers/doubaospeech';
 import { LobeElevenLabsAI } from '../../providers/elevenlabs';
 import { LobeFishAudioAI } from '../../providers/fishaudio';
@@ -21,5 +22,9 @@ describe('baseRuntimeMap', () => {
 
   it('routes the doubaospeech api type through the Doubao Speech runtime', () => {
     expect(baseRuntimeMap.doubaospeech).toBe(LobeDoubaoSpeechAI);
+  });
+
+  it('routes the aniwaffle api type through the Aniwaffle speech runtime', () => {
+    expect(baseRuntimeMap.aniwaffle).toBe(LobeAniwaffleAI);
   });
 });

@@ -1,3 +1,4 @@
+import { LobeAniwaffleAI } from '../../providers/aniwaffle';
 import { LobeAnthropicAI } from '../../providers/anthropic';
 import { LobeAzureAI } from '../../providers/azureai';
 import { LobeAzureOpenAI } from '../../providers/azureOpenai';
@@ -23,6 +24,7 @@ import { LobeZhipuAI } from '../../providers/zhipu';
 import type { ApiType, RuntimeClass } from './apiTypes';
 
 export const baseRuntimeMap = {
+  aniwaffle: LobeAniwaffleAI,
   anthropic: LobeAnthropicAI,
   azure: LobeAzureAI,
   azureopenai: LobeAzureOpenAI,

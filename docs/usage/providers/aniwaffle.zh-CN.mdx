@@ -1,0 +1,75 @@
+---
+title: 在 LobeHub 中使用 Aniwaffle API Key
+description: 在 LobeHub 中配置 Aniwaffle API Key，使用 Waffle Mono、Waffle Mono Flash 与 Waffle Stereo 生成富有表现力的英语和日语动漫风格语音。
+tags:
+  - Aniwaffle
+  - Waffle
+  - 语音合成
+  - TTS
+  - API Key
+---
+
+# 在 LobeHub 中使用 Aniwaffle
+
+[Aniwaffle](https://aniwaffle.com) 提供 Waffle：支持英语和日语、富有表现力的动漫风格语音合成 API。可以在文本中写入标签来控制每句话的演绎方式，Waffle Stereo 还能把声音放到双声道立体声场中的不同位置。在 LobeHub 中，Aniwaffle 只提供语音合成（TTS），没有对话模型。
+
+<Steps>
+  ### 步骤一：获取 Aniwaffle API Key
+
+  - 登录 [Aniwaffle](https://aniwaffle.com)，在 Studio 中打开 [API keys](https://aniwaffle.com/app/keys) 页面。创建密钥需要 Owner、Admin 或 Builder 角色；
+  - 选择 **Create API key**，复制生成的密钥（`awp_...`）。密钥只显示一次；
+  - 妥善保存密钥。其用量计入密钥所属的工作区。
+
+  ### 步骤二：在 LobeHub 中配置 Aniwaffle
+
+  - 打开 **应用设置 → AI 服务商**，选择 **Aniwaffle**；
+  - 将密钥粘贴到 **API Key** 输入框。修改会自动保存，密钥在存储前会使用 AES-GCM 加密；
+  - 打开服务商名称右侧的开关；
+  - 可选：面向日本的听众时，可在 **API 代理地址** 中填写 `https://jp.aniwaffle.com`，Waffle Mono Flash 在该地址下于日本运行。留空则使用 `https://aniwaffle.com`；如果自托管服务器的管理员设置了 `ANIWAFFLE_PROXY_URL`，留空时使用该地址。
+
+  <Callout type={'warning'}>
+    你的密钥和要朗读的文本会发送到实际使用的地址：你在此处填写的地址；留空时则是服务端的 `ANIWAFFLE_PROXY_URL`。请只填写你信任的主机的 HTTPS 地址。如果只填写地址而没有填写自己的密钥，不会使用服务端的共享密钥，在你填写密钥之前语音合成会失败。
+  </Callout>
+
+  ### 步骤三：选择模型
+
+  **模型列表** 的 **TTS** 标签下列出了 Waffle Mono、Waffle Mono Flash 与 Waffle Stereo，均默认启用。每个音色都可用于每个模型。
+
+  Aniwaffle 没有对话模型，因此服务商页面不显示 **检查** 按钮。可按下文方式生成一段语音来验证密钥。
+
+  <Callout type={'info'}>
+    Aniwaffle 按交付音频的时长计费，费率取决于模型；部分较早的套餐按输入字符计费。因此 Waffle 模型在 LobeHub 中不带价格：用量只记录发送的字符数，不记录费用。费率见 [Usage and billing](https://aniwaffle.com/docs/api-reference#billing)。
+  </Callout>
+</Steps>
+
+## 生成语音
+
+语音合成通过 LobeHub 的语音合成接口完成，LobeHub CLI（`lh`）与兼容 OpenAI 的 `POST /api/v1/audio/speech` 接口都使用该接口：
+
+```bash
+lh generate tts '<happy>Good morning!</happy> It is a lovely day today.' -m aniwaffle/waffle:0.1-preview -o hello-en.mp3
+lh generate tts '<happy>おはよう！</happy>今日もがんばろうね。' -m aniwaffle/waffle:0.1-preview -o hello-ja.mp3
+```
+
+- **音色**：默认为 Kohana（`builtin_voice_068`）。可在模型设置中把其他内置音色设为该模型的默认音色，也可以用 `--voice <voice_id>` 指定工作区可用的任意音色，包括你克隆的音色。音色 ID 可通过 [`GET /v1/voices`](https://aniwaffle.com/docs/api-voices) 查询；
+- **商用**：不同音色生成的音频是否可以商用各不相同。`GET /v1/voices` 以 `commercial_use` 字段给出，只有标为 `allowed` 的音色可以商用。内置音色中为 Kohana、Miharu（`builtin_voice_067`）和 Shiho（`builtin_voice_069`）。商用还要求你在生成音频时拥有符合条件的 [Aniwaffle 套餐](https://aniwaffle.com/docs/api-reference#billing)，Free 套餐仅供个人使用；
+- **标签**：可在文本中直接写入 [情绪与音效标签](https://aniwaffle.com/docs/emotion-tags)，例如 `<sad>…</sad>`、`<whispering>…</whispering>` 或 `[laughing]`。Waffle Stereo 还支持 `<left:near>…</left:near>` 等位置标签。标签会原样发送：如果标签没有闭合、嵌套顺序不对，或在单声道模型中使用了位置标签，Aniwaffle 会返回错误；
+- **普通文本**：Waffle 会拒绝含有未知标签的请求，因此 LobeHub 会在其他所有 `[`、`<` 和 `\` 前加上反斜杠，文本按原样朗读，例如 `Press [Enter]`、`a < b` 或 `[笑]`。如需读出 Waffle 标签本身，请自行加上反斜杠：`\[laughing]`。与其他语音服务商一样，Markdown 会按原样朗读，请发送纯文本；
+- **情绪**：`--emotion` 可取 `happy`、`sad`、`angry`、`afraid`、`disgusted`、`surprised` 或 `embarrassed`，会用对应的情绪标签包住整段文本。`neutral`（默认）不加标签。文本中已有情绪或位置标签时，不再额外添加情绪标签；
+- **格式**：默认返回 `mp3`，由 24 kHz 音频编码。可用 `--sample-rate 44100` 或 `48000` 提高音质，Waffle Mono 与 Waffle Mono Flash 还支持 `--format aac`（44.1 kHz）；
+- **长度**：语音以单个响应返回，每次请求最多 4096 个字符。在部分托管环境中，几分钟长的语音仍可能超出单个响应的大小上限，建议把长文本拆成多次请求。Free 套餐下，Aniwaffle 每次请求最多接受 500 个字符（包括标签）；
+- 不支持语速、音调、音量与演绎指令。
+
+## 常见问题
+
+**“Aniwaffle API Key is incorrect or empty, please check your Aniwaffle API Key and try again.”**：没有找到密钥，或密钥被 Aniwaffle 拒绝。请在 **应用设置 → AI 服务商 → Aniwaffle** 中填写有效密钥，或请管理员在服务端设置 `ANIWAFFLE_API_KEY`。
+
+**“Aniwaffle API error (402): insufficient\_credit…”**：工作区余额不足，或文本超过 Free 套餐每次 500 个字符的上限。请缩短文本，或在 Aniwaffle Studio 的 **Billing** 中查看套餐与余额。
+
+**“Aniwaffle API error (400): invalid\_voice…”**：该音色对当前工作区不可用。请指定 `GET /v1/voices` 中的音色 ID，或不传 `--voice`。
+
+**“Aniwaffle API error (400): invalid\_request…”**：通常是标签问题：成对标签没有闭合、嵌套顺序不对，或在单声道模型中使用了位置标签。从外到内应依次为位置、情绪、演绎。
+
+**“Aniwaffle API error (429): rate\_limited…”**：语音生成容量繁忙，或工作区同时进行的生成数已达上限。请稍后重试。
+
+自托管部署请参阅 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#aniwaffle) 中的 `ANIWAFFLE_API_KEY`。

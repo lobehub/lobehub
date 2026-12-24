@@ -299,6 +299,14 @@ describe('ttsRouter.synthesize', () => {
       name: 'Doubao Speech',
       provider: 'doubaospeech',
     },
+    {
+      defaultVoice: 'builtin_voice_068',
+      invalid: { speed: 1.2 },
+      invalidMessage: 'params.speed not supported by this model',
+      model: 'waffle:0.1-preview',
+      name: 'Aniwaffle',
+      provider: 'aniwaffle',
+    },
   ])('provider $provider', ({ defaultVoice, invalid, invalidMessage, model, name, provider }) => {
     it('routes to its runtime with the card default voice', async () => {
       textToSpeechMock.mockResolvedValue({
