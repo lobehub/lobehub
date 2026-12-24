@@ -167,6 +167,30 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     }
   });
 
+  it('takes the answer of a browser that has sent it twice', async () => {
+    const person = openBrowser('user_a');
+    const started = await person.direct.send(authorizeUrl(app).replace('/oidc', ''));
+    // A page that goes on twice, or an impatient user. Only one of the answers arrives.
+    const [first, second] = await Promise.all([
+      person.web.follow(started),
+      person.web.follow(started),
+    ]);
+    expect(first.headers.location).toMatch(`${DIRECT_URL}/auth/`);
+    expect(second.headers.location).toBe(first.headers.location);
+    expect(interactionOf(await person.goOn(first))).toBeDefined();
+  });
+
+  it('gives another account another answer', async () => {
+    const person = openBrowser('user_a');
+    const started = await person.direct.send(authorizeUrl(app).replace('/oidc', ''));
+    const attacker = await person.web.follow(started);
+    const victim = await openBrowser('user_b').web.follow(started);
+    expect(victim.headers.location).not.toBe(attacker.headers.location);
+    // The first one started it, but the last answer is that of somebody else.
+    const refused = await person.direct.send(attacker.headers.location);
+    expect(refused.headers.location).toMatch('/oauth/error');
+  });
+
   it('starts over on the same domain when the account has changed meanwhile', async () => {
     const person = openBrowser('user_a');
     const page = await person.authorize();

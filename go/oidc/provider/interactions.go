@@ -67,7 +67,9 @@ const answerParam = "answer"
 // On the service's own domain a cookie tells which browser started the
 // authorization, but not that the same one answered: somebody could start one,
 // have another user open the link, and go on with the answer. So the answer is
-// only good together with a secret that the answering browser takes along.
+// only good together with a secret that the answering browser takes along. It
+// is the same whenever an account answers, because a browser can send its answer
+// twice and then goes on with either.
 func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result store.Result, account string) (string, error) {
 	if last := it.LastSubmission; last != nil && result.Error == "" {
 		if result.Login == nil {
@@ -80,7 +82,7 @@ func (p *Provider) Answer(ctx context.Context, it *store.Interaction, result sto
 	it.Result = &result
 	next := it.ReturnTo
 	if it.Host != "" {
-		it.Secret = newID()
+		it.Secret = p.config.Cookies.Sign(answerParam, it.ID+"/"+account)
 		next += "?" + encode([]pair{{answerParam, it.Secret}})
 	}
 	return next, p.store.SaveInteraction(ctx, it, account)
