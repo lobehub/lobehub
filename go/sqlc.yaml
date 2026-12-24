@@ -4,11 +4,11 @@ sql:
     # Every table of LobeHub, exported from the Drizzle schema. What a service
     # may touch is decided by its grants.sql, not here.
     schema: schema.sql
-    queries: hello/store/queries
+    queries: oidc/store/queries
     gen:
       go:
         package: db
-        out: hello/store/db
+        out: oidc/store/db
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true

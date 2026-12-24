@@ -21,6 +21,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/gen2brain/avif v0.6.0
 	github.com/gen2brain/webp v0.6.4
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/klauspost/compress v1.18.3

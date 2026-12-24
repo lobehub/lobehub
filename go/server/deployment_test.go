@@ -3,7 +3,9 @@ package server_test
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,27 +15,38 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/caller"
+	"github.com/lobehub/lobehub/go/oidc/connector"
 )
 
 // deployment is the main package of a closed-source build.
 const deployment = `package main
 
 import (
-	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/server"
 )
 
 func main() {
 	slots := business.Default()
-	slots.Greeting = func(_ context.Context, name string) (string, error) {
-		if name == "nobody" {
+	slots.Clients = func() []clients.Client {
+		return []clients.Client{{ID: "cloud", Name: "Cloud"}}
+	}
+	slots.Routes = func(d business.Deployment, mounts business.Mounts) error {
+		document := connector.Describe(d.AppURL)
+		document.ClientName = "Cloud"
+		mounts.Forwarded.Handle("GET "+connector.DocumentPath, document)
+		mounts.Internal.HandleFunc("/lobehub.cloud/wait", func(http.ResponseWriter, *http.Request) {
 			fmt.Println("waiting")
 			select {}
-		}
-		return "Cloud greets " + name, nil
+		})
+		return nil
 	}
 	server.Run(slots)
 }
@@ -54,12 +67,23 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 		if code := status(t, p.address+"/readyz"); code != 200 {
 			t.Fatalf("/readyz: %d", code)
 		}
-		got, err := say(t.Context(), p.address, token, "Go")
+		got, err := describe(t.Context(), p.address, token, "cloud")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.GetMessage() != "Cloud greets Go" {
-			t.Errorf("got %q", got.GetMessage())
+		if got.GetClient().GetName() != "Cloud" {
+			t.Errorf("got %v", got)
+		}
+		r, _ := http.NewRequest(http.MethodGet, p.address+connector.DocumentPath, nil)
+		r.Header.Set(caller.CredentialHeader, token)
+		answer, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = answer.Body.Close() }()
+		var document connector.Document
+		if err := json.NewDecoder(answer.Body).Decode(&document); err != nil || document.ClientName != "Cloud" {
+			t.Errorf("got %v, %v", document, err)
 		}
 		p.signal(t)
 		if err := p.wait(t, shutdownLimit); err != nil {
@@ -71,7 +95,13 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 		p := launch(t, binary, db.URL)
 		answered := make(chan error, 1)
 		go func() {
-			_, err := say(t.Context(), p.address, token, "nobody")
+			r, _ := http.NewRequest(http.MethodPost, p.address+"/lobehub.cloud/wait", nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			answer, err := http.DefaultClient.Do(r)
+			if err == nil {
+				_ = answer.Body.Close()
+				err = errors.New(answer.Status)
+			}
 			answered <- err
 		}()
 		p.waiting(t, answered)
@@ -105,8 +135,10 @@ type process struct {
 func launch(t *testing.T, binary, databaseURL string) process {
 	t.Helper()
 	cmd := exec.Command(binary)
-	cmd.Env = append(os.Environ(),
-		"HELLO_INTERNAL_ADDR=127.0.0.1:0", "HELLO_DATABASE_URL="+databaseURL, "HELLO_SERVICE_TOKENS=lobehub-server="+token)
+	cmd.Env = append(os.Environ(), "OIDC_INTERNAL_ADDR=127.0.0.1:0")
+	for name, value := range environment(databaseURL) {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

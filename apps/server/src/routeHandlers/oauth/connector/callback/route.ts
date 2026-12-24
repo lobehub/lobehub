@@ -130,6 +130,7 @@ const resolveCallbackUserId = async (req: RouteRequest): Promise<string | null> 
     try {
       const { tokenData, userId } = await validateOIDCJWT(accessToken, {
         pathname: req.nextUrl.pathname,
+        verifier: 'connector-callback',
       });
       // Tokens minted for a narrower purpose (device runs and the like) do not act as the user here.
       if (tokenData.purpose) return null;
