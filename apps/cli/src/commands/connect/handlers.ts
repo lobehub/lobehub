@@ -1,6 +1,10 @@
 import { type DeviceControlDeps, executeDeviceRpc } from '@lobechat/device-control';
 import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
+import {
+  redeemManagedRunCredentials,
+  redeemOwnRunCredentials,
+} from '@lobechat/device-control/run-credentials';
 import type {
   AgentRunRequestMessage,
   ExecSessionOpenMessage,
@@ -13,6 +17,7 @@ import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
+import { cliFetch } from '../../api/fetch';
 import type { resolveToken } from '../../auth/resolveToken';
 import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
@@ -21,7 +26,6 @@ import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
-import { redeemRunCredentials } from '../../device/runCredentials';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { executeToolCall } from '../../tools';
 import { executeBrowserCall, type resolveBrowserDevice } from '../../tools/browser';
@@ -295,10 +299,15 @@ export function bindGatewayClientHandlers(
     }
     try {
       const { serverUrl, token } = getAuth();
+      // A managed computer has no login of a person's own; anywhere else the server takes that one.
+      const ownLogin = getToolAuth();
       const ack = await work.run('request', async () => {
-        const credentials = request.credentialTicket
-          ? await redeemRunCredentials(request.credentialTicket, serverUrl, token)
-          : undefined;
+        const ticket = request.credentialTicket;
+        const redeem = ownLogin ? redeemOwnRunCredentials : redeemManagedRunCredentials;
+        const credentials =
+          ticket && ownLogin?.tokenType !== 'apiKey'
+            ? await redeem({ fetch: cliFetch, serverUrl, ticket, token })
+            : undefined;
         return spawnHeteroAgentRun(
           {
             agentEnv: request.agentEnv,

@@ -471,7 +471,8 @@ export const dispatchToCliDevice = async (
   // request, so the device never has to store it. Resolved last, right before
   // the dispatch, so it is never fetched for a run that does not go out.
   // What the requester allowed the agent to use is only referenced: the device redeems the ticket
-  // with its own identity, so a device that is not a managed cloud computer gets nothing.
+  // with its own identity (a managed cloud computer) or its owner's login (a computer the requester
+  // connected themselves), so any other device gets nothing.
   let planPurchaseId: string | undefined;
   const [runCredential, credentialTicket] = authorizationError
     ? []

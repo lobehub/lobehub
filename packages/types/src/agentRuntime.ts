@@ -519,6 +519,13 @@ export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';
  */
 export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
 
+/**
+ * Device capability of a client that redeems a run's `credentialTicket` with the login of the
+ * person who connected it, so the saved keys they allowed reach a run on their own computer. An
+ * older client ignores the ticket there, so an agent on it is told a key card would not help.
+ */
+export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
+
 export type HeteroBuiltinTools = 'default' | 'none';
 
 export interface HeteroCallerTool {
