@@ -185,6 +185,30 @@ describe('HeteroToolBridge', () => {
     );
   });
 
+  it('hands on the pictures a tool returns beside its text', async () => {
+    // Regression: only the text came back, so an external agent that asked to see a file was told
+    // "Pictures of …" and saw none.
+    mocks.executeTool.mockResolvedValue({
+      content: 'Pictures of 2 pages',
+      state: {
+        images: [
+          { fileId: 'file_1', mediaType: 'image/jpeg', url: 'https://lobehub.com/f/file_1' },
+          { fileId: 'file_2' },
+        ],
+        title: 'Report',
+      },
+      success: true,
+    });
+
+    await expect(
+      bridge().exec({ api: 'search', identifier: 'builtin-knowledge-base' }),
+    ).resolves.toEqual({
+      content: 'Pictures of 2 pages',
+      images: [{ url: 'https://lobehub.com/f/file_1' }],
+      success: true,
+    });
+  });
+
   it('bills a builtin call to the agent at the root of the run tree', async () => {
     // Image, video and memory embedding runtimes stamp it on their spend, which an agent's
     // budget and per-agent usage read.

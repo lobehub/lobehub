@@ -2123,6 +2123,8 @@ CREATE TABLE "files" (
 	"size" integer NOT NULL,
 	"url" text NOT NULL,
 	"source" text,
+	"ref_type" text,
+	"ref_id" text,
 	"parent_id" varchar(255),
 	"client_id" text,
 	"metadata" jsonb,
@@ -7538,6 +7540,8 @@ CREATE INDEX "files_embedding_task_id_idx" ON "files" USING btree ("embedding_ta
 CREATE UNIQUE INDEX "files_client_id_user_id_unique" ON "files" USING btree ("client_id","user_id");
 
 CREATE INDEX "files_workspace_id_idx" ON "files" USING btree ("workspace_id");
+
+CREATE INDEX "files_ref_type_ref_id_idx" ON "files" USING btree ("ref_type","ref_id");
 
 CREATE INDEX "files_workspace_visibility_idx" ON "files" USING btree ("workspace_id","visibility","user_id");
 

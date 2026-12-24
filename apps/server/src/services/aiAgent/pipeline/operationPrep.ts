@@ -55,7 +55,11 @@ import type {
   InternalExecAgentParams,
   ResolvedWorkspaceInit,
 } from '../types';
-import { isWorkspaceCacheFresh, upsertWorkspaceScan } from '../workspaceInitCache';
+import {
+  isSelectedSkillMissing,
+  isWorkspaceCacheFresh,
+  upsertWorkspaceScan,
+} from '../workspaceInitCache';
 import { buildArtboardCommentsPrompt } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
@@ -303,6 +307,8 @@ const resolveWorkspaceInit = async (
      * device is never scanned: only a cached scan is served.
      */
     deviceWaking?: boolean;
+    /** Skills this turn's request selected. */
+    selectedSkillIds?: string[];
     topicId: string;
   },
 ): Promise<ResolvedWorkspaceInit> => {
@@ -392,7 +398,12 @@ const resolveWorkspaceInit = async (
     const needsApproval =
       !!params.desktopConnection &&
       (cached?.workspaceScannedAt ?? 0) < Date.parse(params.desktopConnection.connectedAt);
-    if (!needsApproval && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
+    // A skill picked for this turn that the cached scan lacks was installed
+    // after it. Serving the cache would run the turn without that skill.
+    const mustScan =
+      needsApproval ||
+      (!!cached?.workspace && isSelectedSkillMissing(cached.workspace, params.selectedSkillIds));
+    if (!mustScan && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
       log('execAgent: reusing cached workspace init for %s', boundCwd);
       return { ...resolved, workspace: cached.workspace };
     }
@@ -463,7 +474,7 @@ const resolveWorkspaceInit = async (
     // that read the same stale entry would each schedule their own 30s walk
     // and the same writeback. One of them wins the claim for the length of a
     // scan; the others leave the refresh to it.
-    if (!needsApproval && cached?.workspace) {
+    if (!mustScan && cached?.workspace) {
       log('execAgent: serving stale workspace init for %s, refreshing in background', boundCwd);
       afterUnscoped(async () => {
         try {
@@ -716,6 +727,7 @@ export const prepareOperation = async (
       agencyConfig: agentConfig.agencyConfig ?? undefined,
       desktopConnection: desktopConnectionForWorkspace,
       deviceWaking: !activeDeviceId && !!wakingDeviceId,
+      selectedSkillIds: input.selectedSkillIds,
       topicId,
     }),
   );

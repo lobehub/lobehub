@@ -8,6 +8,9 @@ import { z } from 'zod';
 import { businessFileUploadCheck } from '@/business/server/lambda-routers/file';
 import { checkFileStorageUsage } from '@/business/server/trpc-middlewares/lambda';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import type { AgentModel } from '@/database/models/agent';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
@@ -39,29 +42,52 @@ const isStoredObjectAvailable = async (fileService: FileService, url: string): P
  * A run's operation token reaches `createFile` only to upload evidence into its
  * own acceptance round, or an image its tools returned (see
  * `authorizeHeteroOperationEvidence`). Keep what it creates out of the
- * creator's library: no folder or document parent, no knowledge base, never
- * public, and always filed under a source the resource listings hide.
+ * creator's library: no folder or document parent, no knowledge base, no
+ * visibility of its choice, and always filed under a source the resource
+ * listings hide.
  *
  * An upload that names no source is evidence when the token may file evidence
  * (the acceptance CLI sends none), and a tool-result image otherwise (so does
  * the image uploader of a CLI released before `ToolResult` existed).
+ *
+ * One that names its conversation agent is a file the agent uploads on purpose
+ * (`lh file upload`). In a public agent's run it is public: the members who read
+ * the conversation, and the agent itself, cannot open a private file. The agent
+ * is the one the run was recorded with, never the one the caller names.
  */
-const scopeOperationTokenUpload = <
+const scopeOperationTokenUpload = async <
   T extends {
+    conversationAgentId?: string;
     knowledgeBaseId?: string;
     parentId?: string;
     source?: string;
     visibility?: 'private' | 'public';
   },
 >(
+  ctx: {
+    agentModel: AgentModel;
+    heteroOperationCapabilities?: HeteroOperationCapability[];
+    serverDB: LobeChatDatabase;
+    userId: string;
+    workspaceId?: string | null;
+  },
+  operationId: string,
   input: T,
-  capabilities: HeteroOperationCapability[] = [],
-): T => {
+): Promise<T> => {
+  const capabilities = ctx.heteroOperationCapabilities ?? [];
+  const isAgentUpload =
+    !!input.conversationAgentId &&
+    input.source === undefined &&
+    capabilities.includes('hetero:ingest');
   const allowed = [
     ...(capabilities.includes('acceptance:evidence') ? [FileSource.Acceptance] : []),
     ...(capabilities.includes('hetero:ingest') ? [FileSource.ToolResult] : []),
   ];
-  const source = input.source === undefined ? allowed[0] : toFileSource(input.source);
+  const source = isAgentUpload
+    ? FileSource.ToolResult
+    : input.source === undefined
+      ? allowed[0]
+      : toFileSource(input.source);
 
   if (
     input.parentId ||
@@ -76,7 +102,18 @@ const scopeOperationTokenUpload = <
     });
   }
 
-  return { ...input, source, visibility: 'private' };
+  if (!isAgentUpload || !ctx.workspaceId || input.visibility) {
+    return { ...input, source, visibility: 'private' };
+  }
+
+  const operation = await new AgentOperationModel(
+    ctx.serverDB,
+    ctx.userId,
+    ctx.workspaceId,
+  ).findById(operationId);
+  const agentVisibility =
+    operation?.agentId && (await ctx.agentModel.getAgentVisibility(operation.agentId));
+  return { ...input, source, visibility: agentVisibility === 'public' ? 'public' : 'private' };
 };
 
 export const uploadRouter = router({
@@ -111,7 +148,7 @@ export const uploadRouter = router({
     )
     .mutation(async ({ ctx, input: requested }) => {
       const input = ctx.heteroOperationScope
-        ? scopeOperationTokenUpload(requested, ctx.heteroOperationCapabilities)
+        ? await scopeOperationTokenUpload(ctx, ctx.heteroOperationScope, requested)
         : requested;
       const metadata = stripAgentShareFileProvenance(input.metadata);
       const existingFile = await ctx.fileModel.checkHash(input.hash);
