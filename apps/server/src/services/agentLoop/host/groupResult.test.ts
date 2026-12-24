@@ -175,6 +175,9 @@ async function previously(members: Member[]) {
   return rows;
 }
 
+/** The messages that came with the last result of the turn, by the call it answers. */
+const spoken = new Map<string, { agentId: string; content: string; id: string }[]>();
+
 /** The results the turn gets for the same members. */
 async function now(members: Member[], order = members.map((_, index) => index)) {
   await seedGroup(members);
@@ -231,6 +234,7 @@ async function now(members: Member[], order = members.map((_, index) => index)) 
       }),
     );
   }
+  spoken.clear();
   const rows = new Map<string, object>();
   for (const [index, member] of members.entries())
     if (!member.reason)
@@ -241,7 +245,8 @@ async function now(members: Member[], order = members.map((_, index) => index)) 
       });
   for (const [{ kind }] of vi.mocked(services.signal).mock.calls) {
     if (kind.case !== 'toolResult') continue;
-    const { content, dispatchId, errorJson, stateJson } = kind.value;
+    const { content, dispatchId, errorJson, messagesJson, stateJson } = kind.value;
+    if (messagesJson) spoken.set(dispatchId, parse(messagesJson) as never);
     const id = dispatchId === 'dispatch' ? ids.tool : dispatchId;
     expect(rows.has(id)).toBe(false);
     rows.set(id, { content, error: parse(errorJson) ?? null, state: parse(stateJson) });
@@ -311,4 +316,21 @@ it.each<[string, Member[], string[]]>([
   // Whoever ends last.
   const reversed = [...members.keys()].reverse();
   expect(Object.fromEntries(await now(members, reversed))).toEqual(Object.fromEntries(legacy));
+});
+
+it('hands over what a member said only where the supervisor reads the conversation', async () => {
+  for (const external of [false, true]) {
+    await now([{ ...done('Hello'), external }]);
+    expect(spoken.get('dispatch')).toMatchObject([
+      { agentId: 'member-0', content: 'Hello', id: 'member-0-answer-0', parentId: ids.assistant },
+    ]);
+  }
+  // A failed one leaves what it has written.
+  await now([{ reason: 'error', texts: ['Half a'] }]);
+  expect(spoken.get('dispatch')).toMatchObject([{ content: 'Half a' }]);
+
+  await now([done('First view'), done('Second view')]);
+  expect(spoken.size).toBe(0);
+  await now([{ ...done('Report'), isolated: true }]);
+  expect(spoken.size).toBe(0);
 });

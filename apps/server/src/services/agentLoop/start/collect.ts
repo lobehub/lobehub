@@ -4,7 +4,7 @@ import {
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
 import { planAttachmentPreviews } from '@lobechat/context-engine';
-import { type FrozenModelFacts, readFrozenModelFacts } from '@lobechat/mecha';
+import type { FrozenModelFacts } from '@lobechat/mecha';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 
@@ -225,12 +225,15 @@ export async function collectContext(
     state,
     tooling,
   });
-  const executionFacts =
-    built.executionModel &&
-    // Without the user's own settings, as those are for the model they selected.
-    (await readFrozenModelFacts(
-      { agent: { id: state.world?.agent?.id }, model: built.executionModel, provider },
-      createServerModelParamsProviders({ builtinModels: await loadModels() }),
-    ));
+  const { executionModel } = built;
+  const executionFacts = executionModel && {
+    // Every card of the model, because the previous engine looks this one up in
+    // all of them. The user's own settings are for the model they selected.
+    cards: createServerModelParamsProviders({ builtinModels: await loadModels() })
+      .listModelCards()
+      .filter((card) => [card.id, card.deploymentName].includes(executionModel)),
+    model: executionModel,
+    provider,
+  };
   return { built, executionFacts: executionFacts || undefined, state, tooling };
 }

@@ -24,8 +24,8 @@ import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngi
 import { stepChangedCredentials } from '@/server/services/agentRuntime/credentialFacts';
 import { redisService } from '@/server/services/redis';
 
-import type { FinishedCall, RefreshMaterials } from '../host/refresh';
-import { type LiveFacts, sealToolRun, type ToolRunFacts } from '../host/runtime';
+import type { FinishedCall, MergeMaterials, RefreshMaterials } from '../host/refresh';
+import { type LiveFacts, openToolRun, sealToolRun, type ToolRunFacts } from '../host/runtime';
 import { sha256 } from '../host/seal';
 import { toolState } from '../host/toolRun';
 import type { CollectedRun } from './collect';
@@ -36,6 +36,7 @@ import { buildPolicy, mentionedIds } from './policy';
 
 type Input = Materials['input'];
 type Policy = Materials['policy'];
+type Turn = Pick<FinishedCall, 'operation' | 'run' | 'step'>;
 
 /** What the previous engine looks up again for every request. */
 const live = [
@@ -98,28 +99,29 @@ const resultMessage = ({ request, result }: FinishedCall) =>
   }) as UIChatMessage;
 
 /** The state the previous engine would build the next request from. */
-async function stateAfter(call: FinishedCall, facts: LiveFacts): Promise<AgentState> {
-  const { request, result, run } = call;
-  const state = toolState(call);
+async function stateAfter(turn: Turn, facts: LiveFacts, call?: FinishedCall): Promise<AgentState> {
+  const { run } = turn;
+  const state = toolState(turn);
   const { agentId, threadId, topicId } = state.origin!;
-  persistActivatedTools({
-    effectiveManifestMap: {},
-    newState: Object.assign(state, {
-      operationToolSet: {
-        ...state.operationToolSet!,
-        deferredManifestMap: Object.fromEntries(run.tools.knownIds.map((id) => [id, {}])),
-      },
-    }),
-    results: [
-      {
-        data: result,
-        isSuccess: result.success,
-        toolCall: request as never,
-        toolCallId: request.toolCallId,
-      },
-    ],
-    stepCount: 0,
-  });
+  if (call)
+    persistActivatedTools({
+      effectiveManifestMap: {},
+      newState: Object.assign(state, {
+        operationToolSet: {
+          ...state.operationToolSet!,
+          deferredManifestMap: Object.fromEntries(run.tools.knownIds.map((id) => [id, {}])),
+        },
+      }),
+      results: [
+        {
+          data: call.result,
+          isSuccess: call.result.success,
+          toolCall: call.request as never,
+          toolCallId: call.request.toolCallId,
+        },
+      ],
+      stepCount: 0,
+    });
   return Object.assign(state, {
     binding: {
       ...state.binding,
@@ -133,16 +135,26 @@ async function stateAfter(call: FinishedCall, facts: LiveFacts): Promise<AgentSt
   });
 }
 
+interface LiveQuestion {
+  /** The one that just ended. The engine has not written its row yet. */
+  call?: FinishedCall;
+  /** A document that is gone takes back what the conversation read of it. */
+  documents: boolean;
+  /** Go shows the to-dos of the start until it is told otherwise. */
+  plans: boolean;
+}
+
 /** Reads the live facts again, the way the next step of the previous engine would. */
 async function readLive(
   db: LobeChatDatabase,
-  call: FinishedCall,
+  turn: Turn,
   facts: LiveFacts,
+  { call, documents, plans }: LiveQuestion,
 ): Promise<LiveInput> {
-  const { late, operation, request, result, run, step } = call;
+  const { operation, run, step } = turn;
   const { userId } = operation;
   const workspaceId = operation.workspaceId ?? undefined;
-  const state = await stateAfter(call, facts);
+  const state = await stateAfter(turn, facts, call);
   const visitor = run.principal?.actor?.shareVisitor;
   const messageModel = new MessageModel(db, userId, workspaceId, undefined, {
     includeShareVisitor: !!visitor || !!operation.appContext?.channelBinding,
@@ -158,27 +170,21 @@ async function readLive(
     workspaceId,
   } as RuntimePromptContext;
 
-  // Go shows the to-dos of the start until it is told otherwise.
-  // A child does not touch them, and others may have by the time it ends.
-  const plans = !late && (request.identifier === LobeAgentIdentifier || !!result.state?.todos);
-  // A document that is gone takes back what the conversation read of it.
-  const documents = request.identifier === AgentDocumentsIdentifier;
   const messages = [
     ...(documents ? await readConversation({ db, messageModel, userId }, state) : []),
     ...(step.currentTodos
       ? [{ content: '', pluginState: { todos: { items: step.currentTodos } }, role: 'tool' }]
       : []),
-    resultMessage(call),
+    ...(call ? [resultMessage(call)] : []),
   ] as UIChatMessage[];
 
-  const turn = pinnedTurn(state.binding?.sandboxContext);
   const providers = createServerContextFactProviders({ ctx, state });
   let listed = false as boolean;
   const sandbox = createSandboxContextResolver({
     agentId: operation.agentId ?? undefined,
     ctx,
     state,
-    turn,
+    turn: pinnedTurn(state.binding?.sandboxContext),
   });
   const wanted = await contextFactRequest({
     activeDeviceId: resolveRunActiveDeviceId(state),
@@ -191,13 +197,12 @@ async function readLive(
     state,
     toolDiscoveryConfig: facts.discovery,
   });
-  // The row of this call is not written yet.
   if (
-    request.identifier === GroupAgentBuilderIdentifier &&
-    request.apiName === GroupAgentBuilderApiName.createGroup &&
-    typeof result.state?.groupId === 'string'
+    call?.request.identifier === GroupAgentBuilderIdentifier &&
+    call.request.apiName === GroupAgentBuilderApiName.createGroup &&
+    typeof call.result.state?.groupId === 'string'
   )
-    wanted.editingGroupId = result.state.groupId;
+    wanted.editingGroupId = call.result.state.groupId;
 
   const gathered = await gatherContextFacts(
     wanted,
@@ -248,14 +253,7 @@ async function readLive(
   };
 }
 
-/** Versions of widgets the model can have learned from this call. */
-async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveFacts) {
-  const { operation, request, result, run } = call;
-  if (!run.tools.knownIds.includes(DashboardIdentifier)) return;
-  const ids = mentionedIds([request.argumentsJson, result.content, result.state]).filter(
-    (id) => !facts.widgetVersions.includes(id),
-  );
-  if (ids.length === 0) return;
+const policyOf = (db: LobeChatDatabase, { operation, run }: Turn, widgetVersions: string[]) => {
   const { topicId, trigger, userId, workspaceId } = operation;
   return buildPolicy(
     {
@@ -266,8 +264,19 @@ async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveF
       workspaceId: workspaceId ?? undefined,
     },
     run,
-    [...facts.widgetVersions, ...ids],
+    widgetVersions,
   );
+};
+
+/** Versions of widgets the model can have learned from this call. */
+async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveFacts) {
+  const { request, result, run } = call;
+  if (!run.tools.knownIds.includes(DashboardIdentifier)) return;
+  const ids = mentionedIds([request.argumentsJson, result.content, result.state]).filter(
+    (id) => !facts.widgetVersions.includes(id),
+  );
+  if (ids.length === 0) return;
+  return policyOf(db, call, [...facts.widgetVersions, ...ids]);
 }
 
 /**
@@ -290,7 +299,14 @@ export const materialsRefresher =
       ...(stepChangedCredentials({ payload: { toolCall: request } }) && { credentials: undefined }),
     };
     const [input, policy] = await Promise.all([
-      request.source === 'builtin' ? readLive(db, call, facts) : ({} as LiveInput),
+      request.source === 'builtin'
+        ? readLive(db, call, facts, {
+            call,
+            documents: request.identifier === AgentDocumentsIdentifier,
+            // A child does not touch them, and others may have by the time it ends.
+            plans: !late && (request.identifier === LobeAgentIdentifier || !!result.state?.todos),
+          })
+        : ({} as LiveInput),
       readPolicy(db, call, facts),
     ]);
 
@@ -317,6 +333,61 @@ export const materialsRefresher =
     };
     return {
       ...(changed.length > 0 && { input: Object.fromEntries(changed) }),
+      ...(newPolicy && { policy: newPolicy }),
+      toolRun: await sealToolRun(deployment, operation.id, next),
+    };
+  };
+
+/**
+ * One patch in place of those that calls of one batch gave side by side. Each
+ * call knew nothing of the others: a tool one of them activated shows nothing of
+ * a credential another one saved. The engine has written all their rows by now.
+ */
+export const materialsMerger =
+  (db: LobeChatDatabase): MergeMaterials =>
+  async ({ patches, ...turn }, deployment) => {
+    const { operation, run } = turn;
+    // Without them no call gave a patch.
+    if (!run.live) return {};
+    const runs = await Promise.all(
+      patches.flatMap(({ toolRun }) =>
+        typeof toolRun === 'string' ? [openToolRun(deployment, operation.id, toolRun)] : [],
+      ),
+    );
+    const told: LiveInput = Object.assign({}, ...patches.map(({ input }) => input));
+    const lives = [run.live, ...runs.flatMap(({ live }) => live ?? [])];
+    const facts: LiveFacts = {
+      ...run.live,
+      credentials: lives.every(({ credentials }) => credentials) ? run.live.credentials : undefined,
+      widgetVersions: [...new Set(lives.flatMap(({ widgetVersions }) => widgetVersions))],
+    };
+    const [found, newPolicy] = await Promise.all([
+      readLive(db, turn, facts, {
+        documents: 'revokedDocumentReads' in told,
+        plans: 'planTodo' in told,
+      }),
+      patches.some(({ policy }) => policy) ? policyOf(db, turn, facts.widgetVersions) : undefined,
+    ]);
+    const input = Object.fromEntries(
+      Object.entries({ ...told, ...found })
+        .filter(([name, value]) => name in told || digest(value) !== facts.sent[name])
+        .map(([name, value]) => [name, value ?? null]),
+    );
+    const next: ToolRunFacts = {
+      ...run,
+      live: {
+        ...facts,
+        sent: {
+          ...facts.sent,
+          ...Object.fromEntries(
+            Object.entries(input).map(([name, value]) => [name, digest(value)]),
+          ),
+          ...(newPolicy && { policy: digest(newPolicy) }),
+        },
+      },
+    };
+    return {
+      ...(Object.keys(input).length > 0 && { input }),
       ...(newPolicy && { policy: newPolicy }),
       toolRun: await sealToolRun(deployment, operation.id, next),
     };

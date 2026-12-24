@@ -248,8 +248,7 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
-  // The engine names the new model for the answer the old one was still writing.
-  it.fails('keeps the model of the answer that was being written', async () => {
+  it('keeps the model of the answer that was being written', async () => {
     const turnId = await switchDuringAnswer();
     const answers = (await rows()).filter(({ role }) => role === 'assistant');
     const [{ cost }] = await db
@@ -428,5 +427,14 @@ describe.skipIf(!directory || !redisUrl)('a turn of the real engine', { timeout:
     expect(vendor.requests).toHaveLength(1);
     expect(await kept(turnId)).toEqual([]);
     expect(await store.claim('deleted', 10, 1)).toEqual([]);
+    const [operation] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    expect(operation).toMatchObject({
+      completedAt: expect.any(Date),
+      status: 'interrupted',
+      topicId: null,
+    });
   });
 });

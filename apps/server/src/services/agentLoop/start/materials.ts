@@ -105,6 +105,8 @@ export function modelMaterials({ built, executionFacts, state }: CollectedRun) {
     // The model is told what the user selected, not what serves it.
     ...(built.executionModel && {
       requested: {
+        // The previous engine read the output limit and the deployment name here.
+        cards: config?.modelFacts?.cards,
         model: config?.model,
         modelDisplayName: built.contextEngineInput?.modelDisplayName,
         modelKnowledgeCutoff: built.contextEngineInput?.modelKnowledgeCutoff,

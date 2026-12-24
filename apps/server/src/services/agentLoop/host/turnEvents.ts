@@ -2,13 +2,13 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { and, eq, notInArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import type { RunningOperation } from '@/database/models/topic/types';
 import { topicWriteTime } from '@/database/models/topic/writeTime';
-import { agentOperations, topics } from '@/database/schemas';
+import { topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Finished, Parked, TurnEvent } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
@@ -33,7 +33,7 @@ import { acceptedTurn } from '../start/launch';
 import { keepApproval } from '../turn/approval';
 import { announceHeldCalls, closeReviews, requestReviews } from './approvals';
 import { reportChild } from './childResult';
-import { endedStatuses, type HostOperation, isEnded, loadOperation } from './operation';
+import { type HostOperation, isEnded, loadOperation } from './operation';
 import type { RefreshServices } from './refresh';
 import { returnSteers } from './steers';
 import { announceStep } from './steps';
@@ -117,40 +117,6 @@ const showRunning = async (db: LobeChatDatabase, operation: HostOperation) => {
 };
 
 /**
- * Go stores the end of a turn together with its conversation. Once that is
- * deleted it only reports the end, and the row is ended here.
- */
-async function endDetached(
-  db: LobeChatDatabase,
-  { id, threadId, topicId }: HostOperation,
-  scope: TurnScope,
-  { elapsedMs, errorJson, reason, status }: Finished,
-  occurredAtMs: number,
-): Promise<HostOperation> {
-  if (topicId && (threadId || !scope.threadId))
-    throw new ConnectError('The turn has not ended', Code.Unavailable);
-  const at = new Date(occurredAtMs);
-  const [row] = await db
-    .update(agentOperations)
-    .set({
-      completedAt: at,
-      // Only the parent of a turn hears that its time was up.
-      completionReason: (reason === 'timeout'
-        ? status
-        : reason) as HostOperation['completionReason'],
-      ...(errorJson && { error: JSON.parse(errorJson) }),
-      processingTimeMs: Number(elapsedMs),
-      status: status as HostOperation['status'],
-      updatedAt: at,
-    })
-    .where(and(eq(agentOperations.id, id), notInArray(agentOperations.status, [...endedStatuses])))
-    .returning();
-  // Somebody else ended it since it was read, and Go sends the event again.
-  if (!row) throw new ConnectError('The turn has just ended', Code.Unavailable);
-  return row;
-}
-
-/**
  * `HostService.OnTurnEvent`. Go stores each event and repeats it until it is
  * confirmed, so an event is only confirmed once its work is done or handed to
  * something that keeps it. Every step of an event is done once.
@@ -231,11 +197,10 @@ export class TurnEvents {
         return step('step', () => announceStep(this.services.db, op, scope!, kind.value));
       }
       case 'finished': {
-        const ended = isEnded(op)
-          ? op
-          : await endDetached(this.services.db, op, scope!, kind.value, Number(occurredAtMs));
+        // Go stores the end first, also when the conversation was deleted.
+        if (!isEnded(op)) throw new ConnectError('The turn has not ended', Code.Unavailable);
         await this.services.store.set(endedKey(op.id), '1', keepMs);
-        return this.finish(ended, scope!, kind.value, eventId, step);
+        return this.finish(op, scope!, kind.value, eventId, step);
       }
     }
   }

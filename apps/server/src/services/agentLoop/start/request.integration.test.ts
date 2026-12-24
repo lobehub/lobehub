@@ -44,7 +44,7 @@ import type { FinishedCall } from '../host/refresh';
 import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
 import { type AcceptedTurn, restart } from './launch';
 import type { Materials } from './materials';
-import { materialsRefresher } from './refresh';
+import { materialsMerger, materialsRefresher } from './refresh';
 
 const userId = 'user_start_request';
 const [agentId, otherId, topicId] = ['agt_start_request', 'agt_start_other', 'tpc_start_request'];
@@ -156,6 +156,8 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  onlineDevices.length = 0;
+  vi.restoreAllMocks();
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(inArray(users.id, [userId]));
 });
@@ -198,9 +200,13 @@ describe('what the engine gets', () => {
 
   it('tells the model what the user selected, not what serves it', async () => {
     vi.mocked(resolveExecutionModelId).mockResolvedValue('gpt-4o');
-    const { materials } = await begin({}, {}, { model: 'auto', provider: BRANDING_PROVIDER });
+    const { materials } = await begin({}, {}, { model: 'gpt-5', provider: BRANDING_PROVIDER });
     vi.mocked(resolveExecutionModelId).mockImplementation(async ({ model }) => model);
-    expect(materials.model.requested).toMatchObject({ model: 'auto' });
+    expect(materials.model.requested).toMatchObject({ model: 'gpt-5' });
+    // How much it may write in one step follows from the card of what was selected.
+    expect(materials.model.requested!.cards).toContainEqual(
+      expect.objectContaining({ id: 'gpt-5' }),
+    );
     // What it can do is that of the model that serves it.
     expect(materials.model.facts).toMatchObject({ model: 'gpt-4o' });
   });
@@ -217,8 +223,6 @@ describe('what the engine gets', () => {
       { enableAgentMode: true },
       { agencyConfig: { boundDeviceId: 'dev-1', executionTarget: 'device' } },
     );
-    onlineDevices.pop();
-    vi.restoreAllMocks();
     expect(materials.deviceRun).toMatchObject({ binding: { agentDeviceId: 'dev-1' } });
     expect(request.toolset!.device).toMatchObject({ id: 'dev-1' });
     expect((operation.metadata!.loop as AcceptedTurn).followUpSettings).toMatchObject({
@@ -482,6 +486,25 @@ describe('what a call changes', () => {
     patch: { toolRun: string } | undefined,
   ) => ({ ...turn, materials: { ...turn.materials, ...(patch && { toolRun: patch.toolRun }) } });
 
+  const merge = materialsMerger(db);
+  /** One change in place of those of a batch, as the engine asks for it. */
+  const merged = async (
+    turn: Awaited<ReturnType<typeof begin>>,
+    patches: Record<string, any>[],
+    step: Partial<ToolStepFacts>,
+  ) => {
+    const runtime = await openToolRuntime(
+      deployment,
+      turn.operation.id,
+      JSON.stringify({
+        run: patches.at(-1)!.toolRun,
+        step: { mode: 'single', model: 'gpt-4o', provider: 'openai', ...step },
+      }),
+    );
+    const patch = await merge({ operation: turn.operation, patches, ...runtime }, deployment);
+    return patch as { input: any; policy?: any; toolRun: string };
+  };
+
   it('is nothing when nothing changed', async () => {
     const turn = await begin({}, { enableAgentMode: true });
     expect(await finished(turn, {})).toBeUndefined();
@@ -581,6 +604,86 @@ describe('what a call changes', () => {
     expect(gone!.input.additionalVariables.CREDS_LIST).not.toContain('NEW_KEY');
   });
 
+  describe('in a batch', () => {
+    const activator = { apiName: 'activateTools', identifier: 'lobe-activator' };
+    const activating = (...ids: string[]) => ({
+      state: { activatedTools: ids.map((identifier) => ({ identifier })) },
+    });
+    const credential = { key: 'KNOWN_KEY', name: 'Known key', type: 'kv-env' as const };
+
+    it('shows a tool what another one activated', async () => {
+      vi.mocked(listCredentialFacts).mockResolvedValue([credential] as never);
+      // The sandbox is off on a device until it is asked for.
+      vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+      onlineDevices.push({ deviceId: 'dev-1', online: true });
+      const agencyConfig = { boundDeviceId: 'dev-1', executionTarget: 'device' as const };
+      const turn = await begin({}, { enableAgentMode: true }, { agencyConfig });
+      const patches = [
+        await finished(turn, activator, activating('lobe-creds')),
+        await finished(turn, activator, activating('lobe-cloud-sandbox')),
+      ] as { input: any; toolRun: string }[];
+      // Alone, the last one takes back what the first one brought.
+      expect(patches[0].input.additionalVariables.CREDS_LIST).toContain('KNOWN_KEY');
+      expect(patches[1].input.additionalVariables.CREDS_LIST).toBeFalsy();
+
+      const { CREDS_LIST: _none, ...sandbox } = patches[1].input.additionalVariables;
+      const step = { activatedToolIds: ['lobe-creds', 'lobe-cloud-sandbox'] };
+      const patch = await merged(turn, patches, step);
+      expect(patch.input.additionalVariables.CREDS_LIST).toContain('KNOWN_KEY');
+      expect(patch.input.additionalVariables).toMatchObject(sandbox);
+      for (const { input } of patches)
+        expect(Object.keys(patch.input)).toEqual(expect.arrayContaining(Object.keys(input)));
+      // And the engine knows it all now.
+      expect(await finished(after(turn, patch), {}, {}, step)).toBeUndefined();
+    });
+
+    it('remembers that one of them changed the credentials', async () => {
+      const turn = await begin({}, { enableAgentMode: true }, { plugins: ['lobe-creds'] });
+      const before = { activatedToolIds: ['lobe-creds'] };
+      const connect = { apiName: 'connectComposioService', identifier: 'lobe-creds' };
+      const patches = [
+        await finished(turn, connect, {}, before),
+        await finished(turn, activator, activating('lobe-agent-management'), before),
+      ] as { toolRun: string }[];
+      vi.mocked(listCredentialFacts).mockResolvedValue([credential] as never);
+      const step = { activatedToolIds: ['lobe-creds', 'lobe-agent-management'] };
+      const patch = await merged(turn, patches, step);
+      expect(patch.input.additionalVariables.CREDS_LIST).toContain('KNOWN_KEY');
+      // The list of the start is not used again after the next calls either.
+      vi.mocked(listCredentialFacts).mockResolvedValue([]);
+      const next = await finished(after(turn, patch), {}, {}, step);
+      expect(next!.input.additionalVariables.CREDS_LIST).not.toContain('KNOWN_KEY');
+    });
+
+    it('has the to-dos after all of them', async () => {
+      const turn = await begin({}, { enableAgentMode: true });
+      const todos = ['First', 'Second'].map((text) => ({ status: 'todo', text }));
+      const create = { apiName: 'createTodos', identifier: 'lobe-agent' };
+      const patches = await Promise.all(
+        todos.map((_todo, index) =>
+          finished(turn, create, { state: { todos: { items: todos.slice(0, 2 - index) } } }),
+        ),
+      );
+      const patch = await merged(turn, patches as { toolRun: string }[], {
+        currentTodos: todos as never,
+      });
+      expect(patch.input.planTodo.todos.items).toEqual(todos);
+    });
+
+    it('looks up again which documents may not be read any more', async () => {
+      const turn = await begin({}, { enableAgentMode: true });
+      const list = { apiName: 'listDocuments', identifier: 'lobe-agent-documents' };
+      const [first, second] = (await Promise.all([
+        finished(turn, list),
+        finished(turn, activator, activating('lobe-creds')),
+      ])) as { input: object; toolRun: string }[];
+      const old = { ...first, input: { ...first?.input, revokedDocumentReads: ['old'] } };
+      const patch = await merged(turn, [old, second], { activatedToolIds: ['lobe-creds'] });
+      expect(patch.input).toHaveProperty('revokedDocumentReads');
+      expect(patch.input.revokedDocumentReads).not.toEqual(['old']);
+    });
+  });
+
   it('is told in full with the late answer of another agent, but for the to-dos', async () => {
     const turn = await begin({}, { enableAgentMode: true });
     const call = { apiName: 'callSubAgent', identifier: 'lobe-agent' };
@@ -678,8 +781,16 @@ describe('what a call changes', () => {
       argumentsJson: JSON.stringify({ versionId: second.version }),
       source: 'mcp',
     });
-    expect(next!.policy.widgets.map(({ version }: typeof first) => version).toSorted()).toEqual(
-      [first.version, second.version].toSorted(),
+    const versionsOf = ({ policy }: { policy?: typeof turn.materials.policy }) =>
+      policy!.widgets.map(({ version }) => version).toSorted();
+    const both = [first.version, second.version].toSorted();
+    expect(versionsOf(next!)).toEqual(both);
+
+    // Two calls of a batch each know of one.
+    const patches = await Promise.all(
+      both.map((content) => finished(turn, { source: 'mcp' }, { content })),
     );
+    expect(patches.map((each) => versionsOf(each!))).toEqual(both.map((version) => [version]));
+    expect(versionsOf(await merged(turn, patches as { toolRun: string }[], {}))).toEqual(both);
   });
 });

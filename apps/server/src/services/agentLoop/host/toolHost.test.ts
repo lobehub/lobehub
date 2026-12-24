@@ -47,6 +47,7 @@ import { INTERNAL_IDENTIFIER } from './internalCalls';
 import { childAnchorId, childTurnId, type HostOperation } from './operation';
 import { materialsAfterChild } from './refresh';
 import { toolRunFacts } from './runtime';
+import { SealError } from './seal';
 import { type HostServices, ToolHost } from './toolHost';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
@@ -969,6 +970,32 @@ describe('calls Go makes for itself', () => {
     // Without an answer nothing may be sent to a model.
     check.mockRejectedValueOnce(new Error('database'));
     expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+  });
+
+  it('merges the changes of a batch each time, and says when it never can', async () => {
+    const mergeMaterials = vi
+      .fn<NonNullable<HostServices['mergeMaterials']>>()
+      .mockRejectedValueOnce(new Error('database'))
+      .mockResolvedValue({ toolRun: 'merged' });
+    const host = new ToolHost(services(db, { mergeMaterials }));
+    const patches = [{ input: { a: 1 } }, { toolRun: 'b' }];
+    const message = await internal('refresh_materials', { patches });
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+    const { stateJson, success } = await executeResult(host, message);
+    expect({ state: parse(stateJson), success }).toEqual({
+      state: { materialsPatch: { toolRun: 'merged' } },
+      success: true,
+    });
+    expect(mergeMaterials).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operation: expect.objectContaining({ id: ids.turn }), patches }),
+      deployment,
+    );
+
+    // Asking again would not help here, so the engine goes on without it.
+    mergeMaterials.mockRejectedValueOnce(new SealError('of another turn'));
+    expect(await codeOf(host.execute(message, never))).toBe(Code.InvalidArgument);
+    const wrong = await internal('refresh_materials', { patches: 'none' });
+    expect(await codeOf(host.execute(wrong, never))).toBe(Code.InvalidArgument);
   });
 
   it('fails an unknown one', async () => {

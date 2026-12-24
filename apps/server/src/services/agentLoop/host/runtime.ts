@@ -216,6 +216,9 @@ export async function sealToolRun(deployment: LoopDeployment, turnId: string, fa
   return Buffer.from(await seal(context(deployment, turnId), facts)).toString('base64');
 }
 
+export const openToolRun = (deployment: LoopDeployment, turnId: string, sealed: string) =>
+  open<ToolRunFacts>(context(deployment, turnId), Buffer.from(sealed, 'base64'));
+
 export async function openToolRuntime(
   deployment: LoopDeployment,
   turnId: string,
@@ -223,7 +226,7 @@ export async function openToolRuntime(
 ): Promise<{ run: ToolRunFacts; step: ToolStepFacts }> {
   const { run, step } = runtimeSchema.parse(JSON.parse(json));
   return {
-    run: await open<ToolRunFacts>(context(deployment, turnId), Buffer.from(run, 'base64')),
+    run: await openToolRun(deployment, turnId, run),
     step: step as unknown as ToolStepFacts,
   };
 }
