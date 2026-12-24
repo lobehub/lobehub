@@ -777,6 +777,64 @@ describe('ServerLLMTransport.runAttempt · step deadline', () => {
       reasoning: { content: 'Long reasoning' },
     });
   });
+
+  it('keeps the thinking and does not retry when it used up the output limit', async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const chat = vi.fn(async (_payload, options) => {
+      await options.callback?.onThinking?.('Long reasoning');
+      await options.callback?.onCompletion?.({
+        finishReason: 'max_tokens',
+        text: '',
+        usage: { totalOutputTokens: 96_000 },
+      });
+      return new Response('');
+    });
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+
+    const transport = new ServerLLMTransport({
+      messageModel: { update },
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    } as unknown as RuntimeExecutorContext);
+    const execution = await transport.runAttempt({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters: {},
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      },
+      events: [],
+      maxAttempts: 6,
+      model: 'claude-opus',
+      provider: 'anthropic',
+      state: {},
+    } as unknown as LLMAttemptInput);
+
+    expect(execution).toMatchObject({ error: { errorType: 'ModelOutputLimitReached' }, ok: false });
+    if (execution.ok) throw new Error('expected a failed attempt');
+    expect(transport.retryPolicy.classifyError(execution.error).kind).toBe('stop');
+    expect(update).toHaveBeenCalledWith('msg-1', {
+      content: '',
+      metadata: { interruptedMidStream: true },
+      reasoning: { content: 'Long reasoning' },
+    });
+  });
 });
 
 describe('ServerLLMTransport.runAttempt · step output cap', () => {
@@ -847,6 +905,22 @@ describe('ServerLLMTransport.runAttempt · step output cap', () => {
     });
 
     expect(payload.max_tokens).toBe(64_000);
+  });
+
+  it('raises the cap at high reasoning effort so thinking leaves room for the answer', async () => {
+    const payload = await runWith({
+      cards: [
+        {
+          contextWindowTokens: 1_000_000,
+          id: 'claude-opus-5-5',
+          maxOutput: 128_000,
+          providerId: 'lobehub',
+        },
+      ],
+      modelParameters: { max_tokens: undefined, reasoning_effort: 'max' },
+    });
+
+    expect(payload.max_tokens).toBe(96_000);
   });
 
   it('falls back to the canonical card when the provider card has no window', async () => {

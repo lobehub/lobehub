@@ -3,6 +3,8 @@ import type { AiModelChatConfig, AiModelReasoningEffortSettings, ModelAbilities 
 /** The subset of a model card the model-parameter rules read (bundled bank or user-enabled list). */
 export interface ModelCardFacts {
   abilities?: ModelAbilities | null;
+  /** Input + output window; the server runtime reads it to decide how much output a step may reserve. */
+  contextWindowTokens?: number | null;
   /** Deployment alias some providers address the model by. */
   deploymentName?: string | null;
   displayName?: string | null;
