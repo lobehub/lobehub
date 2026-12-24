@@ -8,7 +8,15 @@ if get("nonce") == ARGV[4] then return {"ok", rev, number("untraced") == rev and
 if rev ~= tonumber(ARGV[5]) then return {"stale"} end
 -- A decision that a newer signal could change is taken again.
 if ARGV[7] == "1" and number("accepted") ~= tonumber(ARGV[6]) then return {"ahead", number("accepted")} end
+-- A steer that was withdrawn meanwhile refuses the change before any of it
+-- happens. The third list has them.
 local at = 12
+for _ = 1, 2 do at = at + 1 + tonumber(ARGV[at]) end
+for i = at + 1, at + tonumber(ARGV[at]) do
+  local state = redis.call("HGET", steers, ARGV[i])
+  if not state or state == "withdrawn" then return {"withdrawn"} end
+end
+at = 12
 local function list()
   local first = at + 1
   at = first + tonumber(ARGV[at])

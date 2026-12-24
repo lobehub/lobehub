@@ -2,11 +2,14 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
 const asked = "system: Be brief.\nuser: hi\nassistant:  +1\ntool: "
@@ -184,6 +187,68 @@ func TestAStopWhileTheEndIsStored(t *testing.T) {
 			w.engine()
 			w.finished("done", "done")
 			w.is(`"done"`, `SELECT content FROM messages WHERE id = 'a1'`)
+		})
+	}
+}
+
+// Whoever took a message back in time does not find it in the conversation.
+func TestAMessageWithdrawnWhileItJoins(t *testing.T) {
+	const after = asked + "x"
+	for name, one := range map[string]struct {
+		parent string
+		sent   []string
+		want   []string
+	}{
+		"one of two":              {"", []string{"back", "stays"}, []string{after + "\nuser: stays"}},
+		"the only one":            {"", []string{"back"}, []string{after}},
+		"one of two for a child":  {"op0", []string{"back", "stays"}, []string{after, after + "\nassistant: done\nuser: stays"}},
+		"the only one of a child": {"op0", []string{"back"}, []string{after}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			send := func() {
+				for _, id := range one.sent {
+					w.steer(id)
+				}
+			}
+			var sent, withdrawn atomic.Bool
+			w.replies = []reply{says("", `read {}`), says("done")}
+			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+				if one.parent == "" {
+					send()
+					sent.Store(true)
+				}
+				return gives("x")(ctx, r, receive)
+			}
+			if one.parent != "" {
+				w.replies[1] = func(ctx context.Context, r *Request) (*provider.Completion, error) {
+					if !sent.Load() {
+						send()
+						sent.Store(true)
+					}
+					return says("done")(ctx, r)
+				}
+			}
+			// The turn asks this after it read which messages wait.
+			w.allowing = func() {
+				if sent.Load() && withdrawn.CompareAndSwap(false, true) {
+					w.signal("w", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_WithdrawSteer{WithdrawSteer: &loopv1.WithdrawSteer{Id: "back"}}})
+				}
+			}
+			r := w.request()
+			if one.parent != "" {
+				r.Scope.ParentTurnId = &one.parent
+			}
+			w.start(r)
+			w.engine()
+			w.equal(left(w.finished("done", "done")), "")
+			w.equal(withdrawn.Load(), true)
+			w.equal(len(w.requests), 1+len(one.want))
+			for i, want := range one.want {
+				w.equal(w.sent(i+1), want)
+			}
+			w.is(`0`, `SELECT count(*) FROM messages WHERE content LIKE '%back%'`)
+			w.is(fmt.Sprint(len(one.sent)-1), `SELECT count(*) FROM messages WHERE role = 'user' AND id <> 'q'`)
 		})
 	}
 }

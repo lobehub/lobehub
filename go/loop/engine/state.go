@@ -295,9 +295,10 @@ func (t *turn) prepare(last ...Part) error {
 
 // save makes the decided change permanent and then writes it to the database.
 // With current set it fails with ledger.ErrAhead when a signal arrived that the
-// decision has not seen; nothing changed then.
-func (t *turn) save(ctx context.Context, current bool) error {
-	if err := t.prepare(); err != nil {
+// decision has not seen; nothing changed then. Last is recorded only when it
+// succeeds.
+func (t *turn) save(ctx context.Context, current bool, last ...Part) error {
+	if err := t.prepare(last...); err != nil {
 		return err
 	}
 	t.change.Current = current

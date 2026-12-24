@@ -39,7 +39,10 @@ var (
 	ErrLost = errors.New("turn is no longer owned")
 	// ErrAhead means that a signal arrived which the decision has not seen.
 	ErrAhead = errors.New("a newer signal arrived")
-	ErrFull  = errors.New("too many unfinished turns")
+	// ErrWithdrawn means that a steer of the change was withdrawn meanwhile.
+	// Nothing was saved.
+	ErrWithdrawn = errors.New("a message was withdrawn")
+	ErrFull      = errors.New("too many unfinished turns")
 	// ErrOwner means that the turn ID belongs to somebody else's turn.
 	ErrOwner = errors.New("turn belongs to another conversation")
 )

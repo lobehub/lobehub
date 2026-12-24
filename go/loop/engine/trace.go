@@ -112,8 +112,12 @@ func (t *turn) ledTo(phase string, payload any) {
 	if t.record == nil {
 		return
 	}
-	t.Trace.Told = true
-	t.record.Add(Part{Step: t.Trace.Step, Fields: js.Obj("context", js.Obj("payload", payload, "phase", phase))})
+	t.record.Add(t.cause(phase, payload))
+}
+
+func (t *turn) cause(phase string, payload any) Part {
+	t.Trace.Told = t.Trace.Told || t.record != nil
+	return Part{Step: t.Trace.Step, Fields: js.Obj("context", js.Obj("payload", payload, "phase", phase))}
 }
 
 // happened adds an event to the open step.

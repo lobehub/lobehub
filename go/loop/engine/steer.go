@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -26,23 +28,59 @@ type early struct {
 
 // join takes messages that were sent while the turn ran into the conversation,
 // or ends the turn when the first one needs a turn of its own. It reports
-// whether a message joined.
-func (t *turn) join(ctx context.Context) (bool, error) {
+// whether a message joined. Then the turn went on as next says, and is saved.
+func (t *turn) join(ctx context.Context, next func()) (bool, error) {
+	for {
+		batch, err := t.joining(ctx)
+		if err != nil || len(batch) == 0 {
+			return false, err
+		}
+		if err = t.adopt(ctx, batch, next); !errors.Is(err, ledger.ErrWithdrawn) {
+			return true, err
+		}
+	}
+}
+
+// adopt makes one message of the batch and saves it. When somebody withdrew a
+// part of it meanwhile, it fails with ledger.ErrWithdrawn and changes nothing.
+func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) error {
+	state, talk, writes, told := t.state, t.talk, slices.Clone(t.writes), len(t.told)
+	change := t.change
+	change.Set, change.Events = maps.Clone(change.Set), slices.Clip(change.Events)
+
+	message, row := t.joined(batch)
+	t.put(row)
+	t.write(write{Users: []store.UserMessage{message}})
+	for _, steer := range batch {
+		t.change.Adopt = append(t.change.Adopt, steer.GetId())
+	}
+	t.Parent, t.Guard = message.ID, rules.ResetLimits(t.Guard)
+	cause := t.cause("user_input", js.Obj("parentMessageId", message.ID))
+	next()
+	err := t.save(ctx, false, cause)
+	if errors.Is(err, ledger.ErrWithdrawn) {
+		t.state, t.talk, t.writes, t.told, t.change = state, talk, writes, t.told[:told], change
+	}
+	return err
+}
+
+// joining chooses the messages that join now as one.
+func (t *turn) joining(ctx context.Context) ([]*loopv1.Steer, error) {
 	if t.Idle != nil {
 		t.Idle(t.id, nil)
 	}
 	if err := t.hear(ctx); err != nil {
-		return false, err
+		return nil, err
 	}
 	if t.Stop != nil {
-		return false, ErrStopped
+		return nil, ErrStopped
 	}
 	received, err := t.steers(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if t.End == nil && !t.hasNews(received) {
-		return false, nil
+		return nil, nil
 	}
 	var batch []*loopv1.Steer
 	author := ""
@@ -52,12 +90,12 @@ func (t *turn) join(ctx context.Context) (bool, error) {
 		}
 		signal := &loopv1.SignalRequest{}
 		if err = proto.Unmarshal(one.Body, signal); err != nil {
-			return false, err
+			return nil, err
 		}
 		steer := signal.GetSteer()
 		metadata, err := parseObject(steer.GetMetadataJson(), "metadata of a message")
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		from := senderOf(metadata)
 		if len(batch) > 0 && from != author {
@@ -69,20 +107,9 @@ func (t *turn) join(ctx context.Context) (bool, error) {
 		if t.Early != nil {
 			t.end(end{Status: "done", Reason: "done", FinishReason: "queued_message_interrupt"})
 		}
-		return false, nil
+		return nil, nil
 	}
-	if err = t.mayGoOn(ctx); err != nil {
-		return false, err
-	}
-	message, row := t.joined(batch)
-	t.put(row)
-	t.write(write{Users: []store.UserMessage{message}})
-	for _, steer := range batch {
-		t.change.Adopt = append(t.change.Adopt, steer.GetId())
-	}
-	t.Parent, t.Guard = message.ID, rules.ResetLimits(t.Guard)
-	t.ledTo("user_input", js.Obj("parentMessageId", message.ID))
-	return true, nil
+	return batch, t.mayGoOn(ctx)
 }
 
 // hasNews reports whether a message came since the last decision. The previous

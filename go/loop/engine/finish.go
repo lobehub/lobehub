@@ -168,11 +168,9 @@ func (t *turn) finish(ctx context.Context) error {
 		if t.isChild() && t.End.Status == "done" && t.End.FinishReason == "completed" {
 			// Nobody can send this conversation another message afterwards. A
 			// stop leaves it at the end that was decided.
-			if joined, err := t.join(ctx); err != nil && !errors.Is(err, ErrStopped) {
+			joined, err := t.join(ctx, func() { t.End, t.Round, t.Next, t.Begun = nil, nil, asking, false })
+			if joined || err != nil && !errors.Is(err, ErrStopped) {
 				return err
-			} else if joined {
-				t.End, t.Round, t.Next, t.Begun = nil, nil, asking, false
-				return t.save(ctx, false)
 			}
 		}
 		if !t.End.Reported && t.End.Status != "abandoned" && t.End.Interruption.Get("reason") != "human_rejected" {

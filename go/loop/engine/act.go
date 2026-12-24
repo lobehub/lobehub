@@ -323,25 +323,30 @@ func (t *turn) endRound(ctx context.Context) error {
 	}
 	t.Parent = r.Next
 	if !r.Resumed {
-		if _, err := t.join(ctx); err != nil || t.Next != acting {
+		if joined, err := t.join(ctx, t.nextRound); joined || err != nil || t.Next != acting {
 			return err
 		}
 	}
+	t.nextRound()
+	return nil
+}
+
+// nextRound goes on to the next reply.
+func (t *turn) nextRound() {
 	if t.Begun {
 		t.stepped()
 		t.reportCalls()
 	}
 	t.Round, t.Next, t.Begun = nil, asking, false
 	if t.Answer != "" {
-		return nil
+		return
 	}
 	next := t.nextAnswer()
 	if n := len(t.writes); n > 0 && t.writes[n-1].Result != nil && t.writes[n-1].Next == nil {
 		t.writes[n-1].Next = next
-		return nil
+		return
 	}
 	t.write(write{Open: next})
-	return nil
 }
 
 // overBudget ends a turn that cost more than it may.

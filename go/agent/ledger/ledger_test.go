@@ -351,6 +351,17 @@ func TestSteersWaitUntilAdopted(t *testing.T) {
 	waiting("a c")
 	_, err = c.Signals(f.ctx)
 	f.ok(err)
+	// A withdrawal counts whether or not the caller asks for signals, and
+	// nothing of the change happens.
+	for _, id := range []string{"b", "never sent"} {
+		if err = c.Save(f.ctx, Change{Set: map[string][]byte{"state": []byte("no")}, Adopt: []string{"a", id}}); !errors.Is(err, ErrWithdrawn) {
+			t.Fatalf("adopted %q: %v", id, err)
+		}
+	}
+	waiting("a c")
+	if f.db.HExists(f.ctx, l.key("t", "parts"), "state").Val() {
+		t.Fatal("part of a refused change was saved")
+	}
 	f.ok(c.Save(f.ctx, Change{Adopt: []string{"a"}, Current: true}))
 	f.signal(l, withdraw("a"), Conflict, "adopted")
 	// c was read before the state was saved and is still there for the next owner.

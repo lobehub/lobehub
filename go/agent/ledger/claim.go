@@ -226,7 +226,8 @@ type Dispatch struct{ ID, Executor string }
 type Change struct {
 	Set    map[string][]byte
 	Delete []string
-	// Adopt takes steers into the turn. They cannot be withdrawn afterwards.
+	// Adopt takes steers into the turn. They cannot be withdrawn afterwards. One
+	// that was withdrawn before refuses the change.
 	Adopt []string
 	Open  []Dispatch
 	// Events are delivered to the host in order, each until it is confirmed.
@@ -347,6 +348,8 @@ func (c *Claim) retry(ctx context.Context, s *redis.Script, args ...any) ([]any,
 				return nil, ErrLost
 			case "ahead":
 				return nil, ErrAhead
+			case "withdrawn":
+				return nil, ErrWithdrawn
 			}
 			return nil, unexpected(status)
 		}

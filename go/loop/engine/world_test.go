@@ -67,6 +67,7 @@ type world struct {
 	revive bool
 
 	denied    string
+	allowing  func()
 	revoked   []string
 	images    []string
 	refreshed []object
@@ -218,6 +219,9 @@ func (w *world) OnTurnEvent(_ context.Context, event *loopv1.TurnEvent) error {
 }
 
 func (w *world) Allowed(context.Context, *loopv1.StartRequest) (string, error) {
+	if w.allowing != nil {
+		w.allowing()
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.denied, nil
@@ -419,6 +423,8 @@ func (w *world) try(s *loopv1.SignalRequest) ledger.Status {
 		kind.Kind = ledger.Switch
 	case *loopv1.SignalRequest_Steer:
 		kind.Kind, kind.Subject = ledger.Steer, k.Steer.GetId()
+	case *loopv1.SignalRequest_WithdrawSteer:
+		kind.Kind, kind.Subject = ledger.Withdraw, k.WithdrawSteer.GetId()
 	case *loopv1.SignalRequest_FinishEarly:
 		kind.Kind, kind.Subject = ledger.Early, k.FinishEarly.GetEntryId()
 	case *loopv1.SignalRequest_Decision:
