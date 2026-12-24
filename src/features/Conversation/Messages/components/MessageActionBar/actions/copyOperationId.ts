@@ -18,8 +18,12 @@ import { defineAction } from '../defineAction';
  * operation chain, preferring the gateway's server operation id over the local
  * client-generated one. Absent when neither source knows the message.
  */
-const getStampedOperationId = (metadata?: { copied?: boolean; operationId?: unknown } | null) =>
-  !metadata?.copied && typeof metadata?.operationId === 'string' ? metadata.operationId : undefined;
+const getStampedOperationId = (metadata?: { copied?: boolean; operationId?: unknown } | null) => {
+  const id = metadata?.operationId;
+  if (typeof id !== 'string') return;
+  // A Go operation belongs to the topic it ran in, not to a copy of its messages.
+  return metadata?.copied && id.startsWith('op_go_') ? undefined : id;
+};
 
 export const copyOperationIdAction = defineAction({
   key: 'copyOperationId',
