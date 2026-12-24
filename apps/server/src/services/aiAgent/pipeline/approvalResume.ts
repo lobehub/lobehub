@@ -283,14 +283,10 @@ export const claimApprovalResume = async (
   input: ClaimApprovalResumeInput,
 ): Promise<ClaimedApprovalResume> => {
   const {
-    appContext,
     approvalClaim,
-    approvalDecisions,
     parentMessageId,
     providedApprovalResolutionRequestId,
-    providedApprovalSourceOperationId,
     resumeApprovals,
-    resumeParentMessage,
     resumeToolResult,
   } = input;
 

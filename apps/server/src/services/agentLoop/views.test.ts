@@ -26,7 +26,6 @@ vi.mock('./transaction', () => ({
 vi.mock('./delivery', () => ({ viewService: () => ({ getSnapshot: deps.getSnapshot }) }));
 vi.mock('./actionState', () => ({ loadActions: async () => [] }));
 vi.mock('./code/ledger', () => ({ pendingCodeCalls: async () => [] }));
-vi.mock('./external/terminal', () => ({ externalHead: vi.fn() }));
 
 const caller = { workspaceId: 'ws', userId: 'reader' };
 const deployment = {} as LoopDeployment;

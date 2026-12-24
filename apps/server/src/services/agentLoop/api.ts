@@ -16,8 +16,6 @@ import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
 import { ConversationBusy } from './admissionError';
 import { recordBrowserTiming } from './browserTiming';
-import { receiveExternal } from './external/ingress';
-import { externalInput } from './external/wire';
 import { revoked } from './state';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { workspaceDeviceGrant } from './workspaceDevice';
@@ -86,19 +84,6 @@ export const loopHttpApi = router({
         input,
       );
       return invocation;
-    }),
-  external: deviceProcedure
-    .use(withScopedPermission('message:create'))
-    .input(z.object({ turnId: id, body: externalInput }))
-    .mutation(async ({ ctx, input }) => {
-      const { deviceId } = input.body;
-      const device = ctx.workspaceId
-        ? await ctx.deviceModel.findWorkspaceDeviceById(deviceId)
-        : await ctx.deviceModel.findPersonalByDeviceId(deviceId);
-      if (!device || device.userId !== ctx.userId) revoked();
-      await assertDeviceOperable(ctx, deviceId, 'stream a delegated agent');
-      await assertDeviceExecAllowed(ctx, deviceId);
-      return receiveExternal(ctx.serverDB, requireLoopDeployment(), input.turnId, ctx, input.body);
     }),
   ticket: deviceProcedure.input(ticket).mutation(async ({ ctx, input }) => {
     const config = requireLoopDeployment();

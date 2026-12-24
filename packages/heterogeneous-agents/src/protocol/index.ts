@@ -27,7 +27,6 @@ export {
   lobeHubCliSkillDescription,
 } from './lobeHubCliGuide';
 export { INHERITED_RUN_IDENTITY_ENV_KEYS, stripInheritedRunIdentity } from './runIdentityEnv';
-export { redactSignedDownloads } from './signedDownloads';
 export const HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV = 'LOBEHUB_HETERO_EXEC_INHERIT_PROCESS_GROUP';
 export {
   buildHeterogeneousPrompt,

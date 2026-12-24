@@ -203,7 +203,7 @@ export class HeterogeneousPersistenceHandler {
     // their operation state in memory, so without an explicit resync they would
     // keep appending later-step chunks to the PREVIOUS assistant row. Only resync
     // when the incoming batch advances beyond the step this instance has seen.
-    if (!this.deps.delegated && batchMaxStepIndex > state.lastStepIndex) {
+    if (batchMaxStepIndex > state.lastStepIndex) {
       rehydratedAssistantId =
         (await syncAssistantPointerForAdvancedStep(this.deps, state, refreshSpine)) ??
         rehydratedAssistantId;
@@ -248,7 +248,7 @@ export class HeterogeneousPersistenceHandler {
 
     for (const event of params.events) {
       const key = eventKey(event);
-      if (!this.deps.delegated && state.processedKeys.has(key)) {
+      if (state.processedKeys.has(key)) {
         log('skip duplicate event %s op=%s', key, state.operationId);
         continue;
       }
@@ -280,7 +280,6 @@ export class HeterogeneousPersistenceHandler {
     // splice (never appends it). Acking a resync now would be wrong: the batch's
     // events are already latched as processed, so a resend would be skipped whole.
     if ((state.main.resyncSnapshots ?? []).length > 0) {
-      if (this.deps.delegated) throw new Error('Splice baseline changed');
       console.warn(
         '[hetero-ingest] splice snapshot gap after pre-check, skipped op=%s channels=%s',
         state.operationId,
@@ -503,16 +502,6 @@ export class HeterogeneousPersistenceHandler {
   // ─── Event dispatch ──────────────────────────────────────────────────────
 
   private async handleEvent(state: OperationState, event: AgentStreamEvent): Promise<void> {
-    if (this.deps.delegated) {
-      // External progress is not a user command or a permission grant.
-      if (event.type === 'agent_intervention_response' || event.type === 'caller_tool_response')
-        throw new Error('Unsupported delegated control event');
-      if (
-        event.type === 'step_complete' &&
-        (isPermissionModeReport(event.data) || isCollaborationModeReport(event.data))
-      )
-        return;
-    }
     if (isSteerReplay(event)) {
       await this.consumeSteer(state, event.data.uuid);
       return;
@@ -546,16 +535,12 @@ export class HeterogeneousPersistenceHandler {
   private async consumeSteer(state: OperationState, messageId: string): Promise<void> {
     const steer = await consumeHeteroSteer(this.deps.messageModel, {
       agentId: state.agentId,
-      ...(this.deps.delegated && { delegated: true }),
       messageId,
       operationId: state.operationId,
       parentId: state.main.lastSpineMessageId,
       threadId: state.threadId,
       topicId: state.topicId,
     });
-    // A delegated producer can only acknowledge an issued delivery. It may
-    // neither point at another user row nor supply a new message body.
-    if (!steer && this.deps.delegated) throw new Error('Unknown delegated steer');
     if (!steer) return;
 
     state.main = { ...state.main, lastSpineMessageId: steer.id };
@@ -596,14 +581,7 @@ export class HeterogeneousPersistenceHandler {
         // next turn to spawn a fresh CC session and drop all `--resume` history.
         // Writing it here makes resume survive abandon. The terminal service
         // path may still overwrite it after verifying topic ownership.
-        if (this.deps.delegated) {
-          // The initial provider event may contain only its native session id.
-          // Persist it even when no text follows in this transaction.
-          await this.deps.messageModel.updateMetadata(state.main.currentAssistantId, {
-            heteroSessionId: sid,
-            operationId: state.operationId,
-          });
-        } else await this.persistSessionId(state, sid);
+        await this.persistSessionId(state, sid);
       }
     }
 
@@ -613,14 +591,6 @@ export class HeterogeneousPersistenceHandler {
     }
 
     const { intents, state: next } = reduceMainAgent(state.main, event, this.mainReduceCtx(state));
-    if (this.deps.delegated) {
-      // A token may span more than one source event. Protect the joined
-      // value before either a turn boundary or a periodic flush can store it.
-      const { scrubText } = this.deps.delegated;
-      if (next.accContent !== state.main.accContent) next.accContent = scrubText(next.accContent);
-      if (next.accReasoning !== state.main.accReasoning)
-        next.accReasoning = scrubText(next.accReasoning);
-    }
 
     for (const intent of intents) {
       if ('threadId' in intent) {

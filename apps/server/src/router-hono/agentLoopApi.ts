@@ -251,11 +251,6 @@ app.post('/device/mcp', bodyLimit({ maxSize: 4096 }), async (c) => {
   c.header('Cache-Control', 'no-store');
   return c.json(await (await caller(c)).deviceMcp(await c.req.json()));
 });
-app.post('/turns/:turnId/external', bodyLimit({ maxSize: 640 * 1024 }), async (c) =>
-  c.json(
-    await (await caller(c)).external({ turnId: c.req.param('turnId'), body: await c.req.json() }),
-  ),
-);
 for (const kind of ['device', 'terminal'] as const) {
   app.post('/tickets/' + kind, async (c) =>
     c.json(await (await caller(c)).ticket(ticket.parse({ ...(await c.req.json()), kind }))),

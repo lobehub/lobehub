@@ -20,7 +20,6 @@ import { cancelDeadline } from './deadlines';
 import { enqueue } from './delivery';
 import { expireTools, listTurnTools } from './execution/toolRequests';
 import { releaseWait } from './execution/waits';
-import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { ownUsage, rollup } from './operationUsage';
 import { closedByHost, conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
@@ -83,10 +82,7 @@ export async function writeOutcome(
   const failed = !!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason);
   const stopped = !!state.stopRequested || ['stopped', 'cancelled'].includes(result.finishReason);
   const status = stopped ? 'interrupted' : failed ? 'error' : 'done';
-  const external = state.external
-    ? await finishExternal(turn, result, status === 'done')
-    : undefined;
-  const usage = external?.usage ?? (evidence ? evidence.usage : parseUsage(result.usage));
+  const usage = evidence ? evidence.usage : parseUsage(result.usage);
   let context: LoopContext | undefined;
   let contextJson: string | undefined;
   if (result.contextJson) {
@@ -144,7 +140,7 @@ export async function writeOutcome(
   finished.pendingCount = tools.filter((t) =>
     ['pending', 'approved', 'claimed'].includes(t.status),
   ).length;
-  const own = ownUsage(turn, result, evidence, tools, usage, external);
+  const own = ownUsage(turn, result, evidence, tools, usage);
   const totals = await rollup(db, row, own.usage, own.cost);
   const completionReason =
     status === 'done' && isCappedCompletionReason(result.finishReason)
@@ -162,9 +158,14 @@ export async function writeOutcome(
         : status === 'done' && finished.pendingCount > 0 && !result.outputText
           ? 'waiting_for_human'
           : status;
-    finished.tailMessageId =
-      external?.tailId ??
-      (await persistHistory(turn, result, plan, evidence, error, tools.length > 0));
+    finished.tailMessageId = await persistHistory(
+      turn,
+      result,
+      plan,
+      evidence,
+      error,
+      tools.length > 0,
+    );
   }
   finished.summaryJson = JSON.stringify({
     agentId: row.agentId,
@@ -262,8 +263,7 @@ export async function writeOutcome(
         totalToolCalls: totals.toolCalls,
         totalCost: totals.totalCost,
       });
-    if (!state.accessRevoked && (status === 'done' || state.external))
-      await enqueue(db, row.id, finished, 'followUp');
+    if (!state.accessRevoked && status === 'done') await enqueue(db, row.id, finished, 'followUp');
     await enqueue(db, row.id, finished, 'final');
   }
   if (state.branchId)

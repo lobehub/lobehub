@@ -24,7 +24,7 @@ import {
   RegisterResponseSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { type Plan, VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { type Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { normalizeExecutionError } from '../toolExecution/normalizeExecutionError';
 import { checkParents, validateGroup } from './actionDependencies';
@@ -49,8 +49,6 @@ import {
   registerTools,
   unresolved,
 } from './execution/toolRequests';
-import { verifyDelegation } from './external/plan';
-import { validateExternalReceipt } from './external/terminal';
 import { FileVersionBatch, requireResourceVersion } from './fileVersion';
 import { appendCommand } from './inbox';
 import { evaluateIntervention } from './intervention';
@@ -197,24 +195,9 @@ export async function prepareRegistration(
   await assertStillAuthorized(turn);
   const { plan, sources, previous } = await refreshedPlan(turn);
   if (proposals.length > TOOL_CALL_BURST_LIMIT) invalid();
-  if (state.external) {
-    if (
-      proposals.length !== 1 ||
-      proposals[0].iterationNo !== 1 ||
-      proposals[0].target !== state.external.deviceId ||
-      !plan.budget ||
-      proposals[0].deadlineMs > plan.budget.deadlineMs
-    )
-      revoked();
-    verifyDelegation(plan, row.id, proposals[0].call);
-    if ((await registeredTools(db, row.id)).length) reused();
-  } else if (plan.delegatedCall) revoked();
   if (!versions || !plan.versions) invalid();
   // The worker can hold an older plan than this one. Each call names the exact
   // definition the model saw, so only calls to a replaced tool are affected.
-  // A delegate keeps the plan it was started with.
-  if (state.external && encode(VersionsSchema, versions) !== encode(VersionsSchema, plan.versions))
-    fenced();
   const writes: Array<{
     index: number;
     tool: (typeof plan.tools)[number];
@@ -498,7 +481,6 @@ export async function claim(
   )
     return refused(stored);
   const definition = plan.tools.find((item) => item.name === proposal.call?.name);
-  if (state.external) verifyDelegation(plan, row.id, proposal.call);
   if (
     !definition ||
     (request.dispatchId && request.dispatchId !== proposal.dispatchId) ||
@@ -514,7 +496,7 @@ export async function claim(
     (stored.executor === 'device' && !(await deviceAllowed(turn, config, plan, proposal))) ||
     !(await visitorAccess(turn, definition, sources)).allowed
   ) {
-    if (state.external || stored.status !== 'approved') revoked();
+    if (stored.status !== 'approved') revoked();
     // Only this call lost its access. Close it, or it would stay open for a day.
     const [closed] = await expireAction(turn, [stored.id], {
       mode: 'all',
@@ -571,9 +553,7 @@ export async function claim(
     (stored.executor === 'child'
       ? childTime(proposal.call!.argumentsJson)
       : executionTime(definition, proposal.call?.argumentsJson));
-  const expiresAt = new Date(
-    state.external && plan.budget ? Math.min(limit, Number(plan.budget.deadlineMs)) : limit,
-  );
+  const expiresAt = new Date(limit);
   const updated = await changeTool(
     db,
     stored.id,
@@ -840,10 +820,9 @@ export async function record(
   result?: KeptResult,
 ) {
   const { db, row, state } = turn;
-  const { dispatchId, receiptId, status, resultJson } = receipt;
+  const { dispatchId, receiptId, status } = receipt;
   const digest = receiptDigest(stored, receipt);
   if (stored.ownerTurn !== row.id) fenced();
-  if (state.external) await validateExternalReceipt(turn, dispatchId, status, resultJson);
   if (stored.receipt) {
     if (stored.digest !== digest) reused();
     await finishToolCard(turn, stored, decode(ReceiptSchema, stored.receipt), !!app || stagedApp);

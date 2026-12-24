@@ -210,7 +210,6 @@ async function compile(
     state.generation,
     state.causeId,
     profile.supported,
-    undefined,
     profile.gateway,
   );
   plan.budget!.deadlineMs = BigInt(deadline);
