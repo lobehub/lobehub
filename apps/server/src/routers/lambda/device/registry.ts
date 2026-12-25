@@ -15,10 +15,8 @@ import {
   workingDirConfigSchema,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import debug from 'debug';
 import { z } from 'zod';
 
-import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
@@ -33,45 +31,11 @@ import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAg
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { clientIdentitySourceSchema, toRegistrationError } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { loadManagedPhases, MANAGED_PHASES_TIMEOUT_MS } from './managedPhases';
 import { readOwnDeviceQuota, withOwnDeviceSlot } from './ownDeviceLimit';
 import { deviceProcedure } from './procedures';
 
-const log = debug('lobe-server:device-registry');
-
-/** How long the device list waits for managed device phases. */
-export const MANAGED_PHASES_TIMEOUT_MS = 3000;
-
-/**
- * Phases of the managed cloud devices in one pool of the device list. Asks the
- * provider only when the pool holds a managed row, so a list without managed
- * devices makes no provider call. A provider failure or a reply slower than
- * {@link MANAGED_PHASES_TIMEOUT_MS} leaves the phases unknown: the list must
- * still load, and a managed device then reads like any other offline device.
- */
-const loadManagedPhases = async (
-  rows: { identitySource: string }[],
-  scope: { userId: string; workspaceId?: string },
-): Promise<Record<string, ManagedDevicePhase>> => {
-  if (!rows.some(isManagedCloudDevice)) return {};
-  if (!(await managedDeviceProvider.isAvailable())) return {};
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Record<string, ManagedDevicePhase>>((resolve) => {
-    timer = setTimeout(() => {
-      log('listStates timed out for scope=%o', scope);
-      resolve({});
-    }, MANAGED_PHASES_TIMEOUT_MS);
-  });
-
-  try {
-    return await Promise.race([managedDeviceProvider.listStates(scope), timeout]);
-  } catch (error) {
-    log('listStates failed for scope=%o: %O', scope, error);
-    return {};
-  } finally {
-    clearTimeout(timer);
-  }
-};
+export { MANAGED_PHASES_TIMEOUT_MS };
 
 /**
  * Display info for the members behind a set of running topics. The ids come

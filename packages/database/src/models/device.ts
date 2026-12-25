@@ -416,6 +416,41 @@ export class DeviceModel {
   };
 
   /**
+   * Other members' PRIVATE devices in the current workspace. For admin/owner
+   * quota management only: the router enforces `requireWorkspaceRole('admin')`
+   * and strips every identifying field before returning the redacted summary.
+   * Never call from ordinary device-list or picker paths.
+   */
+  queryWorkspaceOtherPrivateDevices = async (): Promise<DeviceItem[]> => {
+    if (!this.workspaceId) return [];
+    return this.db.query.devices.findMany({
+      orderBy: [desc(devices.lastSeenAt)],
+      where: and(
+        eq(devices.workspaceId, this.workspaceId),
+        eq(devices.visibility, 'private'),
+        ne(devices.userId, this.userId),
+      ),
+    });
+  };
+
+  /**
+   * Look up one of another member's PRIVATE workspace devices by its DB row
+   * UUID (`devices.id`). For admin/owner removal only: the router enforces
+   * `requireWorkspaceRole('admin')` and never exposes the gateway `deviceId`.
+   */
+  findWorkspaceOtherPrivateDeviceById = async (id: string): Promise<DeviceItem | undefined> => {
+    if (!this.workspaceId) return undefined;
+    return this.db.query.devices.findFirst({
+      where: and(
+        eq(devices.id, id),
+        eq(devices.workspaceId, this.workspaceId),
+        eq(devices.visibility, 'private'),
+        ne(devices.userId, this.userId),
+      ),
+    });
+  };
+
+  /**
    * A single workspace device by id, scoped to the current workspace and the
    * caller's visibility — another member's private device resolves to
    * `undefined`, exactly like a device that doesn't exist, so every write path

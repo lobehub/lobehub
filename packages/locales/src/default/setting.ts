@@ -4854,6 +4854,18 @@ When I am ___, I need ___
   'workspaceSetting.devices.sections.own': 'Self-hosted devices',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
+  'workspaceSetting.devices.private.cloudTitle': 'Private cloud machine',
+  'workspaceSetting.devices.private.noticeDesc':
+    'Only the owner can view hostname, directories, and activity. You can remove it from the workspace to free up a slot.',
+  'workspaceSetting.devices.private.noticeTitle': 'Details hidden for privacy',
+  'workspaceSetting.devices.private.removeCloudConfirmDesc':
+    "This permanently deletes {{name}}'s private cloud machine. You cannot undo this.",
+  'workspaceSetting.devices.private.removeCloudConfirmTitle':
+    "Remove {{name}}'s private cloud machine?",
+  'workspaceSetting.devices.private.removeConfirmDesc':
+    "This disconnects the device from this workspace and frees its slot. It won't affect the member's personal devices.",
+  'workspaceSetting.devices.private.removeConfirmTitle': "Remove {{name}}'s private device?",
+  'workspaceSetting.devices.private.title': 'Private device',
   'workspaceSetting.devices.readonlyHint':
     'Only the member who enrolled this device or a workspace owner can rename or remove it.',
   'workspaceSetting.devices.readonlyHintPublic':

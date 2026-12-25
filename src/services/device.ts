@@ -38,6 +38,16 @@ class DeviceService {
     return lambdaClient.device.listDevices.query();
   }
 
+  /** Redacted list of other members' private devices in the active workspace (admin/owner only). */
+  listWorkspacePrivateDevices() {
+    return lambdaClient.device.listWorkspacePrivateDevices.query();
+  }
+
+  /** Remove another member's private workspace device by its opaque row id (admin/owner only). */
+  removeWorkspacePrivateDevice(id: string) {
+    return lambdaClient.device.removeWorkspacePrivateDevice.mutate({ id });
+  }
+
   /** Update user-editable device fields (defaultCwd / friendlyName / workingDirs). */
   updateDevice(input: Parameters<DeviceClient['updateDevice']['mutate']>[0]) {
     // Personal devices remain editable while the UI has an active workspace.

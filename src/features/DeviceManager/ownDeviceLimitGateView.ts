@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, WorkspacePrivateDeviceItem } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
 
 export interface OwnDeviceLimitGateView {
@@ -10,6 +10,7 @@ export interface OwnDeviceLimitGateView {
   hiddenWorkspaceDevices: number;
   isOverLimit: boolean;
   ownDevices: DeviceListItem[];
+  privateOwnDevices: WorkspacePrivateDeviceItem[];
   removeCount: number;
   removeHeadingKey:
     'devices.ownQuota.gate.removeHeading' | 'devices.ownQuota.gate.removeManyHeading';
@@ -20,26 +21,35 @@ export interface OwnDeviceLimitGateView {
  * Pure view-model for the full-quota decision gate inside `DeviceConnectModal`:
  * filters the device list to the occupied own-device pool, computes how many
  * removals free a slot when grandfathered devices exceed the plan cap, and
- * counts private workspace devices owned by other members that the list hides.
+ * counts private workspace devices owned by other members that the list still
+ * hides (for non-admin members; admins receive redacted entries in
+ * `privateOwnDevices`).
  */
 export const deriveOwnDeviceLimitGateView = ({
   allDevices,
   count,
   limit,
+  privateDevices,
   scope,
 }: {
   allDevices?: DeviceListItem[];
   count: number;
   limit: number;
+  privateDevices?: WorkspacePrivateDeviceItem[];
   scope: 'personal' | 'workspace';
 }): OwnDeviceLimitGateView => {
   const isWorkspace = scope === 'workspace';
   const ownDevices = (allDevices ?? []).filter(
     (device) => device.scope === scope && !isManagedCloudDevice(device),
   );
+  const privateOwnDevices = isWorkspace
+    ? (privateDevices ?? []).filter((device) => !device.isManaged)
+    : [];
   const isOverLimit = count > limit;
   const removeCount = Math.max(1, count - limit + 1);
-  const hiddenWorkspaceDevices = isWorkspace ? Math.max(0, count - ownDevices.length) : 0;
+  const hiddenWorkspaceDevices = isWorkspace
+    ? Math.max(0, count - ownDevices.length - privateOwnDevices.length)
+    : 0;
 
   return {
     descKey: isWorkspace
@@ -52,6 +62,7 @@ export const deriveOwnDeviceLimitGateView = ({
     hiddenWorkspaceDevices,
     isOverLimit,
     ownDevices,
+    privateOwnDevices,
     removeCount,
     removeHeadingKey: isOverLimit
       ? 'devices.ownQuota.gate.removeManyHeading'

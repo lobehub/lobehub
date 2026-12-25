@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, WorkspacePrivateDeviceItem } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -91,5 +91,49 @@ describe('useDeviceListFilter', () => {
       result.current.setVisibilityFilter('private');
     });
     expect(result.current.emptyKind).toBe('visibility');
+  });
+
+  it('includes other members redacted private devices in counts, visibility filters, and search', () => {
+    const privateDevices: WorkspacePrivateDeviceItem[] = [
+      {
+        enroller: { avatar: null, fullName: 'Alice', userId: 'u1', username: 'alice' },
+        id: 'p-own-1',
+        isManaged: false,
+        lastSeen: '2026-12-20T00:00:00.000Z',
+        online: true,
+        platform: 'darwin',
+      },
+      {
+        enroller: { avatar: null, fullName: 'Bob', userId: 'u2', username: 'bob' },
+        id: 'p-cloud-1',
+        isManaged: true,
+        lastSeen: '2026-12-19T00:00:00.000Z',
+        online: false,
+        platform: 'linux',
+      },
+    ];
+
+    const { result } = renderHook(() =>
+      useDeviceListFilter([devices[0]], { privateDevices, visibility: true }),
+    );
+
+    expect(result.current.totalCount).toBe(3);
+    expect(result.current.managedCount).toBe(1);
+    expect(result.current.visibleCount).toBe(3);
+    expect(result.current.privateOwnDevices.map((d) => d.id)).toEqual(['p-own-1']);
+    expect(result.current.privateManagedDevices.map((d) => d.id)).toEqual(['p-cloud-1']);
+
+    // Public-only filter hides redacted private devices.
+    act(() => result.current.setVisibilityFilter('workspace'));
+    expect(result.current.visiblePrivateDevices).toEqual([]);
+    expect(result.current.visibleCount).toBe(1);
+
+    // Private-only filter shows redacted private devices and supports searching by member name.
+    act(() => result.current.setVisibilityFilter('private'));
+    expect(result.current.visiblePrivateDevices).toHaveLength(2);
+
+    act(() => result.current.setKeyword('alice'));
+    expect(result.current.privateOwnDevices.map((d) => d.id)).toEqual(['p-own-1']);
+    expect(result.current.privateManagedDevices).toEqual([]);
   });
 });

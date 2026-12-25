@@ -1,10 +1,11 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, WorkspacePrivateDeviceItem } from '@lobechat/types';
 import { Button, confirmModal, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import dayjs from 'dayjs';
 import { ChevronRightIcon, InfoIcon, LaptopIcon, ServerIcon, Trash2Icon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +27,11 @@ import { unbindFixedAgent } from './unbindFixedAgent';
 import { useCanEditDevice } from './useCanEditDevice';
 import { useDeviceActivityText } from './useDeviceActivityText';
 import { useDeviceCardMutations } from './useDeviceCardMutations';
+import {
+  useCanManageWorkspacePrivateDevices,
+  useRemoveWorkspacePrivateDevice,
+  useWorkspacePrivateDevices,
+} from './useWorkspacePrivateDevices';
 
 const styles = stylex.create({
   chevron: {
@@ -223,6 +229,61 @@ const OccupiedDeviceRow = memo<OccupiedDeviceRowProps>(
 
 OccupiedDeviceRow.displayName = 'OccupiedDeviceRow';
 
+interface OccupiedPrivateDeviceRowProps {
+  device: WorkspacePrivateDeviceItem;
+  divided: boolean;
+  onRemove: (device: WorkspacePrivateDeviceItem) => void;
+  removing: boolean;
+}
+
+const OccupiedPrivateDeviceRow = memo<OccupiedPrivateDeviceRowProps>(
+  ({ device, divided, onRemove, removing }) => {
+    const { t } = useTranslation('setting');
+    const enrollerName =
+      device.enroller.fullName ||
+      device.enroller.username ||
+      t('workspaceSetting.devices.unknownEnroller');
+    const activityText = device.online
+      ? t('devices.status.online')
+      : t('devices.lastSeen', { time: dayjs(device.lastSeen).fromNow() });
+
+    return (
+      <div {...stylex.props(styles.deviceRow, divided && styles.deviceRowDivided)}>
+        <span {...stylex.props(styles.deviceIcon)}>
+          {getDeviceIcon(device.platform, ICON_SIZE.md)}
+        </span>
+        <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+          <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+            <Text ellipsis fontSize={13} weight={500}>
+              {t('workspaceSetting.devices.private.title')}
+            </Text>
+            <PrivateLockIcon />
+            <Text ellipsis fontSize={12} type={'secondary'}>
+              {enrollerName}
+            </Text>
+          </Flexbox>
+          <Text ellipsis fontSize={12} type={'secondary'}>
+            <PresenceDot live={device.online} />{' '}
+            <span style={{ marginInlineStart: 4 }}>{activityText}</span>
+          </Text>
+        </Flexbox>
+        <Button
+          disabled={removing}
+          icon={<Icon icon={Trash2Icon} />}
+          loading={removing}
+          size={'small'}
+          variant={'outline'}
+          onClick={() => onRemove(device)}
+        >
+          {t('devices.actions.remove')}
+        </Button>
+      </div>
+    );
+  },
+);
+
+OccupiedPrivateDeviceRow.displayName = 'OccupiedPrivateDeviceRow';
+
 interface OwnDeviceLimitGateProps {
   /** Connection wizard shown inside the collapsible reconnect fallback. */
   connectSteps: ReactNode;
@@ -249,13 +310,30 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
     const [removingDeviceId, setRemovingDeviceId] = useState<string>();
 
     const { data: allDevices } = useDeviceList();
+    const isWorkspaceAdminOrOwner = useCanManageWorkspacePrivateDevices();
+    const canManagePrivateDevices = isWorkspace && isWorkspaceAdminOrOwner;
+    const { data: privateDevices } = useWorkspacePrivateDevices(canManagePrivateDevices);
     const canEdit = useCanEditDevice();
     const { removeDevice } = useDeviceCardMutations(scope);
+    const removePrivateDevice = useRemoveWorkspacePrivateDevice();
     const gatewayDeviceInfo = useElectronStore((s) => s.gatewayDeviceInfo);
     const currentDeviceId = !isWorkspace && isDesktop ? gatewayDeviceInfo?.deviceId : undefined;
 
-    const { descKey, hiddenWorkspaceDevices, ownDevices, removeCount, removeHeadingKey, titleKey } =
-      deriveOwnDeviceLimitGateView({ allDevices, count, limit, scope });
+    const {
+      descKey,
+      hiddenWorkspaceDevices,
+      ownDevices,
+      privateOwnDevices,
+      removeCount,
+      removeHeadingKey,
+      titleKey,
+    } = deriveOwnDeviceLimitGateView({
+      allDevices,
+      count,
+      limit,
+      privateDevices: canManagePrivateDevices ? privateDevices : undefined,
+      scope,
+    });
 
     const executeRemove = (device: DeviceListItem) => {
       setRemovingDeviceId(device.deviceId);
@@ -270,6 +348,37 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
         .finally(() => {
           setRemovingDeviceId((current) => (current === device.deviceId ? undefined : current));
         });
+    };
+
+    const executeRemovePrivate = (device: WorkspacePrivateDeviceItem) => {
+      setRemovingDeviceId(device.id);
+      void removePrivateDevice
+        .mutateAsync({ id: device.id })
+        .then(() => {
+          if (count - 1 < limit) onSlotFreed?.();
+        })
+        .catch(() => {
+          // `useRemoveWorkspacePrivateDevice` already surfaces localized error toasts.
+        })
+        .finally(() => {
+          setRemovingDeviceId((current) => (current === device.id ? undefined : current));
+        });
+    };
+
+    const handleRemovePrivate = (device: WorkspacePrivateDeviceItem) => {
+      const enrollerName =
+        device.enroller.fullName ||
+        device.enroller.username ||
+        t('workspaceSetting.devices.unknownEnroller');
+      confirmModal({
+        content: t('workspaceSetting.devices.private.removeConfirmDesc', { name: enrollerName }),
+        okButtonProps: { danger: true },
+        okText: t('devices.actions.remove'),
+        onOk: () => {
+          executeRemovePrivate(device);
+        },
+        title: t('workspaceSetting.devices.private.removeConfirmTitle', { name: enrollerName }),
+      });
     };
 
     const confirmRemove = (device: DeviceListItem) => {
@@ -341,7 +450,7 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
           </div>
         </div>
 
-        {(ownDevices.length > 0 || hiddenWorkspaceDevices > 0) && (
+        {(ownDevices.length > 0 || privateOwnDevices.length > 0 || hiddenWorkspaceDevices > 0) && (
           <Flexbox gap={8}>
             <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
               <Text fontSize={13} type={'secondary'} weight={500}>
@@ -349,7 +458,7 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
               </Text>
             </Flexbox>
 
-            {ownDevices.length > 0 && (
+            {(ownDevices.length > 0 || privateOwnDevices.length > 0) && (
               <div {...stylex.props(styles.deviceList)}>
                 {ownDevices.map((device, index) => (
                   <OccupiedDeviceRow
@@ -360,6 +469,15 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
                     key={device.deviceId}
                     removing={removingDeviceId === device.deviceId}
                     onRemove={handleRemove}
+                  />
+                ))}
+                {privateOwnDevices.map((device, index) => (
+                  <OccupiedPrivateDeviceRow
+                    device={device}
+                    divided={ownDevices.length > 0 || index > 0}
+                    key={device.id}
+                    removing={removingDeviceId === device.id}
+                    onRemove={handleRemovePrivate}
                   />
                 ))}
               </div>

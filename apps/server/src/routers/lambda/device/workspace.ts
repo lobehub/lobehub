@@ -1,5 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
+import type { WorkspacePrivateDeviceItem } from '@lobechat/types';
+import { isHiddenBrainDevice, isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -11,6 +12,7 @@ import {
   wsProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { DeviceModel, WorkspaceDevicePrivateConflictError } from '@/database/models/device';
+import { UserModel } from '@/database/models/user';
 import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -27,6 +29,7 @@ import {
   toRegistrationError,
 } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { loadManagedPhases } from './managedPhases';
 import { assertOwnDeviceSlot, withOwnDeviceSlot } from './ownDeviceLimit';
 
 /**
@@ -54,6 +57,66 @@ const assertDeviceNotBoundToFixedAgent = async (
  * viewers must not pass — `wsProcedure` alone only checks membership.
  */
 const wsWritableProcedure = wsProcedure.use(requireWorkspaceRole('member'));
+
+/**
+ * Workspace-admin gate: membership + at least `admin` role (`admin` or `owner`).
+ * Used for redacted visibility and cleanup of other members' private devices.
+ */
+const wsAdminProcedure = wsProcedure.use(requireWorkspaceRole('admin'));
+
+/**
+ * Teardown shared by `removeWorkspaceDevice` and `removeWorkspacePrivateDevice`:
+ * refuses removal while a public agent pins the device, disconnects a live
+ * self-hosted socket before deleting the row (never leaving an unregistered
+ * ghost), deletes the DB row with its environment instances, and notifies the
+ * managed cloud provider when applicable.
+ */
+const teardownWorkspaceDevice = async (params: {
+  ctx: { serverDB: LobeChatDatabase; userId: string; workspaceId: string };
+  model: DeviceModel;
+  row: { deviceId: string; identitySource: string };
+}): Promise<void> => {
+  const { ctx, model, row } = params;
+  await assertDeviceNotBoundToFixedAgent(model, row.deviceId);
+  // A managed cloud device skips the unenroll handshake. Its agent does not
+  // handle the unenroll RPC, so it would never acknowledge. Deleting the row
+  // reports the removal to the deployment, which retires the device and its
+  // credentials, so it cannot reconnect as a ghost.
+  if (!isManagedCloudDevice(row)) {
+    // Tell a live device to drop its workspace connection and stop
+    // auto-reconnecting, so removal doesn't leave an online ghost. For most
+    // rows this stays best-effort — an offline device simply stops resolving.
+    const unenrolled = await deviceGateway.unenrollWorkspace({
+      deviceId: row.deviceId,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    });
+    // Never delete the row under a still-live socket that did not acknowledge
+    // the unenroll (old client without the handler, RPC error): for a PRIVATE
+    // row that would resurface the machine to other members (the row is the
+    // only thing `queryWorkspaceHiddenDeviceIds` hides it by), and for ANY row
+    // it leaves an unregistered ghost that members can still dispatch to yet
+    // can no longer remove — there is no row left to delete. Fail the removal
+    // while the socket is demonstrably alive; a dead socket can't ghost, so an
+    // offline device still deletes fine.
+    if (!unenrolled.success) {
+      const online = await deviceGateway.queryDeviceList(ctx.userId, ctx.workspaceId);
+      if (online.some((d) => d.deviceId === row.deviceId)) {
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message:
+            'The device is still connected but did not acknowledge the unenroll — retry once it has disconnected or updated its client.',
+        });
+      }
+    }
+  }
+  const removed = await new DeviceDeletionRepository(
+    ctx.serverDB,
+    ctx.userId,
+    ctx.workspaceId,
+  ).deleteWorkspaceDevice(row.deviceId);
+  await reportManagedDevicesRemoved(removed);
+};
 
 export const workspaceRouter = router({
   /**
@@ -413,6 +476,66 @@ export const workspaceRouter = router({
       return { success: true };
     }),
   /**
+   * Redacted list of OTHER members' private devices in this workspace, for
+   * workspace owners and admins managing quota and stale enrollments. Never
+   * returns the machine's name, hostname, gateway `deviceId`, working dirs,
+   * metadata, or live channel details — only the opaque row UUID, owner,
+   * managed flag, coarse platform, and liveness.
+   */
+  listWorkspacePrivateDevices: wsAdminProcedure
+    .use(serverDatabase)
+    .query(async ({ ctx }): Promise<WorkspacePrivateDeviceItem[]> => {
+      const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
+      const rows = (await model.queryWorkspaceOtherPrivateDevices()).filter(
+        (d) => !isHiddenBrainDevice(d),
+      );
+      if (rows.length === 0) return [];
+
+      const enrollerIds = [...new Set(rows.map((d) => d.userId))];
+      const [enrollerRows, onlineList, phases] = await Promise.all([
+        UserModel.findByIds(ctx.serverDB, enrollerIds),
+        deviceGateway.queryDeviceList(ctx.userId, ctx.workspaceId),
+        loadManagedPhases(rows, { userId: ctx.userId, workspaceId: ctx.workspaceId }),
+      ]);
+
+      const enrollerById = new Map(
+        enrollerRows.map((u) => [
+          u.id,
+          {
+            avatar: u.avatar ?? null,
+            fullName: u.fullName ?? null,
+            userId: u.id,
+            username: u.username ?? null,
+          },
+        ]),
+      );
+      const onlineIds = new Set(onlineList.map((d) => d.deviceId));
+
+      return rows
+        .map((d): WorkspacePrivateDeviceItem => {
+          const managedPhase = phases[d.deviceId];
+          return {
+            enroller: enrollerById.get(d.userId) ?? {
+              avatar: null,
+              fullName: null,
+              userId: d.userId,
+              username: null,
+            },
+            id: d.id,
+            isManaged: isManagedCloudDevice(d),
+            lastSeen: d.lastSeenAt.toISOString(),
+            ...(managedPhase !== undefined ? { managedPhase } : {}),
+            online: onlineIds.has(d.deviceId),
+            platform: d.platform ?? null,
+          };
+        })
+        .sort((a, b) => {
+          if (a.online !== b.online) return a.online ? -1 : 1;
+          const bySeen = b.lastSeen.localeCompare(a.lastSeen);
+          return bySeen !== 0 ? bySeen : a.id.localeCompare(b.id);
+        });
+    }),
+  /**
    * Remove a WORKSPACE device. Scoped by `workspace_id` and gated by
    * {@link canEditWorkspaceDevice}: owners may remove any device in the pool,
    * admins any public device; members only devices they enrolled themselves.
@@ -434,49 +557,45 @@ export const workspaceRouter = router({
             'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can remove this device.',
         });
       }
-      await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
-      // A managed cloud device skips the unenroll handshake. Its agent does
-      // not handle the unenroll RPC, so it would never acknowledge. Deleting
-      // the row reports the removal to the deployment, which retires the
-      // device and its credentials, so it cannot reconnect as a ghost.
-      if (!isManagedCloudDevice(row)) {
-        // Tell a live device to drop its workspace connection and stop
-        // auto-reconnecting, so removal doesn't leave an online ghost. For most
-        // rows this stays best-effort — an offline device simply stops resolving.
-        const unenrolled = await deviceGateway.unenrollWorkspace({
-          deviceId: input.deviceId,
-          userId: ctx.userId,
-          workspaceId: ctx.workspaceId,
-        });
-        // But never delete the row under a still-live socket that did not
-        // acknowledge the unenroll (old client without the handler, RPC error):
-        // for a PRIVATE row that would resurface the machine to other members
-        // (the row is the only thing `queryWorkspaceHiddenDeviceIds` hides it
-        // by), and for ANY row it leaves an unregistered ghost that members can
-        // still dispatch to yet can no longer remove — there is no row left to
-        // delete. Fail the removal while the socket is demonstrably alive; a
-        // dead socket can't ghost, so an offline device still deletes fine.
-        if (!unenrolled.success) {
-          const online = await deviceGateway.queryDeviceList(ctx.userId, ctx.workspaceId);
-          if (online.some((d) => d.deviceId === input.deviceId)) {
-            throw new TRPCError({
-              code: 'PRECONDITION_FAILED',
-              message:
-                'The device is still connected but did not acknowledge the unenroll — retry once it has disconnected or updated its client.',
-            });
-          }
-        }
-      }
-      const removed = await new DeviceDeletionRepository(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId,
-      ).deleteWorkspaceDevice(input.deviceId);
-      await reportManagedDevicesRemoved(removed);
+      await teardownWorkspaceDevice({ ctx, model, row });
       const record = {
         deviceId: input.deviceId,
         input: { deviceId: input.deviceId, name: row.friendlyName ?? row.hostname ?? null },
         operation: 'device.removeWorkspaceDevice',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      };
+      afterUnscoped(() => recordDeviceOperation(record));
+      return { success: true };
+    }),
+  /**
+   * Remove another member's PRIVATE workspace device by its opaque row UUID
+   * (`devices.id`). Gated to workspace owners and admins so they can reclaim
+   * workspace device slots without ever receiving the gateway `deviceId` or
+   * sensitive metadata.
+   */
+  removeWorkspacePrivateDevice: wsAdminProcedure
+    .use(serverDatabase)
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
+      const row = await model.findWorkspaceOtherPrivateDeviceById(input.id);
+      if (!row || isHiddenBrainDevice(row)) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'Workspace private device not found.',
+        });
+      }
+      await teardownWorkspaceDevice({ ctx, model, row });
+      const record = {
+        deviceId: row.deviceId,
+        input: {
+          enrollerUserId: row.userId,
+          id: row.id,
+          managed: isManagedCloudDevice(row),
+          private: true,
+        },
+        operation: 'device.removeWorkspacePrivateDevice',
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       };

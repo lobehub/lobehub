@@ -1,7 +1,12 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import type { DeviceListItem, DeviceScope, DeviceVisibility } from '@lobechat/types';
+import type {
+  DeviceListItem,
+  DeviceScope,
+  DeviceVisibility,
+  WorkspacePrivateDeviceItem,
+} from '@lobechat/types';
 import { duplicateNameIdFragments } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
@@ -50,9 +55,14 @@ import { densityVars } from '@/styles/densityVars';
 import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
+import PrivateWorkspaceDeviceCard from './PrivateWorkspaceDeviceCard';
 import { DeviceGridSkeleton } from './Skeleton';
 import { useDeviceListFilter } from './useDeviceListFilter';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
+import {
+  useCanManageWorkspacePrivateDevices,
+  useWorkspacePrivateDevices,
+} from './useWorkspacePrivateDevices';
 
 const styles = createStaticStyles(({ css }) => ({
   // ─── Onboarding empty state ───
@@ -322,33 +332,45 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // a reload paints the persisted cards first, presence pending.
   const deviceList = useDeviceList();
   const { data, isValidating, error, mutate } = deviceList;
+  const isWorkspaceAdminOrOwner = useCanManageWorkspacePrivateDevices();
+  const canManagePrivateDevices = isWorkspace && isWorkspaceAdminOrOwner;
+  const {
+    data: privateDevicesData,
+    isValidating: isValidatingPrivate,
+    mutate: mutatePrivateDevices,
+  } = useWorkspacePrivateDevices(canManagePrivateDevices);
+  const privateDevices = canManagePrivateDevices ? (privateDevicesData ?? []) : [];
   // `listDevices` is workspace-aware and returns both scopes — keep each
-  // surface to its own. In a workspace the server already strips other
-  // members' private devices, so both visibility pools list here together.
+  // surface to its own. In a workspace the server strips other members' private
+  // devices from `listDevices`; owners/admins receive redacted entries via
+  // `useWorkspacePrivateDevices`.
   const devices = (data ?? []).filter((d) => d.scope === scope);
   // Workspace only: narrow the one list to private or shared devices; the
   // search (name / hostname / OS / enroller) stacks on top in both pools.
-  const showVisibilityFilter = isWorkspace && devices.length > 0;
+  const showVisibilityFilter = isWorkspace && devices.length + privateDevices.length > 0;
   const {
     emptyKind,
     keyword,
     managedCount,
     managedDevices,
     ownDevices,
+    privateManagedDevices,
+    privateOwnDevices,
     setKeyword,
     setVisibilityFilter,
+    totalCount,
     visibilityFilter,
-    visibleDevices,
-  } = useDeviceListFilter(devices, { visibility: showVisibilityFilter });
+    visibleCount,
+  } = useDeviceListFilter(devices, { privateDevices, visibility: showVisibilityFilter });
   // Computed over the whole list, so a filter never changes what a card shows.
   const idFragments = useMemo(() => duplicateNameIdFragments(devices), [devices]);
   const isSearching = keyword.trim().length > 0;
-  const showSearch = devices.length >= 4 || isSearching;
+  const showSearch = totalCount >= 4 || isSearching;
   // A device connected from here starts private; its card menu publishes it.
   const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
   // empty: wait for the server (or its error) before showing onboarding.
-  const boundary = getDeviceListBoundary(deviceList, devices.length === 0);
+  const boundary = getDeviceListBoundary(deviceList, totalCount === 0);
 
   // Preheat the own-device quota cache so opening the connect modal has zero
   // layout jump, and surface a compact usage ratio on the own-devices tab/toolbar.
@@ -493,16 +515,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const handleRefresh = () => {
     void mutate();
+    if (canManagePrivateDevices) void mutatePrivateDevices();
     setUsageRefreshKey((k) => k + 1);
   };
-  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
+  const hasBothKinds = managedCount > 0 && totalCount > managedCount;
   const activeTab: DeviceTab = !hasBothKinds
     ? managedCount > 0
       ? 'cloud'
       : 'own'
     : (pickedTab ?? 'cloud');
-  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
-  const showOwn = ownDevices.length > 0 && activeTab === 'own';
+  const visibleCloudCount = managedDevices.length + privateManagedDevices.length;
+  const visibleOwnCount = ownDevices.length + privateOwnDevices.length;
+  const showCloud = visibleCloudCount > 0 && activeTab === 'cloud';
+  const showOwn = visibleOwnCount > 0 && activeTab === 'own';
 
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
@@ -532,7 +557,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       {showVisibilityFilter && (
         <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
       )}
-      {showManagedDeviceCreate && (!isManagedFeatured || devices.length > 0) && (
+      {showManagedDeviceCreate && (!isManagedFeatured || totalCount > 0) && (
         <ManagedDeviceCreateEntry
           placement={'toolbar'}
           scope={scope}
@@ -562,7 +587,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       {/* Last, as on the subscription accounts page: refreshing is secondary to
           adding a device. */}
       <ActionIcon
-        loading={isValidating}
+        loading={isValidating || isValidatingPrivate}
         size={size}
         title={t('devices.actions.refresh')}
         onClick={handleRefresh}
@@ -579,7 +604,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const ownTabCountLabel =
     !isSearching && hasOwnQuotaLimit
       ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
-      : ownDevices.length;
+      : visibleOwnCount;
 
   const tabs = hasBothKinds && (
     // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
@@ -594,7 +619,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
               <Tooltip title={t('devices.sections.cloudHint')}>
                 <Flexbox horizontal align={'center'} gap={6}>
                   {t('devices.sections.cloud')}
-                  <span className={styles.sectionCount}>{managedDevices.length}</span>
+                  <span className={styles.sectionCount}>{visibleCloudCount}</span>
                 </Flexbox>
               </Tooltip>
             ),
@@ -636,7 +661,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
       {tabs || (
         <Text fontSize={13} type={'secondary'}>
-          {devices.length > 0 && t('devices.summary', { count: visibleDevices.length })}
+          {totalCount > 0 && t('devices.summary', { count: visibleCount })}
         </Text>
       )}
       {renderActions()}
@@ -659,6 +684,9 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       onOpen={() => onOpenDevice(device.deviceId)}
     />
   );
+  const renderPrivateDevice = (device: WorkspacePrivateDeviceItem) => (
+    <PrivateWorkspaceDeviceCard device={device} key={device.id} />
+  );
   const companionCard = isManagedFeatured && !isSearching && (
     <ManagedDeviceCreateEntry
       key={managedCount}
@@ -668,18 +696,22 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     />
   );
 
+  const isListLoading =
+    boundary.isLoading ||
+    (totalCount === 0 && canManagePrivateDevices && isValidatingPrivate && !privateDevicesData);
+
   const list = (
     <AsyncBoundary
       data={boundary.data}
       empty={emptyState}
       error={error}
       errorVariant={'block'}
-      isEmpty={devices.length === 0}
-      isLoading={boundary.isLoading}
+      isEmpty={totalCount === 0}
+      isLoading={isListLoading}
       loading={<DeviceGridSkeleton />}
       onRetry={() => mutate()}
     >
-      {visibleDevices.length === 0 ? (
+      {visibleCount === 0 ? (
         emptyKind === 'search' ? (
           // A search miss offers the way back, not the onboarding "no devices".
           <Empty
@@ -706,6 +738,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
               <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
+                {privateManagedDevices.map(renderPrivateDevice)}
                 {companionCard}
               </DeviceGrid>
             </Flexbox>
@@ -714,6 +747,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           {showOwn && (
             <DeviceGrid>
               {ownDevices.map(renderDevice)}
+              {privateOwnDevices.map(renderPrivateDevice)}
               {managedCount === 0 && companionCard}
             </DeviceGrid>
           )}

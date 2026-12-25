@@ -76,6 +76,10 @@ describe('DeviceModel coverage edges', () => {
         }),
       ).resolves.toBeUndefined();
       await expect(personalModel.deleteWorkspaceDevice('devcov-ws')).resolves.toBeUndefined();
+      await expect(personalModel.queryWorkspaceOtherPrivateDevices()).resolves.toEqual([]);
+      await expect(
+        personalModel.findWorkspaceOtherPrivateDeviceById('00000000-0000-4000-8000-000000000000'),
+      ).resolves.toBeUndefined();
 
       expect(await findRow('devcov-ws')).toMatchObject({
         friendlyName: null,
@@ -144,6 +148,45 @@ describe('DeviceModel coverage edges', () => {
       });
       expect(remaining).toHaveLength(1);
       expect(remaining[0]).toMatchObject({ userId, workspaceId: null });
+    });
+
+    it('lists and finds only other members private workspace devices', async () => {
+      const otherModel = new DeviceModel(serverDB, otherUserId, workspaceId);
+      const otherPrivate = await otherModel.registerWorkspaceDevice({
+        deviceId: 'devcov-other-priv',
+        identitySource: 'machine-id',
+        visibility: 'private',
+        workspaceId,
+      });
+      const otherPublic = await otherModel.registerWorkspaceDevice({
+        deviceId: 'devcov-other-pub',
+        identitySource: 'machine-id',
+        visibility: 'public',
+        workspaceId,
+      });
+      const ownPrivate = await workspaceModel.registerWorkspaceDevice({
+        deviceId: 'devcov-own-priv',
+        identitySource: 'machine-id',
+        visibility: 'private',
+        workspaceId,
+      });
+      await otherModel.register({
+        deviceId: 'devcov-other-personal',
+        identitySource: 'machine-id',
+      });
+
+      const list = await workspaceModel.queryWorkspaceOtherPrivateDevices();
+      expect(list.map((d) => d.id)).toEqual([otherPrivate.id]);
+
+      expect(
+        await workspaceModel.findWorkspaceOtherPrivateDeviceById(otherPrivate.id),
+      ).toMatchObject({ deviceId: 'devcov-other-priv', id: otherPrivate.id });
+      expect(
+        await workspaceModel.findWorkspaceOtherPrivateDeviceById(otherPublic.id),
+      ).toBeUndefined();
+      expect(
+        await workspaceModel.findWorkspaceOtherPrivateDeviceById(ownPrivate.id),
+      ).toBeUndefined();
     });
   });
 });

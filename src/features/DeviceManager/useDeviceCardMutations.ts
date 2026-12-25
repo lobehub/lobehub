@@ -3,7 +3,7 @@ import { toast } from '@lobehub/ui';
 
 import { lambdaQuery } from '@/libs/trpc/client';
 
-import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota, refreshWorkspacePrivateDevices } from './const';
 import { getDeviceActionErrorMessage } from './deviceActionError';
 
 /**
@@ -15,7 +15,12 @@ import { getDeviceActionErrorMessage } from './deviceActionError';
  */
 export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   const onError = (error: unknown) => toast.error(getDeviceActionErrorMessage(error));
-  const onSuccess = () => refreshDeviceList();
+  const onVisibilitySuccess = () => {
+    void refreshDeviceList();
+    // Pulling another member's public device back to private moves it into the
+    // admin's redacted private-device list.
+    if (scope === 'workspace') void refreshWorkspacePrivateDevices();
+  };
   const onRemoveSuccess = () => {
     void refreshDeviceList();
     void refreshOwnDeviceQuota();
@@ -36,7 +41,7 @@ export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   // refresh.
   const setVisibility = lambdaQuery.device.setWorkspaceDeviceVisibility.useMutation({
     onError,
-    onSuccess,
+    onSuccess: onVisibilitySuccess,
   });
 
   return {

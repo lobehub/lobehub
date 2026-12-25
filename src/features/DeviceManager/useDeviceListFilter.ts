@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, WorkspacePrivateDeviceItem } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
 import { useState } from 'react';
 
@@ -7,9 +7,15 @@ import {
   type VisibilityFilterValue,
 } from '@/components/VisibilityFilter/filter';
 
-import { matchesDeviceSearch, normalizeDeviceSearch } from './deviceSearch';
+import {
+  matchesDeviceSearch,
+  matchesPrivateDeviceSearch,
+  normalizeDeviceSearch,
+} from './deviceSearch';
 
 interface DeviceListFilterOptions {
+  /** Workspace admins/owners only: other members' redacted private devices. */
+  privateDevices?: WorkspacePrivateDeviceItem[];
   /** Workspace lists only: whether the private / shared filter applies. */
   visibility: boolean;
 }
@@ -22,7 +28,7 @@ interface DeviceListFilterOptions {
  */
 export const useDeviceListFilter = (
   devices: DeviceListItem[],
-  { visibility }: DeviceListFilterOptions,
+  { privateDevices = [], visibility }: DeviceListFilterOptions,
 ) => {
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
   const [keyword, setKeyword] = useState('');
@@ -32,18 +38,33 @@ export const useDeviceListFilter = (
       (!visibility || matchesVisibilityFilter(device.visibility === 'private', visibilityFilter)) &&
       matchesDeviceSearch(device, keyword),
   );
+  const visiblePrivateDevices = privateDevices.filter(
+    (device) =>
+      (!visibility || matchesVisibilityFilter(true, visibilityFilter)) &&
+      matchesPrivateDeviceSearch(device, keyword),
+  );
   const emptyKind: 'search' | 'visibility' =
     normalizeDeviceSearch(keyword).length > 0 ? 'search' : 'visibility';
+
+  const managedCount =
+    devices.filter(isManagedCloudDevice).length +
+    privateDevices.filter((device) => device.isManaged).length;
+  const totalCount = devices.length + privateDevices.length;
 
   return {
     emptyKind,
     keyword,
-    managedCount: devices.filter(isManagedCloudDevice).length,
+    managedCount,
     managedDevices: visibleDevices.filter(isManagedCloudDevice),
     ownDevices: visibleDevices.filter((device) => !isManagedCloudDevice(device)),
+    privateManagedDevices: visiblePrivateDevices.filter((device) => device.isManaged),
+    privateOwnDevices: visiblePrivateDevices.filter((device) => !device.isManaged),
     setKeyword,
     setVisibilityFilter,
+    totalCount,
     visibilityFilter,
+    visibleCount: visibleDevices.length + visiblePrivateDevices.length,
     visibleDevices,
+    visiblePrivateDevices,
   };
 };

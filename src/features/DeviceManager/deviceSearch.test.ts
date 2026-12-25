@@ -1,7 +1,11 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, WorkspacePrivateDeviceItem } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { matchesDeviceSearch, normalizeDeviceSearch } from './deviceSearch';
+import {
+  matchesDeviceSearch,
+  matchesPrivateDeviceSearch,
+  normalizeDeviceSearch,
+} from './deviceSearch';
 
 const device = (overrides: Partial<DeviceListItem> = {}) =>
   ({
@@ -50,5 +54,25 @@ describe('matchesDeviceSearch', () => {
 describe('normalizeDeviceSearch', () => {
   it('trims and lower-cases the keyword', () => {
     expect(normalizeDeviceSearch('  Mac ')).toBe('mac');
+  });
+});
+
+describe('matchesPrivateDeviceSearch', () => {
+  const privateDevice: WorkspacePrivateDeviceItem = {
+    enroller: { avatar: null, fullName: 'Grace Hopper', userId: 'u2', username: 'grace' },
+    id: '11111111-1111-4111-8111-111111111111',
+    isManaged: false,
+    lastSeen: '2026-12-20T00:00:00.000Z',
+    online: false,
+    platform: 'darwin',
+  };
+
+  it('matches enroller name, username, and coarse platform only', () => {
+    expect(matchesPrivateDeviceSearch(privateDevice, '')).toBe(true);
+    expect(matchesPrivateDeviceSearch(privateDevice, 'hopper')).toBe(true);
+    expect(matchesPrivateDeviceSearch(privateDevice, 'GRACE')).toBe(true);
+    expect(matchesPrivateDeviceSearch(privateDevice, 'macos')).toBe(true);
+    expect(matchesPrivateDeviceSearch(privateDevice, '11111111')).toBe(false);
+    expect(matchesPrivateDeviceSearch(privateDevice, 'linux')).toBe(false);
   });
 });

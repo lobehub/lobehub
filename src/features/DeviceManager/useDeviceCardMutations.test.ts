@@ -10,11 +10,13 @@ interface MutationOptions {
   onSuccess: () => void;
 }
 
-const { mutation, refreshDeviceList, refreshOwnDeviceQuota } = vi.hoisted(() => ({
-  mutation: (name: string) => vi.fn((options: MutationOptions) => ({ name, options })),
-  refreshDeviceList: vi.fn(),
-  refreshOwnDeviceQuota: vi.fn(),
-}));
+const { mutation, refreshDeviceList, refreshOwnDeviceQuota, refreshWorkspacePrivateDevices } =
+  vi.hoisted(() => ({
+    mutation: (name: string) => vi.fn((options: MutationOptions) => ({ name, options })),
+    refreshDeviceList: vi.fn(),
+    refreshOwnDeviceQuota: vi.fn(),
+    refreshWorkspacePrivateDevices: vi.fn(),
+  }));
 
 vi.mock('@/libs/trpc/client', () => ({
   lambdaQuery: {
@@ -29,7 +31,11 @@ vi.mock('@lobehub/ui', () => ({ toast: { error: vi.fn() } }));
 vi.mock('i18next', () => ({
   t: (key: string, options?: { ns?: string }) => `${options?.ns}:${key}`,
 }));
-vi.mock('./const', () => ({ refreshDeviceList, refreshOwnDeviceQuota }));
+vi.mock('./const', () => ({
+  refreshDeviceList,
+  refreshOwnDeviceQuota,
+  refreshWorkspacePrivateDevices,
+}));
 
 const fixedAgentRefusal = Object.assign(new Error('This device is fixed to workspace agents.'), {
   data: { code: 'PRECONDITION_FAILED', errorData: { code: DEVICE_BOUND_TO_FIXED_AGENT } },
@@ -73,4 +79,13 @@ describe('useDeviceCardMutations', () => {
       expect(refreshOwnDeviceQuota).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('refreshes workspace private devices after changing visibility in workspace scope', () => {
+    const { result } = renderHook(() => useDeviceCardMutations('workspace'));
+
+    (result.current.setVisibility as unknown as { options: MutationOptions }).options.onSuccess();
+
+    expect(refreshDeviceList).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspacePrivateDevices).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,4 +1,4 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, WorkspacePrivateDeviceItem } from '@lobechat/types';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
@@ -74,6 +74,38 @@ describe('deriveOwnDeviceLimitGateView', () => {
     expect(view.titleKey).toBe('devices.ownQuota.gate.workspaceTitle');
     expect(view.descKey).toBe('devices.ownQuota.gate.workspaceDesc');
     expect(view.hiddenWorkspaceDevices).toBe(2);
+  });
+
+  it('surfaces admin redacted own private devices and subtracts them from hidden count', () => {
+    const privateDevices: WorkspacePrivateDeviceItem[] = [
+      {
+        enroller: { avatar: null, fullName: 'Alice', userId: 'u1', username: 'alice' },
+        id: 'p-own-1',
+        isManaged: false,
+        lastSeen: '2026-12-20T00:00:00.000Z',
+        online: false,
+        platform: 'darwin',
+      },
+      {
+        enroller: { avatar: null, fullName: 'Bob', userId: 'u2', username: 'bob' },
+        id: 'p-cloud-1',
+        isManaged: true,
+        lastSeen: '2026-12-20T00:00:00.000Z',
+        online: false,
+        platform: 'linux',
+      },
+    ];
+
+    const view = deriveOwnDeviceLimitGateView({
+      allDevices: [makeDevice({ deviceId: 'ws-1', scope: 'workspace', visibility: 'public' })],
+      count: 2,
+      limit: 2,
+      privateDevices,
+      scope: 'workspace',
+    });
+
+    expect(view.privateOwnDevices.map((d) => d.id)).toEqual(['p-own-1']);
+    expect(view.hiddenWorkspaceDevices).toBe(0);
   });
 });
 

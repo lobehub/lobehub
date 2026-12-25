@@ -338,6 +338,30 @@ export interface DeviceListItem {
   workingDirs: WorkingDirEntry[];
 }
 
+/**
+ * Redacted summary of ANOTHER workspace member's private device, surfaced only
+ * to workspace owners and admins so they can see who occupies workspace device
+ * slots (cloud machines and self-hosted servers) and remove enrollments without
+ * learning the machine's name, hostname, gateway `deviceId`, paths, metadata,
+ * or activity.
+ */
+export interface WorkspacePrivateDeviceItem {
+  /** Member who enrolled this private device. */
+  enroller: DeviceEnroller;
+  /** Opaque DB row UUID — NOT the gateway `deviceId`; accepted only by admin removal. */
+  id: string;
+  /** Whether this row is a managed cloud device (drives tab placement and remove copy). */
+  isManaged: boolean;
+  /** Last observed activity timestamp (ISO string). */
+  lastSeen: string;
+  /** Managed cloud devices only: lifecycle phase reported by the provider. */
+  managedPhase?: ManagedDevicePhase;
+  /** Coarse online state (has at least one live gateway channel). */
+  online: boolean;
+  /** Coarse OS platform ('darwin' | 'win32' | 'linux'), if reported. */
+  platform: string | null;
+}
+
 export interface DeviceDirectoryBrowseEntry {
   isSymlink: boolean;
   name: string;
