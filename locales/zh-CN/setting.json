@@ -368,6 +368,8 @@
   "artworkStudio.style.papier-mache": "纸浆",
   "artworkStudio.style.pixel": "像素风",
   "artworkStudio.style.rubber-stamp": "套色橡皮章",
+  "artworkStudio.style.showAll": "全部 {{total}} 种风格",
+  "artworkStudio.style.showLess": "收起",
   "artworkStudio.style.tattoo-flash": "纹身闪图",
   "artworkStudio.style.title": "选择风格",
   "artworkStudio.upload": "上传",
