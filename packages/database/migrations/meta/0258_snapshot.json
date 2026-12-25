@@ -20807,7 +20807,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'user'"
+          "default": "'once'"
         },
         "agent_id": {
           "name": "agent_id",

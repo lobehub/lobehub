@@ -99,12 +99,32 @@ const violates = async (query: PromiseLike<unknown>, constraint: string) => {
 describe('device_exec_grants scope', () => {
   const base = { deviceId: 'dev-1', granteeId, grantedBy: ownerId, workspaceId };
 
-  it('reads a grant written without a scope as person-wide', async () => {
+  it('gives a grant written without a scope the narrowest one', async () => {
     const [row] = await db.insert(deviceExecGrants).values(base).returning();
-    expect(row.scope).toBe('user');
+    expect(row.scope).toBe('once');
     expect(
-      (await new DeviceExecGrantModel(db, workspaceId).findActive('dev-1', granteeId))?.id,
-    ).toBe(row.id);
+      await new DeviceExecGrantModel(db, workspaceId).findActive('dev-1', granteeId),
+    ).toBeUndefined();
+  });
+
+  it('opens the whole person only when the owner grants or approves it', async () => {
+    const model = new DeviceExecGrantModel(db, workspaceId);
+    const { request } = await model.request({ deviceId: 'dev-1', granteeId });
+    expect(request.scope).toBe('once');
+    const approved = await model.decide({
+      decidedBy: ownerId,
+      decision: 'approve',
+      id: request.id,
+    });
+    expect(approved?.scope).toBe('user');
+    expect((await model.findActive('dev-1', granteeId))?.id).toBe(request.id);
+
+    const granted = await model.grant({ deviceId: 'dev-2', grantedBy: ownerId, granteeId });
+    expect(granted.scope).toBe('user');
+    // Granting over a pending request widens the row the request already made.
+    const { request: second } = await model.request({ deviceId: 'dev-3', granteeId });
+    const taken = await model.grant({ deviceId: 'dev-3', grantedBy: ownerId, granteeId });
+    expect(taken).toMatchObject({ id: second.id, scope: 'user' });
   });
 
   it('never passes a narrower grant off as a person-wide one', async () => {
@@ -135,7 +155,7 @@ describe('device_exec_grants scope', () => {
   it('drops only the grants that name a deleted Agent', async () => {
     const { coder, other } = fixture;
     await db.insert(deviceExecGrants).values([
-      { ...base, note: 'wide' },
+      { ...base, note: 'wide', scope: 'user' },
       { ...base, agentId: coder.id, note: 'coder', scope: 'agent' },
       { ...base, agentId: other.id, note: 'other', scope: 'agent' },
     ]);
@@ -209,12 +229,12 @@ describe('device_exec_grants for an Agent run', () => {
 });
 
 describe('assertDeviceGrantTarget', () => {
-  const run = { action: 'run', workingDirectory: '/repo' } as const;
+  const run = { action: 'run', scope: 'user', workingDirectory: '/repo' } as const;
 
   it.each([
     {},
     { operationId: 'op-1' },
-    { scope: 'once' },
+    { scope: 'user' },
     { operationId: 'op-1', scope: 'once' },
     { operationId: 'op-1', scope: 'operation' },
     { agentId: 'a', scope: 'agent' },
@@ -236,7 +256,8 @@ describe('assertDeviceGrantTarget', () => {
     [{ scope: 'operation' }, 'needs operationId'],
     [{ jobId: 'j', scope: 'once' }, 'cannot have jobId'],
     [{ workingDirectory: '/repo' }, 'cannot have workingDirectory'],
-    [{ action: 'run' }, 'needs workingDirectory'],
+    [{ action: 'run', scope: 'user' }, 'needs workingDirectory'],
+    [{ action: 'run', workingDirectory: '/repo' }, 'needs jobId'],
     [{ ...run, scope: 'once' }, 'needs jobId'],
     [{ ...run, jobId: 'j' }, 'cannot have jobId'],
     [{ ...run, operationId: 'op-1', scope: 'operation' }, 'cannot have operation scope'],
@@ -245,16 +266,47 @@ describe('assertDeviceGrantTarget', () => {
   });
 });
 
-it('replays the migration over existing rows', async () => {
-  await db
-    .insert(deviceExecGrants)
-    .values({ deviceId: 'dev-1', granteeId, grantedBy: ownerId, workspaceId });
+it('keeps grants from before scopes person-wide, and can be replayed', async () => {
   const file = path.resolve(__dirname, '../../../migrations/0258_device_grant_scopes.sql');
-  for (const statement of readFileSync(file, 'utf8').split('--> statement-breakpoint'))
-    await db.execute(sql.raw(statement));
-  expect(
-    await db
-      .select({ action: deviceExecGrants.action, scope: deviceExecGrants.scope })
-      .from(deviceExecGrants),
-  ).toEqual([{ action: 'exec', scope: 'user' }]);
+  const statements = readFileSync(file, 'utf8').split('--> statement-breakpoint');
+  const rollback = new Error('rollback');
+  await db
+    .transaction(async (tx) => {
+      // The table as it was before this migration, with one grant in it.
+      for (const column of [
+        'action',
+        'working_directory',
+        'scope',
+        'agent_id',
+        'channel_id',
+        'operation_id',
+        'job_id',
+      ])
+        await tx.execute(sql.raw(`ALTER TABLE device_exec_grants DROP COLUMN ${column}`));
+      const insert = (deviceId: string) =>
+        tx.execute(
+          sql`INSERT INTO device_exec_grants (workspace_id, device_id, grantee_id, granted_by) VALUES (${workspaceId}, ${deviceId}, ${granteeId}, ${ownerId})`,
+        );
+      await insert('before');
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+      await insert('after');
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+
+      const rows = await tx
+        .select({
+          action: deviceExecGrants.action,
+          deviceId: deviceExecGrants.deviceId,
+          scope: deviceExecGrants.scope,
+        })
+        .from(deviceExecGrants)
+        .orderBy(deviceExecGrants.deviceId);
+      expect(rows).toEqual([
+        { action: 'exec', deviceId: 'after', scope: 'once' },
+        { action: 'exec', deviceId: 'before', scope: 'user' },
+      ]);
+      throw rollback;
+    })
+    .catch((error) => {
+      if (error !== rollback) throw error;
+    });
 });

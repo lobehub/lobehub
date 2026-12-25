@@ -1696,7 +1696,7 @@ CREATE TABLE "device_exec_grants" (
 	"grantee_id" text NOT NULL,
 	"granted_by" text,
 	"status" text DEFAULT 'approved' NOT NULL,
-	"scope" text DEFAULT 'user' NOT NULL,
+	"scope" text DEFAULT 'once' NOT NULL,
 	"agent_id" text,
 	"channel_id" text,
 	"operation_id" text,

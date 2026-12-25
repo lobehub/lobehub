@@ -1,7 +1,9 @@
 DROP INDEX IF EXISTS "device_exec_grants_pending_unique";--> statement-breakpoint
 ALTER TABLE "device_exec_grants" ADD COLUMN IF NOT EXISTS "action" text DEFAULT 'exec' NOT NULL;--> statement-breakpoint
 ALTER TABLE "device_exec_grants" ADD COLUMN IF NOT EXISTS "working_directory" text;--> statement-breakpoint
+-- Existing grants covered everything their grantee does, so they are filled with 'user'; rows written from here on default to the narrowest scope.
 ALTER TABLE "device_exec_grants" ADD COLUMN IF NOT EXISTS "scope" text DEFAULT 'user' NOT NULL;--> statement-breakpoint
+ALTER TABLE "device_exec_grants" ALTER COLUMN "scope" SET DEFAULT 'once';--> statement-breakpoint
 ALTER TABLE "device_exec_grants" ADD COLUMN IF NOT EXISTS "agent_id" text;--> statement-breakpoint
 ALTER TABLE "device_exec_grants" ADD COLUMN IF NOT EXISTS "channel_id" text;--> statement-breakpoint
 ALTER TABLE "device_exec_grants" ADD COLUMN IF NOT EXISTS "operation_id" text;--> statement-breakpoint

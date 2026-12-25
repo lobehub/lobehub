@@ -77,7 +77,7 @@ export type DeviceGrantTarget = Pick<
 export const assertDeviceGrantTarget = (target: DeviceGrantTarget) => {
   // The column defaults.
   const action = target.action ?? 'exec';
-  const scope = target.scope ?? 'user';
+  const scope = target.scope ?? 'once';
 
   const expectSet = (column: keyof DeviceGrantTarget, expected: boolean) => {
     if (!!target[column] === expected) return;
@@ -237,6 +237,8 @@ export class DeviceExecGrantModel {
           expiresAt: params.expiresAt ?? null,
           grantedBy: params.decidedBy,
           note: sql`coalesce(${params.note?.trim() || null}, ${deviceExecGrants.note})`,
+          // Approving opens the device to the member, whoever or whatever runs the command.
+          scope: 'user',
           status: 'approved',
         })
         .where(stillPending)
@@ -277,6 +279,7 @@ export class DeviceExecGrantModel {
         expiresAt: params.expiresAt ?? null,
         grantedBy: params.grantedBy,
         note: params.note?.trim() || null,
+        scope: 'user' as const,
         status: 'approved' as const,
       };
       // A pending request from the member becomes the grant, so whoever waits on it sees it

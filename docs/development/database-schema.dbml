@@ -2385,7 +2385,7 @@ table device_exec_grants {
   grantee_id text [not null]
   granted_by text
   status text [not null, default: 'approved']
-  scope text [not null, default: 'user']
+  scope text [not null, default: 'once']
   agent_id text
   channel_id text
   operation_id text

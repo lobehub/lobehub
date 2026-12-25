@@ -35,7 +35,7 @@ import { workspaces } from './workspace';
  * what `granteeId` does on this device: one use (`once`, spent when
  * `lastUsedAt` is stamped), the run that asked (`operation`), their runs of
  * one Agent in one Channel (`channel`) or anywhere (`agent`), or everything
- * (`user`, what a grant from before scopes means).
+ * (`user`, what the migration gave the grants from before scopes).
  *
  * Which columns go with which action and scope is not enforced here:
  * `DeviceExecGrantModel` checks it (`assertDeviceGrantTarget`) on every insert.
@@ -72,7 +72,8 @@ export const deviceExecGrants = pgTable(
     grantedBy: text('granted_by').references(() => users.id, { onDelete: 'cascade' }),
 
     status: text('status', { enum: DEVICE_EXEC_GRANT_STATUSES }).default('approved').notNull(),
-    scope: text('scope').$type<DeviceGrantScope>().default('user').notNull(),
+    /** Narrowest by default, so a write that names no scope never opens more than one use. */
+    scope: text('scope').$type<DeviceGrantScope>().default('once').notNull(),
     /** Set only for `agent` and `channel` scope. */
     agentId: text('agent_id').references(() => agents.id, { onDelete: 'cascade' }),
     /** Set only for `channel` scope. */
