@@ -188,7 +188,10 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
               summary: 'Agent documents copied a document.',
               toolAction: 'copy',
             },
-            async () => (await getService()).copyDocumentById(id, newTitle, agentId),
+            async () =>
+              (await getService()).copyDocumentById(id, newTitle, agentId, {
+                createdByAgentId: agentId,
+              }),
           ),
         );
         return doc;
@@ -208,10 +211,13 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
             async () => {
               const service = await getService();
               if (shareTopicId)
-                return service.createForTopic(agentId, title, content, shareTopicId);
+                return service.createForTopic(agentId, title, content, shareTopicId, {
+                  createdByAgentId: agentId,
+                });
 
               const parent = await resolveParentOrRoot(service, agentId, parentId);
               const created = await service.createDocument(agentId, title, content, {
+                createdByAgentId: agentId,
                 hintIsSkill,
                 parentId: parent.parentId,
               });
@@ -236,10 +242,13 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
             async () => {
               const service = await getService();
               if (shareTopicId)
-                return service.createForTopic(agentId, title, content, shareTopicId);
+                return service.createForTopic(agentId, title, content, shareTopicId, {
+                  createdByAgentId: agentId,
+                });
 
               const parent = await resolveParentOrRoot(service, agentId, parentId);
               const created = await service.createForTopic(agentId, title, content, topicId, {
+                createdByAgentId: agentId,
                 hintIsSkill,
                 parentId: parent.parentId,
               });
@@ -261,7 +270,10 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
             summary: 'Agent documents created a folder.',
             toolAction: 'create',
           },
-          async () => (await getService()).createFolder(agentId, title, parentId),
+          async () =>
+            (await getService()).createFolder(agentId, title, parentId, {
+              createdByAgentId: agentId,
+            }),
         );
       },
       listDocuments: async ({ agentId, parentId, sourceType }) => {

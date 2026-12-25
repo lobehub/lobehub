@@ -201,6 +201,8 @@ export class DocumentService {
   async createDocument(
     params: {
       content?: string;
+      /** The agent that wrote it through a tool or the CLI; leave unset for a user's own document. */
+      createdByAgentId?: string;
       editorData?: Record<string, any>;
       fileType?: string;
       knowledgeBaseId?: string;
@@ -315,6 +317,7 @@ export class DocumentService {
 
     const document = await this.documentModel.create({
       content,
+      createdByAgentId: params.createdByAgentId,
       editorData,
       fileId,
       fileType,

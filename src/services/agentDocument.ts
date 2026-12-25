@@ -333,6 +333,8 @@ class AgentDocumentService {
     agentId: string;
     parentId?: string | null;
     title: string;
+    /** Set by the agent's own tool call; a user's click in the tree leaves it out. */
+    trigger?: 'tool';
   }) => {
     const result = await lambdaClient.agentDocument.createFolder.mutate(params);
     await revalidateAgentDocuments(params.agentId);
