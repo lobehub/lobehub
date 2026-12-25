@@ -51,6 +51,7 @@ import { latestUsageView } from './DeviceHealth/viewState';
 import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
 import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
+import { formatManagedDeviceSpec } from './managedDeviceSpec';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
 import { unbindFixedAgent } from './unbindFixedAgent';
@@ -333,6 +334,12 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     device.enroller?.username ||
     t('workspaceSetting.devices.unknownEnroller');
   const platformLabel = getPlatformLabel(device.platform, device.architecture, device.metadata);
+  const managedSpecLabel = isManaged
+    ? formatManagedDeviceSpec(device.managedSpec, {
+        formatCores: (count) => t('devices.spec.cores', { count }),
+        formatGiB: (count) => t('devices.spec.gib', { count }),
+      })
+    : undefined;
 
   return (
     <div
@@ -380,6 +387,15 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
                   {kind}
                 </Tag>
               ))}
+              {managedSpecLabel && (
+                <Text
+                  fontSize={13}
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                  type={'secondary'}
+                >
+                  {managedSpecLabel}
+                </Text>
+              )}
               {idFragment && (
                 <Text fontSize={12} type={'secondary'}>
                   #{idFragment}

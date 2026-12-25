@@ -36,6 +36,10 @@ import { useTranslation } from 'react-i18next';
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import ManagedDeviceUsageSummary from '@/business/client/features/ManagedDeviceUsageSummary';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
+import {
+  refreshManagedDeviceQuota,
+  useManagedDeviceQuota,
+} from '@/business/client/hooks/useManagedDeviceQuota';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
@@ -355,6 +359,11 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const { data: ownDeviceQuota } = useOwnDeviceQuota(isWorkspace ? 'workspace' : 'personal');
   const ownQuotaFull = isOwnDeviceQuotaFull(ownDeviceQuota);
   const hasOwnQuotaLimit = ownDeviceQuota?.limit !== null && ownDeviceQuota?.limit !== undefined;
+  const managedDeviceQuota = useManagedDeviceQuota(scope, managedCount > 0);
+  const hasManagedQuotaLimit =
+    managedDeviceQuota?.limit !== null && managedDeviceQuota?.limit !== undefined;
+  const managedQuotaFull =
+    hasManagedQuotaLimit && managedDeviceQuota.count >= managedDeviceQuota.limit!;
 
   // The machine the user is on right now (desktop only) — personal pool only;
   // a workspace device is never "this machine" in the personal sense.
@@ -494,6 +503,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const handleRefresh = () => {
     void mutate();
     setUsageRefreshKey((k) => k + 1);
+    if (managedCount > 0) void refreshManagedDeviceQuota();
   };
   const hasBothKinds = managedCount > 0 && devices.length > managedCount;
   const activeTab: DeviceTab = !hasBothKinds
@@ -580,6 +590,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     !isSearching && hasOwnQuotaLimit
       ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
       : ownDevices.length;
+  const cloudTabCountLabel =
+    !isSearching && hasManagedQuotaLimit
+      ? `${managedDeviceQuota.count}/${managedDeviceQuota.limit}`
+      : managedDevices.length;
 
   const tabs = hasBothKinds && (
     // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
@@ -591,10 +605,24 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             icon: <Icon icon={CloudIcon} />,
             key: 'cloud',
             label: (
-              <Tooltip title={t('devices.sections.cloudHint')}>
+              <Tooltip
+                title={
+                  managedQuotaFull && !isSearching
+                    ? t('devices.sections.cloudQuotaFullHint')
+                    : t('devices.sections.cloudHint')
+                }
+              >
                 <Flexbox horizontal align={'center'} gap={6}>
                   {t('devices.sections.cloud')}
-                  <span className={styles.sectionCount}>{managedDevices.length}</span>
+                  <span
+                    className={
+                      managedQuotaFull && !isSearching
+                        ? `${styles.sectionCount} ${styles.sectionCountFull}`
+                        : styles.sectionCount
+                    }
+                  >
+                    {cloudTabCountLabel}
+                  </span>
                 </Flexbox>
               </Tooltip>
             ),
@@ -699,9 +727,22 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           {showCloud && (
             <Flexbox gap={12}>
               {!hasBothKinds && (
-                <Text color={cssVar.colorTextTertiary} fontSize={12}>
-                  {t('devices.sections.cloudHint')}
-                </Text>
+                <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+                  <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                    {t('devices.sections.cloudHint')}
+                  </Text>
+                  {hasManagedQuotaLimit && !isSearching && (
+                    <span
+                      className={
+                        managedQuotaFull
+                          ? `${styles.sectionCount} ${styles.sectionCountFull}`
+                          : styles.sectionCount
+                      }
+                    >
+                      {cloudTabCountLabel}
+                    </span>
+                  )}
+                </Flexbox>
               )}
               <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
               <DeviceGrid>
