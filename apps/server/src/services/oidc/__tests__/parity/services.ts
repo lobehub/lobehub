@@ -1,7 +1,5 @@
 import { exportJWK, generateKeyPair } from 'jose';
 
-import { TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
-
 import { openDatabase } from './database';
 import { freePort, goBuild, startGoService } from './goService';
 import { startMainService } from './mainService';
@@ -35,9 +33,9 @@ export const startServices = async (
   const port = await freePort();
   const main = await startMainService(database.db, {
     ...env,
-    OIDC_SERVICE_HOST_TOKEN: HOST_TOKEN,
+    INTERNAL_RPC_PORT: '3313',
+    INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
     OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
-    OIDC_SERVICE_TOKEN_TYPES: Object.keys(TOKEN_TYPES).join(','),
     OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
   });
   const publicPort = await freePort();
@@ -45,7 +43,7 @@ export const startServices = async (
     ...env,
     DATABASE_URL: database.serviceUrl,
     OIDC_HOST_TOKEN: HOST_TOKEN,
-    OIDC_HOST_URL: `${main.origin}/api/oidc-host`,
+    OIDC_HOST_URL: main.internalOrigin,
     OIDC_PUBLIC_ADDR: `127.0.0.1:${publicPort}`,
     OIDC_PUBLIC_URL: DIRECT_URL,
     OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}`,

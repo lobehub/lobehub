@@ -72,6 +72,22 @@ describe('usePreviewFileItem', () => {
     expect(result.current.fromSource).toBe(false);
   });
 
+  it('lets the editor start from the name before the file item has loaded', () => {
+    portalFile = { fileId: 'file_1', name: 'deck.pptx' };
+    const Loading = () => null;
+    useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: true });
+    useBusinessFileEditor.mockReturnValue({ isLoading: true, Loading });
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({
+      file: { name: 'deck.pptx' },
+      fileId: 'file_1',
+      missing: false,
+    });
+    expect(result.current).toMatchObject({ isLoading: true, Loading });
+  });
+
   const latest = {
     Editor: () => null,
     file: { fileId: 'file_v3', name: 'report.docx', url: 'https://cdn/v3' },
@@ -82,13 +98,18 @@ describe('usePreviewFileItem', () => {
     ['loading', { isLoading: true }],
     ['showing a newer version', { editor: latest, isLoading: false }],
   ])('keeps a timestamp on the cited video while the editor is %s', (_, editorState) => {
-    portalFile = { fileId: 'file_recording', videoSeek: { startTime: 0 } };
+    portalFile = { fileId: 'file_recording', name: 'lecture.ts', videoSeek: { startTime: 0 } };
     const video = { id: 'file_recording', name: 'lecture.ts', url: 'https://cdn/lecture.ts' };
     useFetchKnowledgeItem.mockReturnValue({ data: video, isLoading: false });
     useBusinessFileEditor.mockReturnValue(editorState);
 
     const { result } = renderHook(() => usePreviewFileItem());
 
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({
+      file: undefined,
+      fileId: undefined,
+      missing: false,
+    });
     expect(result.current.data).toBe(video);
     expect(result.current.Editor).toBeUndefined();
     expect(result.current.isLoading).toBe(false);
@@ -138,6 +159,7 @@ describe('usePreviewFileItem', () => {
   it("offers no editor for somebody else's shared file", () => {
     portalFile = {
       fileId: 'file_1',
+      name: 'report.docx',
       source: { name: 'report.docx', url: 'https://cdn.example.com/report.docx' },
     };
     renderHook(() => usePreviewFileItem());

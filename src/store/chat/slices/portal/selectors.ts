@@ -165,6 +165,7 @@ const currentFile = (s: ChatStoreState): PortalFile | undefined => {
 
 const previewFileId = (s: ChatStoreState) => currentFile(s)?.fileId;
 const chunkText = (s: ChatStoreState) => currentFile(s)?.chunkText;
+const previewFileName = (s: ChatStoreState) => currentFile(s)?.name;
 const previewFileSource = (s: ChatStoreState) => currentFile(s)?.source;
 const previewFileSourceTopicId = (s: ChatStoreState) =>
   getViewData(s, PortalViewType.FilePreview)?.sourceTopicId;
@@ -310,6 +311,8 @@ const currentToolUI = (
   return undefined;
 };
 
+const currentToolCall = (s: ChatStoreState) => getViewData(s, PortalViewType.ToolCall);
+
 const toolMessageId = (s: ChatStoreState) => currentToolUI(s)?.messageId;
 const toolUIIdentifier = (s: ChatStoreState) => currentToolUI(s)?.identifier;
 const toolUIParams = (s: ChatStoreState) => currentToolUI(s)?.params;
@@ -371,6 +374,7 @@ export const chatPortalSelectors = {
   // File preview data
   currentFile,
   previewFileId,
+  previewFileName,
   previewFileSource,
   previewFileSourceTopicId,
   chunkText,
@@ -415,6 +419,7 @@ export const chatPortalSelectors = {
   topicCommentThreadView,
 
   // Tool UI data
+  currentToolCall,
   currentToolUI,
   toolMessageId,
   toolUIIdentifier,

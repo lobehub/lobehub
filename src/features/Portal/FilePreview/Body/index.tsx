@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
+import CircleLoading from '@/components/Loading/CircleLoading';
 import FileNotFound from '@/features/FileNotFound';
 import FileViewer from '@/features/FileViewer';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
@@ -41,9 +41,9 @@ const FilePreview = () => {
     selection && selection.topicKey === topicKey && selection.file === file
       ? selection.tab
       : initialTab;
-  const { data, Editor, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const { data, Editor, error, fromSource, isLoading, Loading, mutate } = usePreviewFileItem();
 
-  if (isLoading) return <Loading />;
+  if (isLoading) return Loading ? <Loading /> : <CircleLoading />;
   // The backend answers a deleted / access-revoked file with 404 (and a
   // resolved-nothing on some list paths) — both are terminal, not retryable.
   // Other failures offer Reload.

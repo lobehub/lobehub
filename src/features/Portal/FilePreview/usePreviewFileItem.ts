@@ -40,6 +40,7 @@ const toFileItem = (id: string, { name, url }: { name: string; url: string }): F
 export const usePreviewFileItem = () => {
   const {
     fileId: previewFileId,
+    name: previewFileName,
     source,
     videoSeek,
   } = useChatStore(chatPortalSelectors.currentFile) ?? {};
@@ -51,8 +52,14 @@ export const usePreviewFileItem = () => {
     ? normalizeAsyncError(fetched.error).status === 404
     : !!previewFileId && !fetched.data && !fetched.isLoading;
   const canEdit = !source && !videoSeek;
-  const { editor, isLoading: isEditorLoading } = useBusinessFileEditor({
-    file: canEdit ? fetched.data : undefined,
+  const {
+    editor,
+    isLoading: isEditorLoading,
+    Loading,
+  } = useBusinessFileEditor({
+    file: canEdit
+      ? (fetched.data ?? (previewFileName ? { name: previewFileName } : undefined))
+      : undefined,
     fileId: canEdit ? previewFileId : undefined,
     missing: canEdit && missing,
   });
@@ -82,6 +89,7 @@ export const usePreviewFileItem = () => {
     fromSource: false,
     // The editor decides which version, name and link to show.
     isLoading: fetched.isLoading || (canEdit && isEditorLoading),
+    Loading: canEdit ? Loading : undefined,
     mutate: fetched.mutate,
   } as const;
 };

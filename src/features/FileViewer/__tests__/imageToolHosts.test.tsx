@@ -41,14 +41,18 @@ vi.mock('@/store/file', () => ({
   fileManagerSelectors: { getFileById: () => () => file },
   useFileStore: (selector: (s: unknown) => unknown) =>
     selector({
-      useFetchKnowledgeItem: () => ({
-        data: openCitation.mock.lastCall
-          ? { ...file, fileType: 'video/mp2t', id: 'file_video', name: 'lecture.ts' }
-          : file,
-      }),
+      useFetchKnowledgeItem: () =>
+        isFetching
+          ? { isLoading: true }
+          : {
+              data: openCitation.mock.lastCall
+                ? { ...file, fileType: 'video/mp2t', id: 'file_video', name: 'lecture.ts' }
+                : file,
+            },
     }),
 }));
 
+let isFetching = false;
 const openCitation = vi.hoisted(() => vi.fn());
 vi.mock('@/features/Conversation/hooks/useOpenConversationFilePreview', () => ({
   useOpenConversationFilePreview: () => openCitation,
@@ -97,8 +101,32 @@ describe('image tool hosts', () => {
 
 describe('conversation file preview', () => {
   afterEach(() => {
+    isFetching = false;
     openCitation.mockClear();
     vi.restoreAllMocks();
+  });
+
+  it('drops the work card loader when a citation opens the original video', async () => {
+    const { default: PortalFilePreview } = await import('@/features/Portal/FilePreview/Body');
+    vi.spyOn(fileEditor, 'useBusinessFileEditor').mockReturnValue({
+      isLoading: true,
+      Loading: () => <div>Loading slides</div>,
+    });
+    isFetching = true;
+    openCitation({ fileId: 'file_slides', name: 'deck.pptx' });
+    const { rerender } = render(<PortalFilePreview />);
+    expect(screen.getByText('Loading slides')).toBeInTheDocument();
+
+    openCitation({ fileId: 'file_video', name: 'lecture.ts', videoSeek: { startTime: 0 } });
+    rerender(<PortalFilePreview />);
+    expect(screen.queryByText('Loading slides')).toBeNull();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByTestId('file-viewer')).toBeNull();
+
+    isFetching = false;
+    rerender(<PortalFilePreview />);
+    expect(screen.getByTestId('file-viewer')).toBeInTheDocument();
+    expect(viewerProps.at(-1)).toMatchObject({ name: 'lecture.ts', videoSeek: { startTime: 0 } });
   });
 
   it('switches from the editor to the player for an answer timestamp without a transcript', async () => {

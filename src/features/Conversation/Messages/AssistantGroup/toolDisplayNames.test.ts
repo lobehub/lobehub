@@ -1,3 +1,4 @@
+import { registerBuiltinToolCopies } from '@lobechat/builtin-tools/toolCopy';
 import { describe, expect, it } from 'vitest';
 
 import { LOADING_FLAT } from '@/const/message';
@@ -157,6 +158,41 @@ describe('tool display names', () => {
     expect(headline({ apiName: 'mcp__lobe_cc__browser_navigate' })).toMatchObject({
       fallbackTool: 'Opening page',
     });
+  });
+
+  it('reads the copy a tool registered for itself, by where the call stands', () => {
+    registerBuiltinToolCopies({
+      'downstream-tool': {
+        'en-US': {
+          apis: { execute: { action: 'Run SQL', running: 'Running SQL', settled: 'Ran SQL' } },
+          title: 'Downstream tool',
+        },
+      },
+    });
+    const headline = (tool: Record<string, unknown>) =>
+      getWorkflowStreamingHeadlineState([
+        blk({
+          id: '0',
+          tools: [{ arguments: '{}', id: 'tool-1', identifier: 'downstream-tool', ...tool } as any],
+        }),
+      ]);
+
+    expect(headline({ apiName: 'execute' })).toMatchObject({ fallbackTool: 'Running SQL' });
+    expect(headline({ apiName: 'execute', result: { content: 'ok' } })).toMatchObject({
+      fallbackTool: 'Ran SQL',
+    });
+    expect(headline({ apiName: 'execute', intervention: { status: 'rejected' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    expect(headline({ apiName: 'execute', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    // An API it registered nothing for keeps the shared copy, which must not read as done
+    // while the call waits for approval.
+    expect(headline({ apiName: 'search', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Searching the web',
+    });
+    expect(headline({ apiName: 'search' })).toMatchObject({ fallbackTool: 'Searching the web' });
   });
 
   it('calls `execute` a calculation only for the calculator', () => {

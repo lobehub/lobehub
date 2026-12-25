@@ -43,7 +43,7 @@ func environment(databaseURL string) map[string]string {
 		"JWKS_KEY":            signingKeys(),
 		"KEY_VAULTS_SECRET":   "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
 		"OIDC_HOST_TOKEN":     "test-token-of-the-oidc-service!!",
-		"OIDC_HOST_URL":       "http://127.0.0.1:1/api/oidc-host",
+		"OIDC_HOST_URL":       "http://127.0.0.1:1",
 		"OIDC_SERVICE_TOKENS": "lobehub=" + token,
 	}
 }
