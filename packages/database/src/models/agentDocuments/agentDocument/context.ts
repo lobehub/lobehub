@@ -23,7 +23,8 @@ export interface AgentDocumentContext {
   workspaceId?: string;
 }
 
-const excludesPrivate = ({ documentAccessScope }: AgentDocumentContext) =>
+/** Whether other people can see this conversation, so `private` documents stay out of it. */
+export const excludesPrivate = ({ documentAccessScope }: AgentDocumentContext) =>
   documentAccessScope.type === 'ordinary' && !!documentAccessScope.excludePrivate;
 
 /**

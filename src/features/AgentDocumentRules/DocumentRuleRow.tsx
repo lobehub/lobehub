@@ -40,7 +40,10 @@ const DocumentRuleRow = memo<DocumentRuleRowProps>(
 
     const saveCap = () => {
       const next = Math.max(0, Math.round(cap ?? 0));
-      if (next !== (storedCap ?? 0)) void update({ maxTokens: next });
+      if (next !== (storedCap ?? 0)) {
+        // The input keeps its own draft; without this it would go on showing a cap nobody stored.
+        void update({ maxTokens: next }, () => setCap(storedCap));
+      }
     };
 
     return (

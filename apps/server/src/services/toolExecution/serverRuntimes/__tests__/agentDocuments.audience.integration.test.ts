@@ -1,12 +1,15 @@
 // @vitest-environment node
-import { agents, users } from '@lobechat/database/schemas';
+import { agents, documents, knowledgeBases, users } from '@lobechat/database/schemas';
 import type { ChatTopicBotContext } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import type { LobeChatDatabase } from '@/database/type';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
+import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 
 import { agentDocumentsRuntime } from '../agentDocuments';
 import { knowledgeBaseRuntime } from '../knowledgeBase';
@@ -164,5 +167,77 @@ describe('a private agent document', () => {
 
     expect(updated).toMatchObject({ state: { audience: 'private' }, success: true });
     expect(updated.content).toContain('In group chats');
+  });
+
+  it('withholds what a group read before, by every route, and nothing in LobeHub', async () => {
+    // In a library of the user, `readKnowledge` results outlive the agent's own binding.
+    await db.insert(knowledgeBases).values({ id: 'kb_audience', name: 'Finance', userId });
+    await db
+      .update(documents)
+      .set({ knowledgeBaseId: 'kb_audience' })
+      .where(eq(documents.id, secret.documentId));
+    const revoked = (botContext?: ChatTopicBotContext) =>
+      findRevokedDocumentReads(
+        new AgentDocumentModel(
+          db,
+          userId,
+          undefined,
+          resolveConversationDocumentScope({ botContext }),
+        ),
+        agentId,
+        [secret.documentId, secret.agentDocumentId],
+      );
+
+    // `agentDocumentReadIds` would leave earlier `readKnowledge` results in place.
+    expect(await revoked(ownerInGroup)).toEqual({
+      agentDocumentReadIds: [],
+      documentIds: [secret.documentId, secret.agentDocumentId].sort(),
+    });
+    expect(await revoked(ownerInDirectMessage)).toEqual({
+      agentDocumentReadIds: [],
+      documentIds: [],
+    });
+  });
+
+  describe('between documents the group can see', () => {
+    const create = async (title: string, parentId?: string) =>
+      (await (await documentsTool()).createDocument({ content: title, parentId, title }, context))
+        .state as { agentDocumentId: string; documentId: string };
+
+    it('still stops a move that would close a loop', async () => {
+      const top = await create('Top');
+      const tool = await documentsTool();
+      await tool.moveDocuments(
+        { ids: [secret.agentDocumentId], parentId: top.documentId },
+        context,
+      );
+      const bottom = await create('Bottom', secret.documentId);
+
+      const moved = await (
+        await documentsTool(ownerInGroup)
+      ).moveDocuments({ ids: [top.agentDocumentId], parentId: bottom.documentId }, context);
+
+      expect(moved.content).toContain('one of its descendants');
+      const model = new AgentDocumentModel(db, userId);
+      expect((await model.findById(top.agentDocumentId))?.parentId).toBeNull();
+    });
+
+    it('is not stranded when the group removes its parent', async () => {
+      const top = await create('Top');
+      await (
+        await documentsTool()
+      ).moveDocuments({ ids: [secret.agentDocumentId], parentId: top.documentId }, context);
+
+      const group = await documentsTool(ownerInGroup);
+      for (const withChildren of [false, true]) {
+        await expect(
+          group.removeDocument({ id: top.agentDocumentId, withChildren }, context),
+        ).rejects.toThrow('"Top" cannot be removed from this conversation');
+      }
+
+      const model = new AgentDocumentModel(db, userId);
+      expect(await model.findById(top.agentDocumentId)).toBeDefined();
+      expect(await model.findById(secret.agentDocumentId)).toBeDefined();
+    });
   });
 });

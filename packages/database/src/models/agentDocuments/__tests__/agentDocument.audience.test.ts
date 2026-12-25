@@ -99,6 +99,16 @@ describe('AgentDocumentModel audience', () => {
     expect(await shared.listRevokedFromAllAgents([secret.documentId])).toEqual([]);
   });
 
+  it('names hidden documents only in a shared conversation', async () => {
+    const secret = await create('salary.md');
+    await own.updateToolLoadRule(secret.id, { audience: 'private' });
+
+    expect(await shared.listHiddenDocumentIds([secret.documentId], agentId)).toEqual([
+      secret.documentId,
+    ]);
+    expect(await own.listHiddenDocumentIds([secret.documentId], agentId)).toEqual([]);
+  });
+
   describe('listPrivateDocumentIds', () => {
     it('matches by document and by the file behind it', async () => {
       const secret = await create('contract.pdf');

@@ -796,8 +796,7 @@ export class AgentDocumentsService {
     for (let depth = 0; parentId && depth < MAX_TREE_DEPTH; depth += 1) {
       if (lineage.has(parentId)) break;
       lineage.add(parentId);
-      parentId =
-        (await this.agentDocumentModel.findByDocumentId(agentId, parentId))?.parentId ?? null;
+      parentId = await this.agentDocumentModel.findParentDocumentId(agentId, parentId);
     }
 
     return lineage;
@@ -831,6 +830,15 @@ export class AgentDocumentsService {
   ): Promise<boolean> {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return false;
+
+    // Deleting past them would leave them under a deleted parent, and deleting them would let a
+    // group remove what it may not even see.
+    if (await this.agentDocumentModel.hasHiddenDescendants(doc.agentId, doc.documentId)) {
+      throw new AgentDocumentVfsError(
+        `"${doc.title}" cannot be removed from this conversation: it contains documents that are not available here. The owner can remove it in LobeHub.`,
+        'CONFLICT',
+      );
+    }
 
     // A parent document carries its nested records (e.g. a workflow and its runs).
     // Removing only the parent would strand them under a deleted row, so the

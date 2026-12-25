@@ -22,7 +22,7 @@ export const useUpdateDocumentRule = (agentId: string, document: AgentDocumentLi
   const { t } = useTranslation('setting');
   const [saving, setSaving] = useState<DocumentRulePatch>();
 
-  const update = async (patch: DocumentRulePatch) => {
+  const update = async (patch: DocumentRulePatch, onFail?: () => void) => {
     if (saving) return;
 
     setSaving(patch);
@@ -43,6 +43,7 @@ export const useUpdateDocumentRule = (agentId: string, document: AgentDocumentLi
     } catch (error) {
       console.error('Failed to update the document rule:', error);
       toast.error(t('settingAgent.documentRules.saveFailed'));
+      onFail?.();
     } finally {
       setSaving(undefined);
     }

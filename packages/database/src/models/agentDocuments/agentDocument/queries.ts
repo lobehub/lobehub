@@ -43,6 +43,7 @@ import {
   agentDocOwnership,
   type AgentDocumentContext,
   documentOwnership,
+  excludesPrivate,
   isHiddenFromConversation,
   withPrivateDocuments,
 } from './context';
@@ -409,6 +410,18 @@ export async function listPrivateDocumentIds(
   }
 
   return uniqueIds.filter((id) => hidden.has(id) && !own.has(id));
+}
+
+/**
+ * Which of these documents or files this conversation may not use, by any tool. None in the
+ * owner's own conversations. Takes and returns ids like {@link listPrivateDocumentIds}.
+ */
+export async function listHiddenDocumentIds(
+  ctx: AgentDocumentContext,
+  ids: string[],
+  agentId?: string,
+): Promise<string[]> {
+  return excludesPrivate(ctx) ? listPrivateDocumentIds(ctx, ids, agentId) : [];
 }
 
 /**
