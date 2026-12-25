@@ -63,7 +63,7 @@ const PREVIEW_MAX_SIZE = 240;
  * sized as a control strip: at the modal's full width every preset plus the
  * reference tile fits in two rows.
  */
-const STYLE_THUMB_SIZE = 64;
+const STYLE_THUMB_SIZE = 60;
 const STYLE_TILE_SIZE = STYLE_THUMB_SIZE + 8;
 const GENERATE_SECTION_KEY = 'generate';
 /**

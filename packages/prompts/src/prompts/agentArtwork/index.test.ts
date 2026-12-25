@@ -399,7 +399,32 @@ describe('avatar style presets', () => {
     const prompt = build(style, { composition: 'fullBody' });
 
     expect(prompt).toContain('keyed out cleanly');
+    expect(prompt).toContain('soles of the shoes');
     expect(prompt).not.toContain('behind the character, rendered in the same medium');
+  });
+
+  it('keys a blue-only medium against a color it cannot contain', () => {
+    expect(build('cyanotype', { composition: 'fullBody' })).toContain('uniform amber');
+    expect(build('crochet', { composition: 'fullBody' })).toContain('uniform soft violet');
+  });
+
+  it('leaves the full-body wording of the original styles unchanged', () => {
+    const prompt = buildAgentArtworkPrompt({
+      composition: 'fullBody',
+      id: 'agent-1',
+      kind: 'avatar',
+      style: 'anime',
+    });
+
+    expect(prompt).not.toContain('soles of the shoes');
+    expect(prompt).not.toContain('soft violet');
+  });
+
+  it('does not name the leather sheet on a full body', () => {
+    expect(build('painted-leather')).toContain('painted on leather');
+    expect(build('painted-leather', { composition: 'fullBody' })).not.toContain(
+      'painted on leather',
+    );
   });
 
   it('keeps the sample people out of the generated character', () => {

@@ -32,6 +32,8 @@ export type AgentAvatarStyle = (typeof AGENT_AVATAR_STYLES)[number];
 interface AvatarStyleDirection {
   /** Used by avatars only; full bodies are cut out and need a keyable backdrop. */
   backdrop: string;
+  /** Replaces `medium` on a full body, where naming the support would draw it as a sheet behind the figure. */
+  fullBodyMedium?: string;
   medium: string;
 }
 
@@ -108,6 +110,8 @@ export const AVATAR_STYLE_DIRECTIONS: Record<AgentAvatarStyle, AvatarStyleDirect
   },
   'painted-leather': {
     backdrop: 'a piece of natural tan leather with slightly worn edges',
+    fullBodyMedium:
+      'a hand-painted figure: fine leather-like grain inside the paint, warm tan and cobalt colors, bold hand-painted lines, handmade craft feel',
     medium:
       'a portrait hand-painted on leather: visible leather grain, warm tan and cobalt paint, bold hand-painted lines, handmade craft feel',
   },

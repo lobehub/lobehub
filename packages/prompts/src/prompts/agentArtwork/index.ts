@@ -67,10 +67,16 @@ const BACKGROUND_STYLE_OVERRIDES: Partial<Record<AgentArtworkStyle, string>> = {
   lobe: 'Render it as a soft 3D cartoon world with smooth rounded matte forms, playful proportions, and one vivid saturated dominant color filling the frame.',
 };
 
-const styleDirectionOf = (style: AgentArtworkStyle): string =>
-  isAgentAvatarStyle(style)
-    ? `Render it as ${AVATAR_STYLE_DIRECTIONS[style].medium}.`
-    : STYLE_DIRECTIONS[style];
+const styleDirectionOf = (
+  style: AgentArtworkStyle,
+  composition: AgentArtworkComposition = 'avatar',
+): string => {
+  if (!isAgentAvatarStyle(style)) return STYLE_DIRECTIONS[style];
+
+  const { fullBodyMedium, medium } = AVATAR_STYLE_DIRECTIONS[style];
+
+  return `Render it as ${(composition === 'fullBody' && fullBodyMedium) || medium}.`;
+};
 
 /**
  * Image models collapse "AI agent" semantics into the same starry-space /
@@ -104,6 +110,16 @@ const buildBackdropCanvasDirection = (style: AgentAvatarStyle): string =>
   `Fill the entire square canvas edge to edge, with ${AVATAR_STYLE_DIRECTIONS[style].backdrop} behind the character, rendered in the same medium. Keep the backdrop simple and clearly separated from the character. No words, no letters, no logo, and no watermark. The result must remain clear as a small app avatar.`;
 
 /**
+ * A full body is always cut out, and the avatar styles draw people whose clothes
+ * and medium vary too much to leave the key color to the model: it picked blue
+ * behind a cyanotype and cream behind a cream skirt, and the cut-out took parts
+ * of the character with it. Soft violet is rare in all of these palettes, and
+ * stays unobtrusive in a gap the cut-out cannot reach (between the legs).
+ */
+const buildKeyColorCanvasDirection = (style: AgentAvatarStyle): string =>
+  `Place the character against one completely flat, uniform ${style === 'cyanotype' ? 'amber (#F2B33D)' : 'soft violet (#B794F6)'} background: exactly that one solid color reaching all four edges and corners of the canvas, and no such color on the character itself. Only the character is drawn in the medium above, standing alone with nothing around or beneath the shoes: the background has no paper margin, no brushed or torn edge, no texture, no gradient, no shading, no scenery, no ground plane, and no cast or drop shadow, so it can be keyed out cleanly. No frame, no border, no words, no letters, and no logo.`;
+
+/**
  * These presets exist to give an agent a human presence, so a person is the
  * default subject; the agent's own identity can still ask for something else.
  */
@@ -111,6 +127,8 @@ const PORTRAIT_COMPOSITION_DIRECTION = `Compose a head-and-shoulders portrait of
 
 const AVATAR_COMPOSITION_DIRECTION = `Compose a close-up avatar: the head fills most of the frame, with at most a little of the upper body visible.`;
 const FULL_BODY_COMPOSITION_DIRECTION = `Compose a complete head-to-toe character image: show the entire body clearly, centered in a natural standing or action pose, with comfortable breathing room around the silhouette. Keep the face expressive and readable.`;
+/** The samples and the avatar are busts, and image models keep that crop unless told to step back. */
+const FULL_BODY_FRAMING_DIRECTION = `Step far back and draw the rest of the figure in the same medium: waist, legs, and shoes. The whole figure, from the top of the hair to the soles of the shoes, fits inside the canvas with a band of plain background above the head and below the shoes.`;
 const VISUAL_IDENTITY_VALUE_LIMIT = 200;
 
 /**
@@ -271,7 +289,7 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
     input.kind === 'background'
       ? (BACKGROUND_STYLE_OVERRIDES[style] ?? styleDirectionOf(style))
       : isAgentAvatarStyle(style)
-        ? styleDirectionOf(style)
+        ? styleDirectionOf(style, composition)
         : CUT_OUT_STYLE_OVERRIDES[style];
   const backdropStyle =
     input.kind === 'avatar' && composition === 'avatar' && isAgentAvatarStyle(style)
@@ -311,13 +329,17 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
 
     const compositionDirection =
       composition === 'fullBody'
-        ? FULL_BODY_COMPOSITION_DIRECTION
+        ? isAgentAvatarStyle(style)
+          ? `${FULL_BODY_COMPOSITION_DIRECTION} ${FULL_BODY_FRAMING_DIRECTION}`
+          : FULL_BODY_COMPOSITION_DIRECTION
         : backdropStyle
           ? PORTRAIT_COMPOSITION_DIRECTION
           : AVATAR_COMPOSITION_DIRECTION;
     const canvasDirection =
       composition === 'fullBody'
-        ? FULL_BODY_CANVAS_DIRECTION
+        ? isAgentAvatarStyle(style)
+          ? buildKeyColorCanvasDirection(style)
+          : FULL_BODY_CANVAS_DIRECTION
         : backdropStyle
           ? buildBackdropCanvasDirection(backdropStyle)
           : AVATAR_CANVAS_DIRECTION;
