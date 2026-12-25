@@ -568,6 +568,23 @@ func TestACutEmojiIsSentLikeLobeHubDoes(t *testing.T) {
 	}
 }
 
+func TestACutEmojiOfAToolIsReadLikeLobeHubSendsIt(t *testing.T) {
+	got, err := reader{}.result(parse(`{"toolCallId":"c","messageId":"m","success":true,"content":"cut \ud83d","pluginState":{"a":"cut \ud83d"}}`), "result")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "cut \uFFFD"; got.result.Content != want || *got.content != want || got.result.StateJson != `{"a":"cut \ud83d"}` {
+		t.Fatalf("got %q, %q, %q", got.result.Content, *got.content, got.result.StateJson)
+	}
+}
+
+// A line can hold a conversation, also when it is broken.
+func TestABrokenLineIsNotQuoted(t *testing.T) {
+	if _, err := parseInput(`{"start":{"userMessageId":private words}}`, ""); err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatal(err)
+	}
+}
+
 // A recording can end before the turn did.
 func TestAnInterruptedRecording(t *testing.T) {
 	out := play(t, Config{}, recording(round("a1", 0, says("", read), results(gives("c1", "t1", "x")))).Set("interrupted", true))[0]

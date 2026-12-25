@@ -103,7 +103,8 @@ type reader struct{ blobs string }
 func parseInput(line, blobs string) (*input, error) {
 	value, err := js.Parse(strings.ToValidUTF8(line, "\uFFFD"))
 	if err != nil {
-		return nil, err
+		// The error of the parser quotes the line.
+		return nil, errors.New("not valid JSON")
 	}
 	root := obj(value)
 	if root == nil {
@@ -359,6 +360,7 @@ func (r reader) result(value any, at string) (*result, error) {
 	}
 	out.row = js.AsString(from.Get("messageId"))
 	if content, ok := from.Get("content").(string); ok {
+		content = js.WellFormed(content)
 		out.content = &content
 	}
 	if from.Has("deferred") {
@@ -372,7 +374,7 @@ func (r reader) result(value any, at string) (*result, error) {
 			out.lacks = append(out.lacks, at+"."+key)
 		}
 	}
-	out.result = &loopv1.ToolResult{Content: js.AsString(from.Get("content")), Success: from.Get("success") == true, Stop: from.Get("stop") == true}
+	out.result = &loopv1.ToolResult{Content: js.WellFormed(js.AsString(from.Get("content"))), Success: from.Get("success") == true, Stop: from.Get("stop") == true}
 	for key, into := range map[string]*string{
 		"pluginState": &out.result.StateJson, "error": &out.result.ErrorJson, "metadata": &out.result.MetadataJson, "contextChanges": &out.result.MaterialsPatchJson,
 	} {
