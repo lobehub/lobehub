@@ -24,6 +24,11 @@ vi.mock('@/business/server/oidcResources', () => ({
       paths: ['/other'],
       scope: 'read write',
     },
+    'https://people.example.com': {
+      audience: 'urn:people',
+      paths: ['/people'],
+      scope: 'openid',
+    },
   }),
 }));
 
@@ -96,8 +101,9 @@ describe('business resource tokens', () => {
     expect(named(['openid'], undefined)).toEqual(['openid']);
     // A scope of the endpoint says nothing about a token for something else.
     expect(named(['openid', 'mcp'], 'urn:lobehub:chat')).toEqual(['openid']);
-    // The API has this one, too.
-    expect(named(['usage:read'], 'urn:lobehub:chat')).toEqual(['usage:read']);
+    // The API and every sign-in have these, too.
+    const shared = ['openid', 'usage:read'];
+    expect(named(shared, 'urn:lobehub:chat')).toEqual(shared);
   });
 
   it('name all of the API where the user could think of the MCP endpoint only', () => {

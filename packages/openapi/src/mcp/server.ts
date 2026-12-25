@@ -256,16 +256,12 @@ const jsonHandler = createHandler('json');
 /** A stream sends something every 15 seconds, so no proxy gives up on a tool that takes long. */
 const streamHandler = createHandler('sse');
 
-const TOOL_NAMES: ReadonlySet<string> = new Set(MCP_TOOLS.map(({ name }) => name));
-
 /**
- * Answer one request. Since the protocol version 2026-07-28 every tool call names its tool in a
+ * Answer one request. Since the protocol version 2026-07-28 every request names its method in a
  * header; for clients of the versions before, the handler streams every answer.
  */
 export const serveMcp = async (request: Request, parts: McpServerParts): Promise<Response> => {
-  const handler = TOOL_NAMES.has(request.headers.get('mcp-name') ?? '')
-    ? streamHandler
-    : jsonHandler;
+  const handler = request.headers.get('mcp-method') === 'tools/call' ? streamHandler : jsonHandler;
   // The caller is authenticated already; `authInfo` only carries what was found out about them.
   const authInfo = { clientId: '', extra: { parts }, scopes: [], token: '' };
   const errors: Error[] = [];

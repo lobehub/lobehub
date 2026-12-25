@@ -15,7 +15,10 @@ export interface BusinessResourceServer {
   consentScopes?: string[];
   /** Request paths (exact or below) the token is accepted on. */
   paths: string[];
-  /** The scope granted with the token; what the client may ask for anyway when unset. */
+  /**
+   * The scope granted with the token; what the client may ask for anyway when unset. The consent
+   * page describes it, so it needs a name of its own (`mcp`), or `consentScopes` next to it.
+   */
   scope?: string;
 }
 

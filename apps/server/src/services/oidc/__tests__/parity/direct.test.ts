@@ -179,10 +179,18 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     const api = { scope: 'openid' };
     const mcp = { ...api, resource: `${APP_URL}/mcp` };
     await signIn(person, mcp);
-    expect(interactionOf(await person.authorize(api))).toBeDefined();
+    const scopesAt = async (changes: Record<string, string>) => {
+      const uid = interactionOf(await person.authorize(changes));
+      return ((await person.web.send(`/oidc/interaction/${uid}`)).body as { scopes: string[] })
+        .scopes;
+    };
+    expect(await scopesAt(api)).toEqual(['openid', 'api']);
+    expect(await scopesAt({ ...api, prompt: 'consent' })).toEqual(['openid', 'api']);
 
     await signIn(person, api);
     expect((await person.authorize(api)).headers.location).toMatch(redirect_uri);
+    // Allowed already, so this is a login to the API like any other one.
+    expect(await scopesAt({ ...api, prompt: 'consent' })).toEqual(['openid']);
     expect((await person.authorize(mcp)).headers.location).toMatch(redirect_uri);
   });
 

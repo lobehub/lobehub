@@ -93,6 +93,10 @@ const (
 	resourceScopesMissing = "rs_scopes_missing"
 )
 
+func grantSettles(reason string) bool {
+	return reason == scopesMissing || reason == resourceScopesMissing
+}
+
 // wholeAPI is the scope in a grant that allows all of LobeHub's API.
 const wholeAPI = "read"
 
@@ -119,7 +123,7 @@ func (r *request) scopesToAllow(target *resource) []string {
 	}
 	asked := strings.Fields(within(r.params.scopes(), supported))
 	asksOpened := slices.ContainsFunc(r.requested, r.opened)
-	named := len(r.grant.Resources) > 0 || asksOpened
+	named := len(r.grant.Resources) > 0 || asksOpened || r.openedBefore
 	if !r.api(target) || !named || slices.ContainsFunc(asked, func(it string) bool { return slices.Contains(apiScopes, it) }) {
 		return asked
 	}

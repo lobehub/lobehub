@@ -843,6 +843,34 @@ describe('/mcp run_agent', () => {
   });
 });
 
+describe('/mcp tools of a deployment', () => {
+  // They may wait, too, and proxies give up on a response that stays silent.
+  it('are answered with a stream', async () => {
+    holder.extended = true;
+    const response = await mcpApp.fetch(
+      new Request(MCP_URL, {
+        body: JSON.stringify({
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: { _meta: META, arguments: {}, name: 'inbox_whoami' },
+        }),
+        headers: {
+          'accept': 'application/json, text/event-stream',
+          'authorization': `Bearer ${KEYS.full}`,
+          'content-type': 'application/json',
+          'mcp-method': 'tools/call',
+          'mcp-name': 'inbox_whoami',
+          'mcp-protocol-version': '2026-07-28',
+        },
+        method: 'POST',
+      }),
+    );
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    expect(await response.text()).toContain('asUser');
+  });
+});
+
 describe('/mcp resources and prompts', () => {
   // Nothing here ever tells of a change, so an open stream would only take up a place.
   it('ends a subscription to changes at once', async () => {
