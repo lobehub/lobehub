@@ -9,15 +9,15 @@ export const STYLE_GALLERY: readonly AgentArtworkStyle[] = [
   'lobe',
   'colored-pencil',
   'anime',
-  'halftone',
+  'lineArt',
   'crochet',
   'ink-wash',
   // The styles above are the ones shown before the gallery is expanded.
   'cyanotype',
-  'lineArt',
   'pixel',
-  'painted-leather',
   'monotype',
+  'halftone',
+  'painted-leather',
   'anime-soft',
 
   'graffiti',
@@ -27,8 +27,8 @@ export const STYLE_GALLERY: readonly AgentArtworkStyle[] = [
   'papier-mache',
   'flat-big-head',
   'rubber-stamp',
-  'fuse-beads',
   'painterly',
+  'fuse-beads',
   'fashion-sketch',
   'anime-cel',
 ];
