@@ -59,6 +59,8 @@ export interface PortalFile {
   chunkId?: string;
   chunkText?: string;
   fileId: string;
+  /** The file name when the opener knows it, so the panel can prepare before the file loads. */
+  name?: string;
   /**
    * Render from this source instead of fetching the file item. An agent-share
    * visitor previews files the creator's run produced, which the visitor's

@@ -158,7 +158,7 @@ export type WorkOpenTarget =
    * `url` is the already-allowlisted download fallback for surfaces without a
    * chat portal (WorkGallery), so they don't recompute the file-metadata lookup.
    */
-  | { fileId: string; kind: 'filePreview'; url?: string }
+  | { fileId: string; kind: 'filePreview'; name?: string; url?: string }
   | { canvasId: string; kind: 'canvas'; version?: number }
   /**
    * Grid viewer of a collection Work. Summary rows carry the version's images;
@@ -394,7 +394,11 @@ export const WORK_TYPE_DESCRIPTORS: {
       const metadata = getFileWorkMetadata(item);
       const fileUrl = metadata?.fileUrl ?? item.url;
       const safeUrl = isSafeExternalUrl(fileUrl) ? fileUrl : undefined;
-      if (metadata?.fileId) return { fileId: metadata.fileId, kind: 'filePreview', url: safeUrl };
+      if (metadata?.fileId) {
+        // The file's own name: the title may be one an agent chose, without the extension.
+        const name = metadata.filePath ? getBasename(metadata.filePath) : undefined;
+        return { fileId: metadata.fileId, kind: 'filePreview', name, url: safeUrl };
+      }
       return safeUrl ? { kind: 'external', url: safeUrl } : null;
     },
     // The stored title wins: scanned Works store the basename there on every
