@@ -18,7 +18,7 @@ INSERT INTO oidc_clients (
   $1, $2, $3, $4, $5::text[], $6::text[], $7::text[], $8::text[],
   $9, $10, $11, $12, $13, $14,
   false, $15, $16, $17
-) RETURNING id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, accessed_at, created_at, updated_at
+) RETURNING id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, issuer_migrated_at, accessed_at, created_at, updated_at
 `
 
 type CreateClientParams struct {
@@ -82,6 +82,7 @@ func (q *Queries) CreateClient(ctx context.Context, arg CreateClientParams) (Oid
 		&i.WorkspaceID,
 		&i.Enabled,
 		&i.LastUsedAt,
+		&i.IssuerMigratedAt,
 		&i.AccessedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -108,7 +109,7 @@ func (q *Queries) DeleteConsentsOfClient(ctx context.Context, clientID string) e
 }
 
 const getClient = `-- name: GetClient :one
-SELECT id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, accessed_at, created_at, updated_at FROM oidc_clients WHERE id = $1
+SELECT id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, issuer_migrated_at, accessed_at, created_at, updated_at FROM oidc_clients WHERE id = $1
 `
 
 func (q *Queries) GetClient(ctx context.Context, id string) (OidcClient, error) {
@@ -134,6 +135,7 @@ func (q *Queries) GetClient(ctx context.Context, id string) (OidcClient, error) 
 		&i.WorkspaceID,
 		&i.Enabled,
 		&i.LastUsedAt,
+		&i.IssuerMigratedAt,
 		&i.AccessedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -142,7 +144,7 @@ func (q *Queries) GetClient(ctx context.Context, id string) (OidcClient, error) 
 }
 
 const getOwnedClient = `-- name: GetOwnedClient :one
-SELECT id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, accessed_at, created_at, updated_at FROM oidc_clients
+SELECT id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, issuer_migrated_at, accessed_at, created_at, updated_at FROM oidc_clients
 WHERE id = $1
   AND CASE WHEN $2::text IS NULL
     THEN workspace_id IS NULL AND user_id = $3
@@ -179,6 +181,7 @@ func (q *Queries) GetOwnedClient(ctx context.Context, arg GetOwnedClientParams) 
 		&i.WorkspaceID,
 		&i.Enabled,
 		&i.LastUsedAt,
+		&i.IssuerMigratedAt,
 		&i.AccessedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -187,7 +190,7 @@ func (q *Queries) GetOwnedClient(ctx context.Context, arg GetOwnedClientParams) 
 }
 
 const listOwnedClients = `-- name: ListOwnedClients :many
-SELECT id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, accessed_at, created_at, updated_at FROM oidc_clients
+SELECT id, name, description, client_secret, redirect_uris, grants, response_types, scopes, token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri, is_first_party, user_id, workspace_id, enabled, last_used_at, issuer_migrated_at, accessed_at, created_at, updated_at FROM oidc_clients
 WHERE CASE WHEN $1::text IS NULL
     THEN workspace_id IS NULL AND user_id = $2
     ELSE workspace_id = $1 END
@@ -228,6 +231,7 @@ func (q *Queries) ListOwnedClients(ctx context.Context, arg ListOwnedClientsPara
 			&i.WorkspaceID,
 			&i.Enabled,
 			&i.LastUsedAt,
+			&i.IssuerMigratedAt,
 			&i.AccessedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -253,6 +257,15 @@ type SetClientEnabledParams struct {
 
 func (q *Queries) SetClientEnabled(ctx context.Context, arg SetClientEnabledParams) error {
 	_, err := q.db.Exec(ctx, setClientEnabled, arg.ID, arg.Enabled)
+	return err
+}
+
+const setClientIssuerMigrated = `-- name: SetClientIssuerMigrated :exec
+UPDATE oidc_clients SET issuer_migrated_at = now(), updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) SetClientIssuerMigrated(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, setClientIssuerMigrated, id)
 	return err
 }
 

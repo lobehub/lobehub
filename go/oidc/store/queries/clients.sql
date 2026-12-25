@@ -41,6 +41,9 @@ WHERE id = @id;
 -- name: SetClientEnabled :exec
 UPDATE oidc_clients SET enabled = $2, updated_at = now() WHERE id = $1;
 
+-- name: SetClientIssuerMigrated :exec
+UPDATE oidc_clients SET issuer_migrated_at = now(), updated_at = now() WHERE id = $1;
+
 -- name: SetClientSecret :exec
 UPDATE oidc_clients SET client_secret = $2, updated_at = now() WHERE id = $1;
 
