@@ -50,6 +50,11 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
   #activeCallbacks = new Map<string, number>();
 
   @IpcMethod()
+  async acceptsCallbackUrl(): Promise<boolean> {
+    return true;
+  }
+
+  @IpcMethod()
   async authorize(params: ConnectorOAuthRequest): Promise<ConnectorOAuthResult> {
     const pending: PendingAuthorization = {
       cancel: () => {
@@ -123,10 +128,14 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     const authorizationUrl = new URL(params.authorizationUrl);
     const remoteUrl = await this.app.getController(RemoteServerConfigCtr).getRemoteServerUrl();
     if (pending.canceled) return 'dismissed';
-    // Self-hosted servers trust only their own origin.
+    // The registered redirect URI may be another address that passes the browser on, so the
+    // server names the page it ends at. Only the server's own callback gets the access token
+    // and reports the result; self-hosted servers trust only their own origin.
+    const expectedCallback =
+      params.callbackUrl ?? authorizationUrl.searchParams.get('redirect_uri');
     const callbackUrl = callbackOriginsOf(new URL(remoteUrl).origin)
       .map((origin) => new URL('/oauth/connector/callback', origin))
-      .find((url) => url.href === authorizationUrl.searchParams.get('redirect_uri'));
+      .find((url) => url.href === expectedCallback);
     const state = authorizationUrl.searchParams.get('state');
     if (!['https:', 'http:'].includes(authorizationUrl.protocol) || !callbackUrl || !state) {
       return 'failed';

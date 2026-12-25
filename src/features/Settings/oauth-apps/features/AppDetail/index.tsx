@@ -225,6 +225,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
       <IntegrationCard
         applicationType={detail.applicationType}
         clientId={detail.id}
+        issuer={detail.issuer}
         name={detail.name}
       />
       <div {...stylex.props(styles.statsCard)}>
@@ -251,7 +252,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
         />
       )}
       {/* Reference material for configuring a client by hand: last, folded. */}
-      <ManualSetupCard applicationType={detail.applicationType} />
+      <ManualSetupCard applicationType={detail.applicationType} issuer={detail.issuer} />
     </>
   );
 

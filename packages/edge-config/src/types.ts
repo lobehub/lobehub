@@ -73,6 +73,42 @@ export interface BillboardSet {
 export type BillboardSnapshot = BillboardSet | null;
 
 /**
+ * Addresses that connectors identify LobeHub with to external authorization
+ * servers, in place of the ones at `APP_URL`. Every address is public HTTPS.
+ *
+ * NOTICE: set `enabled` to `false` to go back, and keep the item: connectors
+ * that started with these addresses keep using them, and are only recognized
+ * by what is stored here.
+ */
+export interface ConnectorOAuthIdentityConfig {
+  /**
+   * The callback page of this deployment, `<origin>/oauth/connector/callback`,
+   * where `redirectUri` passes the browser on to with its query unchanged.
+   */
+  callbackUrl: string;
+  /**
+   * Serves the Client ID Metadata Document: its `client_id` is this URL, and its
+   * `redirect_uris` has `redirectUri`.
+   */
+  clientMetadataUrl: string;
+  /** Whether connectors created from now on use these addresses. */
+  enabled: boolean;
+  redirectUri: string;
+}
+
+/**
+ * The issuer that owners of new OAuth apps are told to set them up with, in
+ * place of `<APP_URL>/oidc`. Apps created before `since` keep that one.
+ */
+export interface OAuthAppIssuerConfig {
+  enabled: boolean;
+  /** Its endpoints are at the paths of `/oidc` without that prefix, such as `<issuer>/token`. */
+  issuer: string;
+  /** ISO timestamp */
+  since: string;
+}
+
+/**
  * EdgeConfig complete configuration type
  */
 export interface EdgeConfigData extends BusinessEdgeConfigData {
@@ -90,6 +126,16 @@ export interface EdgeConfigData extends BusinessEdgeConfigData {
    * dev deployments point to the dev store, prod deployments point to the prod store, transparent to the LobeHub side.
    */
   billboards?: BillboardSnapshot;
+
+  /**
+   * The OAuth identity of new connectors; without it they use the one at `APP_URL`.
+   */
+  connector_oauth_identity?: ConnectorOAuthIdentityConfig | null;
+
+  /**
+   * The issuer shown to owners of new OAuth apps; without it they see the one at `APP_URL`.
+   */
+  oauth_app_issuer?: OAuthAppIssuerConfig | null;
 }
 
 export type EdgeConfigKeys = keyof EdgeConfigData;

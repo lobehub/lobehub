@@ -182,6 +182,7 @@ describe('legacy MCP migration with the connector and plugin stores', () => {
     ] as never);
     vi.mocked(connector.startOAuth.mutate).mockResolvedValue({
       authorizationUrl: 'https://auth.example.com',
+      callbackUrl: 'https://lobe.example.com/oauth/connector/callback',
       flowId: 'flow-1',
     });
     const popup = {} as Window;
@@ -196,12 +197,14 @@ describe('legacy MCP migration with the connector and plugin stores', () => {
       popup,
     );
 
-    expect(connector.startOAuth.mutate).toHaveBeenCalledWith({ id: 'created' });
-    expect(waitForConnectorOAuth).toHaveBeenCalledWith(
-      popup,
-      'created',
-      'https://auth.example.com',
-    );
+    expect(connector.startOAuth.mutate).toHaveBeenCalledWith({
+      acceptsCallbackUrl: true,
+      id: 'created',
+    });
+    expect(waitForConnectorOAuth).toHaveBeenCalledWith(popup, 'created', {
+      authorizationUrl: 'https://auth.example.com',
+      callbackUrl: 'https://lobe.example.com/oauth/connector/callback',
+    });
     expect(vi.mocked(connector.syncTools.mutate).mock.invocationCallOrder[0]).toBeGreaterThan(
       vi.mocked(waitForConnectorOAuth).mock.invocationCallOrder[0],
     );

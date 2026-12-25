@@ -35,6 +35,8 @@ interface DevModalProps {
    */
   getOAuthPlan?: (fields: DevModalOAuthFields) => DevModalOAuthPlan;
   mode?: 'edit' | 'create';
+  /** The redirect URI to register with an OAuth app (see MCPManifestForm). */
+  oauthRedirectUri?: string;
   onDelete?: () => void;
   onOpenChange: (open: boolean) => void;
   onSave?: (
@@ -60,6 +62,7 @@ const DevModal = memo<DevModalProps>(
     enableDeviceBinding,
     enableOAuth,
     getOAuthPlan,
+    oauthRedirectUri,
     privateConnector,
   }) => {
     const isEditMode = mode === 'edit';
@@ -235,6 +238,7 @@ const DevModal = memo<DevModalProps>(
             form={form}
             isEditMode={isEditMode}
             oauthNotice={oauthPlan.notice}
+            oauthRedirectUri={oauthRedirectUri}
             privateConnector={privateConnector}
             onAuthorizeOAuth={oauthPlan.authorize ? runOAuthFlow : undefined}
           />
