@@ -664,8 +664,11 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       })
     : undefined;
 
+  const brainOnly = process.env.LOBEHUB_BRAIN_ONLY === '1';
+
   const handlerContext: GatewayHandlerContext = {
     activity,
+    brainOnly,
     browser,
     computerUse,
     deps: deviceControlDeps,

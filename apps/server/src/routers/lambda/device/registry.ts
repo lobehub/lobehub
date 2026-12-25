@@ -9,6 +9,7 @@ import type {
   WorkingDirEntry,
 } from '@lobechat/types';
 import {
+  isHiddenBrainDevice,
   isManagedCloudDevice,
   sortDevicesByActivity,
   workingDirConfigSchema,
@@ -321,14 +322,19 @@ export const registryRouter = router({
       scope: DeviceScope,
       phases: Record<string, ManagedDevicePhase>,
     ): DeviceListItem[] => {
-      const registeredDeviceIds = new Set(rows.map((device) => device.deviceId));
+      const visibleRows = rows.filter((d) => !isHiddenBrainDevice(d));
+      const hiddenBrainDeviceIds = new Set(
+        rows.filter((d) => isHiddenBrainDevice(d)).map((d) => d.deviceId),
+      );
+      const registeredDeviceIds = new Set(visibleRows.map((device) => device.deviceId));
       const channelsByDevice = new Map<string, DeviceChannel[]>();
       for (const conn of filterAuthorizedDevicePresence(registeredDeviceIds, onlineList, scope)) {
+        if (hiddenBrainDeviceIds.has(conn.deviceId)) continue;
         channelsByDevice.set(conn.deviceId, toChannels(conn));
       }
 
       const seen = new Set<string>();
-      const fromDb = rows.map((d): DeviceListItem => {
+      const fromDb = visibleRows.map((d): DeviceListItem => {
         seen.add(d.deviceId);
         const channels = channelsByDevice.get(d.deviceId) ?? [];
         const live = channels[0];

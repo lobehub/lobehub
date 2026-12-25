@@ -14,6 +14,15 @@ export {
   formatCallerToolResult,
 } from './CallerToolBridge';
 export {
+  buildHandMcpTools,
+  getHandMcpToolSpecs,
+  HAND_MCP_CLOUD_SANDBOX_TOOLS,
+  HAND_MCP_LOCAL_SYSTEM_TOOLS,
+  HAND_MCP_READ_ONLY_TOOL_FULL_NAMES,
+  HAND_MCP_TOOL_TIMEOUT_MS,
+  type HandMcpToolSpec,
+} from './handTools';
+export {
   LobeBuiltinMcpServer,
   type LobeBuiltinMcpServerOptions,
   type McpExtraTool,

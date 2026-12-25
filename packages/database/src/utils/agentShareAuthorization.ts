@@ -33,6 +33,7 @@ export const AGENT_SHARE_SETTING_AUTHORIZATION_KIND = {
   allowCreatorViewSessions: 'agent_share.disclosure',
   allowReadMemory: 'agent_share.capabilities',
   autoGrantAgentTools: 'agent_share.capabilities',
+  billingMode: null,
   declinedGrantIds: 'agent_share.capabilities',
   demoCases: null,
   deviceAccess: 'agent_share.device_access',
