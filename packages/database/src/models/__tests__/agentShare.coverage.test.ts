@@ -235,4 +235,22 @@ describe('AgentShareModel coverage edges', () => {
       });
     });
   });
+
+  describe('findByAgentId', () => {
+    it('resolves a shared agent by agentId', async () => {
+      const share = await new AgentShareModel(serverDB, userId).create(unsharedAgentId, 'link');
+
+      const found = await AgentShareModel.findByAgentId(serverDB, unsharedAgentId);
+
+      expect(found).toMatchObject({
+        agentId: unsharedAgentId,
+        shareId: share.id,
+      });
+    });
+
+    it('returns null for an empty agentId and for an agent without a share', async () => {
+      await expect(AgentShareModel.findByAgentId(serverDB, '')).resolves.toBeNull();
+      await expect(AgentShareModel.findByAgentId(serverDB, agentId)).resolves.toBeNull();
+    });
+  });
 });
