@@ -187,7 +187,7 @@ func (t *turn) planRound() error {
 		Allowed: t.plan.allowed(), Offered: r.Offered, Execution: obj(t.plan.materials.Get("execution")),
 		Finishing: t.Forced != "", TimedOut: t.Forced == timeLimit, UnresolvedRounds: t.Unresolved,
 	}
-	for _, id := range list(t.plan.tools.Get("enabledToolIds")) {
+	for _, id := range t.enabled() {
 		in.Policy.EnabledTools = append(in.Policy.EnabledTools, str(id))
 	}
 	for _, tool := range t.Activated {

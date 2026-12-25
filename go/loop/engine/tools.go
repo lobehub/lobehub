@@ -448,13 +448,23 @@ func (t *turn) toolFacts(s *step, i int) object {
 	return facts
 }
 
+// activated are the tools that were activated, by an earlier turn or this one.
+func (t *turn) activated() []any {
+	ids := []any{}
+	for _, tool := range t.Activated {
+		ids = append(ids, obj(tool).Get("id"))
+	}
+	return ids
+}
+
+// enabled are the tools the turn has: those it began with and the activated.
+func (t *turn) enabled() []any {
+	return append(slices.Clone(list(t.plan.tools.Get("enabledToolIds"))), t.activated()...)
+}
+
 // runsOn is what the turn changed of the tools and the device it began with.
 func (t *turn) runsOn() object {
-	activated := []any{}
-	for _, tool := range t.Activated {
-		activated = append(activated, obj(tool).Get("id"))
-	}
-	facts := js.Obj("activatedToolIds", activated)
+	facts := js.Obj("activatedToolIds", t.activated())
 	if device := t.plan.picked(); device != nil {
 		facts.Set("device", device.Without("scope"))
 		if scope := device.Get("scope"); scope != nil {
@@ -477,7 +487,7 @@ func (t *turn) deviceFacts(call object) object {
 		facts.Set("scope", device.Get("scope"))
 	}
 	return facts.Assign(js.Obj(
-		"id", t.plan.device.GetId(), "workingDirectory", t.plan.device.GetWorkingDirectory(), "knownToolIds", ids, "enabledToolIds", t.plan.tools.Get("enabledToolIds"),
+		"id", t.plan.device.GetId(), "workingDirectory", t.plan.device.GetWorkingDirectory(), "knownToolIds", ids, "enabledToolIds", t.enabled(),
 		"resultMaxLength", float64(t.plan.start.GetLimits().GetResultMaxLength()), "timeoutMs", float64(t.toolTime(call).Milliseconds()),
 	))
 }
