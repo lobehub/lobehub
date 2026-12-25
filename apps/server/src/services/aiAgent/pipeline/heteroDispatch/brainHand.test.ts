@@ -1,4 +1,4 @@
-import { HETERO_HAND_PROXY_RUNTIME } from '@lobechat/types';
+import { HETERO_BRAIN_EXEC_RUNTIME, HETERO_HAND_PROXY_RUNTIME } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as DispatchUtils from './utils';
@@ -131,7 +131,7 @@ describe('dispatchBrainHandRun', () => {
     const result = await dispatchBrainHandRun(deps, run, {
       agentConfig: { agencyConfig: {}, systemRole: '' } as any,
       appContext: undefined,
-      brainRoute: { brainDeviceId: 'dev_brain_1' },
+      brainRoute: { brainDeviceId: 'dev_brain_1', mode: 'hand-proxy' },
       handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
       heteroType: 'claude-code',
       prepared,
@@ -160,7 +160,7 @@ describe('dispatchBrainHandRun', () => {
     const result = await dispatchBrainHandRun(deps, run, {
       agentConfig: { agencyConfig: {}, systemRole: 'Be concise.' } as any,
       appContext: undefined,
-      brainRoute: { brainDeviceId: 'dev_brain_1', runCredential },
+      brainRoute: { brainDeviceId: 'dev_brain_1', mode: 'hand-proxy', runCredential },
       handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
       heteroType: 'claude-code',
       prepared,
@@ -202,7 +202,7 @@ describe('dispatchBrainHandRun', () => {
     const result = await dispatchBrainHandRun(deps, run, {
       agentConfig: { agencyConfig: {}, systemRole: '' } as any,
       appContext: undefined,
-      brainRoute: { brainDeviceId: 'dev_brain_1' },
+      brainRoute: { brainDeviceId: 'dev_brain_1', mode: 'hand-proxy' },
       handPlan: { kind: 'sandbox', target: 'sandbox' },
       heteroType: 'claude-code',
       prepared,
@@ -241,6 +241,7 @@ describe('dispatchBrainHandRun', () => {
       appContext: undefined,
       brainRoute: {
         brainDeviceId: 'dev_brain_1',
+        mode: 'hand-proxy',
         planPurchaseId: 'pur_claude_1',
         runCredential,
       },
@@ -291,7 +292,7 @@ describe('dispatchBrainHandRun', () => {
     beforeEach(() => {
       mocks.readDeviceSystemInfo.mockResolvedValue({
         ok: true,
-        systemInfo: { supportedAgentRuntimes: [HETERO_HAND_PROXY_RUNTIME] },
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
       });
     });
 
@@ -332,6 +333,149 @@ describe('dispatchBrainHandRun', () => {
       await dispatch();
 
       expect(failure()).toMatchObject({ errorType: 'DeviceBindingStale' });
+    });
+  });
+
+  describe('device-exec mode', () => {
+    const relayCredential = {
+      provider: 'claude-code' as const,
+      secret: {
+        baseUrl: 'https://relay.lobe.test/claude',
+        expiresAt: '2027-01-01T00:00:00Z',
+        token: 'relay-run-jwt',
+        type: 'anthropic-relay' as const,
+      },
+    };
+
+    it('fails closed if given a raw claude-oauth-token in device-exec mode', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: {
+            provider: 'claude-code',
+            secret: {
+              expiresAt: '2027-01-01T00:00:00Z',
+              token: 'sk-ant-oat-raw',
+              type: 'claude-oauth-token',
+            },
+          },
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toMatchObject({ success: false });
+      expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the Brain node does not advertise hetero-brain-exec-v1', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_HAND_PROXY_RUNTIME] },
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: relayCredential,
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toMatchObject({ success: false });
+      expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    });
+
+    it('dispatches pre-bound brainExec without handTools using relay credential and native harness', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.findByDeviceId.mockResolvedValue({
+        defaultCwd: '/Users/dev/project',
+        deviceId: 'dev_hand_mac',
+        friendlyName: 'MacBook Pro',
+        platform: 'darwin',
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: 'Be crisp.' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          planPurchaseId: 'pur_claude_1',
+          runCredential: relayCredential,
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toBeUndefined();
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched).toMatchObject({
+        brainExec: {
+          deviceName: 'MacBook Pro',
+          handDeviceId: 'dev_hand_mac',
+          handWorkingDirectory: '/Users/dev/project',
+          mode: 'local-system',
+        },
+        cwd: undefined,
+        deviceId: 'dev_brain_1',
+        runCredential: relayCredential,
+      });
+      expect(dispatched.handTools).toBeUndefined();
+      expect(dispatched.systemPrompt).toContain('lh device read');
+      expect(dispatched.systemPrompt).toContain('MacBook Pro');
+    });
+
+    it('injects lh device exec guidance into systemContext for non-Claude providers (e.g. Codex)', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      const { deps, prepared, run } = createBaseInput();
+      prepared.heteroParams.agentType = 'codex';
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'codex',
+        prepared,
+      });
+
+      expect(result).toBeUndefined();
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched.systemPrompt).toBeUndefined();
+      expect(dispatched.systemContext).toContain('lh device read');
+      expect(dispatched.brainExec).toMatchObject({
+        handDeviceId: 'dev_hand_mac',
+        handWorkingDirectory: '/Users/dev/project',
+        mode: 'local-system',
+      });
     });
   });
 });

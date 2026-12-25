@@ -544,12 +544,11 @@ const dispatchHeteroAgentImpl = async (
       prepared,
     };
     let failure: ExecAgentResult | undefined;
-    // Brain-Hand separation (Claude Code): when the deployment assigns an
-    // isolated hidden Brain node, dispatch locked-down Claude Code to the Brain
-    // and route file/shell operations to the user's selected Hand (`heteroPlan`)
-    // via `lobe_cc` MCP tools.
+    // Brain-Hand separation: when the deployment assigns an isolated hidden
+    // Brain node, dispatch the CLI to the Brain (`lh device exec` mode for any
+    // local provider, or legacy `lobe_cc` MCP proxy for Claude Code).
     const brainRoute =
-      heteroType === 'claude-code' && !callerToolsRequested && !shareGate
+      !callerToolsRequested && !shareGate
         ? await traceHeteroStage('resolve_brain_route', () =>
             resolveHeteroBrainRoute({
               ...(prepared.topic?.metadata?.heteroRunAccount?.accountId && {

@@ -8,11 +8,13 @@ import type {
 } from '@lobechat/heterogeneous-agents/spawn';
 import {
   type CodexCollaborationMode,
+  type HeteroBrainExecTarget,
   type HeteroBuiltinTools,
   type HeteroCallerTool,
   type HeteroHandToolsMode,
   type HeteroPermissionMode,
   isCodexCollaborationMode,
+  isHeteroBrainExecTarget,
   isHeteroBuiltinTools,
   isHeteroHandToolsMode,
   isHeteroPermissionMode,
@@ -80,6 +82,7 @@ const coerceJsonPrompt = (
   parsed: unknown,
 ): Pick<
   ResolvedPrompt,
+  | 'brainExec'
   | 'builtinTools'
   | 'callerTools'
   | 'collaborationMode'
@@ -98,6 +101,7 @@ const coerceJsonPrompt = (
     if (Array.isArray(obj.content)) {
       const callerTools = toHeteroCallerTools(obj.callerTools);
       return {
+        ...(isHeteroBrainExecTarget(obj.brainExec) && { brainExec: obj.brainExec }),
         ...(isHeteroBuiltinTools(obj.builtinTools) && { builtinTools: obj.builtinTools }),
         ...(callerTools.length > 0 && { callerTools }),
         ...(isHeteroHandToolsMode(obj.handTools) && { handTools: obj.handTools }),
@@ -126,6 +130,11 @@ const coerceJsonPrompt = (
 };
 
 export interface ResolvedPrompt {
+  /**
+   * Brain-Hand `lh device exec` mode target: spawns the native CLI harness in
+   * an isolated empty per-topic scratch directory while keeping `lh` tools active.
+   */
+  brainExec?: HeteroBrainExecTarget;
   builtinTools?: HeteroBuiltinTools;
   callerTools?: HeteroCallerTool[];
   /**

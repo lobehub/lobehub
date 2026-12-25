@@ -1,4 +1,4 @@
-import type { HeteroHandToolsMode } from '@lobechat/types';
+import type { HeteroBrainExecTarget, HeteroHandToolsMode } from '@lobechat/types';
 
 import { usesHeterogeneousAgentSystemRole } from './config';
 
@@ -123,6 +123,40 @@ export const buildHandProxyPrompt = (mode: HeteroHandToolsMode): string => {
 };
 
 /**
+ * System prompt for a Brain-Hand run operating via `lh device exec` and
+ * `lh device read|edit|write|cp`: the CLI runs in an isolated empty cloud
+ * scratch directory while the user's selected device and working directory are
+ * pre-bound as this conversation's default `lh device` target.
+ */
+export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
+  if (target.mode === 'none') {
+    return 'You are running in an isolated cloud workspace with no user device attached. Answer directly or use the available LobeHub tools (`lh`); do not assume any local repository files exist in your current directory.';
+  }
+  if (target.mode === 'cloud-sandbox') {
+    return 'You are running in an isolated cloud workspace. Do not inspect host files outside your current scratch directory; use `lh` tools and report uploaded deliverables with `lh file upload <path> --json`.';
+  }
+  const where = [
+    target.deviceName ? `device "${target.deviceName}"` : "the user's connected device",
+    target.handWorkingDirectory
+      ? `working directory \`${target.handWorkingDirectory}\``
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return [
+    `You are running in an isolated cloud scratch directory (Brain); the user's codebase and files live on ${where}, which is ALREADY pre-selected as the default target for this conversation.`,
+    'Do NOT look for the user’s project in your local scratch directory. Perform all remote file and shell operations with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
+    '`lh device read <path...>` (batch-reads files with line numbers, supports `--offset`/`--limit`; for images it fetches to a local temp path you can inspect directly with your native image reader),',
+    '`lh device edit <path> --old <text> --new <text>` (or pipe `{"old":"...","new":"..."}` on stdin for multi-line edits; prints a unified diff),',
+    '`lh device write <path>` (writes stdin or `--content`, creates parent dirs),',
+    '`lh device cp remote:<path> <local>` / `lh device cp <local> remote:<path>` (binary/file transfer),',
+    'and `lh device exec -- <command>` (shell commands, git, grep/rg, builds, tests).',
+    'When the user references `<localFile path="..." />`, inspect or edit it on their device with `lh device read` / `lh device edit` instead of asking them to upload it.',
+    'To share a generated file or screenshot in chat, upload it via `lh file upload <path> --json` (or `lh device exec -- lh file upload <path> --json` for a file on their device) and embed the returned `url`.',
+  ].join(' ');
+};
+
+/**
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
@@ -135,6 +169,8 @@ export const buildHandProxyPrompt = (mode: HeteroHandToolsMode): string => {
 export const buildHeterogeneousSystemPrompt = (
   agentType: string | undefined,
   options: {
+    /** Brain-Hand `lh device exec` mode: guides native CLI to pre-bound remote Hand. */
+    brainExec?: HeteroBrainExecTarget;
     builtinTools?: 'default' | 'none';
     /** The run may post a credential card in its conversation (`vault:request`). */
     credentialRequests?: boolean;
@@ -149,14 +185,19 @@ export const buildHeterogeneousSystemPrompt = (
   const toolRules =
     options.builtinTools === 'none'
       ? []
-      : options.handTools
-        ? [buildHandProxyPrompt(options.handTools)]
-        : [
-            remoteViewerFilePrompt,
-            computerUsePrompt,
-            persistentTerminalPrompt,
+      : options.brainExec
+        ? [
+            buildBrainExecPrompt(options.brainExec),
             ...(options.credentialRequests ? [credentialRequestPrompt] : []),
-          ];
+          ]
+        : options.handTools
+          ? [buildHandProxyPrompt(options.handTools)]
+          : [
+              remoteViewerFilePrompt,
+              computerUsePrompt,
+              persistentTerminalPrompt,
+              ...(options.credentialRequests ? [credentialRequestPrompt] : []),
+            ];
   return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
     .filter(Boolean)
     .join('\n\n');
