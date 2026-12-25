@@ -8,6 +8,7 @@ import (
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/loop/transcript"
 )
 
 func TestImagesOfAReplyBecomeFiles(t *testing.T) {
@@ -64,5 +65,19 @@ func TestAnApprovalOutlivesTheNameOfATool(t *testing.T) {
 	manifests := js.Obj("builtin-webhook", js.Obj("humanIntervention", "required"))
 	if got, err := rules.CheckApproval(call, manifests, p.policy()); err != nil || got.Verdict != rules.Run {
 		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
+// A row of an earlier turn changes in the history LobeHub sent.
+func TestAnEarlierRowHasTheOrderOfTheDatabase(t *testing.T) {
+	turn := &turn{talk: transcript.Transcript{Base: []any{js.Obj("id", "t0", "role", "tool", "content", "")}}}
+	turn.freshChange()
+	turn.settleRow("t0", js.Obj("content", "a\x00b", "pluginState", js.Obj("value", 1.0, "id", js.Obj("bb", 1.0, "a", 2.0))))
+	want := `{"id":"t0","role":"tool","content":"ab","pluginState":{"id":{"a":2,"bb":1},"value":1}}`
+	if got := string(js.Stringify(turn.talk.Base[0])); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if saved := string(turn.change.Set[fixPrefix+"00000000"]); saved != `{"id":"t0","change":{"content":"ab","pluginState":{"id":{"a":2,"bb":1},"value":1}}}` {
+		t.Fatal(saved)
 	}
 }

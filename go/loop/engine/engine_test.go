@@ -692,6 +692,29 @@ func TestTheServingModelDecidesOnReasoning(t *testing.T) {
 	}
 }
 
+// The next request has what the database gives back, with the keys in the order
+// jsonb keeps them in. The turn after this one reads it from there.
+func TestTheNextRequestHasTheOrderOfTheDatabase(t *testing.T) {
+	w := newWorld(t)
+	r := w.request()
+	// A model that gets its reasoning back.
+	r.Route.Provider, r.Route.Model = "lobehub", "deepseek-v4-pro"
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"cards":[{"id":"m","providerId":"p"`, `"cards":[{"id":"deepseek-v4-pro","providerId":"lobehub"`, 1)
+	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		out, err := says("", `read {}`)(ctx, r)
+		out.Reasoning = must(js.Parse(`{"content":"I look","responseItems":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"I look"}],"encrypted_content":"e"}],"signature":"s"}`)).(object)
+		return out, err
+	}, says("done")}
+	w.tools["read"] = gives("x")
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	want := `"reasoning":{"content":"I look","signature":"s","responseItems":[{"id":"rs_1","type":"reasoning","summary":[{"text":"I look","type":"summary_text"}],"encrypted_content":"e"}]}`
+	if sent := string(js.Stringify(w.requests[1].Payload.Get("messages"))); !strings.Contains(sent, want) {
+		t.Fatal(sent)
+	}
+}
+
 // Whoever chooses another model does so for the next request. The answer that is
 // being written stays one of the model that writes it.
 func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {

@@ -218,7 +218,7 @@ func rowPart(i int) string { return fmt.Sprintf("%s%08d", rowPrefix, i) }
 // put adds a row to the conversation, or replaces it, and saves it with the
 // next change. The next request shows it as a reader of the database sees it.
 func (t *turn) put(row object) {
-	row = obj(store.Kept(row, js.Stringify(row)))
+	row = store.KeptRow(row)
 	before := len(t.talk.Rows)
 	t.talk.Put(row)
 	at := before
@@ -231,6 +231,7 @@ func (t *turn) put(row object) {
 
 // settleRow changes a tool row, which can belong to an earlier turn.
 func (t *turn) settleRow(id string, change object) {
+	change = store.KeptRow(change)
 	for _, row := range t.talk.Rows {
 		if obj(row).Get("id") == id {
 			t.put(obj(row).Clone().Assign(change))

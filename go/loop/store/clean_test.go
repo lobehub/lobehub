@@ -8,7 +8,8 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 )
 
-// What the engine goes on with is what the next turn reads from the database.
+// What the engine goes on with is what the next turn reads from the database,
+// down to the order of the keys.
 func TestKeptIsWhatTheDatabaseGivesBack(t *testing.T) {
 	s := open(t)
 	for _, raw := range []string{
@@ -17,12 +18,30 @@ func TestKeptIsWhatTheDatabaseGivesBack(t *testing.T) {
 		`{"text":"half \ud83d","list":["\ude00 other half",{"deep":"\ud83d"}]}`,
 		`{"text":"whole \ud83d\ude00"}`,
 		`{"text":"two halves \ud83d\ud83d, wrong order \ude00\ud83d","both":"\ud83d\u0000\ude00"}`,
+		`{"type":"reasoning","id":"rs_1","status":null,"content":[{"type":"text","text":"b","Text":1}],"summary":[],"encrypted_content":"x"}`,
+		// The length counts bytes. JavaScript puts numbers first.
+		`{"zzz":1,"é":2,"ab":3,"b":4,"a":5,"好":6,"aé":7,"10":8,"9":9,"":10,"B":11}`,
+		`{"b\u0000":{"d":1,"c":2},"b":{"bb":1,"a":2},"n":[1e2,-0,1.50,1e-7,123456789012345680000]}`,
 	} {
 		value, err := js.Parse(raw)
 		check(t, err)
 		stored, err := cleanJSON([]byte(raw))
 		check(t, err)
-		same(t, string(js.Stringify(Kept(value, []byte(raw)))), s.read(t, `SELECT $1::jsonb`, string(stored)))
+		back, err := js.Parse(s.read(t, `SELECT $1::jsonb`, string(stored)))
+		check(t, err)
+		if got, want := string(js.Stringify(KeptRow(js.Obj("metadata", value)))), string(js.Stringify(js.Obj("metadata", back))); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
+// Only what is stored as jsonb gets another order.
+func TestTheColumnsOfARowKeepTheirOrder(t *testing.T) {
+	row := js.Obj("role", "tool", "id", "t1", "content", "a\x00b", "plugin", js.Obj("identifier", "x", "apiName", "y"),
+		"pluginState", js.Obj("bb", 1.0, "a", js.Undefined, "c", []any{js.Obj("ee", 1.0, "d", 2.0)}), "pluginError", nil)
+	want := `{"role":"tool","id":"t1","content":"ab","plugin":{"identifier":"x","apiName":"y"},"pluginState":{"c":[{"d":2,"ee":1}],"bb":1},"pluginError":null}`
+	if got := string(js.Stringify(KeptRow(row))); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

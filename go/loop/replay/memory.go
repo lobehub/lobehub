@@ -325,8 +325,7 @@ func (m *memory) Remains(context.Context, string) (*store.Remains, error) { retu
 func table(rows []object) []json.RawMessage {
 	out := make([]json.RawMessage, len(rows))
 	for i, row := range rows {
-		raw := js.Stringify(row)
-		out[i] = js.Stringify(store.Kept(row, raw))
+		out[i] = js.Stringify(store.KeptRow(row))
 	}
 	return out
 }

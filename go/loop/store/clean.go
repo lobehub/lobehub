@@ -2,8 +2,10 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,19 +37,28 @@ func clean(s string) string {
 	return b.String()
 }
 
-// Kept is a value as the database gives it back. Raw is the JSON of it.
-func Kept(value any, raw []byte) any {
-	if storable(raw) {
-		return value
-	}
-	return kept(value)
+// jsonColumns are the fields of a message that the database keeps as jsonb.
+var jsonColumns = map[string]bool{
+	"editorData": true, "error": true, "metadata": true, "pluginError": true, "pluginIntervention": true, "pluginState": true,
+	"reasoning": true, "search": true, "tools": true, "usage": true,
 }
 
-func kept(value any) any {
+// KeptRow is a message, or some fields of one, as the database gives it back.
+func KeptRow(row *js.Object) *js.Object {
+	out := js.Obj()
+	for key, field := range row.All() {
+		out.Set(key, kept(field, jsonColumns[key]))
+	}
+	return out
+}
+
+// kept cleans the text in a value. With sorted set the keys get the order
+// jsonb has them in: short ones first, and those of one length by their bytes.
+func kept(value any, sorted bool) any {
 	if items, ok := js.AsArray(value); ok {
 		out := make([]any, len(items))
 		for i, item := range items {
-			out[i] = kept(item)
+			out[i] = kept(item, sorted)
 		}
 		return out
 	}
@@ -55,11 +66,29 @@ func kept(value any) any {
 	case string:
 		return clean(value)
 	case *js.Object:
+		if value == nil {
+			return nil
+		}
 		out := js.Obj()
 		for key, field := range value.All() {
-			out.Set(clean(key), kept(field))
+			if sorted && field == js.Undefined {
+				continue
+			}
+			out.Set(clean(key), kept(field, sorted))
 		}
-		return out
+		if !sorted {
+			return out
+		}
+		keys := make([]string, 0, out.Len())
+		for key := range out.All() {
+			keys = append(keys, key)
+		}
+		slices.SortFunc(keys, func(a, b string) int { return cmp.Or(len(a)-len(b), strings.Compare(a, b)) })
+		inOrder := js.Obj()
+		for _, key := range keys {
+			inOrder.Set(key, out.Get(key))
+		}
+		return inOrder
 	}
 	return value
 }
@@ -75,7 +104,7 @@ func cleanJSON(raw json.RawMessage) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return js.Stringify(kept(value)), nil
+	return js.Stringify(kept(value, false)), nil
 }
 
 // storable reports whether jsonb can take the text as it is. It refuses NUL and
