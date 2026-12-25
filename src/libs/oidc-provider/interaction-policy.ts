@@ -43,7 +43,8 @@ const missingResourceScopes = ({ oidc }: KoaContextWithOIDC) => {
   const needed = (indicator: string, scopes: Set<string>) => {
     if (isOpened(indicator)) return [...scopes];
     const asked = [...oidc.requestParamScopes].filter((it) => scopes.has(it));
-    if (!isApi(indicator) || !namesResources || asked.some(isOAuthApiScope)) return asked;
+    const isSettled = asked.some((it) => it === WHOLE_API_SCOPE || isOAuthApiScope(it));
+    if (!isApi(indicator) || !namesResources || isSettled) return asked;
     if (asked.length === 0) return asksNothing ? [] : [WHOLE_API_SCOPE];
     return granted[indicator] ? asked : [...asked, WHOLE_API_SCOPE];
   };

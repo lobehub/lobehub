@@ -231,6 +231,15 @@ const scenarios: Record<string, Scenario> = {
     codeOf(await signIn(other, mcp));
     codeOf(await other.send(authorizeUrl({ ...api, prompt: 'none' })));
   },
+  'the API by the name of all of it, after the MCP endpoint': async ({ browser, pool }) => {
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...UNLIMITED, resource: `${APP_URL}/mcp`, scope: 'openid' }));
+    codeOf(await signIn(b, { ...UNLIMITED, scope: 'openid read' }));
+    const { rows } = await pool.query(
+      "SELECT data #>> '{resources,urn:lobehub:chat}' AS scope FROM oidc_grants",
+    );
+    expect(rows).toEqual([{ scope: 'read' }]);
+  },
   // Nothing it asks for exists, so the user must not agree to all of the API for a refusal.
   'the API without a scope that exists, after the MCP endpoint': async ({ browser }) => {
     const b = browser('user_a');

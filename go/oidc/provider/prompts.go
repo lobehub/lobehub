@@ -124,7 +124,8 @@ func (r *request) scopesToAllow(target *resource) []string {
 	asked := strings.Fields(within(r.params.scopes(), supported))
 	asksOpened := slices.ContainsFunc(r.requested, r.opened)
 	named := len(r.grant.Resources) > 0 || asksOpened || r.openedBefore
-	if !r.api(target) || !named || slices.ContainsFunc(asked, func(it string) bool { return slices.Contains(apiScopes, it) }) {
+	settled := slices.ContainsFunc(asked, func(it string) bool { return it == wholeAPI || slices.Contains(apiScopes, it) })
+	if !r.api(target) || !named || settled {
 		return asked
 	}
 	// A token for the API without any of its scopes opens all of it. A grant that
