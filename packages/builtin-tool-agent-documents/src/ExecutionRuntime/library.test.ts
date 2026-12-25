@@ -310,7 +310,10 @@ describe('LibraryExecutionRuntime', () => {
       await runtime.readDocument({ id: 'docs_deleted' }, context),
       await runtime.replaceDocumentContent({ content: 'x', id: 'docs_deleted' }, context),
     ])
-      expect(result).toEqual({ content: 'Document not found: docs_deleted', success: false });
+      expect(result).toEqual({
+        content: expect.stringContaining('Document not found: docs_deleted.'),
+        success: false,
+      });
     expect(knowledge.readKnowledge).not.toHaveBeenCalled();
     expect(knowledge.updateDocument).not.toHaveBeenCalled();
   });

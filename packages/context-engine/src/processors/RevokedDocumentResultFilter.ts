@@ -72,9 +72,14 @@ const documentIdsOfRead = ({ apiName, arguments: rawArgs, identifier, state }: T
     }
   } else {
     // readDocument accepts the binding id as `id` or the backing id as `documentId`.
-    for (const id of [args?.id, args?.documentId, resultState.id]) {
+    const { id: readId, requestedId } = resultState;
+    for (const id of [args?.id, args?.documentId, readId]) {
       if (nonEmptyString(id)) ids.add(id);
     }
+    // A miscopied id is nobody's, which would read as a deleted document. `id` is the one that
+    // was read, and it stays checked.
+    if (nonEmptyString(requestedId) && nonEmptyString(readId) && requestedId !== readId)
+      ids.delete(requestedId);
   }
 
   return ids;

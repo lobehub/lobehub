@@ -12,6 +12,7 @@ import {
 import { appendTextWindowNotice, sliceTextWindow } from '@lobechat/prompts/textWindow';
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
+import { isRootRef, normalizeDocumentRef } from '../documentReference';
 import type {
   CopyDocumentArgs,
   CreateDocumentArgs,
@@ -63,6 +64,8 @@ interface AgentDocumentRecord {
   litexml?: string;
   /** `documentId` of the containing folder or document; null at the root. */
   parentId?: string | null;
+  /** Set when the requested parent could not hold the document, which is at the root instead. */
+  parentProblem?: string;
   title?: string;
   updatedAt?: Date | string;
 }
@@ -192,9 +195,23 @@ export interface AgentDocumentsRuntimeService {
   ) => Promise<AgentDocumentRecord | undefined>;
 }
 
+/** Why the agent has no document for an id. */
+export type MissingDocumentReason =
+  | { kind: 'deleted' }
+  /** Documents of this agent the reference most likely means; one when it is unambiguous. */
+  | { documents: { id: string; title?: string | null }[]; kind: 'similar' };
+
 export interface AgentDocumentsRuntimeOptions {
   /** Keep the backing id for bookkeeping while hiding owner-only edit affordances. */
   documentReadonly?: boolean;
+  /**
+   * Says why an id has no document, from this agent's own documents only. Without it, or when it
+   * knows nothing, the answer does not tell a deleted document from someone else's.
+   */
+  explainMissingDocument?: (params: {
+    agentId: string;
+    id: string;
+  }) => Promise<MissingDocumentReason | undefined>;
   /**
    * Build a shareable URL that opens a document in the standalone document
    * route. When provided and it returns a URL, the create result surfaces the
@@ -229,7 +246,8 @@ const resolveTargetId = <T extends { id: string }>(
 ): { args: T } | { error: BuiltinServerRuntimeOutput } => {
   const { documentId: alias, ...rest } = args as T & { documentId?: unknown };
   const id = typeof args.id === 'string' && args.id.trim() ? args.id : alias;
-  if (typeof id === 'string' && id.trim()) return { args: { ...rest, id } as T };
+  if (typeof id === 'string' && id.trim())
+    return { args: { ...rest, id: normalizeDocumentRef(id) } as T };
 
   return {
     error: {
@@ -244,6 +262,33 @@ const MODIFY_OPERATION_SHAPES =
 
 const nonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
+
+/** `undefined` for every way models spell "the root": nothing, "", "root", "/". */
+const resolveParentRef = (value: unknown): string | undefined =>
+  nonEmptyString(value) && !isRootRef(value) ? normalizeDocumentRef(value) : undefined;
+
+/** How many look-alikes a not-found answer lists. */
+const MAX_LISTED_MATCHES = 5;
+
+const describeMissingDocument = (id: string, reason?: MissingDocumentReason): string => {
+  const notFound = `Document not found: ${id}`;
+
+  if (reason?.kind === 'deleted')
+    return `${notFound}. It was deleted from your documents. Do not try this id again.`;
+
+  if (reason?.kind === 'similar' && reason.documents.length > 0) {
+    const matches = reason.documents
+      .slice(0, MAX_LISTED_MATCHES)
+      .map((doc) => `${doc.title ? `"${doc.title}" ` : ''}(id: ${doc.id})`);
+    return `${notFound}. Did you mean ${matches.join(' or ')}? Nothing was done; call again with the full id.`;
+  }
+
+  return (
+    `${notFound}. None of your documents has this id. ` +
+    'Do not try it again: find the right one with listDocuments (titleContains). ' +
+    "Another agent's documents cannot be reached from here; ask for their content instead."
+  );
+};
 
 /**
  * Models send modifyNodes operations in several near-miss shapes: the array as a
@@ -348,12 +393,51 @@ export class AgentDocumentsExecutionRuntime {
    * Answer for an id this agent has no document for. {@link LibraryExecutionRuntime} looks for it
    * in the other knowledge bases first.
    */
-  protected documentNotFound(
-    _apiName: AgentDocumentTargetApi,
+  protected async documentNotFound(
+    apiName: AgentDocumentTargetApi,
     args: { id: string },
-    _context?: AgentDocumentOperationContext,
-  ): MaybePromise<BuiltinServerRuntimeOutput> {
-    return { content: `Document not found: ${args.id}`, success: false };
+    context?: AgentDocumentOperationContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const { id } = args;
+    const agentId = this.resolveAgentId(context);
+    const reason = agentId ? await this.explainMissing(agentId, id) : undefined;
+
+    // What the caller asked for is already the case.
+    if (apiName === 'removeDocument' && reason?.kind === 'deleted')
+      return {
+        content: `Document ${id} was already removed; there is nothing left to do.`,
+        state: { agentId, deleted: true, id },
+        success: true,
+      };
+
+    // Reading the only document the id can mean is safe; writing to a guess is not.
+    if (agentId && apiName === 'readDocument' && reason?.kind === 'similar') {
+      const [match, ...others] = reason.documents;
+      const doc =
+        match && others.length === 0
+          ? await this.service.readDocument({ agentId, id: match.id })
+          : undefined;
+      if (doc) {
+        const result = this.readResult(doc, { ...args, id: doc.id });
+        return {
+          ...result,
+          content: `No document has the id "${id}". This is the only one it can mean: ${doc.title ? `"${doc.title}", ` : ''}id ${doc.id}. Use that id from now on.\n\n${result.content}`,
+          state: { ...result.state, requestedId: id },
+        };
+      }
+    }
+
+    return { content: describeMissingDocument(id, reason), success: false };
+  }
+
+  /** A failed lookup only costs the explanation; the document is missing either way. */
+  private async explainMissing(agentId: string, id: string) {
+    try {
+      return await this.options.explainMissingDocument?.({ agentId, id });
+    } catch (error) {
+      console.error('[AgentDocuments] Failed to explain a missing document:', error);
+      return undefined;
+    }
   }
 
   protected resolveAgentId(context?: AgentDocumentOperationContext) {
@@ -481,7 +565,7 @@ export class AgentDocumentsExecutionRuntime {
 
     const scope = args.scope ?? 'agent';
     const sourceType = args.sourceType ?? 'all';
-    const parentId = args.parentId;
+    const parentId = resolveParentRef(args.parentId);
     const topicId = this.resolveTopicId(context);
     if (scope === 'currentTopic' && !topicId) {
       return {
@@ -587,6 +671,9 @@ export class AgentDocumentsExecutionRuntime {
       };
     }
 
+    const parentId = resolveParentRef(args.parentId);
+    args = { ...args, parentId };
+
     const toolTriggerInput = this.buildToolTriggerInput(context);
     const created =
       scope === 'currentTopic'
@@ -605,8 +692,12 @@ export class AgentDocumentsExecutionRuntime {
     // is kept separately because subsequent edit/read/remove calls key off it.
     const url = await this.buildDocumentUrl(agentId, created.documentId);
 
+    const content = formatCreateDocumentResult({ id: created.id, title, url });
+
     return {
-      content: formatCreateDocumentResult({ id: created.id, title, url }),
+      content: created.parentProblem
+        ? `${content}\nIt is at the root, not under the parent you gave: ${created.parentProblem} To file it, call moveDocuments with ids=["${created.id}"] and the right parentId; do not create it again.`
+        : content,
       state: {
         agentDocumentId: created.id,
         agentId,
@@ -629,9 +720,10 @@ export class AgentDocumentsExecutionRuntime {
       return { content: 'createFolder requires a non-empty `title`.', success: false };
     }
 
+    const parentId = resolveParentRef(args.parentId);
     const { created, folder } = await this.service.createFolder({
       agentId,
-      ...(nonEmptyString(args.parentId) ? { parentId: args.parentId } : {}),
+      ...(parentId ? { parentId } : {}),
       title: args.title,
     });
     const folderId = folder.documentId ?? folder.id;
@@ -659,7 +751,9 @@ export class AgentDocumentsExecutionRuntime {
       return { content: 'Cannot move agent documents without agentId context.', success: false };
     }
 
-    const ids = Array.isArray(args.ids) ? args.ids.filter(nonEmptyString) : [];
+    const ids = Array.isArray(args.ids)
+      ? args.ids.filter(nonEmptyString).map(normalizeDocumentRef)
+      : [];
     if (ids.length === 0) {
       return {
         content: 'moveDocuments requires `ids`: the ids of the documents or folders to move.',
@@ -673,9 +767,7 @@ export class AgentDocumentsExecutionRuntime {
       };
     }
 
-    // Models send "", "root" or omit the field to mean the root; only a real id targets a folder.
-    const parentId =
-      nonEmptyString(args.parentId) && args.parentId !== 'root' ? args.parentId : null;
+    const parentId = resolveParentRef(args.parentId) ?? null;
     const results = await this.service.moveDocuments({ agentId, ids, parentId });
     const movedCount = results.filter((r) => r.status === 'moved').length;
     const failedCount = results.filter((r) => r.status === 'failed').length;
@@ -708,6 +800,10 @@ export class AgentDocumentsExecutionRuntime {
     const doc = await this.service.readDocument({ ...readArgs, agentId });
     if (!doc) return this.documentNotFound('readDocument', args, context);
 
+    return this.readResult(doc, args);
+  }
+
+  private readResult(doc: AgentDocumentRecord, args: ReadDocumentArgs) {
     return {
       content: this.formatDocumentReadContent(doc, args),
       // State carries only what the inspector chip reads. The document itself is

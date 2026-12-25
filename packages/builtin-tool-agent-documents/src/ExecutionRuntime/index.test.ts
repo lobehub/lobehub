@@ -203,6 +203,25 @@ describe('AgentDocumentsExecutionRuntime', () => {
     });
   });
 
+  it('takes every spelling of the root as no parent', async () => {
+    const createDocument = vi.fn().mockResolvedValue({ id: 'row-1', title: 'A' });
+    const createFolder = vi
+      .fn()
+      .mockResolvedValue({ created: true, folder: { id: 'row-2', title: 'F' } });
+    const listDocuments = vi.fn().mockResolvedValue([]);
+    const runtime = createRuntime({ createDocument, createFolder, listDocuments });
+    const context = { agentId: 'agent-1' };
+
+    for (const parentId of ['', 'root', '/', 'null']) {
+      await runtime.createDocument({ content: 'x', parentId, title: 'A' }, context);
+      await runtime.createFolder({ parentId, title: 'F' }, context);
+      await runtime.listDocuments({ parentId }, context);
+    }
+
+    for (const call of [createDocument, createFolder, listDocuments])
+      for (const [params] of call.mock.calls) expect(params.parentId).toBeUndefined();
+  });
+
   describe('moveDocuments', () => {
     it('moves every id in one service call and summarizes the outcome', async () => {
       const moveDocuments = vi.fn().mockResolvedValue([
@@ -474,7 +493,8 @@ describe('AgentDocumentsExecutionRuntime', () => {
     const result = await runtime.removeDocument({ id: 'missing' }, { agentId: 'agent-1' });
 
     expect(result.success).toBe(false);
-    expect(result.content).toBe('Document not found: missing');
+    expect(result.content).toContain('Document not found: missing.');
+    expect(result.content).toContain('listDocuments');
     expect(removeDocument).not.toHaveBeenCalled();
   });
 

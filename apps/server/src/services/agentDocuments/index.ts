@@ -61,6 +61,7 @@ import {
   exportEditorDataSnapshot,
 } from './headlessEditor';
 import { mapInEventLoopTurns } from './mapInEventLoopTurns';
+import { parentNotFoundMessage } from './missingDocument';
 
 /** Guards the ancestor walk against a corrupt parent cycle. */
 const MAX_TREE_DEPTH = 64;
@@ -695,7 +696,7 @@ export class AgentDocumentsService {
    */
   async resolveParent(agentId: string, parentRef: string): Promise<AgentDocument> {
     const parent = await this.findReadableDocumentById(parentRef, agentId);
-    if (!parent) throw new AgentDocumentVfsError(`Parent not found: ${parentRef}`, 'NOT_FOUND');
+    if (!parent) throw new AgentDocumentVfsError(parentNotFoundMessage(parentRef), 'NOT_FOUND');
     if (!canHoldChildren(parent)) {
       throw new AgentDocumentVfsError(
         `"${parent.title}" cannot contain other documents (skills and web clips cannot be parents).`,

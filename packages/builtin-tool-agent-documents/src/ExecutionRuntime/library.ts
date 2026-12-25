@@ -225,11 +225,10 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
   ): Promise<BuiltinServerRuntimeOutput> {
     const { id } = args;
     const agentId = this.resolveAgentId(context);
-    const notFound = await super.documentNotFound(apiName, args, context);
 
     if (apiName === 'readDocument' && isFileId(id)) return this.readElsewhere(args);
-    if (!isDocumentId(id) || !agentId) return notFound;
-    if (!(await this.isReadableElsewhere(agentId, id))) return notFound;
+    if (!isDocumentId(id) || !agentId || !(await this.isReadableElsewhere(agentId, id)))
+      return super.documentNotFound(apiName, args, context);
 
     switch (apiName) {
       case 'readDocument': {

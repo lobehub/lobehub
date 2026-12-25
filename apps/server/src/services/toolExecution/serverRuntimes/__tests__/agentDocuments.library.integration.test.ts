@@ -166,7 +166,128 @@ describe('the documents tool across libraries', () => {
     const runtime = await createRuntime();
 
     const read = await runtime.readDocument({ id: page.id }, context);
-    expect(read).toEqual({ content: `Document not found: ${page.id}`, success: false });
+    expect(read.success).toBe(false);
+    expect(read.content).toContain(`Document not found: ${page.id}`);
+    expect(read.content).not.toContain('Secret');
+  });
+
+  describe('an id with no document', () => {
+    const miscopy = (id: string) => `${id.slice(0, -1)}${id.endsWith('0') ? '1' : '0'}`;
+    const create = async (title: string, content: string) => {
+      const runtime = await createRuntime();
+      const { state } = await runtime.createDocument({ content, title }, context);
+      return { ...state, runtime } as {
+        agentDocumentId: string;
+        documentId: string;
+        runtime: any;
+      };
+    };
+
+    it('reads the document a miscopied id, a link or a title means', async () => {
+      const { agentDocumentId, documentId, runtime } = await create('Weekly plan', 'Ship Friday');
+
+      for (const id of [
+        miscopy(agentDocumentId),
+        agentDocumentId.slice(0, 13),
+        miscopy(documentId),
+        `"${agentDocumentId}"`,
+        `https://app.lobehub.com/agent/${agentId}/docs/${documentId.replace('docs_', '')}`,
+        'weekly plan',
+      ]) {
+        const read = await runtime.readDocument({ format: 'markdown', id }, context);
+        expect(read).toMatchObject({
+          content: expect.stringContaining('Ship Friday'),
+          state: { id: agentDocumentId },
+          success: true,
+        });
+      }
+
+      const miscopied = miscopy(agentDocumentId);
+      const read = await runtime.readDocument({ id: miscopied }, context);
+      expect(read.content).toContain(`No document has the id "${miscopied}"`);
+      expect(read.state.requestedId).toBe(miscopied);
+    });
+
+    it('never writes to a guess, but names the document', async () => {
+      const { agentDocumentId, runtime } = await create('Weekly plan', 'Ship Friday');
+      const id = miscopy(agentDocumentId);
+
+      for (const result of [
+        await runtime.replaceDocumentContent({ content: 'x', id }, context),
+        await runtime.renameDocument({ id, newTitle: 'x' }, context),
+        await runtime.removeDocument({ id }, context),
+      ]) {
+        expect(result.success).toBe(false);
+        expect(result.content).toContain(`Did you mean "Weekly plan" (id: ${agentDocumentId})?`);
+      }
+      const read = await runtime.readDocument({ format: 'markdown', id: agentDocumentId }, context);
+      expect(read.content).toContain('Ship Friday');
+    });
+
+    it('lists the candidates when a title is not unique', async () => {
+      const first = await create('Weekly plan', 'one');
+      const second = await create('Weekly plan', 'two');
+
+      const read = await first.runtime.readDocument({ id: 'Weekly plan' }, context);
+
+      expect(read.success).toBe(false);
+      expect(read.content).toContain(first.agentDocumentId);
+      expect(read.content).toContain(second.agentDocumentId);
+    });
+
+    it('says a document was deleted, and takes removing it again as done', async () => {
+      const { agentDocumentId, documentId, runtime } = await create('Old', 'Secret');
+      await runtime.removeDocument({ id: agentDocumentId }, context);
+
+      for (const id of [agentDocumentId, documentId]) {
+        const read = await runtime.readDocument({ id }, context);
+        expect(read.success).toBe(false);
+        expect(read.content).toContain('It was deleted from your documents');
+        expect(read.content).not.toContain('Secret');
+
+        const removed = await runtime.removeDocument({ id }, context);
+        expect(removed).toMatchObject({ state: { deleted: true }, success: true });
+        // Nothing was deleted by this call, so there is no document to register.
+        expect(removed.state.documentId).toBeUndefined();
+      }
+    });
+
+    it("does not tell another agent's document from one that never existed", async () => {
+      const { agentDocumentId, runtime } = await create('Mine only', 'Secret');
+      await db.insert(agents).values({ id: 'agt_merged_library_2', title: 'Other', userId });
+      const other = { agentId: 'agt_merged_library_2' };
+
+      const read = await runtime.readDocument({ id: agentDocumentId }, other);
+      const typo = await runtime.readDocument({ id: miscopy(agentDocumentId) }, other);
+      const title = await runtime.readDocument({ id: 'Mine only' }, other);
+      const never = await runtime.readDocument(
+        { id: '00000000-0000-4000-8000-000000000000' },
+        other,
+      );
+
+      const shape = ({ content }: { content: string }) => content.replace(/^[^.]*\./, '');
+      for (const result of [read, typo, title]) {
+        expect(result.success).toBe(false);
+        expect(shape(result)).toBe(shape(never));
+      }
+    });
+  });
+
+  it('keeps a new document at the root when its parent is gone', async () => {
+    const runtime = await createRuntime();
+
+    const created = await runtime.createDocument(
+      { content: 'Long report', parentId: 'docs_gone', title: 'Report' },
+      context,
+    );
+
+    expect(created.success).toBe(true);
+    expect(created.content).toContain('Parent not found: docs_gone');
+    expect(created.content).toContain(
+      `moveDocuments with ids=["${created.state.agentDocumentId}"]`,
+    );
+    const listed = await runtime.listDocuments({}, context);
+    expect(listed.state.documents).toMatchObject([{ parentId: null, title: 'Report' }]);
   });
 
   it("does not reach another user's document", async () => {

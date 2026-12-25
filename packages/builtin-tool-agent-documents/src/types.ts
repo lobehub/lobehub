@@ -70,6 +70,8 @@ export interface ReadDocumentState {
   /** @deprecated Written by older versions only; the document lives in the message body. */
   content?: string;
   id: string;
+  /** The id the call gave, when it was a miscopied one and `id` is the document it meant. */
+  requestedId?: string;
   title?: string;
   /** @deprecated Written by older versions only; the document lives in the message body. */
   xml?: string;
