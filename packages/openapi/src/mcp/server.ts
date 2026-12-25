@@ -206,6 +206,19 @@ export interface McpServerParts {
   extension?: BusinessMcpExtension;
 }
 
+/**
+ * Say that no news of changed lists will come. The library promises them by default, and then keeps
+ * the streams of clients open that wait for them; their number is limited.
+ */
+const announceNoChanges = ({ server }: McpServer) => {
+  const { prompts, resources, tools } = server.getCapabilities();
+  server.registerCapabilities({
+    ...(prompts && { prompts: { listChanged: false } }),
+    ...(resources && { resources: { listChanged: false } }),
+    ...(tools && { tools: { listChanged: false } }),
+  });
+};
+
 /** Build the MCP server for one request; the endpoint is stateless. */
 export const createLobeHubMcpServer = ({ context, extension }: McpServerParts): McpServer => {
   const instructions = [
@@ -219,6 +232,7 @@ export const createLobeHubMcpServer = ({ context, extension }: McpServerParts): 
   );
   if (context) registerCapabilities(server, context);
   extension?.register(server);
+  announceNoChanges(server);
   return server;
 };
 

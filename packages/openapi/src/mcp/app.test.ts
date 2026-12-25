@@ -128,6 +128,12 @@ const STRANGER = 'e1-mcp-stranger';
 const WORKSPACE = 'e1-mcp-ws';
 const FINAL_ANSWER = 'The release notes are ready.';
 let MCP_URL: string;
+/** What a client of the protocol version 2026-07-28 says about itself in every request. */
+const META = {
+  'io.modelcontextprotocol/clientCapabilities': {},
+  'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1.0.0' },
+  'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+};
 
 /** Serve the app on a real port, the way the server hands it requests. */
 const httpServer = http.createServer(async (req, res) => {
@@ -777,11 +783,7 @@ describe('/mcp run_agent', () => {
         'mcp-name': 'run_agent',
         'mcp-protocol-version': '2026-07-28',
       },
-      meta: {
-        'io.modelcontextprotocol/clientCapabilities': {},
-        'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1.0.0' },
-        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-      },
+      meta: META,
       name: 'a client of 2026-07-28',
     },
   ] as { headers: Record<string, string>; meta?: object; name: string }[])(
@@ -842,6 +844,37 @@ describe('/mcp run_agent', () => {
 });
 
 describe('/mcp resources and prompts', () => {
+  // Nothing here ever tells of a change, so an open stream would only take up a place.
+  it('ends a subscription to changes at once', async () => {
+    const response = await mcpApp.fetch(
+      new Request(MCP_URL, {
+        body: JSON.stringify({
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'subscriptions/listen',
+          params: {
+            _meta: META,
+            notifications: {
+              promptsListChanged: true,
+              resourcesListChanged: true,
+              toolsListChanged: true,
+            },
+          },
+        }),
+        headers: {
+          'accept': 'application/json, text/event-stream',
+          'authorization': `Bearer ${KEYS.full}`,
+          'content-type': 'application/json',
+          'mcp-method': 'subscriptions/listen',
+          'mcp-protocol-version': '2026-07-28',
+        },
+        method: 'POST',
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"resultType":"complete"');
+  });
+
   it('lists and reads agent and topic resources', async () => {
     const client = await connect(KEYS.full);
     const { resources } = await client.listResources();
