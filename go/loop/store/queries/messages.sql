@@ -30,9 +30,16 @@ WHERE f.id = ANY(@file_ids::text[]) AND f.user_id = @user_id
 ON CONFLICT DO NOTHING;
 
 -- name: BindFiles :exec
--- A file that was made for a message belongs to the first one that shows it.
-UPDATE files SET ref_id = @message_id, updated_at = now()
-WHERE id = ANY(@file_ids::text[]) AND user_id = @user_id AND ref_type = 'message' AND ref_id IS NULL;
+-- A file that was made for a message belongs to the first one that shows it. So
+-- does a fresh upload that is library material only because nobody said what it
+-- was for, unless it was put somewhere since. See bindFileRef of LobeHub.
+UPDATE files f SET ref_type = 'message', ref_id = @message_id, metadata = f.metadata - 'refDefaulted', updated_at = now()
+WHERE f.id = ANY(@file_ids::text[]) AND f.user_id = @user_id AND f.ref_id IS NULL
+  AND (f.ref_type = 'message' OR (
+    f.ref_type = 'library' AND f.metadata ->> 'refDefaulted' = 'true'
+    AND f.created_at >= now() - interval '1 hour' AND f.parent_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM knowledge_base_files k WHERE k.file_id = f.id)
+    AND NOT EXISTS (SELECT 1 FROM agents_files a WHERE a.file_id = f.id)));
 
 -- name: OpenToolMessages :exec
 INSERT INTO messages (id, role, content, parent_id, user_id, workspace_id, agent_id, group_id,

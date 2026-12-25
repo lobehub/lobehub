@@ -19,8 +19,9 @@ GRANT SELECT ON
   resource_permissions, topic_shares, workspace_members, workspace_user_settings,
   workspaces
 TO lobehub_loop;
--- A file is told which message it belongs to.
-GRANT UPDATE (ref_id, updated_at) ON files TO lobehub_loop;
+-- A file is told which message it belongs to, unless it was put somewhere else.
+GRANT UPDATE (metadata, ref_id, ref_type, updated_at) ON files TO lobehub_loop;
+GRANT SELECT (file_id) ON agents_files, knowledge_base_files TO lobehub_loop;
 
 -- Which tools the user turned off. The credentials of connectors stay out of
 -- reach.

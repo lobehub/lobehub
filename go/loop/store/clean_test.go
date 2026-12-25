@@ -105,6 +105,28 @@ func TestFilesBelongToTheirMessage(t *testing.T) {
 	same(t, s.read(t, `SELECT jsonb_object_agg(id, ref_id) FROM files`), `{"new":"a1","sent":"q","library":null,"old":null,"foreign":null}`)
 }
 
+// A client can upload a file without saying what it is for. It is then taken
+// for library material, until a message shows it soon after.
+func TestAFileWithNoStatedPurposeIsClaimed(t *testing.T) {
+	s := open(t)
+	s.seed(t)
+	turn := s.claim(t, 1)
+	s.exec(t, `INSERT INTO files (id, user_id, file_type, name, size, url, ref_type, metadata, created_at)
+		SELECT id, 'u', 'image/png', 'a', 1, 'a', 'library', metadata::jsonb, now() - age::interval FROM (VALUES
+			('fresh', '{"refDefaulted":true,"path":"p"}', '59 minutes'), ('kept', '{"refDefaulted":true}', '61 minutes'),
+			('chosen', '{"path":"p"}', '0'), ('base', '{"refDefaulted":true}', '0'),
+			('agent', '{"refDefaulted":true}', '0'), ('folder', '{"refDefaulted":true}', '0')) AS v(id, metadata, age)`)
+	s.exec(t, `INSERT INTO documents (id, user_id, file_type, total_char_count, total_line_count, source_type, source) VALUES ('docs', 'u', 'custom/folder', 0, 0, 'api', 'docs')`)
+	s.exec(t, `UPDATE files SET parent_id = 'docs' WHERE id = 'folder'`)
+	s.exec(t, `INSERT INTO knowledge_bases (id, name, user_id) VALUES ('kb', 'kb', 'u')`)
+	s.exec(t, `INSERT INTO knowledge_base_files (knowledge_base_id, file_id, user_id) VALUES ('kb', 'base', 'u')`)
+	s.exec(t, `INSERT INTO agents (id, user_id) VALUES ('agt_files', 'u')`)
+	s.exec(t, `INSERT INTO agents_files (agent_id, file_id, user_id) VALUES ('agt_files', 'agent', 'u')`)
+	check(t, s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Files: []string{"fresh", "kept", "chosen", "base", "agent", "folder"}}, &Progress{}, nil))
+	same(t, s.read(t, `SELECT jsonb_agg(id) FROM files WHERE ref_id IS NOT NULL OR ref_type <> 'library'`), `["fresh"]`)
+	same(t, s.read(t, `SELECT jsonb_build_array(ref_type, ref_id, metadata) FROM files WHERE id = 'fresh'`), `["message","a1",{"path":"p"}]`)
+}
+
 // Every column a tool or a model can put cut text in.
 func TestCutTextDoesNotFailAWrite(t *testing.T) {
 	s := open(t)

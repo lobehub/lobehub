@@ -37,8 +37,13 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) error 
 }
 
 const bindFiles = `-- name: BindFiles :exec
-UPDATE files SET ref_id = $1, updated_at = now()
-WHERE id = ANY($2::text[]) AND user_id = $3 AND ref_type = 'message' AND ref_id IS NULL
+UPDATE files f SET ref_type = 'message', ref_id = $1, metadata = f.metadata - 'refDefaulted', updated_at = now()
+WHERE f.id = ANY($2::text[]) AND f.user_id = $3 AND f.ref_id IS NULL
+  AND (f.ref_type = 'message' OR (
+    f.ref_type = 'library' AND f.metadata ->> 'refDefaulted' = 'true'
+    AND f.created_at >= now() - interval '1 hour' AND f.parent_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM knowledge_base_files k WHERE k.file_id = f.id)
+    AND NOT EXISTS (SELECT 1 FROM agents_files a WHERE a.file_id = f.id)))
 `
 
 type BindFilesParams struct {
@@ -47,7 +52,9 @@ type BindFilesParams struct {
 	UserID    string
 }
 
-// A file that was made for a message belongs to the first one that shows it.
+// A file that was made for a message belongs to the first one that shows it. So
+// does a fresh upload that is library material only because nobody said what it
+// was for, unless it was put somewhere since. See bindFileRef of LobeHub.
 func (q *Queries) BindFiles(ctx context.Context, arg BindFilesParams) error {
 	_, err := q.db.Exec(ctx, bindFiles, arg.MessageID, arg.FileIds, arg.UserID)
 	return err
