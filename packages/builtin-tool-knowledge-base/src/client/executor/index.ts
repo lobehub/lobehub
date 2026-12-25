@@ -252,8 +252,11 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
     return this.toResult(await this.runtime.deleteKnowledgeBase(params));
   };
 
-  createDocument = async (params: CreateDocumentArgs): Promise<BuiltinToolResult> => {
-    return this.toResult(await this.runtime.createDocument(params));
+  createDocument = async (
+    params: CreateDocumentArgs,
+    ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    return this.toResult(await this.runtime.createDocument(params, { agentId: ctx.agentId }));
   };
 
   updateDocument = async (params: UpdateDocumentArgs): Promise<BuiltinToolResult> => {

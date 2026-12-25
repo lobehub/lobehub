@@ -70,9 +70,12 @@ export const artboardIdOfTab = (tab: string) =>
   tab.startsWith(ARTBOARD_TAB_PREFIX) ? tab.slice(ARTBOARD_TAB_PREFIX.length) : undefined;
 
 export const DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS = {
+  /** Workspace only: the agent column. */
+  agent: 120,
   date: 160,
   name: 574,
   size: 140,
+  /** The creator column. */
   uploader: 180,
 };
 
@@ -484,6 +487,7 @@ export interface SystemStatus {
    * Resource Manager column widths
    */
   resourceManagerColumnWidths?: {
+    agent?: number;
     date: number;
     name: number;
     size: number;

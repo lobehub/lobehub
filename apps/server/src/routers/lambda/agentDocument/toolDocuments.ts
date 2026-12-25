@@ -209,6 +209,7 @@ export const toolDocumentsRouter = router({
           input.title,
           input.content,
           {
+            createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined,
             hintIsSkill: input.hintIsSkill,
             parentId: parent.parentId,
           },
@@ -287,7 +288,11 @@ export const toolDocumentsRouter = router({
           title,
           input.content,
           input.topicId,
-          { hintIsSkill: input.hintIsSkill, parentId: parent.parentId },
+          {
+            createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined,
+            hintIsSkill: input.hintIsSkill,
+            parentId: parent.parentId,
+          },
         );
 
         if (input.trigger === 'tool') {
@@ -514,6 +519,7 @@ export const toolDocumentsRouter = router({
           input.id,
           input.newTitle,
           input.agentId,
+          { createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined },
         );
 
         return doc;
@@ -556,6 +562,7 @@ export const toolDocumentsRouter = router({
         agentId: z.string(),
         parentId: z.string().nullish(),
         title: z.string(),
+        trigger: z.literal('tool').optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -564,6 +571,7 @@ export const toolDocumentsRouter = router({
           input.agentId,
           input.title,
           input.parentId,
+          { createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined },
         );
       } catch (error) {
         handleAgentDocumentVfsError(error);
