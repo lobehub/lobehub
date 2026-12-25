@@ -111,10 +111,10 @@ func (r *request) scopesToAllow(target *resource) []string {
 		return supported
 	}
 	asked := strings.Fields(within(r.params.scopes(), supported))
-	// A client without scopes of its own gets all of the API when it asks for none
-	// of its scopes. A grant that names no resource is of a login to the API, as
-	// all of them were once; any other one has to name the API.
-	if len(asked) == 0 && r.client.Scope == "" && (len(r.grant.Resources) > 0 || slices.ContainsFunc(r.requested, r.opened)) {
+	// A client that asks for no scope of the API gets all of it. A grant that names
+	// no resource is of a login to the API, as all of them were once; any other one
+	// has to name the API.
+	if len(asked) == 0 && (len(r.grant.Resources) > 0 || slices.ContainsFunc(r.requested, r.opened)) {
 		return []string{wholeAPI}
 	}
 	return asked

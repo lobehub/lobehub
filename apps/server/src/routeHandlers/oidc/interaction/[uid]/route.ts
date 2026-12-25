@@ -62,10 +62,12 @@ async function interaction(request: RouteRequest, props: { params: Promise<{ uid
     }
 
     const clientId = (details.params.client_id as string) || 'unknown';
-    const scopes = consentScopesFor(
-      (details.params.scope as string)?.split(' ') || [],
-      details.params.resource,
-    );
+    const scopes = consentScopesFor({
+      clientId,
+      missing: details.prompt.details?.missingResourceScopes as Record<string, string[]>,
+      resource: details.params.resource,
+      scopes: (details.params.scope as string)?.split(' ') || [],
+    });
 
     const clientMetadata = await oidcService.getConsentClientMetadata(clientId);
     const acceptanceReview =

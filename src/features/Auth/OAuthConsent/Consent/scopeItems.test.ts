@@ -53,6 +53,18 @@ describe('scopeItemsFor', () => {
     ]);
   });
 
+  it('says in a second line what all of the API means', () => {
+    expect(scopeItemsFor(['api'])).toEqual([
+      {
+        code: undefined,
+        detailKey: 'consent.item.api.detail',
+        icon: 'other',
+        key: 'api',
+        titleKey: 'consent.scope.api',
+      },
+    ]);
+  });
+
   it('names only what the identity row actually reads', () => {
     expect(scopeItemsFor(['openid'])[0].detailKey).toBeUndefined();
     expect(scopeItemsFor(['openid', 'email'])[0].detailKey).toBe('consent.item.identity.email');

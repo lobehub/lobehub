@@ -185,10 +185,31 @@ const scenarios: Record<string, Scenario> = {
     for (const it of [api, { ...api, resource: `${APP_URL}/api/v1` }]) {
       const refused = await b.send(authorizeUrl({ ...it, prompt: 'none' }));
       expect(refused.headers.location).toContain('error=consent_required');
+      const uid = interactionOf(await b.send(authorizeUrl(it)))!;
+      const { body } = await b.send(`/oidc/interaction/${uid}`);
+      expect(body).toMatchObject({ scopes: ['openid', 'email', 'api'] });
       codeOf(await signIn(b, it));
       codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
     }
     codeOf(await b.send(authorizeUrl({ ...mcp, prompt: 'none' })));
+  },
+  // One scope of the endpoint must not pay for the API next to it, also not for an app with scopes.
+  'the API, silently, together with the MCP endpoint': async ({ browser, pool }) => {
+    await insertApp(pool);
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const mcp = { ...app, resource: `${APP_URL}/mcp`, scope: 'openid profile' };
+    const both = `${authorizeUrl({ ...mcp, scope: 'mcp' })}&resource=urn:lobehub:chat`;
+
+    const b = browser('user_a');
+    codeOf(await signIn(b, mcp));
+    const refused = await b.send(`${both}&prompt=none`);
+    expect(refused.headers.location).toContain('error=consent_required');
+
+    const asked = await b.send(both);
+    const { body } = await b.send(`/oidc/interaction/${interactionOf(asked)}`);
+    expect(body).toMatchObject({ scopes: expect.arrayContaining(['mcp', 'api']) });
+    codeOf(await answerPages(b, asked));
+    codeOf(await b.send(`${both}&prompt=none`));
   },
   // Its token is limited to the scopes of the API in it, and not at all without any.
   'the API, silently, after a part of it': async ({ browser }) => {

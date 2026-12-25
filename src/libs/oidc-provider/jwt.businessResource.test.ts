@@ -35,10 +35,11 @@ vi.mock('jose', () => ({
 }));
 
 const { validateOIDCJWT } = await import('./jwt');
-const { consentScopesFor, isAudienceAllowedOn, isMcpAudience } =
+const { businessResourceFor, consentScopesFor, isAudienceAllowedOn, isMcpAudience } =
   await import('./businessResources');
 
-const MCP = 'https://app.example.com/mcp';
+// The deployment gives the MCP endpoint an address of its own.
+const MCP = 'https://mcp.example.com/mcp';
 const token = (aud: unknown) =>
   jwtVerifyMock.mockResolvedValueOnce({ payload: { aud, client_id: 'c', sub: 'user-1' } });
 
@@ -73,22 +74,43 @@ describe('business resource tokens', () => {
 
   it('are told apart by whether they are for the MCP endpoint', () => {
     expect(isMcpAudience(MCP)).toBe(true);
-    expect(isMcpAudience(['https://mcp.example.com/mcp'])).toBe(true);
+    expect(isMcpAudience([MCP])).toBe(true);
     expect(isMcpAudience('urn:other')).toBe(false);
     expect(isMcpAudience('urn:lobehub:chat')).toBe(false);
     expect(isMcpAudience(undefined)).toBe(false);
   });
 
   it('name on the consent page what they can do, whatever the client asks for', () => {
-    expect(consentScopesFor(['openid'], MCP)).toEqual(['openid', 'mcp']);
-    expect(consentScopesFor(['mcp'], 'https://mcp.example.com/mcp')).toEqual(['mcp', 'mcp:more']);
-    expect(consentScopesFor([], ['https://other.example.com', MCP])).toEqual([
+    const named = (scopes: string[], resource: unknown) => consentScopesFor({ resource, scopes });
+    expect(named(['openid'], MCP)).toEqual(['openid', 'mcp', 'mcp:more']);
+    expect(named(['mcp'], MCP)).toEqual(['mcp', 'mcp:more']);
+    expect(named([], ['https://other.example.com', MCP])).toEqual([
       'read',
       'write',
       'mcp',
+      'mcp:more',
     ]);
-    expect(consentScopesFor(['openid'], 'urn:lobehub:chat')).toEqual(['openid']);
-    expect(consentScopesFor(['openid'], undefined)).toEqual(['openid']);
+    expect(named(['openid'], 'urn:lobehub:chat')).toEqual(['openid']);
+    expect(named(['openid'], undefined)).toEqual(['openid']);
+  });
+
+  it('name all of the API where the user could think of the MCP endpoint only', () => {
+    const API = 'urn:lobehub:chat';
+    const both = { resource: [MCP, API], scopes: ['openid'] };
+    expect(consentScopesFor(both)).toContain('api');
+    expect(consentScopesFor({ ...both, clientId: 'lca_app' })).toContain('api');
+    const again = { missing: { [API]: ['read'] }, resource: API, scopes: ['openid'] };
+    expect(consentScopesFor(again)).toEqual(['openid', 'api']);
+
+    // These tokens reach no more than the scopes in them.
+    expect(consentScopesFor({ ...both, scopes: ['agent:read'] })).not.toContain('api');
+    expect(consentScopesFor({ ...both, clientId: 'lcd_partner' })).not.toContain('api');
+  });
+
+  it('are not issued for the usual address once the deployment has given another one', () => {
+    expect(businessResourceFor(MCP)).toBeDefined();
+    expect(businessResourceFor('https://app.example.com/mcp')).toBeUndefined();
+    expect(isMcpAudience('https://app.example.com/mcp')).toBe(false);
   });
 
   it('keep one for the address of the API away from everything else', async () => {

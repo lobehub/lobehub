@@ -39,6 +39,7 @@ const ICON_FAMILY_SET: ReadonlySet<string> = new Set(ICON_FAMILIES);
 
 /** The second-line copy the grouped rows use (namespace `oauth`). */
 export type ScopeDetailKey =
+  | 'consent.item.api.detail'
   | 'consent.item.identity.email'
   | 'consent.item.identity.profile'
   | 'consent.item.identity.profileAndEmail'
@@ -60,6 +61,7 @@ export interface ScopeItem {
 
 /** Scopes that let the app do more than one line can say. */
 const SCOPE_DETAILS: Record<string, ScopeDetailKey> = {
+  'api': 'consent.item.api.detail',
   'mcp': 'consent.item.mcp.detail',
   'mcp:inbox': 'consent.item.mcpInbox.detail',
 };

@@ -3,7 +3,7 @@ import debug from 'debug';
 import { interactionPolicy, type KoaContextWithOIDC } from 'oidc-provider';
 
 import { needsWebSessionLogin } from './acceptanceReview';
-import { businessResourceFor } from './businessResources';
+import { isOpened, WHOLE_API_SCOPE } from './businessResources';
 
 const { base, Check } = interactionPolicy;
 const log = debug('lobe-oidc:interaction-policy');
@@ -23,21 +23,14 @@ export const needsDesktopConfirmation = (
   result: { consent?: unknown; login?: unknown } | undefined,
 ) => isDesktopOidcClient(clientId) && !result?.login && !result?.consent;
 
-/** The scope in a grant that allows all of LobeHub's API. */
-const WHOLE_API_SCOPE = 'read';
-
-/** Whether a token for it opens all of it, whichever scopes the client asks for. */
-const isOpened = (indicator: string) => !!businessResourceFor(indicator)?.scope;
-
 /**
  * The scopes of the requested resources that the user has not allowed the client yet, by resource
  * indicator. Where a token opens more than the scopes the client asks for, that counts, too:
  * otherwise the client could get it silently. `go/oidc/provider/prompts.go` has the same rule.
  *
  * - A resource with a scope of its own, such as the MCP endpoint, always needs that scope.
- * - A client without scopes of its own gets all of the API when it asks for none of its scopes. A
- *   grant that names no resource is of a login to the API, as all of them were once; any other one
- *   has to name the API.
+ * - A client that asks for no scope of the API gets all of it. A grant that names no resource is of
+ *   a login to the API, as all of them were once; any other one has to name the API.
  */
 const missingResourceScopes = ({ oidc }: KoaContextWithOIDC) => {
   const requested = Object.entries(oidc.resourceServers ?? {});
@@ -47,8 +40,7 @@ const missingResourceScopes = ({ oidc }: KoaContextWithOIDC) => {
   const needed = (indicator: string, scopes: Set<string>) => {
     if (isOpened(indicator)) return [...scopes];
     const asked = [...oidc.requestParamScopes].filter((it) => scopes.has(it));
-    const wholeApi = asked.length === 0 && !oidc.client?.scope && namesResources;
-    return wholeApi ? [WHOLE_API_SCOPE] : asked;
+    return asked.length === 0 && namesResources ? [WHOLE_API_SCOPE] : asked;
   };
 
   const missing: Record<string, string[]> = {};

@@ -8,6 +8,13 @@ import {
 import { API_V1_PATH } from './discovery-metadata';
 import { oidcIssuerOrigin } from './issuer';
 import { MCP_PATH, mcpResourceServer } from './mcpEndpoint';
+import { oauthTokenApiScopes } from './openPlatform';
+
+/** The scope in a grant that allows all of LobeHub's API. */
+export const WHOLE_API_SCOPE = 'read';
+
+/** What the consent page calls that. Clients cannot ask for it. */
+const WHOLE_API_CONSENT_SCOPE = 'api';
 
 const isUnder = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
@@ -18,12 +25,22 @@ const apiResourceServer = (): Record<string, BusinessResourceServer> => {
   return { [url]: { audience: url, paths: [API_V1_PATH] } };
 };
 
-/** The REST API, the MCP endpoint and the deployment's own resources, by resource indicator. */
-const resourceServers = (): Record<string, BusinessResourceServer> => ({
-  ...apiResourceServer(),
-  ...mcpResourceServer(),
-  ...businessResourceServers(),
-});
+const isMcpAddress = (indicator: string) =>
+  URL.canParse(indicator) && new URL(indicator).pathname === MCP_PATH;
+
+/**
+ * The REST API, the MCP endpoint and the deployment's own resources, by resource indicator. Clients
+ * know the MCP endpoint by one address, so one that a deployment names takes the place of the usual
+ * one. `go/oidc/provider/builtin.go` has the same rule.
+ */
+const resourceServers = (): Record<string, BusinessResourceServer> => {
+  const own = businessResourceServers();
+  return {
+    ...apiResourceServer(),
+    ...(!Object.keys(own).some(isMcpAddress) && mcpResourceServer()),
+    ...own,
+  };
+};
 
 const audiencesOf = (aud: unknown) => {
   const resources = Object.values(resourceServers());
@@ -36,6 +53,9 @@ const audiencesOf = (aud: unknown) => {
 /** The resource registered for this indicator. */
 export const businessResourceFor = (indicator: string): BusinessResourceServer | undefined =>
   resourceServers()[indicator];
+
+/** Whether a token for it opens all of it, whichever scopes the client asks for. */
+export const isOpened = (indicator: string) => !!businessResourceFor(indicator)?.scope;
 
 /**
  * The origin under which the client that asked this host knows the REST API. A client only trusts
@@ -65,15 +85,44 @@ export const isAudienceAllowedOn = (aud: unknown, pathname: string | undefined) 
 export const isMcpAudience = (aud: unknown) =>
   audiencesOf(aud).some(({ resource }) => !!resource?.paths.includes(MCP_PATH));
 
+export interface ConsentRequest {
+  clientId?: string;
+  /** The scopes the user has not allowed yet, by resource indicator. */
+  missing?: Record<string, string[]>;
+  /** The `resource` parameter. */
+  resource: unknown;
+  scopes: string[];
+}
+
 /**
  * What the consent page lists: the scopes the client asks for, and what a token for the requested
  * resources can do in any case.
+ *
+ * All of the API is only named where the user could take the request for one about the MCP endpoint
+ * alone: when it is for both, or for the API after a consent to the endpoint.
  */
-export const consentScopesFor = (scopes: string[], resource: unknown): string[] => {
-  const indicators = Array.isArray(resource) ? resource : [resource];
+export const consentScopesFor = ({
+  clientId,
+  missing = {},
+  resource,
+  scopes,
+}: ConsentRequest): string[] => {
+  const indicators = [resource].flat().filter((it): it is string => typeof it === 'string');
   const implied = indicators.flatMap((indicator) => {
-    const it = typeof indicator === 'string' ? businessResourceFor(indicator) : undefined;
+    const it = businessResourceFor(indicator);
     return it?.consentScopes ?? it?.scope?.split(' ') ?? [];
   });
+
+  const others = indicators.filter((it) => !isOpened(it));
+  const besidesMcp =
+    (others.length > 0 && others.length < indicators.length) ||
+    others.some((it) => missing[it]?.includes(WHOLE_API_SCOPE));
+  const isUnlimited = !oauthTokenApiScopes({
+    clientCredentials: false,
+    clientId,
+    scope: scopes.join(' '),
+  });
+  if (besidesMcp && isUnlimited) implied.push(WHOLE_API_CONSENT_SCOPE);
+
   return [...new Set([...scopes, ...implied])];
 };

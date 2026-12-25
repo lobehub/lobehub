@@ -42,6 +42,8 @@ export default {
   'consent.acceptanceReview.denied':
     'You do not have access to this acceptance, so it cannot be checked from this page.',
   'consent.acceptanceReview.target': 'Acceptance: {{title}}',
+  'consent.item.api.detail':
+    'Reads, changes and deletes anything you can, including in your workspaces, and uses your quota',
   'consent.item.identity.email': 'Read your email address',
   'consent.item.identity.profile': 'Read your name and avatar',
   'consent.item.identity.profileAndEmail': 'Read your name, avatar and email address',
@@ -92,6 +94,7 @@ export default {
   'consent.scope.device-read': 'View your devices and sandboxes, their files and git state',
   'consent.scope.document-read': 'Read your documents and pages',
   'consent.scope.document-write': 'Create, edit and delete your documents and pages',
+  'consent.scope.api': 'Use all of LobeHub as you',
   'consent.scope.bot-read': 'View the bots connected to your agents',
   'consent.scope.bot-write': 'Connect, configure and remove your bots, and send messages as them',
   'consent.scope.email': 'Access your email address',
