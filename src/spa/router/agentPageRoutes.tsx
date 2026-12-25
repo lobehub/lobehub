@@ -34,6 +34,8 @@ import {
   topicsRouteMeta,
 } from '@/routes/(main)/agent/features/routeMeta';
 import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
+import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
+import { agentSkillPageLoader } from '@/spa/router/agentSkillPageLoader';
 import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
@@ -44,6 +46,14 @@ import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
 import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
 import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
+
+// One element for both routes: a document and a skill share the same mounted
+// layout, so moving between them keeps the sidebar instead of remounting it.
+const agentResourceLayoutElement = dynamicLayout(
+  () => import('@/routes/(main)/agent/docs/_layout'),
+  'Desktop > Chat > DocumentLayout',
+  { preloadId: AGENT_RESOURCE_PRELOAD_ID },
+);
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
@@ -72,10 +82,7 @@ export const agentPageChildren: RouteObject[] = [
         path: ':docId',
       },
     ],
-    element: dynamicLayout(
-      () => import('@/routes/(main)/agent/docs/_layout'),
-      'Desktop > Chat > DocumentLayout',
-    ),
+    element: agentResourceLayoutElement,
     // Seed the persisted document list before the docs sidebar paints.
     loader: agentDocumentListLoader,
     path: 'docs',
@@ -154,17 +161,15 @@ export const agentPageChildren: RouteObject[] = [
         element: dynamicElement(
           () => import('@/routes/(main)/agent/skills/[skillId]'),
           'Desktop > Chat > Skill Detail',
+          { preloadId: AGENT_RESOURCE_PRELOAD_ID },
         ),
         handle: { meta: agentSkillDetailRouteMeta },
         index: true,
       },
     ],
-    element: dynamicLayout(
-      () => import('@/routes/(main)/agent/docs/_layout'),
-      'Desktop > Chat > DocumentLayout',
-    ),
-    // The Documents tab paints from the persisted list, as on the document view.
-    loader: agentDocumentListLoader,
+    element: agentResourceLayoutElement,
+    // Seed the persisted lists and the skill itself before the page paints.
+    loader: agentSkillPageLoader,
     path: 'skills/:skillId',
   },
   {

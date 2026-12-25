@@ -1169,7 +1169,34 @@ describe('AgentDocumentsGroup', () => {
       mutate: vi.fn(),
     });
 
-    render(<AgentDocumentsGroup />);
+    render(<AgentDocumentsGroup pageMode activeFilter={'documents'} />);
     expect(screen.getByRole('status')).toBeInTheDocument();
+  });
+
+  /** @example The Skills tab lists the agent's own skills before its documents arrive. */
+  it('shows the skills it has while the document list is still loading', () => {
+    // ROOT CAUSE:
+    // The whole panel waited on the document list, so entering a skill page put a
+    // spinner over skills that were already in the store.
+    documentListMock.mockReturnValue({
+      data: undefined,
+      error: undefined,
+      isLoading: true,
+      mutate: vi.fn(),
+    });
+    ownedSkills.list = [
+      {
+        description: '',
+        id: 'skill-1',
+        identifier: 'agent-skills:report',
+        latestVersion: 1,
+        name: 'weekly-report',
+      },
+    ];
+
+    render(<AgentDocumentsGroup pageMode activeFilter={'skills'} />);
+
+    expect(screen.getByText('weekly-report')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

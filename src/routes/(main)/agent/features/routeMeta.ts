@@ -35,6 +35,7 @@ import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/
 import ConversationLayoutSkeleton from '@/components/Skeleton/Conversation/Layout';
 import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
+import SkillPageSkeleton from '@/components/Skeleton/SkillPage';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
 import { goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
@@ -230,7 +231,7 @@ export const agentSkillsRouteMeta = routeMeta({
 export const agentSkillDetailRouteMeta = routeMeta({
   DynamicMeta: AgentSkillDetailDynamicMeta,
   icon: SparklesIcon,
-  Skeleton: createSurfaceSkeleton('detail'),
+  Skeleton: SkillPageSkeleton,
   titleKey: 'navigation.skills',
 });
 

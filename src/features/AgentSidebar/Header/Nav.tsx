@@ -23,6 +23,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useQueryRoute } from '@/hooks/useQueryRoute';
 import { useActionSWR } from '@/libs/swr';
 import { topicActionKeys } from '@/libs/swr/keys';
+import { preloadAgentResourceRoutes } from '@/spa/router/agentResourcePreload';
 import {
   agentOwnedSkillActions,
   agentOwnedSkillSelectors,
@@ -148,6 +149,11 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
         active={isSkillPageActive}
         icon={SkillsIcon}
         title={t('tab.skills')}
+        onMouseEnter={() => {
+          if (!agentId || !firstSkillId) return;
+          void preloadAgentResourceRoutes().catch(() => {});
+          void agentOwnedSkillActions.prefetchSkillDetail({ agentId, skillId: firstSkillId });
+        }}
         onClick={() => {
           if (!agentId) return;
           switchTopic(null, { skipRefreshMessage: true });
