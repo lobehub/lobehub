@@ -213,8 +213,12 @@ export class AgentService {
    * (`heterogeneousProvider: null`) is checked as usual, and a real provider saved next to the
    * driver is checked too, since clearing the driver would make it the native selection.
    */
-  async assertShareModelAllowed(agentId: string, patch: PartialDeep<AgentItem> = {}) {
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
+  async assertShareModelAllowed(
+    agentId: string,
+    patch: PartialDeep<AgentItem> = {},
+    options: { disallowHeterogeneous?: boolean } = {},
+  ) {
+    if (!AGENT_SHARE_ALLOWED_PROVIDERS && !options.disallowHeterogeneous) return;
 
     const agent = await this.agentModel.getAgentConfigById(agentId);
     if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
@@ -227,7 +231,20 @@ export class AgentService {
           ? null
           : merge(agent.agencyConfig ?? {}, patch.agencyConfig)
         : agent.agencyConfig;
+    const effectiveModel = 'model' in patch ? patch.model : agent.model;
     const provider = 'provider' in patch ? patch.provider : agent.provider;
+    if (
+      options.disallowHeterogeneous &&
+      (effectiveAgencyConfig?.heterogeneousProvider ||
+        isHeterogeneousAgentModelId(effectiveModel ?? ''))
+    ) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          'Visitor-paid shared agents require a hosted model. Switch billing mode or turn off sharing first.',
+      });
+    }
+    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
     if (
       isAgentShareModelRestrictionExempt({
         agencyConfig: effectiveAgencyConfig as AgentItem['agencyConfig'],
@@ -295,8 +312,12 @@ export class AgentService {
   }
 
   /** Pin inherited defaults so later account changes cannot alter a published model. */
-  async prepareShareModel(agentId: string) {
-    const selection = await this.assertShareModelAllowed(agentId);
+  async prepareShareModel(agentId: string, options: { disallowHeterogeneous?: boolean } = {}) {
+    const disallowHeterogeneous =
+      options.disallowHeterogeneous ??
+      (await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(agentId))
+        ?.shareConfig?.billingMode === 'visitor';
+    const selection = await this.assertShareModelAllowed(agentId, {}, { disallowHeterogeneous });
     if (selection) await this.agentModel.updateConfig(agentId, selection);
   }
 
@@ -635,12 +656,18 @@ export class AgentService {
       value = { ...value, editorData: null } as PartialDeep<AgentItem>;
     }
 
-    if (AGENT_SHARE_ALLOWED_PROVIDERS && touchesShareModel(value)) {
+    if (touchesShareModel(value)) {
       const share = await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(
         agentId,
       );
-      if (isLiveAgentShareVisibility(share?.visibility)) {
-        const selection = await this.assertShareModelAllowed(agentId, value);
+      const disallowHeterogeneous = share?.shareConfig?.billingMode === 'visitor';
+      if (
+        isLiveAgentShareVisibility(share?.visibility) &&
+        (AGENT_SHARE_ALLOWED_PROVIDERS || disallowHeterogeneous)
+      ) {
+        const selection = await this.assertShareModelAllowed(agentId, value, {
+          disallowHeterogeneous,
+        });
         value = { ...value, ...selection };
       }
     }

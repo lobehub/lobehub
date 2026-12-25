@@ -58,6 +58,8 @@ const normalizeAgentShareConfig = (
     config?.allowCreatorViewSessions ?? DEFAULT_AGENT_SHARE_CONFIG.allowCreatorViewSessions,
   allowReadMemory: config?.allowReadMemory ?? DEFAULT_AGENT_SHARE_CONFIG.allowReadMemory,
   autoGrantAgentTools: config?.autoGrantAgentTools,
+  /** Left absent like `tipStyle`: readers take absent as `owner`. */
+  billingMode: config?.billingMode,
   /** Left absent like `skillGrants`: absent marks a share whose Agent tools were never reviewed. */
   declinedGrantIds:
     config?.declinedGrantIds && normalizeBuiltinToolIdentifiers(config.declinedGrantIds),
@@ -962,13 +964,7 @@ export class AgentShareModel {
       return after.outcome;
     })) ?? false;
 
-  /**
-   * Resolve public share metadata and derive ownership and billing scope from
-   * the Agent. Sharing prevents transfers, so no separate tenancy snapshot is needed.
-   */
-  static findByShareId = async (db: LobeChatDatabase, shareId: string) => {
-    if (!isUuid(shareId)) return null;
-
+  private static findWhere = async (db: LobeChatDatabase, where: ReturnType<typeof eq>) => {
     const [share] = await db
       .select({
         // Server-side only: which harness runs the Agent decides which grants
@@ -1012,7 +1008,7 @@ export class AgentShareModel {
       .innerJoin(agents, eq(agentShares.agentId, agents.id))
       .leftJoin(users, eq(agents.userId, users.id))
       .leftJoin(workspaces, eq(agents.workspaceId, workspaces.id))
-      .where(and(eq(agentShares.id, shareId), notTrashed(agents.isDeleted)))
+      .where(and(where, notTrashed(agents.isDeleted)))
       .limit(1);
 
     if (!share) return null;
@@ -1025,6 +1021,23 @@ export class AgentShareModel {
       agentTitle: normalizeInboxAgentTitle(share.agentTitle, { slug: share.agentSlug }),
       shareConfig: normalizeAgentShareConfig(share.shareConfig),
     };
+  };
+
+  /**
+   * Resolve public share metadata and derive ownership and billing scope from
+   * the Agent. Sharing prevents transfers, so no separate tenancy snapshot is needed.
+   */
+  static findByShareId = async (db: LobeChatDatabase, shareId: string) => {
+    if (!isUuid(shareId)) return null;
+
+    return AgentShareModel.findWhere(db, eq(agentShares.id, shareId));
+  };
+
+  /** Resolve a non-trashed Agent's share metadata by `agentId`. */
+  static findByAgentId = async (db: LobeChatDatabase, agentId: string) => {
+    if (!agentId) return null;
+
+    return AgentShareModel.findWhere(db, eq(agentShares.agentId, agentId));
   };
 
   /**
