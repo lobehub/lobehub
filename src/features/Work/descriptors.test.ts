@@ -123,6 +123,19 @@ describe('getWorkTypeDescriptor', () => {
       expect(getWorkTypeDescriptor(item).getTitle(item)).toBe('slides.pptx');
     });
 
+    it('carries the file name rather than the title an agent chose', () => {
+      const item = {
+        ...baseFileItem,
+        event: { metadata: { fileId: 'file-1', filePath: '/tmp/deck/slides.pptx' } },
+        title: 'Quarterly review',
+      } as unknown as Parameters<typeof getWorkTypeDescriptor>[0];
+
+      expect(getWorkTypeDescriptor(item).getOpenTarget(item)).toMatchObject({
+        fileId: 'file-1',
+        name: 'slides.pptx',
+      });
+    });
+
     it('yields no target when neither fileId nor a safe url exists', () => {
       const item = { ...baseFileItem, url: null } as any;
 
