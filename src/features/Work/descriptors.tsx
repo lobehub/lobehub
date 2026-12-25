@@ -37,7 +37,8 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
-import { mimeTypeMap } from '@/components/FileIcon/config';
+import { isSlidesExtension, mimeTypeMap } from '@/components/FileIcon/config';
+import SlidesFileIcon from '@/components/FileIcon/SlidesFileIcon';
 import {
   MERGED_PURPLE,
   PR_STATE_VISUAL,
@@ -232,6 +233,12 @@ interface WorkTypeDescriptor<Item extends WorkListItem | WorkSummaryItem> {
    * falls through to its bare identifier at the call site so data gaps stay visible.
    */
   getTitle: (item: Item) => string | null;
+  /**
+   * Whether `getIcon` renders a full-bleed rounded tile (e.g. `SlidesFileIcon`)
+   * that replaces the card's 36×36 neutral icon container instead of sitting
+   * centered inside it as an 18px glyph.
+   */
+  isTileIcon?: (item: Item) => boolean;
 }
 
 /**
@@ -242,18 +249,20 @@ const FILE_WORK_ICONS: Record<'slides' | 'sheet' | 'doc' | 'pdf', WorkIcon> = {
   doc: FileTextIcon,
   pdf: FileTypeIcon,
   sheet: FileSpreadsheetIcon,
-  slides: PresentationIcon,
+  slides: SlidesFileIcon,
 };
 
 /**
- * Branded file-type badge (the colored PPTX/DOCX/XLSX/PDF glyph used by the file
- * preview surfaces) for entity file Works. Cached per extension so `getIcon`
- * keeps a stable component identity across renders — an inline closure would
- * remount the icon subtree every time the card re-renders.
+ * Branded file-type badge (the colored DOCX/XLSX/PDF glyph or dedicated slide
+ * mark used by the file preview surfaces) for entity file Works. Cached per
+ * extension so `getIcon` keeps a stable component identity across renders — an
+ * inline closure would remount the icon subtree every time the card re-renders.
  */
 const FILE_BADGE_ICONS = new Map<string, WorkIcon>();
 
 const getFileBadgeIcon = (extension: string): WorkIcon | undefined => {
+  if (isSlidesExtension(extension)) return SlidesFileIcon;
+
   const color = mimeTypeMap[extension];
   if (!color) return undefined;
 
@@ -408,6 +417,11 @@ export const WORK_TYPE_DESCRIPTORS: {
       if (item.title?.trim()) return item.title;
       const path = getFileWorkPath(item);
       return path ? getBasename(path) : item.title;
+    },
+    isTileIcon: (item) => {
+      const path = getFileWorkPath(item);
+      const classified = path ? classifyEditedFile(path) : undefined;
+      return classified?.category === 'entity' && classified.entityKind === 'slides';
     },
   },
   external: {

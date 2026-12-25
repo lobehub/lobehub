@@ -114,6 +114,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     background: ${cssVar.colorFillTertiary};
   `,
+  iconTile: css`
+    background: transparent;
+  `,
   inlineBranch: css`
     flex: 1 1 0;
     min-width: 0;
@@ -366,6 +369,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
 
     const descriptor = getWorkTypeDescriptor(item);
     const Icon = descriptor.getIcon(item);
+    const isTileIcon = descriptor.isTileIcon?.(item) ?? false;
     const stateLabelKey = descriptor.getStateLabelKey?.(item);
     const stateLabel = stateLabelKey ? tTopic(stateLabelKey) : undefined;
     const title =
@@ -549,9 +553,16 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         {fanUrls.length > 1 ? (
           <CollectionFan urls={fanUrls} />
         ) : (
-          <Flexbox align={'center'} className={styles.icon} justify={'center'} title={stateLabel}>
+          <Flexbox
+            align={'center'}
+            className={cx(styles.icon, isTileIcon && styles.iconTile)}
+            justify={'center'}
+            title={stateLabel}
+          >
             {(coverUrl ?? linkAppIcon) ? (
               <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
+            ) : isTileIcon ? (
+              <Icon className={styles.coverFill} />
             ) : (
               <Icon size={ICON_SIZE.lg} />
             )}

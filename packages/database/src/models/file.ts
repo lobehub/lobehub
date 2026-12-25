@@ -169,12 +169,14 @@ export class FileModel {
             { userId: this.userId, workspaceId: this.workspaceId },
             {
               ...params,
-              metadata: ref?.kind
-                ? {
-                    ...(params.metadata as Record<string, unknown> | undefined),
-                    refKind: ref.kind,
-                  }
-                : params.metadata,
+              metadata:
+                ref?.kind || ref?.defaulted
+                  ? {
+                      ...(params.metadata as Record<string, unknown> | undefined),
+                      ...(ref.kind && { refKind: ref.kind }),
+                      ...(ref.defaulted && { refDefaulted: true }),
+                    }
+                  : params.metadata,
               refId: ref?.id ?? null,
               refType: ref?.type ?? null,
             },

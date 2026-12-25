@@ -3,10 +3,6 @@
 Import `redisService` from `@/server/services/redis`. Domains expose business operations;
 callers do not choose a provider, prefix, key, SET options or claim lifetime.
 
-- `agentAvailability`: what the dispatch layer reads to tell whether an Agent can take work —
-  device presence per principal pool (30 seconds) and each agent's quota verdict per caller, agent
-  and device (a minute, or until a spent agent's reset, at most ten minutes). Batched reads; a miss or no Redis reads
-  as unknown and the caller does the live read.
 - `agentStats.rememberProfile`: an agent's lifetime profile figures (tokens, delivered tasks,
   mean task time and tokens, daily tokens over the last year) per user, data scope and agent, five
   minutes. A miss or no Redis runs the aggregate over `agent_operations` directly.

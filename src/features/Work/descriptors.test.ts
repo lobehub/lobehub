@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import SlidesFileIcon from '@/components/FileIcon/SlidesFileIcon';
+
 import {
   getCollectionCoverUrl,
   getCollectionFanUrls,
@@ -140,6 +142,33 @@ describe('getWorkTypeDescriptor', () => {
       const item = { ...baseFileItem, url: null } as any;
 
       expect(getWorkTypeDescriptor(item).getOpenTarget(item)).toBeNull();
+    });
+
+    it.each(['/tmp/deck/slides.pptx', '/tmp/deck/legacy.ppt', '/tmp/deck/Q4.PPTX'])(
+      'uses the dedicated full-tile SlidesFileIcon for %s',
+      (filePath) => {
+        const item = {
+          ...baseFileItem,
+          description: filePath,
+          event: { metadata: { filePath } },
+        } as any;
+        const descriptor = getWorkTypeDescriptor(item);
+
+        expect(descriptor.getIcon(item)).toBe(SlidesFileIcon);
+        expect(descriptor.isTileIcon?.(item)).toBe(true);
+      },
+    );
+
+    it('keeps the standard file badge for non-slide entity files like pdf', () => {
+      const item = {
+        ...baseFileItem,
+        description: '/tmp/deck/appendix.pdf',
+        event: { metadata: { filePath: '/tmp/deck/appendix.pdf' } },
+      } as any;
+      const descriptor = getWorkTypeDescriptor(item);
+
+      expect(descriptor.getIcon(item)).not.toBe(SlidesFileIcon);
+      expect(descriptor.isTileIcon?.(item)).toBe(false);
     });
   });
 

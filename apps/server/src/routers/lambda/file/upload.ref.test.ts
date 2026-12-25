@@ -106,6 +106,28 @@ describe('uploadRouter.createFile ref', () => {
     expect(storedRef()).toEqual({ type: 'library' });
   });
 
+  it('files the same bytes again when the Drive holds them and the upload names no ref', async () => {
+    // Returning the Drive's own file would leave the message that sends it nothing to claim.
+    mocks.checkHash.mockResolvedValue({ isExist: true, url: upload.url });
+    mocks.findById.mockResolvedValue({
+      fileHash: upload.hash,
+      fileType: upload.fileType,
+      id: 'settled-file-id',
+      metadata: upload.metadata,
+      name: upload.name,
+      refType: 'library',
+      parentId: null,
+      size: upload.size,
+      source: null,
+      url: upload.url,
+    });
+
+    const result = await caller().createFile(upload);
+
+    expect(result.id).toBe('file-1');
+    expect(storedRef()).toEqual({ defaulted: true, type: 'library' });
+  });
+
   it('stores the ref the upload names, with its kind', async () => {
     await caller().createFile({ ...upload, ref: { kind: 'agent', type: 'avatar' } });
 
@@ -119,10 +141,11 @@ describe('uploadRouter.createFile ref', () => {
     expect(storedRef()).toEqual({ type: 'message' });
   });
 
-  it('treats an upload that names no ref as library material', async () => {
+  it('treats an upload that names no ref as library material, marked as a guess', async () => {
     await caller().createFile(upload);
 
-    expect(storedRef()).toEqual({ type: 'library' });
+    // Lobot names no ref; the mark lets the message that sends the file claim it.
+    expect(storedRef()).toEqual({ defaulted: true, type: 'library' });
   });
 
   it('refuses a ref id, which only the server binds', async () => {

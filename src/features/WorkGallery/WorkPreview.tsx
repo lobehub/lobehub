@@ -2,7 +2,7 @@
 
 import type { WorkSummaryItem } from '@lobechat/types';
 import { Github } from '@lobehub/icons';
-import { Center, createStaticStyles, cssVar, Flexbox, Tag, Text } from '@lobehub/ui';
+import { Center, createStaticStyles, cssVar, cx, Flexbox, Tag, Text } from '@lobehub/ui';
 import { CheckCircle2Icon, GitPullRequestIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -52,6 +52,7 @@ const styles = createStaticStyles(({ css }) => ({
     inset-block-start: 9px;
     inset-inline-start: 9px;
 
+    overflow: hidden;
     display: grid;
     place-items: center;
 
@@ -64,6 +65,17 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: color-mix(in srgb, ${cssVar.colorBgElevated} 88%, transparent);
     backdrop-filter: blur(12px);
+  `,
+  coverBadgeTile: css`
+    border: 0;
+    border-radius: ${cssVar.borderRadius};
+    background: transparent;
+    backdrop-filter: none;
+  `,
+  coverBadgeTileFill: css`
+    display: block;
+    width: 100%;
+    height: 100%;
   `,
   collectionImage: css`
     position: absolute;
@@ -184,6 +196,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
   const { t: tTopic } = useTranslation('topic');
   const descriptor = getWorkTypeDescriptor(item);
   const DescriptorIcon = descriptor.getIcon(item);
+  const isTileIcon = descriptor.isTileIcon?.(item) ?? false;
   // The PR state is drawn by its glyph; the description no longer falls back to it.
   const stateLabelKey = descriptor.getStateLabelKey?.(item);
   const description = descriptor.getDescription(item);
@@ -250,11 +263,13 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
           </div>
         )}
       </div>
-      <div className={styles.coverBadge}>
+      <div className={cx(styles.coverBadge, isTileIcon && styles.coverBadgeTile)}>
         {isGithub ? (
           <Github size={ICON_SIZE.lg} />
         ) : isLinear ? (
           <LinearIcon size={ICON_SIZE.lg} />
+        ) : isTileIcon ? (
+          <DescriptorIcon className={styles.coverBadgeTileFill} />
         ) : (
           <DescriptorIcon size={ICON_SIZE.lg} />
         )}
