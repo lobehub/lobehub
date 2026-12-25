@@ -322,6 +322,7 @@ const runtime = new LibraryExecutionRuntime(
   },
   createKnowledge,
   {
+    explainMissingDocument: (params) => agentDocumentService.explainMissingDocument(params),
     getDocumentUrl: ({ agentId, documentId }) => buildDocumentShareUrl(agentId, documentId),
     getLibraryDocumentUrl: ({ documentId, knowledgeBaseId }) =>
       buildLibraryDocumentUrl(getAppOrigin(), knowledgeBaseId, documentId, {
