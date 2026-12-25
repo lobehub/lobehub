@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -67,12 +67,7 @@ describe('lh skill push', () => {
 
     expect(publish).toHaveBeenCalledTimes(1);
     expect(process.exitCode).toBe(1);
-    const stateFile = await readFile(
-      path.join(home, resolveCliDirName(), 'skill-sync.json'),
-      'utf8',
-    );
-    expect(Object.keys(JSON.parse(stateFile))).toEqual([
-      'https://lobe.test#user:account-a#personal',
-    ]);
+    // Each account has a folder of its own, and the second one linked nothing.
+    expect(await readdir(path.join(home, resolveCliDirName(), 'skill-sync'))).toHaveLength(1);
   });
 });

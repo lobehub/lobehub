@@ -40,7 +40,7 @@ const createSync = async () => {
     backupRoot: path.join(cliHome, 'skill-backups'),
     home,
     library: createSkillLibrary(await getTrpcClient()),
-    state: new SyncState(path.join(cliHome, 'skill-sync.json'), scope),
+    state: new SyncState(path.join(cliHome, 'skill-sync'), scope),
   });
 };
 

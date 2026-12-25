@@ -47,7 +47,7 @@ import {
 } from './githubUpdates';
 import { SkillParser } from './parser';
 import { SkillResourceService } from './resource';
-import { releaseSkillZips, storeSkillZip } from './zipStorage';
+import { discardSkillUpload, releaseSkillZips, storeSkillZip } from './zipStorage';
 
 const sourceKey = (info: GitHubRepoInfo) =>
   JSON.stringify([info.owner.toLowerCase(), info.repo.toLowerCase(), info.path ?? '']);
@@ -248,9 +248,10 @@ export class SkillImporter {
    * stays in the history.
    */
   async publishPackage(input: PublishSkillPackageInput): Promise<SkillImportResult> {
-    const { filePath, cleanup } = await this.fileService.downloadFileToLocal(input.zipFileId);
+    const { cleanup, file, filePath } = await this.fileService.downloadFileToLocal(input.zipFileId);
     try {
-      const parsed = await this.parser.parseZipPackage(await readFile(filePath));
+      const bytes = await readFile(filePath);
+      const parsed = await this.parser.parseZipPackage(bytes);
       const { content, manifest, resources, zipHash } = parsed;
 
       const named = await this.skillModel.findByName(manifest.name);
@@ -272,6 +273,7 @@ export class SkillImporter {
           );
       }
 
+      if (zipHash) await storeSkillZip(this.owner, zipHash, bytes);
       const resourceIds = zipHash
         ? await this.resourceService.storeResources(zipHash, resources)
         : {};
@@ -311,13 +313,11 @@ export class SkillImporter {
       );
       if (!skill)
         throw new SkillImportError(`Skill "${existing.name}" changed while publishing`, 'CONFLICT');
-      await releaseSkillZips(
-        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
-        droppedZips,
-      );
+      await releaseSkillZips(this.owner, droppedZips);
       return { skill, status: 'updated' };
     } finally {
       await cleanup();
+      await discardSkillUpload(this.owner, file);
     }
   }
 

@@ -305,11 +305,18 @@ export const agentSkillsRouter = router({
         }
       }
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
-      return new AgentSkillDeletionRepository(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
+      const owner = {
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      };
+      const { droppedZips, success } = await new AgentSkillDeletionRepository(
+        owner.db,
+        owner.userId,
+        owner.workspaceId,
       ).deleteSkill(input.id);
+      await releaseSkillZips(owner, droppedZips);
+      return { success };
     }),
 
   ensureFromMarket: skillWriteProcedure

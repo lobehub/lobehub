@@ -4,6 +4,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   realpath,
   rename,
   rm,
@@ -18,6 +19,12 @@ import { isWithin, type SkillFiles } from './package';
 
 const SHEBANG = [0x23, 0x21];
 const isScript = (content: Uint8Array) => SHEBANG.every((byte, index) => content[index] === byte);
+
+const exists = (target: string) =>
+  lstat(target).then(
+    () => true,
+    () => false,
+  );
 
 /** Whether `relativePath` stays inside `root` on disk, following the links already there. */
 const staysInside = async (root: string, relativePath: string): Promise<boolean> => {
@@ -35,12 +42,27 @@ const staysInside = async (root: string, relativePath: string): Promise<boolean>
   return true;
 };
 
+/** Undoes what was done so far, last first. */
+type Undo = (() => Promise<unknown>)[];
+
+/** Removes folders that hold no file at all; one that does hold something refuses. */
+const removeEmptyFolder = async (dir: string, undo: Undo): Promise<void> => {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory())
+      throw new Error(`${dir} holds ${entry.name}, so no file can replace it`);
+    await removeEmptyFolder(path.join(dir, entry.name), undo);
+  }
+  await rmdir(dir);
+  undo.push(() => mkdir(dir));
+};
+
 /**
  * Makes a folder hold exactly `files`, apart from what a skill never carries
  * (`node_modules`, `.git`, …), which stays. `previous` names the files the
- * folder had: the ones no longer in the skill are removed. Every path is checked
- * and every file is written beside the folder first, so a package that cannot be
- * installed leaves the folder as it was.
+ * folder had: the ones no longer in the skill are removed.
+ *
+ * All or nothing: every path is checked and every file is written beside the
+ * folder first, and what is replaced is kept there until the last file is in.
  */
 export const writeSkillFolder = async (
   dir: string,
@@ -54,38 +76,62 @@ export const writeSkillFolder = async (
       throw new Error(`${name} would be written outside the skill's folder`);
   }
 
-  // Beside the folder, so moving a file in is a rename; hidden, so no agent lists it.
+  // Beside the folder, so moving a file is a rename; hidden, so no agent lists it.
   const staging = await mkdtemp(path.join(path.dirname(root), '.lh-skill-'));
+  const undo: Undo = [];
+  let kept = 0;
+  const setAside = async (target: string) => {
+    const aside = path.join(staging, `old-${kept++}`);
+    await rename(target, aside);
+    undo.push(() => rename(aside, target));
+  };
+
   try {
     const staged: [string, string][] = [];
     for (const [name, content] of files) {
-      const file = path.join(staging, String(staged.length));
+      const file = path.join(staging, `new-${staged.length}`);
       await writeFile(file, content);
       if (isScript(content)) await chmod(file, 0o755);
       staged.push([name, file]);
     }
 
     for (const name of previous) {
-      if (files.has(name) || !(await staysInside(root, name))) continue;
       const target = path.join(root, name);
-      await rm(target, { force: true });
+      if (files.has(name) || !(await staysInside(root, name)) || !(await exists(target))) continue;
+      await setAside(target);
       for (let folder = path.dirname(target); folder !== root; folder = path.dirname(folder)) {
-        const removed = await rmdir(folder).then(
+        const emptied = folder;
+        const removed = await rmdir(emptied).then(
           () => true,
           () => false,
         );
         if (!removed) break;
+        undo.push(() => mkdir(emptied));
       }
     }
 
     for (const [name, file] of staged) {
       const target = path.join(root, name);
-      await mkdir(path.dirname(target), { recursive: true });
+      const created = await mkdir(path.dirname(target), { recursive: true });
+      if (created) undo.push(() => rm(created, { force: true, recursive: true }));
+      const current = await lstat(target).catch(() => undefined);
+      if (current?.isDirectory()) await removeEmptyFolder(target, undo);
+      else if (current) await setAside(target);
       await rename(file, target);
+      undo.push(() => rm(target, { force: true }));
     }
-  } finally {
+  } catch (error) {
+    for (const step of undo.reverse()) {
+      await step().catch((failure: unknown) => {
+        throw new Error(`The folder could not be restored; its files are in ${staging}`, {
+          cause: failure,
+        });
+      });
+    }
     await rm(staging, { force: true, recursive: true });
+    throw error;
   }
+  await rm(staging, { force: true, recursive: true });
 };
 
 /** Copies a folder aside before its local changes are given up. Returns where. */
@@ -96,12 +142,6 @@ export const backUpFolder = async (dir: string, backupRoot: string): Promise<str
   await cp(dir, target, { recursive: true, verbatimSymlinks: true });
   return target;
 };
-
-const exists = (target: string) =>
-  lstat(target).then(
-    () => true,
-    () => false,
-  );
 
 /**
  * Claude Code does not read the shared folder, so a skill written there is also

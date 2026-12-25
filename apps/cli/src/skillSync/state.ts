@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { toRecord } from '@lobechat/utils/object';
@@ -20,7 +21,8 @@ export interface SyncRecord {
   version: number;
 }
 
-type StoredState = Record<string, Record<string, SyncRecord>>;
+/** A file name for a value the server or the user chose. */
+const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
 
 const isRecord = (value: unknown): value is SyncRecord => {
   const item = toRecord(value);
@@ -34,46 +36,51 @@ const isRecord = (value: unknown): value is SyncRecord => {
 /**
  * Which folders follow which library skills on this computer. Kept per server,
  * account and workspace: the same folder may follow a skill in each of them.
+ *
+ * Each record is a file of its own, so two `lh` processes working on different
+ * skills never write over each other's.
  */
 export class SyncState {
-  constructor(
-    private readonly file: string,
-    private readonly scope: string,
-  ) {}
+  private readonly dir: string;
 
-  private read(): StoredState {
-    let raw: string;
-    try {
-      raw = readFileSync(this.file, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-      throw error;
-    }
-    try {
-      return (toRecord(JSON.parse(raw)) ?? {}) as StoredState;
-    } catch {
-      // Losing the links only means they are matched by name and content again.
-      return {};
-    }
+  constructor(root: string, scope: string) {
+    this.dir = path.join(root, digest(scope));
   }
 
   list(): SyncRecord[] {
-    return Object.values(toRecord(this.read()[this.scope]) ?? {}).filter(isRecord);
+    let names: string[];
+    try {
+      names = readdirSync(this.dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+    return names
+      .filter((name) => name.endsWith('.json'))
+      .sort()
+      .flatMap((name) => {
+        try {
+          const record: unknown = JSON.parse(readFileSync(path.join(this.dir, name), 'utf8'));
+          return isRecord(record) ? record : [];
+        } catch {
+          // Losing a link only means it is matched by name and content again.
+          return [];
+        }
+      });
   }
 
-  // Read again on every write, so two `lh` processes only ever race on one skill.
   save(record: SyncRecord) {
-    this.write((records) => ({ ...records, [record.id]: record }));
+    mkdirSync(this.dir, { recursive: true });
+    writeFileAtomic.sync(this.fileOf(record.id), `${JSON.stringify(record, null, 2)}\n`, {
+      mode: 0o600,
+    });
   }
 
   remove(id: string) {
-    this.write(({ [id]: _removed, ...records }) => records);
+    rmSync(this.fileOf(id), { force: true });
   }
 
-  private write(update: (records: Record<string, SyncRecord>) => Record<string, SyncRecord>) {
-    const state = this.read();
-    state[this.scope] = update(state[this.scope] ?? {});
-    mkdirSync(path.dirname(this.file), { recursive: true });
-    writeFileAtomic.sync(this.file, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  private fileOf(id: string) {
+    return path.join(this.dir, `${digest(id)}.json`);
   }
 }

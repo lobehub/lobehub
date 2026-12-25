@@ -12,13 +12,25 @@ import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
+import { FileModel } from '@/database/models/file';
 
 import { SkillImporter } from './importer';
 
-const mocks = vi.hoisted(() => ({ parseZipPackage: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  deleteFiles: vi.fn(),
+  file: {} as Record<string, unknown>,
+  parseZipPackage: vi.fn(),
+  uploadBuffer: vi.fn(),
+}));
 vi.mock('@/server/services/file', () => ({
   FileService: class {
-    downloadFileToLocal = async () => ({ cleanup: async () => {}, filePath: '/tmp/skill.zip' });
+    deleteFiles = mocks.deleteFiles;
+    downloadFileToLocal = async () => ({
+      cleanup: async () => {},
+      file: mocks.file,
+      filePath: '/tmp/skill.zip',
+    });
+    uploadBuffer = mocks.uploadBuffer;
   },
 }));
 vi.mock('./parser', () => ({
@@ -58,6 +70,7 @@ describe('SkillImporter.publishPackage', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.file = {};
     db = await getTestDB();
     userId = `publish-${Date.now()}`;
     await db.insert(users).values({ id: userId });
@@ -136,6 +149,72 @@ describe('SkillImporter.publishPackage', () => {
     const forced = await importer.publishPackage({ force: true, id: skill.id, zipFileId: 'f' });
     expect(forced).toMatchObject({ skill: { latestVersion: 3 }, status: 'updated' });
     expect(forced.skill.manifest).not.toHaveProperty('license');
+  });
+
+  describe('the upload a package came through', () => {
+    /** As `lh skill push` uploads it: a file record of its own, on the object it was put at. */
+    const uploadFile = async (
+      content: string,
+      ref: { kind?: 'skill'; type: 'library' | 'other' },
+    ) => {
+      await upload(content);
+      const { zipHash } = await mocks.parseZipPackage();
+      const url = `files/2026-12-26/${zipHash}.zip`;
+      await db.update(globalFiles).set({ url }).where(eq(globalFiles.hashId, zipHash));
+      const model = new FileModel(db, userId);
+      const { id } = await model.create({
+        fileHash: zipHash,
+        fileType: 'application/zip',
+        name: 'deploy.zip',
+        ref,
+        size: 1000,
+        url,
+      });
+      mocks.file = (await model.findById(id))!;
+      return { url, usage: () => model.countUsage(), zipHash };
+    };
+    const storedAt = async (hash: string) =>
+      (await db.query.globalFiles.findFirst({ where: eq(globalFiles.hashId, hash) }))?.url;
+
+    it('is removed once the package is stored, and no longer counts as storage', async () => {
+      const { url, usage, zipHash } = await uploadFile('v1', { kind: 'skill', type: 'other' });
+      expect(await usage()).toBe(1000);
+
+      const { skill } = await importer.publishPackage({ zipFileId: 'f' });
+
+      expect(await usage()).toBe(0);
+      expect(mocks.uploadBuffer).toHaveBeenCalledWith(
+        `skills/zip/${zipHash}.zip`,
+        expect.anything(),
+        'application/zip',
+      );
+      expect(mocks.deleteFiles.mock.calls).toEqual([[[url]]]);
+      expect(await storedAt(zipHash)).toBe(`skills/zip/${zipHash}.zip`);
+      expect((await versions(skill.id))[0].zipFileHash).toBe(zipHash);
+    });
+
+    it('is removed when the package is refused', async () => {
+      await upload('v1');
+      await importer.publishPackage({ zipFileId: 'f' });
+      const { url, usage, zipHash } = await uploadFile('v2', { kind: 'skill', type: 'other' });
+
+      await expect(importer.publishPackage({ zipFileId: 'f' })).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+
+      expect(await usage()).toBe(0);
+      expect(mocks.deleteFiles.mock.calls).toEqual([[[url]]]);
+      expect(await storedAt(zipHash)).toBeUndefined();
+    });
+
+    it('stays when it is a file of the user’s library', async () => {
+      const { usage } = await uploadFile('v1', { type: 'library' });
+
+      await importer.publishPackage({ zipFileId: 'f' });
+
+      expect(await usage()).toBe(1000);
+      expect(mocks.deleteFiles).not.toHaveBeenCalled();
+    });
   });
 
   it('renames a skill with its folder, but not onto another skill', async () => {

@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
   lstat,
@@ -13,6 +14,7 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -64,7 +66,7 @@ describe('SkillSync', () => {
       backupRoot: path.join(home, '.lobehub', 'skill-backups'),
       home,
       library,
-      state: new SyncState(path.join(home, '.lobehub', 'skill-sync.json'), 'test'),
+      state: new SyncState(path.join(home, '.lobehub', 'skill-sync'), 'test'),
     });
     const at = (...parts: string[]) => path.join(home, ...parts);
     const write = async (file: string, text: string) => {
@@ -331,7 +333,7 @@ describe('SkillSync', () => {
     await desktop.sync.pull({ all: true, dryRun: true });
     await desktop.sync.push({ all: true, dryRun: true });
 
-    expect(existsSync(desktop.at('.lobehub/skill-sync.json'))).toBe(false);
+    expect(existsSync(desktop.at('.lobehub/skill-sync'))).toBe(false);
     expect(await desktop.sync.sync()).toEqual([]);
   });
 
@@ -388,6 +390,62 @@ describe('SkillSync', () => {
       expect(await laptop.read(CLAUDE)).toContain('unrelated');
       expect(library.skills.get('skill-1')?.version).toBe(2);
     });
+  });
+
+  describe('when the linked folder is gone', () => {
+    const removed = async (body: string) => {
+      const laptop = await computer();
+      await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.sync.push({ all: true });
+      await rm(laptop.at('.agents/skills/deploy'), { recursive: true });
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', body));
+      return laptop;
+    };
+
+    it('follows it to another agent’s folder by its content', async () => {
+      const laptop = await removed('v1');
+      library.edit('skill-1', { [SKILL_MD]: skillMd('deploy', 'v2') });
+
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'pulled' }]);
+      expect(await laptop.read('.claude/skills/deploy/SKILL.md')).toContain('v2');
+    });
+
+    it('does not take a different skill of that name for it', async () => {
+      const laptop = await removed('unrelated');
+
+      for (const outcomes of [
+        await laptop.sync.sync(),
+        await laptop.sync.push({}),
+        await laptop.sync.pull({}),
+        await laptop.sync.push({ names: ['deploy'] }),
+      ])
+        expect(outcomes).toMatchObject([{ action: 'conflict' }]);
+      expect(library.skills.get('skill-1')?.version).toBe(1);
+
+      expect(await laptop.sync.pull({ force: true, names: ['deploy'] })).toMatchObject([
+        { action: 'pulled', backup: expect.any(String) },
+      ]);
+      expect(await laptop.states()).toEqual({ deploy: 'synced' });
+    });
+  });
+
+  it('keeps the links of two commands that run at once', async () => {
+    const laptop = await computer();
+    const names = Array.from({ length: 8 }, (_, index) => `skill-${index}`);
+    const root = laptop.at('.lobehub', 'skill-sync');
+    const link = `
+      import { SyncState } from ${JSON.stringify(path.join(import.meta.dirname, 'state.ts'))};
+      const id = process.argv[1];
+      new SyncState(${JSON.stringify(root)}, 'test').save({ dir: id, fingerprint: 'f', id, name: id, version: 1 });
+    `;
+    await Promise.all(names.map((name) => promisify(execFile)('bun', ['-e', link, name])));
+
+    expect(
+      new SyncState(root, 'test')
+        .list()
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(names);
   });
 
   it('lets a folder it cannot read stop only that skill', async () => {

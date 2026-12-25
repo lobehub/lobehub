@@ -100,6 +100,41 @@ describe('skill package', () => {
     expect((await readdir(dir)).sort()).toEqual(['outside', 'skill']);
   });
 
+  it('puts everything back when a file cannot take its place', async () => {
+    const skill = path.join(dir, 'skill');
+    await mkdir(path.join(skill, 'docs/node_modules'), { recursive: true });
+    await mkdir(path.join(skill, 'scripts'));
+    await writeFile(path.join(skill, 'docs/node_modules/dep.js'), 'dep');
+    await writeFile(path.join(skill, 'SKILL.md'), 'v1');
+    await writeFile(path.join(skill, 'scripts/old.sh'), 'old');
+
+    await expect(
+      writeSkillFolder(
+        skill,
+        new Map([
+          ['SKILL.md', bytes('v2')],
+          ['new/a.md', bytes('a')],
+          ['docs', bytes('a file now')],
+        ]),
+        ['SKILL.md', 'scripts/old.sh'],
+      ),
+    ).rejects.toThrow('docs');
+
+    expect(await readFile(path.join(skill, 'SKILL.md'), 'utf8')).toBe('v1');
+    expect(await readFile(path.join(skill, 'scripts/old.sh'), 'utf8')).toBe('old');
+    expect(await readFile(path.join(skill, 'docs/node_modules/dep.js'), 'utf8')).toBe('dep');
+    expect((await readdir(skill)).sort()).toEqual(['SKILL.md', 'docs', 'scripts']);
+    expect(await readdir(dir)).toEqual(['skill']);
+  });
+
+  it('lets a file replace a folder that holds nothing', async () => {
+    const skill = path.join(dir, 'skill');
+    await mkdir(path.join(skill, 'docs/empty'), { recursive: true });
+
+    await writeSkillFolder(skill, new Map([['docs', bytes('a file now')]]));
+    expect(await readFile(path.join(skill, 'docs'), 'utf8')).toBe('a file now');
+  });
+
   it('replaces a file with a folder of the same name', async () => {
     const skill = path.join(dir, 'skill');
     await mkdir(skill);

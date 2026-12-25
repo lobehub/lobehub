@@ -51,6 +51,8 @@ export interface SkillEntry {
   problem?: string;
   record?: SyncRecord;
   remote?: RemoteSkill;
+  /** Something else has taken the place of the folder that was linked to `remote`. */
+  replaces?: boolean;
   /** Set when the library's skill of this name already follows another folder: that one. */
   shadows?: string;
   state: SkillState;
@@ -132,6 +134,7 @@ export class SkillSync {
     const taken = new Set<string>();
     const remoteById = new Map(remotes.map((remote) => [remote.id, remote]));
     const linkedTo = new Map<string, string>();
+    const replaced = new Set<string>();
 
     for (const record of records) {
       const remote = remoteById.get(record.id);
@@ -139,11 +142,17 @@ export class SkillSync {
       const sameName = [...locals.values()].filter(
         ({ name, realDir }) => key(name) === key(record.name) && !linkedDirs.has(realDir),
       );
-      // Moved between agents' folders: the name still tells.
-      if (known.length === 0) known.push(...sameName.splice(0, 1));
-      if (known.length === 0 && !remote) {
-        this.options.state.remove(record.id);
-        continue;
+      if (known.length === 0) {
+        const moved = await this.findMoved(record, sameName);
+        if (moved) known.push(...sameName.splice(sameName.indexOf(moved), 1));
+        else if (!remote) {
+          this.options.state.remove(record.id);
+          continue;
+        } else if (sameName.length > 0) {
+          // Its folder is gone and something else has the name: no reason to follow that.
+          replaced.add(record.id);
+          continue;
+        }
       }
       const compared = await this.compareLinked(record, known, sameName, extra, remote);
       for (const { realDir } of [...known, ...(compared.copies ?? [])]) taken.add(realDir);
@@ -165,6 +174,7 @@ export class SkillSync {
         ...(await this.compareUnlinked(candidates, extra, remote)),
         name: remote?.name ?? candidates[0].name,
         remote,
+        replaces: !!remote && replaced.has(remote.id),
         shadows: remote && linkedTo.get(remote.id),
       });
     }
@@ -174,6 +184,14 @@ export class SkillSync {
     }
 
     return entries.sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  /** The folder of a record under another agent, told by its content: a name alone can be anyone's. */
+  private findMoved = async (record: SyncRecord, sameName: LocalSkill[]) => {
+    for (const skill of sameName) {
+      const print = await localFingerprint(skill).catch(() => undefined);
+      if (print === record.fingerprint) return skill;
+    }
   };
 
   /**
@@ -276,10 +294,11 @@ export class SkillSync {
           }),
           ...this.find(entries, names),
         ]
-      : entries.filter(({ local, record, shadows, state }) =>
+      : entries.filter(({ local, record, replaces, shadows, state }) =>
           request.all
             ? local || state === 'duplicate'
-            : !shadows && ((local && record) || ['duplicate', 'synced'].includes(state)),
+            : !shadows &&
+              ((local && record) || replaces || ['duplicate', 'synced'].includes(state)),
         );
     return this.each(selected, (entry) => this.pushOne(entry, request, chosen));
   };
@@ -374,8 +393,8 @@ export class SkillSync {
     const selected = chosen
       ? this.find(entries, request.names!)
       : entries.filter(
-          ({ record, remote, state }) =>
-            remote && (request.all || (record && state !== 'missing-locally')),
+          ({ record, remote, replaces, state }) =>
+            remote && (request.all || replaces || (record && state !== 'missing-locally')),
         );
     return this.each(selected, (entry) => this.pullOne(entry, request));
   };
@@ -422,7 +441,8 @@ export class SkillSync {
   /** Brings every linked skill up to date in whichever direction it changed. */
   sync = async (request: Pick<SyncRequest, 'dryRun'> = {}): Promise<SyncOutcome[]> => {
     const linked = (await this.status()).filter(
-      ({ record, shadows, state }) => record || (shadows && state !== 'synced'),
+      ({ record, replaces, shadows, state }) =>
+        record || replaces || (shadows && state !== 'synced'),
     );
     return this.each(linked, async (entry) => {
       if (entry.shadows)
