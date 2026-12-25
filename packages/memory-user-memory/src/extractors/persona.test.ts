@@ -80,4 +80,29 @@ describe('UserPersonaExtractor', () => {
       }),
     );
   });
+
+  it('forwards optional billing metadata alongside the memory trigger', async () => {
+    const extractor = new UserPersonaExtractor(extractorConfig);
+    await extractor.ensurePromptTemplate();
+
+    runtimeMock.generateObject = vi.fn().mockResolvedValue([
+      {
+        arguments: JSON.stringify({ persona: '# Persona' }),
+        name: 'commit_user_persona',
+      },
+    ]);
+
+    await extractor.toolCall({
+      ...templateOptions,
+      metadata: { chargeToPlatform: true, personaRunId: 'wfr_1' },
+    });
+
+    expect((runtimeMock.generateObject as any).mock.calls[0][1]).toEqual({
+      metadata: {
+        chargeToPlatform: true,
+        personaRunId: 'wfr_1',
+        trigger: 'memory',
+      },
+    });
+  });
 });

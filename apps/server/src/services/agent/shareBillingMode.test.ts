@@ -34,6 +34,9 @@ vi.mock('@/database/models/user', () => ({
 vi.mock('@/business/server/agentDefaults', () => ({
   getPersonalAgentDefaults: vi.fn(async () => ({})),
 }));
+vi.mock('@/business/server/workspaceAgentDefaults', () => ({
+  getWorkspaceAgentDefaults: vi.fn(async () => undefined),
+}));
 
 const { AgentService } = await import('./index');
 

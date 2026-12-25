@@ -4290,6 +4290,7 @@ CREATE TABLE "user_memory_persona_document_histories" (
 CREATE TABLE "user_memory_persona_documents" (
 	"id" varchar(255) PRIMARY KEY NOT NULL,
 	"user_id" text,
+	"document_id" varchar(255),
 	"profile" varchar(255) DEFAULT 'default' NOT NULL,
 	"tagline" text,
 	"persona" text,
@@ -6330,6 +6331,8 @@ ALTER TABLE "user_memory_persona_document_histories" ADD CONSTRAINT "user_memory
 ALTER TABLE "user_memory_persona_document_histories" ADD CONSTRAINT "user_memory_persona_document_histories_persona_id_user_memory_persona_documents_id_fk" FOREIGN KEY ("persona_id") REFERENCES "public"."user_memory_persona_documents"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "user_memories_preferences" ADD CONSTRAINT "user_memories_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
@@ -8650,6 +8653,8 @@ CREATE INDEX "user_persona_document_histories_profile_index" ON "user_memory_per
 CREATE UNIQUE INDEX "user_persona_documents_user_id_profile_unique" ON "user_memory_persona_documents" USING btree ("user_id","profile");
 
 CREATE INDEX "user_persona_documents_user_id_index" ON "user_memory_persona_documents" USING btree ("user_id");
+
+CREATE INDEX "user_persona_documents_document_id_index" ON "user_memory_persona_documents" USING btree ("document_id");
 
 CREATE INDEX "user_memories_preferences_conclusion_directives_vector_index" ON "user_memories_preferences" USING hnsw ("conclusion_directives_vector" vector_cosine_ops);
 
