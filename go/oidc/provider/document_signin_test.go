@@ -47,8 +47,10 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 	slots.Resources = func() map[string]business.Resource {
 		return map[string]business.Resource{resource: {Audience: resource, Scope: "mcp"}}
 	}
+	known := false
 	slots.Documents = func() business.Documents {
 		return business.Documents{
+			Known:       func(string) bool { return known },
 			AllowFetch:  func(string) bool { return true },
 			AllowClient: func(*clients.Client) bool { return true },
 		}
@@ -66,7 +68,7 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 			body, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key.Public()}})
 			return answer(200, string(body)), err
 		}
-		return answer(200, document(`,"grant_types":["authorization_code","refresh_token"],"response_types":["code"],
+		return answer(200, document(`,"logo_uri":"https://app.test/logo.png","grant_types":["authorization_code","refresh_token"],"response_types":["code"],
 			"token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_signing_alg":"RS256","jwks_uri":"https://app.test/keys"`)), nil
 	})
 	service := p.Direct()
@@ -169,6 +171,13 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 		var claims jwt.Claims
 		if err := parsed.UnsafeClaimsWithoutVerification(&claims); err != nil || !claims.Audience.Contains(resource) || claims.Subject != "user_a" {
 			t.Errorf("renewed %+v, %v", claims, err)
+		}
+	}
+
+	for logo, isKnown := range map[string]bool{"": false, "https://app.test/logo.png": true} {
+		known = isKnown
+		if shown, err := p.Describe(t.Context(), documentID); err != nil || shown.Name != "App" || shown.LogoURI != logo {
+			t.Errorf("known %v: the pages show %+v, %v", isKnown, shown, err)
 		}
 	}
 

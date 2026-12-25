@@ -162,6 +162,7 @@ func TestDocumentRefused(t *testing.T) {
 		want     string
 	}{
 		"address":        {id: "https://forbidden.test/client.json", want: "fetch not allowed"},
+		"long address":   {id: "https://app.test/" + strings.Repeat("a", 240), want: "fetch not allowed"},
 		"connection":     {err: errors.New("refused"), want: "fetch failed"},
 		"redirect":       {response: answer(302, "", "Location", "https://other.test/"), want: "fetch failed"},
 		"size":           {response: answer(200, document(`,"unknown":"`+strings.Repeat("x", documentLimit)+`"`)), want: "fetch failed"},

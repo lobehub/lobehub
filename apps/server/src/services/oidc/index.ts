@@ -9,6 +9,7 @@ import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-ad
 import { isInteractionSessionGone } from '@/libs/oidc-provider/interactionSession';
 import { API_AUDIENCE, type OIDCProvider } from '@/libs/oidc-provider/provider';
 import { oidcServiceClient } from '@/libs/oidc-provider/service';
+import { mayShowLogo } from '@/libs/oidc-provider/urlClients';
 
 import { getOIDCProvider } from './oidcProvider';
 import { RemoteOidcBackend } from './remoteBackend';
@@ -195,7 +196,7 @@ export class OIDCService implements OidcBackend {
     const base: ConsentClientMetadata = {
       clientName: clientDetail?.client_name as string | undefined,
       isFirstParty,
-      logo: clientDetail?.logo_uri as string | undefined,
+      logo: mayShowLogo(clientId) ? (clientDetail?.logo_uri as string | undefined) : undefined,
       policyUri: clientDetail?.policy_uri as string | undefined,
     };
 

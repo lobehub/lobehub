@@ -8,7 +8,9 @@ import { useTranslation } from 'react-i18next';
 import BusinessClientAccessPage from '@/business/client/BusinessClientAccessPage';
 import type { OidcClientMetadata, OidcInteractionDetailsResponse } from '@/types/oidc';
 
+import DesktopSignInNotice from '../DesktopSignInNotice';
 import AccessCodeConsent from './AccessCodeConsent';
+import { answersProgramOnDevice, appHostOf } from './appHost';
 import BuiltinConsent from './BuiltinConsent';
 import ConsentAccount from './ConsentAccount';
 import ConsentActions from './ConsentActions';
@@ -16,7 +18,7 @@ import ConsentHeader from './ConsentHeader';
 import { consentViewFor } from './consentView';
 import DesktopConsent from './DesktopConsent';
 import ReviewTarget from './ReviewTarget';
-import { redirectHostOf, scopeItemsFor } from './scopeItems';
+import { scopeItemsFor } from './scopeItems';
 import ScopeList from './ScopeList';
 
 interface ClientProps {
@@ -70,7 +72,7 @@ const ConsentClient = memo<ClientProps>(
       <Flexbox gap={20} style={{ paddingBlockStart: 8 }} width={'min(100%,400px)'}>
         <ConsentHeader
           clientDisplayName={clientDisplayName}
-          host={redirectHostOf(redirectUri)}
+          host={appHostOf(clientId, redirectUri)}
           isFirstParty={clientMetadata.isFirstParty}
           logoUrl={clientMetadata.logo}
           title={t('consent.connectTitle', {
@@ -91,6 +93,9 @@ const ConsentClient = memo<ClientProps>(
             clientDisplayName={clientDisplayName}
             items={scopeItemsFor(scopes, acceptanceReview?.kind)}
           />
+          {answersProgramOnDevice(clientId, redirectUri) && (
+            <DesktopSignInNotice clientDisplayName={clientDisplayName} />
+          )}
           {isThirdParty && (
             <Text fontSize={12} style={{ lineHeight: 1.6 }} type={'secondary'}>
               {t('consent.thirdParty.footnote', {

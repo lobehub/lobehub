@@ -104,10 +104,18 @@ type Documents struct {
 	AllowFetch func(id string) bool
 	// AllowClient decides by its content.
 	AllowClient func(*clients.Client) bool
+	// Known tells whether the deployment knows the client, and not only its
+	// document: it may ask for the API, and the consent page shows its logo. Any
+	// other one may only ask for resources with a scope of their own. Nobody is
+	// known without it.
+	Known func(id string) bool
 }
 
 // Enabled tells whether a client may be identified by a URL at all.
 func (d Documents) Enabled() bool { return d.AllowFetch != nil && d.AllowClient != nil }
+
+// Knows tells whether the deployment knows this client.
+func (d Documents) Knows(id string) bool { return d.Known != nil && d.Known(id) }
 
 // TokenType is a registered kind of internal token.
 type TokenType struct {

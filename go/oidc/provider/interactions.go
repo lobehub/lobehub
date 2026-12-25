@@ -192,6 +192,10 @@ func (p *Provider) Describe(ctx context.Context, id string) (*Description, error
 	}
 	if client != nil {
 		out.Name, out.LogoURI, out.PolicyURI, out.BuiltIn = client.Name, client.LogoURI, client.PolicyURI, client.BuiltIn
+		if client.Document && !p.documents.rules.Knows(id) {
+			// It could be the logo of someone else.
+			out.LogoURI = ""
+		}
 	}
 	if out.BuiltIn {
 		return out, nil

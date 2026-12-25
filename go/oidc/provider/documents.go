@@ -32,10 +32,20 @@ const (
 	documentMaxAge  = 24 * time.Hour
 	keySetMinAge    = time.Minute
 	cachedDocuments = 100
+	// documentIDLimit is what the database can keep.
+	documentIDLimit = 255
 )
 
+// documentGrants are the grant types of a client with a document. Whoever has a
+// website can have one, and every other way to a token leaves out the redirect
+// to an address of the client, so a stranger could use its name.
+var documentGrants = []string{clients.GrantAuthorizationCode, clients.GrantRefreshToken}
+
 // documents loads clients that are identified by the URL of their metadata
-// (OAuth Client ID Metadata Document), and their keys.
+// (OAuth Client ID Metadata Document), and their keys. Nobody has registered
+// them here, so they get less than a registered client: see documentGrants,
+// mayUse and consentPrompt. src/libs/oidc-provider/urlClients.ts has the same
+// rules.
 type documents struct {
 	rules  business.Documents
 	http   *http.Client
@@ -98,7 +108,7 @@ const documentFailed = "client_id metadata document fetch failed"
 func (d *documents) client(ctx context.Context, id string) (*clients.Client, error) {
 	client := d.cached(id)
 	if client == nil {
-		if !d.rules.AllowFetch(id) {
+		if len(id) > documentIDLimit || !d.rules.AllowFetch(id) {
 			return nil, refusedDocument("client_id metadata document fetch not allowed", "")
 		}
 		// Whoever waits for it as well should not lose it when this request ends.
@@ -144,6 +154,7 @@ func (d *documents) load(ctx context.Context, id string) (*clients.Client, error
 	if err != nil {
 		return nil, refusedDocument(err.Error(), "")
 	}
+	client.GrantTypes = slices.DeleteFunc(client.GrantTypes, func(it string) bool { return !slices.Contains(documentGrants, it) })
 
 	age := min(max(maxAge(header), documentMinAge), documentMaxAge)
 	d.mu.Lock()

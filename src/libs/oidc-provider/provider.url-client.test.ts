@@ -16,12 +16,35 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 const USER_ID = 'user_document';
 const CLIENT_ID = 'https://client.test/oauth/client.json';
 const NARROW_CLIENT_ID = 'https://client.test/oauth/narrow.json';
+/** A client that the deployment knows. */
+const KNOWN_CLIENT_ID = 'https://client.test/oauth/known.json';
+/** It asks for everything that a document can ask for. */
+const GREEDY_CLIENT_ID = 'https://client.test/oauth/greedy.json';
+const CLAUDE_CODE_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
+const LONG_CLIENT_ID = `https://client.test/${'a'.repeat(240)}`;
 const JWKS_URI = 'https://client.test/oauth/jwks.json';
 const REDIRECT_URI = 'https://client.test/callback';
 const RESOURCE = 'https://api.lobehub.test/mcp';
 
+/** What Claude Code publishes. */
+const CLAUDE_CODE = {
+  application_type: 'native',
+  client_id: CLAUDE_CODE_ID,
+  client_name: 'Claude Code',
+  client_uri: 'https://claude.ai',
+  grant_types: ['authorization_code', 'refresh_token'],
+  redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'],
+  response_types: ['code'],
+  token_endpoint_auth_method: 'none',
+};
+
 const { authEnvMock } = vi.hoisted(() => ({
-  authEnvMock: { ENABLE_OIDC: true, JWKS_KEY: '' },
+  authEnvMock: {
+    ENABLE_OIDC: true,
+    JWKS_KEY: '',
+    OIDC_ENABLE_API_SCOPES: true,
+    OIDC_ENABLE_CLIENT_CREDENTIALS: true,
+  },
 }));
 
 vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
@@ -36,7 +59,8 @@ vi.mock('@/database/models/user', () => ({
 vi.mock('@/business/server/oidcResources', () => ({
   businessClientIdMetadataDocument: () => ({
     allowClient: () => true,
-    allowFetch: (id: string) => id.startsWith('https://client.test/'),
+    allowFetch: (id: string) => /^https:\/\/(client\.test|claude\.ai)\//.test(id),
+    isKnown: (id: string) => id === 'https://client.test/oauth/known.json',
   }),
   businessResourceServers: () => ({
     [RESOURCE]: { audience: RESOURCE, paths: ['/mcp'], scope: 'mcp' },
@@ -80,7 +104,7 @@ vi.mock('@/libs/oidc-provider/adapter', () => {
   return { DrizzleAdapter: { createAdapterFactory: () => MemoryAdapter } };
 });
 
-const { createOIDCProvider } = await import('./provider');
+const { API_AUDIENCE, createOIDCProvider } = await import('./provider');
 const { legacyOidcIssuerUrl } = await import('./issuer');
 
 let provider: Awaited<ReturnType<typeof createOIDCProvider>>;
@@ -104,7 +128,7 @@ const signedInBrowser = () => {
   };
 
   /** Answers the pages until the browser is back at the client. */
-  const signIn = async (path: string) => {
+  const signIn = async (path: string, redirectUri = REDIRECT_URI) => {
     const asked: { prompt: string; scope: unknown }[] = [];
     let at = await visit(path);
     while (at.pathname.startsWith('/oauth/consent/')) {
@@ -114,7 +138,7 @@ const signedInBrowser = () => {
       const resume = await visit(`/test/${prompt.name}/${uid}`);
       at = await visit(resume.pathname);
     }
-    expect(at.href.startsWith(REDIRECT_URI), at.href).toBe(true);
+    expect(at.href.startsWith(redirectUri), at.href).toBe(true);
     return { asked, params: at.searchParams };
   };
   return { signIn };
@@ -134,7 +158,8 @@ const authorize = (changes: Record<string, string> = {}) =>
     ...changes,
   })}`;
 
-const token = async (form: Record<string, string>, clientId = CLIENT_ID) => {
+/** Sends a request that the client proves with its key. */
+const send = async (path: string, form: Record<string, string>, clientId = CLIENT_ID) => {
   const assertion = await new SignJWT({})
     .setProtectedHeader({ alg: 'RS256', kid: 'client-key' })
     .setIssuer(clientId)
@@ -144,7 +169,7 @@ const token = async (form: Record<string, string>, clientId = CLIENT_ID) => {
     .setIssuedAt()
     .setExpirationTime('1m')
     .sign(clientKey);
-  const response = await fetch(`${origin}/oidc/token`, {
+  const response = await fetch(`${origin}/oidc/${path}`, {
     body: new URLSearchParams({
       client_assertion: assertion,
       client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
@@ -153,8 +178,12 @@ const token = async (form: Record<string, string>, clientId = CLIENT_ID) => {
     }),
     method: 'POST',
   });
-  const body = (await response.json()) as Record<string, string>;
-  expect(response.status, JSON.stringify(body)).toBe(200);
+  return { body: (await response.json()) as Record<string, string>, status: response.status };
+};
+
+const token = async (form: Record<string, string>, clientId?: string) => {
+  const { body, status } = await send('token', form, clientId);
+  expect(status, JSON.stringify(body)).toBe(200);
   return body;
 };
 
@@ -191,6 +220,19 @@ beforeAll(async () => {
   const published: Record<string, unknown> = {
     [CLIENT_ID]: document,
     [JWKS_URI]: { keys: [jwk] },
+    [CLAUDE_CODE_ID]: CLAUDE_CODE,
+    [GREEDY_CLIENT_ID]: {
+      ...document,
+      client_id: GREEDY_CLIENT_ID,
+      grant_types: [
+        'authorization_code',
+        'refresh_token',
+        'client_credentials',
+        'urn:ietf:params:oauth:grant-type:device_code',
+      ],
+    },
+    [KNOWN_CLIENT_ID]: { ...document, client_id: KNOWN_CLIENT_ID },
+    [LONG_CLIENT_ID]: { ...document, client_id: LONG_CLIENT_ID },
     [NARROW_CLIENT_ID]: { ...document, client_id: NARROW_CLIENT_ID, scope: 'openid email profile' },
   };
   const network = globalThis.fetch;
@@ -268,12 +310,76 @@ describe('a client identified by its metadata document', () => {
     expect(asked.map(({ prompt }) => prompt)).toEqual(['consent']);
   });
 
-  it('keeps a silent request silent', async () => {
+  // Any site can have a document, and any program can take the name of one that runs on the
+  // user's computer. So what the user allowed before is no answer.
+  it('gets nothing silently', async () => {
     const { signIn } = signedInBrowser();
-    await signIn(authorize());
-    const { asked, params } = await signIn(authorize({ prompt: 'none' }));
+    await signIn(authorize({ scope: 'openid' }));
+    const { asked, params } = await signIn(authorize({ prompt: 'none', scope: 'openid' }));
     expect(asked).toEqual([]);
-    expect((await redeem(params)).refresh_token).toBeUndefined();
+    expect(params.get('error')).toBe('interaction_required');
+    expect((await signIn(authorize({ scope: 'openid' }))).asked).toHaveLength(1);
+  });
+
+  it('signs in from the port that Claude Code happens to listen on', async () => {
+    const redirect = 'http://localhost:53682/callback';
+    const { asked, params } = await signedInBrowser().signIn(
+      authorize({ client_id: CLAUDE_CODE_ID, redirect_uri: redirect }),
+      redirect,
+    );
+    expect(asked.at(-1)!.prompt).toBe('consent');
+    const response = await fetch(`${origin}/oidc/token`, {
+      body: new URLSearchParams({
+        client_id: CLAUDE_CODE_ID,
+        code: params.get('code')!,
+        code_verifier: verifier,
+        grant_type: 'authorization_code',
+        redirect_uri: redirect,
+      }),
+      method: 'POST',
+    });
+    const tokens = (await response.json()) as Record<string, string>;
+    expect(decodeJwt(tokens.access_token!)).toMatchObject({ aud: RESOURCE, sub: USER_ID });
+    expect(tokens.refresh_token).toEqual(expect.any(String));
+  });
+
+  it.each([
+    ['the API', API_AUDIENCE],
+    ['the API at its address', 'http://localhost:3010/api/v1'],
+    ['no resource, which means the API', undefined],
+  ])('cannot ask for %s, unless the deployment knows it', async (_, resource) => {
+    const link = (clientId: string) => {
+      const [path, query] = authorize({ client_id: clientId }).split('?');
+      const params = new URLSearchParams(query);
+      if (resource) params.set('resource', resource);
+      else params.delete('resource');
+      return `${path}?${params}`;
+    };
+    const refused = await signedInBrowser().signIn(link(CLIENT_ID));
+    expect(refused.asked).toEqual([]);
+    expect(refused.params.get('error')).toBe('invalid_target');
+
+    const { params } = await signedInBrowser().signIn(link(KNOWN_CLIENT_ID));
+    const { access_token } = await redeem(params, KNOWN_CLIENT_ID);
+    expect(decodeJwt(access_token!).aud).toBe(resource ?? API_AUDIENCE);
+  });
+
+  // Both would leave out the page of the browser that shows whom the user lets in.
+  it('can only start in a browser, whatever its document says', async () => {
+    const own = { grant_type: 'client_credentials', resource: RESOURCE };
+    expect(await send('token', own, GREEDY_CLIENT_ID)).toMatchObject({
+      body: { error: 'unauthorized_client' },
+    });
+    const device = { resource: RESOURCE, scope: 'openid' };
+    expect(await send('device/auth', device, GREEDY_CLIENT_ID)).toMatchObject({
+      body: { error: 'invalid_request' },
+    });
+    const { params } = await signedInBrowser().signIn(authorize({ client_id: GREEDY_CLIENT_ID }));
+    expect((await redeem(params, GREEDY_CLIENT_ID)).refresh_token).toEqual(expect.any(String));
+  });
+
+  it('needs an id that the database can keep', async () => {
+    await expect(provider.Client.find(LONG_CLIENT_ID)).rejects.toThrow('invalid_client');
   });
 
   it('still signs in, without renewal, when its own scope leaves offline_access out', async () => {
