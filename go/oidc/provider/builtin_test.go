@@ -21,7 +21,7 @@ func TestTheMCPEndpointIsAResourceOfEveryDeployment(t *testing.T) {
 
 	const other = "https://api.test/v2"
 	got := resources(config, map[string]business.Resource{other: {Audience: other, Scope: "read"}})
-	if len(got) != 2 || got[mcp].Audience != mcp || got[other].Audience != other {
+	if got[mcp].Audience != mcp || got[other].Audience != other {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -30,7 +30,7 @@ func TestADeploymentCanMoveTheMCPEndpoint(t *testing.T) {
 	const moved = "https://mcp.test/mcp"
 	config := Config{Deployment: business.Deployment{AppURL: &url.URL{Scheme: "https", Host: "lobehub.test"}}}
 	got := resources(config, map[string]business.Resource{moved: {Audience: moved, Scope: "mcp"}})
-	if len(got) != 1 || got[moved].Audience != moved {
+	if _, usual := got["https://lobehub.test/mcp"]; usual || got[moved].Audience != moved {
 		t.Errorf("got %+v", got)
 	}
 }

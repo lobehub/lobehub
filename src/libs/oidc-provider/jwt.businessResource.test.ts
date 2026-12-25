@@ -90,4 +90,26 @@ describe('business resource tokens', () => {
     expect(consentScopesFor(['openid'], 'urn:lobehub:chat')).toEqual(['openid']);
     expect(consentScopesFor(['openid'], undefined)).toEqual(['openid']);
   });
+
+  it('keep one for the address of the API away from everything else', async () => {
+    const api = 'https://app.example.com/api/v1';
+    token(api);
+    await expect(validateOIDCJWT('t', { pathname: '/api/v1/agents' })).resolves.toBeTruthy();
+    for (const pathname of ['/mcp', '/trpc/lambda', '/api/v10', undefined]) {
+      token(api);
+      await expect(validateOIDCJWT('t', { pathname })).rejects.toThrow(
+        'issued for another resource',
+      );
+    }
+  });
+
+  // Another version of this deployment, or a service with other settings, may know the address.
+  it('are refused everywhere when nobody has registered their address', async () => {
+    for (const pathname of ['/mcp', '/api/v1/agents', undefined]) {
+      token(['https://old.example.com/mcp']);
+      await expect(validateOIDCJWT('t', { pathname })).rejects.toThrow(
+        'issued for another resource',
+      );
+    }
+  });
 });

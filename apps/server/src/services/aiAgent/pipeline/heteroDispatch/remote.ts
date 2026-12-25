@@ -14,7 +14,7 @@ import {
 } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
-import { failHeteroDispatch, markRunPlaceholder } from './utils';
+import { failHeteroDispatch } from './utils';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -100,7 +100,6 @@ export const dispatchToPlatformDevice = async (
   // Open the stream channel so the gateway WS subscription can receive
   // notify_update events published by agentNotify.notify.
   await persistOperationMetadata();
-  await markRunPlaceholder(deps, run);
   const streamManager = createStreamEventManager();
   await streamManager
     .publishAgentRuntimeInit(operationId, {

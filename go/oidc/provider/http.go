@@ -122,6 +122,9 @@ func (p *Provider) forwardedBase() string {
 // service only: it believes who is signed in.
 func (p *Provider) Forwarded() http.Handler {
 	endpoints := p.endpoints()
+	api := map[string][]endpoint{
+		apiMetadataPath: {{name: "protected_resource", methods: "GET", handle: (*request).describeAPI, cors: corsOpen}},
+	}
 	base := p.forwardedBase()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		signedIn, err := url.PathUnescape(r.Header.Get(UserHeader))
@@ -136,6 +139,10 @@ func (p *Provider) Forwarded() http.Handler {
 			signedIn: signedIn,
 		}
 		path := r.URL.Path
+		if strings.TrimSuffix(path, "/") == apiMetadataPath {
+			request.serve(api, apiMetadataPath)
+			return
+		}
 		if path == "/.well-known/oauth-authorization-server/oidc" {
 			path = "/oidc/.well-known/openid-configuration"
 		}
@@ -291,17 +298,19 @@ func (r *request) identified(client *clients.Client) error {
 }
 
 // checkEntry refuses an app that has to use the service's own domain. Its owner
-// was never told the address of the main service, so no login gets lost.
+// was never told the address of the main service, or has said that nothing uses
+// it any more, so no login gets lost.
 func (r *request) checkEntry() error {
-	if r.client.CreatedAt.IsZero() {
+	if r.client.IssuerSetAt.IsZero() {
 		return nil
 	}
-	return r.checkAge(r.client.CreatedAt)
+	return r.checkAge(r.client.IssuerSetAt)
 }
 
-// checkAge does so for an app of that age, which may not exist yet. What counts
-// is where the app asked: its user enters the code of a device in LobeHub.
-func (r *request) checkAge(createdAt time.Time) error {
+// checkAge does so for an app that got its issuer then, which may not exist yet.
+// What counts is where the app asked: its user enters the code of a device in
+// LobeHub.
+func (r *request) checkAge(issuerSetAt time.Time) error {
 	public := r.config.Deployment.PublicURL
 	limit := r.r.Header.Get(AppsBeforeHeader)
 	if public == nil || limit == "" || !grantEntry(r.entry, r.deviceCode).Forwarded {
@@ -312,7 +321,7 @@ func (r *request) checkAge(createdAt time.Time) error {
 		slog.ErrorContext(r.r.Context(), "a header of the main service is not valid", "header", AppsBeforeHeader, "error", err)
 		return nil
 	}
-	if createdAt.Before(before) {
+	if issuerSetAt.Before(before) {
 		return nil
 	}
 	return protocolError("unauthorized_client", "this app has to use the issuer "+clients.Origin(public))

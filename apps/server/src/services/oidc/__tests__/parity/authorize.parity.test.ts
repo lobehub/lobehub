@@ -182,10 +182,22 @@ const scenarios: Record<string, Scenario> = {
 
     const b = browser('user_a');
     codeOf(await signIn(b, mcp));
-    const refused = await b.send(authorizeUrl({ ...api, prompt: 'none' }));
+    for (const it of [api, { ...api, resource: `${APP_URL}/api/v1` }]) {
+      const refused = await b.send(authorizeUrl({ ...it, prompt: 'none' }));
+      expect(refused.headers.location).toContain('error=consent_required');
+      codeOf(await signIn(b, it));
+      codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+    }
+    codeOf(await b.send(authorizeUrl({ ...mcp, prompt: 'none' })));
+  },
+  // Its token is limited to the scopes of the API in it, and not at all without any.
+  'the API, silently, after a part of it': async ({ browser }) => {
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...UNLIMITED, scope: 'openid agent:read' }));
+    const all = { ...UNLIMITED, prompt: 'none', scope: 'openid' };
+    const refused = await b.send(authorizeUrl(all));
     expect(refused.headers.location).toContain('error=consent_required');
-    codeOf(await signIn(b, api));
-    for (const it of [api, mcp]) codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+    codeOf(await b.send(authorizeUrl({ ...all, scope: 'openid agent:read' })));
   },
   'the API, silently, after an earlier login to it': async ({ browser, pool }) => {
     const api = { ...UNLIMITED, scope: 'openid email' };

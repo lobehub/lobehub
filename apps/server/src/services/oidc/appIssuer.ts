@@ -21,21 +21,38 @@ const readConfigured = async () => {
   return data?.enabled ? data : null;
 };
 
+interface AppAge {
+  createdAt: Date;
+  issuerMigratedAt?: Date | null;
+}
+
+export interface AppIssuer {
+  /** What the app has to be set up with. */
+  issuer: string;
+  /** The issuer that an older app should move to. */
+  nextIssuer?: string;
+}
+
 /**
  * Tells the owner of an OAuth app which issuer to set it up with: by default
  * the one at `APP_URL`, or for new apps the `oauth_app_issuer` item of Edge
  * Config.
  *
- * An app that exists keeps the one it was shown. Its code compares the issuer
- * of the answers with the one it was set up with, and mixing addresses of the
- * two would break its login.
+ * An app from before keeps the one it was shown until its owner says that it
+ * has moved. Its code compares the issuer of the answers with the one it was
+ * set up with, so changing what it is told on its own would break its login.
  */
-export const oauthAppIssuers = async (): Promise<(createdAt: Date) => string> => {
+export const oauthAppIssuers = async (): Promise<(app: AppAge) => AppIssuer> => {
   const configured = await readConfigured();
-  return (createdAt) =>
-    configured && createdAt >= configured.since ? configured.issuer : oidcIssuerUrl();
+  return ({ createdAt, issuerMigratedAt }) => {
+    if (configured && (issuerMigratedAt ?? createdAt) >= configured.since)
+      return { issuer: configured.issuer };
+    // Moving before the item is in effect would not count.
+    const nextIssuer = configured && configured.since <= new Date() ? configured.issuer : undefined;
+    return { issuer: oidcIssuerUrl(), nextIssuer };
+  };
 };
 
-/** Apps created since then may not use the issuer at `APP_URL`: they were shown another one. */
+/** Apps created or moved since then may not use the issuer at `APP_URL`: they were shown another one. */
 export const appsRefusedSince = async (): Promise<Date | undefined> =>
   (await readConfigured())?.since;
