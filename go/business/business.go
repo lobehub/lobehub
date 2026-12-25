@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"strings"
 	"time"
 
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -21,9 +20,6 @@ import (
 type Deployment struct {
 	// AppURL is where users open LobeHub.
 	AppURL *url.URL
-	// IssuerOrigin replaces the origin of AppURL in the issuer. Nil when the
-	// two are the same.
-	IssuerOrigin *url.URL
 	// PublicURL is the service's own domain. Nil when it has none.
 	PublicURL *url.URL
 	// Keys sign logins and internal tokens.
@@ -199,46 +195,31 @@ func (s Slots) Validate() error {
 // was created with, so the address of a deployment can change without signing
 // anyone out.
 type singleIssuer struct {
-	current string
-	// legacy belongs to grants from before the issuer was recorded.
-	legacy string
-	// legacyHost still describes the legacy issuer to clients that ask there.
-	legacyHost string
+	// app belongs to logins that the main server passes on, and to grants from
+	// before the issuer was recorded.
+	app string
 	// direct belongs to logins on the service's own domain. Empty without one.
 	direct string
 	keys   *keys.Set
 }
 
 func oneIssuer(d Deployment) (RulePolicy, error) {
-	origin := d.IssuerOrigin
-	if origin == nil {
-		origin = d.AppURL
-	}
-	_, legacyHost, _ := strings.Cut(clients.Origin(d.AppURL), "://")
-	out := singleIssuer{
-		current:    clients.Origin(origin) + "/oidc",
-		legacy:     clients.Origin(d.AppURL) + "/oidc",
-		legacyHost: legacyHost,
-		keys:       d.Keys,
-	}
+	out := singleIssuer{app: clients.Origin(d.AppURL) + "/oidc", keys: d.Keys}
 	if d.PublicURL != nil {
 		out.direct = clients.Origin(d.PublicURL)
 	}
 	return out, nil
 }
 
-func (p singleIssuer) ForNewGrant(_ context.Context, entry Entry, client *clients.Client) (Rules, error) {
+func (p singleIssuer) ForNewGrant(_ context.Context, entry Entry, _ *clients.Client) (Rules, error) {
 	if !entry.Forwarded {
 		return Rules{Issuer: p.direct, Keys: p.keys}, nil
 	}
-	if client == nil && entry.Host == p.legacyHost {
-		return Rules{Issuer: p.legacy, Keys: p.keys}, nil
-	}
-	return Rules{Issuer: p.current, Keys: p.keys}, nil
+	return Rules{Issuer: p.app, Keys: p.keys}, nil
 }
 
 // MayContinue keeps logins of the two domains apart, because the client knows
-// the issuer of the one that it asked. A grant from before the issuer moved is
+// the issuer of the one that it asked. A grant that names yet another issuer is
 // used further, as in Node.
 func (p singleIssuer) MayContinue(_ context.Context, entry Entry, grant *store.Grant) (bool, error) {
 	direct := p.direct != "" && grant.Issuer == p.direct
@@ -247,17 +228,15 @@ func (p singleIssuer) MayContinue(_ context.Context, entry Entry, grant *store.G
 
 func (p singleIssuer) ForRefresh(_ context.Context, grant *store.Grant) (Rules, error) {
 	if grant.Issuer == "" {
-		return Rules{Issuer: p.legacy, Keys: p.keys}, nil
+		return Rules{Issuer: p.app, Keys: p.keys}, nil
 	}
 	return Rules{Issuer: grant.Issuer, Keys: p.keys}, nil
 }
 
 func (p singleIssuer) Issuers() []Rules {
-	out := []Rules{{Issuer: p.current, Keys: p.keys}}
-	for _, issuer := range []string{p.legacy, p.direct} {
-		if issuer != "" && issuer != p.current {
-			out = append(out, Rules{Issuer: issuer, Keys: p.keys})
-		}
+	out := []Rules{{Issuer: p.app, Keys: p.keys}}
+	if p.direct != "" {
+		out = append(out, Rules{Issuer: p.direct, Keys: p.keys})
 	}
 	return out
 }

@@ -1,10 +1,9 @@
 /**
  * @vitest-environment node
  *
- * Boots the real provider configuration with the issuer moved off APP_URL
- * (`OIDC_ISSUER_ORIGIN`) and checks that a grant created before the move keeps
- * answering with the old issuer — on sign-in, on refresh and in JWT access tokens —
- * while a grant created after it gets the new one.
+ * Boots the real provider configuration and checks that a grant keeps answering
+ * with the issuer it was created under, on sign-in, on refresh and in JWT access
+ * tokens: the separate OIDC service leaves grants of its own domain in the tables.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -17,15 +16,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 const CLIENT_ID = 'native-app';
 const REDIRECT_URI = 'http://127.0.0.1:53682/callback';
 const USER_ID = 'user_native';
-const OLD_ISSUER = 'http://localhost:3010/oidc';
-const NEW_ISSUER = 'http://id.localhost:3010/oidc';
+const OWN_ISSUER = 'http://localhost:3010/oidc';
+const SERVICE_ISSUER = 'http://id.localhost:3010';
 
 const { authEnvMock, store } = vi.hoisted(() => ({
-  authEnvMock: {
-    ENABLE_OIDC: true,
-    JWKS_KEY: '',
-    OIDC_ISSUER_ORIGIN: 'http://id.localhost:3010',
-  },
+  authEnvMock: { ENABLE_OIDC: true, JWKS_KEY: '' },
   store: new Map<string, any>(),
 }));
 
@@ -102,15 +97,17 @@ const form = (body: Record<string, string>) =>
 
 type Tokens = { access_token: string; id_token: string; refresh_token: string };
 
-/** A code + PKCE sign-in on a grant; `beforeMove` stores the grant as it was before issuers were recorded. */
-const signIn = async ({ beforeMove }: { beforeMove: boolean }) => {
+/** A code + PKCE sign-in; `stored` replaces the issuer in the grant, `null` removes it. */
+const signIn = async ({ stored }: { stored?: string | null } = {}) => {
   const client = await provider.Client.find(CLIENT_ID);
   if (!client) throw new Error(`Missing OIDC test client: ${CLIENT_ID}`);
   const grant = new provider.Grant({ accountId: USER_ID, clientId: CLIENT_ID });
   grant.addOIDCScope('openid profile offline_access');
   grant.addResourceScope('urn:lobehub:chat', 'openid profile offline_access');
   const grantId = await grant.save();
-  if (beforeMove) delete store.get(`Grant:${grantId}`).lobeIssuer;
+  const row = store.get(`Grant:${grantId}`);
+  if (stored === null) delete row.lobeIssuer;
+  else if (stored) row.lobeIssuer = stored;
 
   const verifier = randomBytes(32).toString('base64url');
   const code = await new provider.AuthorizationCode({
@@ -176,31 +173,33 @@ afterAll(async () => {
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
 });
 
-describe('issuer move', () => {
-  it('is built on the new issuer', () => {
-    expect(provider.issuer).toBe(NEW_ISSUER);
+describe('issuer of a grant', () => {
+  it('names itself in a login of its own, across refreshes', async () => {
+    const tokens = await signIn();
+    expect(issuers(tokens)).toEqual([OWN_ISSUER, OWN_ISSUER]);
+    expect(issuers(await refresh(tokens.refresh_token))).toEqual([OWN_ISSUER, OWN_ISSUER]);
   });
 
-  it('keeps a grant created before the move on the old issuer, across refreshes', async () => {
-    const tokens = await signIn({ beforeMove: true });
-    expect(issuers(tokens)).toEqual([OLD_ISSUER, OLD_ISSUER]);
+  it('takes a grant without a recorded issuer for one of its own', async () => {
+    const tokens = await signIn({ stored: null });
+    expect(issuers(tokens)).toEqual([OWN_ISSUER, OWN_ISSUER]);
+    expect(issuers(await refresh(tokens.refresh_token))).toEqual([OWN_ISSUER, OWN_ISSUER]);
+  });
+
+  it('keeps the issuer of a login at the separate service, across refreshes', async () => {
+    const tokens = await signIn({ stored: SERVICE_ISSUER });
+    expect(issuers(tokens)).toEqual([SERVICE_ISSUER, SERVICE_ISSUER]);
 
     const refreshed = await refresh(tokens.refresh_token);
-    expect(issuers(refreshed)).toEqual([OLD_ISSUER, OLD_ISSUER]);
-
-    const again = await refresh(refreshed.refresh_token);
-    expect(issuers(again)).toEqual([OLD_ISSUER, OLD_ISSUER]);
+    expect(issuers(refreshed)).toEqual([SERVICE_ISSUER, SERVICE_ISSUER]);
+    expect(issuers(await refresh(refreshed.refresh_token))).toEqual([
+      SERVICE_ISSUER,
+      SERVICE_ISSUER,
+    ]);
   });
 
-  it('gives a grant created after the move the new issuer', async () => {
-    const tokens = await signIn({ beforeMove: false });
-    expect(issuers(tokens)).toEqual([NEW_ISSUER, NEW_ISSUER]);
-
-    expect(issuers(await refresh(tokens.refresh_token))).toEqual([NEW_ISSUER, NEW_ISSUER]);
-  });
-
-  it('serves discovery with the new issuer by default', async () => {
+  it('describes itself, whatever grants it serves', async () => {
     const response = await fetch(`${origin}/.well-known/openid-configuration`);
-    expect(((await response.json()) as { issuer: string }).issuer).toBe(NEW_ISSUER);
+    expect(((await response.json()) as { issuer: string }).issuer).toBe(OWN_ISSUER);
   });
 });
