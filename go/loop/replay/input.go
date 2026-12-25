@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -485,8 +486,13 @@ func textual(value any) any {
 	return next
 }
 
+// toolSchema matches the parameters of a tool, in its manifest and in the
+// definition the model gets.
+var toolSchema = regexp.MustCompile(`(\.api\[\d+\]|\.function)\.parameters$`)
+
 // findCredential reports the path of a credential. A route must not have one in
-// any form. Elsewhere the schema of a tool may describe a field of that name.
+// any form. Elsewhere the schema of a tool may describe a field of that name
+// and give an example: all of a schema is shown to the model.
 func findCredential(value any, at string, route bool) string {
 	if items, ok := js.AsArray(value); ok {
 		for i, item := range items {
@@ -499,6 +505,9 @@ func findCredential(value any, at string, route bool) string {
 	for key, child := range obj(value).All() {
 		path := strings.TrimPrefix(at+"."+key, ".")
 		inside := route || key == "route" || key == "fallbacks" || key == "summaryRoute"
+		if !inside && toolSchema.MatchString(path) {
+			continue
+		}
 		if text, ok := child.(string); ok && strings.HasSuffix(key, "Json") {
 			child, _ = js.Parse(text)
 		}

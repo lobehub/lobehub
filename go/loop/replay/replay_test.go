@@ -559,6 +559,12 @@ func TestCredentialsAreRefused(t *testing.T) {
 			js.AsObject(calls[0]).Set("route", js.Obj("options", js.Obj("defaultHeaders", js.Obj("authorization", secret))))
 		},
 		"materials": func(o *js.Object) { at(o, "start.context.materialsJson").Set("toolRun", js.Obj("accessToken", secret)) },
+		"a manifest": func(o *js.Object) {
+			firstManifest(o).Set("mcpParams", js.Obj("headers", js.Obj("Authorization", secret)))
+		},
+		"options that look like a schema": func(o *js.Object) {
+			at(o, "start.route").Set("options", js.Obj("function", js.Obj("parameters", js.Obj("apiKey", secret))))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			input := recording(round("a1", 0, says("x"), ""))
@@ -569,14 +575,22 @@ func TestCredentialsAreRefused(t *testing.T) {
 			}
 		})
 	}
-	// The schema of a tool may well speak of passwords.
+	// The schema of a tool may well speak of passwords, and show what one looks
+	// like. The model gets all of it.
 	input := recording(round("a1", 0, says("x"), ""))
-	tools, _ := js.AsArray(at(input, "start.toolset").Get("tools"))
-	apis, _ := js.AsArray(at(js.AsObject(tools[0]), "manifestJson").Get("api"))
-	at(js.AsObject(apis[0]), "parameters.properties").Set("password", js.Obj("type", "string"))
+	apis, _ := js.AsArray(firstManifest(input).Get("api"))
+	schema := at(js.AsObject(apis[0]), "parameters")
+	at(schema, "properties").Set("password", js.Obj("type", "string"))
+	schema.Set("$defs", js.Obj("Request", js.Obj("example", js.Obj("request_headers", js.Obj("Authorization", "Bearer <token>")))))
+	at(input, "start.toolset").Set("definitionsJson", []any{js.Obj("type", "function", "function", js.Obj("name", "files____read____builtin", "parameters", schema))})
 	if out := play(t, Config{}, input)[0]; out.turn.Get("status") != Replayed {
 		t.Fatal(out.text)
 	}
+}
+
+func firstManifest(input *js.Object) *js.Object {
+	tools, _ := js.AsArray(at(input, "start.toolset").Get("tools"))
+	return at(js.AsObject(tools[0]), "manifestJson")
 }
 
 func TestTheSameInputGivesTheSameBytes(t *testing.T) {
