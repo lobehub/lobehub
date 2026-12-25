@@ -1,3 +1,4 @@
+import type { ManagedDeviceRuntimeInfo } from '@lobechat/business-server/managedDevice';
 import type {
   DeviceChannel,
   DeviceEnroller,
@@ -17,10 +18,7 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
-import {
-  managedDeviceProvider,
-  type ManagedDeviceRuntimeInfo,
-} from '@/business/server/managedDevice';
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
