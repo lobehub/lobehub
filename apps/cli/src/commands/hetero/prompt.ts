@@ -10,9 +10,11 @@ import {
   type CodexCollaborationMode,
   type HeteroBuiltinTools,
   type HeteroCallerTool,
+  type HeteroHandToolsMode,
   type HeteroPermissionMode,
   isCodexCollaborationMode,
   isHeteroBuiltinTools,
+  isHeteroHandToolsMode,
   isHeteroPermissionMode,
   toHeteroCallerTools,
 } from '@lobechat/types';
@@ -82,6 +84,7 @@ const coerceJsonPrompt = (
   | 'callerTools'
   | 'collaborationMode'
   | 'denyToolPermissions'
+  | 'handTools'
   | 'permissionMode'
   | 'prompt'
   | 'resumeFallbackPrompt'
@@ -97,6 +100,7 @@ const coerceJsonPrompt = (
       return {
         ...(isHeteroBuiltinTools(obj.builtinTools) && { builtinTools: obj.builtinTools }),
         ...(callerTools.length > 0 && { callerTools }),
+        ...(isHeteroHandToolsMode(obj.handTools) && { handTools: obj.handTools }),
         ...(isHeteroPermissionMode(obj.permissionMode) && { permissionMode: obj.permissionMode }),
         ...(isCodexCollaborationMode(obj.collaborationMode) && {
           collaborationMode: obj.collaborationMode,
@@ -136,6 +140,11 @@ export interface ResolvedPrompt {
   denyToolPermissions?: boolean;
   /** Human-readable description for the empty-input check. */
   describe: () => string;
+  /**
+   * Brain-Hand proxy mode: strips native Claude Code tools & host settings,
+   * spawns in an isolated empty directory, and mounts direct Hand MCP tools.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Claude Code permission mode carried by the
    * dispatch envelope. An older `lh` ignores it and keeps allowing everything.

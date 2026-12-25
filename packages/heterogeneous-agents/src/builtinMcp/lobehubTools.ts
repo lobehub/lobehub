@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { LOBEHUB_EXEC_TOOL_NAME, LOBEHUB_SEARCH_TOOL_NAME } from './constants';
 import type { McpExtraTool, McpToolResult } from './LobeBuiltinMcpServer';
+import type { ToolImageInput } from './toolImages';
 import { loadToolImages } from './toolImages';
 
 export { LOBEHUB_EXEC_TOOL_NAME, LOBEHUB_SEARCH_TOOL_NAME } from './constants';
@@ -30,8 +31,8 @@ export type LobeHubToolSearchResult =
 export interface LobeHubToolExecResult {
   content: string;
   error?: { message: string; type?: string };
-  /** Pictures of the result; the producer downloads them and hands the agent the bytes. */
-  images?: { url: string }[];
+  /** Pictures of the result; inline base64 or URLs the producer downloads for the agent. */
+  images?: ToolImageInput[];
   success: boolean;
 }
 
