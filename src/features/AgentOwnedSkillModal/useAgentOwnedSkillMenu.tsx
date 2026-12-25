@@ -21,8 +21,14 @@ export interface AgentOwnedSkillRef {
  * What a row of the agent's own skills offers: its details, and, for anyone
  * with edit access to the agent, "Promote to library" and "Delete". Shared by the
  * conversation sidebar and the agent's Skills page so both menus stay the same.
+ *
+ * `onRemoved` runs once a skill has left the agent, deleted or promoted.
  */
-export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
+export const useAgentOwnedSkillMenu = (
+  agentId: string,
+  canManage: boolean,
+  onRemoved?: (skill: AgentOwnedSkillRef) => void,
+) => {
   const { t } = useTranslation('chat');
   const { t: tc } = useTranslation('common');
   const inWorkspace = !!useActiveWorkspaceId();
@@ -40,10 +46,11 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
         agentId,
         inWorkspace,
         name: skill.name,
+        onPromoted: () => onRemoved?.(skill),
         skillId: skill.id,
       });
     },
-    [agentId, inWorkspace],
+    [agentId, inWorkspace, onRemoved],
   );
 
   const remove = useCallback(
@@ -57,6 +64,7 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
           try {
             await agentOwnedSkillActions.deleteSkill({ agentId, skillId: skill.id });
             toast.success(t('agentOwnedSkill.delete.success', { name: skill.name }));
+            onRemoved?.(skill);
           } catch (error) {
             toast.error(error instanceof Error ? error.message : t('agentOwnedSkill.delete.error'));
           }
@@ -64,7 +72,7 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
         title: t('agentOwnedSkill.delete.title', { name: skill.name }),
       });
     },
-    [agentId, t, tc],
+    [agentId, onRemoved, t, tc],
   );
 
   const buildMenuItems = useCallback(

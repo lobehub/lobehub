@@ -2,7 +2,10 @@ import { EMPTY_ARRAY } from '@lobechat/const';
 import type React from 'react';
 import { useCallback, useMemo } from 'react';
 
-import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
+import {
+  type AgentOwnedSkillRef,
+  useAgentOwnedSkillMenu,
+} from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { type SkillListItem, SkillRowActions } from '@/features/SkillsList';
 import type { AgentOwnedSkillListItem } from '@/services/skill';
@@ -47,6 +50,8 @@ interface AgentOwnedSkillRowsOptions {
   agentId: string;
   /** Offer "Promote to library" and "Delete" (edit access to the agent). */
   canManage: boolean;
+  /** Runs once a skill has left the agent, deleted or promoted. */
+  onRemoved?: (skill: AgentOwnedSkillRef) => void;
 }
 
 /**
@@ -56,12 +61,17 @@ interface AgentOwnedSkillRowsOptions {
  * a right-click opens the detail or promotes the skill. `isOwned` tells the
  * host which rows these handlers are for.
  */
-export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRowsOptions) => {
+export const useAgentOwnedSkillRows = ({
+  agentId,
+  canManage,
+  onRemoved,
+}: AgentOwnedSkillRowsOptions) => {
   const list = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));
   const byId = useMemo(() => new Map((list ?? []).map((skill) => [skill.id, skill])), [list]);
   const { buildMenuItems, openDetail, showSkillContextMenu } = useAgentOwnedSkillMenu(
     agentId,
     canManage,
+    onRemoved,
   );
 
   const isOwned = useCallback((item: SkillListItem) => byId.has(item.id), [byId]);

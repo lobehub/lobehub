@@ -485,9 +485,27 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [agentSkillItems, skillSearchQuery],
     );
 
+    // The open skill's page has nothing left to show once the skill is gone:
+    // move to its neighbour, or to the agent's Skills page after the last one.
+    const leaveRemovedSkill = useCallback(
+      ({ id }: { id: string }) => {
+        if (!agentId || id !== activeSkillId) return;
+        const index = ownedSkillItems.findIndex((item) => item.id === id);
+        const next = ownedSkillItems[index + 1] ?? ownedSkillItems[index - 1];
+        navigate(
+          next
+            ? buildAgentSkillPath(agentId, next.id)
+            : buildAgentProfileTabPath(agentId, 'skills'),
+          { replace: true },
+        );
+      },
+      [activeSkillId, agentId, navigate, ownedSkillItems],
+    );
+
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
-      canManage: canManageSkills,
+      canManage: canManageUserSkills,
+      onRemoved: leaveRemovedSkill,
     });
 
     const openAgentDocument = useCallback(

@@ -834,6 +834,55 @@ describe('AgentDocumentsGroup', () => {
     expect(openOwnedSkillModalMock).not.toHaveBeenCalled();
   });
 
+  it('deletes the open own skill from its page and moves on to its neighbour', async () => {
+    useParamsMock.mockReturnValue({ aid: 'agent-1', skillId: 'owned-2' });
+    documentListMock.mockReturnValue(singleFileListState());
+    ownedSkills.list = [ownedSkill, { ...ownedSkill, id: 'owned-2', name: 'release-notes' }];
+    render(<AgentDocumentsGroup pageMode activeFilter="skills" openMode="route" />);
+
+    const deleteFromMenu = async (name: string) => {
+      fireEvent.contextMenu(screen.getByText(name));
+      const items = showContextMenuMock.mock.calls.at(-1)![0] as {
+        key: string;
+        onClick: () => void;
+      }[];
+      expect(items.map((item) => item.key)).toEqual(['details', 'promote', undefined, 'delete']);
+      items[3].onClick();
+      await modalConfirm.mock.calls.at(-1)![0].onOk();
+    };
+
+    // Another skill's page is open: stay on it.
+    await deleteFromMenu('weekly-report');
+    expect(deleteOwnedSkillMock).toHaveBeenLastCalledWith({
+      agentId: 'agent-1',
+      skillId: 'owned-1',
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    await deleteFromMenu('release-notes');
+    expect(navigateMock).toHaveBeenCalledWith('/agent/agent-1/skills/owned-1', { replace: true });
+  });
+
+  it('opens the skills page after the last own skill is deleted from its page', async () => {
+    useParamsMock.mockReturnValue({ aid: 'agent-1', skillId: 'owned-1' });
+    documentListMock.mockReturnValue(singleFileListState());
+    ownedSkills.list = [ownedSkill];
+    render(<AgentDocumentsGroup pageMode activeFilter="skills" openMode="route" />);
+
+    fireEvent.contextMenu(screen.getByText('weekly-report'));
+    const items = showContextMenuMock.mock.calls.at(-1)![0] as { onClick: () => void }[];
+
+    // A failed deletion leaves the page where it is.
+    deleteOwnedSkillMock.mockRejectedValueOnce(new Error('boom'));
+    items[3].onClick();
+    await modalConfirm.mock.calls.at(-1)![0].onOk();
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    items[3].onClick();
+    await modalConfirm.mock.calls.at(-1)![0].onOk();
+    expect(navigateMock).toHaveBeenCalledWith('/agent/agent-1/skills', { replace: true });
+  });
+
   it('renders the document tree when switching to the Documents tab', () => {
     documentListMock.mockReturnValue(mixedDocumentListState());
 
