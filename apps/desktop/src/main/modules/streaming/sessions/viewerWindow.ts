@@ -65,14 +65,16 @@ export const openViewerWindow = (options: {
     if (resizedByUser || window.isDestroyed() || window.isFullScreen() || window.isMaximized())
       return;
     const current = window.getBounds();
+    const { scaleFactor, workArea } = screen.getDisplayMatching(current);
     const [minWidth] = window.getMinimumSize();
     window.setBounds(
       fitViewerBounds({
         chromeHeight,
         current,
         minWidth,
+        scaleFactor,
         source,
-        workArea: screen.getDisplayMatching(current).workArea,
+        workArea,
       }),
       true,
     );
