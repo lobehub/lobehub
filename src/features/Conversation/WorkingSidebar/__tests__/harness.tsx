@@ -108,7 +108,7 @@ const reviewState = vi.hoisted(() => ({
 }));
 
 const businessTabs = vi.hoisted(() => ({
-  current: [] as { key: string; label: string; pane: ReactNode }[],
+  current: [] as { defaultOpen?: boolean; key: string; label: string; pane: ReactNode }[],
 }));
 
 const paramsSectionState = vi.hoisted(() => ({
@@ -245,11 +245,13 @@ vi.mock('../Browser', () => ({
 }));
 vi.mock('../Overview', () => ({
   default: ({
+    defaultBusinessTabs,
     environmentAvailable,
     onOpenTab,
     pullRequest,
     workingDirectory,
   }: {
+    defaultBusinessTabs?: { key: string; label: ReactNode }[];
     environmentAvailable: boolean;
     onOpenTab: (tab: string) => void;
     pullRequest?: { number: number };
@@ -264,6 +266,11 @@ vi.mock('../Overview', () => ({
           Open Pull Request from Overview
         </button>
       )}
+      {defaultBusinessTabs?.map(({ key, label }) => (
+        <button key={key} type="button" onClick={() => onOpenTab(key)}>
+          Open {label} from Overview
+        </button>
+      ))}
       {environmentAvailable && <span>Workspace environment</span>}
       {workingDirectory && <span>{workingDirectory}</span>}
     </>

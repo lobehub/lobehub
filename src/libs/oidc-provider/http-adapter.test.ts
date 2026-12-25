@@ -8,6 +8,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
+import type * as Issuer from './issuer';
+
 vi.mock('debug', () => ({
   default: () => vi.fn(),
 }));
@@ -18,9 +20,12 @@ vi.mock('@/envs/app', () => ({
   },
 }));
 
-const auth = vi.hoisted(() => ({ OIDC_ISSUER_ORIGIN: undefined as string | undefined }));
+const issuer = vi.hoisted(() => ({ movedTo: undefined as string | undefined }));
 
-vi.mock('@/envs/auth', () => ({ authEnv: auth }));
+vi.mock('./issuer', async (importOriginal) => {
+  const original = await importOriginal<typeof Issuer>();
+  return { ...original, oidcIssuerOrigin: () => issuer.movedTo ?? original.oidcIssuerOrigin() };
+});
 
 const readStream = async (stream: Readable) => {
   const chunks: Buffer[] = [];
@@ -112,7 +117,7 @@ describe('OIDC HTTP adapter', () => {
     });
 
     it('pins the host to the issuer origin when it is not APP_URL', async () => {
-      auth.OIDC_ISSUER_ORIGIN = 'https://id.example.com';
+      issuer.movedTo = 'https://id.example.com';
       try {
         const request = new Request('https://example.com/oidc/token', {
           headers: { host: 'example.com' },
@@ -128,12 +133,12 @@ describe('OIDC HTTP adapter', () => {
           'x-forwarded-proto': 'https',
         });
       } finally {
-        auth.OIDC_ISSUER_ORIGIN = undefined;
+        issuer.movedTo = undefined;
       }
     });
 
     it('serves discovery asked for on APP_URL with the issuer it had there before the move', async () => {
-      auth.OIDC_ISSUER_ORIGIN = 'https://id.example.com';
+      issuer.movedTo = 'https://id.example.com';
       try {
         const { createNodeRequest } = await import('./http-adapter');
         const { issuerForContext } = await import('./grantIssuer');
@@ -159,12 +164,12 @@ describe('OIDC HTTP adapter', () => {
           'https://id.example.com/oidc',
         );
       } finally {
-        auth.OIDC_ISSUER_ORIGIN = undefined;
+        issuer.movedTo = undefined;
       }
     });
 
     it('reads the host a proxy forwarded, not the one it called', async () => {
-      auth.OIDC_ISSUER_ORIGIN = 'https://id.example.com';
+      issuer.movedTo = 'https://id.example.com';
       try {
         const { createNodeRequest } = await import('./http-adapter');
         const nodeRequest = await createNodeRequest(
@@ -175,7 +180,7 @@ describe('OIDC HTTP adapter', () => {
 
         expect(nodeRequest.headers).toMatchObject({ host: 'id.example.com' });
       } finally {
-        auth.OIDC_ISSUER_ORIGIN = undefined;
+        issuer.movedTo = undefined;
       }
     });
 

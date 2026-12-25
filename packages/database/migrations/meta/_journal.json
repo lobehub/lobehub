@@ -1810,8 +1810,15 @@
     {
       "idx": 258,
       "version": "7",
-      "when": 1798153626365,
-      "tag": "0258_video_frame_embeddings",
+      "when": 1798134193901,
+      "tag": "0258_device_grant_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 259,
+      "version": "7",
+      "when": 1798170555970,
+      "tag": "0259_video_frame_embeddings",
       "breakpoints": true
     }
   ],

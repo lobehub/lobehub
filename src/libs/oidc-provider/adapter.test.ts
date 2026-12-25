@@ -9,7 +9,6 @@ vi.mock('debug', () => ({
 }));
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
-vi.mock('@/envs/auth', () => ({ authEnv: { OIDC_ISSUER_ORIGIN: 'https://lobehub.com' } }));
 
 const mockDecrypt = vi.hoisted(() => vi.fn());
 const mockEncrypt = vi.hoisted(() => vi.fn());
@@ -303,13 +302,17 @@ describe('OIDCAdapter (DrizzleAdapter)', () => {
 
       expect(insertChain.values).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ lobeIssuer: 'https://lobehub.com/oidc' }),
+          data: expect.objectContaining({ lobeIssuer: 'https://app.lobehub.com/oidc' }),
         }),
       );
     });
 
-    it('keeps a grant stored before the move on the old issuer when it is saved again', async () => {
-      const { db, insertChain } = grantDb({ accountId: 'user-1', clientId: 'c' });
+    it('keeps the issuer of a grant from the separate service when it is saved again', async () => {
+      const { db, insertChain } = grantDb({
+        accountId: 'user-1',
+        clientId: 'c',
+        lobeIssuer: 'https://oidc.example.com',
+      });
 
       await new DrizzleAdapter('Grant', db as any).upsert(
         'grant-1',
@@ -320,7 +323,7 @@ describe('OIDCAdapter (DrizzleAdapter)', () => {
       expect(insertChain.onConflictDoUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           set: expect.objectContaining({
-            data: expect.objectContaining({ lobeIssuer: 'https://app.lobehub.com/oidc' }),
+            data: expect.objectContaining({ lobeIssuer: 'https://oidc.example.com' }),
           }),
         }),
       );

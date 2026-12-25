@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "2338783e-efa7-4e3a-a454-692d363d7814",
+  "id": "79736e73-b1f2-440e-b768-d028966c9cdd",
   "policies": {},
   "prevId": "39ec3ffa-066c-45a0-8c7f-abb7e143687e",
   "roles": {},
@@ -20770,6 +20770,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'exec'"
+        },
+        "working_directory": {
+          "name": "working_directory",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "grantee_id": {
           "name": "grantee_id",
           "type": "text",
@@ -20787,7 +20800,38 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'approved'"
+          "default": "'pending'"
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'once'"
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "requested_command": {
           "name": "requested_command",
@@ -20882,8 +20926,8 @@
           "method": "btree",
           "with": {}
         },
-        "device_exec_grants_pending_unique": {
-          "name": "device_exec_grants_pending_unique",
+        "device_exec_grants_pending_run_unique": {
+          "name": "device_exec_grants_pending_run_unique",
           "columns": [
             {
               "expression": "workspace_id",
@@ -20902,10 +20946,76 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "action",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"operation_id\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"job_id\"::text, '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
           "where": "\"device_exec_grants\".\"status\" = 'pending' AND \"device_exec_grants\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_exec_grants_agent_id_idx": {
+          "name": "device_exec_grants_agent_id_idx",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"device_exec_grants\".\"agent_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_exec_grants_channel_id_idx": {
+          "name": "device_exec_grants_channel_id_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"device_exec_grants\".\"channel_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_exec_grants_job_id_idx": {
+          "name": "device_exec_grants_job_id_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"device_exec_grants\".\"job_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -20935,6 +21045,33 @@
           "tableFrom": "device_exec_grants",
           "tableTo": "users",
           "columnsFrom": ["granted_by"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_exec_grants_agent_id_agents_id_fk": {
+          "name": "device_exec_grants_agent_id_agents_id_fk",
+          "tableFrom": "device_exec_grants",
+          "tableTo": "agents",
+          "columnsFrom": ["agent_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_exec_grants_channel_id_channels_id_fk": {
+          "name": "device_exec_grants_channel_id_channels_id_fk",
+          "tableFrom": "device_exec_grants",
+          "tableTo": "channels",
+          "columnsFrom": ["channel_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_exec_grants_job_id_channel_jobs_id_fk": {
+          "name": "device_exec_grants_job_id_channel_jobs_id_fk",
+          "tableFrom": "device_exec_grants",
+          "tableTo": "channel_jobs",
+          "columnsFrom": ["job_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -39512,77 +39649,6 @@
           "tableFrom": "unstructured_chunks",
           "tableTo": "files",
           "columnsFrom": ["file_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.video_frame_embeddings": {
-      "name": "video_frame_embeddings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "chunk_id": {
-          "name": "chunk_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "embedding": {
-          "name": "embedding",
-          "type": "vector(768)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "video_frame_embeddings_chunk_id_unique": {
-          "name": "video_frame_embeddings_chunk_id_unique",
-          "columns": [
-            {
-              "expression": "chunk_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "video_frame_embeddings_chunk_id_chunks_id_fk": {
-          "name": "video_frame_embeddings_chunk_id_chunks_id_fk",
-          "tableFrom": "video_frame_embeddings",
-          "tableTo": "chunks",
-          "columnsFrom": ["chunk_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"

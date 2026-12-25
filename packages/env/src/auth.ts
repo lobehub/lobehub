@@ -133,11 +133,11 @@ declare global {
       OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
       OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
       /**
-       * Origin of the built-in OIDC issuer (`<origin>/oidc`), when it differs from APP_URL: e.g. a
-       * deployment whose sign-in pages live on another host that proxies `/oidc`. Defaults to
-       * APP_URL. The provider keeps answering on APP_URL as well.
+       * Public address of the OIDC service, the same value as there. LobeHub's own clients read it
+       * from the global config and then use its endpoints (`<address>/token`) instead of the ones
+       * below `/oidc` of this server. Has no effect without `OIDC_SERVICE_URL`.
        */
-      OIDC_ISSUER_ORIGIN?: string;
+      OIDC_PUBLIC_URL?: string;
       /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
       OIDC_SERVICE_TOKEN?: string;
       /**
@@ -243,9 +243,9 @@ export const getAuthConfig = () => {
       // Generic JWKS key for signing/verifying JWTs
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
-      OIDC_ISSUER_ORIGIN: z.string().url().optional(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
+      OIDC_PUBLIC_URL: z.string().url().optional(),
 
       // OAuth open platform — every switch is off unless set to `1`
       // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
@@ -358,9 +358,9 @@ export const getAuthConfig = () => {
 
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
-      OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
+      OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
       OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',

@@ -2380,9 +2380,16 @@ table device_exec_grants {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   workspace_id text [not null]
   device_id varchar(64) [not null]
+  action text [not null, default: 'exec']
+  working_directory text
   grantee_id text [not null]
   granted_by text
-  status text [not null, default: 'approved']
+  status text [not null, default: 'pending']
+  scope text [not null, default: 'once']
+  agent_id text
+  channel_id text
+  operation_id text
+  job_id uuid
   requested_command text
   request_context jsonb
   note text
@@ -2396,7 +2403,10 @@ table device_exec_grants {
 
   indexes {
     (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_lookup_idx']
-    (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_pending_unique', unique]
+    (workspace_id, device_id, grantee_id, action, operation_id, job_id) [name: 'device_exec_grants_pending_run_unique', unique]
+    agent_id [name: 'device_exec_grants_agent_id_idx']
+    channel_id [name: 'device_exec_grants_channel_id_idx']
+    job_id [name: 'device_exec_grants_job_id_idx']
   }
 }
 

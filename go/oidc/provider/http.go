@@ -113,11 +113,7 @@ func (p *Provider) endpoints() map[string][]endpoint {
 
 // forwardedBase is the address of the endpoints behind the main service.
 func (p *Provider) forwardedBase() string {
-	origin := p.config.Deployment.IssuerOrigin
-	if origin == nil {
-		origin = p.config.Deployment.AppURL
-	}
-	return clients.Origin(origin) + "/oidc"
+	return clients.Origin(p.config.Deployment.AppURL) + "/oidc"
 }
 
 // Forwarded answers what the main service passes on. The paths are the ones the
