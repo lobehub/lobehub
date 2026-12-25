@@ -37,7 +37,8 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
-import { mimeTypeMap } from '@/components/FileIcon/config';
+import { isSlidesExtension, mimeTypeMap } from '@/components/FileIcon/config';
+import SlidesFileIcon from '@/components/FileIcon/SlidesFileIcon';
 import {
   MERGED_PURPLE,
   PR_STATE_VISUAL,
@@ -242,18 +243,20 @@ const FILE_WORK_ICONS: Record<'slides' | 'sheet' | 'doc' | 'pdf', WorkIcon> = {
   doc: FileTextIcon,
   pdf: FileTypeIcon,
   sheet: FileSpreadsheetIcon,
-  slides: PresentationIcon,
+  slides: SlidesFileIcon,
 };
 
 /**
- * Branded file-type badge (the colored PPTX/DOCX/XLSX/PDF glyph used by the file
- * preview surfaces) for entity file Works. Cached per extension so `getIcon`
- * keeps a stable component identity across renders — an inline closure would
- * remount the icon subtree every time the card re-renders.
+ * Branded file-type badge (the colored DOCX/XLSX/PDF glyph or dedicated slide
+ * mark used by the file preview surfaces) for entity file Works. Cached per
+ * extension so `getIcon` keeps a stable component identity across renders — an
+ * inline closure would remount the icon subtree every time the card re-renders.
  */
 const FILE_BADGE_ICONS = new Map<string, WorkIcon>();
 
 const getFileBadgeIcon = (extension: string): WorkIcon | undefined => {
+  if (isSlidesExtension(extension)) return SlidesFileIcon;
+
   const color = mimeTypeMap[extension];
   if (!color) return undefined;
 
