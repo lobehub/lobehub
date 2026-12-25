@@ -76,6 +76,7 @@ export { LobeMistralAI } from './providers/mistral';
 export { LobeMoonshotAI } from './providers/moonshot';
 export { isKimiAlwaysPreserveThinkingModel } from './providers/moonshot/modelId';
 export { LobeNebiusAI } from './providers/nebius';
+export { LobeNeuroRoutersAI } from './providers/neurorouters';
 export { LobeNewAPIAI } from './providers/newapi';
 export { LobeOllamaAI } from './providers/ollama';
 export { LobeOllamaCloudAI } from './providers/ollamacloud';
