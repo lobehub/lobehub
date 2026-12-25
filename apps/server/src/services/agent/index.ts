@@ -218,7 +218,7 @@ export class AgentService {
     patch: PartialDeep<AgentItem> = {},
     options: { disallowHeterogeneous?: boolean } = {},
   ) {
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS && !options.disallowHeterogeneous) return;
+    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
 
     const agent = await this.agentModel.getAgentConfigById(agentId);
     if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
@@ -244,7 +244,6 @@ export class AgentService {
           'Visitor-paid shared agents require a hosted model. Switch billing mode or turn off sharing first.',
       });
     }
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
     if (
       isAgentShareModelRestrictionExempt({
         agencyConfig: effectiveAgencyConfig as AgentItem['agencyConfig'],
@@ -313,6 +312,7 @@ export class AgentService {
 
   /** Pin inherited defaults so later account changes cannot alter a published model. */
   async prepareShareModel(agentId: string, options: { disallowHeterogeneous?: boolean } = {}) {
+    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
     const disallowHeterogeneous =
       options.disallowHeterogeneous ??
       (await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(agentId))
@@ -656,17 +656,13 @@ export class AgentService {
       value = { ...value, editorData: null } as PartialDeep<AgentItem>;
     }
 
-    if (touchesShareModel(value)) {
+    if (AGENT_SHARE_ALLOWED_PROVIDERS && touchesShareModel(value)) {
       const share = await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(
         agentId,
       );
-      const disallowHeterogeneous = share?.shareConfig?.billingMode === 'visitor';
-      if (
-        isLiveAgentShareVisibility(share?.visibility) &&
-        (AGENT_SHARE_ALLOWED_PROVIDERS || disallowHeterogeneous)
-      ) {
+      if (isLiveAgentShareVisibility(share?.visibility)) {
         const selection = await this.assertShareModelAllowed(agentId, value, {
-          disallowHeterogeneous,
+          disallowHeterogeneous: share?.shareConfig?.billingMode === 'visitor',
         });
         value = { ...value, ...selection };
       }
