@@ -13,6 +13,7 @@ const { authEnv, service } = vi.hoisted(() => ({
     reportTokenUsage: vi.fn(),
   },
 }));
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv }));
 vi.mock('./service', () => ({
   oidcServiceClient: () => (authEnv.OIDC_SERVICE_URL ? service : undefined),

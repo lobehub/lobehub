@@ -22,7 +22,7 @@ Authorization: Bearer <token>
 服务端根据令牌的形态判断其类型：
 
 - 符合 API Key 格式（`sk-lh-` 加 58 位小写字母和数字，较早创建的 Key 为 16 位）的令牌按 **API Key** 查找。Key 必须处于启用状态且未过期。
-- 其他令牌一律按 **OIDC 访问令牌** 校验（受众为 `urn:lobehub:chat` 的 RS256 JWT），由部署自身的 OIDC 提供方签发。自托管实例只有在配置了 `JWKS_KEY` 时才接受 OIDC 令牌。
+- 其他令牌一律按 **OIDC 访问令牌** 校验（受众为 `urn:lobehub:chat` 或 `<origin>/api/v1` 的 RS256 JWT），由部署自身的 OIDC 提供方签发。自托管实例只有在配置了 `JWKS_KEY` 时才接受 OIDC 令牌。
 
 不存在 `X-API-Key` 请求头。缺少令牌或令牌无效时返回 `401`，并附带一个说明去哪里认证的质询头：
 
@@ -30,16 +30,18 @@ Authorization: Bearer <token>
 WWW-Authenticate: Bearer realm="LobeHub API", resource_metadata="https://app.lobehub.com/.well-known/oauth-protected-resource/api/v1"
 ```
 
-该地址是 API 的 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) 受保护资源元数据：资源（`<origin>/api/v1`）、它的授权服务器（启用 OIDC 时为 `<origin>/oidc`）以及令牌的携带方式。授权服务器的 [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) 元数据位于 `<origin>/.well-known/oauth-authorization-server/oidc`，内容与下文的 OIDC 发现文档相同。
+该地址是 API 的 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) 受保护资源元数据：资源（`<origin>/api/v1`）、它的授权服务器以及令牌的携带方式。授权服务器是 `<origin>/oidc`；如果部署为 OIDC 服务配置了独立域名，则是该域名，例如 LobeHub Cloud 的 `https://oidc.lobehub.com`。只有启用 OIDC 时才会列出授权服务器。各端点地址以它的 [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) 元数据为准：`https://oidc.lobehub.com/.well-known/oauth-authorization-server`，或者 `<origin>/oidc` 对应的 `<origin>/.well-known/oauth-authorization-server/oidc`。
+
+按这些文档自动发现登录方式的客户端，应发送读到的 `resource`，即 `<origin>/api/v1`。这样得到的令牌只能用于 `/api/v1`。
 
 ## 选择凭证
 
-| 你要构建的是 | 使用 |
-| --- | --- |
-| 以你本人身份运行的服务端集成、脚本或 CI 任务 | 仅授予必要最小 scope 的 API Key |
-| 由每位用户各自登录的原生或桌面应用 | 带 PKCE 的 OIDC 授权码流程，使用部署提供的公开客户端（见 [OIDC 与 PKCE](#oidc-with-pkce)） |
-| 由用户授权的第三方 Web 应用 | 在设置中注册的 OAuth 应用：客户端密钥加 PKCE（见下文） |
-| 运行在无浏览器设备上的命令行工具 | OIDC 设备流程（内置的 `lobehub-cli` 客户端即使用此流程） |
+| 你要构建的是                   | 使用                                                                 |
+| ------------------------ | ------------------------------------------------------------------ |
+| 以你本人身份运行的服务端集成、脚本或 CI 任务 | 仅授予必要最小 scope 的 API Key                                            |
+| 由每位用户各自登录的原生或桌面应用        | 带 PKCE 的 OIDC 授权码流程，使用部署提供的公开客户端（见 [OIDC 与 PKCE](#oidc-with-pkce)） |
+| 由用户授权的第三方 Web 应用         | 在设置中注册的 OAuth 应用：客户端密钥加 PKCE（见下文）                                  |
+| 运行在无浏览器设备上的命令行工具         | OIDC 设备流程（内置的 `lobehub-cli` 客户端即使用此流程）                             |
 
 ## API Key
 
@@ -55,15 +57,15 @@ WWW-Authenticate: Bearer realm="LobeHub API", resource_metadata="https://app.lob
 
 LobeHub 在 `<origin>/oidc` 运行 OpenID Connect 提供方。
 
-| 端点     | 路径                                     |
-| -------- | ---------------------------------------- |
-| 发现     | `/oidc/.well-known/openid-configuration` |
-| 授权     | `/oidc/auth`                             |
-| 令牌     | `/oidc/token`                            |
+| 端点   | 路径                                       |
+| ---- | ---------------------------------------- |
+| 发现   | `/oidc/.well-known/openid-configuration` |
+| 授权   | `/oidc/auth`                             |
+| 令牌   | `/oidc/token`                            |
 | 用户信息 | `/oidc/me`                               |
-| JWKS     | `/oidc/jwks`                             |
+| JWKS | `/oidc/jwks`                             |
 | 设备授权 | `/oidc/device/auth`                      |
-| 撤销     | `/oidc/token/revocation`                 |
+| 撤销   | `/oidc/token/revocation`                 |
 
 每个授权码请求都必须使用 PKCE，且使用 `code_challenge_method=S256`。
 
@@ -92,7 +94,7 @@ LobeHub 在 `<origin>/oidc` 运行 OpenID Connect 提供方。
      &state=<random state>
    ```
 
-   `resource=urn:lobehub:chat` 用于请求 `/api/v1` 接受的访问令牌。`offline_access` 配合 `prompt=consent` 会返回刷新令牌。
+   `resource=urn:lobehub:chat` 用于请求 `/api/v1` 接受的访问令牌，也可以写 API 的地址 `resource=<origin>/api/v1`。`offline_access` 配合 `prompt=consent` 会返回刷新令牌。
 
 3. 登录后，LobeHub 携带 `code` 和 `state` 重定向到 `redirect_uri`。如果 `state` 不匹配，应拒绝该回调。
 
@@ -143,15 +145,15 @@ TypeScript SDK 将上述步骤实现为 `createPkcePair`、`createAuthorizationU
 
 请求要么在调用者的个人空间中执行，要么在某一个工作区中执行。工作区由凭证和可选的 `X-Workspace-Id` 请求头决定：
 
-| 凭证 | `X-Workspace-Id` | 结果 |
-| --- | --- | --- |
-| 工作区 API Key | 未发送 | 在 Key 所属工作区中执行 |
-| 工作区 API Key | 同一工作区 | 在 Key 所属工作区中执行 |
-| 工作区 API Key | 不同工作区 | `403` `Workspace API Key cannot access a different workspace` |
-| 个人 API Key | 已发送 | `403` `Personal API Key cannot access workspace data` |
-| OIDC 令牌 | 已发送 | 用户是该工作区成员时在该工作区中执行，否则返回 `403` `Not a member of this workspace` |
-| OIDC 令牌 | 未知的工作区 id | `404` `Workspace not found` |
-| 工作区 API Key | 所属工作区不允许使用 API Key | `403` `Workspace API Key access is not available` |
+| 凭证          | `X-Workspace-Id`   | 结果                                                             |
+| ----------- | ------------------ | -------------------------------------------------------------- |
+| 工作区 API Key | 未发送                | 在 Key 所属工作区中执行                                                 |
+| 工作区 API Key | 同一工作区              | 在 Key 所属工作区中执行                                                 |
+| 工作区 API Key | 不同工作区              | `403` `Workspace API Key cannot access a different workspace`  |
+| 个人 API Key  | 已发送                | `403` `Personal API Key cannot access workspace data`          |
+| OIDC 令牌     | 已发送                | 用户是该工作区成员时在该工作区中执行，否则返回 `403` `Not a member of this workspace` |
+| OIDC 令牌     | 未知的工作区 id          | `404` `Workspace not found`                                    |
+| 工作区 API Key | 所属工作区不允许使用 API Key | `403` `Workspace API Key access is not available`              |
 
 在工作区内，部分操作还要求最低工作区角色（`viewer` \< `member` \< `admin` \< `owner`）。角色不足时返回 `403` `Requires <role> role or higher`。
 
@@ -163,37 +165,37 @@ scope 定义在 [`packages/const/src/apiKeyScope.ts`](https://github.com/lobehub
 
 ### 已可用的 scope
 
-| Scope | 授予 |
-| --- | --- |
-| `*` | 完全访问：创建者能做的一切，但不包括必须显式授予的 `device:operate` |
-| `agent:read` / `agent:write` | Agent、Agent 群组、任务、目标、插件、技能 |
-| `agent:credential:write` | 为 Agent 账户设置密码、令牌或签名密钥（还需要 `agent:write`） |
-| `agent:transfer` | 将 Agent 转移到其他工作区或成员（还需要 `agent:write`） |
-| `chat:read` / `chat:write` | 话题、消息、子话题、会话、翻译 |
-| `model:invoke` | 在对话中调用模型：`POST /responses`、`/chat`、消息回复与翻译，以及启动或恢复 Agent 运行。会消耗额度 |
-| `model:read` / `model:write` | 模型服务商与模型配置 |
+| Scope                                  | 授予                                                                                                                                                             |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*`                                    | 完全访问：创建者能做的一切，但不包括必须显式授予的 `device:operate`                                                                                                                     |
+| `agent:read` / `agent:write`           | Agent、Agent 群组、任务、目标、插件、技能                                                                                                                                     |
+| `agent:credential:write`               | 为 Agent 账户设置密码、令牌或签名密钥（还需要 `agent:write`）                                                                                                                      |
+| `agent:transfer`                       | 将 Agent 转移到其他工作区或成员（还需要 `agent:write`）                                                                                                                         |
+| `chat:read` / `chat:write`             | 话题、消息、子话题、会话、翻译                                                                                                                                                |
+| `model:invoke`                         | 在对话中调用模型：`POST /responses`、`/chat`、消息回复与翻译，以及启动或恢复 Agent 运行。会消耗额度                                                                                              |
+| `model:read` / `model:write`           | 模型服务商与模型配置                                                                                                                                                     |
 | `generation:read` / `generation:write` | 文本、JSON 对象、图像、视频、语音合成与转写：`/text`、`/objects`、`/images`、`/videos`、`/generations`、`/audio`。`generation:write` 用于发起生成（会消耗额度）和删除生成的资源；`generation:read` 用于读取生成状态与结果 |
-| `run:read` / `run:write` | `/runs` 下的 Agent 运行。`run:read` 读取运行状态、事件、待处理的介入和排队消息；`run:write` 用于取消运行、处理介入、提交工具结果、追加或移除排队消息，以及替换运行上下文 |
-| `file:read` / `file:write` | 文件、上传、解析和分块 |
-| `knowledge:read` / `knowledge:write` | 资源库（知识库）、文档、分块 |
-| `mcp:read` / `mcp:write` | MCP 服务器配置 |
-| `tool:invoke` | 以 Key 所属用户的身份调用已安装的连接器或 MCP 工具：`POST /tools/call`、`POST /mcp-servers/{id}/tools/call`。需要人工审批的工具会被拒绝 |
-| `eval:read` / `eval:write` | 评测、Benchmark、数据集、测试用例 |
-| `usage:read` | 用量与额度配额 |
-| `workspace:read` / `workspace:write` | 工作区详情、成员、审计日志 |
-| `user:read` / `user:write` | 用户资料、设置、记忆、通知 |
-| `document:read` / `document:write` | 文档（Page）及其版本、评论和分享设置，话题笔记本（`/documents`、`/notebooks`）。`/documents` 也接受以 `knowledge:*` 签发的 Key |
-| `share:read` / `share:write` | 话题、文档、Agent 和 Artifact 的公开分享链接 |
-| `project:read` / `project:write` | 项目及其成员 Agent、知识库、产出和完成评审 |
-| `widget:read` / `widget:write` | Widget 及其草稿 |
-| `widget:publish` | 用所有者的连接器凭证运行和发布 Widget 脚本（还需要 `widget:read`） |
-| `dashboard:read` / `dashboard:write` | 仪表盘及其 Widget 布局 |
-| `artifact:publish` | 把 HTML Artifact 发布到公开链接（`POST /artifacts`） |
-| `oauth_app:read` / `oauth_app:write` | OAuth 应用（`/oauth-apps`） |
-| `trash:read` / `trash:write` | 回收站：列出、恢复、彻底删除（`/trash`） |
-| `bot:read` / `bot:write` | Bot 及其渠道和消息（`/bots`） |
-| `device:read` | 设备和云端沙箱：列表、状态、项目文件和 git 状态 |
-| `device:operate` | 在这些设备和沙箱上运行命令、写文件、改动 git 状态。这是**显式** scope：完全访问不包含它，必须单独勾选 |
+| `run:read` / `run:write`               | `/runs` 下的 Agent 运行。`run:read` 读取运行状态、事件、待处理的介入和排队消息；`run:write` 用于取消运行、处理介入、提交工具结果、追加或移除排队消息，以及替换运行上下文                                                        |
+| `file:read` / `file:write`             | 文件、上传、解析和分块                                                                                                                                                    |
+| `knowledge:read` / `knowledge:write`   | 资源库（知识库）、文档、分块                                                                                                                                                 |
+| `mcp:read` / `mcp:write`               | MCP 服务器配置                                                                                                                                                      |
+| `tool:invoke`                          | 以 Key 所属用户的身份调用已安装的连接器或 MCP 工具：`POST /tools/call`、`POST /mcp-servers/{id}/tools/call`。需要人工审批的工具会被拒绝                                                            |
+| `eval:read` / `eval:write`             | 评测、Benchmark、数据集、测试用例                                                                                                                                          |
+| `usage:read`                           | 用量与额度配额                                                                                                                                                        |
+| `workspace:read` / `workspace:write`   | 工作区详情、成员、审计日志                                                                                                                                                  |
+| `user:read` / `user:write`             | 用户资料、设置、记忆、通知                                                                                                                                                  |
+| `document:read` / `document:write`     | 文档（Page）及其版本、评论和分享设置，话题笔记本（`/documents`、`/notebooks`）。`/documents` 也接受以 `knowledge:*` 签发的 Key                                                                  |
+| `share:read` / `share:write`           | 话题、文档、Agent 和 Artifact 的公开分享链接                                                                                                                                 |
+| `project:read` / `project:write`       | 项目及其成员 Agent、知识库、产出和完成评审                                                                                                                                       |
+| `widget:read` / `widget:write`         | Widget 及其草稿                                                                                                                                                    |
+| `widget:publish`                       | 用所有者的连接器凭证运行和发布 Widget 脚本（还需要 `widget:read`）                                                                                                                   |
+| `dashboard:read` / `dashboard:write`   | 仪表盘及其 Widget 布局                                                                                                                                                |
+| `artifact:publish`                     | 把 HTML Artifact 发布到公开链接（`POST /artifacts`）                                                                                                                     |
+| `oauth_app:read` / `oauth_app:write`   | OAuth 应用（`/oauth-apps`）                                                                                                                                        |
+| `trash:read` / `trash:write`           | 回收站：列出、恢复、彻底删除（`/trash`）                                                                                                                                       |
+| `bot:read` / `bot:write`               | Bot 及其渠道和消息（`/bots`）                                                                                                                                           |
+| `device:read`                          | 设备和云端沙箱：列表、状态、项目文件和 git 状态                                                                                                                                     |
+| `device:operate`                       | 在这些设备和沙箱上运行命令、写文件、改动 git 状态。这是**显式** scope：完全访问不包含它，必须单独勾选                                                                                                     |
 
 部分操作需要多个 scope。例如 `POST /responses` 需要 `model:invoke`、`chat:write` 和 `agent:write`，因为它会运行 Agent 并写入对话。启动运行（`POST /runs`）、处理介入、提交工具结果和追加排队消息，除 `run:write` 外还需要 `model:invoke`；因此只持有 `run:*` scope 的 Key 可以查看和引导运行，但不会产生消耗。通过 `fileId` 转写已存储的文件时，还需要 `file:read`。
 
@@ -207,6 +209,6 @@ scope 校验失败时返回 `403` `insufficient_scope`；见[错误码](/zh/docs
 
 以下 scope 由尚未合并的 Pull Request 与所需端点一同添加：
 
-| Scope | 端点 | Pull Request |
-| --- | --- | --- |
+| Scope                            | 端点          | Pull Request                                            |
+| -------------------------------- | ----------- | ------------------------------------------------------- |
 | `webhook:read` / `webhook:write` | `/webhooks` | [#23272](https://github.com/lobehub/lobehub/pull/23272) |

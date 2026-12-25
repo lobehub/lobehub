@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
@@ -74,17 +75,20 @@ func (r *request) target(id string) (*resource, error) {
 		}
 		return &resource{id, id, ReviewScope, 8 * time.Hour}, nil
 	}
-	if it, ok := r.resources[id]; ok {
-		return &resource{id, it.Audience, it.Scope, it.TTL}, nil
-	}
+	it, ok := r.resources[id]
 	if id == APIAudience {
-		scope := r.client.Scope
-		if scope == "" {
-			scope = "read"
-		}
-		return &resource{id, id, scope, 0}, nil
+		it, ok = business.Resource{Audience: id}, true
 	}
-	return nil, invalidTarget("")
+	if !ok {
+		return nil, invalidTarget("")
+	}
+	if it.Scope == "" {
+		it.Scope = r.client.Scope
+	}
+	if it.Scope == "" {
+		it.Scope = "read"
+	}
+	return &resource{id, it.Audience, it.Scope, it.TTL}, nil
 }
 
 // targets resolves the "resource" parameter, or the default without one.

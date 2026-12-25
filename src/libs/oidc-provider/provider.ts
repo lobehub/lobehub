@@ -253,13 +253,16 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           }
           if (review) return review;
 
-          // A deployment's own resource (e.g. its MCP endpoint), for any client that asks for it.
+          const clientScope = ctx.oidc.client?.scope || 'read';
+
+          // The API by its address, or a deployment's own resource (e.g. its MCP endpoint), for any
+          // client that asks for it.
           const business = businessResourceFor(resourceIndicator);
           if (business) {
             return {
               accessTokenFormat: 'jwt',
               audience: business.audience,
-              scope: business.scope,
+              scope: business.scope ?? clientScope,
               ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
             };
           }
@@ -269,7 +272,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             return {
               accessTokenFormat: 'jwt',
               audience: API_AUDIENCE,
-              scope: ctx.oidc.client?.scope || 'read',
+              scope: clientScope,
             };
           }
 

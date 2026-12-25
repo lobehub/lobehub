@@ -90,7 +90,9 @@ type RulePolicy interface {
 type Resource struct {
 	// Audience is the "aud" claim, usually the address of the resource.
 	Audience string
-	Scope    string
+	// Scope is what a token may contain. Left out, it is what the client may ask
+	// for anyway.
+	Scope string
 	// TTL is the lifetime of a token. The default when zero.
 	TTL time.Duration
 }
