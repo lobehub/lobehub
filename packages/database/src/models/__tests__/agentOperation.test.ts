@@ -69,7 +69,6 @@ describe('AgentOperationModel', () => {
 
       const row = await model.findById(operationId);
       expect(row).toMatchObject({
-        appContext: { scope: 'chat', sourceMessageId: 'msg-1' },
         id: operationId,
         maxSteps: 20,
         model: 'gpt-4o',

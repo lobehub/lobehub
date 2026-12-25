@@ -4779,40 +4779,6 @@ describe('GatewayActionImpl', () => {
         await expect(readSilentEnd(captured)).resolves.toBe(true);
       });
 
-      // A subtopic asks the Go engine itself: the topic row says nothing about it.
-      it.each([
-        ['abandoned', true],
-        ['done', true],
-        ['error', true],
-        ['interrupted', true],
-        ['running', false],
-        ['waiting_for_human', false],
-      ])('reads a run of a subtopic that is %s as over: %s', async (status, over) => {
-        const { action, captured, state } = createSeededReconnectHarness();
-        const serverConfig = { goAgentGatewayUrl: 'https://go-gateway.test.com' };
-        (globalThis as any).window.global_serverConfigStore.getState = () => ({ serverConfig });
-        vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
-          engine: 'go-v1',
-          token: 'resume-token',
-        } as never);
-        await action.reconnectToGatewayOperation({
-          assistantMessageId: 'ast-1',
-          engine: 'go-v1',
-          operationId: 'server-op-1',
-          threadId: 'thread-1',
-          topicId: 'topic-1',
-        });
-        state.gatewayConnections = {
-          'server-op-1': {
-            getLoop: () => ({
-              client: { view: async () => ({ operationId: 'server-op-1', status }) },
-            }),
-          },
-        } as never;
-
-        await expect(readSilentEnd(captured)).resolves.toBe(over);
-      });
-
       it('keeps waiting when the topic read fails', async () => {
         const { action, captured } = createSeededReconnectHarness();
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

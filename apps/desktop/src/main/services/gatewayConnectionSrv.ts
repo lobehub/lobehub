@@ -35,12 +35,11 @@ import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeP
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 import { powerSaveBlocker } from 'electron';
 
-import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
 import { createLogger } from '@/utils/logger';
-import { getDesktopUserAgent } from '@/utils/user-agent';
 import { safeGetPath } from '@/utils/user-path';
 
+import { gatewayClientOptions } from './gatewayClientOptions';
 import type {
   AgentRunHandler,
   ConnectedHandler,
@@ -56,7 +55,6 @@ import type {
 import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
-import { goGatewayLogin } from './gatewayGoLogin';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
@@ -531,11 +529,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const [serverUrl, token] = await Promise.all([
       this.serverUrlProvider(),
-      resolveFreshPersonalToken({
-        logger,
-        tokenProvider: this.tokenProvider,
-        tokenRefresher: this.tokenRefresher,
-      }),
+      this.resolvePersonalToken(),
     ]);
     if (this.isStale(generation)) return CANCELLED;
 
@@ -612,17 +606,15 @@ export default class GatewayConnectionService extends ServiceModule {
     if (this.isStale(generation)) return CANCELLED;
 
     const client = new GatewayClient({
-      channel: isDev ? 'desktop-dev' : 'desktop',
-      connectionId: this.getConnectionId(),
-      deviceId: this.getDeviceId(),
-      gatewayUrl,
       getToken: () => this.resolvePersonalToken(session),
-      logger,
-      serverUrl: session.serverUrl,
-      token,
-      userAgent: getDesktopUserAgent(),
       userId: userId || undefined,
-      ...goGatewayLogin(session, () => this.resolvePersonalToken(session), this.getDeviceId()),
+      ...gatewayClientOptions(session, {
+        connectionId: this.getConnectionId(),
+        deviceId: this.getDeviceId(),
+        getPersonalToken: () => this.resolvePersonalToken(session),
+        logger,
+        token,
+      }),
     });
 
     this.setupClientEvents(client);
@@ -640,10 +632,10 @@ export default class GatewayConnectionService extends ServiceModule {
     return { success: true };
   }
 
-  private async resolvePersonalToken(session: GatewaySession): Promise<string | null> {
-    if (!this.isCurrentSession(session)) return null;
+  private async resolvePersonalToken(session?: GatewaySession): Promise<string | null> {
+    if (session && !this.isCurrentSession(session)) return null;
     return resolveFreshPersonalToken({
-      expectedUserId: session.userId,
+      expectedUserId: session?.userId,
       logger,
       tokenProvider: this.tokenProvider,
       tokenRefresher: this.tokenRefresher,
@@ -842,10 +834,6 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     const client = new GatewayClient({
-      channel: isDev ? 'desktop-dev' : 'desktop',
-      connectionId: this.getConnectionId(),
-      deviceId: identity.deviceId,
-      gatewayUrl: session.endpoint.url,
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,
@@ -853,18 +841,14 @@ export default class GatewayConnectionService extends ServiceModule {
         mintToken: () =>
           this.workspaceTokenProvider?.(workspaceId, session.serverUrl) ?? Promise.resolve(null),
       }),
-      logger,
-      serverUrl: session.serverUrl,
-      token,
-      userAgent: getDesktopUserAgent(),
-      userId: undefined,
-      workspaceId,
-      ...goGatewayLogin(
-        session,
-        () => this.resolvePersonalToken(session),
-        identity.deviceId,
+      ...gatewayClientOptions(session, {
+        connectionId: this.getConnectionId(),
+        deviceId: identity.deviceId,
+        getPersonalToken: () => this.resolvePersonalToken(session),
+        logger,
+        token,
         workspaceId,
-      ),
+      }),
     });
     this.workspaceTokens.set(client, token);
 
