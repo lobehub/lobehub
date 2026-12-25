@@ -4,7 +4,6 @@ import { Readable } from 'node:stream';
 import debug from 'debug';
 import urlJoin from 'url-join';
 
-import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
 import { requestCookies } from '@/server/utils/requestScope';
 import type { RouteRequest } from '@/server/utils/routeRequest';
