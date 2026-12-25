@@ -7,6 +7,38 @@ const { toBlob } = vi.hoisted(() => ({ toBlob: vi.fn() }));
 vi.mock('@zumer/snapdom', () => ({ snapdom: { toBlob } }));
 vi.mock('@lobechat/business-const', () => ({ BRANDING_NAME: 'LobeHub' }));
 
+interface Layout {
+  display?: string;
+  html: string;
+  inner?: string;
+  /** The top, or the top and height, of each rectangle */
+  lines: (number | [number, number])[];
+  next?: string;
+  overflow?: string;
+  wide?: boolean;
+  wrap: string;
+}
+
+// happy-dom has no layout, so both widths are 0 unless they are set here.
+const setWidth = (node: Element, scrollWidth: number) => {
+  Object.defineProperties(node, {
+    clientWidth: { value: 320 },
+    scrollWidth: { value: scrollWidth },
+  });
+};
+
+const getPlugin = async () => {
+  toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+  await getImageUrl({ imageType: ImageType.PNG });
+  return toBlob.mock.calls[0][1].plugins[0];
+};
+
+// SnapDOM maps clones back to live nodes, including each inline child.
+const mapNodes = (copy: Element, preview: Element) => {
+  const live = preview.querySelectorAll('*');
+  return new Map([...copy.querySelectorAll('*')].map((node, i) => [node, live[i]]));
+};
+
 describe('image export text wrapping', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -14,403 +46,282 @@ describe('image export text wrapping', () => {
     document.body.replaceChildren();
   });
 
-  const exportParagraph = async (html: string, rects: (range: Range) => DOMRect[]) => {
+  it('adds no horizontal scrollbar to a box that fits in the preview', async () => {
     document.body.innerHTML =
-      '<div id="preview"><article class="lobe-markdown">' + html + '</article></div>';
-    const preview = document.querySelector('#preview')!;
-    // happy-dom has no layout engine.
-    for (const element of preview.querySelectorAll<HTMLElement>(
-      'p, strong, bdi, bdo, br, span, em, a, code',
-    )) {
-      element.style.writingMode = 'horizontal-tb';
-      if (!element.style.display) element.style.display = element.matches('p') ? 'block' : 'inline';
-    }
-    const initial = preview.outerHTML;
-    const clone = preview.cloneNode(true) as HTMLElement;
-    const live = [...preview.querySelectorAll('*')];
-    const copies = [...clone.querySelectorAll('*')];
-    const nodeMap = new Map(copies.map((node, i) => [node, live[i]]));
-    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-      return rects(this) as unknown as DOMRectList;
-    });
-    toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
-    await getImageUrl({ imageType: ImageType.PNG });
-    const { plugins } = toBlob.mock.calls[0][1];
-    plugins[0].beforeRender({ nodeMap });
-    expect(preview.outerHTML).toBe(initial);
-    return clone.querySelector('p')!;
-  };
-
-  it('fits the whole run including its final punctuation to the preview width', async () => {
-    const value = 'Export acceptance sample: one short line and one readable paragraph.';
-    const copy = await exportParagraph(`<p>${value}</p>`, () => [
-      new DOMRect(386.65625, 88, 460.34375, 16),
-    ]);
-    const text = copy.querySelector('svg text')!;
-    expect(text.textContent).toBe(value);
-    expect(text.getAttribute('textLength')).toBe('460.34375');
-    expect(text.getAttribute('lengthAdjust')).toBe('spacingAndGlyphs');
-    expect(copy.querySelector('svg')!.style.width).toBe('460.34375px');
-  });
-
-  it('measures inline runs separately and preserves spaces and markup', async () => {
-    const copy = await exportParagraph('<p>A <strong>short</strong> line!</p>', (range) => {
-      const node = range.commonAncestorContainer;
-      const widths: Record<string, number> = { 'A ': 12, 'short': 35, ' line!': 28 };
-      return [new DOMRect(0, 0, widths[node.textContent!] ?? 75, 16)];
-    });
-    expect(copy.textContent).toBe('A short line!');
-    expect([...copy.querySelectorAll('text')].map((t) => t.getAttribute('textLength'))).toEqual([
-      '12',
-      '35',
-      '28',
-    ]);
-    expect(copy.querySelector('strong text')?.textContent).toBe('short');
-  });
-
-  it('keeps explicit and blank lines in pre-wrapped text', async () => {
-    const value = 'First  line.\n\nLast line!';
-    const copy = await exportParagraph(`<p style="white-space:pre-wrap">${value}</p>`, (range) => {
-      if (range.commonAncestorContainer instanceof Text)
-        return [new DOMRect(0, 0, range.startOffset ? 53 : 62, 16)];
-      return [new DOMRect(0, 0, 62, 16), new DOMRect(0, 40, 53, 16)];
-    });
-    expect(copy.textContent).toBe(value);
-    expect([...copy.querySelectorAll('text')].map((node) => node.textContent)).toEqual([
-      'First  line.',
-      'Last line!',
-    ]);
-  });
-
-  it('keeps a soft break inside an unspaced sentence without guessing at words', async () => {
-    const first = new DOMRect(0, 0, 28, 16);
-    const last = new DOMRect(0, 20, 18, 16);
-    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
-      return this.startOffset < 2 ? first : last;
-    });
-    const copy = await exportParagraph('<p>가나다!</p>', () => [first, last]);
-    expect(
-      [...copy.querySelectorAll('text')].map((node) => [
-        node.textContent,
-        node.getAttribute('textLength'),
-      ]),
-    ).toEqual([
-      ['가나', '28'],
-      ['다!', '18'],
-    ]);
-    expect(copy.querySelectorAll('br')).toHaveLength(1);
-    expect(copy.style.whiteSpace).not.toBe('nowrap');
-  });
-
-  it('uses the union of bidi fragments that share a line', async () => {
-    const copy = await exportParagraph('<p>First שלום!</p>', () => [
-      new DOMRect(20, 0, 39, 16),
-      new DOMRect(58, 0, 36.25, 16),
-    ]);
-    expect(copy.querySelectorAll('text')).toHaveLength(1);
-    expect(copy.querySelector('text')?.getAttribute('textLength')).toBe('74.25');
-    expect(copy.querySelector('br')).toBeNull();
-  });
-
-  it('fits styled bidi text once, without counting the intervening bold run twice', async () => {
-    const p = await exportParagraph(
-      '<p>Hi שלום <strong style="font-weight:700">עולם</strong></p>',
-      (range) =>
-        range.commonAncestorContainer.textContent === 'עולם'
-          ? [new DOMRect(24, 0, 38, 16)]
-          : [new DOMRect(2, 0, 22, 16), new DOMRect(62, 0, 44.5, 16)],
-    );
-    const lines = p.querySelectorAll('text');
-    expect(lines).toHaveLength(1);
-    expect(lines[0].textContent).toBe('Hi שלום עולם');
-    expect(lines[0].getAttribute('textLength')).toBe('104.5');
-    const span = lines[0].querySelector('tspan')!;
-    expect(span.textContent).toBe('עולם');
-    expect(span.style.fontWeight).toBe('700');
-    // WebKit can return a blank first raster when a webfont is embedded.
-    expect(toBlob.mock.calls[0][1].embedFonts).not.toBe(true);
-  });
-
-  it.each(['code', 'a', 'span'])(
-    'preserves a boxed %s in mixed text, including the space on each side',
-    async (tag) => {
-      const css =
-        'background-color:rgb(240,240,240);border:1px solid gray;padding:1.4px 5.6px;margin:0 3.5px';
-      const p = await exportParagraph(
-        '<p>Use <' + tag + ' style="' + css + '">foo</' + tag + '> today. שלום</p>',
-        (range) => {
-          const node = range.commonAncestorContainer;
-          if (node instanceof Text && node.data === 'foo') return [new DOMRect(47, 0, 26, 16)];
-          return [new DOMRect(0, 0, 34, 16)];
-        },
-      );
-      const inline = p.querySelector<HTMLElement>(tag + '[style*="padding"]')!;
-      expect(inline.style.backgroundColor).toBe('rgb(240, 240, 240)');
-      expect(inline.style.borderLeftWidth).toBe('1px');
-      expect(inline.style.paddingRight).toBe('5.6px');
-      expect(inline.style.marginLeft).toBe('3.5px');
-      expect(inline.querySelector('text')?.getAttribute('textLength')).toBe('26');
-      expect(p.textContent).toBe('Use foo today. שלום');
-    },
-  );
-
-  it('keeps the inline link icon and fitted text on the same line', async () => {
-    const p = await exportParagraph(
-      '<p>שלום <a><span style="display:inline-flex"><svg width="14"></svg></span>docs</a>!</p>',
-      () => [new DOMRect(0, 0, 30, 16)],
-    );
-    expect(p.querySelector('a svg[width="14"]')).not.toBeNull();
-    expect(p.querySelector('a text')?.textContent).toBe('docs');
-    expect(p.querySelector('br')).toBeNull();
-  });
-
-  it('does not repeat the side padding when code crosses a soft wrap', async () => {
-    const p = await exportParagraph(
-      '<p>שלום <code style="padding-inline: 6px">abcdef</code></p>',
-      (range) => {
-        const node = range.commonAncestorContainer;
-        if (!(node instanceof Text) || node.data !== 'abcdef') return [new DOMRect(0, 0, 34, 16)];
-        const first = new DOMRect(40, 0, 21, 16);
-        const last = new DOMRect(0, 24, 23, 16);
-        if (range.endOffset <= 3) return [first];
-        return range.startOffset >= 3 ? [last] : [first, last];
-      },
-    );
-    const parts = p.querySelectorAll('code');
-    expect([...parts].map((el) => el.textContent)).toEqual(['abc', 'def']);
-    expect(parts[0].style.getPropertyValue('padding-inline-end')).toMatch(/^0(px)?$/);
-    expect(parts[1].style.getPropertyValue('padding-inline-start')).toMatch(/^0(px)?$/);
-    expect(p.querySelectorAll('br')).toHaveLength(1);
-  });
-
-  it('keeps a leading RTL isolate inside an LTR line, including nested emphasis', async () => {
-    const p = await exportParagraph(
-      '<p><bdi dir="auto" style="direction:rtl;unicode-bidi:isolate">שלום <strong>עולם</strong></bdi> 123!</p>',
-      () => [new DOMRect(14, 0, 118, 16)],
-    );
-    const text = p.querySelector('text')!;
-    expect(text.getAttribute('x')).toBe('50%');
-    expect(text.style.textAnchor).toBe('middle');
-    expect(text.textContent).toBe('שלום עולם 123!');
-    expect(text.querySelector('tspan')?.style.direction).toBe('rtl');
-    expect(text.querySelector('tspan tspan')?.textContent).toBe('עולם');
-  });
-
-  it('retains soft wraps, hard breaks and inline styling on both lines', async () => {
-    const first = new DOMRect(0, 0, 62, 16);
-    const second = new DOMRect(0, 22, 42, 16);
-    const last = new DOMRect(0, 44, 28, 16);
-    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
-      return this.startOffset < 6 ? first : second;
-    });
-    const p = await exportParagraph('<p>Hi <strong>مرحبا بالعالم</strong><br>42!</p>', (range) => {
-      const node = range.commonAncestorContainer;
-      if (!(node instanceof Text)) return [first, second, last];
-      if (node.data === 'Hi ') return [new DOMRect(0, 0, 18, 16)];
-      return node.data === '42!' ? [last] : [new DOMRect(18, 0, 44, 16), second];
-    });
-    expect(
-      [...p.querySelectorAll('text')].map((t) => [t.textContent, t.getAttribute('textLength')]),
-    ).toEqual([
-      ['Hi مرحبا ', '62'],
-      ['بالعالم', '42'],
-      ['42!', '28'],
-    ]);
-    expect(p.querySelectorAll('tspan')).toHaveLength(2);
-    expect(p.querySelectorAll('br')).toHaveLength(2);
-  });
-
-  it.each(['ltr', 'auto'])(
-    'keeps the last word fitted for a tight dir=%s paragraph',
-    async (dir) => {
-      const p = await exportParagraph(
-        '<p dir="' + dir + '">Please share the final version with the whole team!</p>',
-        () => [new DOMRect(0, 0, 312.5, 16)],
-      );
-      expect(p.querySelector('text')?.getAttribute('textLength')).toBe('312.5');
-      expect(p.textContent).toMatch(/team!$/);
-      expect(toBlob.mock.calls[0][1].embedFonts).not.toBe(true);
-    },
-  );
-
-  it('does not drop a non-text attachment from a mixed paragraph', async () => {
-    const p = await exportParagraph('<p>Hi שלום <img alt="icon"><strong>עולם</strong></p>', () => [
-      new DOMRect(0, 0, 128, 16),
-    ]);
-    expect(p.querySelector('img')?.alt).toBe('icon');
-    expect(p.querySelector('strong')?.textContent).toBe('עולם');
-    expect(p.querySelector('text')).toBeNull();
-  });
-
-  it('keeps a direction control with zero advance on each side of styled text', async () => {
-    const value = '\u2067ABC 123\u2069';
-    const p = await exportParagraph('<p>\u2067<strong>ABC 123</strong>\u2069</p>', (range) => {
-      const el = range.commonAncestorContainer;
-      if (el instanceof Text && el.data.length === 1) return [new DOMRect(0, 0, 0, 18)];
-      return [new DOMRect(0, 0, 54, 18)];
-    });
-    expect(p.querySelector('text')?.textContent).toBe(value);
-    expect(p.querySelector('text')?.getAttribute('textLength')).toBe('54');
-  });
-
-  it('preserves list markers and fits the two levels independently', async () => {
-    document.body.innerHTML =
-      '<div id="preview"><ul><li>Hi שלום <strong>עולם</strong><ol><li>Hi مرحبا <strong>بالعالم</strong></li></ol></li></ul></div>';
-    const preview = document.querySelector<HTMLElement>('#preview')!;
-    const original = [...preview.querySelectorAll<HTMLElement>('*')];
-    for (const node of original) {
-      node.style.display = node.matches('strong') ? 'inline' : 'block';
-      node.style.writingMode = 'horizontal-tb';
-    }
-    const clone = preview.cloneNode(true) as HTMLElement;
-    const nodeMap = new Map([...clone.querySelectorAll('*')].map((el, i) => [el, original[i]]));
-    clone
-      .querySelector('li')!
-      .insertAdjacentHTML('afterbegin', '<span data-snapdom-pseudo="::before">-</span>');
-    vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
-      new DOMRect(0, 0, 90, 17),
-    ] as unknown as DOMRectList);
-    toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
-    await getImageUrl({ imageType: ImageType.PNG });
-    toBlob.mock.calls[0][1].plugins[0].beforeRender({ nodeMap });
-    expect(clone.querySelector('li')!.firstElementChild?.textContent).toBe('-');
-    expect([...clone.querySelectorAll('text')].map((t) => t.textContent)).toEqual([
-      'Hi שלום עולם',
-      'Hi مرحبا بالعالم',
-    ]);
-    expect(preview.querySelector('svg')).toBeNull();
-  });
-  it('ignores a collapsed space after inline code on the preceding line', async () => {
-    const copy = await exportParagraph('<p><code>api()</code> End of the sentence.</p>', (range) =>
-      range.commonAncestorContainer instanceof Text
-        ? [new DOMRect(278, 0, 0, 16), new DOMRect(0, 20, 131, 16)]
-        : [new DOMRect(223, 0, 55, 16), new DOMRect(0, 20, 131, 16)],
-    );
-    expect(copy.querySelector('text')?.getAttribute('textLength')).toBe('131');
-    expect(copy.textContent).toBe('api() End of the sentence.');
-    expect(copy.querySelector('br')).toBeNull();
-  });
-
-  it('groups same-line fragments even when the next line has overlapping ink', async () => {
-    const first = new DOMRect(4, 0, 12, 19);
-    const last = new DOMRect(4, 15, 32, 19);
-    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
-      return this.startOffset < 3 ? first : last;
-    });
-    const copy = await exportParagraph('<p>가나 다라!</p>', () => [
-      first,
-      new DOMRect(16, 0, 18, 19),
-      last,
-    ]);
-    expect(
-      [...copy.querySelectorAll('text')].map((t) => [t.textContent, t.getAttribute('textLength')]),
-    ).toEqual([
-      ['가나 ', '30'],
-      ['다라!', '32'],
-    ]);
-    expect(copy.closest('article')?.style.overflow).toBe('visible clip');
-  });
-
-  it('starts right-to-left text at the right edge of the measured run', async () => {
-    const copy = await exportParagraph('<p style="direction:rtl;">שלום!</p>', () => [
-      new DOMRect(0, 0, 42, 16),
-    ]);
-    expect(copy.querySelector('text')?.getAttribute('x')).toBe('100%');
-    expect(copy.textContent).toBe('שלום!');
-  });
-
-  it('retains column widths when breaking the text into fixed lines', async () => {
-    document.body.innerHTML =
-      '<table id="preview"><thead><tr><th>Name</th><th>Status</th></tr></thead><tbody><tr><td>First name</td><td></td></tr></tbody></table>';
-    const preview = document.querySelector('#preview')!;
-    const clone = preview.cloneNode(true) as HTMLElement;
-    const cells = [...preview.querySelectorAll<HTMLElement>('th, td')];
-    const copies = [...clone.querySelectorAll<HTMLElement>('th, td')];
-    // Simulate widths computed from table layout, absent on the clone.
-    const widths = ['126.859px', '221.141px', '126.859px', '221.141px'];
-    for (const [i, cell] of cells.entries()) cell.style.width = widths[i];
-    toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
-    await getImageUrl({ imageType: ImageType.PNG });
-    const { plugins } = toBlob.mock.calls[0][1];
-    plugins[0].beforeRender({ nodeMap: new Map(copies.map((node, i) => [node, cells[i]])) });
-    expect(copies.map((n) => n.style.width)).toEqual(widths);
-  });
-
-  it('hides only new table scrollbars on the clone', async () => {
-    document.body.innerHTML =
-      '<div id="preview"><div class="lobe-editor-table-scroll-wrapper"><table></table></div><table></table></div>';
+      '<div id="preview">' + '<div style="overflow-x:auto"></div>'.repeat(2) + '<div></div></div>';
     const preview = document.querySelector('#preview')!;
     const live = [...preview.querySelectorAll<HTMLElement>('*')];
-    const copies = live.map((node) => node.cloneNode(false) as HTMLElement);
-    Object.defineProperty(live[2], 'scrollWidth', { value: 400 });
-    toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+    const copy = preview.cloneNode(true) as HTMLElement;
+    [320, 321, 320].forEach((width, i) => setWidth(live[i], width));
 
-    await getImageUrl({ imageType: ImageType.PNG });
-    const { plugins } = toBlob.mock.calls[0][1];
-    plugins[0].beforeRender({ nodeMap: new Map(copies.map((node, i) => [node, live[i]])) });
+    const plugin = await getPlugin();
+    plugin.beforeClone({ element: preview });
+    plugin.afterClone({ nodeMap: mapNodes(copy, preview) });
 
-    const scrollbar = (node: HTMLElement) => node.style.getPropertyValue('scrollbar-width');
-    expect(copies.map(scrollbar)).toEqual(['none', 'none', '']);
-    expect(live.map(scrollbar)).toEqual(['', '', '']);
+    const copies = [...copy.querySelectorAll<HTMLElement>('*')];
+    expect(copies.map((node) => node.style.overflowX)).toEqual(['hidden', 'auto', '']);
+    expect(live.map((node) => node.style.overflowX)).toEqual(['auto', 'auto', '']);
   });
 
   it.each([
+    { left: 68, overflow: 'hidden' },
+    { left: 68, overflow: 'hidden', text: true },
+    { left: 304, overflow: 'hidden', direction: 'rtl' },
+    {
+      left: 120,
+      overflow: 'hidden',
+      style: 'border-inline-start-width:40px;border-inline-start-style:solid',
+    },
+    { left: 120, overflow: 'hidden', style: 'border-radius:0px 12px' },
+    { left: 99, overflow: 'visible clip' },
+    { left: 304, overflow: 'visible clip' },
+    { left: 68, overflow: 'visible clip', width: 0 },
+    { left: 68, overflow: 'visible clip', direction: 'rtl' },
+  ])(
+    'sets overflow to "$overflow" for content at $left px, direction $direction',
+    async ({ left, overflow, direction = 'ltr', style = '', text, width = 28 }) => {
+      document.body.innerHTML = `<div id="preview"><div class="lobe-markdown" style="overflow:hidden;direction:${direction};${style}"><p>Name</p></div></div>`;
+      const preview = document.querySelector('#preview')!;
+      const body = preview.querySelector('.lobe-markdown')!;
+      vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 200, 40));
+      const copy = preview.cloneNode(true) as HTMLElement;
+      const hidden = text ? Range.prototype : preview.querySelector('p')!;
+      vi.spyOn(hidden, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 0, width, 16));
+
+      const plugin = await getPlugin();
+      plugin.beforeClone({ element: preview });
+      plugin.afterClone({ nodeMap: mapNodes(copy, preview) });
+
+      const markdown = copy.querySelector<HTMLElement>('.lobe-markdown')!;
+      expect(markdown.style.overflow).toBe(overflow);
+      expect(copy.querySelector('p')!.style.whiteSpace).toBe('nowrap');
+    },
+  );
+
+  it.each([
+    { grows: true },
+    { grows: true, row: 'flex-direction:row-reverse' },
+    { grows: true, label: 'display:flex' },
+    { grows: true, label: 'min-width:0px' },
+    { grows: true, next: '<b><i>Tag</i></b> <!-- note --> <svg><path></path></svg>' },
+    { grows: true, inner: '<ul style="display:contents">$<b><i>Tag</i></b></ul>' },
+    { grows: true, next: '<p style="position:absolute">Two lines</p>' },
+    { grows: true, next: '<p style="position:fixed">Two lines</p>' },
+    { grows: true, next: '<textarea style="display:none"></textarea>' },
+    { label: 'min-width:120px' },
+    { label: 'overflow-x:hidden;text-overflow:ellipsis' },
+    { width: 321 },
+    { row: 'flex-wrap:wrap' },
+    { row: 'display:block' },
+    { row: 'flex-direction:column', next: '<p>Two lines</p>' },
+    { inner: '<div>$</div>', next: '<b><i>Tag</i></b>' },
+    { inner: '<ul>$<p>Two lines</p></ul>' },
+    { inner: '<div>$</div>', row: 'display:grid', next: '<b><i>Tag</i></b>' },
+    { wrap: '', next: 'Bare text' },
+    { wrap: '', next: '<textarea></textarea>' },
+    { wrap: '', next: '<div><textarea></textarea></div>' },
+    { wrap: '', next: '<p>Two lines</p>' },
+    { wrap: '', next: '<p>Two lines</p>', row: 'flex-wrap:wrap' },
+    { wrap: '', next: '<p>Two lines</p>', inner: '<ol><li><div>$</div></li></ol>' },
+    { wrap: '', next: '<p>Two lines</p>', inner: '<div>$</div>', row: 'display:grid' },
+    { wrap: '', inner: '<ul style="display:contents">$<p>Two lines</p></ul>' },
+    { wrap: '', row: 'display:grid' },
+    { wrap: '', row: 'display:grid', inner: '<ul style="display:contents">$</ul>' },
+    { wrap: '', label: 'display:contents' },
+    { wrap: '', label: 'display:inline-block', row: 'display:block' },
+  ])(
+    'handles the label "$label" in "$inner" of the row "$row" next to "$next"',
+    async ({ grows, inner = '$', label, next, row, width = 320, wrap = 'nowrap' }) => {
+      // happy-dom leaves these defaults empty.
+      const name = `<div id="name" style="min-width:auto;overflow-x:visible;${label ?? ''}">Name</div>`;
+      // Layout around the preview is not part of the image.
+      document.body.innerHTML = `<div style="display:flex;flex-direction:row"><div id="preview"><div style="display:flex;flex-direction:row;flex-wrap:nowrap;${row ?? ''}">${inner.replace('$', name)}${next ?? ''}</div></div><p>Two lines</p></div>`;
+      const preview = document.querySelector('#preview')!;
+      const live = preview.querySelector<HTMLElement>('#name')!;
+      vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+        const lines = /^(p|svg|ul)$/i.test(this.startContainer.nodeName) ? [0, 20] : [0];
+        return lines.map((y) => new DOMRect(0, y, 60, 16)) as unknown as DOMRectList;
+      });
+      const clone = preview.cloneNode(true) as Element;
+      const copy = clone.querySelector<HTMLElement>('#name')!;
+      const original = preview.outerHTML;
+      setWidth(live, width);
+
+      const plugin = await getPlugin();
+      plugin.beforeClone({ element: preview });
+      plugin.afterClone({ nodeMap: mapNodes(clone, preview) });
+
+      expect(copy.style.whiteSpace).toBe(wrap);
+      expect(copy.style.minWidth).toBe(grows ? 'max-content' : live.style.minWidth);
+      expect(copy.style.getPropertyPriority('min-width')).toBe(grows ? 'important' : '');
+      expect(preview.outerHTML).toBe(original);
+      expect(copy.innerHTML).toBe(live.innerHTML);
+      copy.replaceWith(live.cloneNode(true));
+      expect(clone.outerHTML).toBe(original);
+    },
+  );
+
+  it.each<Layout>([
     { html: '<div>Plain label</div>', lines: [0], wrap: 'nowrap' },
     { html: '<p>One <strong>line</strong></p>', lines: [0, 1, 0], wrap: 'nowrap' },
     { html: '<blockquote>Use <code>foo</code></blockquote>', lines: [0, 2, 2], wrap: 'nowrap' },
     { html: '<table><tr><th>A <code>b</code></th></tr></table>', lines: [0, 2, 2], wrap: 'nowrap' },
     { html: '<table><tr><td>A <code>b</code></td></tr></table>', lines: [0, 2, 2], wrap: 'nowrap' },
-    { html: '<h2>Using <code>foo</code></h2>', lines: [0, 2, 2], wrap: 'nowrap' },
+    ...[1, 2, 3, 4, 5, 6].map((level) => ({
+      html: `<h${level}>Using <code>foo</code></h${level}>`,
+      lines: [0, 2, 2],
+      wrap: 'nowrap',
+    })),
     { html: '<ul><li><strong>Status</strong>: ok</li></ul>', lines: [0, 0, 1], wrap: 'nowrap' },
     { html: '<p style="white-space:pre-wrap">Two  spaces</p>', lines: [0], wrap: 'pre' },
+    ...['pre', 'break-spaces', 'break-spaces nowrap'].map((mode) => ({
+      html: `<p>Keep <code style="white-space:${mode}">a  b</code></p>`,
+      lines: [0, 2],
+      wrap: 'nowrap',
+      inner: 'pre',
+    })),
+    {
+      html: '<p>Keep <code style="white-space:normal">a b</code></p>',
+      lines: [0, 2],
+      wrap: 'nowrap',
+    },
     { html: '<ol><li><strong>Status</strong>: pending</li></ol>', lines: [0, 0, 20], wrap: '' },
     { html: '<p>A <strong>longer</strong> paragraph</p>', lines: [0, 0, 20], wrap: '' },
     { html: '<p>Line<br>break</p>', lines: [0, 0, 20], wrap: '' },
+    {
+      html: '<p>Tall<br>low</p>',
+      lines: [
+        [0, 20],
+        [20, 16],
+      ],
+      wrap: '',
+    },
+    { html: '<ul><li style="display:grid">One <b>cell</b></li></ul>', lines: [0, 0], wrap: '' },
+    { html: '<blockquote><b style="display:grid">Cell</b></blockquote>', lines: [0], wrap: '' },
     { html: '<p>First</p><p>Second</p>', lines: [0], wrap: 'nowrap' },
-    { html: '<p>Empty <span></span> run</p>', lines: [0, null, 0], wrap: 'nowrap' },
-    { html: '<p>Hidden</p>', lines: [], wrap: '' },
-  ])('keeps the preview layout of $html on the clone only', async ({ html, lines, wrap }) => {
-    // A message may include context above the Markdown body.
-    document.body.innerHTML =
-      '<div id="preview"><header>Context</header><div class="lobe-markdown">' +
-      html +
-      '</div></div>';
-    const preview = document.querySelector<HTMLElement>('#preview')!;
-    // happy-dom leaves the default display of inline elements empty.
-    for (const child of preview.querySelectorAll<HTMLElement>('strong, code, span')) {
-      child.style.display = 'inline';
-    }
-    const original = preview.outerHTML;
-    const copy = preview.cloneNode(true) as HTMLElement;
-    const source = preview.querySelector('.lobe-markdown :is(div, p, h2, li, blockquote, th, td)')!;
-    const clones = [...copy.querySelectorAll<HTMLElement>('*')];
-    const live = [...preview.querySelectorAll('*')];
-    // SnapDOM maps clones back to live nodes, including each inline child.
-    const nodeMap = new Map(clones.map((node, i) => [node, live[i]]));
-    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-      const rows =
-        this.commonAncestorContainer === source
-          ? lines
-          : source.contains(this.commonAncestorContainer)
-            ? [0]
-            : [0, 20];
-      return rows.map(
-        (y) => new DOMRect(0, y ?? 0, 60, y === null ? 0 : 16),
-      ) as unknown as DOMRectList;
-    });
-    toBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+    { html: '<p>First</p><p>Also one line</p>', lines: [0], wrap: 'nowrap', next: 'nowrap' },
+    { html: '<p>Empty <span></span> run</p>', lines: [0, [0, 0], 0], wrap: 'nowrap' },
+    { html: '<div>Generic <span>row</span></div>', lines: [0, 0], wrap: '' },
+    { html: '<p>Hidden</p>', lines: [], wrap: 'nowrap', display: 'none' },
+    { html: '<table><tr><th>Name</th><td></td></tr></table>', lines: [0], wrap: 'nowrap' },
+    { html: '<table><tr><th>Name</th><td>Wrapped cell</td></tr></table>', lines: [0], wrap: '' },
+    { html: '<table><tr><td><p>Name</p></td><th>Wrapped</th></tr></table>', lines: [0], wrap: '' },
+    { html: '<table><tr><td>Name</td><td><img></td></tr></table>', lines: [0], wrap: '' },
+    {
+      html: '<blockquote><table><tr><td>Name</td><td><img></td></tr></table></blockquote>',
+      lines: [0],
+      wrap: '',
+    },
+    {
+      html: '<ul><li><table><tr><td>Name</td><td><img></td></tr></table></li></ul>',
+      lines: [0],
+      wrap: '',
+    },
+    {
+      html: '<blockquote><table><tr><td>Name</td></tr></table></blockquote>',
+      lines: [0],
+      wrap: 'nowrap',
+    },
+    { html: '<ul><li>Note <textarea>Long</textarea></li></ul>', lines: [0, 0], wrap: '' },
+    { html: '<p style="writing-mode:vertical-rl">Two lines</p>', lines: [0, 0], wrap: '' },
+    {
+      html: '<blockquote><p style="writing-mode:sideways-lr">Two lines</p></blockquote>',
+      lines: [0, 0],
+      wrap: '',
+    },
+    { html: '<p>Near a wide formula</p>', lines: [0], wrap: 'nowrap', wide: true },
+    { html: '<p>AAAA <b style="display:contents">BB</b></p>', lines: [0, 20], wrap: '' },
+    { html: '<p style="display:inline">Part</p>', lines: [0], wrap: '' },
+    { html: '<p style="display:contents">Part</p>', lines: [0], wrap: '' },
+    { html: '<p>One line</p><table><tr><td>Wrapped</td></tr></table>', lines: [0], wrap: 'nowrap' },
+    { html: '<p>Name</p>', lines: [0], wrap: 'nowrap', overflow: 'hidden auto' },
+    // Small text at the bottom of a tall line is on the same line.
+    {
+      html: '<p>Tall <span>low</span></p>',
+      lines: [
+        [0, 40],
+        [30, 8],
+      ],
+      wrap: 'nowrap',
+    },
+    // Each line overlaps the next one, but not the last.
+    {
+      html: '<p>Three <span>lines</span></p>',
+      lines: [
+        [0, 8],
+        [3, 10],
+        [6, 12],
+      ],
+      wrap: '',
+    },
+    // The lines overlap each other. The box of the inner element and a small icon are on both.
+    {
+      html: '<blockquote><span>Two lines</span></blockquote>',
+      lines: [
+        [0, 50],
+        [24, 2],
+        [-1, 27],
+        [24, 27],
+      ],
+      wrap: '',
+    },
+  ])(
+    'keeps the layout of $html',
+    async ({ html, lines, wrap, inner = wrap, wide, display, overflow = 'hidden', next = '' }) => {
+      // A message may include context above the Markdown body.
+      document.body.innerHTML =
+        '<div id="preview"><header>Context</header><div class="lobe-markdown">' +
+        html +
+        '</div></div>';
+      const preview = document.querySelector<HTMLElement>('#preview')!;
+      // happy-dom leaves the default display of inline elements empty.
+      for (const child of preview.querySelectorAll<HTMLElement>('strong, code, span')) {
+        child.style.display = 'inline';
+      }
+      const body = preview.querySelector<HTMLElement>('.lobe-markdown')!;
+      body.style.overflow = overflow;
+      if (display) body.style.display = display;
+      setWidth(body, wide ? 321 : 320);
+      const original = preview.outerHTML;
+      const copy = preview.cloneNode(true) as HTMLElement;
+      const source = preview.querySelector(
+        '.lobe-markdown :is(div, p, h1, h2, h3, h4, h5, h6, li, blockquote, th, td)',
+      )!;
+      const clones = [...copy.querySelectorAll<HTMLElement>('*')];
+      const live = [...preview.querySelectorAll('*')];
+      let reading = false;
+      vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+        const node = this.commonAncestorContainer;
+        const other = node.textContent ? (next ? [0] : [0, 20]) : [];
+        const rows = node === source ? lines : source.contains(node) ? [0] : other;
+        // Everything wraps before and after the hook, so a measurement at another time fails.
+        return (reading ? rows : [0, 20]).map((row) => {
+          const [y, height] = Array.isArray(row) ? row : [row, 16];
+          return new DOMRect(0, y, 60, height);
+        }) as unknown as DOMRectList;
+      });
 
-    await getImageUrl({ imageType: ImageType.PNG });
-    const { plugins } = toBlob.mock.calls[0][1];
-    plugins[0].beforeRender({ nodeMap });
+      const plugin = await getPlugin();
+      reading = true;
+      plugin.beforeClone({ element: preview });
+      reading = false;
+      plugin.afterClone({ nodeMap: mapNodes(copy, preview) });
 
-    const markdown = copy.querySelector<HTMLElement>('.lobe-markdown')!;
-    const block = clones[live.indexOf(source)];
-    const inline = block.firstElementChild as HTMLElement | null;
-    expect(block.style.whiteSpace).toBe(wrap);
-    if (inline) expect(inline.style.whiteSpace).toBe(wrap);
-    expect((block.nextElementSibling as HTMLElement | null)?.style.whiteSpace ?? '').toBe('');
-    expect(markdown.style.overflow).toBe(wrap ? 'visible clip' : '');
-    expect(preview.outerHTML).toBe(original);
-  });
+      const markdown = copy.querySelector<HTMLElement>('.lobe-markdown')!;
+      const block = clones[live.indexOf(source)];
+      const inline = [...block.querySelectorAll<HTMLElement>('*')];
+      expect(block.style.whiteSpace).toBe(wrap);
+      expect(inline.map((node) => node.style.whiteSpace)).toEqual(inline.map(() => inner));
+      expect((block.nextElementSibling as HTMLElement | null)?.style.whiteSpace ?? '').toBe(next);
+      expect(copy.querySelector('header')!.style.whiteSpace).toBe(next);
+      const overhang = wrap && !wide && overflow === 'hidden';
+      expect(markdown.style.overflow).toBe(overhang ? 'visible clip' : overflow);
+      expect(markdown.style.display).toBe(display ?? (overhang ? 'flow-root' : ''));
+      expect([...copy.querySelectorAll('*')].map((node) => node.tagName)).toEqual(
+        live.map((node) => node.tagName),
+      );
+      expect(copy.textContent).toBe(preview.textContent);
+      expect(preview.outerHTML).toBe(original);
+    },
+  );
 });
