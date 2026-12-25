@@ -61,7 +61,7 @@ The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN
 
 The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all, and this service cannot work. Do not expose the port. What it serves, and to whom, is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts).
 
-The main server signs internal tokens itself. `OIDC_SERVICE_TOKEN_TYPES` there lists the types that this service signs instead, such as `device-exec,tunnel-access`, so that they can move one at a time. The names are in [`oidc/tokens/types.go`](oidc/tokens/types.go). Taking a name out of the list goes back at once, since the keys and the claims are the same. Move `lobe-internal-call` only when `INTERNAL_JWT_EXPIRATION` there is at most a day: the service refuses to issue a longer one.
+This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
 
 To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for ten minutes, so that whoever checks tokens has it. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired.
 

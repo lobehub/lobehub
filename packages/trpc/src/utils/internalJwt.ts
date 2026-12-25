@@ -92,7 +92,7 @@ let reused: { expiresAt: number; issuedAt: number; token: string } | undefined;
 export const signInternalJWT = async (): Promise<string> => {
   const issue = () =>
     issueToken('lobe-internal-call', { expires: authEnv.INTERNAL_JWT_EXPIRATION });
-  if (!isIssuedByOidcService('lobe-internal-call')) return issue();
+  if (!isIssuedByOidcService()) return issue();
 
   if (reused && Date.now() < (reused.issuedAt + reused.expiresAt) / 2) return reused.token;
   const issuedAt = Date.now();
