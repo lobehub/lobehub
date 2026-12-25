@@ -13,6 +13,11 @@ tags:
 
 # 在 Claude Code、Cursor 和 Codex 中使用 LobeHub（MCP）
 
+<Callout type="info">
+  **即将推出**（[#25767](https://github.com/lobehub/lobehub/pull/25767)）。MCP Server 尚未上线
+  LobeHub Cloud，在此之前 `https://mcp.lobehub.com/mcp` 还不能按本文使用。
+</Callout>
+
 **LobeHub 本身就是一个 MCP 服务。** 任何支持 Streamable HTTP 的 [Model Context Protocol](https://modelcontextprotocol.io) 客户端 —— Claude Code、Cursor、Codex 等 —— 都可以连接它，使用你在 LobeHub 中的助理、对话和文件：
 
 ```plaintext
@@ -106,7 +111,7 @@ claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
 | `read_file`            | 读取文件详情、下载链接和解析后的文本                        | `file:read`                |
 | `upload_file`          | 以文本上传文件，或以 base64 加 `mimeType` 上传，可选放入知识库 | `file:write`               |
 | `list_knowledge_bases` | 列出你的知识库                                   | `knowledge:read`           |
-| `list_workspaces`      | 列出你的工作区（仅限登录方式，见 [工作区](#工作区)）             | —                          |
+| `list_workspaces`      | 列出你的工作区（仅限登录方式，见 [工作区](#工作区)）             | `workspace:read`           |
 
 `write` scope 包含对应的 `read` scope。你自己的角色权限仍然生效：Key 的权限永远不会超过创建它的人。
 
