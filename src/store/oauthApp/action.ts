@@ -95,7 +95,8 @@ export class OAuthAppActionImpl {
   /** Not optimistic: until the server has it, the old address still accepts the app. */
   markIssuerMigrated = async (id: string) => {
     await oauthAppService.markIssuerMigrated(id);
-    await Promise.all([this.refreshAppDetail(id), this.refreshAppList()]);
+    // A failed refresh must not read as "the old address still works": there is no way back.
+    await Promise.allSettled([this.refreshAppDetail(id), this.refreshAppList()]);
   };
 
   refreshAppDetail = async (id: string) => {

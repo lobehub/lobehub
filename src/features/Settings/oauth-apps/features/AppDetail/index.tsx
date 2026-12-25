@@ -207,6 +207,8 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
 
   const isWebApp = detail.applicationType === 'web';
   const isDisabled = !detail.enabled;
+  // A project that starts now needs no move later: the app works with both.
+  const issuerForNewSetups = detail.nextIssuer ?? detail.issuer;
   // Relative times, matching the list rows.
   const meta = [
     t('oauthApp.detail.createdRelative', { time: dayjs(detail.createdAt).fromNow() }),
@@ -253,8 +255,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
       <IntegrationCard
         applicationType={detail.applicationType}
         clientId={detail.id}
-        // A project that starts now needs no move later: the app works with both.
-        issuer={detail.nextIssuer ?? detail.issuer}
+        issuer={issuerForNewSetups}
         name={detail.name}
       />
       <div {...stylex.props(styles.statsCard)}>
@@ -281,7 +282,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
         />
       )}
       {/* Reference material for configuring a client by hand: last, folded. */}
-      <ManualSetupCard applicationType={detail.applicationType} issuer={detail.issuer} />
+      <ManualSetupCard applicationType={detail.applicationType} issuer={issuerForNewSetups} />
     </>
   );
 
