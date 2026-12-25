@@ -30,9 +30,6 @@ export const DEFAULT_BOT_WAKE_PROVIDER = 'openai';
 export const DEFAULT_ASR_MODEL = 'gpt-4o-mini-transcribe';
 export const DEFAULT_ASR_PROVIDER = 'openai';
 
-export const DEFAULT_ONBOARDING_MODEL = 'gemini-3-flash-preview';
-export const DEFAULT_ONBOARDING_PROVIDER = 'google';
-
 /**
  * The model Acceptance review predictions judge evidence screenshots with.
  * MUST be vision-capable — a text-only model silently "accepts on missing
@@ -85,3 +82,13 @@ export const DEFAULT_VERIFY_PROVIDER = 'zhipu';
  */
 export const DEFAULT_VERIFY_PLAN_MODEL = 'deepseek-flash';
 export const DEFAULT_VERIFY_PLAN_PROVIDER = 'deepseek';
+
+/**
+ * The model every background memory write runs on, whatever model the user's agent chats with.
+ *
+ * Unset here: a self-hosted deployment may only have the agent's own provider configured, so the
+ * writer follows the agent. The cloud build sets it, so an expensive chat model is never spent on
+ * writing memories.
+ */
+export const LOCKED_MEMORY_WRITER_MODEL: { model: string; provider: string } | undefined =
+  undefined;

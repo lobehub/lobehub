@@ -23,9 +23,9 @@ describe('buildRunManifestMap', () => {
   } as any;
 
   it('omits catalog entries denied to this agent and includes eligible contextual readers', () => {
-    const reader = builtin('lobe-attachments', false).manifest;
+    const reader = builtin('builtin-attachments', false).manifest;
     const map = buildRunManifestMap(state, new Map([[reader.identifier, reader]]), []);
-    expect(Object.keys(map)).toEqual(['lobe-attachments']);
+    expect(Object.keys(map)).toEqual(['builtin-attachments']);
   });
 
   it('keeps discoverable tools so a tool activated mid-run is not treated as unknown', () => {

@@ -4,6 +4,7 @@ import { ArchiveIcon, LockIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useTaskStore } from '@/store/task';
@@ -118,20 +119,20 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   const privacyBadge =
     task.visibility === 'private' ? (
       <Tooltip title={tChat('createTask.visibility.helperPrivate', { defaultValue: 'Private' })}>
-        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={14} />
+        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={ICON_SIZE.xs} />
       </Tooltip>
     ) : null;
 
   const archivedBadge = task.archivedAt ? (
     <Tooltip title={tChat('taskList.archived')}>
-      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={14} />
+      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={ICON_SIZE.xs} />
     </Tooltip>
   ) : null;
 
   const titleRow = (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
       <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
-      <TaskStatusTag status={status} taskIdentifier={task.id} />
+      <TaskStatusTag scheduled={!!task.automationMode} status={status} taskIdentifier={task.id} />
       {privacyBadge}
       {archivedBadge}
       {hasName ? (
@@ -208,7 +209,11 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
             {assigneeNode}
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-            <TaskStatusTag status={status} taskIdentifier={task.id} />
+            <TaskStatusTag
+              scheduled={!!task.automationMode}
+              status={status}
+              taskIdentifier={task.id}
+            />
             <Text ellipsis style={{ minWidth: 0 }} weight={500}>
               {hasName ? task.name : task.identifier}
             </Text>

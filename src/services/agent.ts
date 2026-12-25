@@ -5,6 +5,7 @@ import {
   type AgentPluginMode,
   type AgentRankItem,
   type LobeAgentConfig,
+  type SharedExecutionTarget,
 } from '@lobechat/types';
 import { type PartialDeep } from 'type-fest';
 
@@ -305,6 +306,22 @@ class AgentService {
   };
 
   /**
+   * Set a public Workspace Agent's one shared execution target (applies to
+   * every member). Narrower than {@link updateAgentConfig}: members may call it
+   * under the `member` selection policy without edit access to the agent.
+   */
+  updateAgentExecutionTarget = async (
+    agentId: string,
+    target: { boundDeviceId?: string; executionTarget: SharedExecutionTarget },
+    signal?: AbortSignal,
+  ) => {
+    return lambdaClient.agent.updateAgentExecutionTarget.mutate(
+      { agentId, ...target },
+      { context: { showNotification: false }, signal },
+    );
+  };
+
+  /**
    * Update agent meta and return the updated agent data
    */
   updateAgentMeta = async (agentId: string, meta: AgentMetaUpdate, signal?: AbortSignal) => {
@@ -382,6 +399,12 @@ class AgentService {
   updateAgentPinned = async (agentId: string, pinned: boolean) => {
     return lambdaClient.agent.updateAgentPinned.mutate({ id: agentId, pinned });
   };
+
+  /** The platform agents this deployment offers; empty in the open-source build. */
+  listPlatformAgents = async () => lambdaClient.agent.listPlatformAgents.query();
+
+  /** Add a platform agent to the current scope; returns the existing one when already added. */
+  addPlatformAgent = async (id: string) => lambdaClient.agent.addPlatformAgent.mutate({ id });
 
   /**
    * Duplicate an agent.

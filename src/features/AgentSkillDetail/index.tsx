@@ -11,6 +11,7 @@ import MarketSkillIcon from '@/components/MarketSkillIcon';
 import PublishedTime from '@/components/PublishedTime';
 import { ArticleSkeleton } from '@/components/Skeleton';
 import SkillAvatar from '@/components/SkillAvatar';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import FileTree, { FileTreeSkeleton } from '@/features/FileTree';
 import { useToolStore } from '@/store/tool';
 import { densityVars } from '@/styles/densityVars';
@@ -130,7 +131,7 @@ const AgentSkillDetail = memo<AgentSkillDetailProps>(({ skillId }) => {
                 fallback={<SkillAvatar size={40} />}
                 identifier={skillDetail.identifier}
                 name={skillDetail.name}
-                size={40}
+                size={ICON_DISPLAY_SIZE.md}
               />
             ) : (
               <SkillAvatar size={40} />

@@ -35,6 +35,22 @@ export interface ElectronMainStore {
    * that after sign-in and sends unfinished accounts to `/onboarding`.
    */
   desktopOnboardingCompleted?: boolean;
+  /**
+   * This install's ASC/1 Executor identity for the one-time device secret channel: an Ed25519
+   * key pair whose seed is wrapped by the OS keychain. Copying a dev instance does not copy the
+   * keychain entry, so a copied seed does not open.
+   */
+  deviceSecretIdentity: StoredDeviceSecretIdentity | null;
+  /**
+   * What the person saw when pairing each client in `deviceSecretPairedClients`, keyed by its
+   * public key, so Settings can name it. Display only: pairing is decided by the key list.
+   */
+  deviceSecretPairedClientInfo: Record<string, StoredDeviceSecretPairedClientInfo>;
+  /**
+   * Public keys of the person's clients paired with this device (ASC Auth suite). Only a paired
+   * client can send a secret for an input that accepts any value, such as a password field.
+   */
+  deviceSecretPairedClients: string[];
   encryptedTokens: {
     accessToken?: string;
     expiresAt?: number;
@@ -101,6 +117,16 @@ export interface ElectronMainStore {
   remoteDebuggingEnabled: boolean;
   shortcuts: Record<string, string>;
   storagePath: string;
+  /**
+   * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
+   * the consent dialog, by device id. Only a SHA-256 of each viewer's credential is kept.
+   */
+  streamingUnattendedViewers: Record<string, { grantedAt: number; hash: string; name: string }>;
+  /**
+   * Device streaming, viewer side: the unattended credential each publisher Mac issued to this
+   * device, by publisher device id, encrypted with safeStorage (base64).
+   */
+  streamingViewerCredentials: Record<string, string>;
   themeMode: 'dark' | 'light' | 'system';
   updateChannel: UpdateChannel;
   /** Shell used for agent command execution on Windows (ignored elsewhere). */
@@ -108,3 +134,17 @@ export interface ElectronMainStore {
 }
 
 export type StoreKey = keyof ElectronMainStore;
+
+export interface StoredDeviceSecretPairedClientInfo {
+  /** The name the client gave when it asked to pair, as the confirmation showed it. */
+  name?: string;
+  pairedAt: number;
+}
+
+export interface StoredDeviceSecretIdentity {
+  createdAt: number;
+  /** Raw 32-byte Ed25519 public key, base64url. */
+  publicKey: string;
+  /** base64 `safeStorage` ciphertext of the base64url Ed25519 seed. */
+  wrappedSeed: string;
+}

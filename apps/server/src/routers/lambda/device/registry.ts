@@ -20,16 +20,19 @@ import { z } from 'zod';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
+import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
 import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
 import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/scopedDevicePresence';
+import { redeemOwnRunCredentials } from '@/server/services/managedDeviceCredential/run';
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { clientIdentitySourceSchema, toRegistrationError } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { readOwnDeviceQuota, withOwnDeviceSlot } from './ownDeviceLimit';
 import { deviceProcedure } from './procedures';
 
 const log = debug('lobe-server:device-registry');
@@ -437,6 +440,22 @@ export const registryRouter = router({
   // non-viewer member may expose a port; on a private one, only the enrolling
   // member or an owner.
   /**
+   * The saved keys a run may use on a computer its requester connected themselves: the LobeHub app
+   * or `lh` there redeems the ticket sent with the run. Only the person's own login; an API key or
+   * a run's token, which an agent can hold, never reads a key back.
+   */
+  redeemRunCredentials: deviceProcedure
+    .input(z.object({ ticket: z.string().min(1).max(128) }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.apiKeyScopes !== undefined || ctx.oidcAuth?.purpose !== undefined)
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: "Only the person's own login can receive the keys of a run",
+        });
+      return { env: await redeemOwnRunCredentials(input.ticket, ctx.userId) };
+    }),
+
+  /**
    * Auto-register the calling device (desktop after OIDC login / CLI on first
    * `lh connect`). Upserts on (userId, deviceId); user-owned fields are
    * preserved on conflict. A managed cloud device's id is refused with
@@ -459,15 +478,40 @@ export const registryRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       try {
-        return await ctx.deviceModel.register(input);
+        return await withOwnDeviceSlot(
+          ctx.serverDB,
+          input.deviceId,
+          { userId: ctx.userId },
+          (model) => model.register(input),
+        );
       } catch (error) {
         throw toRegistrationError(error);
       }
     }),
+  /** Own devices in the caller's pool against its plan limit, for the device page. */
+  getOwnDeviceQuota: deviceProcedure
+    .input(
+      z
+        .object({
+          /** `personal` reads the caller's own pool even inside a workspace. */
+          scope: z.enum(['personal', 'workspace']).optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) =>
+      readOwnDeviceQuota(ctx.deviceModel, {
+        userId: ctx.userId,
+        workspaceId: input?.scope === 'personal' ? undefined : ctx.workspaceId,
+      }),
+    ),
   removeDevice: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const removed = await ctx.deviceModel.delete(input.deviceId);
+      const removed = await new DeviceDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deletePersonalDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
       return { success: true };
     }),

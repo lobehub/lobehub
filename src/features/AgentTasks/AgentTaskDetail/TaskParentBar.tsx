@@ -3,6 +3,7 @@ import { Button, Flexbox, Text } from '@lobehub/ui';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { taskService } from '@/services/task';
 import { useTaskStore } from '@/store/task';
@@ -81,7 +82,7 @@ const TaskParentBar = memo(() => {
         {t('taskDetail.subIssueOf')}
       </Text>
       <Button
-        icon={<TaskStatusIcon size={14} status={parentStatus} />}
+        icon={<TaskStatusIcon size={ICON_SIZE.sm} status={parentStatus} />}
         size={'small'}
         style={{ maxWidth: '100%', minWidth: 0, paddingInline: 6 }}
         variant={'ghost'}

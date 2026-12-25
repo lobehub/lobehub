@@ -5,6 +5,8 @@ import { Brain, ChartBar, Loader2, MessageSquare } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   center: css`
     position: absolute;
@@ -138,16 +140,16 @@ const RunningState = memo(() => {
         <div className={cx(styles.orbit, styles.orbit2)} />
         <div className={cx(styles.orbit, styles.orbit3)} />
         <div className={cx(styles.icon, styles.icon1)}>
-          <Icon icon={Brain} size={16} />
+          <Icon icon={Brain} size={ICON_SIZE.md} />
         </div>
         <div className={cx(styles.icon, styles.icon2)}>
-          <Icon icon={MessageSquare} size={16} />
+          <Icon icon={MessageSquare} size={ICON_SIZE.md} />
         </div>
         <div className={cx(styles.icon, styles.icon3)}>
-          <Icon icon={ChartBar} size={16} />
+          <Icon icon={ChartBar} size={ICON_SIZE.md} />
         </div>
         <div className={styles.center}>
-          <Icon className={styles.spinner} icon={Loader2} size={18} />
+          <Icon className={styles.spinner} icon={Loader2} size={ICON_SIZE.lg} />
         </div>
       </div>
       <div className={styles.hint}>{t('run.running.hint')}</div>

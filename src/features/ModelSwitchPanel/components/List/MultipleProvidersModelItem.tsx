@@ -26,7 +26,8 @@ import { type ModelWithProviders } from '../../types';
 import { menuKey, resolveModelDisabledReason } from '../../utils';
 import ModelDetailPanel from '../ModelDetailPanel';
 import { DisabledModelReason } from './DisabledModelReason';
-import { ModelRowRender, RESTRICTED_STYLE } from './ModelRowRender';
+import { FAVORITE_ROW_MARKER } from './FavoriteToggle';
+import { ModelRowRender, RESTRICTED_STYLE, type RowFavorite } from './ModelRowRender';
 
 interface MultipleProvidersModelItemProps {
   activeKey: string;
@@ -38,6 +39,8 @@ interface MultipleProvidersModelItemProps {
   getDisabledReason?: (modelId: string, providerId: string) => string | undefined;
   /** Badge text of a restricted model */
   getRestrictedLabel?: (modelId: string, providerId: string) => string;
+  /** Star of a model's row; absent where the panel offers no Favorites tab. */
+  getRowFavorite?: (modelId: string, providerId: string) => RowFavorite | undefined;
   isModelRestricted?: (modelId: string, providerId: string) => boolean;
   newLabel: string;
   onBeforeModelSelect?: (modelId: string, providerId: string) => boolean | Promise<boolean>;
@@ -53,6 +56,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
     data,
     getDisabledReason,
     getRestrictedLabel,
+    getRowFavorite,
     isModelRestricted,
     newLabel,
     onBeforeModelSelect,
@@ -114,6 +118,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
           className={cx(
             menuSharedStyles.item,
             styles.rowTrigger,
+            FAVORITE_ROW_MARKER,
             isActive && styles.menuItemActive,
             allDisabled && styles.rowDisabled,
           )}
@@ -135,6 +140,8 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
           <ModelRowRender
             activeEffortLabel={activeSecondaryText}
             disabled={allDisabled}
+            // A search row merges providers; its star acts on the provider a click on the row picks.
+            favorite={defaultProvider && getRowFavorite?.(data.model.id, defaultProvider.id)}
             isActive={isActive}
             model={data.model}
             newLabel={newLabel}
@@ -181,7 +188,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                       }}
                     >
                       <DropdownMenuItemIcon>
-                        {isProviderActive ? <Check size={16} /> : null}
+                        {isProviderActive ? <Check size="1em" /> : null}
                       </DropdownMenuItemIcon>
                       <DropdownMenuItemLabel>
                         {/* Dimmed like a restricted model row, still clickable for the upsell. */}

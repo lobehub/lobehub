@@ -1,6 +1,9 @@
 import { DEFAULT_SECURITY_BLACKLIST, InterventionChecker } from '@lobechat/agent-runtime';
 import type { HumanInterventionConfig } from '@lobechat/types';
-import { classifyToolInterventionPresentation } from '@lobechat/types';
+import {
+  classifyToolInterventionPresentation,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 
 export type ApprovalChoice = 'approve' | 'approve-remember' | 'reject';
 
@@ -11,6 +14,16 @@ export type ApprovalChoice = 'approve' | 'approve-remember' | 'reject';
  */
 export const isChoiceSubmitBlocked = (choice: ApprovalChoice, approveDisabled = false) =>
   approveDisabled && choice !== 'reject';
+
+/**
+ * Whether clicking a choice's row submits it, rather than only selecting it.
+ * An approve row has nothing left to fill in, so the click is the decision:
+ * `approve` starts highlighted, and a click that merely selected it looked
+ * like an approval while the run kept waiting. Reject still only selects, so
+ * the user can type a reason first. A held approval never submits.
+ */
+export const submitsOnRowClick = (choice: ApprovalChoice, approveDisabled = false) =>
+  choice !== 'reject' && !isChoiceSubmitBlocked(choice, approveDisabled);
 
 /**
  * Whether "approve, and don't ask again" can take effect for a call through
@@ -109,7 +122,10 @@ export const approveChoiceLabelKeys = ({
   identifier: string;
 }) => {
   const [toolKey, shared] = APPROVE_LABEL_KEY[choice];
-  return { shared, tool: `builtins.${identifier}.${toolKey}.${apiName}` };
+  return {
+    shared,
+    tool: `builtins.${normalizeBuiltinToolIdentifier(identifier)}.${toolKey}.${apiName}`,
+  };
 };
 
 /** The dynamic audit type of an intervention config, when it has one. */

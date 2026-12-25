@@ -5,6 +5,8 @@ import type {
   ChannelAskInput,
   ChannelAuditDetails,
   ChannelConfig,
+  ChannelCredentialGrantRevokeReason,
+  ChannelCredentialGrantScope,
   ChannelExecutionConfig,
   ChannelInputManifest,
   ChannelJobBlockCode,
@@ -18,6 +20,7 @@ import type {
   ChannelMemberMetadata,
   ChannelMemberRole,
   ChannelMemberStatus,
+  ChannelMessageFavoriteSnapshot,
   ChannelMessageKind,
   ChannelMessageMetadata,
   ChannelMessageRoutingSource,
@@ -28,7 +31,7 @@ import type {
   ChannelThreadStatus,
   ChannelVisibility,
 } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTableExtraConfigValue } from 'drizzle-orm/pg-core';
 import {
   bigint,
@@ -224,6 +227,16 @@ export const channelMembers = pgTable(
     hidden: boolean('hidden').notNull().default(false),
     /** When this person pinned the conversation atop their own list; NULL when not pinned. */
     pinnedAt: timestamptz('pinned_at'),
+    /**
+     * This person's private name for the conversation, shown only to them in place of its title;
+     * NULL when they set none.
+     */
+    remark: text('remark'),
+    /**
+     * What this person goes by in this conversation, shown to everyone in it ahead of their
+     * workspace nickname and account name; NULL when they set none.
+     */
+    nickname: text('nickname'),
 
     // Agent members
     /** NULL after Agent deletion; keep membership and authored history. */
@@ -400,6 +413,99 @@ export const channelAgentGrants = pgTable(
   ],
 );
 
+/**
+ * A Channel member authorizing an Agent's credential request with a private key from their own
+ * vault. The value never leaves the grantor's vault: runs resolve it at run time with the grantor
+ * as vault owner. One row per key. `scope` picks the reach (`ChannelCredentialGrantScope`):
+ * `once` covers only the runs answering the card's continue message, `thread` / `channel` cover
+ * this Agent there for any member, `agent` covers this Agent in any Channel the grantor is in.
+ * Revoked rows stay as history; deleting or rotating the credential revokes its grants.
+ */
+export const channelCredentialGrants = pgTable(
+  'channel_credential_grants',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    /** Member whose private vault holds the key, and who can revoke. */
+    grantorId: text('grantor_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    agentId: text('agent_id')
+      .references(() => agents.id, { onDelete: 'cascade' })
+      .notNull(),
+    /** Credential key the Agent asked for. */
+    key: text('key').notNull(),
+    /** Market credential id granted; a different id at run time means it was replaced. */
+    credentialId: integer('credential_id').notNull(),
+    scope: text('scope').$type<ChannelCredentialGrantScope>().notNull(),
+    /** Empty only for `agent` scope. */
+    channelId: text('channel_id').references(() => channels.id, { onDelete: 'cascade' }),
+    /** Set for `thread` scope (and for a `once` grant asked from a Thread). */
+    threadId: text('thread_id'),
+    /** The credential request card the grant answered. */
+    sourceMessageId: uuid('source_message_id'),
+    /** Person whose run asked for the key. */
+    requesterId: text('requester_id').references(() => users.id, { onDelete: 'set null' }),
+    /** Continue message posted for the requester after granting; a `once` grant covers its runs. */
+    continueMessageId: uuid('continue_message_id'),
+
+    expiresAt: timestamptz('expires_at'),
+    revokedAt: timestamptz('revoked_at'),
+    revokeReason: text('revoke_reason').$type<ChannelCredentialGrantRevokeReason>(),
+    lastUsedAt: timestamptz('last_used_at'),
+    /** Requester of the run that last used the grant. */
+    lastUsedBy: text('last_used_by').references(() => users.id, { onDelete: 'set null' }),
+    lastOperationId: text('last_operation_id'),
+    useCount: integer('use_count').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // One live grant per scope; granting the same scope again replaces or extends it. The
+    // grantor's own allow is apart from what they grant others, and names the credential of one
+    // workspace, so each workspace holds its own. Keyed on whether the grant is their own, not on
+    // the requester, so a requester deleted (set null) never makes two live grants clash.
+    uniqueIndex('channel_credential_grants_live_scope_unique')
+      .on(
+        t.grantorId,
+        sql`coalesce(${t.requesterId} = ${t.grantorId}, false)`,
+        sql`coalesce(${t.workspaceId}, '')`,
+        t.agentId,
+        t.key,
+        t.scope,
+        sql`coalesce(${t.channelId}, '')`,
+        sql`coalesce(${t.threadId}, '')`,
+      )
+      .where(sql`${t.revokedAt} IS NULL AND ${t.scope} <> 'once'`),
+    index('channel_credential_grants_grantor_created_idx').on(t.grantorId, t.createdAt),
+    index('channel_credential_grants_grantor_credential_idx').on(t.grantorId, t.credentialId),
+    index('channel_credential_grants_agent_key_idx').on(t.agentId, t.key),
+    index('channel_credential_grants_channel_thread_idx').on(t.channelId, t.threadId),
+    index('channel_credential_grants_source_message_idx').on(t.sourceMessageId),
+    check(
+      'channel_credential_grants_agent_scope_check',
+      sql`${t.scope} <> 'agent' OR (${t.channelId} IS NULL AND ${t.threadId} IS NULL)`,
+    ),
+    check(
+      'channel_credential_grants_channel_scope_check',
+      sql`${t.scope} NOT IN ('channel', 'thread') OR ${t.channelId} IS NOT NULL`,
+    ),
+    check(
+      'channel_credential_grants_thread_scope_check',
+      sql`${t.scope} <> 'thread' OR ${t.threadId} IS NOT NULL`,
+    ),
+    check(
+      'channel_credential_grants_once_expiry_check',
+      sql`${t.scope} <> 'once' OR ${t.expiresAt} IS NULL`,
+    ),
+    foreignKey({
+      columns: [t.channelId, t.threadId],
+      foreignColumns: [channelThreads.channelId, channelThreads.id],
+      name: 'channel_credential_grants_thread_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
 export const channelAudit = pgTable(
   'channel_audit',
   {
@@ -431,6 +537,15 @@ export const channelThreads = pgTable(
       .notNull(),
     rootMessageId: uuid('root_message_id').notNull(),
     rootSequence: integer('root_sequence').notNull(),
+    /**
+     * The person who opened the Thread: whoever named it, branched it from a message, or asked
+     * the Agent that opened it or moved its reply into it. An external member of the Channel may
+     * archive only the Threads they opened. NULL for Threads opened before this was recorded, and
+     * once that account is deleted.
+     */
+    createdByUserId: text('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     /** Member ids (people and Agents) following this Thread. */
     followerMemberIds: jsonb('follower_member_ids').$type<string[]>().notNull().default([]),
     /**
@@ -515,6 +630,8 @@ export const channelMessages = pgTable(
     uniqueIndex('channel_messages_sequence_unique').on(t.channelId, t.sequence),
     uniqueIndex('channel_messages_request_key_unique').on(t.channelId, t.requestKey),
     index('channel_messages_thread_sequence_idx').on(t.channelId, t.threadId, t.sequence),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('channel_messages_agent_id_idx').on(t.agentId).where(isNotNull(t.agentId)),
     /** Latest request per branch, without scanning Agent replies. */
     index('channel_messages_request_sequence_idx')
       .on(t.channelId, t.threadId, t.sequence)
@@ -589,6 +706,68 @@ export const channelMessageReactions = pgTable(
       foreignColumns: [channelMembers.channelId, channelMembers.id],
       name: 'channel_message_reactions_member_fk',
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Messages pinned to a Channel's main timeline (capped at 5 per Channel by the application).
+ * People and Agents pin through their member row; deleting the message cascades the pin away.
+ */
+export const channelMessagePins = pgTable(
+  'channel_message_pins',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    channelId: text('channel_id')
+      .references(() => channels.id, { onDelete: 'cascade' })
+      .notNull(),
+    messageId: uuid('message_id').notNull(),
+    /** Member (person or Agent) who pinned the message; NULL if that member row is purged. */
+    pinnedByMemberId: uuid('pinned_by_member_id').references(() => channelMembers.id, {
+      onDelete: 'set null',
+    }),
+    pinnedAt: timestamptz('pinned_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('channel_message_pins_channel_message_unique').on(t.channelId, t.messageId),
+    index('channel_message_pins_channel_id_idx').on(t.channelId),
+    foreignKey({
+      columns: [t.channelId, t.messageId],
+      foreignColumns: [channelMessages.channelId, channelMessages.id],
+      name: 'channel_message_pins_message_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A message one person saved to their own favorites. The snapshot is taken when they save it, so
+ * the favorite stays readable after they leave the Channel or the message or Channel is deleted
+ * (the references then turn NULL). Opening the original goes through the normal access checks.
+ */
+export const channelMessageFavorites = pgTable(
+  'channel_message_favorites',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    messageId: uuid('message_id').references(() => channelMessages.id, { onDelete: 'set null' }),
+    channelId: text('channel_id').references(() => channels.id, { onDelete: 'set null' }),
+    /** What the message looked like when it was saved; see `ChannelMessageFavoriteSnapshot`. */
+    snapshot: jsonb('snapshot').$type<ChannelMessageFavoriteSnapshot>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('channel_message_favorites_user_message_unique')
+      .on(t.userId, t.messageId)
+      .where(sql`${t.messageId} IS NOT NULL`),
+    index('channel_message_favorites_user_created_idx').on(t.userId, t.createdAt.desc()),
+    // Lookups for the ON DELETE actions when a message or a Channel is purged.
+    index('channel_message_favorites_message_id_idx')
+      .on(t.messageId)
+      .where(sql`${t.messageId} IS NOT NULL`),
+    index('channel_message_favorites_channel_id_idx')
+      .on(t.channelId)
+      .where(sql`${t.channelId} IS NOT NULL`),
   ],
 );
 
@@ -728,7 +907,11 @@ export type NewChannelMember = typeof channelMembers.$inferInsert;
 export type ChannelMemberGrantItem = typeof channelMemberGrants.$inferSelect;
 export type ChannelAgentGrantItem = typeof channelAgentGrants.$inferSelect;
 export type NewChannelAgentGrant = typeof channelAgentGrants.$inferInsert;
+export type ChannelCredentialGrantItem = typeof channelCredentialGrants.$inferSelect;
+export type NewChannelCredentialGrant = typeof channelCredentialGrants.$inferInsert;
 export type ChannelThreadItem = typeof channelThreads.$inferSelect;
 export type ChannelMessageItem = typeof channelMessages.$inferSelect;
 export type NewChannelMessage = typeof channelMessages.$inferInsert;
+export type ChannelMessagePinItem = typeof channelMessagePins.$inferSelect;
+export type ChannelMessageFavoriteItem = typeof channelMessageFavorites.$inferSelect;
 export type ChannelJobItem = typeof channelJobs.$inferSelect;

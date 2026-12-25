@@ -23,6 +23,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import GeneratingBorder from '@/components/GeneratingBorder';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { createGoalModal } from '@/features/AgentGoals/CreateGoalModal';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import {
@@ -850,7 +851,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
           <Flexbox horizontal align={'center'} gap={2} wrap={'wrap'}>
             <TaskPriorityTag priority={priority} onChange={setPriority}>
               <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
-                <TaskPriorityTag disableDropdown priority={priority} size={14} />
+                <TaskPriorityTag disableDropdown priority={priority} size={ICON_SIZE.xs} />
                 <Text fontSize={12}>
                   {priority === 0
                     ? t('taskDetail.priority.none')
@@ -867,7 +868,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   <TaskLabelChips labels={labels} max={3} />
                 ) : (
                   <>
-                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={14} />
+                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={ICON_SIZE.xs} />
                     <Text fontSize={12}>{t('taskLabel.label')}</Text>
                   </>
                 )}
@@ -898,7 +899,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'human'} size={14} />
+                      <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.member')}
                       </Text>
@@ -933,7 +934,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'agent'} size={14} />
+                      <UnassignedAssigneeIcon kind={'agent'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.assignee')}
                       </Text>

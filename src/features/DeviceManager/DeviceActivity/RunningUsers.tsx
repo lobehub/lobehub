@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { useClientDataSWR } from '@/libs/swr';
 import { deviceService } from '@/services/device';
@@ -58,18 +59,23 @@ RunUserAvatar.displayName = 'RunUserAvatar';
 
 /**
  * Running-topic counts for every device in the list, from one request. Keyed
- * per workspace by `useClientDataSWR`, like the device list itself.
+ * per workspace by `useClientDataSWR`, like the device list itself. Pass
+ * `false` to skip the request.
  *
  * Every device card mounts its own reader, each on its own timer, and
  * `useClientDataSWR` dedupes nothing by default: N cards meant N requests every
  * 15s. The dedupe window lets one read serve them all.
  */
-export const useDeviceRunningSummary = () =>
-  useClientDataSWR(['device/runningSummary'], () => deviceService.getRunningSummary(), {
-    dedupingInterval: REFRESH_INTERVAL_MS - 1000,
-    focusThrottleInterval: 1000,
-    refreshInterval: REFRESH_INTERVAL_MS,
-  });
+export const useDeviceRunningSummary = (enabled = true) =>
+  useClientDataSWR(
+    enabled ? ['device/runningSummary'] : null,
+    () => deviceService.getRunningSummary(),
+    {
+      dedupingInterval: REFRESH_INTERVAL_MS - 1000,
+      focusThrottleInterval: 1000,
+      refreshInterval: REFRESH_INTERVAL_MS,
+    },
+  );
 
 /**
  * How many topics a device is running and whose they are — the card-sized
@@ -97,7 +103,7 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
             aria-label={t('devices.activity.error')}
             color={cssVar.colorWarning}
             icon={TriangleAlertIcon}
-            size={14}
+            size={ICON_SIZE.sm}
           />
         </Tooltip>
       );
@@ -118,7 +124,7 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
 
     return (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-        <RunningGlyph size={14} />
+        <RunningGlyph size={ICON_SIZE.sm} />
         <Text fontSize={13} style={{ flex: 'none' }}>
           {summary.count}
         </Text>

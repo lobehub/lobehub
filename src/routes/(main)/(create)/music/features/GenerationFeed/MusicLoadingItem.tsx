@@ -46,7 +46,7 @@ const MusicLoadingItem = memo<MusicLoadingItemProps>(({ generation, avgLatencyMs
       </Flexbox>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Flexbox horizontal align={'center'} gap={6}>
-          <Icon icon={MusicIcon} size={14} />
+          <Icon icon={MusicIcon} />
           <Text strong>
             {status === AsyncTaskStatus.Pending
               ? t('generation.status.queued')

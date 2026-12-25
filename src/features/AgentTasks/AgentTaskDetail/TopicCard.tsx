@@ -16,12 +16,14 @@ import {
   toast,
 } from '@lobehub/ui';
 import {
+  Braces,
   ChevronDown,
   ChevronRight,
   CircleDot,
   CircleStop,
   Copy,
   ExternalLink,
+  Hash,
   MessageCircle,
   MessagesSquare,
   MoreHorizontal,
@@ -33,11 +35,13 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import CollapsibleContent from '@/components/CollapsibleContent';
+import { ICON_SIZE } from '@/const/iconSize';
 import AgentProfilePopup from '@/features/AgentProfileCard/AgentProfilePopup';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { isForbiddenError } from '@/utils/forbiddenError';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { styles } from '../shared/style';
 import RunReplyEditor from './RunReplyEditor';
@@ -92,7 +96,7 @@ interface TopicCardProps {
 }
 
 const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, primary }) => {
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation(['chat', 'common']);
   const [bodyExpanded, setBodyExpanded] = useState(defaultExpanded);
   const openTopicDrawer = useTaskStore((s) => s.openTopicDrawer);
   const cancelTopic = useTaskStore((s) => s.cancelTopic);
@@ -208,6 +212,28 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
       ? formatDuration(finalDuration)
       : '';
 
+  const mobile = isMobileSurface();
+  const copyItems: DropdownItem[] = [
+    {
+      disabled: !activity.id,
+      icon: Hash,
+      key: 'copyTopicId',
+      label: mobile
+        ? t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' })
+        : t('taskDetail.topicMenu.copyMenu.topicId', { defaultValue: 'Topic ID' }),
+      onClick: handleCopyId,
+    },
+    {
+      disabled: !activity.operationId,
+      icon: Braces,
+      key: 'copyOperationId',
+      label: mobile
+        ? t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' })
+        : t('taskDetail.topicMenu.copyMenu.operationId', { defaultValue: 'Operation ID' }),
+      onClick: handleCopyOperationId,
+    },
+  ];
+
   const menuItems: DropdownItem[] = [
     ...(isRunning && activity.id
       ? [
@@ -227,20 +253,17 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
       label: t('taskDetail.topicMenu.open', { defaultValue: 'Open Run' }),
       onClick: handleOpen,
     },
-    {
-      disabled: !activity.id,
-      icon: Copy,
-      key: 'copy',
-      label: t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' }),
-      onClick: handleCopyId,
-    },
-    {
-      disabled: !activity.operationId,
-      icon: Copy,
-      key: 'copyOperationId',
-      label: t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' }),
-      onClick: handleCopyOperationId,
-    },
+    ...(mobile
+      ? copyItems
+      : [
+          {
+            children: copyItems,
+            disabled: !activity.id && !activity.operationId,
+            icon: Copy,
+            key: 'copy',
+            label: t('copy', { ns: 'common' }),
+          },
+        ]),
     { type: 'divider' as const },
     {
       danger: true,
@@ -274,7 +297,7 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
     <Avatar avatar={activity.author.avatar} size={24} />
   ) : (
     <div className={styles.activityAvatar}>
-      <CircleDot size={12} />
+      <CircleDot size={ICON_SIZE.xs} />
     </div>
   );
 
@@ -305,7 +328,7 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
             avatarNode
           )}
           <TopicStatusIcon
-            size={16}
+            size={ICON_SIZE.sm}
             // The topic of a verify-bound run is `completed` while its task
             // stays running until the acceptance round settles.
             status={acceptanceWait ? 'awaiting_acceptance' : activity.status}

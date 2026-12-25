@@ -83,7 +83,7 @@ export const activatorRuntime: ServerRuntimeRegistration = {
       });
     };
 
-    // Share the full skill-activation runtime with `lobe-skills` so the
+    // Share the full skill-activation runtime with `builtin-skills` so the
     // `activateTools` skill fallback resolves agent-document, filesystem
     // (project/device), and user-library skills under the exact same gates.
     //

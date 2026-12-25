@@ -3,6 +3,8 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -74,7 +76,15 @@ export interface DeviceSystemInfo {
 // ─── WebSocket Protocol Messages (mirrors the device-gateway service's types) ───
 
 // Client → Server
+/** What this client can do beyond tool calls, declared in the auth message. */
+export interface DeviceCapabilities {
+  /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
+  streaming?: { desktop: boolean; simulator: boolean };
+}
+
 export interface AuthMessage {
+  capabilities?: DeviceCapabilities;
+  clientVersion?: string;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -364,6 +374,12 @@ export interface ExecSessionOpenMessage {
 
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
+  /**
+   * Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * user-defined vars). Spread below run/account credentials and `LOBEHUB_*`.
+   * Omitted by older servers; ignored by older clients.
+   */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /**
@@ -374,6 +390,13 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
+  builtinTools?: HeteroBuiltinTools;
+  /**
+   * Tools the run's API caller executes itself, mounted on `lobe_cc`. Only sent
+   * to a client advertising `hetero-caller-tools-v1`.
+   */
+  callerTools?: HeteroCallerTool[];
   /**
    * Claude Code subscription account the agent is routed to (its pin, or its
    * auto-balanced pool best-first). The device maps it to a local login and
@@ -408,10 +431,17 @@ export interface AgentRunRequestMessage {
   collaborationMode?: CodexCollaborationMode;
   /**
    * One-use reference to the credentials the run's requester allowed. A managed device redeems it
-   * with its own identity; any other device and an older client ignore it.
+   * with its own identity, a computer the requester connected with that person's login; any other
+   * device and an older client get nothing for it.
    */
   credentialTicket?: string;
   cwd?: string;
+  /**
+   * Claude Code: deny tool permission requests with a reason instead of
+   * raising cards, because nobody may approve for this run (a share visitor's
+   * run on the agent owner's machine). An older `lh` ignores it.
+   */
+  denyToolPermissions?: boolean;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
@@ -449,6 +479,12 @@ export interface AgentRunRequestMessage {
    * Optional — omitted for runs on the device's own login and older servers.
    */
   runCredential?: AgentRunCredential;
+  /**
+   * `POST /runs` `runtimePrompt: 'none'`: the agent gets no `lh` guide, in its
+   * prompt or as a Claude Code skill. An older `lh` ignores it and still loads
+   * the skill; an older server sends none.
+   */
+  runtimePrompt?: 'none';
   /**
    * Static context injected before the user prompt (workspace conventions,
    * selected context). The desktop sends it to `lh hetero exec` as the first
@@ -653,9 +689,45 @@ export interface AgentRunAckMessage {
   type: 'agent_run_ack';
 }
 
+// ─── Device streaming signaling ───
+
+export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+
+export interface StreamIceServer {
+  credential?: string;
+  urls: string | string[];
+  username?: string;
+}
+
+/** Device → gateway: relayed to `targetDeviceId` of the same personal account. */
+export interface StreamSignalMessage {
+  kind: StreamSignalKind;
+  payload?: unknown;
+  sessionId: string;
+  targetDeviceId: string;
+  type: 'stream_signal';
+}
+
+/**
+ * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
+ * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
+ * `payload.reason`.
+ */
+export interface StreamSignalDeliveryMessage {
+  fromDeviceId: string;
+  iceServers?: StreamIceServer[];
+  kind: StreamSignalKind | 'ice_servers';
+  payload?: unknown;
+  /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
+  relayUnavailable?: boolean;
+  sessionId: string;
+  type: 'stream_signal';
+}
+
 export type ClientMessage =
   | AgentRunAckMessage
   | AuthMessage
+  | StreamSignalMessage
   | DeviceMetricsMessage
   | HeartbeatMessage
   | MessageApiResponseMessage
@@ -674,6 +746,7 @@ export type ServerMessage =
   | HeartbeatAckMessage
   | MessageApiRequestMessage
   | RpcRequestMessage
+  | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
   | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
@@ -702,6 +775,7 @@ export interface GatewayClientEvents {
   replaced: () => void;
   rpc_request: (request: RpcRequestMessage) => void;
   status_changed: (status: ConnectionStatus) => void;
+  stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
+import { createAgentPersonaTab } from '@/features/ChiefAgent/PersonaTab';
 import { ConnectAgentContent } from '@/features/ConnectAgent';
 import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVisibilityField';
 import { useGlobalStore } from '@/store/global';
@@ -215,15 +217,11 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             <EmojiPicker
               allowUpload
               allowDelete={form.avatar !== form.initialAvatar}
-              customTabs={[createAgentCharacterTab()]}
               loading={form.uploading}
               locale={locale}
               popupProps={{ placement: 'bottom' }}
               shape={'square'}
               size={avatarSize}
-              value={form.avatar}
-              // Same avatar the agent will keep after creation: drawn once when
-              // the form opens and submitted directly unless the user picks another.
               customRender={() => (
                 <AgentAvatar
                   avatar={form.avatar}
@@ -232,6 +230,13 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                   size={avatarSize}
                 />
               )}
+              value={form.avatar}
+              // Same avatar the agent will keep after creation: drawn once when
+              // the form opens and submitted directly unless the user picks another.
+              customTabs={[
+                createAgentCharacterTab(),
+                createAgentPersonaTab(t('settingAgent.avatar.persona', { ns: 'setting' })),
+              ]}
               onDelete={() => form.setAvatar(undefined)}
               onChange={(avatar) => {
                 setAvatarError('');
@@ -272,7 +277,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                   boundDevice.isCloud && styles.boundDeviceIconCloud,
                 )}
               >
-                <Icon icon={boundDevice.isCloud ? CloudIcon : ServerIcon} size={16} />
+                <Icon icon={boundDevice.isCloud ? CloudIcon : ServerIcon} size={ICON_SIZE.md} />
               </span>
               <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                 <Text
@@ -320,7 +325,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
               </Flexbox>
               <Icon
                 icon={ChevronRightIcon}
-                size={16}
+                size={ICON_SIZE.md}
                 {...stylex.props(styles.runtimeEntryChevron)}
               />
             </button>

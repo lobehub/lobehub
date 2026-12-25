@@ -1,6 +1,7 @@
 import {
   type ChatToolPayloadWithResult,
   classifyToolInterventionPresentation,
+  isAbandonedRunError,
   isHeterogeneousInterventionExpired,
   readHeterogeneousInterventionDeadline,
   type ToolIntervention,
@@ -60,6 +61,10 @@ export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {
   const pending: PendingIntervention[] = [];
+  // Turns the platform abandoned: a card they left pending has no run to answer.
+  const abandonedTurnIds = new Set(
+    displayMessages.filter((msg) => isAbandonedRunError(msg.error)).map((msg) => msg.id),
+  );
 
   for (const msg of displayMessages) {
     // Standalone tool messages with pluginIntervention pending
@@ -72,7 +77,8 @@ export const getPendingInterventions = (
       // Past the producer's own deadline nobody is waiting for this answer.
       // Keeping it in the pending list would put an unanswerable card in front
       // of the user on every surface that reads this list.
-      !isHeterogeneousInterventionExpired(msg.pluginState)
+      !isHeterogeneousInterventionExpired(msg.pluginState) &&
+      !(msg.parentId && abandonedTurnIds.has(msg.parentId))
     ) {
       pending.push({
         apiName: msg.plugin.apiName,
@@ -144,8 +150,13 @@ export const getInterventionBatch = (
  * marketplace, provider forms, and mixed batches each carry action-specific
  * payloads and must be resolved card by card.
  */
-export const canApproveInterventionBatch = (batch: PendingIntervention[]): boolean => {
+export const canApproveInterventionBatch = (
+  batch: PendingIntervention[],
+  stagedToolArguments: Record<string, unknown> = {},
+): boolean => {
   if (batch.length <= 1 || batch.some((item) => item.mcpElicitation)) return false;
+  // A batch approval carries no edits, so it would run the original arguments.
+  if (batch.some((item) => stagedToolArguments[item.toolMessageId])) return false;
 
   const hasDurableMember = batch.some(({ batchId, operationId }) => batchId || operationId);
   if (

@@ -17,6 +17,7 @@ export enum PortalViewType {
   Artifact = 'artifact',
   Browser = 'browser',
   DashboardWidget = 'dashboardWidget',
+  DeviceStream = 'deviceStream',
   Document = 'document',
   FilePreview = 'filePreview',
   Goal = 'goal',
@@ -34,6 +35,7 @@ export enum PortalViewType {
   TaskDetail = 'taskDetail',
   TaskResult = 'taskResult',
   Thread = 'thread',
+  ToolCall = 'toolCall',
   ToolUI = 'toolUI',
   Topic = 'topic',
   TopicComments = 'topicComments',
@@ -57,6 +59,8 @@ export interface PortalFile {
   chunkId?: string;
   chunkText?: string;
   fileId: string;
+  /** The file name when the opener knows it, so the panel can prepare before the file loads. */
+  name?: string;
   /**
    * Render from this source instead of fetching the file item. An agent-share
    * visitor previews files the creator's run produced, which the visitor's
@@ -123,6 +127,11 @@ export type PortalViewData =
       type: PortalViewType.Browser;
     }
   | { runId?: string; type: PortalViewType.DashboardWidget; widgetId: string }
+  /**
+   * A Simulator streamed live; `udid` picks which one. `deviceId` is another Mac of this account,
+   * absent for this Mac.
+   */
+  | { deviceId?: string; deviceName?: string; type: PortalViewType.DeviceStream; udid?: string }
   | { agentDocumentId?: string; documentId: string; type: PortalViewType.Document }
   | { type: PortalViewType.Notebook }
   | {
@@ -139,6 +148,13 @@ export type PortalViewData =
   /** `id` is the layer-specific row id (e.g. a preference id), not the base memory id. */
   | { id: string; layer: LayersEnum; type: PortalViewType.MemoryDetail }
   | { messageId: string; type: PortalViewType.MessageDetail }
+  /** A call that may still be running; `messageId` is the assistant message that made it. */
+  | {
+      identifier: string;
+      messageId: string;
+      toolCallId: string;
+      type: PortalViewType.ToolCall;
+    }
   | {
       identifier: string;
       messageId: string;

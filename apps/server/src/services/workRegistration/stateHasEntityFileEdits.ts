@@ -1,4 +1,8 @@
-import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import {
+  isSkillsIdentifier,
+  LegacySkillsIdentifier,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
 import {
   classifyEditedFile,
   CLOUD_SANDBOX_IDENTIFIER,
@@ -72,7 +76,7 @@ const moveArgsTargetEntityFile = (rawArguments: string): boolean => {
  * - `exportFile` calls targeting an entity path count too — code-generated
  *   artifacts (python-pptx / reportlab / …) never appear as edits, and their
  *   export is exactly what completion will register as a file Work. This
- *   includes the skills tool's export surface (`lobe-skills` exportFile),
+ *   includes the skills tool's export surface (`builtin-skills` exportFile),
  *   which skill-driven flows (e.g. the pptx skill) use instead of the sandbox
  *   tool's.
  * - Any malformed shape returns false → today's early-publish behavior.
@@ -83,7 +87,9 @@ export const stateHasEntityFileEdits = (state: any): boolean => {
   const messages = allMessages.slice(lastUserIndex + 1);
 
   const sandboxPrefix = `${CLOUD_SANDBOX_IDENTIFIER}____`;
-  const skillsExportPrefix = `${SkillsIdentifier}____exportFile`;
+  const skillsExportPrefixes = [SkillsIdentifier, LegacySkillsIdentifier].map(
+    (identifier) => `${identifier}____exportFile`,
+  );
   const records: FileEditToolCallRecord[] = [];
 
   for (const message of messages) {
@@ -97,7 +103,10 @@ export const stateHasEntityFileEdits = (state: any): boolean => {
         // Skills export surface: only exportFile is relevant (its runCommand /
         // execScript never carry an output path), and args-only entity checks
         // over-approximate success just like the sandbox exportFile below.
-        if (name.startsWith(skillsExportPrefix) && exportArgsTargetEntityFile(rawArguments))
+        if (
+          skillsExportPrefixes.some((prefix) => name.startsWith(prefix)) &&
+          exportArgsTargetEntityFile(rawArguments)
+        )
           return true;
         if (!name.startsWith(sandboxPrefix)) continue;
         const apiName = name.split('____')[1] ?? '';
@@ -119,7 +128,7 @@ export const stateHasEntityFileEdits = (state: any): boolean => {
       if (!Array.isArray(child?.tools)) continue;
       for (const tool of child.tools) {
         if (
-          tool?.identifier === SkillsIdentifier &&
+          isSkillsIdentifier(tool?.identifier) &&
           tool.apiName === 'exportFile' &&
           exportArgsTargetEntityFile(typeof tool.arguments === 'string' ? tool.arguments : '')
         )

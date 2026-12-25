@@ -90,7 +90,7 @@ const DocumentCard = memo<DocumentCardProps>(({ content, documentId, readonly, t
         className={stylex.props(styles.header).className}
         gap={8}
       >
-        <FileTextIcon className={stylex.props(styles.icon).className} size={16} />
+        <FileTextIcon className={stylex.props(styles.icon).className} size="1em" />
         <Flexbox flex={1}>
           <div {...stylex.props(styles.title)}>{title}</div>
         </Flexbox>
@@ -126,7 +126,7 @@ const DocumentCard = memo<DocumentCardProps>(({ content, documentId, readonly, t
       {documentId && !readonly && (
         <Button
           className={stylex.props(styles.expandButton).className}
-          icon={isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          icon={isExpanded ? <Minimize2 size="1em" /> : <Maximize2 size="1em" />}
           shape={'round'}
           onClick={handleToggle}
         >

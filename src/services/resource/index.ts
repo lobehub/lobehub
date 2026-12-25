@@ -52,6 +52,8 @@ const mapToResourceItem = (item: FileListItem): ResourceItem => {
 
     name: item.name,
 
+    refType: item.refType,
+
     parentId: item.parentId,
 
     size: item.size,
@@ -176,11 +178,15 @@ export class ResourceService {
    */
   async createResource(params: CreateResourceParams): Promise<ResourceItem> {
     if (params.sourceType === 'file') {
-      // Create file
+      // `file.createFile` refuses a record without the content hash.
+      if (!params.hash) throw new Error('Creating a file resource requires its content hash');
+
       const result = await fileService.createFile(
         {
           fileType: params.fileType,
+          hash: params.hash,
           name: params.name,
+          ref: { type: 'library' },
           parentId: params.parentId,
           size: params.size,
           url: params.url,

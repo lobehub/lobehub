@@ -61,6 +61,7 @@ vi.mock('../driveFolder', () => ({
 }));
 
 const { resolveSandboxSessionConfig } = await import('../session');
+const { SandboxExecutionBlockedError } = await import('../errors');
 
 const serverDB = {} as LobeChatDatabase;
 const CLAIM = { key: 'ws-user_1', quotaBytes: 2048 };
@@ -138,6 +139,10 @@ describe('resolveSandboxSessionConfig', () => {
       executionBlocked: expect.any(String),
     });
     await expect(resolve({ forExecution: true })).rejects.toThrow('Choose a cloud machine');
+    // Typed, so a route answers it with a 4xx instead of a 500.
+    await expect(resolve({ forExecution: true })).rejects.toBeInstanceOf(
+      SandboxExecutionBlockedError,
+    );
     expect(mocks.driveFolderExists).not.toHaveBeenCalled();
   });
 
@@ -160,6 +165,27 @@ describe('resolveSandboxSessionConfig', () => {
       }
     },
   );
+
+  it('falls back to a temporary sandbox without blocking once a retired drive has no quota', async () => {
+    mocks.getSandboxStorageAccess.mockReturnValue({
+      quotaBytes: null,
+      readOnly: true,
+      startsAt: '2026-01-10T00:00:00Z',
+    });
+    findById.mockResolvedValue({
+      createdAt: new Date('2026-01-01'),
+      metadata: { sandboxWorkingDirectory: '.' },
+    });
+    const placement = await resolve({ forExecution: true });
+    expect(placement).toEqual({
+      claim: null,
+      drive: 'personal',
+      mode: 'ephemeral',
+    });
+    expect(placement.executionBlocked).toBeUndefined();
+    expect(resolveSandboxStorageClaim).not.toHaveBeenCalled();
+    expect(mocks.driveFolderExists).not.toHaveBeenCalled();
+  });
 
   it('drops a stale drive binding on a newly created topic during the grace period', async () => {
     mocks.getSandboxStorageAccess.mockReturnValue({
@@ -589,6 +615,8 @@ describe('resolveSandboxSessionConfig', () => {
       drive: 'personal',
       mode: 'ephemeral',
     });
+    expect(findById).toHaveBeenCalledTimes(1);
+    expect(mocks.findEnvironmentById).not.toHaveBeenCalled();
   });
 
   it('degrades to ephemeral when the instance lookup throws', async () => {
@@ -610,6 +638,31 @@ describe('resolveSandboxSessionConfig', () => {
     expect(findById).not.toHaveBeenCalled();
   });
 
+  // The REST API addresses a sandbox by its instance, with no conversation
+  // behind it: the instance resolves exactly as a topic's binding would — as a
+  // plain folder on its drive (T-14825).
+  it('runs in an instance named directly, without a topic', async () => {
+    await expect(resolve({ instanceId: INSTANCE_ID, topicId: undefined })).resolves.toEqual({
+      claim: CLAIM,
+      cwd: 'projects/atlas',
+      drive: 'personal',
+      mode: 'drive',
+    });
+    expect(findById).not.toHaveBeenCalled();
+    expect(findInstanceById).toHaveBeenCalledWith(INSTANCE_ID);
+  });
+
+  it('falls back when a directly named instance is not the caller’s', async () => {
+    findInstanceById.mockResolvedValue(undefined);
+
+    await expect(resolve({ instanceId: INSTANCE_ID, topicId: undefined })).resolves.toEqual({
+      claim: CLAIM,
+      drive: 'personal',
+      fallback: 'instanceUnavailable',
+      mode: 'ephemeral',
+    });
+  });
+
   // Only a project conversation is set up from an environment: its project's.
   describe('initializing from an environment', () => {
     const environment = {
@@ -624,6 +677,59 @@ describe('resolveSandboxSessionConfig', () => {
     beforeEach(() => {
       mocks.resolveScmCloneCredential.mockReset().mockResolvedValue(null);
       mocks.findEnvironmentById.mockReset().mockResolvedValue(environment);
+    });
+
+    it('reads the topic once when placement and initialization both need it', async () => {
+      resolveSandboxStorageClaim.mockResolvedValue(CLAIM);
+      findById.mockResolvedValue({
+        projectId: 'project-1',
+        metadata: { sandboxEnvironmentId: 'env-1', sandboxWorkingDirectory: 'app' },
+      });
+
+      await expect(resolve()).resolves.toMatchObject({
+        initialization: { environmentId: 'env-1' },
+        mode: 'drive',
+      });
+      expect(findById).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the topic again for a second session resolution', async () => {
+      resolveSandboxStorageClaim.mockResolvedValue(CLAIM);
+      findById.mockResolvedValue({
+        projectId: 'project-1',
+        metadata: { sandboxEnvironmentId: 'env-1', sandboxWorkingDirectory: 'app' },
+      });
+
+      await resolve();
+      await resolve();
+
+      expect(findById).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses a supplied topic read once for placement and initialization', async () => {
+      const readTopic = vi.fn().mockResolvedValue({
+        projectId: 'project-1',
+        metadata: { sandboxEnvironmentId: 'env-1', sandboxWorkingDirectory: 'app' },
+      });
+
+      await expect(resolve({ topic: readTopic })).resolves.toMatchObject({
+        initialization: { environmentId: 'env-1' },
+        mode: 'drive',
+      });
+      expect(readTopic).toHaveBeenCalledTimes(1);
+      expect(findById).not.toHaveBeenCalled();
+    });
+
+    it('keeps the placement fallback when the supplied topic read fails', async () => {
+      const readTopic = vi.fn().mockRejectedValue(new Error('db down'));
+
+      await expect(resolve({ topic: readTopic })).resolves.toEqual({
+        claim: CLAIM,
+        drive: 'personal',
+        mode: 'ephemeral',
+      });
+      expect(readTopic).toHaveBeenCalledTimes(1);
+      expect(mocks.findEnvironmentById).not.toHaveBeenCalled();
     });
 
     it('initializes a folder on the drive from the environment the topic picked', async () => {

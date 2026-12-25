@@ -18,10 +18,17 @@ import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
+import { endHeteroRun } from '@/server/services/heterogeneousAgent/runReport';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
 import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
 import { releaseHeteroSteers } from '../steerQueue/hetero';
+import {
+  InterventionContinuationTopicConflictError,
+  StopPendingApprovalRejectedError,
+} from './errors';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -308,7 +315,24 @@ export class InterventionController {
       // cancelled run), so the stop that ends it also settles its run fee.
       // Only the stop that actually retired the row settles, so a retry or a
       // racing terminal callback cannot settle the fee twice.
-      if (settled) await this.settleInterruptedRunFee(resolvedOperationId);
+      if (settled) {
+        await this.settleInterruptedRunFee(resolvedOperationId);
+        const row = await readOperationRow();
+        await endHeteroRun({
+          operationId: resolvedOperationId,
+          reason: 'interrupted',
+          userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId,
+        });
+        await settleHeteroTrace({
+          db: this.deps.db,
+          keepSources: true,
+          operationId: resolvedOperationId,
+          params: { completionReason: 'interrupted', topicId: resolvedTopicId },
+          userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId ?? undefined,
+        });
+      }
       if (resolvedTopicId) {
         await this.deps.topicModel.settleRunningOperation(
           resolvedTopicId,
@@ -402,7 +426,10 @@ export class InterventionController {
       operation.topicId !== topicId ||
       (operation.status !== 'waiting_for_human' && operation.status !== 'interrupted')
     ) {
-      throw new Error('stopPendingApproval: operation is not the parked owner of this topic');
+      throw new StopPendingApprovalRejectedError(
+        'not_parked_owner',
+        'stopPendingApproval: operation is not the parked owner of this topic',
+      );
     }
 
     // Validate identity and complete sealed-batch membership before the atomic
@@ -411,15 +438,23 @@ export class InterventionController {
     const targets: { alreadyClaimed: boolean; id: string }[] = [];
     for (const toolMessageId of toolMessageIds) {
       const message = await this.deps.messageModel.findById(toolMessageId);
-      if (!message)
-        throw new Error(`stopPendingApproval: tool message not found: ${toolMessageId}`);
+      if (!message) {
+        throw new StopPendingApprovalRejectedError(
+          'tool_message_not_found',
+          `stopPendingApproval: tool message not found: ${toolMessageId}`,
+        );
+      }
       if (message.role !== 'tool') {
-        throw new Error(
+        throw new StopPendingApprovalRejectedError(
+          'not_tool_message',
           `stopPendingApproval.toolMessageIds must point at role='tool' messages, got role='${message.role}'`,
         );
       }
       if (message.topicId !== topicId) {
-        throw new Error('stopPendingApproval: topicId does not match the target tool message');
+        throw new StopPendingApprovalRejectedError(
+          'topic_mismatch',
+          'stopPendingApproval: topicId does not match the target tool message',
+        );
       }
       const plugin = await this.deps.messageModel.findMessagePlugin(toolMessageId);
       const intervention = plugin?.intervention;
@@ -428,7 +463,10 @@ export class InterventionController {
         intervention.operationId !== operationId ||
         intervention.batchId !== batchId
       ) {
-        throw new Error('stopPendingApproval: target is not in the requested batch');
+        throw new StopPendingApprovalRejectedError(
+          'not_in_batch',
+          'stopPendingApproval: target is not in the requested batch',
+        );
       }
       const alreadyClaimed =
         intervention.status === 'aborted' &&
@@ -453,15 +491,23 @@ export class InterventionController {
       fullBatchIds.length !== requestedIds.length ||
       fullBatchIds.some((id, index) => id !== requestedIds[index])
     ) {
-      throw new Error('stopPendingApproval: targets must cover the complete sealed batch');
+      throw new StopPendingApprovalRejectedError(
+        'incomplete_batch',
+        'stopPendingApproval: targets must cover the complete sealed batch',
+      );
     }
 
     const alreadyClaimedCount = targets.filter(({ alreadyClaimed }) => alreadyClaimed).length;
+    // The batch is claimed in one transaction, so a partial claim is corrupted
+    // state rather than a race the caller lost: it stays a server fault.
     if (alreadyClaimedCount !== 0 && alreadyClaimedCount !== targets.length) {
       throw new Error('stopPendingApproval: batch has a partial resolution claim');
     }
     if (operation.status === 'interrupted' && alreadyClaimedCount !== targets.length) {
-      throw new Error('stopPendingApproval: interrupted operation has unsettled batch members');
+      throw new StopPendingApprovalRejectedError(
+        'unsettled_batch_members',
+        'stopPendingApproval: interrupted operation has unsettled batch members',
+      );
     }
 
     await this.deps.messageModel.resolveHumanApproval(
@@ -489,6 +535,7 @@ export class InterventionController {
         status: 'interrupted',
       });
     }
+    await endRunMeter({ operationId, reason: 'interrupted', userId: operation.userId });
 
     // A group member stopped on its approval never reaches its own completion,
     // so its bridge never fires and the supervisor stays parked on the member
@@ -578,7 +625,8 @@ export class InterventionController {
 
   /**
    * Repair the topic reconnect marker and release the exact start reservation
-   * after a durable queue ACK. A foreign newer running operation fails closed.
+   * after a durable queue ACK. A foreign newer running operation (or foreign
+   * reservation) fails closed with {@link InterventionContinuationTopicConflictError}.
    */
   async repairInterventionContinuationTopicAnchor(params: {
     assistantMessageId: string;
@@ -635,7 +683,9 @@ export class InterventionController {
         params.continuationOperationId,
       );
       if (released === 'foreign') {
-        throw new Error('Intervention continuation topic repair found a foreign reservation');
+        throw new InterventionContinuationTopicConflictError(
+          'Intervention continuation topic repair found a foreign reservation',
+        );
       }
       return;
     }
@@ -662,7 +712,9 @@ export class InterventionController {
       topicId: params.topicId,
     });
     if (result === 'conflict') {
-      throw new Error('Intervention continuation topic repair found a foreign running operation');
+      throw new InterventionContinuationTopicConflictError(
+        'Intervention continuation topic repair found a foreign running operation',
+      );
     }
   }
 }

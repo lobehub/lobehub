@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Avatar } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from '@lobehub/ui';
+import { Avatar, createStaticStyles, cssVar, cx, Flexbox } from '@lobehub/ui';
 import { Check } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +41,7 @@ export const CreateAgentInspector = memo<
     return (
       <div className={styles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-group-agent-builder.apiName.createAgent')}
+          {t('builtins.builtin-group-agent-builder.apiName.createAgent')}
         </span>
       </div>
     );
@@ -59,12 +57,12 @@ export const CreateAgentInspector = memo<
           (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
         )}
       >
-        {t('builtins.lobe-group-agent-builder.apiName.createAgent')}:
+        {t('builtins.builtin-group-agent-builder.apiName.createAgent')}:
       </span>
       {avatar && <Avatar avatar={avatar} shape={'square'} size={20} title={title || undefined} />}
       {title && <span>{title}</span>}
       {!isLoading && isSuccess && (
-        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size={14} />
+        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size="1em" />
       )}
     </Flexbox>
   );

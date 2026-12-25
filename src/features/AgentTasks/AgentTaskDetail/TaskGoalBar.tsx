@@ -21,7 +21,7 @@ const TaskGoalBar = memo(() => {
         {t('taskDetail.partOfGoal')}
       </Text>
       <Button
-        icon={<Icon icon={TargetIcon} size={14} />}
+        icon={<Icon icon={TargetIcon} />}
         size={'small'}
         style={{ maxWidth: '100%', minWidth: 0, paddingInline: 6 }}
         variant={'ghost'}

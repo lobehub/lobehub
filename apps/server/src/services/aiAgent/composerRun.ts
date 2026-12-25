@@ -18,6 +18,7 @@ export type ComposerRunRequest = Pick<
   InternalExecAgentParams,
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
+  | 'acceptsImageToolErrorCard'
   | 'acceptsMemberRuntimeEnd'
   | 'additionalContexts'
   | 'agentId'
@@ -28,6 +29,7 @@ export type ComposerRunRequest = Pick<
   | 'clientProtocol'
   | 'deviceId'
   | 'existingMessageIds'
+  | 'extensions'
   | 'fileIds'
   | 'includeFinalState'
   | 'llmExecutor'
@@ -46,7 +48,9 @@ export type ComposerRunRequest = Pick<
   | 'resumeToolResult'
   | 'selectedSkillIds'
   | 'selectedToolIds'
+  | 'sentAt'
   | 'slug'
+  | 'sourceDeviceId'
   | 'sourceOperationId'
   | 'steer'
   | 'title'
@@ -133,6 +137,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     acceptsArtboardWorks: input.acceptsArtboardWorks,
     additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
+    acceptsImageToolErrorCard: input.acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
     apiKeyId: ctx.apiKeyId,
@@ -159,6 +164,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     deviceId: input.deviceId,
     requireDevice: input.requireDevice,
     localDeviceId: input.localDeviceId,
+    sourceDeviceId: input.sourceDeviceId,
     existingMessageIds: input.existingMessageIds,
     ...(topicRun && {
       hooks: createTaskRunHooks({
@@ -183,6 +189,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
           });
       },
     }),
+    extensions: input.extensions,
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
     model: newTopicModel?.model,
@@ -191,6 +198,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     prompt: input.prompt,
     provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
+    sentAt: input.sentAt,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a
     // human-approval resume — either way, skip user message creation.

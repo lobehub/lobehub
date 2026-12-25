@@ -1,7 +1,7 @@
 import {
   AGENT_SHARE_DOCUMENT_API_NAMES,
-  AgentDocumentsApiName,
   AgentDocumentsIdentifier,
+  LibraryApiName,
 } from '@lobechat/builtin-tool-agent-documents';
 import {
   KnowledgeBaseApiName,
@@ -80,7 +80,9 @@ export const DATA_TOOL_ACCESS_RULES: Record<string, DataToolAccessRule> = {
       hasShareToolGrant(resolveShareToolGrants(permissions.toolGrants), AgentDocumentsIdentifier)
         ? 'read'
         : 'none',
-    writeApiNames: Object.values(AgentDocumentsApiName).filter(
+    // Everything outside the visitor-safe set, including the knowledge-base APIs the tool carries
+    // when it serves every library. A visitor's runtime does not have those either.
+    writeApiNames: Object.values(LibraryApiName).filter(
       (apiName) => !AGENT_SHARE_DOCUMENT_API_NAMES.has(apiName),
     ),
   },
@@ -141,10 +143,14 @@ export const DATA_TOOL_ACCESS_RULES: Record<string, DataToolAccessRule> = {
     grant: (permissions) => (hasShareSkillAuthorization(permissions) ? 'read' : 'none'),
     // Derived as "everything outside the visitor-safe set" rather than listed,
     // so a skill API added later is denied by default. Today that resolves to
-    // `runCommand` / `execScript` / `exportFile`. Share runs now honor the
-    // visitor's approval flow, so `humanIntervention: 'required'` no longer
-    // strips the first two — this list is what keeps them closed until
-    // opening skill script execution to visitors is decided on its own
+    // `runCommand` / `execScript` / `exportFile` and the authoring APIs
+    // (`listSkills` / `getSkill` / `createSkill` / `updateSkill`), which would
+    // read or rewrite the shared agent's own skills under the creator's
+    // account; the server runtime refuses those for a visitor run as well.
+    // Share runs now honor the visitor's approval flow, so
+    // `humanIntervention: 'required'` no longer strips the exec-class APIs —
+    // this list is what keeps them closed until opening skill script
+    // execution to visitors is decided on its own
     writeApiNames: SkillsManifest.api
       .map((api) => api.name)
       .filter((apiName) => !AGENT_SHARE_SKILL_API_NAMES.has(apiName)),

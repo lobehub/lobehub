@@ -89,10 +89,15 @@ function extractStorageKeyFromUrl(url: string): string | undefined {
  * Resolve file URLs (proxy `/f/{fileId}` form or pre-signed storage URLs) to
  * the fileIds of the caller's files, deduped, in the order the URLs come.
  * Storage URLs are looked up by key within the caller's user / workspace scope.
+ *
+ * Same bytes re-uploaded share one key. By default one id per key is kept, so an
+ * agent does not receive the same asset N times; `everyCopy` returns all of them
+ * for callers that pick among the copies (binding a ref).
  */
 export async function resolveFileIdsFromUrls(
   urls: string[],
   ctx: { db: LobeChatDatabase; userId: string; workspaceId?: string },
+  options: { everyCopy?: boolean } = {},
 ): Promise<string[]> {
   if (urls.length === 0) return [];
 
@@ -102,11 +107,8 @@ export async function resolveFileIdsFromUrls(
     proxyIds[index] ? undefined : extractStorageKeyFromUrl(url),
   );
 
-  // Pass 2: look up the remaining URLs by storage key in `files`. Same bytes
-  // re-uploaded by the same user produce multiple rows with identical
-  // `url` + `file_hash`; take one id per key so the agent doesn't receive the
-  // same asset N times.
-  const firstIdPerKey = new Map<string, string>();
+  // Pass 2: look up the remaining URLs by storage key in `files`.
+  const idsPerKey = new Map<string, string[]>();
   const lookupKeys = [...new Set(keys.filter((key): key is string => !!key))];
   if (lookupKeys.length > 0) {
     const rows = await ctx.db
@@ -115,15 +117,24 @@ export async function resolveFileIdsFromUrls(
       .where(and(buildWorkspaceWhere(ctx, files), inArray(files.url, lookupKeys)));
 
     for (const row of rows) {
-      if (!firstIdPerKey.has(row.url)) firstIdPerKey.set(row.url, row.id);
+      const ids = idsPerKey.get(row.url);
+      if (ids) ids.push(row.id);
+      else idsPerKey.set(row.url, [row.id]);
     }
   }
 
   const seen = new Set<string>();
   urls.forEach((_, index) => {
+    const proxyId = proxyIds[index];
+    if (proxyId) {
+      seen.add(proxyId);
+      return;
+    }
     const key = keys[index];
-    const id = proxyIds[index] ?? (key ? firstIdPerKey.get(key) : undefined);
-    if (id) seen.add(id);
+    const ids = key ? idsPerKey.get(key) : undefined;
+    if (!ids) return;
+    if (options.everyCopy) for (const id of ids) seen.add(id);
+    else seen.add(ids[0]);
   });
   return [...seen];
 }

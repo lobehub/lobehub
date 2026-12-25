@@ -5,6 +5,7 @@ import { LocateFixedIcon, SquarePenIcon, VideoIcon, XIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
@@ -58,6 +59,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   title: css`
+    font-size: 13px;
     color: ${cssVar.colorPrimary};
   `,
 }));
@@ -99,15 +101,15 @@ const EditingVideoHeader = memo<EditingVideoHeaderProps>(
               style={{ height: '100%', objectFit: 'cover', width: '100%' }}
             />
           ) : (
-            <VideoIcon size={18} />
+            <VideoIcon size={ICON_SIZE.lg} />
           )}
           <span className={styles.locate}>
-            <LocateFixedIcon size={16} />
+            <LocateFixedIcon size={ICON_SIZE.md} />
           </span>
         </div>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} className={styles.title} gap={6}>
-            <SquarePenIcon size={14} />
+            <SquarePenIcon size="1em" />
             <Text fontSize={13} style={{ color: 'inherit' }} weight={500}>
               {t('generation.editing.title', { version: String(version) })}
             </Text>

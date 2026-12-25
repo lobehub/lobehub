@@ -199,7 +199,7 @@ export interface QueryTopicParams {
   pageSize?: number;
   /**
    * Server-side ordering. Defaults to `updatedAt`. `status` orders by status
-   * priority (see `STATUS_SORT_RANK`) so the sidebar "group by status" mode
+   * priority (see `statusSortRank`) so the sidebar "group by status" mode
    * keeps high-priority topics on the first page.
    */
   sortBy?: TopicQuerySortBy;

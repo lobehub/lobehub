@@ -15,6 +15,7 @@ import { Browser } from './Browser';
 import Header from './components/Header';
 import { PortalMoreMenuProvider } from './components/PortalMoreMenu/context';
 import { DashboardWidget } from './DashboardWidget';
+import { DeviceStream } from './DeviceStream';
 import { Document } from './Document';
 import { FilePreview } from './FilePreview';
 import { Goal } from './Goal';
@@ -32,6 +33,7 @@ import { Plugins } from './Plugins';
 import { TaskDetail } from './TaskDetail';
 import { TaskResult } from './TaskResult';
 import { Thread } from './Thread';
+import { ToolCall } from './ToolCall';
 import { Topic } from './Topic';
 import { TopicComments, TopicCommentThread } from './TopicComments';
 import { type PortalImpl } from './type';
@@ -51,6 +53,7 @@ const VIEW_COMPONENTS: Record<PortalViewType, PortalImpl> = {
   [PortalViewType.Artifact]: Artifacts,
   [PortalViewType.Browser]: Browser,
   [PortalViewType.DashboardWidget]: DashboardWidget,
+  [PortalViewType.DeviceStream]: DeviceStream,
   [PortalViewType.Document]: Document,
   [PortalViewType.Notebook]: Notebook,
   [PortalViewType.FilePreview]: FilePreview,
@@ -63,6 +66,7 @@ const VIEW_COMPONENTS: Record<PortalViewType, PortalImpl> = {
   [PortalViewType.LocalFile]: LocalFile,
   [PortalViewType.MemoryDetail]: MemoryDetail,
   [PortalViewType.MessageDetail]: MessageDetail,
+  [PortalViewType.ToolCall]: ToolCall,
   [PortalViewType.ToolUI]: Plugins,
   [PortalViewType.TaskDetail]: TaskDetail,
   [PortalViewType.TaskResult]: TaskResult,

@@ -18,6 +18,12 @@ export interface ChannelRunTopic {
   /** `projectId` places a project Channel's link under its project. */
   channel: { id: string; projectId: string | null; title: string };
   createdAt: Date;
+  /**
+   * The run executed as the Agent's owner for someone who may not use the Agent themselves (a
+   * shared Agent's requester). It is that person's conversation: the owner sees it listed, but
+   * cannot open or continue it.
+   */
+  forGuest?: boolean;
   id: string;
   /**
    * The start of the Channel message that started the topic's first run. Run topics often have no
@@ -34,7 +40,10 @@ export interface ChannelRunTopic {
   updatedAt: Date;
 }
 
-/** A Channel run topic with its transcript, read-only. */
+/**
+ * A Channel run topic with its transcript, read-only. Only released clients still read it: runs
+ * now open as regular conversations.
+ */
 export interface ChannelRunTopicDetail {
   /** Requests carry the requester as their sender. */
   messages: UIChatMessage[];

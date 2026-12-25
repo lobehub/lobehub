@@ -11,7 +11,7 @@ import {
   Text,
   ToggleGroup,
 } from '@lobehub/ui';
-import { Globe, Hash, SlidersHorizontal } from 'lucide-react';
+import { Bell, Globe, Hash, SlidersHorizontal } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,8 +20,8 @@ import { densityVars } from '@/styles/densityVars';
 
 import {
   getMinuteChoices,
+  getTimezoneOptions,
   SCHEDULE_TYPE_OPTIONS,
-  TIMEZONE_OPTIONS,
   type TimezoneOption,
   WEEKDAYS,
 } from './CronConfig';
@@ -60,12 +60,17 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({ label: pad(hour)
 
 interface SchedulerFormProps {
   maxExecutions?: number | null;
+  /** Whether a successful run notifies the owner; shown only with `onNotifyOnSuccessChange`. */
+  notifyOnSuccess?: boolean;
   onChange: (change: SchedulerFormChange) => void;
+  onNotifyOnSuccessChange?: (enabled: boolean) => void;
   pattern?: string | null;
   timezone?: string | null;
 }
 
-const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, pattern, timezone }) => {
+const SchedulerForm = memo<SchedulerFormProps>((props) => {
+  const { maxExecutions, notifyOnSuccess, onChange, onNotifyOnSuccessChange, pattern, timezone } =
+    props;
   const { t } = useTranslation('chat');
   const { allowed: canUseCustomMinute, onUpgrade } = useBusinessPreciseSchedule();
 
@@ -91,6 +96,15 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
     tz,
     weekdays,
   } = useSchedulerForm({ maxExecutions, onChange, onUpgrade, pattern, timezone });
+
+  const timezoneOptions = useMemo(() => {
+    const options = getTimezoneOptions();
+    if (!tz || options.some((option) => option.value === tz)) return options;
+
+    // A schedule saved elsewhere (or by an agent) can name a zone this build does
+    // not enumerate; keep it selectable so editing the task cannot reset it.
+    return [...options, { label: tz, offset: '', value: tz }];
+  }, [tz]);
 
   const showTimeRow = scheduleType !== 'hourly';
 
@@ -198,13 +212,13 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
             children: (
               <Flexbox gap={14} paddingBlock={'8px 4px'}>
                 <Flexbox gap={6}>
-                  <Flexbox horizontal align="center" gap={6}>
-                    <Icon color={cssVar.colorTextDescription} icon={Globe} size={14} />
+                  <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+                    <Icon color={cssVar.colorTextDescription} icon={Globe} />
                     <Text className={styles.fieldLabel}>{t('taskSchedule.timezone')}</Text>
                   </Flexbox>
                   <Select
                     showSearch
-                    options={TIMEZONE_OPTIONS}
+                    options={timezoneOptions}
                     popupMatchSelectWidth={false}
                     value={tz}
                     variant="filled"
@@ -224,8 +238,8 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
                 </Flexbox>
 
                 <Flexbox gap={6}>
-                  <Flexbox horizontal align="center" gap={6}>
-                    <Icon color={cssVar.colorTextDescription} icon={Hash} size={14} />
+                  <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+                    <Icon color={cssVar.colorTextDescription} icon={Hash} />
                     <Text className={styles.fieldLabel}>{t('taskSchedule.maxExecutions')}</Text>
                   </Flexbox>
                   <Flexbox horizontal align="center" gap={12}>
@@ -243,12 +257,27 @@ const SchedulerForm = memo<SchedulerFormProps>(({ maxExecutions, onChange, patte
                     </Checkbox>
                   </Flexbox>
                 </Flexbox>
+
+                {onNotifyOnSuccessChange && (
+                  <Flexbox gap={6}>
+                    <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
+                      <Icon color={cssVar.colorTextDescription} icon={Bell} />
+                      <Text className={styles.fieldLabel}>{t('taskSchedule.notification')}</Text>
+                    </Flexbox>
+                    <Checkbox checked={notifyOnSuccess ?? true} onChange={onNotifyOnSuccessChange}>
+                      {t('taskSchedule.notifyOnSuccess')}
+                    </Checkbox>
+                    <Text style={{ fontSize: 12 }} type="secondary">
+                      {t('taskSchedule.notifyOnSuccessDesc')}
+                    </Text>
+                  </Flexbox>
+                )}
               </Flexbox>
             ),
             key: 'advanced',
             title: (
               <Flexbox horizontal align="center" gap={8}>
-                <Icon color={cssVar.colorTextDescription} icon={SlidersHorizontal} size={14} />
+                <Icon color={cssVar.colorTextDescription} icon={SlidersHorizontal} />
                 <Text style={{ color: cssVar.colorTextSecondary }}>
                   {t('taskSchedule.advancedSettings')}
                 </Text>

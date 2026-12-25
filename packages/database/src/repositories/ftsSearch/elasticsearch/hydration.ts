@@ -1,6 +1,7 @@
 import { LayersEnum } from '@lobechat/types';
 import {
   and,
+  asc,
   eq,
   inArray,
   isNotNull,
@@ -27,12 +28,21 @@ import {
   userMemories,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { notDeletedFromAgentSpace } from '../../../utils/agentSpaceOwnership';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
-import { libraryVisibleFile, notAgentShareFileReference } from '../../../utils/fileVisibility';
+import {
+  libraryOwnedFile,
+  libraryVisibleFile,
+  notAgentShareFileReference,
+} from '../../../utils/fileVisibility';
 import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
-import { searchableMessage } from '../../../utils/searchableMessage';
+import {
+  notAutomatedPromptMessage,
+  notHiddenSystemTopic,
+  searchableMessage,
+} from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notTrashed } from '../../../utils/softDelete';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
@@ -288,6 +298,7 @@ export const hydrateTopics = async (
         // topics here is enough to keep them out of the creator's results.
         notShareVisitorTopic(),
         notChannelTopic(),
+        notHiddenSystemTopic(topics.trigger),
         agentId ? eq(topics.agentId, agentId) : undefined,
         visibleParent(topics.agentId, agents.id),
         visibleParent(topics.groupId, chatGroups.id),
@@ -394,6 +405,8 @@ export const hydrateMessages = async (
         // Twin of the topics guard in `hydrateTopics`.
         notShareVisitorMessage(),
         notChannelTopicRef(messages.topicId),
+        notHiddenSystemTopic(topics.trigger),
+        notAutomatedPromptMessage(messages.role),
         agentId ? eq(messages.agentId, agentId) : undefined,
         visibleParent(messages.agentId, agents.id),
         visibleParent(messages.groupId, chatGroups.id),
@@ -434,7 +447,6 @@ export const hydrateMessages = async (
 const getKnowledgeBaseIdsByFile = async (
   db: LobeChatDatabase,
   fileIds: string[],
-  scope?: FtsSearchBackendScope,
 ): Promise<Map<string, string[]>> => {
   if (fileIds.length === 0) return new Map();
 
@@ -444,12 +456,7 @@ const getKnowledgeBaseIdsByFile = async (
       knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId,
     })
     .from(knowledgeBaseFiles)
-    .where(
-      and(
-        inArray(knowledgeBaseFiles.fileId, fileIds),
-        scope ? buildWorkspaceWhere(scope, knowledgeBaseFiles) : undefined,
-      ),
-    );
+    .where(inArray(knowledgeBaseFiles.fileId, fileIds));
   const idsByFile = new Map<string, Set<string>>();
   for (const { fileId, knowledgeBaseId } of rows) {
     const ids = idsByFile.get(fileId) ?? new Set<string>();
@@ -491,6 +498,8 @@ export const hydrateFiles = async (
         buildWorkspaceWhere(scope, files),
         ne(files.fileType, 'custom/document'),
         libraryVisibleFile(files.source, files.metadata),
+        // The index carries no ref yet; PostgreSQL is the authoritative filter.
+        libraryOwnedFile(files.refType),
       ),
     );
   const fileIds = rows.map(({ id }) => id);
@@ -567,6 +576,7 @@ export const hydrateFolders = async (
         ),
         buildWorkspaceWhere(scope, documents),
         eq(documents.fileType, DOCUMENT_FOLDER_TYPE),
+        notDeletedFromAgentSpace(db, documents),
       ),
     );
   const knowledgeBaseIdsByFile = await getKnowledgeBaseIdsByFile(
@@ -632,6 +642,7 @@ export const hydratePages = async (
           : undefined,
         notAgentShareDocument(documents.metadata),
         notAgentShareFileReference(db, documents.fileId),
+        notDeletedFromAgentSpace(db, documents),
       ),
     );
   const knowledgeBaseIdsByFile = await getKnowledgeBaseIdsByFile(
@@ -729,6 +740,7 @@ export const hydrateKnowledgeBaseDocuments = async (
       filename: documents.filename,
       id: documents.id,
       knowledgeBaseId: documents.knowledgeBaseId,
+      offered: sql<boolean>`${notDeletedFromAgentSpace(db, documents, { agentReadable: true })}`,
       title: documents.title,
       updatedAt: documents.updatedAt,
     })
@@ -745,21 +757,33 @@ export const hydrateKnowledgeBaseDocuments = async (
         notAgentShareFileReference(db, documents.fileId),
       ),
     );
-  const knowledgeBaseIdsByFile = await getKnowledgeBaseIdsByFile(
-    db,
-    rows.flatMap(({ fileId }) => (fileId ? [fileId] : [])),
-    scope,
-  );
+  // An agent's library stops offering what is in its trash; others holding the file still do.
+  const links = await db
+    .select({ documentId: documents.id, knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId })
+    .from(knowledgeBaseFiles)
+    .innerJoin(documents, eq(documents.fileId, knowledgeBaseFiles.fileId))
+    .where(
+      and(
+        inArray(
+          documents.id,
+          rows.map(({ id }) => id),
+        ),
+        inArray(knowledgeBaseFiles.knowledgeBaseId, knowledgeBaseIds),
+        buildWorkspaceWhere(scope, knowledgeBaseFiles),
+        notDeletedFromAgentSpace(
+          db,
+          { id: documents.id, knowledgeBaseId: knowledgeBaseFiles.knowledgeBaseId },
+          { agentReadable: true },
+        ),
+      ),
+    )
+    .orderBy(asc(knowledgeBaseFiles.knowledgeBaseId));
   const requested = new Set(knowledgeBaseIds);
   const authorizedRows = rows.flatMap((row) => {
     const matchingKnowledgeBaseId =
-      row.knowledgeBaseId && requested.has(row.knowledgeBaseId)
+      row.offered && row.knowledgeBaseId && requested.has(row.knowledgeBaseId)
         ? row.knowledgeBaseId
-        : row.fileId
-          ? knowledgeBaseIdsByFile
-              .get(row.fileId)
-              ?.find((knowledgeBaseId) => requested.has(knowledgeBaseId))
-          : undefined;
+        : links.find(({ documentId }) => documentId === row.id)?.knowledgeBaseId;
     return matchingKnowledgeBaseId ? [{ ...row, matchingKnowledgeBaseId }] : [];
   });
   const scoredRows = attachScores(authorizedRows, hits).slice(0, limit);

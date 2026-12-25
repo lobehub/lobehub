@@ -41,10 +41,10 @@ vi.mock('@lobechat/builtin-tools', () => ({
       },
     })),
     {
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
       manifest: {
         api: [{ description: 'Search knowledge', name: 'search', parameters: {} }],
-        identifier: 'lobe-knowledge-base',
+        identifier: 'builtin-knowledge-base',
         meta: { title: 'Knowledge Base' },
       },
       title: 'Knowledge Base',
@@ -176,13 +176,37 @@ describe('HeteroToolBridge', () => {
     await bridge().exec({
       api: 'search',
       arguments: { q: 'x' },
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
     });
 
     expect(mocks.executeTool).toHaveBeenCalledWith(
-      expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+      expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       expect.objectContaining({ agentId: 'agt_1', agentVisibility: 'public' }),
     );
+  });
+
+  it('hands on the pictures a tool returns beside its text', async () => {
+    // Regression: only the text came back, so an external agent that asked to see a file was told
+    // "Pictures of …" and saw none.
+    mocks.executeTool.mockResolvedValue({
+      content: 'Pictures of 2 pages',
+      state: {
+        images: [
+          { fileId: 'file_1', mediaType: 'image/jpeg', url: 'https://lobehub.com/f/file_1' },
+          { fileId: 'file_2' },
+        ],
+        title: 'Report',
+      },
+      success: true,
+    });
+
+    await expect(
+      bridge().exec({ api: 'search', identifier: 'builtin-knowledge-base' }),
+    ).resolves.toEqual({
+      content: 'Pictures of 2 pages',
+      images: [{ url: 'https://lobehub.com/f/file_1' }],
+      success: true,
+    });
   });
 
   it('bills a builtin call to the agent at the root of the run tree', async () => {
@@ -191,7 +215,7 @@ describe('HeteroToolBridge', () => {
     await new HeteroToolBridge({} as any, { ...run, billingAgentId: 'agt_root' }).exec({
       api: 'search',
       arguments: { q: 'x' },
-      identifier: 'lobe-knowledge-base',
+      identifier: 'builtin-knowledge-base',
     });
 
     expect(mocks.executeTool).toHaveBeenCalledWith(
@@ -326,7 +350,7 @@ describe('HeteroToolBridge', () => {
       categories: expect.arrayContaining([
         expect.objectContaining({ identifier: 'gmail', source: 'connector' }),
         expect.objectContaining({ identifier: 'github', source: 'connector' }),
-        expect.objectContaining({ identifier: 'lobe-knowledge-base', source: 'builtin' }),
+        expect.objectContaining({ identifier: 'builtin-knowledge-base', source: 'builtin' }),
       ]),
       kind: 'categories',
     });

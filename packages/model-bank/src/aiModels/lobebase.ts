@@ -26,6 +26,8 @@ export const LOBEBASE_MODELS: [source: AiFullModelCard[], ids: string[]][] = [
   [
     anthropic,
     [
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
@@ -62,6 +64,7 @@ export const LOBEBASE_MODELS: [source: AiFullModelCard[], ids: string[]][] = [
       'gemini-3.8-flash',
       'gemini-3.5-flash-lite',
       'gemini-3.1-pro-preview',
+      'gemini-nano-banana-3',
       'gemini-nano-banana-2.1',
       'gemini-3.1-flash-image',
       'gemini-3.1-flash-lite-image',

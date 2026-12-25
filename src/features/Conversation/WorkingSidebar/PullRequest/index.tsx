@@ -166,7 +166,7 @@ const PullRequest = memo<PullRequestProps>(
                 </Button>
                 {externalUrl && (
                   <Button
-                    icon={<Icon icon={GlobeIcon} size={12} />}
+                    icon={<Icon icon={GlobeIcon} />}
                     onClick={() => openTrustedExternalUrl(externalUrl)}
                   >
                     {t('workingPanel.pr.ghMissing.open')}

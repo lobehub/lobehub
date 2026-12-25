@@ -58,16 +58,16 @@ const SkillItem = memo<SkillItemProps>(({ skill }) => {
         {skill.version && (
           <Tag
             size={'small'}
-          >{`${t('builtins.lobe-skill-store.render.version')}: ${skill.version}`}</Tag>
+          >{`${t('builtins.builtin-skill-store.render.version')}: ${skill.version}`}</Tag>
         )}
         <Tag
           size={'small'}
-        >{`${t('builtins.lobe-skill-store.render.installs')}: ${skill.installCount}`}</Tag>
+        >{`${t('builtins.builtin-skill-store.render.installs')}: ${skill.installCount}`}</Tag>
         {skill.category && <Tag size={'small'}>{skill.category}</Tag>}
       </Flexbox>
       {skill.repository && (
         <Text ellipsis className={stylex.props(styles.meta).className}>
-          {`${t('builtins.lobe-skill-store.render.repository')}: ${skill.repository}`}
+          {`${t('builtins.builtin-skill-store.render.repository')}: ${skill.repository}`}
         </Text>
       )}
     </Flexbox>
@@ -86,7 +86,7 @@ const SearchSkill = memo<BuiltinRenderProps<SearchSkillParams, SearchSkillState>
       return (
         <div {...stylex.props(styles.container)}>
           <div {...stylex.props(styles.empty)}>
-            {t('builtins.lobe-skill-store.inspector.noResults')}
+            {t('builtins.builtin-skill-store.inspector.noResults')}
           </div>
         </div>
       );

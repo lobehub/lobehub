@@ -153,6 +153,81 @@ describe('TopicReferenceService scope resolution', () => {
   });
 });
 
+describe('TopicReferenceService workspace view access', () => {
+  const ownerId = 'topic-view-owner';
+  const memberId = 'topic-view-member';
+  const scopeId = 'topic-view-workspace';
+
+  beforeAll(async () => {
+    await db.insert(users).values([{ id: ownerId }, { id: memberId }]);
+    await db.insert(workspaces).values({
+      id: scopeId,
+      name: scopeId,
+      primaryOwnerId: ownerId,
+      slug: scopeId,
+    });
+    await db.insert(agents).values({
+      id: 'topic-view-private-agent',
+      userId: ownerId,
+      visibility: 'private',
+      workspaceId: scopeId,
+    });
+    await db.insert(topics).values([
+      {
+        agentId: 'topic-view-private-agent',
+        historySummary: 'Private agent secret',
+        id: 'topic-view-private-agent-topic',
+        userId: ownerId,
+        workspaceId: scopeId,
+      },
+      {
+        agentId: 'topic-view-private-agent',
+        historySummary: 'Published from a private agent',
+        id: 'topic-view-public-topic',
+        userId: ownerId,
+        visibility: 'public',
+        workspaceId: scopeId,
+      },
+      {
+        historySummary: 'Owner only',
+        id: 'topic-view-private-topic',
+        userId: ownerId,
+        visibility: 'private',
+        workspaceId: scopeId,
+      },
+    ]);
+  });
+
+  afterAll(async () => {
+    await db.delete(users).where(inArray(users.id, [ownerId, memberId]));
+  });
+
+  const owner = new TopicReferenceService(db, ownerId, scopeId);
+  const member = new TopicReferenceService(db, memberId, scopeId);
+
+  it("hides a topic under another member's private agent", async () => {
+    expect(await member.findTopic('topic-view-private-agent-topic')).toBeUndefined();
+    expect(await member.getTopicContext({ topicId: 'topic-view-private-agent-topic' })).toEqual({
+      content: 'Topic not found: topic-view-private-agent-topic',
+      success: false,
+    });
+  });
+
+  it("hides another member's private topic but not from its creator", async () => {
+    expect(await member.findTopic('topic-view-private-topic')).toBeUndefined();
+    expect(await owner.findTopic('topic-view-private-topic')).toMatchObject({
+      id: 'topic-view-private-topic',
+    });
+  });
+
+  it('lets a member read a public topic even under a private agent', async () => {
+    const result = await member.getTopicContext({ topicId: 'topic-view-public-topic' });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('Published from a private agent');
+  });
+});
+
 describe('TopicReferenceService.isNamedInConversation', () => {
   const ownerId = 'topic-named-owner';
   const scopeId = 'topic-named-workspace';

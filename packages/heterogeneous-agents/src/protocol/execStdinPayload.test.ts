@@ -137,4 +137,84 @@ describe('buildHeteroExecStdinPayload', () => {
       systemPrompt: 'Answer in Chinese.',
     });
   });
+
+  it('carries caller tools and the builtin tool switch in the envelope', () => {
+    const callerTools = [
+      {
+        description: 'Run one CAD step.',
+        name: 'cad_step',
+        parameters: { properties: { op: { type: 'string' } }, required: ['op'], type: 'object' },
+      },
+    ];
+    expect(
+      JSON.parse(
+        buildHeteroExecStdinPayload({ builtinTools: 'none', callerTools, prompt: 'hello' }),
+      ),
+    ).toEqual({
+      builtinTools: 'none',
+      callerTools,
+      content: [{ text: 'hello', type: 'text' }],
+    });
+  });
+
+  it('keeps the historical plain shape with an empty caller tool list', () => {
+    expect(JSON.parse(buildHeteroExecStdinPayload({ callerTools: [], prompt: 'hello' }))).toBe(
+      'hello',
+    );
+  });
+
+  it('carries the permission denial switch in the envelope', () => {
+    expect(
+      JSON.parse(buildHeteroExecStdinPayload({ denyToolPermissions: true, prompt: 'hello' })),
+    ).toEqual({ content: [{ text: 'hello', type: 'text' }], denyToolPermissions: true });
+  });
+
+  it('gives no lh topic instructions to an agent without a shell', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        builtinTools: 'none',
+        isNewSession: false,
+        prompt: 'see <refer_topic id="t1" />',
+      }),
+    );
+
+    expect(JSON.stringify(payload.content)).not.toContain('lh topic view');
+  });
+
+  it('leaves out the lh guide when the agent has no shell to run lh with', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        builtinTools: 'none',
+        isNewSession: true,
+        prompt: 'hello',
+        resumeFallbackSystemContext: 'history',
+      }),
+    );
+
+    expect(JSON.stringify(payload.content)).not.toContain('LobeHub CLI');
+    expect(JSON.stringify(payload.resumeFallback)).not.toContain('LobeHub CLI');
+  });
+
+  it('leaves out every lh guide for a runtimePrompt none run that keeps its own tools', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        isNewSession: true,
+        prompt: 'see <refer_topic id="t1" />',
+        resumeFallbackSystemContext: 'history',
+        runtimePrompt: 'none',
+      }),
+    );
+
+    expect(payload.runtimePrompt).toBe('none');
+    expect(payload.builtinTools).toBeUndefined();
+    expect(payload.content).toEqual([{ text: 'see <refer_topic id="t1" />', type: 'text' }]);
+    expect(JSON.stringify(payload.resumeFallback)).not.toContain('LobeHub CLI');
+    expect(JSON.stringify(payload.resumeFallback)).not.toContain('lh topic view');
+  });
+
+  it('keeps the lh guide and the historical shape without runtimePrompt none', () => {
+    const payload = JSON.parse(buildHeteroExecStdinPayload({ isNewSession: true, prompt: 'hi' }));
+
+    expect(payload).toEqual([lobeHubCliGuideBlock, { text: 'hi', type: 'text' }]);
+  });
 });

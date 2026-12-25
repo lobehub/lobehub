@@ -45,20 +45,20 @@ const systemPromptFor = async (
 
 describe('MessagesEngine filesystem skill loading instruction', () => {
   it('routes a filesystem skill through activateSkill when the run was sent Skills', async () => {
-    const system = await systemPromptFor(['lobe-skills', 'lobe-local-system']);
+    const system = await systemPromptFor(['builtin-skills', 'lobe-local-system']);
 
     expect(system).toContain('load it with activateSkill by name');
     expect(system).not.toContain('calling the readFile tool');
   });
 
   it('names the Skill Store for linked skills only when the run can reach it', async () => {
-    const withoutStore = await systemPromptFor(['lobe-skills']);
+    const withoutStore = await systemPromptFor(['builtin-skills']);
     const withStore = await systemPromptFor(
-      ['lobe-skills', 'lobe-skill-store'],
+      ['builtin-skills', 'builtin-skill-store'],
       [
         {
           api: [{ description: 'Import a skill', name: 'importSkill', parameters: {} }],
-          identifier: 'lobe-skill-store',
+          identifier: 'builtin-skill-store',
           meta: { title: 'Skill Store' },
           type: 'builtin',
         },
@@ -83,11 +83,11 @@ describe('MessagesEngine filesystem skill loading instruction', () => {
     // A run that deferred the skill APIs still has Skills enabled; requiring
     // `activateSkill` there would point at a function the model was not sent.
     const system = await systemPromptFor(
-      ['lobe-skills', 'lobe-local-system'],
+      ['builtin-skills', 'lobe-local-system'],
       [
         {
           api: [{ description: 'Run a command', name: 'runCommand', parameters: {} }],
-          identifier: 'lobe-skills',
+          identifier: 'builtin-skills',
           meta: { title: 'Skills' },
           type: 'builtin',
         },

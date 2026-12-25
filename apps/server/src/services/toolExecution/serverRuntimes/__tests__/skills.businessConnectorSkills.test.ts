@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/business/server/connectorSkills', () => ({
-  businessConnectorSkills: [
+  loadBusinessConnectorSkills: async () => [
     {
       content: '# Example CLI body',
       description: 'Work with Example through its CLI connector',

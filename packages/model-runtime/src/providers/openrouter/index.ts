@@ -7,6 +7,7 @@ import {
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { processMultiProviderModelList } from '../../utils/modelParse';
+import { isGoogleNanoBananaModel } from '../google/modelId';
 import type { OpenRouterModelCard, OpenRouterReasoning } from './type';
 
 const formatPrice = (price?: string) => {
@@ -64,7 +65,9 @@ export const params = {
       }
 
       // Add modalities and image_config for image generation models
-      const isImageModel = model.includes('-image') || model.includes('flux');
+      // Nano Banana ids (`google/gemini-nano-banana-3`) carry no `-image` suffix.
+      const isImageModel =
+        model.includes('-image') || model.includes('flux') || isGoogleNanoBananaModel(model);
       const modalities =
         (payload as any).modalities ?? (isImageModel ? ['image', 'text'] : undefined);
 

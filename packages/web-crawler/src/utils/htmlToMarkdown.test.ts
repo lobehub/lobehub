@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FilterOptions } from '../type';
+import { MAX_PARSE_DEPTH, MAX_PARSE_ELEMENTS } from './htmlStructure';
 import { htmlToMarkdown } from './htmlToMarkdown';
 
 interface TestItem {
@@ -108,5 +109,50 @@ describe('htmlToMarkdown', () => {
 
     expect(result).toBeDefined();
     expect(result.content).toContain('Small content');
+  });
+
+  describe('structurally pathological pages', () => {
+    // Unclosed tags nest one level each: 1,000 of them took Readability tens of seconds, and
+    // the cost grows roughly with the cube of the depth.
+    // `<strong>` tells the paths apart: node-html-markdown renders it as `**`, plain text drops it.
+    it('reduces deeply nested unclosed tags to plain text', () => {
+      const html = `<html><head><title>Deep &amp; nested</title></head><body>${'<div><span>level text '.repeat(1000)}<strong>end</strong></body></html>`;
+
+      const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
+
+      expect(result.content.endsWith('level text end')).toBe(true);
+      expect(result.title).toBe('Deep & nested');
+      expect(result.content.startsWith('level text')).toBe(true);
+      expect(result.content.split('level text')).toHaveLength(1001);
+      expect(result.length).toBe(result.content.length);
+    });
+
+    it('keeps markup just within the depth limit on the full pipeline', () => {
+      // `<html>`, `<body>`, `<p>` and `<strong>` take four levels.
+      const html = `<html><body>${'<div>'.repeat(MAX_PARSE_DEPTH - 4)}<p>Inner <strong>bold</strong> text</p></body></html>`;
+
+      const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
+
+      // Only node-html-markdown renders `<strong>` as `**`.
+      expect(result.content).toContain('**bold**');
+    }, 20_000);
+
+    it('keeps the article after a self-closed <svg/> when reducing to plain text', () => {
+      const html = `<html><body><header><svg viewBox="0 0 1 1"/></header><article><p>Readable article text.</p></article>${'<div></div>'.repeat(MAX_PARSE_ELEMENTS + 1)}</body></html>`;
+
+      const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
+
+      expect(result.content).toBe('Readable article text.');
+    });
+
+    it('reduces pages with too many elements to plain text', () => {
+      const html = `<html><body>${'<p>row</p>'.repeat(MAX_PARSE_ELEMENTS)}<strong>end</strong></body></html>`;
+
+      const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
+
+      expect(result.content.split('row')).toHaveLength(MAX_PARSE_ELEMENTS + 1);
+      expect(result.content.endsWith('row\nend')).toBe(true);
+      expect(result.content).not.toContain('<p>');
+    });
   });
 });

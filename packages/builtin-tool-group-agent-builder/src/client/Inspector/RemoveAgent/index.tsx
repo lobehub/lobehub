@@ -43,7 +43,7 @@ export const RemoveAgentInspector = memo<
     return (
       <div className={styles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-group-agent-builder.apiName.removeAgent')}
+          {t('builtins.builtin-group-agent-builder.apiName.removeAgent')}
         </span>
       </div>
     );
@@ -59,14 +59,14 @@ export const RemoveAgentInspector = memo<
           (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
         )}
       >
-        {t('builtins.lobe-group-agent-builder.apiName.removeAgent')}:
+        {t('builtins.builtin-group-agent-builder.apiName.removeAgent')}:
       </span>
       {avatar && (
         <Avatar avatar={avatar} shape={'square'} size={20} title={displayName || undefined} />
       )}
       {displayName && <span>{displayName}</span>}
       {!isLoading && isSuccess && (
-        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size={14} />
+        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size="1em" />
       )}
     </Flexbox>
   );

@@ -4,9 +4,15 @@ import debug from 'debug';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { agentInboxSources } from '@/business/server/agentInboxSources';
+import {
+  getAgentInboxWebhook,
+  removeAgentInboxWebhook,
+  setAgentInboxWebhook,
+} from '@/business/server/agentInboxWebhook';
 import { agentOperations, agents } from '@/database/schemas';
 import { createAgentNotifyRouter } from '@/server/routers/lambda/agentNotify';
 import { HETERO_OPERATION_SILENCE_MS } from '@/server/services/agentRuntime/operationLease';
+import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 
 import { EXTERNAL_INBOX_METADATA_KEY, type ExternalInboxEntry, isInboxAgent } from './entry';
 import {
@@ -16,6 +22,8 @@ import {
   type AgentInboxRun,
   type AgentInboxSource,
   type AgentInboxSourceContext,
+  type AgentInboxWebhook,
+  type AgentInboxWebhookInput,
 } from './types';
 
 const log = debug('lobe-server:agent-inbox');
@@ -28,6 +36,8 @@ export {
   type AgentInboxRun,
   type AgentInboxSource,
   type AgentInboxSourceContext,
+  type AgentInboxWebhook,
+  type AgentInboxWebhookInput,
 } from './types';
 
 /** How many queued runs one read returns, oldest first. */
@@ -143,6 +153,27 @@ export class AgentInboxService {
     });
   };
 
+  /** The endpoint the agent is woken at, if it registered one. */
+  getWebhook = async (): Promise<AgentInboxWebhook | null> => {
+    await this.assertAgent();
+    return getAgentInboxWebhook(this.context);
+  };
+
+  /**
+   * Register (or replace) the endpoint the agent is woken at when a run is queued for it. The
+   * deployment tries it once before keeping it, so a wrong URL or key fails here, not silently.
+   */
+  setWebhook = async (input: AgentInboxWebhookInput): Promise<AgentInboxWebhook> => {
+    await this.assertAgent();
+    return setAgentInboxWebhook(this.context, input);
+  };
+
+  /** Stop waking the agent; it reads its inbox when it chooses. Idempotent. */
+  removeWebhook = async (): Promise<void> => {
+    await this.assertAgent();
+    await removeAgentInboxWebhook(this.context);
+  };
+
   /**
    * The open runs as the agent's owner sees them in the app. Looking is not the agent showing up,
    * so nothing is marked taken and no lease is refreshed.
@@ -164,7 +195,7 @@ export class AgentInboxService {
     if (fresh.length > 0) {
       // Reading a run is the agent showing up for it: refresh the run's lease too, so a hosted
       // agent that answers slowly is not retired as silent while it works.
-      await this.db
+      const taken = await this.db
         .update(agentOperations)
         .set({ metadata: takenPatch(new Date().toISOString()), updatedAt: new Date() })
         .where(
@@ -175,7 +206,9 @@ export class AgentInboxService {
             ),
             eq(agentOperations.status, 'running'),
           ),
-        );
+        )
+        .returning({ id: agentOperations.id, userId: agentOperations.userId });
+      await Promise.all(taken.map((run) => this.markWorking(run)));
     }
 
     const ctx = this.context;
@@ -188,6 +221,11 @@ export class AgentInboxService {
       queuedAt,
       state,
     }));
+  };
+
+  /** The agent took the run, so its time counts from here. */
+  private markWorking = async ({ id, userId }: { id: string; userId: string | null }) => {
+    if (userId) await signalRunMeter({ operationId: id, state: 'working', userId });
   };
 
   /** One of the agent's open runs queued on an operation; 404 or 409 otherwise. */
@@ -239,6 +277,7 @@ export class AgentInboxService {
         updatedAt: now,
       })
       .where(and(eq(agentOperations.id, operation.id), eq(agentOperations.status, 'running')));
+    await this.markWorking(operation);
     return { expiresAt: new Date(now.getTime() + HETERO_OPERATION_SILENCE_MS).toISOString() };
   };
 

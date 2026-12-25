@@ -1,15 +1,14 @@
 import { siteReviewFromResource } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
-import type { Configuration, KoaContextWithOIDC } from 'oidc-provider';
+import type { Configuration, CookiesSetOptions, KoaContextWithOIDC } from 'oidc-provider';
 import Provider, { errors } from 'oidc-provider';
-import urlJoin from 'url-join';
 
 import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 import { UserModel } from '@/database/models/user';
-import { appEnv } from '@/envs/app';
+import { reusableGrantId } from '@/libs/oidc-provider/grantReuse';
 import { getJWKS } from '@/libs/oidc-provider/jwt';
-import { OIDC_ISSUER_PATH, OIDC_ROUTES } from '@/libs/oidc-provider/routes';
+import { OIDC_ROUTES } from '@/libs/oidc-provider/routes';
 import { normalizeLocale } from '@/locales/resources';
 import { findSiteForOrigin } from '@/server/services/projectReview/sites';
 
@@ -25,12 +24,23 @@ import {
   reviewResourceServer,
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
+import { profileOf } from './account';
 import { DrizzleAdapter } from './adapter';
 import { businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
+import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
+import { oidcIssuerUrl } from './issuer';
+import {
+  createExtraTokenClaims,
+  createRegistrationFeature,
+  getOpenPlatformFlags,
+  openPlatformClientMetadata,
+  openPlatformScopes,
+  stripOpenPlatformMetadata,
+} from './openPlatform';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
@@ -95,6 +105,33 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   const jwks = getJWKS();
 
   const cookieKeys = getOIDCCookieKeys();
+  const longCookie = { path: '/', signed: true };
+
+  /**
+   * oidc-provider re-renders a rejected device-code form from an error handler that runs after its
+   * session middleware. A browser that arrives with no stored provider session (its cookie expired
+   * or was cleared) gets a fresh one, which the middleware leaves unstored while nothing has
+   * touched it; the handler then puts the re-rendered form's xsrf secret in it, and the provider's
+   * closing `persist()` throws for a session that was never stored, so the page becomes a 500.
+   * Store that session and send its cookie as the middleware would have, so the re-rendered form
+   * can be submitted.
+   */
+  const storeUnsavedSession = async (ctx: KoaContextWithOIDC) => {
+    const session = ctx.oidc.session;
+    if (!session || typeof session.exp === 'number') return;
+    await session.save(oidcArtifactTTL.Session);
+    // `cookies` takes an expiry; the provider's option type leaves it out because its own
+    // configuration may not set one (the session middleware stamps it the same way).
+    const options: CookiesSetOptions & { expires: Date } = {
+      ...longCookie,
+      expires: new Date((session.exp as number) * 1000),
+      httpOnly: true,
+      sameSite: 'lax',
+    };
+    ctx.oidc.cookies.set(ctx.oidc.provider.cookieName('session'), session.jti, options);
+  };
+
+  const openPlatform = getOpenPlatformFlags();
 
   const configuration: Configuration = {
     // 11. Database adapter
@@ -144,10 +181,16 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // Added: ensure ID Token includes claims for all scopes, not just openid scope
     conformIdTokenClaims: false,
 
+    // Owner stamps on dynamically registered clients (see `openPlatform`)
+    extraClientMetadata: openPlatformClientMetadata(),
+
+    // A client_credentials token carries the user/workspace its client acts as
+    extraTokenClaims: createExtraTokenClaims(db),
+
     // 7. Cookie configuration
     cookies: {
       keys: cookieKeys,
-      long: { path: '/', signed: true },
+      long: longCookie,
       short: { path: '/', signed: true },
     },
 
@@ -156,7 +199,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
       backchannelLogout: { enabled: true },
       // Off unless the deployment allows specific documents (`@/business/server/oidcResources`).
       clientIdMetadataDocument: clientIdMetadataDocumentFeature(),
-      clientCredentials: { enabled: false },
+      clientCredentials: { enabled: openPlatform.clientCredentials },
       devInteractions: { enabled: false },
       deviceFlow: {
         charset: 'base-20',
@@ -175,6 +218,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           ctx.redirect(`/oauth/device/confirm?${params.toString()}`);
         },
         userCodeInputSource: async (ctx, form, out, err) => {
+          await storeUnsavedSession(ctx);
           const xsrf = (ctx.oidc.session as any)?.state?.secret;
           const params = new URLSearchParams();
           if (xsrf) params.set('xsrf', xsrf);
@@ -186,6 +230,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
         },
       },
       introspection: { enabled: true },
+      registration: createRegistrationFeature(db, openPlatform),
       resourceIndicators: {
         defaultResource: (ctx, client) => defaultResourceFor(client?.clientId, API_AUDIENCE),
         enabled: true,
@@ -299,17 +344,15 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
               sub: user.id,
             };
 
+            const profile = profileOf(user);
             if (scope.includes('profile')) {
-              claims.name =
-                user.fullName ||
-                user.username ||
-                `${user.firstName || ''} ${user.lastName || ''}`.trim();
-              claims.picture = user.avatar;
+              claims.name = profile.name;
+              claims.picture = profile.picture;
             }
 
             if (scope.includes('email')) {
-              claims.email = user.email;
-              claims.email_verified = !!user.emailVerifiedAt;
+              claims.email = profile.email;
+              claims.email_verified = profile.email_verified;
             }
 
             logProvider('Returning claims: %O', claims);
@@ -363,7 +406,14 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
     loadExistingGrant: async (ctx) => {
       const { client, provider, result, session } = ctx.oidc;
-      const grantId = result?.consent?.grantId || session!.grantIdFor(client!.clientId);
+      const consentedGrantId = result?.consent?.grantId;
+      if (consentedGrantId) return provider.Grant.find(consentedGrantId);
+
+      const grantId = await reusableGrantId({
+        accountId: session?.accountId,
+        clientId: client!.clientId,
+        grantId: session!.grantIdFor(client!.clientId),
+      });
       if (grantId) return provider.Grant.find(grantId);
 
       const scopes = extensionGrantScopes(client?.clientId);
@@ -407,7 +457,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // arrives as `/oidc/jwks` and the provider answers 404.
     routes: { ...OIDC_ROUTES },
     // 3. Scopes definition
-    scopes: defaultScopes,
+    scopes: [...defaultScopes, ...openPlatformScopes(openPlatform)],
 
     // 8. Token TTL
     ttl: {
@@ -417,10 +467,14 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   };
 
   // Create provider instance
-  const baseUrl = urlJoin(appEnv.APP_URL!, OIDC_ISSUER_PATH);
+  const baseUrl = oidcIssuerUrl();
 
   const provider = new Provider(baseUrl, configuration);
   provider.proxy = true;
+  // A grant from another issuer, such as the separate OIDC service, keeps answering with it.
+  followRequestIssuer(provider);
+
+  provider.use(stripOpenPlatformMetadata as Parameters<typeof provider.use>[0]);
 
   provider.on('server_error', (ctx, err) => {
     logProvider('OIDC Provider Server Error: %O', err); // Use logProvider

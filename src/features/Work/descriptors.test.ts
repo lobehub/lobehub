@@ -32,6 +32,26 @@ describe('getWorkTypeDescriptor', () => {
     expect(descriptor.getOpenTarget(item)).toBeNull();
   });
 
+  it('draws a link by the kind of thing it opens, and any other link as a link', () => {
+    const iconOf = (kind?: string) => {
+      const item = {
+        event: { metadata: kind ? { linkKind: kind } : null },
+        id: 'work-link-1',
+        resourceType: 'link',
+        type: 'external',
+        url: 'https://docs.example.com/a/one',
+      } as any;
+      return getWorkTypeDescriptor(item).getIcon(item);
+    };
+    const kinds = 'artboard checklist document report slides table video webpage whiteboard'.split(
+      ' ',
+    );
+    const plain = iconOf();
+    expect(new Set([plain, ...kinds.map(iconOf)]).size).toBe(kinds.length + 1);
+    expect(iconOf('kind-from-a-newer-cli')).toBe(plain);
+    expect(iconOf('constructor')).toBe(plain);
+  });
+
   describe('file open target', () => {
     const baseFileItem = {
       description: '/tmp/deck/slides.pptx',
@@ -101,6 +121,19 @@ describe('getWorkTypeDescriptor', () => {
       const item = { ...baseFileItem, title: '' } as any;
 
       expect(getWorkTypeDescriptor(item).getTitle(item)).toBe('slides.pptx');
+    });
+
+    it('carries the file name rather than the title an agent chose', () => {
+      const item = {
+        ...baseFileItem,
+        event: { metadata: { fileId: 'file-1', filePath: '/tmp/deck/slides.pptx' } },
+        title: 'Quarterly review',
+      } as unknown as Parameters<typeof getWorkTypeDescriptor>[0];
+
+      expect(getWorkTypeDescriptor(item).getOpenTarget(item)).toMatchObject({
+        fileId: 'file-1',
+        name: 'slides.pptx',
+      });
     });
 
     it('yields no target when neither fileId nor a safe url exists', () => {

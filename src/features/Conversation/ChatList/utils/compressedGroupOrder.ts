@@ -24,6 +24,31 @@ const findAnchorIndex = (messages: UIChatMessage[], group: UIChatMessage) => {
 };
 
 /**
+ * `createdAt` is typed as a number, but a live Gateway patch delivers ISO
+ * strings and a tRPC reload delivers `Date`s, while the optimistic user message
+ * keeps its number. Comparing mixed shapes directly is always `false`.
+ */
+const toEpochMs = (value: Date | number | string): number =>
+  typeof value === 'number' ? value : new Date(value).getTime();
+
+/**
+ * A group created mid-turn (the running turn outgrew the context window) folds
+ * that turn's own earlier steps, so its members are newer than the turn's
+ * user message and the group already sits where its content belongs: below the
+ * question. `compressedMessages` is the newest suffix of the members (older ones
+ * are only listed in `compressedOmittedIds`), so its newest entry decides. A
+ * pending group has no members yet and keeps the default hoist.
+ */
+const foldsAnchorTurn = (group: UIChatMessage, anchor: UIChatMessage) => {
+  const anchorTime = toEpochMs(anchor.createdAt);
+  if (Number.isNaN(anchorTime)) return false;
+
+  return (group.compressedMessages ?? []).some(
+    (member) => toEpochMs(member.createdAt) > anchorTime,
+  );
+};
+
+/**
  * A compression group summarises the history *before* the turn that triggered
  * it, but the group is created while that turn is already running, so its
  * `createdAt` sorts it after the turn's user message. Rendered in that order the
@@ -32,8 +57,8 @@ const findAnchorIndex = (messages: UIChatMessage[], group: UIChatMessage) => {
  *
  * Place the group where its content belongs: directly above the user message
  * that follows the compressed history, so the answer stays attached to the
- * question. Groups that have no user message above them, or are marked
- * `keepPosition`, keep their position.
+ * question. Groups that have no user message above them, are marked
+ * `keepPosition`, or fold steps of the anchored turn itself keep their position.
  */
 export const hoistCompressedGroups = (messages: UIChatMessage[]): UIChatMessage[] => {
   if (!messages.some(isCompressedGroup)) return messages;
@@ -49,7 +74,7 @@ export const hoistCompressedGroups = (messages: UIChatMessage[]): UIChatMessage[
     const keepPosition = (message.metadata as CompressionGroupMetadata | undefined)?.keepPosition;
     const anchor = keepPosition ? -1 : findAnchorIndex(result, message);
 
-    if (anchor === -1) {
+    if (anchor === -1 || foldsAnchorTurn(message, result[anchor])) {
       result.push(message);
     } else {
       result.splice(anchor, 0, message);

@@ -114,7 +114,7 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
       fileType,
       pathname,
       quotaCheck,
-      { source: FileSource.ToolResult, visibility: 'private' },
+      { ref: { type: 'message' }, source: FileSource.ToolResult, visibility: 'private' },
     );
 
     // The text window of the placeholder goes; anything else the run attached

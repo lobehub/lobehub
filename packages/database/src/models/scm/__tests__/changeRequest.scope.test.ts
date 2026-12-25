@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { ScmProvider } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -106,7 +107,11 @@ describe('ScmChangeRequestModel lookups', () => {
       await ScmChangeRequestModel.findByExternalId(serverDB, 'github', 'PR_node_missing'),
     ).toBeNull();
     expect(
-      await ScmChangeRequestModel.findByExternalId(serverDB, 'gitlab', 'PR_node_1'),
+      await ScmChangeRequestModel.findByExternalId(
+        serverDB,
+        'gitlab' as unknown as ScmProvider,
+        'PR_node_1',
+      ),
     ).toBeNull();
   });
 
@@ -233,7 +238,12 @@ describe('ScmChangeRequestModel lookups', () => {
       await ScmChangeRequestModel.findByIdentity(serverDB, 'github', 'lobehub/lobehub', 999),
     ).toBeNull();
     expect(
-      await ScmChangeRequestModel.findByIdentity(serverDB, 'gitlab', 'lobehub/lobehub', 7),
+      await ScmChangeRequestModel.findByIdentity(
+        serverDB,
+        'gitlab' as unknown as ScmProvider,
+        'lobehub/lobehub',
+        7,
+      ),
     ).toBeNull();
   });
 

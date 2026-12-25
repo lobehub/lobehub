@@ -207,7 +207,7 @@ const DetailHead = ({ boardId, onClose }: { boardId: string; onClose?: () => voi
         {...stylex.props(styles.back)}
         onClick={() => artboardActions.select(null)}
       >
-        <Icon icon={ArrowLeftIcon} size={14} />
+        <Icon icon={ArrowLeftIcon} />
         {t('artboard.verify.back')}
       </Flexbox>
       <ActionIcon

@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Avatar } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from '@lobehub/ui';
+import { Avatar, createStaticStyles, cssVar, cx, Flexbox } from '@lobehub/ui';
 import { Check } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -61,7 +59,7 @@ export const BatchCreateAgentsInspector = memo<
     return (
       <div className={styles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-group-agent-builder.apiName.batchCreateAgents')}
+          {t('builtins.builtin-group-agent-builder.apiName.batchCreateAgents')}
         </span>
       </div>
     );
@@ -79,7 +77,7 @@ export const BatchCreateAgentsInspector = memo<
           (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
         )}
       >
-        {t('builtins.lobe-group-agent-builder.apiName.batchCreateAgents')}:
+        {t('builtins.builtin-group-agent-builder.apiName.batchCreateAgents')}:
       </span>
       {displayInfo && (
         <>
@@ -97,12 +95,12 @@ export const BatchCreateAgentsInspector = memo<
           <span className={styles.count}>
             {pluginState
               ? `${successCount}/${totalCount}`
-              : `${totalCount} ${t('builtins.lobe-group-agent-builder.inspector.agents')}`}
+              : `${totalCount} ${t('builtins.builtin-group-agent-builder.inspector.agents')}`}
           </span>
         </>
       )}
       {!isLoading && isSuccess && (
-        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size={14} />
+        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size="1em" />
       )}
     </Flexbox>
   );

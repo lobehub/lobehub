@@ -626,7 +626,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'approved-tool',
           skipCreateToolMessage: true,
-          toolCalling: createToolCall('task-call', 'lobe-group-management'),
+          toolCalling: createToolCall('task-call', 'builtin-group-management'),
         },
         type: 'call_tool',
       },
@@ -660,10 +660,10 @@ describe('single tool executors', () => {
     );
   });
 
-  it('auto-activates deferred lobe-skills after lobe-skill-store imports a skill in the same operation', async () => {
+  it('auto-activates deferred builtin-skills after builtin-skill-store imports a skill in the same operation', async () => {
     const skillsManifest = {
       api: [{ description: 'Activate skill', name: 'activateSkill', parameters: {} }],
-      identifier: 'lobe-skills',
+      identifier: 'builtin-skills',
       meta: { title: 'Skills' },
       type: 'builtin',
     };
@@ -676,7 +676,7 @@ describe('single tool executors', () => {
       },
     });
 
-    // The run started without skills: `lobe-skills` is enabled with its shell
+    // The run started without skills: `builtin-skills` is enabled with its shell
     // surface only, and the full manifest waits in `deferredManifestMap`.
     const shellManifest = {
       ...skillsManifest,
@@ -684,10 +684,10 @@ describe('single tool executors', () => {
     };
     const state = createState({
       operationToolSet: {
-        deferredManifestMap: { 'lobe-skills': skillsManifest },
-        enabledToolIds: ['lobe-activator', 'lobe-skill-store', 'lobe-skills'],
-        manifestMap: { 'lobe-skills': shellManifest },
-        sourceMap: { 'lobe-skills': 'builtin' },
+        deferredManifestMap: { 'builtin-skills': skillsManifest },
+        enabledToolIds: ['lobe-activator', 'builtin-skill-store', 'builtin-skills'],
+        manifestMap: { 'builtin-skills': shellManifest },
+        sourceMap: { 'builtin-skills': 'builtin' },
         tools: [],
       },
     } as any);
@@ -697,7 +697,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'assistant-msg-1',
           toolCalling: {
-            ...createToolCall('import-call-1', 'lobe-skill-store'),
+            ...createToolCall('import-call-1', 'builtin-skill-store'),
             apiName: 'importFromMarket',
           },
         },
@@ -709,14 +709,14 @@ describe('single tool executors', () => {
     expect(result.newState.activatedStepTools).toEqual([
       expect.objectContaining({
         afterToolCallId: 'import-call-1',
-        id: 'lobe-skills',
+        id: 'builtin-skills',
         manifest: skillsManifest,
         source: 'discovery',
       }),
     ]);
   });
 
-  it('does not auto-activate lobe-skills when skill import fails or when the run did not defer it', async () => {
+  it('does not auto-activate builtin-skills when skill import fails or when the run did not defer it', async () => {
     runTool.mockResolvedValue({
       attempts: 1,
       result: {
@@ -730,7 +730,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'assistant-msg-1',
           toolCalling: {
-            ...createToolCall('import-fail', 'lobe-skill-store'),
+            ...createToolCall('import-fail', 'builtin-skill-store'),
             apiName: 'importSkill',
           },
         },
@@ -738,8 +738,8 @@ describe('single tool executors', () => {
       },
       createState({
         operationToolSet: {
-          deferredManifestMap: { 'lobe-skills': { api: [], identifier: 'lobe-skills' } },
-          enabledToolIds: ['lobe-activator', 'lobe-skill-store'],
+          deferredManifestMap: { 'builtin-skills': { api: [], identifier: 'builtin-skills' } },
+          enabledToolIds: ['lobe-activator', 'builtin-skill-store'],
           manifestMap: {},
           sourceMap: {},
           tools: [],
@@ -761,17 +761,17 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'assistant-msg-1',
           toolCalling: {
-            ...createToolCall('import-no-manifest', 'lobe-skill-store'),
+            ...createToolCall('import-no-manifest', 'builtin-skill-store'),
             apiName: 'importSkill',
           },
         },
         type: 'call_tool',
       },
-      // `lobe-skills` is enabled in full here, so there is nothing to promote.
+      // `builtin-skills` is enabled in full here, so there is nothing to promote.
       createState({
         operationToolSet: {
-          enabledToolIds: ['lobe-activator', 'lobe-skills'],
-          manifestMap: { 'lobe-skills': { api: [], identifier: 'lobe-skills' } },
+          enabledToolIds: ['lobe-activator', 'builtin-skills'],
+          manifestMap: { 'builtin-skills': { api: [], identifier: 'builtin-skills' } },
           sourceMap: {},
           tools: [],
         },
@@ -780,10 +780,10 @@ describe('single tool executors', () => {
     expect(notDeferred.newState.activatedStepTools).toBeUndefined();
   });
 
-  it('auto-activates deferred lobe-skills when lobe-activator activates a skill via fallback', async () => {
+  it('auto-activates deferred builtin-skills when lobe-activator activates a skill via fallback', async () => {
     const skillsManifest = {
       api: [{ description: 'Activate skill', name: 'activateSkill', parameters: {} }],
-      identifier: 'lobe-skills',
+      identifier: 'builtin-skills',
       meta: { title: 'Skills' },
       type: 'builtin',
     };
@@ -811,9 +811,9 @@ describe('single tool executors', () => {
         type: 'call_tool',
       },
       createState({
-        // A device run: nothing of `lobe-skills` is enabled at start.
+        // A device run: nothing of `builtin-skills` is enabled at start.
         operationToolSet: {
-          deferredManifestMap: { 'lobe-skills': skillsManifest },
+          deferredManifestMap: { 'builtin-skills': skillsManifest },
           enabledToolIds: ['lobe-activator'],
           manifestMap: {},
           sourceMap: {},
@@ -825,7 +825,7 @@ describe('single tool executors', () => {
     expect(result.newState.activatedStepTools).toEqual([
       expect.objectContaining({
         afterToolCallId: 'activate-skill-fallback',
-        id: 'lobe-skills',
+        id: 'builtin-skills',
         manifest: skillsManifest,
         source: 'discovery',
       }),

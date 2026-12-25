@@ -9,17 +9,16 @@ import { FileParseError } from './errors';
 import type { FileParseJob } from './protocol';
 import { createFileParseRunner } from './runner';
 
-// Real worker threads running a scenario script: the runner's contract is about thread exit, which
+// Real child processes running a scenario script: the runner's contract is about process exit, which
 // no mock can stand in for. A scenario spins on the CPU like a heavy parser does.
 const SCENARIOS = `
-import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { parentPort, workerData as job } from 'node:worker_threads';
+const job = await new Promise(resolve => process.once('message', resolve));
 
 const busy = (ms) => { const end = Date.now() + ms; while (Date.now() < end); };
-// Keeps writing while alive, so a test can tell when the thread is really gone.
+// Keeps writing while alive, so a test can tell when the child is really gone.
 const beat = (file) => { for (;;) { appendFileSync(file, 'x'); busy(10); } };
-const post = (message) => parentPort.postMessage(message);
+const post = (message) => process.send(message);
 
 switch (job.scenario) {
   case 'busy': busy(job.ms); post({ type: 'result', value: job.value ?? 'done' }); break;
@@ -30,8 +29,8 @@ switch (job.scenario) {
   case 'unsupported': post({ type: 'error', error: { name: 'UnsupportedFileTypeError', fileType: 'xyz', message: 'x' } }); break;
   case 'load-failed': post({ type: 'error', error: { name: 'FileLoadFailedError', message: 'all pages failed' } }); break;
   case 'plain-error': post({ type: 'error', error: { name: 'Error', message: 'corrupt zip' } }); break;
-  case 'native-block': spawnSync('sleep', [String(job.seconds)]); beat(job.beatFile); break;
   case 'oom': { const hold = []; for (;;) hold.push(new Array(100000).fill('x'.repeat(16))); }
+  case 'pid': post({ type: 'result', value: process.pid }); break;
   case 'env': post({ type: 'result', value: Object.keys(process.env) }); break;
 }
 `;
@@ -92,14 +91,14 @@ describe('createFileParseRunner', () => {
     const error = await rejection(runner.run(job({ beatFile, scenario: 'forever' })));
 
     expect(error).toMatchObject({ code: 'TIMEOUT', name: 'FileParseError' });
-    // The slot is free and the thread no longer writes: the exit had happened before the rejection.
+    // The slot is free and the child no longer writes: the exit had happened before the rejection.
     expect(runner.stats()).toEqual({ active: 0, queued: 0 });
     const afterReject = await sizeOf(beatFile);
     await sleep(150);
     expect(await sizeOf(beatFile)).toBe(afterReject);
   });
 
-  it('resolves a finished task only once its thread is gone', async () => {
+  it('resolves a finished task only once its child is gone', async () => {
     const runner = makeRunner();
     const beatFile = newBeatFile();
 
@@ -163,6 +162,10 @@ describe('createFileParseRunner', () => {
     },
   );
 
+  it('runs the parser outside the server process', async () => {
+    expect(await makeRunner().run(job({ scenario: 'pid' }))).not.toBe(process.pid);
+  });
+
   it('turns running out of the heap limit into a typed error and survives it', async () => {
     const runner = makeRunner({ maxOldGenerationSizeMb: 64 });
 
@@ -172,7 +175,7 @@ describe('createFileParseRunner', () => {
     await expect(runner.run(job({ ms: 1, scenario: 'busy' }))).resolves.toBe('done');
   });
 
-  it('keeps UnsupportedFileTypeError semantics across the thread boundary', async () => {
+  it('keeps UnsupportedFileTypeError semantics across the child boundary', async () => {
     const runner = makeRunner();
 
     const error = await rejection(
@@ -210,43 +213,5 @@ describe('createFileParseRunner', () => {
     } finally {
       delete process.env.FILE_PARSE_TEST_SECRET;
     }
-  });
-
-  it('keeps a task pending, its temp file and the queue untouched until a stuck thread has exited', async () => {
-    // The queue wait is fixed: the default follows the parse timeout, which is 100ms here.
-    const runner = makeRunner({ parseTimeoutMs: 100, queueTimeoutMs: 10_000 });
-    const beatFile = newBeatFile();
-    const tempFile = path.join(dir, `temp-${beatCounter++}`);
-    await writeFile(tempFile, 'payload');
-
-    // Like DocumentService: the temp file goes in `finally`, i.e. as soon as the task settles.
-    let settled = false;
-    // `sleep` blocks the thread in native code for 1.2s: terminate() cannot interrupt it.
-    const stuck = runner
-      .run(job({ beatFile, scenario: 'native-block', seconds: 1.2 }))
-      .finally(() => {
-        settled = true;
-        return rm(tempFile, { force: true });
-      });
-    const stuckResult = rejection(stuck);
-    let nextStarted = false;
-    const next = runner.run(job({ ms: 1, scenario: 'busy', value: 'after' }), {
-      onStart: () => (nextStarted = true),
-    });
-
-    // Well past the 100ms deadline (terminate() was called), long before the sleep returns.
-    await sleep(600);
-    expect(settled).toBe(false);
-    expect(await sizeOf(tempFile)).toBeGreaterThan(0);
-    expect(nextStarted).toBe(false);
-    expect(runner.stats()).toEqual({ active: 1, queued: 1 });
-
-    const error = await stuckResult;
-    expect(error).toMatchObject({ code: 'TIMEOUT' });
-    expect(settled).toBe(true);
-    expect(await sizeOf(tempFile)).toBe(0);
-    await expect(next).resolves.toBe('after');
-    expect(nextStarted).toBe(true);
-    expect(runner.stats().active).toBe(0);
   });
 });

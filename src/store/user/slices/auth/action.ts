@@ -1,6 +1,7 @@
 import { type SSOProvider } from '@lobechat/types';
 
 import { clearActiveScopeKey } from '@/libs/swr/useCacheScope';
+import { clearCachedRuntimeConfig } from '@/store/serverConfig/desktopCache';
 import { type StoreSetter } from '@/store/types';
 
 import { clearUserDisplaySnapshot } from '../../displaySnapshot';
@@ -85,6 +86,8 @@ export class UserAuthActionImpl {
           // signed-out user's cache (localStorage survives the reload below).
           clearActiveScopeKey();
           clearUserDisplaySnapshot(signingOutUserId);
+          void clearCachedRuntimeConfig(signingOutUserId);
+          void this.#get().clearPersistedUserState(signingOutUserId);
           // Use window.location.href to trigger a full page reload
           // This ensures all client-side state (React, Zustand, cache) is cleared
           window.location.href = options?.redirectTo || '/signin';

@@ -6,6 +6,7 @@ import { CircleAlert, RotateCcw, Trash, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 
 import { revealStyles } from '../../../ChatItem/revealStyles';
@@ -52,7 +53,7 @@ const PendingUploadActions = memo<PendingUploadActionsProps>(({ imageList, messa
             color={cssVar.colorError}
             icon={CircleAlert}
             role={'img'}
-            size={16}
+            size={ICON_SIZE.md}
           />
         </Tooltip>
       )}

@@ -8,8 +8,9 @@ import {
   ManagedDeviceRegistrationConflictError,
   WorkspaceDevicePrivateConflictError,
 } from '@/database/models/device';
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 
-import { canOperateWorkspaceDevice } from '../deviceWorkspaceGuard';
+import { canEditWorkspaceDevice, canOperateWorkspaceDevice } from '../deviceWorkspaceGuard';
 
 /**
  * Identity sources a client may claim for itself. The managed cloud device
@@ -89,5 +90,58 @@ export const assertDeviceOperable = async (
           ? `Workspace viewers cannot ${action} on this device.`
           : `Only the enrolling member or a workspace owner can ${action} on this private device.`,
     });
+  }
+};
+
+/**
+ * Gate running commands on a workspace device. Operating a device is open to
+ * every member of a public one, but a command runs with the machine's own
+ * privileges, so it needs more: the device's managers (its enroller, a
+ * workspace owner) may always exec, anyone else needs an active grant from
+ * `device_exec_grants`. Callers must already have passed `assertDeviceOperable`.
+ *
+ * Resolves the matching grant id, or `undefined` for a manager.
+ */
+export const assertDeviceExecAllowed = async (
+  ctx: {
+    deviceModel: DeviceModel;
+    serverDB: ConstructorParameters<typeof DeviceExecGrantModel>[0];
+    userId: string;
+    workspaceId?: string;
+    workspaceRole?: WorkspaceRole;
+  },
+  deviceId: string,
+): Promise<{ grantId?: string }> => {
+  if (!ctx.workspaceId) return {};
+
+  const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
+  if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
+
+  const grants = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
+  const grant = await grants.findActive(deviceId, ctx.userId);
+  if (!grant) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message:
+        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
+    });
+  }
+  return { grantId: grant.id };
+};
+
+/**
+ * Whether the caller may run commands on the device, for a client that shows an
+ * action only to those who can take it.
+ */
+export const isDeviceExecAllowed = async (
+  ...args: Parameters<typeof assertDeviceExecAllowed>
+): Promise<boolean> => {
+  try {
+    await assertDeviceExecAllowed(...args);
+    return true;
+  } catch (error) {
+    if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
+    throw error;
   }
 };

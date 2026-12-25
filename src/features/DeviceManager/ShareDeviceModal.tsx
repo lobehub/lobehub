@@ -19,14 +19,16 @@ import { CircleCheck, Lock, Users } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import OwnDeviceLimitUpgrade from '@/business/client/features/OwnDeviceLimitUpgrade';
 import { useWorkspaceOptionLabel } from '@/business/client/hooks/useWorkspaceOptionLabel';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import InlineErrorText from '@/components/InlineErrorText';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { type DeviceShareErrorView, getDeviceShareErrorView } from './deviceActionError';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -43,6 +45,7 @@ const styles = createStaticStyles(({ css }) => ({
     width: 100%;
     min-width: 0;
     padding-block: 2px;
+    font-size: 13px;
   `,
   /* The trigger wraps the selected label in an inline valueText span, so the
      row can't stretch and right-aligned hints collapse next to the label —
@@ -145,7 +148,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       ).map((item) => ({
         label: (
           <Flexbox horizontal align={'center'} className={styles.optionRow} gap={8}>
-            <Icon icon={item.icon} size={14} />
+            <Icon icon={item.icon} />
             <Text style={{ fontSize: 13, fontWeight: 500 }}>{item.label}</Text>
             <span className={styles.optionHint}>{item.desc}</span>
           </Flexbox>
@@ -197,6 +200,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       }
 
       refreshDeviceList();
+      void refreshOwnDeviceQuota();
       setCompletion({ name: target.name, slug: target.slug });
       setStep('done');
     } catch (error) {
@@ -221,7 +225,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
     return (
       <Flexbox align={'center'} gap={20} justify={'center'} padding={48}>
         <Flexbox align={'center'} gap={12}>
-          <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={32} />
+          <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={ICON_DISPLAY_SIZE.sm} />
           <Text weight={500}>{tSetting('devices.share.success', { name: completion.name })}</Text>
         </Flexbox>
         <Flexbox horizontal gap={8}>
@@ -284,8 +288,11 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       </Flexbox>
 
       {shareError && (
-        <Flexbox paddingBlock={'0 12px'} paddingInline={24}>
+        <Flexbox align={'flex-start'} gap={8} paddingBlock={'0 12px'} paddingInline={24}>
           <InlineErrorText detail={shareError.detail}>{shareError.summary}</InlineErrorText>
+          {shareError.ownDeviceLimitScope && (
+            <OwnDeviceLimitUpgrade scope={shareError.ownDeviceLimitScope} />
+          )}
         </Flexbox>
       )}
 

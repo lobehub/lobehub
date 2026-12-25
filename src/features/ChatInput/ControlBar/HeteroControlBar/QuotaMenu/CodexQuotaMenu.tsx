@@ -343,8 +343,8 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
       if (!resetCredits) {
         return (
           <Flexbox className={stylex.props(styles.footerSection).className} gap={4}>
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={RotateCcwIcon} size={14} />
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+              <Icon icon={RotateCcwIcon} />
               <Text style={{ fontSize: 12 }} type="secondary">
                 {t('heteroAgent.codexQuota.resetCreditsUnavailable')}
               </Text>
@@ -460,8 +460,8 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
                 key: 'reset-credits',
                 title: (
                   <Flexbox gap={2}>
-                    <Flexbox horizontal align={'center'} gap={4}>
-                      <Icon icon={RotateCcwIcon} size={14} />
+                    <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+                      <Icon icon={RotateCcwIcon} />
                       <Text strong style={{ fontSize: 12 }}>
                         {t('heteroAgent.codexQuota.resetCredits', { count: resetCreditCount })}
                       </Text>
@@ -511,8 +511,8 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
                 gap={8}
                 justify={'space-between'}
               >
-                <Flexbox horizontal align={'center'} gap={4}>
-                  <Icon icon={WalletIcon} size={14} />
+                <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+                  <Icon icon={WalletIcon} />
                   <Text style={{ fontSize: 12 }} type="secondary">
                     {t('heteroAgent.codexQuota.creditsBalance')}
                   </Text>

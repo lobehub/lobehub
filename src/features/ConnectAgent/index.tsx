@@ -36,12 +36,13 @@ import {
   RefreshCw,
   TerminalIcon,
 } from 'lucide-react';
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
 import CommandLine from '@/components/CommandLine';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import CreateVisibilityField, {
   type CreateVisibility,
@@ -54,10 +55,12 @@ import {
 } from '@/features/DeviceManager/devicePicker';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import type { SyncHistoryResult } from '@/features/HeteroSessionImport/syncAgentHistory';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { deviceService } from '@/services/device';
 import { useAgentStore } from '@/store/agent';
 import { heteroAgentDefaultName } from '@/store/agent/utils/heteroAgentDefaultName';
+import { useChatStore } from '@/store/chat';
 import { isDevicePresenceUnknown, useDeviceList } from '@/store/device';
 import { useHomeStore } from '@/store/home';
 import { densityTokens } from '@/styles/density.stylex';
@@ -68,6 +71,12 @@ import { DeviceSwitch } from './DeviceSwitch';
 import { persistWorkspaceDeviceOverrides, resolveConnectPlan } from './localTarget';
 import type { ConnectableProvider, ConnectAgentProfile } from './providers';
 import { buildConnectAgentConfig, CONNECTABLE_PROVIDERS } from './providers';
+import {
+  supportsHistorySync,
+  syncCreatedAgentsHistory,
+  SyncHistoryCheckbox,
+  SyncHistoryResultText,
+} from './SyncHistory';
 import type { ScanTarget } from './useAgentScan';
 import { useAgentScan } from './useAgentScan';
 
@@ -253,6 +262,8 @@ interface CreatedAgent {
   agentId: string;
   locationLabel: string;
   provider: ConnectableProvider;
+  /** Outcome of the "sync history" step; absent when it was not run. */
+  sync?: SyncHistoryResult;
   title: string;
   version?: string;
 }
@@ -405,6 +416,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     const currentDeviceId = currentMachine.ids[0];
     const [showOffline, setShowOffline] = useState(false);
     const refreshAgentList = useHomeStore((s) => s.refreshAgentList);
+    const refreshTopic = useChatStore((s) => s.refreshTopic);
 
     // Workspace agents must bind workspace devices: a workspace agent on a
     // personal device is unreachable to other members and rejected server-side.
@@ -434,6 +446,8 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     >({});
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
+    const [syncHistory, setSyncHistory] = useState(true);
+    const [, bumpSyncResults] = useReducer((n: number) => n + 1, 0);
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState<string | undefined>();
     const [done, setDone] = useState<CreatedAgent[] | null>(null);
@@ -507,6 +521,12 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       () => CONNECTABLE_PROVIDERS.filter((provider) => selectedTypes.includes(provider.type)),
       [selectedTypes],
     );
+    // Transcripts are local files: only Desktop, only this computer, and only the
+    // two CLIs whose sessions the importer understands.
+    const canSyncHistory =
+      isDesktop &&
+      target?.kind === 'local' &&
+      selectedProviders.some((p) => supportsHistorySync(p.type));
     // Customize (step 3) only applies to a single selection
     const single = selectedProviders.length === 1 ? selectedProviders[0] : null;
     const singleVersion = single ? scanState.agents?.[single.type]?.version : undefined;
@@ -638,6 +658,10 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
           if (workspaceOverrideDeviceId) {
             await persistWorkspaceDeviceOverrides(created, workspaceOverrideDeviceId);
           }
+          // Background import of earlier local sessions: a long backlog never blocks the new agent.
+          if (canSyncHistory && syncHistory) {
+            void syncCreatedAgentsHistory(created, refreshTopic).then(bumpSyncResults);
+          }
           if (draft) return draft.onCreated(created[0].agentId, target.kind);
           setDone(created);
           onTitleChange?.(
@@ -663,7 +687,11 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
         refreshAgentList,
         scanState,
         selectedProviders,
+        canSyncHistory,
+        refreshTopic,
         storeCreateAgent,
+        syncHistory,
+        bumpSyncResults,
         t,
         target,
         targetLabel,
@@ -696,6 +724,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                     {agent.provider.title}
                     {agent.version ? ` ${agent.version}` : ''} · {agent.locationLabel}
                   </Text>
+                  {agent.sync && <SyncHistoryResultText result={agent.sync} />}
                 </Flexbox>
                 <div {...stylex.props(styles.dot)} />
                 {showOpenChat && (
@@ -735,7 +764,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <Surface padded={false}>
               <Flexbox align={'center'} {...stylex.props(styles.emptyHero)} gap={10}>
                 <span {...stylex.props(styles.heroIcon)}>
-                  <Icon icon={LaptopIcon} size={26} />
+                  <Icon icon={LaptopIcon} size={ICON_SIZE.xxl} />
                 </span>
                 <Text fontSize={17} weight={600}>
                   {t(
@@ -751,7 +780,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
               <div {...stylex.props(styles.emptyOptions)}>
                 <div {...stylex.props(styles.emptyOption)}>
                   <span {...stylex.props(styles.emptyOptionIcon)}>
-                    <Icon icon={Download} size={20} />
+                    <Icon icon={Download} size={ICON_SIZE.xl} />
                   </span>
                   <Flexbox gap={3}>
                     <Text weight={500}>{t('connectAgent.create.downloadDesktop')}</Text>
@@ -767,7 +796,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       {...stylex.props(styles.emptyOptionActionChild)}
                     >
                       <Button
-                        icon={<Icon icon={Download} size={14} />}
+                        icon={<Icon icon={Download} />}
                         style={{ width: '100%' }}
                         variant={'primary'}
                       >
@@ -778,7 +807,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                 </div>
                 <div {...stylex.props(styles.emptyOption)}>
                   <span {...stylex.props(styles.emptyOptionIcon)}>
-                    <Icon icon={TerminalIcon} size={20} />
+                    <Icon icon={TerminalIcon} size={ICON_SIZE.xl} />
                   </span>
                   <Flexbox gap={3}>
                     <Text weight={500}>{t('connectAgent.create.connectCli')}</Text>
@@ -796,7 +825,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
               </div>
               <Flexbox horizontal justify={'flex-end'} padding={8}>
                 <Button
-                  icon={<Icon icon={RefreshCw} size={13} />}
+                  icon={<Icon icon={RefreshCw} />}
                   loading={isRefreshing}
                   size={'small'}
                   variant={'ghost'}
@@ -818,9 +847,9 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       title={localLabel}
                       icon={
                         localRow ? (
-                          getDeviceIcon(localRow.platform, 18)
+                          getDeviceIcon(localRow.platform, ICON_SIZE.lg)
                         ) : (
-                          <Icon icon={LaptopIcon} size={18} />
+                          <Icon icon={LaptopIcon} size={ICON_SIZE.lg} />
                         )
                       }
                       onClick={() => pickTarget({ kind: 'local' })}
@@ -833,7 +862,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                   <Flexbox horizontal align={'center'} justify={'space-between'}>
                     <SectionLabel>{t('connectAgent.create.connectedDevices')}</SectionLabel>
                     <Button
-                      icon={<Icon icon={RefreshCw} size={13} />}
+                      icon={<Icon icon={RefreshCw} />}
                       loading={isRefreshing}
                       size={'small'}
                       variant={'ghost'}
@@ -859,7 +888,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                           const option = getScanDeviceOption(device);
                           return (
                             <DeviceRow
-                              icon={getDeviceIcon(device.platform, 18)}
+                              icon={getDeviceIcon(device.platform, ICON_SIZE.lg)}
                               key={device.deviceId}
                               offline={option.disabled}
                               statusText={t(option.label)}
@@ -893,7 +922,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
           )}
           {draft && (
             <Button
-              icon={<Icon icon={ArrowLeft} size={14} />}
+              icon={<Icon icon={ArrowLeft} />}
               style={{ alignSelf: 'flex-start' }}
               variant={'ghost'}
               onClick={draft.onBack}
@@ -916,7 +945,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       const rescanButton = scanState.status !== 'error' && (
         <Button
           disabled={scanning}
-          icon={<Icon icon={RefreshCw} size={13} />}
+          icon={<Icon icon={RefreshCw} />}
           style={{ flex: 'none' }}
           variant={'secondary'}
           onClick={rescan}
@@ -1010,6 +1039,14 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <CreateVisibilityField state={visibilityState} />
           )}
 
+          {canSyncHistory && (
+            <SyncHistoryCheckbox
+              checked={syncHistory}
+              disabled={creating}
+              onChange={setSyncHistory}
+            />
+          )}
+
           {createError && (
             <Alert
               showIcon
@@ -1025,7 +1062,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             ) : (
               <Button
                 disabled={creating}
-                icon={<Icon icon={ArrowLeft} size={14} />}
+                icon={<Icon icon={ArrowLeft} />}
                 variant={'ghost'}
                 onClick={deviceInline ? draft?.onBack : () => setStep(0)}
               >
@@ -1093,9 +1130,9 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <div {...stylex.props(styles.row, styles.rowStatic)}>
               <div {...stylex.props(styles.iconBox)}>
                 {target?.kind === 'device' ? (
-                  getDeviceIcon(target.device.platform, 18)
+                  getDeviceIcon(target.device.platform, ICON_SIZE.lg)
                 ) : (
-                  <Icon icon={LaptopIcon} size={18} />
+                  <Icon icon={LaptopIcon} size={ICON_SIZE.lg} />
                 )}
               </div>
               <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
@@ -1108,7 +1145,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                   {t('connectAgent.create.detectedInScan')}
                 </Text>
               </Flexbox>
-              <Icon color={cssVar.colorSuccess} icon={CheckCircle2} size={16} />
+              <Icon color={cssVar.colorSuccess} icon={CheckCircle2} size={ICON_SIZE.xs} />
             </div>
           </Surface>
           <CreateVisibilityField state={confirmVisibilityState} />
@@ -1121,11 +1158,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             />
           )}
           <Flexbox horizontal align={'center'} justify={'space-between'}>
-            <Button
-              icon={<Icon icon={ArrowLeft} size={14} />}
-              variant={'ghost'}
-              onClick={() => setStep(1)}
-            >
+            <Button icon={<Icon icon={ArrowLeft} />} variant={'ghost'} onClick={() => setStep(1)}>
               {t('connectAgent.create.back')}
             </Button>
             <Button

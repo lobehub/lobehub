@@ -192,6 +192,10 @@ export interface SkillResult {
   historyId?: string;
   /** Affected writable managed skill document id. */
   skillDocumentId: string;
+  /** Registry skill id, when the refined skill lives in the skill registry (registry undo). */
+  skillId?: string;
+  /** Registry version the refine published; undo republishes the one before it. */
+  skillVersion?: number;
   /** Optional short persistence summary. */
   summary?: string;
   /** Snapshot of the managed skill target touched by the adapter. */
@@ -311,12 +315,7 @@ export const createSkillManagementService = (adapters: SkillAdapters = {}) => ({
 
 /** Terminal status emitted by safe write tools. */
 export type ToolWriteStatus =
-  | 'applied'
-  | 'deduped'
-  | 'failed'
-  | 'proposed'
-  | 'skipped_stale'
-  | 'skipped_unsupported';
+  'applied' | 'deduped' | 'failed' | 'proposed' | 'skipped_stale' | 'skipped_unsupported';
 
 /** Public result returned by safe write tools. */
 export interface ToolWriteResult {

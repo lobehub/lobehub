@@ -22,6 +22,17 @@ const messageWarning = vi.hoisted(() => vi.fn());
 const modalConfirm = vi.hoisted(() => vi.fn());
 const openDocumentMock = vi.hoisted(() => vi.fn());
 const removeDocumentMock = vi.hoisted(() => vi.fn());
+const convertDocumentToSkillMock = vi.hoisted(() => vi.fn());
+const openConvertToSkillModalMock = vi.hoisted(() => vi.fn());
+
+const openLibraryMock = vi.hoisted(() => vi.fn());
+vi.mock('@/features/LibraryGallery/useAgentLibrary', () => ({
+  useOpenAgentLibrary: () => ({ open: openLibraryMock, opening: false }),
+}));
+vi.mock('@/store/serverConfig', () => ({
+  serverConfigSelectors: {},
+  useServerConfigStore: () => true,
+}));
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
@@ -71,8 +82,14 @@ vi.mock('antd', async (importOriginal) => ({
 
 vi.mock('@/services/agentDocument', () => ({
   agentDocumentService: {
+    convertDocumentToSkill: convertDocumentToSkillMock,
     removeDocument: removeDocumentMock,
   },
+}));
+
+vi.mock('./ConvertToSkillModal', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  openConvertToSkillModal: openConvertToSkillModalMock,
 }));
 
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
@@ -283,6 +300,16 @@ describe('DocumentExplorerTree', () => {
     );
   });
 
+  it('names the panel after the knowledge base and opens the library of this agent', () => {
+    render(<DocumentExplorerTree agentId="agent-1" data={[]} mutate={vi.fn()} />, {
+      wrapper: MemoryRouter,
+    });
+
+    expect(screen.getByText('workingPanel.resources.filter.library')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'workingPanel.resources.openLibrary' }));
+    expect(openLibraryMock).toHaveBeenCalledWith({ agentId: 'agent-1' });
+  });
+
   // A workflow document holding its run records must stay expandable in the
   // tree; before, nested children of a document were dropped from the panel.
   it('shows the documents nested under a document and still opens the parent', () => {
@@ -332,6 +359,34 @@ describe('DocumentExplorerTree', () => {
     expect(screen.getByTestId('tree-menu-sop-row-open-as-page')).toBeInTheDocument();
     expect(screen.getByTestId('tree-menu-sop-row-new-sub-document')).toBeInTheDocument();
     expect(screen.queryByTestId('tree-menu-sop-row-new-folder')).not.toBeInTheDocument();
+  });
+
+  it('converts a document into a skill and refreshes the document tree', async () => {
+    const mutate = vi.fn().mockResolvedValue(undefined);
+    convertDocumentToSkillMock.mockResolvedValue({ name: 'weekly-report' });
+    render(
+      <DocumentExplorerTree
+        agentId="agent-1"
+        data={[createDocument({ sourceType: undefined })]}
+        mutate={mutate}
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    fireEvent.click(screen.getByTestId('tree-menu-agent-doc-1-convert-to-skill'));
+    const { onSubmit } = openConvertToSkillModalMock.mock.calls[0][0];
+    await expect(
+      onSubmit({ description: 'd', name: 'weekly-report', title: 'Weekly report' }),
+    ).resolves.toBeUndefined();
+
+    expect(convertDocumentToSkillMock).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      description: 'd',
+      name: 'weekly-report',
+      sourceAgentDocumentId: 'agent-doc-1',
+      title: 'Weekly report',
+    });
+    expect(mutate).toHaveBeenCalled();
   });
 
   it('offers a sub-document entry on a plain document', () => {

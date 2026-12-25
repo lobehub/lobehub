@@ -6,7 +6,16 @@ import {
   resolveAgentSkillGates,
 } from './librarySkillGate';
 
-const mocks = vi.hoisted(() => ({ getAgentConfigById: vi.fn(), getUserSettings: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getAgentConfigById: vi.fn(),
+  getPlatformAgentDefinition: vi.fn(),
+  getUserSettings: vi.fn(),
+}));
+
+vi.mock('@/business/server/platformAgents', () => ({
+  getPlatformAgentDefinition: mocks.getPlatformAgentDefinition,
+  listPlatformAgents: vi.fn(),
+}));
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn(function () {
@@ -87,6 +96,26 @@ describe('resolveAgentSkillGates', () => {
     expect([...disabledSkillIds]).toEqual(['off']);
     expect(isLibrarySkillEnabled?.('on')).toBe(true);
     expect(isLibrarySkillEnabled?.('never-turned-on')).toBe(false);
+  });
+
+  it('gates a platform agent by its definition’s skills, not the row’s', async () => {
+    mocks.getAgentConfigById.mockResolvedValue({
+      plugins: [{ identifier: 'stale', mode: 'auto' }],
+      slug: 'platform:advisor',
+    });
+    mocks.getPlatformAgentDefinition.mockResolvedValue({
+      avatar: '🧭',
+      description: '',
+      skills: ['lobe-artifacts'],
+      systemRole: '',
+      title: 'Advisor',
+    });
+
+    const { isLibrarySkillEnabled } = await resolveAgentSkillGates(context);
+
+    expect(mocks.getPlatformAgentDefinition).toHaveBeenCalledWith('advisor');
+    expect(isLibrarySkillEnabled?.('lobe-artifacts')).toBe(true);
+    expect(isLibrarySkillEnabled?.('stale')).toBe(false);
   });
 
   it('lets a skill the operation pool offers through', async () => {

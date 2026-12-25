@@ -232,7 +232,7 @@ Source of truth: `packages/locales/src/default/plugin.ts`. Keys follow `builtins
 | `builtins.<identifier>.inspector.<…>` | Extra Inspector strings ("no results", chips, counters)      |
 | `builtins.<identifier>.<feature>.<…>` | Render / Intervention strings, free-form per tool            |
 
-For dev preview, also seed `locales/zh-CN/plugin.json` and `locales/en-US/plugin.json`. Run `bun run i18n` before opening a PR — it's slow, so do it once at the end. (See the **i18n** skill for the full workflow.)
+Also write the `locales/en-US/plugin.json` and `locales/zh-CN/plugin.json` entries by hand; the daily `auto-i18n.yml` workflow translates the other locales. (See the **i18n** skill for the full workflow.)
 
 ---
 
@@ -270,7 +270,7 @@ Five core files plus optional ones. Miss any and you'll see "tool not found", a 
 Lists in the same file you may need to touch:
 
 - `defaultToolIds` — added to the agent's tool list by default
-- `alwaysOnToolIds` — forced on regardless of user selection (use sparingly). `lobe-skills` is the one exception to "always in full": a run with no skill to offer keeps only its sandbox shell (`runCommand` / `exportFile`), and the full manifest waits in `OperationToolSet.deferredManifestMap` until a skill is installed mid-run (`planSkillsToolDeferral` in `packages/mecha/src/toolSet/deferSkillsTool.ts`)
+- `alwaysOnToolIds` — forced on regardless of user selection (use sparingly). `builtin-skills` is the one exception to "always in full": a run with no skill to offer keeps only its sandbox shell (`runCommand` / `exportFile`) and its skill authoring APIs (`listSkills` / `getSkill` / `createSkill` / `updateSkill`), and the full manifest waits in `OperationToolSet.deferredManifestMap` until a skill is installed mid-run (`planSkillsToolDeferral` in `packages/mecha/src/toolSet/deferSkillsTool.ts`)
 - `runtimeManagedToolIds` — enable state controlled by runtime, not user UI; **must mirror the rules map** in `apps/server/src/modules/Mecha/AgentToolsEngine/index.ts` and `src/helpers/toolEngineering/index.ts`
 
 ---

@@ -2,6 +2,7 @@ import type {
   AppUpdateState,
   DeviceControlDeps,
   InstallAppUpdateResult,
+  RestartAppResult,
 } from '@lobechat/device-control';
 import type { UpdaterState } from '@lobechat/electron-client-ipc';
 
@@ -23,6 +24,7 @@ interface RemoteAppUpdateOptions {
   /** False when this build can't update itself (dev builds). */
   enabled: boolean;
   getUpdater: () => Promise<RemoteUpdaterTarget>;
+  relaunch: () => void;
   /** Injectable for tests; defaults to `setTimeout`. */
   schedule?: (run: () => void, delayMs: number) => void;
 }
@@ -53,9 +55,13 @@ export const createRemoteAppUpdateDeps = ({
   currentVersion,
   enabled,
   getUpdater,
+  relaunch,
   schedule = (run, delayMs) => setTimeout(run, delayMs),
 }: RemoteAppUpdateOptions): Required<
-  Pick<DeviceControlDeps, 'checkAppUpdate' | 'getAppUpdateState' | 'installAppUpdate'>
+  Pick<
+    DeviceControlDeps,
+    'checkAppUpdate' | 'getAppUpdateState' | 'installAppUpdate' | 'restartApp'
+  >
 > => {
   const unsupported: AppUpdateState = { currentVersion, stage: 'unsupported' };
 
@@ -89,6 +95,11 @@ export const createRemoteAppUpdateDeps = ({
 
       schedule(() => updater.installNow(), REMOTE_INSTALL_DELAY_MS);
       return { targetVersion };
+    },
+
+    restartApp: async (): Promise<RestartAppResult> => {
+      schedule(relaunch, REMOTE_INSTALL_DELAY_MS);
+      return { restarting: true };
     },
   };
 };

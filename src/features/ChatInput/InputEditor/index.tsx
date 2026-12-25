@@ -523,7 +523,7 @@ const InputEditor = memo<{
       });
     } else if (option.metadata?.type === 'skill' || option.metadata?.type === 'tool') {
       const payload: InsertActionTagPayload = {
-        category: option.metadata.actionCategory as 'skill' | 'tool',
+        category: option.metadata.actionCategory as 'skill' | 'agentSkill' | 'tool',
         label: String(option.label),
         type: String(option.metadata.actionType),
       };
@@ -572,7 +572,7 @@ const InputEditor = memo<{
   );
 
   const plugins = useMemo(() => {
-    const basePlugins = createChatInputRichPlugins({ linkPlugin: false });
+    const basePlugins = createChatInputRichPlugins({ inputSlots: true, linkPlugin: false });
 
     return autoCompletePlugin ? [...basePlugins, autoCompletePlugin] : basePlugins;
   }, [autoCompletePlugin]);

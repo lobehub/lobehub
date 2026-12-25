@@ -12,6 +12,7 @@ import type {
   AgentState,
   Cost,
   GeneralAgentCallToolsBatchResultPayload,
+  HumanApprovedToolPayload,
   InstructionExecutor,
   RuntimeConfig,
   ToolRegistry,
@@ -134,20 +135,7 @@ export class AgentRuntime {
 
       // Handle human approved tool calls
       if (runtimeContext.phase === 'human_approved_tool') {
-        const approvedPayload = runtimeContext.payload as {
-          approvedToolCall?: ChatToolPayload;
-          /**
-           * Batch approval — every tool the user approved in ONE action.
-           * Present instead of `approvedToolCall` when the client resolved the
-           * whole pending batch at once.
-           */
-          approvedToolCalls?: ChatToolPayload[];
-          assistantMessageId?: string;
-          parentMessageId: string;
-          skipCreateToolMessage?: boolean;
-          /** `tool_call_id → pending tool message id`, batch path only. */
-          toolMessageIds?: Record<string, string>;
-        };
+        const approvedPayload = runtimeContext.payload as HumanApprovedToolPayload;
 
         // The resume seeded an assistant placeholder (assistantMessageId) for
         // this operation, but the first instruction here is a tool execution —
@@ -286,7 +274,12 @@ export class AgentRuntime {
         // happened. Counting it up-front would let the fallback in the success
         // and error paths report a model call that never ran, and inflate the
         // `maxSteps` budget with it.
-        if (instruction.type === 'call_llm') executedLlmInstructions += 1;
+        if (
+          instruction.type === 'call_llm' &&
+          result.nextContext?.phase !== 'compression_required'
+        ) {
+          executedLlmInstructions += 1;
+        }
 
         // Accumulate events
         allEvents.push(...result.events);
@@ -299,7 +292,11 @@ export class AgentRuntime {
         // once — it has now either reused that message id or created its own —
         // so clear the seed before the next step. Otherwise a later assistant
         // turn in the same operation would reuse the id and overwrite this one.
-        if (instruction.type === 'call_llm' && currentState.pendingAssistantMessageId) {
+        if (
+          instruction.type === 'call_llm' &&
+          currentState.pendingAssistantMessageId &&
+          result.nextContext?.phase !== 'compression_required'
+        ) {
           currentState.pendingAssistantMessageId = undefined;
         }
 

@@ -1,13 +1,23 @@
 // @vitest-environment node
 import type { GenerationConfig } from '@lobechat/types';
-import { AsyncTaskStatus } from '@lobechat/types';
+import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FileService } from '@/server/services/file';
+
 import { getTestDB } from '../../core/getTestDB';
 import type { NewGenerationBatch } from '../../schemas';
-import { generationBatches, generations, generationTopics, users, workspaces } from '../../schemas';
+import {
+  asyncTasks,
+  generationBatches,
+  generations,
+  generationTopics,
+  users,
+  workspaces,
+} from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import type { GenerationModel } from '../generation';
 import { GenerationBatchModel } from '../generationBatch';
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -22,20 +32,24 @@ vi.mock('@/server/services/file', () => ({
   }),
 }));
 
-// Mock GenerationModel
 const mockTransformGeneration = vi.fn();
-vi.mock('../generation', () => ({
-  GenerationModel: vi.fn(function () {
-    return {
-      transformGeneration: mockTransformGeneration,
-    };
-  }),
-}));
+
+// Server-DB test files share one module cache per worker (`isolate: false`), so
+// another file's `@/server/services/file` mock can win over the one above (the
+// generationDeletion tests return raw keys). Stub collaborators on each instance.
+const createModel = (ownerId: string, scopeWorkspaceId?: string) => {
+  const model = new GenerationBatchModel(serverDB, ownerId, scopeWorkspaceId);
+  model['fileService'] = { getFullFileUrl: mockGetFullFileUrl } as unknown as FileService;
+  model['generationModel'] = {
+    transformGeneration: mockTransformGeneration,
+  } as unknown as GenerationModel;
+  return model;
+};
 
 const userId = 'generation-batch-test-user-id';
 const otherUserId = 'other-user-id';
 const workspaceId = 'generation-batch-workspace';
-const generationBatchModel = new GenerationBatchModel(serverDB, userId);
+const generationBatchModel = createModel(userId);
 
 // Test data
 const testTopic = {
@@ -249,7 +263,7 @@ describe('GenerationBatchModel', () => {
         workspaceId,
       });
 
-      const otherMemberModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const results = await otherMemberModel.findByTopicId('private-topic-in-workspace');
 
       expect(results).toHaveLength(0);
@@ -366,7 +380,7 @@ describe('GenerationBatchModel', () => {
         workspaceId,
       });
 
-      const otherMemberModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const results = await otherMemberModel.findByTopicIdWithGenerations(
         'private-topic-with-generations',
       );
@@ -590,11 +604,11 @@ describe('GenerationBatchModel', () => {
       );
       const spy = vi
         .spyOn(serverDB.query.generationBatches, 'findFirst')
-        .mockImplementationOnce(async (...args) => {
+        .mockImplementationOnce((async (...args: Parameters<typeof query>) => {
           const snapshot = await query(...args);
           await serverDB.delete(generationBatches).where(eq(generationBatches.id, batch.id));
           return snapshot;
-        });
+        }) as unknown as typeof query);
       try {
         await expect(generationBatchModel.delete(batch.id)).resolves.toBeUndefined();
       } finally {
@@ -789,7 +803,7 @@ describe('GenerationBatchModel', () => {
         })
         .returning();
 
-      const otherMemberModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const result = await otherMemberModel.delete(createdBatch.id);
 
       expect(result).toBeUndefined();
@@ -871,6 +885,36 @@ describe('GenerationBatchModel', () => {
       expect(mockTransformGeneration).toHaveBeenCalledTimes(2);
     });
 
+    it('surfaces requestedModelId from async task metadata on transformed batches', async () => {
+      const [createdBatch] = await serverDB
+        .insert(generationBatches)
+        .values({ ...testBatch, userId })
+        .returning();
+      const [createdTask] = await serverDB
+        .insert(asyncTasks)
+        .values({
+          metadata: { requestedModelId: 'virtual-auto' },
+          status: AsyncTaskStatus.Success,
+          type: AsyncTaskType.ImageGeneration,
+          userId,
+        })
+        .returning();
+
+      await serverDB.insert(generations).values({
+        ...testGeneration,
+        asyncTaskId: createdTask.id,
+        generationBatchId: createdBatch.id,
+        id: 'gen-routed',
+      });
+
+      const batches = await generationBatchModel.queryGenerationBatchesByTopicIdWithGenerations(
+        testTopic.id,
+      );
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].requestedModelId).toBe('virtual-auto');
+    });
+
     it('should handle FileService errors gracefully', async () => {
       mockGetFullFileUrl.mockRejectedValue(new Error('FileService error'));
 
@@ -935,7 +979,13 @@ describe('GenerationBatchModel guards', () => {
         { ...testBatch, createdAt: at(1), id: 'b1' },
         { ...testBatch, createdAt: at(2), id: 'b2' },
         { ...testBatch, createdAt: at(3), generationTopicId: 'video-topic', id: 'b3' },
-        { ...testBatch, createdAt: at(4), generationTopicId: 'other-topic', id: 'b4', userId: otherUserId },
+        {
+          ...testBatch,
+          createdAt: at(4),
+          generationTopicId: 'other-topic',
+          id: 'b4',
+          userId: otherUserId,
+        },
       ]);
     };
 
@@ -950,9 +1000,9 @@ describe('GenerationBatchModel guards', () => {
     });
 
     it('does not lose rows whose timestamps differ only below a millisecond', async () => {
-      await serverDB.insert(generationBatches).values(
-        ['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })),
-      );
+      await serverDB
+        .insert(generationBatches)
+        .values(['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })));
       // Same millisecond, different microseconds: the cursor only carries milliseconds.
       await serverDB.execute(sql`update generation_batches set created_at = case id
         when 'm1' then '2026-02-01 00:00:00.123900+00'::timestamptz

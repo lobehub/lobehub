@@ -18,7 +18,7 @@ interface TaskTriggerTagProps {
 }
 
 const FLEX_MIN_WIDTH_0 = { minWidth: 0 };
-const PILL_STYLE = { borderRadius: 24, minWidth: 0 };
+const PILL_STYLE = { borderRadius: 24, fontSize: 12, minWidth: 0 };
 
 const TaskTriggerTag = memo<TaskTriggerTagProps>(
   ({ automationMode, heartbeatInterval, mode = 'tag', schedulePattern, scheduleTimezone }) => {
@@ -66,7 +66,7 @@ const TaskTriggerTag = memo<TaskTriggerTagProps>(
       return (
         <Tooltip title={data?.tooltip}>
           <Flexbox horizontal align="center" gap={8} style={FLEX_MIN_WIDTH_0}>
-            <Icon color={cssVar.colorTextTertiary} icon={ClockIcon} size={16} />
+            <Icon color={cssVar.colorTextTertiary} icon={ClockIcon} />
             <Text
               ellipsis
               weight={data ? 500 : undefined}
@@ -98,7 +98,7 @@ const TaskTriggerTag = memo<TaskTriggerTagProps>(
           style={PILL_STYLE}
           variant={'outlined'}
         >
-          <Icon color={cssVar.colorTextDescription} icon={ClockIcon} size={16} />
+          <Icon color={cssVar.colorTextDescription} icon={ClockIcon} />
           <Text ellipsis fontSize={12} style={FLEX_MIN_WIDTH_0} type={'secondary'}>
             {data.primary}
           </Text>

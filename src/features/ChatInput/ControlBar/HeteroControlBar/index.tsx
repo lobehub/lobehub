@@ -14,6 +14,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ChatInputCredits from '@/business/client/features/ChatInputCredits';
+import { useHeteroQuotaMenu } from '@/business/client/heteroQuota/useHeteroQuotaMenu';
 import { SkeletonBar } from '@/components/Skeleton';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
 import DeviceWakeHint from '@/features/ChatInput/ControlBar/DeviceWakeHint';
@@ -202,11 +203,21 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
   // samples quota through the gateway; `auto` has no concrete device to ask
   // and the cloud sandbox has no sampler, so both stay quota-less.
   const quotaDeviceId = executionTarget === 'device' ? agencyConfig?.boundDeviceId : undefined;
+  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
+  const deploymentQuotaMenu = useHeteroQuotaMenu({
+    agentId,
+    deviceId: quotaDeviceId,
+    executionTarget,
+    providerType: heteroProvider?.type,
+  });
+  const planQuotaMenu = isSubscriptionAuth ? deploymentQuotaMenu : null;
   const shouldShowClaudeQuota =
+    !planQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'claude-code' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
   const shouldShowCodexQuota =
+    !planQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'codex' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
@@ -279,6 +290,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
         {(permissionModeChip ||
           planModeSwitch ||
           shouldShowApiCredits ||
+          planQuotaMenu ||
           (shouldShowClaudeQuota && quotaDeviceId) ||
           (shouldShowCodexQuota && quotaDeviceId) ||
           (shouldShowKimiCodeQuota && quotaDeviceId) ||
@@ -292,6 +304,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
             {permissionModeChip}
             {planModeSwitch}
             {shouldShowApiCredits && <ChatInputCredits />}
+            {planQuotaMenu}
             {shouldShowAntigravityQuota && quotaDeviceId && (
               <AntigravityQuotaMenu
                 command={heteroProvider?.command}
@@ -322,7 +335,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
 
   const fullAccessBadge = (
     <div {...stylex.props(styles.fullAccess)}>
-      <Icon icon={CircleAlertIcon} size={14} />
+      <Icon icon={CircleAlertIcon} />
       <span {...stylex.props(styles.fullAccessLabel)}>{tChat('heteroAgent.fullAccess.label')}</span>
     </div>
   );
@@ -357,7 +370,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
       })}
     >
       <div {...stylex.props(styles.sdkRuntime, sdkRuntimeClassName)}>
-        <Icon icon={sdkRuntimeIcon} size={14} />
+        <Icon icon={sdkRuntimeIcon} />
         <span {...stylex.props(styles.fullAccessLabel)}>
           {tChat(`heteroAgent.claudeSdkRuntime.state.${runtimeStatus.state}`)}
         </span>
@@ -407,6 +420,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
         {shouldShowClaudeQuota && (
           <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
         )}
+        {planQuotaMenu}
         {sdkRuntimeBadge}
         {planModeSwitch}
         {permissionModeChip ?? (

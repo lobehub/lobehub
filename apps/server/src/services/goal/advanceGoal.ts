@@ -2,6 +2,7 @@ import type { GoalAdvanceTrigger } from '@lobechat/agent-tracing';
 import type { GoalTickOutcome, GoalTickResult } from '@lobechat/types';
 import debug from 'debug';
 
+import { GoalModel } from '@/database/models/goal';
 import { getServerDB } from '@/database/server';
 
 import { GoalAdvanceRecorder, TERMINAL_GOAL_STATUSES } from './goalTraceRecorder';
@@ -73,11 +74,20 @@ export const advanceGoal = async ({
   // So a tick that started a run is followed by another, until a tick starts
   // nothing (the cap is reached, or nothing else is ready).
   let startedRun: boolean;
+  // Whether every tick reported and none of them did anything; see `settleSweepBackoff`.
+  let ticksRun = 0;
+  let idleTicks = 0;
   const record = recorder.onDecision;
   const onDecision: GoalTickOptions['onDecision'] = (observation) => {
     if (observation.effects.some((effect) => effect.type === 'started_run')) startedRun = true;
+    if (observation.effects.length === 0) idleTicks += 1;
     record?.(observation);
   };
+  const settleBackoff = (outcome?: GoalTickOutcome) =>
+    settleSweepBackoff(new GoalModel(db, userId, workspaceId), goalId, {
+      idle: outcome === 'no_progress' && ticksRun > 0 && idleTicks === ticksRun,
+      trigger,
+    });
 
   let result: GoalTickResult | undefined;
   // The run this advance last started. Reported in place of the tick that only
@@ -86,6 +96,7 @@ export const advanceGoal = async ({
   try {
     for (let ticks = 1; ticks <= MAX_TICKS_PER_ADVANCE; ticks++) {
       startedRun = false;
+      ticksRun = ticks;
       result = await service.tick(goalId, { onDecision });
       log('goal %s tick %d → %s (%s)', goalId, ticks, result.outcome, result.message);
       if (startedRun && result.outcome === 'waiting_external') {
@@ -94,6 +105,7 @@ export const advanceGoal = async ({
       }
       if (STOP_OUTCOMES.has(result.outcome)) {
         await settleTrace(recorder, service, goalId);
+        await settleBackoff(result.outcome);
         const reported = result.outcome === 'waiting_external' && lastStart ? lastStart : result;
         return { goalId, result: reported, ticks };
       }
@@ -103,11 +115,13 @@ export const advanceGoal = async ({
     // stops mid-advance with the failure attached is the whole point of keeping
     // one — losing it is exactly the blind spot this replaces.
     await recorder.flush(error);
+    await settleBackoff();
     throw error;
   }
 
   log('goal %s hit the per-advance tick limit', goalId);
   await settleTrace(recorder, service, goalId);
+  await settleBackoff(result?.outcome);
   return { goalId, result: result!, ticks: MAX_TICKS_PER_ADVANCE };
 };
 
@@ -128,4 +142,40 @@ const settleTrace = async (
 
   const status = await service.status(goalId).catch(() => undefined);
   if (status && TERMINAL_GOAL_STATUSES.has(status)) await recorder.finalize(status);
+};
+
+/**
+ * Keep the stalled-goal sweep from re-ticking a goal it cannot move.
+ *
+ * A sweep advance is idle when it stopped on `no_progress`, every tick it ran
+ * reported a decision, and none of them had an effect — nothing created,
+ * started, released or moved. Such a goal is stuck where only a change from
+ * outside gets it going again, and the sweep used to advance it every five
+ * minutes regardless, each time rewriting its whole trajectory. An idle sweep
+ * backs the goal off; anything else — a sweep that did something, or any
+ * advance an event queued (a Task settled, a gate was answered, the budget was
+ * raised, the goal was resumed) — clears the backoff so the sweep looks again
+ * at once.
+ *
+ * `waiting_external` is deliberately never idle, even without effects: a Task
+ * still inside its lease, a device that is offline, a delivery still settling
+ * all wait on the clock, and the sweep is what notices when that time is up and
+ * reclaims the run. Nor is a tick that returns without reporting (a managed
+ * goal's planner turn). Those goals keep the five-minute cadence.
+ *
+ * Best-effort: a failed write only costs an extra sweep.
+ */
+const settleSweepBackoff = async (
+  model: GoalModel,
+  goalId: string,
+  { idle, trigger }: { idle: boolean; trigger: GoalAdvanceTrigger },
+): Promise<void> => {
+  try {
+    if (trigger === 'sweep' && idle) {
+      await model.recordIdleSweep(goalId);
+      log('goal %s: idle sweep, backing off', goalId);
+    } else await model.clearSweepBackoff(goalId);
+  } catch (error) {
+    log('failed to settle sweep backoff for %s: %O', goalId, error);
+  }
 };

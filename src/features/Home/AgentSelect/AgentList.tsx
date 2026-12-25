@@ -151,7 +151,7 @@ const AgentList = memo<AgentListProps>(({ activeAgentId, error, onRetry, onSelec
           <Input
             autoFocus
             placeholder={t('navPanel.searchAgent')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} />}
             size={'small'}
             style={{ paddingInline: 0 }}
             value={search}

@@ -23,6 +23,7 @@ import {
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
@@ -249,14 +250,18 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
               </Flexbox>
             </Flexbox>
             <WorkspaceLink className={styles.detailLink} to={`/eval/bench/${id}`}>
-              <Icon icon={ArrowRight} size={16} />
+              <Icon icon={ArrowRight} size={ICON_SIZE.md} />
             </WorkspaceLink>
           </Flexbox>
 
           {/* Hero metric band — headline pass rate + trend, or a focused CTA */}
           {!hasDatasets ? (
             <Flexbox align={'center'} className={styles.ctaBand} gap={8}>
-              <Icon icon={Database} size={24} style={{ color: cssVar.colorTextQuaternary }} />
+              <Icon
+                icon={Database}
+                size={ICON_SIZE.xxl}
+                style={{ color: cssVar.colorTextQuaternary }}
+              />
               <Flexbox align={'center'} gap={2}>
                 <Text color={cssVar.colorTextTertiary}>{t('benchmark.card.noDataset')}</Text>
                 <Text color={cssVar.colorTextQuaternary} fontSize={12}>
@@ -289,7 +294,11 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
             </Flexbox>
           ) : (
             <Flexbox align={'center'} className={styles.ctaBand} gap={8}>
-              <Icon icon={FlaskConical} size={24} style={{ color: cssVar.colorTextQuaternary }} />
+              <Icon
+                icon={FlaskConical}
+                size={ICON_SIZE.xxl}
+                style={{ color: cssVar.colorTextQuaternary }}
+              />
               <Flexbox align={'center'} gap={2}>
                 <Text color={cssVar.colorTextTertiary}>{t('benchmark.card.empty')}</Text>
                 <Text color={cssVar.colorTextQuaternary} fontSize={12}>

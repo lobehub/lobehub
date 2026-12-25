@@ -6,6 +6,7 @@ import { ChevronDownIcon, SquircleDashed } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatLockedControlTooltip } from '@/features/ChatInput/utils/lockedControlTooltip';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -112,7 +113,7 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
                   <Checkbox checked={isChecked} />
                 </span>
                 <span className={styles.icon}>
-                  <Github size={16} />
+                  <Github size={ICON_SIZE.md} />
                 </span>
                 <Flexbox flex={1} style={{ minWidth: 0 }}>
                   <div className={styles.rowTitle}>{getRepoName(repo)}</div>
@@ -126,8 +127,13 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
     );
 
     const isRow = Boolean(className);
+    const repoIconSize = isRow ? ICON_SIZE.sm : ICON_SIZE.xs;
     const repoIcon =
-      selected.length > 0 ? <Github size={14} /> : <Icon icon={SquircleDashed} size={14} />;
+      selected.length > 0 ? (
+        <Github size={repoIconSize} />
+      ) : (
+        <Icon icon={SquircleDashed} size={repoIconSize} />
+      );
     const trigger = isRow ? (
       <Block
         clickable
@@ -168,7 +174,7 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />
       </div>
     );
 

@@ -30,6 +30,7 @@ import RendererOtaCtr from './RendererOtaCtr';
 import ScreenCaptureCtr from './ScreenCaptureCtr';
 import ShellCommandCtr from './ShellCommandCtr';
 import ShortcutController from './ShortcutCtr';
+import StreamingCtr from './StreamingCtr';
 import SystemController from './SystemCtr';
 import TabPreviewCtr from './TabPreviewCtr';
 import TerminalCtr from './TerminalCtr';
@@ -67,6 +68,7 @@ export const controllerIpcConstructors = [
   ScreenCaptureCtr,
   ShellCommandCtr,
   ShortcutController,
+  StreamingCtr,
   SystemController,
   TabPreviewCtr,
   TerminalCtr,

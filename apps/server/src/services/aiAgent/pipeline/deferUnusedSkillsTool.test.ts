@@ -5,20 +5,24 @@ import {
   LobeActivatorManifest,
 } from '@lobechat/builtin-tool-activator';
 import {
+  LegacySkillsIdentifier,
   resolveSkillsManifest,
   SkillsApiName,
   SkillsIdentifier,
   SkillsManifest,
 } from '@lobechat/builtin-tool-skills';
-import {
-  generateToolsFromManifest,
-  type LobeToolManifest,
-  type UniformTool,
-} from '@lobechat/context-engine';
+import { generateToolsFromManifest, type LobeToolManifest } from '@lobechat/context-engine';
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
+
+const authoringApis = [
+  SkillsApiName.listSkills,
+  SkillsApiName.getSkill,
+  SkillsApiName.createSkill,
+  SkillsApiName.updateSkill,
+];
 
 const webBrowsingManifest: LobeToolManifest = {
   api: [{ description: 'Search the web', name: 'search', parameters: {} }],
@@ -29,10 +33,12 @@ const webBrowsingManifest: LobeToolManifest = {
 
 const skillStoreManifest: LobeToolManifest = {
   api: [{ description: 'Import a skill', name: 'importFromMarket', parameters: {} }],
-  identifier: 'lobe-skill-store',
+  identifier: 'builtin-skill-store',
   meta: { description: 'Skill Store', title: 'Skill Store' },
   type: 'builtin',
 };
+
+type UniformTool = ReturnType<typeof generateToolsFromManifest>[number];
 
 type ToolSet = DeferUnusedSkillsToolParams['toolSet'] & {
   enabledToolIds: string[];
@@ -45,7 +51,7 @@ const buildToolSet = (
   const manifestMap: Record<string, LobeToolManifest> = {
     [LobeActivatorIdentifier]: { ...LobeActivatorManifest },
     [SkillsIdentifier]: skillsManifest,
-    'lobe-skill-store': { ...skillStoreManifest },
+    'builtin-skill-store': { ...skillStoreManifest },
     'lobe-web-browsing': { ...webBrowsingManifest },
   };
 
@@ -57,7 +63,7 @@ const buildToolSet = (
     sourceMap: {
       [LobeActivatorIdentifier]: 'builtin',
       [SkillsIdentifier]: 'builtin',
-      'lobe-skill-store': 'builtin',
+      'builtin-skill-store': 'builtin',
       'lobe-web-browsing': 'builtin',
     },
     tools: [
@@ -69,11 +75,11 @@ const buildToolSet = (
 };
 
 const buildParams = (
-  overrides: Partial<DeferUnusedSkillsToolParams> = {},
+  overrides: Partial<Omit<DeferUnusedSkillsToolParams, 'toolSet'> & { toolSet: ToolSet }> = {},
 ): DeferUnusedSkillsToolParams & { toolSet: ToolSet } => ({
   agentChatConfig: {},
   allMessages: [{ content: 'Hello', id: 'u-1', role: 'user' } as UIChatMessage],
-  operationSkillSet: { enabledSkillIds: [], skills: [] },
+  operationSkillSet: { enabledPluginIds: [], skills: [] },
   toolSet: buildToolSet(),
   ...overrides,
 });
@@ -94,7 +100,7 @@ const expectUntouched = (params: DeferUnusedSkillsToolParams & { toolSet: ToolSe
 };
 
 describe('deferUnusedSkillsTool', () => {
-  it('keeps the sandbox shell and exportFile while deferring the skill APIs', () => {
+  it('keeps the sandbox shell, exportFile and authoring while deferring the skill APIs', () => {
     const params = buildParams();
     const { toolSet } = params;
     const fullManifest = toolSet.manifestMap[SkillsIdentifier];
@@ -109,11 +115,17 @@ describe('deferUnusedSkillsTool', () => {
     ]);
     expect(skillsToolNames(toolSet)).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
+      ...authoringApis.map(skillsTool),
     ]);
     expect(toolSet.manifestMap[SkillsIdentifier].api.map((api) => api.name)).toEqual([
       SkillsApiName.runCommand,
+
+      SkillsApiName.getCommandOutput,
+
       SkillsApiName.exportFile,
+      ...authoringApis,
     ]);
     expect(toolSet.manifestMap[SkillsIdentifier].systemRole).toContain('{{sandbox_workspace}}');
     expect(toolSet.manifestMap[SkillsIdentifier].systemRole).not.toContain('activateSkill');
@@ -141,7 +153,10 @@ describe('deferUnusedSkillsTool', () => {
     expect(deferUnusedSkillsTool(params)).toBe(true);
 
     expect(toolSet.enabledToolIds).toContain(SkillsIdentifier);
-    expect(skillsToolNames(toolSet)).toEqual([skillsTool(SkillsApiName.exportFile)]);
+    expect(skillsToolNames(toolSet)).toEqual([
+      skillsTool(SkillsApiName.exportFile),
+      ...authoringApis.map(skillsTool),
+    ]);
     expect(toolSet.manifestMap[SkillsIdentifier].api[0].humanIntervention).toBe('required');
     expect(toolSet.deferredManifestMap).toEqual({ [SkillsIdentifier]: deviceManifest });
     // Routing stays in place for the promotion.
@@ -152,7 +167,7 @@ describe('deferUnusedSkillsTool', () => {
     expectUntouched(
       buildParams({
         operationSkillSet: {
-          enabledSkillIds: ['lobehub'],
+          enabledPluginIds: ['lobehub'],
           skills: [{ description: 'CLI', identifier: 'lobehub', name: 'LobeHub' }],
         },
       }),
@@ -171,7 +186,7 @@ describe('deferUnusedSkillsTool', () => {
     expect(toolSet.deferredManifestMap).toBeUndefined();
   });
 
-  it('leaves the tool alone when history already called lobe-skills', () => {
+  it('leaves the tool alone when history already called builtin-skills', () => {
     expectUntouched(
       buildParams({
         allMessages: [
@@ -204,11 +219,29 @@ describe('deferUnusedSkillsTool', () => {
     expect(deferUnusedSkillsTool(params)).toBe(true);
     expect(skillsToolNames(params.toolSet)).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
+      ...authoringApis.map(skillsTool),
     ]);
   });
 
-  it('leaves the tool alone when history has grouped lobe-skills tool calls', () => {
+  it('leaves the tool alone when history called a skill API under the pre-rename id', () => {
+    expectUntouched(
+      buildParams({
+        allMessages: [
+          {
+            content: 'Loaded',
+            id: 't-1',
+            plugin: { apiName: 'activateSkill', identifier: LegacySkillsIdentifier },
+            role: 'tool',
+          } as unknown as UIChatMessage,
+          { content: 'Continue', id: 'u-2', role: 'user' } as UIChatMessage,
+        ],
+      }),
+    );
+  });
+
+  it('leaves the tool alone when history has grouped builtin-skills tool calls', () => {
     expectUntouched(
       buildParams({
         allMessages: [
@@ -248,10 +281,14 @@ describe('deferUnusedSkillsTool', () => {
     expectUntouched(buildParams({ agentChatConfig: { toolMode: 'custom' } }));
     expectUntouched(buildParams({ isGoalTurn: true }));
     expectUntouched(buildParams({ exclusivePluginIds: [SkillsIdentifier] }));
+    expectUntouched(buildParams({ exclusivePluginIds: [LegacySkillsIdentifier] }));
+    expectUntouched(
+      buildParams({ evalAllowedTools: [`${LegacySkillsIdentifier}____activateSkill`] }),
+    );
     expectUntouched(buildParams({ evalAllowedTools: [skillsTool(SkillsApiName.activateSkill)] }));
   });
 
-  it('drops lobe-skills completely on share runs with 0 surviving skills and updates activator', () => {
+  it('drops builtin-skills completely on share runs with 0 surviving skills and updates activator', () => {
     const params = buildParams({ isShareRun: true });
     const { toolSet } = params;
     toolSet.manifestMap[LobeActivatorIdentifier] = {
@@ -274,7 +311,7 @@ describe('deferUnusedSkillsTool', () => {
   it('also drops lobe-activator on share runs when no other activatable tools remain', () => {
     const params = buildParams({ isShareRun: true });
     const { toolSet } = params;
-    delete toolSet.manifestMap['lobe-skill-store'];
+    delete toolSet.manifestMap['builtin-skill-store'];
 
     expect(deferUnusedSkillsTool(params)).toBe(true);
     expect(toolSet.manifestMap[SkillsIdentifier]).toBeUndefined();

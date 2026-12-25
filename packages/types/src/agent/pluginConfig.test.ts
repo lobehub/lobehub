@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  builtinToolIdentifierCandidates,
   getActivePluginIds,
   getAutoPluginIds,
   getConnectorMode,
@@ -9,6 +10,9 @@ import {
   getOptedInPluginIds,
   getPinnedPluginIds,
   getPluginMode,
+  normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
+  normalizeBuiltinToolKey,
   parsePluginEntry,
   shouldEnableConnectorOnConnect,
   upsertConnectorEnabled,
@@ -257,5 +261,59 @@ describe('connectors', () => {
     expect(upsertConnectorEnabled(['gmail'], 'gmail', true)).toEqual([
       { identifier: 'gmail', mode: 'auto' },
     ]);
+  });
+});
+
+describe('renamed builtin tool identifiers', () => {
+  it('normalizes the legacy skills id and leaves other ids alone', () => {
+    expect(normalizeBuiltinToolIdentifier('lobe-skills')).toBe('builtin-skills');
+    expect(normalizeBuiltinToolIdentifier('lobe-goal')).toBe('lobe-goal');
+    expect(normalizeBuiltinToolIdentifier('lobe-dashboard')).toBe('lobe-dashboard');
+    expect(normalizeBuiltinToolIdentifier('lobe-user-interaction')).toBe('lobe-user-interaction');
+    expect(normalizeBuiltinToolIdentifier('constructor')).toBe('constructor');
+  });
+
+  it('reads a saved legacy entry as the current id', () => {
+    const plugins = ['lobe-skills', { identifier: 'lobe-goal', mode: 'auto' as const }];
+
+    expect(parsePluginEntry('lobe-skills')).toEqual({
+      identifier: 'builtin-skills',
+      mode: 'pinned',
+    });
+    expect(getActivePluginIds(plugins)).toEqual(['builtin-skills']);
+    expect(getOptedInPluginIds(plugins)).toEqual(['builtin-skills', 'lobe-goal']);
+    expect(getPluginMode(plugins, 'builtin-skills')).toBe('pinned');
+    expect(getPluginMode(plugins, 'lobe-skills')).toBe('pinned');
+  });
+
+  it('rewrites a legacy entry under the current id when its mode changes', () => {
+    expect(upsertPluginMode(['lobe-skills', 'lobe-task'], 'builtin-skills', 'disabled')).toEqual([
+      { identifier: 'builtin-skills', mode: 'disabled' },
+      'lobe-task',
+    ]);
+    expect(
+      upsertPluginMode([{ identifier: 'lobe-skills', mode: 'disabled' }], 'builtin-skills', 'auto'),
+    ).toEqual([]);
+  });
+
+  it('normalizes only the tool half of an allow-list key', () => {
+    expect(normalizeBuiltinToolKey('lobe-calculator/calculate')).toBe(
+      'builtin-calculator/calculate',
+    );
+    expect(normalizeBuiltinToolKey('lobe-task/lobe-calculator')).toBe('lobe-task/lobe-calculator');
+    expect(normalizeBuiltinToolKey('no-separator')).toBe('no-separator');
+  });
+
+  it('merges ids that name one tool before and after its rename', () => {
+    expect(
+      normalizeBuiltinToolIdentifiers(['lobe-calculator', 'lobe-task', 'builtin-calculator']),
+    ).toEqual(['builtin-calculator', 'lobe-task']);
+  });
+
+  it('lists every id a stored row may carry, current first', () => {
+    const ids = ['builtin-calculator', 'lobe-calculator'];
+    expect(builtinToolIdentifierCandidates('builtin-calculator')).toEqual(ids);
+    expect(builtinToolIdentifierCandidates('lobe-calculator')).toEqual(ids);
+    expect(builtinToolIdentifierCandidates('gmail')).toEqual(['gmail']);
   });
 });

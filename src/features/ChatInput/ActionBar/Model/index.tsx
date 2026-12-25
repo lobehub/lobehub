@@ -1,4 +1,6 @@
-import { Alert, Tooltip } from '@lobehub/ui';
+import { Alert, Popover, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,8 +21,18 @@ import { useAgentModelSelection } from '../../hooks/useAgentModelSelection';
 import { useModelLockTooltip } from '../../hooks/useModelLockTooltip';
 import { useReasoningEffortControl } from '../../hooks/useReasoningEffortControl';
 import { useActionBarContext } from '../context';
-import SelectorMenu from './SelectorMenu';
+import ReasoningEffortBar from './ReasoningEffortBar';
 import { useTopicModelSwitch } from './useTopicModelSwitch';
+
+const styles = stylex.create({
+  lockNote: {
+    paddingBlockStart: '10px',
+    paddingInline: '12px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  lockedPopup: { width: '320px' },
+});
 
 const ModelSwitch = memo(() => {
   const { t } = useTranslation(['chat', 'agent']);
@@ -98,43 +110,47 @@ const ModelSwitch = memo(() => {
   if (!canDisplayModel)
     return isModelLoading ? <SkeletonBar height={28} radius={6} width={96} /> : null;
 
-  // Model + effort in one menu, so the two settings that decide how a turn runs
-  // are picked in the same place (see SelectorMenu).
-  if (effort.hasReasoningParams)
-    return (
-      <SelectorMenu
-        canSelectModel={canSelectModel}
-        displayName={displayName}
-        effort={effort}
-        enabledList={enabledList}
-        model={model}
-        modelNotice={modelNotice}
-        placement={dropdownPlacement ?? 'topRight'}
-        provider={provider}
-        onModelChange={handleModelChange}
-      >
-        {trigger}
-      </SelectorMenu>
-    );
+  // The selected model's effort sits in the model panel's footer, so the chip opens one
+  // surface for both settings. Keyed by model: a level held while dragging must not
+  // carry over to another model's levels.
+  const effortBar = effort.hasReasoningParams ? (
+    <ReasoningEffortBar effort={effort} key={`${provider}/${model}`} />
+  ) : undefined;
 
   // Locked: say which model is pinned AND why it can't be changed here — the
   // bare model name used to leave the inert chip unexplained.
+  const lockText = disabledReason
+    ? [lockTooltip ?? displayName, disabledReason].join(' · ')
+    : (lockTooltip ?? displayName);
+
   if (!canSelectModel)
-    return (
-      <Tooltip
-        title={
-          disabledReason
-            ? [lockTooltip ?? displayName, disabledReason].join(' · ')
-            : (lockTooltip ?? displayName)
+    // The effort stays the user's to change, so a pinned model with one opens just
+    // the footer, under the same lock note the tooltip gives.
+    return effortBar ? (
+      <Popover
+        arrow={false}
+        placement={dropdownPlacement ?? 'topRight'}
+        styles={{ content: { padding: 0 } }}
+        trigger={'click'}
+        content={
+          <div {...stylex.props(styles.lockedPopup)}>
+            <div {...stylex.props(styles.lockNote)}>{lockText}</div>
+            {effortBar}
+          </div>
         }
       >
         {trigger}
-      </Tooltip>
+      </Popover>
+    ) : (
+      <Tooltip title={lockText}>{trigger}</Tooltip>
     );
 
   return (
     <ModelSwitchPanel
+      // The row's own label reads the user-level default; a topic pin overrides it.
+      activeSecondaryText={effortLabel}
       enabledList={enabledList}
+      footer={effortBar}
       model={model}
       notice={modelNotice}
       openOnHover={false}

@@ -7,6 +7,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AppWindow,
   Camera,
   Globe,
   Keyboard,
@@ -15,6 +16,7 @@ import {
   MoveVertical,
   ScanText,
   TextCursorInput,
+  X,
 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +42,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -61,6 +64,7 @@ interface BrowserMcpArgs {
   height?: number;
   key?: string;
   ref?: string;
+  tabId?: string;
   text?: string;
   url?: string;
   width?: number;
@@ -70,7 +74,9 @@ interface BrowserMcpArgs {
 
 const API_ICONS: Record<BrowserMcpApi, LucideIcon> = {
   click: MousePointerClick,
+  closeTab: X,
   fill: TextCursorInput,
+  listTabs: AppWindow,
   navigate: Globe,
   press: Keyboard,
   readPage: ScanText,
@@ -78,6 +84,7 @@ const API_ICONS: Record<BrowserMcpApi, LucideIcon> = {
   scroll: MoveVertical,
   setViewport: Monitor,
   snapshot: ScanText,
+  switchTab: AppWindow,
 };
 
 /** Lead with the host — `https://` is noise and eats the chip's width. */
@@ -115,6 +122,10 @@ const getChipValue = (api: BrowserMcpApi, args: BrowserMcpArgs): string => {
     case 'scroll': {
       return formatScroll(args);
     }
+    case 'switchTab':
+    case 'closeTab': {
+      return args.tabId || '';
+    }
     case 'setViewport': {
       const { height, width } = args;
       return typeof width === 'number' && typeof height === 'number' ? `${width}×${height}` : '';
@@ -136,22 +147,21 @@ const BrowserMcpInspector = memo<BuiltinInspectorProps<BrowserMcpArgs>>(
     const api = parseBrowserMcpApi(apiName);
     if (!api) return null;
 
-    const label = t(browserMcpLabelKey(api) as any, {
-      defaultValue: browserMcpLabelFallback(api),
+    const isRunning = isArgumentsStreaming || isLoading;
+    const label = t(browserMcpLabelKey(api, isRunning) as any, {
+      defaultValue: browserMcpLabelFallback(api, isRunning),
     });
     const value = getChipValue(api, args || partialArgs || {});
     const Icon = API_ICONS[api];
 
-    const isShiny = isArgumentsStreaming || isLoading;
-
     return (
       <div className={inspectorTextStyles.root}>
-        <span className={cx(isShiny && shinyTextStyles.shinyText)}>
+        <span className={cx(isRunning && shinyTextStyles.shinyText)}>
           {value ? `${label}:` : label}
         </span>
         {value && (
           <span {...stylex.props(styles.chip)}>
-            <Icon className={stylex.props(styles.icon).className} size={14} />
+            <Icon className={stylex.props(styles.icon).className} size="1em" />
             <span {...stylex.props(styles.value)}>{value}</span>
           </span>
         )}

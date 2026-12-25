@@ -71,7 +71,7 @@ export const createWakeDutyJudge = ({
     ({
       agentId,
       promptVersion: BOT_WAKE_DUTY_PROMPT_VERSION,
-      scenario: TRACING_SCENARIOS.BotWakeClassifier,
+      scenario: TRACING_SCENARIOS.BotWakeDuty,
       schemaName,
     }) satisfies TracingOptions;
 

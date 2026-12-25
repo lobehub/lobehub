@@ -6,6 +6,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { lambdaClient } from '@/libs/trpc/client/lambda';
 import { uploadService } from '@/services/upload';
@@ -19,6 +20,7 @@ const uploadArchive = async (file: File) => {
       hash: sha256(await file.arrayBuffer()),
       metadata: {},
       name: file.name,
+      ref: { kind: 'skill', type: 'other' },
       size: file.size,
       url: data.path,
     });
@@ -162,7 +164,7 @@ export const SingleSkillImport = ({
             }}
           >
             <Flexbox align="center" gap={6} padding={12}>
-              <Icon icon={file ? FileArchive : FileUp} size={24} />
+              <Icon icon={file ? FileArchive : FileUp} size={ICON_SIZE.xxl} />
               <Text strong align="center" wordBreak="break-word">
                 {file?.name ?? t('agentSkillModal.upload.choose')}
               </Text>

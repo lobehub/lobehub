@@ -7,10 +7,13 @@ import { FilePlus2Icon, LibraryBigIcon, type LucideIcon, UploadIcon } from 'luci
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useBusinessDocumentCountLimit } from '@/business/client/hooks/useBusinessDocumentCountLimit';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useCreateNewModal } from '@/features/LibraryModal';
 import { useTopLevelFileUpload } from '@/features/ResourceManager/hooks/useTopLevelFileUpload';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
+import { isDocumentCountLimitError } from '@/services/document/countLimit';
 import { pageActions } from '@/store/page';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -79,7 +82,7 @@ const Action = memo<ActionProps>(({ desc, disabled, icon, loading, onClick, titl
     onClick={onClick}
   >
     <span {...stylex.props(styles.icon)}>
-      <Icon icon={icon} size={18} spin={loading && icon === UploadIcon} />
+      <Icon icon={icon} size={ICON_SIZE.lg} spin={loading && icon === UploadIcon} />
     </span>
     <span>
       <div {...stylex.props(styles.title)}>{title}</div>
@@ -104,8 +107,13 @@ const QuickActions = memo<QuickActionsProps>(({ onCreated }) => {
   const { open: openCreateLibrary } = useCreateNewModal();
   const inputRef = useRef<HTMLInputElement>(null);
   const [creatingPage, setCreatingPage] = useState(false);
+  const { limit, onLimitReached, used } = useBusinessDocumentCountLimit();
 
   const createPage = async () => {
+    if (limit !== undefined && used !== undefined && used >= limit && onLimitReached) {
+      onLimitReached();
+      return;
+    }
     setCreatingPage(true);
     try {
       const page = await pageActions.createPage({ title: t('pageList.untitled') });
@@ -114,7 +122,9 @@ const QuickActions = memo<QuickActionsProps>(({ onCreated }) => {
       onCreated?.();
     } catch (error) {
       console.error('[QuickActions] failed to create a page:', error);
-      toast.error(t('operationFailed', { ns: 'common' }));
+      if (!isDocumentCountLimitError(error)) {
+        toast.error(t('operationFailed', { ns: 'common' }));
+      }
     } finally {
       setCreatingPage(false);
     }

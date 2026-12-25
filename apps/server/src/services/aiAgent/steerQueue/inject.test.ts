@@ -179,6 +179,24 @@ describe('injectQueuedFollowUp', () => {
     );
   });
 
+  it('stamps the joined message with when its last follow-up was sent, in the run timezone', async () => {
+    mocks.drain.mockResolvedValue([
+      followUp('first', Date.parse('2026-12-11T15:40:00Z')),
+      followUp('second', Date.parse('2026-12-11T15:41:30Z')),
+    ]);
+
+    await injectQueuedFollowUp(ctx, {
+      operationId: 'op-1',
+      scope,
+      state: { ...state, world: { userTimezone: 'Asia/Shanghai' } } as AgentState,
+    });
+
+    expect(mocks.create.mock.calls[0][0].metadata.sentAt).toEqual({
+      time: '2026-12-11T23:41:30+08:00',
+      timezone: 'Asia/Shanghai',
+    });
+  });
+
   it('joins the queued follow-ups into the run as one steer user message', async () => {
     mocks.drain.mockResolvedValue([followUp('first', 1), followUp('second', 2)]);
 

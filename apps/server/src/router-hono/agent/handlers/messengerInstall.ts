@@ -6,6 +6,7 @@ import { auth } from '@/auth';
 import { appEnv } from '@/envs/app';
 import { issueOAuthState } from '@/server/services/messenger/oauth/stateStore';
 import { messengerPlatformRegistry } from '@/server/services/messenger/platforms';
+import { redirectToPath } from '@/server/utils/redirectToPath';
 
 const log = debug('lobe-server:messenger:install');
 
@@ -53,7 +54,7 @@ export async function messengerInstall(c: Context): Promise<Response> {
   }
   if (!session?.user?.id) {
     const callbackUrl = encodeURIComponent(`/api/agent/messenger/${platform}/install`);
-    return Response.redirect(new URL(`/signin?callbackUrl=${callbackUrl}`, url.origin), 302);
+    return redirectToPath(`/signin?callbackUrl=${callbackUrl}`);
   }
 
   // 3. Config precondition — give a clear 503 instead of letting the upstream reject us.

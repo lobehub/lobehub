@@ -7,6 +7,7 @@ import { ExternalLinkIcon, RefreshCwIcon } from 'lucide-react';
 import { memo, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   registrationPollInterval,
   tolerateTransientPollFailure,
@@ -192,7 +193,7 @@ const FeishuCliConnectFlow = memo<FlowProps>(({ initialStep, onConnected }) => {
                 <a href={session.url} rel={'noreferrer'} target={'_blank'}>
                   <Flexbox horizontal align={'center'} gap={4}>
                     <Text fontSize={13}>{t('connector.feishuCli.openLink')}</Text>
-                    <Icon icon={ExternalLinkIcon} size={12} />
+                    <Icon icon={ExternalLinkIcon} size={ICON_SIZE.xs} />
                   </Flexbox>
                 </a>
               </Flexbox>

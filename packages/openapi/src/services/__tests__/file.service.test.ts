@@ -22,6 +22,11 @@ vi.mock('@/server/services/document', () => ({ DocumentService: class {} }));
 vi.mock('@/server/services/file', () => ({ FileService: class {} }));
 vi.mock('@/business/server/lambda-routers/file', () => ({ businessFileUploadCheck: vi.fn() }));
 
+const { assertKnowledgeBaseAcceptsUpload } = vi.hoisted(() => ({
+  assertKnowledgeBaseAcceptsUpload: vi.fn(),
+}));
+vi.mock('../file-upload-knowledge-base', () => ({ assertKnowledgeBaseAcceptsUpload }));
+
 /** A full `files` row, private columns included, as the database returns it. */
 const fileRow = {
   accessedAt: new Date('2024-01-03T00:00:00Z'),
@@ -58,6 +63,31 @@ const buildService = () => {
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 describe('FileUploadService response payloads', () => {
+  it('keeps parsed page content out of the success log', async () => {
+    const content = 'synthetic-private-page-text';
+    const service = buildService();
+    service.findFileByIdWithPermission.mockResolvedValue({
+      ...fileRow,
+      fileType: 'application/pdf',
+    });
+    service.documentService = {
+      parseFile: vi.fn().mockResolvedValue({ content, pages: [{ content }] }),
+    };
+    service.log = vi.fn();
+
+    await expect(service.parseFile('file-1', { skipExist: true })).resolves.toMatchObject({
+      content,
+      metadata: { pages: 1 },
+      parseStatus: 'completed',
+    });
+    expect(JSON.stringify(service.log.mock.calls)).not.toContain(content);
+    expect(service.log).toHaveBeenCalledWith(
+      'info',
+      'File parsed successfully',
+      expect.objectContaining({ pageCount: 1 }),
+    );
+  });
+
   // Regression: DELETE /files/:id answered with no `data` at all.
   it('reports the deleted file id', async () => {
     const service = buildService();
@@ -144,5 +174,24 @@ describe('FileUploadService.parseFile', () => {
       message: 'File could not be parsed: corrupt PDF',
       status: 422,
     });
+  });
+});
+
+describe('FileUploadService.uploadFile knowledge-base target', () => {
+  it('stops before storing anything when the knowledge base is refused', async () => {
+    const service = new FileUploadService({} as any, 'member-1', 'ws-1') as any;
+    service.resolveOperationPermission = vi.fn().mockResolvedValue({ isPermitted: true });
+    service.validateFile = vi.fn();
+    service.log = vi.fn();
+    const refused = Object.assign(new Error('denied'), { name: 'AuthorizationError' });
+    assertKnowledgeBaseAcceptsUpload.mockRejectedValueOnce(refused);
+
+    await expect(
+      service.uploadFile(new File(['x'], 'a.txt'), { knowledgeBaseId: 'kb-1' }),
+    ).rejects.toBe(refused);
+    expect(assertKnowledgeBaseAcceptsUpload).toHaveBeenCalledWith({}, 'member-1', 'ws-1', {
+      knowledgeBaseId: 'kb-1',
+    });
+    expect(service.validateFile).not.toHaveBeenCalled();
   });
 });

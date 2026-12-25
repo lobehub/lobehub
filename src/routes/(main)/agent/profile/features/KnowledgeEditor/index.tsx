@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import RepoIcon from '@/components/LibIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { openAttachKnowledgeModal, type PickerKind } from '@/features/LibraryModal';
 import ItemRow from '@/features/ProfileEditor/ItemRow';
 import ToolListGroup from '@/features/ProfileEditor/ToolListGroup';
@@ -16,6 +17,9 @@ import { useClientDataSWR } from '@/libs/swr';
 import { resourceService } from '@/services/resource';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+
+import OwnLibraryRow from './OwnLibraryRow';
 
 /** The most files counted for one library; past it the row says "N+". */
 const COUNT_PAGE = 50;
@@ -55,6 +59,7 @@ const KnowledgeEditor = memo(() => {
   const { t } = useTranslation('setting');
   const { allowed: canEdit } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
+  const agentLibraryEnabled = useServerConfigStore(serverConfigSelectors.enableAgentKnowledgeSpace);
   const libraries = useAgentStore(
     (s) => agentByIdSelectors.getAgentKnowledgeBasesById(agentId)(s),
     isEqual,
@@ -111,20 +116,25 @@ const KnowledgeEditor = memo(() => {
           desc={t('settingAgent.knowledgePage.libraries.desc')}
           emptyText={t('settingAgent.knowledgePage.libraries.empty')}
           title={t('settingAgent.knowledgePage.libraries.title')}
-          rows={libraries.map((item) => (
-            <ItemRow
-              description={item.description ?? undefined}
-              icon={<RepoIcon />}
-              key={item.id}
-              meta={<LibraryCount id={item.id} />}
-              title={item.name}
-              actions={actions(
-                item.enabled,
-                (next) => void toggleKnowledgeBase(item.id, next),
-                () => void removeKnowledgeBase(item.id),
-              )}
-            />
-          ))}
+          rows={[
+            ...(agentLibraryEnabled && agentId
+              ? [<OwnLibraryRow agentId={agentId} key={'own'} />]
+              : []),
+            ...libraries.map((item) => (
+              <ItemRow
+                description={item.description ?? undefined}
+                icon={<RepoIcon />}
+                key={item.id}
+                meta={<LibraryCount id={item.id} />}
+                title={item.name}
+                actions={actions(
+                  item.enabled,
+                  (next) => void toggleKnowledgeBase(item.id, next),
+                  () => void removeKnowledgeBase(item.id),
+                )}
+              />
+            )),
+          ]}
         />
         <ToolListGroup
           addControl={addControl(t('settingAgent.knowledgePage.addFile'), 'file')}
@@ -133,7 +143,7 @@ const KnowledgeEditor = memo(() => {
           title={t('settingAgent.knowledgePage.files.title')}
           rows={files.map((item) => (
             <ItemRow
-              icon={<FileIcon fileName={item.name} fileType={item.type} size={20} />}
+              icon={<FileIcon fileName={item.name} fileType={item.type} size={ICON_SIZE.xl} />}
               key={item.id}
               title={item.name}
               actions={actions(

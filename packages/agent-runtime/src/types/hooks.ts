@@ -133,7 +133,7 @@ export interface AgentHookEvent {
   metadata?: Record<string, unknown>;
   operationId: string;
   // Execution result
-  reason?: string; // 'done' | 'error' | 'interrupted' | 'max_steps' | 'cost_limit'
+  reason?: string; // 'done' | 'error' | 'interrupted' | 'max_steps' | 'cost_limit' | …
   /** LLM reasoning / thinking content (afterStep only) */
   reasoning?: string;
   // Step-specific (for beforeStep/afterStep)
@@ -243,6 +243,12 @@ export interface BeforeCompactHookEvent {
 
 export interface AfterCompactHookEvent {
   groupId: string;
+  /**
+   * Persisted rows kept verbatim after the summary. 0 means the newest step
+   * alone exceeded `keepRecentTokens` (or no tail was requested), so everything
+   * but the latest user message was summarized.
+   */
+  keptRecentMessages?: number;
   messagesAfter: number;
   messagesBefore: number;
   operationId: string;

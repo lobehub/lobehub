@@ -145,7 +145,6 @@ export class GroupAgentBuilderExecutionRuntime {
 
       const { group, supervisorAgentId } = await chatGroupService.createGroup({
         avatar: args.avatar,
-        backgroundColor: args.backgroundColor,
         config: Object.keys(groupConfig).length > 0 ? groupConfig : undefined,
         content: args.prompt,
         description: args.description,
@@ -157,7 +156,6 @@ export class GroupAgentBuilderExecutionRuntime {
       if (args.supervisor) {
         const {
           avatar,
-          backgroundColor,
           description,
           model,
           params,
@@ -175,7 +173,6 @@ export class GroupAgentBuilderExecutionRuntime {
         };
         const supervisorMeta = {
           ...(avatar !== undefined && { avatar }),
-          ...(backgroundColor !== undefined && { backgroundColor }),
           ...(description !== undefined && { description }),
           ...(tags !== undefined && { tags }),
           ...(supervisorTitle !== undefined && { title: supervisorTitle }),

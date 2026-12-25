@@ -11,15 +11,16 @@ import {
   Text,
 } from '@lobehub/ui';
 import { Form, type FormInstance } from '@lobehub/ui/form';
-import { Mail } from 'lucide-react';
-import { type CSSProperties, useEffect, useRef } from 'react';
+import { KeyRound, Mail } from 'lucide-react';
+import { type CSSProperties, type ReactElement, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthIcons from '@/components/AuthIcons';
 import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
 import AuthAgreement from '@/features/AuthShell/AuthAgreement';
-import { isEmbeddedAuth } from '@/features/AuthShell/embedded';
+
+import { PASSKEY_PROVIDER, type PasskeyKind } from './usePasskeySignIn';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   inlineLink: css`
@@ -42,8 +43,19 @@ const PROVIDER_ICON_STYLE: CSSProperties = {
 };
 
 // Turn a provider id into a display name, e.g. "google" -> "Google".
-const getProviderName = (provider: string) =>
+export const getProviderName = (provider: string) =>
   provider.toLowerCase().replaceAll(/(^|[_-])([a-z])/g, (_, __, c) => c.toUpperCase());
+
+/** "Continue with Google", localized when the provider has a translated label. */
+export const getProviderLabel = (
+  provider: string,
+  t: (key: string, options: { defaultValue: string }) => string,
+) => {
+  const normalized = getProviderName(provider);
+  const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
+  const key = `betterAuth.signin.continueWith${normalizedKey}`;
+  return t(key, { defaultValue: `Continue with ${normalized}` });
+};
 
 export interface SignInEmailStepProps {
   agreementChecked: boolean;
@@ -55,14 +67,20 @@ export interface SignInEmailStepProps {
   loading: boolean;
   oAuthSSOProviders: string[];
   onGoToSignup: () => void;
+  onPasskeySignIn: (kind: PasskeyKind) => void;
   onResetEmail: () => void;
   onSetPassword: () => void;
   onSocialSignIn: (provider: string) => void;
+  /** Why the last passkey attempt ended without signing in, shown under the passkey button */
+  passkeyError?: string;
+  passkeyLoading: PasskeyKind | null;
   /** Why sending the "set a password" email failed, shown under the social-only hint */
   sendError?: string;
   serverConfigInit: boolean;
   sessionExpired?: boolean;
   setAgreementChecked: (checked: boolean) => void;
+  showLegacyPasskey: boolean;
+  showPasskey: boolean;
   /** Provider whose sign-in just failed; explained under the provider buttons */
   socialErrorProvider?: string | null;
   socialLoading: string | null;
@@ -77,13 +95,18 @@ export const SignInEmailStep = ({
   lastAuthProvider,
   loading,
   oAuthSSOProviders,
+  passkeyError,
+  passkeyLoading,
   sendError,
   serverConfigInit,
   sessionExpired,
   setAgreementChecked,
+  showLegacyPasskey,
+  showPasskey,
   socialErrorProvider,
   socialLoading,
   onGoToSignup,
+  onPasskeySignIn,
   onResetEmail,
   onSetPassword,
   onSocialSignIn,
@@ -103,26 +126,26 @@ export const SignInEmailStep = ({
     </Divider>
   );
 
-  const getProviderLabel = (provider: string) => {
-    const normalized = getProviderName(provider);
-    const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
-    const key = `betterAuth.signin.continueWith${normalizedKey}`;
-    return t(key, { defaultValue: `Continue with ${normalized}` });
-  };
-
   // Config is injected synchronously via window.__SERVER_CONFIG__, so the email
   // form is the primary path unless the account is social-only.
   const showEmailForm = !disableEmailPassword && !isSocialOnly;
 
+  const withLastUsed = (id: string, button: ReactElement, visible: boolean) =>
+    visible && id === lastAuthProvider ? (
+      <Badge
+        color="var(--lobe-color-info)"
+        count={t('betterAuth.signin.lastUsed')}
+        key={id}
+        style={{ display: 'block', width: '100%' }}
+      >
+        {button}
+      </Badge>
+    ) : (
+      button
+    );
+
   return (
-    <AuthCard
-      title={
-        // Lobot's window carries no brand: the page reads as Lobot's own sign-in step.
-        isEmbeddedAuth()
-          ? t('signin.embeddedTitle')
-          : t('signin.subtitle', { appName: BRANDING_NAME })
-      }
-    >
+    <AuthCard title={t('signin.subtitle', { appName: BRANDING_NAME })}>
       {sessionExpired && (
         <Alert
           showIcon
@@ -132,14 +155,15 @@ export const SignInEmailStep = ({
           variant="filled"
         />
       )}
-      {serverConfigInit && oAuthSSOProviders.length > 0 && (
+      {serverConfigInit && (oAuthSSOProviders.length > 0 || showPasskey) && (
         <Flexbox gap={12}>
-          {oAuthSSOProviders.map((provider) => {
-            const button = (
+          {oAuthSSOProviders.map((provider) =>
+            withLastUsed(
+              provider,
               <Button
                 block
                 htmlType="button"
-                icon={<Icon icon={AuthIcons(provider, 18)} />}
+                icon={<Icon icon={AuthIcons(provider, '1em')} />}
                 key={provider}
                 loading={socialLoading === provider}
                 size="large"
@@ -151,32 +175,48 @@ export const SignInEmailStep = ({
                   })
                 }
               >
-                {getProviderLabel(provider)}
-              </Button>
-            );
-            const showLastUsed =
-              provider === lastAuthProvider &&
-              (oAuthSSOProviders.length > 1 ||
-                (oAuthSSOProviders.length === 1 && !disableEmailPassword));
-            return showLastUsed ? (
-              <Badge
-                color="var(--lobe-color-info)"
-                count={t('betterAuth.signin.lastUsed')}
-                key={provider}
-                style={{ display: 'block', width: '100%' }}
-              >
-                {button}
-              </Badge>
-            ) : (
-              button
-            );
-          })}
+                {getProviderLabel(provider, t)}
+              </Button>,
+              oAuthSSOProviders.length > 1 || !disableEmailPassword,
+            ),
+          )}
           {socialErrorProvider && (
             <InlineErrorText>
               {t('betterAuth.signin.socialFailed', {
                 provider: getProviderName(socialErrorProvider),
               })}
             </InlineErrorText>
+          )}
+          {showPasskey &&
+            withLastUsed(
+              PASSKEY_PROVIDER,
+              <Button
+                block
+                disabled={passkeyLoading === 'legacy'}
+                htmlType="button"
+                icon={<Icon icon={KeyRound} />}
+                loading={passkeyLoading === 'current'}
+                size="large"
+                styles={{ icon: PROVIDER_ICON_STYLE }}
+                variant="secondary"
+                onClick={() => continueWithAgreement(() => onPasskeySignIn('current'))}
+              >
+                {t('betterAuth.signin.passkey.button')}
+              </Button>,
+              true,
+            )}
+          {passkeyError && <InlineErrorText>{passkeyError}</InlineErrorText>}
+          {showPasskey && showLegacyPasskey && (
+            <Button
+              block
+              disabled={passkeyLoading === 'current'}
+              htmlType="button"
+              loading={passkeyLoading === 'legacy'}
+              variant="text"
+              onClick={() => continueWithAgreement(() => onPasskeySignIn('legacy'))}
+            >
+              {t('betterAuth.signin.passkey.useLegacy')}
+            </Button>
           )}
           {showEmailForm && divider}
         </Flexbox>

@@ -12,6 +12,7 @@ import { Blocks, CheckCircle2, Lightbulb, PencilLineIcon, RefreshCw, X } from 'l
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import {
   type ActionKeys,
   type ChatInputEditor,
@@ -75,8 +76,8 @@ const SkillSuggestionPanel = memo<SkillSuggestionPanelProps>(
         }}
       >
         <Flexbox gap={4}>
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Blocks color={cssVar.colorTextSecondary} size={18} />
+          <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14 }}>
+            <Blocks color={cssVar.colorTextSecondary} size="1em" />
             <Text fontSize={14} style={{ fontWeight: 600 }}>
               {t('createModal.skillSuggestion.title')}
             </Text>
@@ -174,7 +175,7 @@ const SkillInstalledPanel = memo<SkillInstalledPanelProps>(({ onClose, onOpenSki
             width: 48,
           }}
         >
-          <CheckCircle2 color={cssVar.colorSuccess} size={28} />
+          <CheckCircle2 color={cssVar.colorSuccess} size={ICON_DISPLAY_SIZE.xs} />
         </Flexbox>
         <Text fontSize={18} style={{ fontWeight: 600 }}>
           {t('createModal.skillSuggestion.installed.title')}
@@ -212,7 +213,7 @@ const SkillInstalledPanel = memo<SkillInstalledPanelProps>(({ onClose, onOpenSki
             width: 38,
           }}
         >
-          <Blocks color={cssVar.colorTextSecondary} size={18} />
+          <Blocks color={cssVar.colorTextSecondary} size={ICON_SIZE.lg} />
         </Flexbox>
         <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
           <Text ellipsis fontSize={13} style={{ fontWeight: 500 }}>
@@ -283,7 +284,7 @@ const Examples = memo<ExamplesProps>(({ suggestMode, onExampleClick }) => {
     <Flexbox gap={16}>
       <Flexbox horizontal align={'center'} justify={'space-between'}>
         <Flexbox horizontal align={'center'} gap={8}>
-          <Lightbulb color={cssVar.colorTextDescription} size={18} />
+          <Lightbulb color={cssVar.colorTextDescription} size="1em" />
           <Text color={cssVar.colorTextSecondary}>{tCommon('home.suggestQuestions')}</Text>
         </Flexbox>
         <Flexbox
@@ -588,7 +589,7 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
             {/* Header: Start Blank + Close */}
             <Flexbox horizontal align="center" gap={4} justify="flex-end">
               <Button
-                icon={<PencilLineIcon size={14} />}
+                icon={<PencilLineIcon size="1em" />}
                 variant="ghost"
                 onClick={handleCreateBlank}
               >

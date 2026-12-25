@@ -86,15 +86,11 @@ export const CheckRowEvidence = memo<CheckRowEvidenceProps>(
             style={{
               background: cssVar.colorFillQuaternary,
               borderRadius: cssVar.borderRadius,
+              fontSize: 12,
               width: '100%',
             }}
           >
-            <Icon
-              color={cssVar.colorTextQuaternary}
-              icon={CircleDashed}
-              size={15}
-              style={{ flex: 'none' }}
-            />
+            <Icon color={cssVar.colorTextQuaternary} icon={CircleDashed} style={{ flex: 'none' }} />
             <Text fontSize={12} type={'secondary'}>
               {t('acceptance.focus.verifierDescription.notExecuted')}
             </Text>

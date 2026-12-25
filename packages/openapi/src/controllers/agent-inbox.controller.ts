@@ -5,7 +5,11 @@ import { HTTPException } from 'hono/http-exception';
 import { AgentInboxError, AgentInboxService } from '@/server/services/agentInbox';
 
 import { BaseController } from '../common/base.controller';
-import type { AgentInboxDeclineRequest, AgentInboxReplyRequest } from '../types/agent-inbox.type';
+import type {
+  AgentInboxDeclineRequest,
+  AgentInboxReplyRequest,
+  AgentInboxWebhookRequest,
+} from '../types/agent-inbox.type';
 
 export class AgentInboxController extends BaseController {
   /** The inbox the request's key speaks for; any other credential is refused. */
@@ -67,6 +71,34 @@ export class AgentInboxController extends BaseController {
       const body = await this.getBody<AgentInboxDeclineRequest>(c);
       await (await this.service(c)).decline(id, body ?? {});
       return this.success(c, {}, 'Run declined');
+    } catch (error) {
+      return this.fail(c, error);
+    }
+  }
+
+  async getWebhook(c: Context) {
+    try {
+      const webhook = await (await this.service(c)).getWebhook();
+      return this.success(c, { webhook });
+    } catch (error) {
+      return this.fail(c, error);
+    }
+  }
+
+  async setWebhook(c: Context) {
+    try {
+      const body = await this.getBody<AgentInboxWebhookRequest>(c);
+      const webhook = await (await this.service(c)).setWebhook(body);
+      return this.success(c, { webhook }, 'Webhook registered');
+    } catch (error) {
+      return this.fail(c, error);
+    }
+  }
+
+  async removeWebhook(c: Context) {
+    try {
+      await (await this.service(c)).removeWebhook();
+      return this.success(c, { webhook: null }, 'Webhook removed');
     } catch (error) {
       return this.fail(c, error);
     }

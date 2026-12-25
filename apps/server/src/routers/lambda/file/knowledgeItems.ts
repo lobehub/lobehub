@@ -20,6 +20,7 @@ import {
   getRestrictedKnowledgeBaseIds,
 } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, getKnowledgeItemStatusMap } from './procedures';
+import { deleteWithGenerationKeys } from './remove';
 
 const deleteKnowledgeItemsByQuerySchema = QueryFileListSchema.extend({
   excludedIds: z.array(z.string()).optional(),
@@ -157,6 +158,8 @@ export const knowledgeItemsRouter = router({
             knowledgeBaseIds: item.knowledgeBaseIds,
             metadata: item.metadata,
             name: item.name,
+            path: item.path,
+            refType: item.refType,
             size: item.size,
             slug: item.slug,
             sourceType: item.sourceType,
@@ -184,6 +187,7 @@ export const knowledgeItemsRouter = router({
           id: item.id,
           metadata: item.metadata,
           name: item.name,
+          path: item.path,
           size: item.size,
           slug: item.slug,
           sourceType: item.sourceType,
@@ -295,9 +299,8 @@ export const knowledgeItemsRouter = router({
       }
 
       if (fileIds.length > 0) {
-        const needToRemoveFileList = await ctx.fileModel.deleteMany(
-          fileIds,
-          serverDBEnv.REMOVE_GLOBAL_FILE,
+        const needToRemoveFileList = await deleteWithGenerationKeys(ctx, fileIds, () =>
+          ctx.fileModel.deleteMany(fileIds, serverDBEnv.REMOVE_GLOBAL_FILE),
         );
 
         if (needToRemoveFileList && needToRemoveFileList.length > 0) {

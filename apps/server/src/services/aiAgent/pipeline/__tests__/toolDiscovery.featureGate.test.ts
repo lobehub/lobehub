@@ -166,13 +166,22 @@ vi.mock('@/server/services/file', () => ({
 }));
 
 const dashboardFlag = vi.hoisted(() => ({ value: false as boolean | string[] }));
+const libraryFlag = vi.hoisted(() => ({ value: false as boolean | string[] }));
 vi.mock('@/server/featureFlags', async () => {
   const { mapFeatureFlagsEnvToState } = await import('@/config/featureFlags');
   return {
     getServerFeatureFlagsStateFromRuntimeConfig: async (userId?: string) =>
-      mapFeatureFlagsEnvToState({ dashboard: dashboardFlag.value }, userId),
+      mapFeatureFlagsEnvToState(
+        { agent_knowledge_space: libraryFlag.value, dashboard: dashboardFlag.value },
+        userId,
+      ),
   };
 });
+
+const deploymentGate = vi.hoisted(() => ({ get: vi.fn(async (): Promise<string[]> => []) }));
+vi.mock('@/business/server/deploymentToolGate', () => ({
+  getDeploymentDisabledToolIds: deploymentGate.get,
+}));
 
 vi.mock('@/server/modules/Mecha', () => ({
   createServerAgentToolsEngine: mockCreateServerAgentToolsEngine,
@@ -255,6 +264,29 @@ describe('discoverTools - feature-flagged builtin tools', () => {
     dashboardFlag.value = ['user-1'];
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
     expect(disabledIds()).not.toContain(DashboardIdentifier);
+  });
+
+  it('drops the tools the deployment withholds from this user', async () => {
+    dashboardFlag.value = true;
+    deploymentGate.get.mockResolvedValueOnce(['deployment-tool']);
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
+    expect(deploymentGate.get).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+    expect(disabledIds()).toContain('deployment-tool');
+    expect(disabledIds()).not.toContain(DashboardIdentifier);
+  });
+
+  it('merges documents and knowledge bases only for users with agent libraries', async () => {
+    const merged = async () => {
+      mockCreateServerAgentToolsEngine.mockClear();
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
+      return mockCreateServerAgentToolsEngine.mock.calls[0][1].manifestContext.libraryToolsMerged;
+    };
+
+    libraryFlag.value = false;
+    await expect(merged()).resolves.toBe(false);
+    libraryFlag.value = ['user-1'];
+    await expect(merged()).resolves.toBe(true);
+    libraryFlag.value = false;
   });
 
   it('offers the current id to an agent that pinned the tool before its rename', async () => {

@@ -9,6 +9,8 @@ import type { TrpcClient } from '../api/client';
 import { rasterDimensions } from './rasterDimensions';
 
 export interface UploadLocalFileOptions {
+  /** Agent whose run uploads the file on purpose; the file becomes as visible as that agent. */
+  conversationAgentId?: string;
   knowledgeBaseId?: string;
   parentId?: string;
   /** File source stored on the record, e.g. `tool-result` for a run's own output. */
@@ -23,6 +25,16 @@ export interface UploadFileBufferInput {
   /** MIME type sent as the S3 `Content-Type` and stored on the record. */
   fileType: string;
 }
+
+/**
+ * fetch takes a view of a growable SharedArrayBuffer for a string and sends its UTF-8 text, which
+ * the pre-signed PUT then refuses (403). sharp's WebAssembly build, the one the desktop app's `lh`
+ * can load, hands back exactly such views over its memory, so those bytes are copied out first.
+ */
+const putBody = (buffer: Buffer): Uint8Array<ArrayBuffer> =>
+  buffer.buffer instanceof SharedArrayBuffer
+    ? new Uint8Array(buffer)
+    : (buffer as Uint8Array<ArrayBuffer>);
 
 /**
  * Upload an in-memory buffer to S3 via a pre-signed URL and create the file
@@ -67,7 +79,7 @@ export const uploadFileBuffer = async (
 
       const presignedUrl = typeof presigned === 'string' ? presigned : (presigned as any).url;
       const uploadRes = await fetch(presignedUrl, {
-        body: buffer,
+        body: putBody(buffer),
         headers: { 'Content-Type': fileType },
         method: 'PUT',
       }).catch((error: unknown) => {
@@ -91,6 +103,7 @@ export const uploadFileBuffer = async (
   // 3. Create the file record
   try {
     return await client.file.createFile.mutate({
+      conversationAgentId: options.conversationAgentId,
       fileType,
       hash,
       knowledgeBaseId: options.knowledgeBaseId,

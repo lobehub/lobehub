@@ -182,7 +182,42 @@ export const SKILL_TOOL_APIS: ToolApiSpec[] = RESOURCE_TOOL_APIS.filter(
   (api) => api.name !== 'writeMemory',
 );
 
+/** Resource tools of the nightly review: everything but the skill writes. */
+export const REVIEW_RESOURCE_TOOL_APIS: ToolApiSpec[] = RESOURCE_TOOL_APIS.filter(
+  (api) => api.name !== 'createSkillIfAbsent' && api.name !== 'replaceSkillContentCAS',
+);
+
 export const REVIEW_TOOL_APIS: ToolApiSpec[] = [
+  {
+    description:
+      'Hand one skill change to the Skill Curator, which reads the named conversations in full and then refines the skill, merges overlapping skills, creates one, or changes nothing. Use it to repair or extend an existing skill (name it in skillDocumentIds), or for a business workflow the evidence names. Never for a general tool technique such as command retries or API quirks.',
+    name: 'requestSkillCuration',
+    parameters: obj(
+      {
+        idempotencyKey: str,
+        job: {
+          description:
+            'What the skill should cover or what is wrong with it: the job, its deliverable, and the evidence, in two or three sentences.',
+          ...str,
+        },
+        skillDocumentIds: {
+          description:
+            'Existing skills to refine. Several mean: merge them into the first. Omit for a new skill.',
+          items: str,
+          maxItems: 3,
+          type: 'array',
+        },
+        topicIds: {
+          description:
+            'Topic ids from the review context to read in full, most telling first. May be empty only when merging skills.',
+          items: str,
+          maxItems: 3,
+          type: 'array',
+        },
+      },
+      ['idempotencyKey', 'job', 'topicIds'],
+    ),
+  },
   {
     description: 'List active and historical self-review proposals in the reviewed agent scope.',
     name: 'listSelfReviewProposals',
@@ -195,7 +230,8 @@ export const REVIEW_TOOL_APIS: ToolApiSpec[] = [
     parameters: obj({ proposalId: str, proposalKey: str }),
   },
   {
-    description: 'Create one user-visible self-review proposal for later approval.',
+    description:
+      'Create one user-visible self-review proposal for later approval. Only agent prompt changes (refine_prompt) need approval; hand skill changes to requestSkillCuration.',
     name: 'createSelfReviewProposal',
     parameters: obj(
       {

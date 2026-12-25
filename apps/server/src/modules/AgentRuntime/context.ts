@@ -5,6 +5,7 @@ import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentParams,
   type CancelVirtualSubAgentResult,
+  type ChatTopicBotContext,
   type ExecSubAgentParams,
   type ExecSubAgentResult,
   type ExecVirtualSubAgentParams,
@@ -74,7 +75,8 @@ export interface RuntimeExecutorContext {
    * block and `<skills_changes>` notes and keep the prompt-cache prefix.
    */
   bindSkillIndex?: (snapshot: SkillIndexSnapshot) => void;
-  botContext?: unknown;
+  /** The IM sender this run acts for (`principal.actor.bot`); unset for first-party runs. */
+  botContext?: ChatTopicBotContext;
   /**
    * Callback to stop a running `lobe-agent.callSubAgent` child dispatched by
    * this run's agent (`lobe-agent.cancelSubAgent`).
@@ -84,7 +86,7 @@ export interface RuntimeExecutorContext {
   ) => Promise<CancelVirtualSubAgentResult>;
   /**
    * Callback to fork a group member ("call agent member") under a
-   * `lobe-group-management` tool call. Injected by AiAgentService; powers the
+   * `builtin-group-management` tool call. Injected by AiAgentService; powers the
    * per-tool `agentMember` runner (in-group + isolated members, K=N barrier).
    */
   execGroupMember?: (params: ExecGroupMemberParams) => Promise<ExecGroupMemberResult>;
@@ -102,6 +104,7 @@ export interface RuntimeExecutorContext {
   execVirtualSubAgent?: (params: ExecVirtualSubAgentParams) => Promise<ExecSubAgentResult>;
   hookDispatcher?: HookDispatcher;
   isInterrupted?: (operationId: string) => Promise<boolean>;
+  isolatedVisitorUserId?: string;
   loadAgentState?: (operationId: string) => Promise<AgentState | null>;
   messageModel: MessageModel;
   modelRuntimeConfig?: AgentState['modelRuntimeConfig'];

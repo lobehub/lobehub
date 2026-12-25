@@ -59,7 +59,7 @@ describe('PlaceholderVariablesProcessor — tool result passthrough', () => {
       {
         role: 'tool',
         tool_call_id: 't2',
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         content: 'topic {{topic_id}}',
       },
     ]);
@@ -97,7 +97,7 @@ describe('PlaceholderVariablesProcessor — tool result passthrough', () => {
     const ctx = buildContext([
       {
         role: 'user',
-        foldedToolResult: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        foldedToolResult: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         content: 'topic {{topic_id}}',
       },
     ]);
@@ -162,7 +162,7 @@ describe('PlaceholderVariablesProcessor — tool result passthrough', () => {
       {
         role: 'tool',
         tool_call_id: 't2',
-        name: 'lobe-skills____activateSkill',
+        name: 'builtin-skills____activateSkill',
         content: 'topic {{topic_id}}',
       },
     ]);

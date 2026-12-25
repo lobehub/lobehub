@@ -12,11 +12,12 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import RepoIcon from '@/components/LibIcon';
+import { confirmDeleteFiles } from '@/features/ResourceManager/components/FileUsage/confirmDelete';
 import { useKnowledgeBaseListContext } from '@/features/ResourceManager/components/KnowledgeBaseListProvider';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal';
 import { usePermission } from '@/hooks/usePermission';
-import { useKnowledgeBaseStore } from '@/store/library';
+import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 
 import ActionIconWithChevron from './ActionIconWithChevron';
 
@@ -41,6 +42,9 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
     (s) => [s.resolveSelectedResourceIds, s.selectAllState, s.listVisibility],
   );
   const addFilesToKnowledgeBase = useKnowledgeBaseStore((s) => s.addFilesToKnowledgeBase);
+  const isAgentLibrary = useKnowledgeBaseStore(
+    knowledgeBaseSelectors.isAgentLibrary(libraryId ?? undefined),
+  );
   const knowledgeBases = useKnowledgeBaseListContext();
   const activeWorkspaceId = useActiveWorkspaceId();
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
@@ -113,7 +117,9 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
       },
     }));
 
-    if (libraryId) {
+    if (isAgentLibrary) {
+      // Its documents belong to the agent and stay in its library.
+    } else if (libraryId) {
       items.push({
         disabled: selectCount === 0,
         icon: <Icon icon={BookMinusIcon} />,
@@ -196,20 +202,16 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
             return;
           }
 
-          confirmModal({
-            cancelText: t('cancel', { ns: 'common' }),
+          await confirmDeleteFiles({
             content: t(
               selectAllState === 'all'
                 ? 'FileManager.actions.confirmDeleteAllFiles'
                 : 'FileManager.actions.confirmDeleteMultiFiles',
               { count: selectCount },
             ),
-            okButtonProps: {
-              danger: true,
-            },
-            okText: t('delete', { ns: 'common' }),
+            count: selectCount,
             onOk: handleDelete,
-            title: t('delete', { ns: 'common' }),
+            resolveIds: resolveSelectedResourceIds,
           });
         },
       },
@@ -221,6 +223,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
     selectCount,
     selectAllState,
     onActionClick,
+    isAgentLibrary,
     addFilesToKnowledgeBase,
     resolveSelectedResourceIds,
     t,

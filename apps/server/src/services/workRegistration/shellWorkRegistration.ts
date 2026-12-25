@@ -38,6 +38,9 @@ const SHELL_COMMAND_SOURCES: Record<string, string> = {
   [LocalSystemIdentifier]: 'runCommand',
 };
 
+/** Identifiers whose `content` and `state` the shell scan reads. */
+export const SHELL_COMMAND_IDENTIFIERS = Object.keys(SHELL_COMMAND_SOURCES);
+
 /** One tool-call row from the operation tree, as collected by the works scan. */
 export interface ShellWorkScanRecord {
   apiName: string;

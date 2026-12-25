@@ -5,6 +5,8 @@ import { LinkIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
 import { PlatformAvatar } from '../constants';
 import { useMessengerInstallHref } from '../installHref';
 
@@ -28,7 +30,7 @@ const DiscordLinkBody = memo<DiscordLinkBodyProps>(({ appId, disabled, name }) =
   if (!appId) {
     return (
       <>
-        <Icon icon={LinkIcon} size={36} />
+        <Icon icon={LinkIcon} size={ICON_DISPLAY_SIZE.sm} />
         <Text strong>{t('messenger.linkModal.continueIn', { platform: name })}</Text>
         <Text type="warning">{t('messenger.discord.connectModal.notConfigured')}</Text>
       </>

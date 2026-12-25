@@ -634,7 +634,7 @@ const TaskVerifyConfig = memo(() => {
         <Flexbox gap={12}>
           <Flexbox horizontal align={'center'} justify={'space-between'}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <Icon color={cssVar.colorTextDescription} icon={ShieldCheck} size={16} />
+              <Icon color={cssVar.colorTextDescription} icon={ShieldCheck} />
               <Text weight={500}>{t('verifyConfig.empty.title')}</Text>
             </Flexbox>
             {/* Actions live top-right, de-emphasized, so they never outweigh the
@@ -807,7 +807,6 @@ const TaskVerifyConfig = memo(() => {
                 <Icon
                   color={cssVar.colorTextQuaternary}
                   icon={CircleDashed}
-                  size={16}
                   style={{ flex: 'none' }}
                 />
               }

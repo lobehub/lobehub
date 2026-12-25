@@ -35,6 +35,13 @@ describe('grantSourceAfterRevoke', () => {
     });
   });
 
+  it('hands over without a card when the live grant is a direct card grant', () => {
+    expect(grantSourceAfterRevoke(card, { channelId: 'chn_other', grantId: 'grant-1' })).toEqual({
+      outcome: 'handed_over',
+      source: { channelId: 'chn_other', grantId: 'grant-1', type: 'request' },
+    });
+  });
+
   it('gives the card back when no other approval stands, and withdraws without one', () => {
     expect(grantSourceAfterRevoke({ ...request('grant-1'), card }, undefined)).toEqual({
       outcome: 'card_restored',

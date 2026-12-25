@@ -7,6 +7,23 @@ import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
+/**
+ * A compression group the caller cannot act on in the conversation it named —
+ * a request error, not a server fault:
+ * - `unavailable`: no such compression group of the caller's in that topic
+ *   (e.g. already cancelled);
+ * - `foreign_conversation`: its messages live in another topic or thread.
+ */
+export class CompressionGroupScopeError extends Error {
+  readonly reason: 'foreign_conversation' | 'unavailable';
+
+  constructor(reason: CompressionGroupScopeError['reason'], message: string) {
+    super(message);
+    this.name = 'CompressionGroupScopeError';
+    this.reason = reason;
+  }
+}
+
 export interface CreateCompressionGroupParams {
   content: string;
   editorData?: any;
@@ -36,6 +53,12 @@ export interface CompressionGroupResult {
   type: string | null;
 }
 
+const newestCreatedAt = (rows: { createdAt: Date }[]): Date | undefined =>
+  rows.reduce<Date | undefined>(
+    (newest, row) => (!newest || row.createdAt > newest ? row.createdAt : newest),
+    undefined,
+  );
+
 /**
  * Compression Repository - handles message compression operations
  */
@@ -59,14 +82,17 @@ export class CompressionRepository {
   private threadScope = (threadId?: string | null) =>
     threadId ? eq(messages.threadId, threadId) : isNull(messages.threadId);
 
-  /** Lock and validate every dependency before changing any history. */
+  /**
+   * Lock and validate every dependency before changing any history.
+   * Returns the newest `createdAt` among the groups' members.
+   */
   private async assertGroupScope(
     tx: Pick<LobeChatDatabase, 'select'>,
     ids: string[],
     scope: { threadId?: string | null; topicId?: string },
     requireMembers = false,
-  ) {
-    if (!ids.length) return;
+  ): Promise<Date | undefined> {
+    if (!ids.length) return undefined;
     const groups = await tx
       .select({ id: messageGroups.id })
       .from(messageGroups)
@@ -80,9 +106,14 @@ export class CompressionRepository {
       )
       .orderBy(messageGroups.id)
       .for('update');
-    if (groups.length !== ids.length) throw new Error('Compression source group is unavailable');
+    if (groups.length !== ids.length)
+      throw new CompressionGroupScopeError(
+        'unavailable',
+        'Compression source group is unavailable',
+      );
     const members = await tx
       .select({
+        createdAt: messages.createdAt,
         id: messages.id,
         threadId: messages.threadId,
         topicId: messages.topicId,
@@ -100,7 +131,11 @@ export class CompressionRepository {
       (requireMembers &&
         ids.some((id) => !members.some((message) => message.messageGroupId === id)))
     )
-      throw new Error('Compression source group belongs to another conversation');
+      throw new CompressionGroupScopeError(
+        'foreign_conversation',
+        'Compression source group belongs to another conversation',
+      );
+    return newestCreatedAt(members);
   }
 
   /**
@@ -118,10 +153,20 @@ export class CompressionRepository {
       notTrashed(messages.isDeleted),
     );
     return this.db.transaction(async (tx) => {
-      await this.assertGroupScope(tx, [...new Set(params.sourceGroupIds ?? [])], params, true);
+      // A merge without new messages still takes over the source groups' members.
+      let newestMemberCreatedAt = await this.assertGroupScope(
+        tx,
+        [...new Set(params.sourceGroupIds ?? [])],
+        params,
+        true,
+      );
       if (selectedIds.length) {
         const selected = await tx
-          .select({ id: messages.id, messageGroupId: messages.messageGroupId })
+          .select({
+            createdAt: messages.createdAt,
+            id: messages.id,
+            messageGroupId: messages.messageGroupId,
+          })
           .from(messages)
           .where(selection)
           .for('update');
@@ -130,13 +175,34 @@ export class CompressionRepository {
           selected.some((message) => message.messageGroupId)
         )
           throw new Error('Compression selection is unavailable or already grouped');
+        newestMemberCreatedAt = newestCreatedAt([
+          ...selected,
+          ...(newestMemberCreatedAt ? [{ createdAt: newestMemberCreatedAt }] : []),
+        ]);
       }
       const [group] = await tx
         .insert(messageGroups)
         .values({
           content,
+          // Date the group where its members sit in the conversation, not when it
+          // was created. Readers place the group node by `createdAt`, and a
+          // compaction can keep newer rows verbatim after it; a creation-time date
+          // would put the summary after them and make the newest row look like
+          // the summarized history, so a new turn would branch off it.
+          ...(newestMemberCreatedAt && { createdAt: newestMemberCreatedAt }),
           description: JSON.stringify(metadata),
           editorData,
+          // The `metadata` column is what message reads attach to the group node
+          // (`description` holds the full creation metadata), so copy the fields
+          // later readers need there.
+          ...((metadata?.withheldDocumentReads?.length || metadata?.resources) && {
+            metadata: {
+              ...(metadata.resources && { resources: metadata.resources }),
+              ...(metadata.withheldDocumentReads?.length && {
+                withheldDocumentReads: metadata.withheldDocumentReads,
+              }),
+            },
+          }),
           topicId,
           type: MessageGroupType.Compression,
           userId: this.userId,

@@ -38,7 +38,7 @@ const ListWebhooksRender = ({
     <Flexbox gap={6} paddingBlock={4}>
       {webhooks.length === 0 ? (
         <Text style={{ fontSize: 13 }} type={'secondary'}>
-          {t('builtins.lobe-webhook.render.listEmpty')}
+          {t('builtins.builtin-webhook.render.listEmpty')}
         </Text>
       ) : (
         <Flexbox>

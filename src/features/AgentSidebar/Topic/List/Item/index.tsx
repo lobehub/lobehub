@@ -4,6 +4,7 @@ import { formatElapsedClockTime } from '@lobechat/utils';
 import {
   getTopicMetadataWorkingDirectoryEffectivePath,
   getTopicMetadataWorkingDirectorySourcePath,
+  isTopicRunningOnServer,
 } from '@lobechat/utils/client/topic';
 import {
   createStaticStyles,
@@ -31,6 +32,7 @@ import DotsLoading from '@/components/DotsLoading';
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import RingLoadingIcon from '@/components/RingLoading';
 import UnreadDot from '@/components/UnreadDot';
+import { ICON_SIZE } from '@/const/iconSize';
 import { TopicTrigger } from '@/const/topic';
 import { isDesktop } from '@/const/version';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
@@ -46,6 +48,8 @@ import { getWorkingDirectoryName } from '@/helpers/workingDirectoryPath';
 import { useTopicOnlyMine } from '@/hooks/useTopicOnlyMine';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { useBriefStore } from '@/store/brief';
+import { briefListSelectors } from '@/store/brief/selectors';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -382,14 +386,20 @@ const TopicItemRow = memo<TopicItemRowProps>(
     }, []);
 
     const isFailed = status === 'failed';
-    const isRunning = status === 'running';
+    // A run started elsewhere (CLI, another device or tab) may only carry the
+    // server's run marker while the persisted status is still `active`.
+    const isRunning = isTopicRunningOnServer({ metadata, runStartedAt, status });
     const isScheduled = status === 'scheduled';
-    const isWaitingForHuman = status === 'waitingForHuman';
     // Post-visible-output tail: the user-visible answer is complete but the run
     // is still doing terminal bookkeeping (unread persist, title summary) —
     // #16518 intentionally masks the running icon during this window.
     const isMaskedRunningTail = isRunning && hasLocalRunningRuntime && !isRuntimeVisiblyRunning;
     const shouldShowRunningIcon = isLoading || (isRunning && !isMaskedRunningTail);
+    // The run ended, but it left a decision on the home page. Once the agent
+    // works again the spinner is the truer state.
+    const hasOpenDecision = useBriefStore(briefListSelectors.hasOpenDecision(id));
+    const isWaitingForHuman =
+      status === 'waitingForHuman' || (hasOpenDecision && !shouldShowRunningIcon);
 
     // By-status grouping mixes topics from different projects, so surface each
     // topic's working directory as a muted second line. Data is already on the
@@ -401,7 +411,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
     );
     const workingDirectoryNode = workingDirectoryDisplay ? (
       <Flexbox horizontal align={'center'} gap={4} style={{ overflow: 'hidden' }}>
-        <DirIcon repoType={workingDirectoryDisplay.repoType} size={13} />
+        <DirIcon repoType={workingDirectoryDisplay.repoType} size={ICON_SIZE.xs} />
         <Text ellipsis fontSize={12} style={{ color: cssVar.colorTextDescription }}>
           {workingDirectoryDisplay.label}
         </Text>
@@ -475,7 +485,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
             isLoading ? (
               <RingLoadingIcon
                 ringColor={loadingRingColor}
-                size={14}
+                size={ICON_SIZE.sm}
                 style={{ color: cssVar.colorWarning }}
               />
             ) : (
@@ -527,7 +537,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
         return (
           <RingLoadingIcon
             ringColor={loadingRingColor}
-            size={14}
+            size={ICON_SIZE.sm}
             style={{ color: cssVar.colorWarning }}
           />
         );
@@ -579,7 +589,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
       if (metadata?.bot?.platform) {
         const ProviderIcon = getPlatformIcon(metadata.bot!.platform);
         if (ProviderIcon) {
-          return <ProviderIcon color={cssVar.colorTextDescription} size={16} />;
+          return <ProviderIcon color={cssVar.colorTextDescription} size={ICON_SIZE.sm} />;
         }
       }
       if (trigger === TopicTrigger.Webhook) {

@@ -60,15 +60,20 @@ const ProcessFold = memo<ProcessFoldProps>(
     const value = useMemo(() => (expanded ? [PROCESS_KEY] : []), [expanded]);
 
     const title = (
-      <Flexbox horizontal align={'center'} className={stylex.props(styles.title).className} gap={6}>
-        <Text style={{ color: 'inherit', fontSize: compact ? 13 : undefined, minWidth: 0 }}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.title).className}
+        gap={6}
+        style={{ fontSize: compact ? 13 : undefined }}
+      >
+        <Text style={{ color: 'inherit', minWidth: 0 }}>
           {durationText
             ? t('turnProcess.ranFor', { count: stepCount, duration: durationText })
             : t('turnProcess.done', { count: stepCount })}
         </Text>
         <Icon
           icon={ChevronRight}
-          size={14}
           style={{
             flex: 'none',
             transform: expanded ? 'rotate(90deg)' : undefined,

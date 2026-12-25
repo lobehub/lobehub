@@ -265,7 +265,7 @@ describe('MarketSandboxProvider', () => {
 describe('MarketSandboxProvider · persistence fields on the wire', () => {
   const setupRealSDK = async () => {
     const { MarketSDK } = await import('@lobehub/market-sdk');
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => ({
       headers: new Headers({ 'content-type': 'application/json' }),
       json: async () => ({ data: { result: { exitCode: 0, stdout: '' } }, success: true }),
       ok: true,
@@ -296,7 +296,7 @@ describe('MarketSandboxProvider · persistence fields on the wire', () => {
       const call = fetchMock.mock.calls.find(([url]) =>
         String(url).includes('/v1/plugins/run-buildin-tools'),
       );
-      return call ? JSON.parse(String((call[1] as RequestInit).body)) : undefined;
+      return call ? JSON.parse(String(call[1]?.body)) : undefined;
     };
 
     return { provider, requestBody };

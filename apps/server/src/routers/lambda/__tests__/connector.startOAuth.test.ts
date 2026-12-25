@@ -32,7 +32,8 @@ vi.mock('@/server/services/connector/stateStore', () => ({
 }));
 // The authorization server below is a stubbed global fetch; the SSRF boundary
 // is covered by oauth.network.test.ts.
-vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
 }));
 
@@ -43,6 +44,7 @@ const METADATA_URL = 'https://app.example.com/oauth/connector/client-metadata.js
 const stubAuthorizationServer = (
   metadata: Record<string, unknown>,
   resource?: { challengeScope?: string; scopes?: string[] },
+  authorize?: (url: URL) => Response | Promise<Response>,
 ) => {
   const registrations: unknown[] = [];
   vi.stubGlobal(
@@ -74,6 +76,8 @@ const stubAuthorizationServer = (
           ...metadata,
         });
       }
+      if (authorize && href.startsWith('https://mcp.example.com/authorize?'))
+        return authorize(new URL(href));
       if (href === 'https://mcp.example.com/register') {
         registrations.push(JSON.parse(String(init?.body)));
         return Response.json({ client_id: 'dcr-client', redirect_uris: [] }, { status: 201 });
@@ -248,6 +252,51 @@ describe('connectorRouter.startOAuth client registration', () => {
     });
   });
 
+  it('keeps a pre-registered client secret away from an authorization server it was not set up with', async () => {
+    stubAuthorizationServer({}, { scopes: ['read'] });
+    connectorModelMock.findById.mockResolvedValue({
+      id: CONNECTOR_ID,
+      mcpServerUrl: 'https://mcp.example.com/mcp',
+      oidcConfig: {
+        clientId: 'mine',
+        clientSecret: 'secret',
+        issuer: 'https://login.provider.example/',
+        scheme: 'pre_registration',
+      },
+      userId: 'me',
+    });
+
+    await expect(startOAuth()).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringContaining('different OAuth authorization server'),
+    });
+    expect(connectorModelMock.update).not.toHaveBeenCalled();
+    expect(mocks.saveState).not.toHaveBeenCalled();
+  });
+
+  it('authorizes a pre-registered client with the authorization server it was set up with', async () => {
+    stubAuthorizationServer({}, { scopes: ['read'] });
+    connectorModelMock.findById.mockResolvedValue({
+      id: CONNECTOR_ID,
+      mcpServerUrl: 'https://mcp.example.com/mcp',
+      oidcConfig: {
+        clientId: 'mine',
+        clientSecret: 'secret',
+        issuer: 'https://mcp.example.com',
+        scheme: 'pre_registration',
+      },
+      userId: 'me',
+    });
+
+    const url = new URL((await startOAuth()).authorizationUrl);
+
+    expect(url.searchParams.get('client_id')).toBe('mine');
+    expect(mocks.saveState).toHaveBeenCalledWith(
+      'state-1',
+      expect.objectContaining({ authorizationServerUrl: 'https://mcp.example.com/' }),
+    );
+  });
+
   it('does not request offline access or consent when the AS does not advertise it', async () => {
     stubAuthorizationServer(
       { ...vercelMetadata, scopes_supported: ['openid'] },
@@ -299,6 +348,103 @@ describe('connectorRouter.startOAuth client registration', () => {
       'consent select_account',
     );
     expect(mocks.saveState.mock.calls.at(-1)?.[1].linkTarget).toEqual({ kind: 'new' });
+  });
+
+  describe('when the AS advertises select_account', () => {
+    const redirectTo = (location: string) =>
+      new Response(null, { headers: { location }, status: 302 });
+    /** better-auth's provider without an account picker: an error page of its own. */
+    const refuseSelectAccount = (url: URL) =>
+      url.searchParams.get('prompt')?.includes('select_account')
+        ? redirectTo(
+            'https://mcp.example.com/error?error=unsupported_prompt_select_account&error_description=unsupported+prompt+type',
+          )
+        : redirectTo(`/login${url.search}`);
+    const connect = async (
+      authorize: (url: URL) => Response | Promise<Response>,
+      { links = [], prompts = ['login', 'consent', 'select_account'] as string[] } = {} as {
+        links?: { id: string; userConnectorId: string }[];
+        prompts?: string[];
+      },
+    ) => {
+      stubAuthorizationServer(
+        { ...vercelMetadata, prompt_values_supported: prompts },
+        { scopes: ['tools'] },
+        authorize,
+      );
+      connectorModelMock.findById.mockResolvedValue({
+        id: CONNECTOR_ID,
+        mcpConnectionType: 'http',
+        mcpServerUrl: 'https://mcp.example.com/mcp',
+        oidcConfig: { scheme: 'dcr' },
+        sourceType: 'custom',
+        userId: 'me',
+      });
+      vi.mocked(ConnectorLinkModel).mockImplementationOnce(function () {
+        return { listByConnectorIds: async () => links } as any;
+      });
+      const { authorizationUrl } = await connectorRouter
+        .createCaller({ serverDB: {}, userId: 'me' } as any)
+        .startOAuth({ id: CONNECTOR_ID, ...(links.length && { link: { mode: 'add' } }) });
+      return new URL(authorizationUrl).searchParams;
+    };
+    const existingLinks = [{ id: 'lnk_first', userConnectorId: CONNECTOR_ID }];
+
+    it('drops it when the AS sends it to an error page', async () => {
+      // Regression: Glasser stranded the user on its error page, the callback
+      // never ran and the connector stayed disconnected.
+      const params = await connect(refuseSelectAccount);
+
+      expect(params.get('prompt')).toBe('consent');
+      expect(params.get('state')).toBe('state-1');
+    });
+
+    it('drops it when the AS answers with 400', async () => {
+      const params = await connect(() => new Response('unsupported prompt', { status: 400 }));
+
+      expect(params.get('prompt')).toBe('consent');
+    });
+
+    it('forces a login instead when a further account is added', async () => {
+      const params = await connect(refuseSelectAccount, { links: existingLinks });
+
+      expect(params.get('prompt')).toBe('consent login');
+    });
+
+    it('does not force a login the AS does not advertise', async () => {
+      const params = await connect(refuseSelectAccount, {
+        links: existingLinks,
+        prompts: ['select_account'],
+      });
+
+      expect(params.get('prompt')).toBe('consent');
+    });
+
+    it.each([
+      ['goes on to its login page', async (url: URL) => redirectTo(`/login${url.search}`)],
+      ['blocks the probe', async () => new Response(null, { status: 403 })],
+      [
+        'cannot be probed',
+        async () => {
+          throw new Error('timeout');
+        },
+      ],
+    ])('keeps it when the AS %s', async (_, authorize) => {
+      const params = await connect(authorize);
+
+      expect(params.get('prompt')).toBe('consent select_account');
+    });
+
+    it('never sends the real state with the probe', async () => {
+      const probed: (string | null)[] = [];
+      await connect((url) => {
+        probed.push(url.searchParams.get('state'));
+        return redirectTo('/login');
+      });
+
+      expect(probed).toHaveLength(1);
+      expect(probed[0]).not.toBe('state-1');
+    });
   });
 
   it('keeps only an in-app return path in the OAuth state', async () => {

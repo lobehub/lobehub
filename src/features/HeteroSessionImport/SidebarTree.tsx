@@ -106,7 +106,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
           justify="space-between"
           onClick={() => onScopeChange(key)}
         >
-          <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
+          <Flexbox horizontal align="center" gap={6} style={{ fontSize: 13, minWidth: 0 }}>
             {leading}
             <Text ellipsis fontSize={13}>
               {baseName(group.workingDirectory)}
@@ -175,6 +175,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
               align="center"
               className={styles.parent}
               gap={4}
+              style={{ fontSize: 13 }}
               onClick={() =>
                 setCollapsed((prev) => {
                   const next = new Set(prev);
@@ -186,13 +187,12 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
             >
               <Icon
                 icon={ChevronRight}
-                size={13}
                 style={{
                   transform: collapsed.has('watched') ? 'none' : 'rotate(90deg)',
                   transition: 'transform .15s',
                 }}
               />
-              <Icon icon={Timer} size={13} style={{ opacity: 0.55 }} />
+              <Icon icon={Timer} style={{ opacity: 0.55 }} />
               <Text fontSize={13} style={{ flex: 1 }} weight={500}>
                 {t('heteroImport.watchedGroup')}
               </Text>
@@ -203,7 +203,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
             {!collapsed.has('watched') &&
               watched.map((group) => {
                 const Brand = BRAND[group.source];
-                return renderDirRow(group, <Brand size={12} style={{ flex: 'none' }} />);
+                return renderDirRow(group, <Brand size="1em" style={{ flex: 'none' }} />);
               })}
           </Flexbox>
         )}
@@ -221,11 +221,11 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
                 align="center"
                 className={cx(styles.parent, scope === source && styles.childActive)}
                 gap={4}
+                style={{ fontSize: 13 }}
                 onClick={() => onScopeChange(source)}
               >
                 <Icon
                   icon={ChevronRight}
-                  size={13}
                   style={{
                     transform: open ? 'rotate(90deg)' : 'none',
                     transition: 'transform .15s',
@@ -240,7 +240,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
                     });
                   }}
                 />
-                <Brand size={15} />
+                <Brand size="1em" />
                 <Text fontSize={13} style={{ flex: 1 }} weight={scope === source ? 600 : 500}>
                   {AGENT_LABEL[source]}
                 </Text>
@@ -254,7 +254,6 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
                     group,
                     <Icon
                       icon={group.isGit ? FolderGit2 : Folder}
-                      size={13}
                       style={{ flex: 'none', opacity: 0.55 }}
                     />,
                   ),
@@ -270,11 +269,11 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
               align="center"
               className={styles.parent}
               gap={4}
+              style={{ fontSize: 12 }}
               onClick={() => setShowIgnored((v) => !v)}
             >
               <Icon
                 icon={ChevronRight}
-                size={13}
                 style={{
                   transform: showIgnored ? 'rotate(90deg)' : 'none',
                   transition: 'transform .15s',
@@ -298,8 +297,13 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
                       justify="space-between"
                       style={{ opacity: 0.55 }}
                     >
-                      <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
-                        <Brand size={12} style={{ flex: 'none' }} />
+                      <Flexbox
+                        horizontal
+                        align="center"
+                        gap={6}
+                        style={{ fontSize: 13, minWidth: 0 }}
+                      >
+                        <Brand size="1em" style={{ flex: 'none' }} />
                         <Text ellipsis fontSize={13}>
                           {baseName(group.workingDirectory)}
                         </Text>

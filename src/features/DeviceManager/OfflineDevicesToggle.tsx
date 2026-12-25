@@ -55,7 +55,7 @@ export const OfflineDevicesToggle = memo<OfflineDevicesToggleProps>(
         }}
       >
         <span {...stylex.props(styles.chevron, expanded && styles.chevronOpen)}>
-          <Icon icon={ChevronRightIcon} size={12} />
+          <Icon icon={ChevronRightIcon} />
         </span>
         {t('picker.offlineGroup', { count })}
       </button>

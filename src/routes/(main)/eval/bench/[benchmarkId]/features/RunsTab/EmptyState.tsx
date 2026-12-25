@@ -3,6 +3,8 @@ import { Activity, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   emptyCard: css`
     align-items: center;
@@ -43,7 +45,11 @@ const EmptyState = memo<EmptyStateProps>(({ createLabel, onCreate }) => {
   return (
     <Flexbox className={styles.emptyCard} gap={16}>
       <div className={styles.iconBox}>
-        <Icon icon={Activity} size={28} style={{ color: cssVar.colorTextTertiary }} />
+        <Icon
+          icon={Activity}
+          size={ICON_DISPLAY_SIZE.xs}
+          style={{ color: cssVar.colorTextTertiary }}
+        />
       </div>
       <Flexbox align="center" gap={4}>
         <Text weight={600}>{t('run.empty.title')}</Text>

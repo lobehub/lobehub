@@ -14,6 +14,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceLoadMeter';
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
@@ -35,6 +36,7 @@ import {
 } from '@/store/projectWorkingDirectory';
 
 import DeviceDetailPopover from './DeviceDetailPopover';
+import { useDevicePickerOpen } from './devicePickerOpen';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import OptionRow from './OptionRow';
 import {
@@ -135,7 +137,7 @@ const ProjectDeviceSwitcher = ({
 }: ProjectDeviceSwitcherProps) => {
   const { t } = useTranslation(['chat', 'device']);
   const navigate = useWorkspaceAwareNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDevicePickerOpen();
   const [showOffline, setShowOffline] = useState(false);
   const currentMachine = useCurrentMachine();
   const { canUseResource } = useChatInputResourceAccess();
@@ -291,7 +293,7 @@ const ProjectDeviceSwitcher = ({
               navigate(getProjectSettingsPath(projectId, 'environments'));
             }}
           >
-            <Icon icon={SettingsIcon} size={11} />
+            <Icon icon={SettingsIcon} />
             <span>{t('heteroAgent.executionTarget.manage')}</span>
           </button>
         )}
@@ -299,7 +301,7 @@ const ProjectDeviceSwitcher = ({
       {auto && (
         <OptionRow
           active={auto.active}
-          icon={<Icon icon={SparklesIcon} size={16} />}
+          icon={<Icon icon={SparklesIcon} size={ICON_SIZE.md} />}
           key="auto"
           label={t('runnerPicker.auto', { ns: 'project' })}
           desc={
@@ -336,7 +338,7 @@ const ProjectDeviceSwitcher = ({
       {projectId && canManageProject && (
         <OptionRow
           compact
-          icon={<Icon icon={PlusIcon} size={16} />}
+          icon={<Icon icon={PlusIcon} size={ICON_SIZE.xs} />}
           label={t('settings.addExecutionEnvironment', { ns: 'project' })}
           onClick={() => {
             setOpen(false);
@@ -353,9 +355,9 @@ const ProjectDeviceSwitcher = ({
       {/* On the sandbox the chip names it as the menu does: its repositories
           and the first one's logo, once it has any. */}
       {noticeBlocked ? (
-        <Icon color={cssVar.colorWarning} icon={TriangleAlertIcon} size={14} />
+        <Icon color={cssVar.colorWarning} icon={TriangleAlertIcon} />
       ) : autoActive ? (
-        <Icon icon={SparklesIcon} size={14} />
+        <Icon icon={SparklesIcon} />
       ) : (
         <ExecutionTargetIcon
           devicePlatform={onSandbox ? undefined : directory?.platform}
@@ -372,7 +374,7 @@ const ProjectDeviceSwitcher = ({
               : t('heteroAgent.executionTarget.unknownDevice')}
       </span>
       {load && <DeviceLoadMeter load={load} />}
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </div>
   );
 

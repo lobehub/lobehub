@@ -52,6 +52,21 @@ describe('local delivery of a parked shell expiry', () => {
     });
   });
 
+  it("resolves the placeholder from the parked state's own record", async () => {
+    const deps = baseDeps();
+    deps.coordinator.loadAgentState.mockResolvedValue({
+      pendingToolMessageIds: { 'call-1': 'msg-own' },
+      status: 'waiting_for_async_tool',
+    });
+    const callback = captureCallback(deps);
+
+    await callback('op-1', 0, undefined, { expireShell: true, toolCallId: 'call-1' });
+
+    const shellDeps = mockedCompleteDeferredShell.mock.calls.at(-1)![0];
+    await expect(shellDeps.findParkedToolMessageId('op-1', 'call-1')).resolves.toBe('msg-own');
+    await expect(shellDeps.findParkedToolMessageId('op-1', 'call-x')).resolves.toBeUndefined();
+  });
+
   it('leaves an operation that is no longer parked alone', async () => {
     const deps = baseDeps();
     deps.coordinator.loadAgentState.mockResolvedValue({ status: 'running' });

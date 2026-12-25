@@ -242,6 +242,7 @@ export class ArtboardService {
           this.structure.withTransaction(tx),
           created,
           input.ops ?? [],
+          { adoptPlaceholderPage: true },
         );
         return { changedIds: changed, files, row: created };
       }),

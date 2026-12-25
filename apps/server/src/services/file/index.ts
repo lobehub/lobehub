@@ -1,34 +1,44 @@
 import { type LobeChatDatabase, type Transaction } from '@lobechat/database';
-import type { FileAccessScope, FileSource } from '@lobechat/types';
+import type { FileAccessScope, FileRef, FileSource } from '@lobechat/types';
 import { ordinaryFileAccessScope } from '@lobechat/types';
-import { inferContentTypeFromImageUrl, nanoid, uuid } from '@lobechat/utils';
+import { inferContentTypeFromImageUrl, nanoid } from '@lobechat/utils';
+import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { sha256 } from 'js-sha256';
 
 import { serverDBEnv } from '@/config/db';
 import { FileModel } from '@/database/models/file';
 import { type FileItem } from '@/database/schemas';
+import { VISITOR_EXPORT_PREFIX } from '@/database/utils/visitorFile';
 import { appEnv } from '@/envs/app';
+import type { ReadObjectOptions } from '@/server/modules/S3';
 import { TempFileManager } from '@/server/utils/tempFileManager';
 import { isDev } from '@/utils/env';
 
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
 
-export const getFileProxyUrl = (fileId: string): string => `${appEnv.APP_URL}/f/${fileId}`;
+/**
+ * The public `/f/:id` link for a file. Built on `EDGE_URL` or `LOBEHUB_URL` when set (hosts
+ * that answer `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
+ */
+export const getFileProxyUrl = (fileId: string): string =>
+  `${(appEnv.EDGE_URL || appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
 
 export interface FileAccessUrlItem {
   fileId?: string | null;
   id?: string | null;
+  metadata?: unknown;
   url?: string | null;
 }
 
 interface FileRecordParams {
   fileHash: string;
   fileType: string;
-  id?: string;
   metadata?: Record<string, unknown>;
   name: string;
+  /** What the file belongs to; every server-side writer names it. */
+  ref: FileRef;
   size: number;
   source?: FileItem['source'];
   url: string;
@@ -47,7 +57,11 @@ export class FileService {
 
   private impl: FileServiceImpl;
 
-  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+  constructor(
+    db: LobeChatDatabase,
+    userId: string,
+    private readonly workspaceId?: string,
+  ) {
     this.db = db;
     this.userId = userId;
     this.fileModel = new FileModel(db, userId, workspaceId);
@@ -112,17 +126,23 @@ export class FileService {
   /**
    * Get file content
    */
-  public async getFileContent(key: string, byteLength?: number): Promise<string> {
+  public async getFileContent(
+    key: string,
+    byteLength?: number,
+    options?: ReadObjectOptions,
+  ): Promise<string> {
+    if (options) return this.impl.getFileContent(key, byteLength, options);
     return byteLength === undefined
       ? this.impl.getFileContent(key)
       : this.impl.getFileContent(key, byteLength);
   }
 
   /**
-   * Get file byte array
+   * Get file byte array. `options.maxBytes` refuses larger files before reading
+   * them (FileTooLargeError); files of 64 MiB or more are logged.
    */
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.impl.getFileByteArray(key);
+  public async getFileByteArray(key: string, options?: ReadObjectOptions): Promise<Uint8Array> {
+    return options ? this.impl.getFileByteArray(key, options) : this.impl.getFileByteArray(key);
   }
 
   /**
@@ -197,6 +217,13 @@ export class FileService {
     return this.impl.getFullFileUrl(url, expiresIn);
   }
 
+  /** Bare download links carry no workspace header. The application verifies this hint. */
+  public getVisitorFileAccessUrl(fileId: string): string {
+    const link = new URL(`/f/${encodeURIComponent(fileId)}`, appEnv.APP_URL);
+    if (this.workspaceId) link.searchParams.set('workspaceId', this.workspaceId);
+    return link.href;
+  }
+
   /**
    * Resolve a file URL for consumers that need to read the file.
    * Production uses the stable file proxy URL; local development falls back to
@@ -204,6 +231,13 @@ export class FileService {
    */
   public async getFileAccessUrl(file: FileAccessUrlItem): Promise<string> {
     const fileId = file.fileId || file.id;
+
+    if (
+      file.url?.startsWith(VISITOR_EXPORT_PREFIX) ||
+      toRecord(file.metadata)?.visitorFile === true
+    ) {
+      return fileId ? this.getVisitorFileAccessUrl(fileId) : '';
+    }
 
     if (!isDev && fileId) {
       return getFileProxyUrl(fileId);
@@ -238,6 +272,28 @@ export class FileService {
     return this.impl.uploadBuffer(key, buffer, contentType, options);
   }
 
+  /**
+   * Upload content produced piece by piece (e.g. a large export) without
+   * holding all of it in memory.
+   */
+  public async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    return this.impl.uploadStream(key, chunks, contentType, options);
+  }
+
+  /**
+   * Whether this content is already stored under `keyPrefix`: its global file
+   * points there and the object is still in place.
+   */
+  public async isContentStored(fileHash: string, keyPrefix: string): Promise<boolean> {
+    const { isExist, url } = await this.fileModel.checkHash(fileHash);
+    return isExist && !!url?.startsWith(keyPrefix) && (await this.isStoredFileAvailable(url));
+  }
+
   private async isStoredFileAvailable(url: string): Promise<boolean> {
     try {
       await this.getFileMetadata(url);
@@ -246,6 +302,31 @@ export class FileService {
       console.error('Failed to verify existing file hash storage object:', error);
       return false;
     }
+  }
+
+  /** Visitor exports belong to the visitor's library, not the public hash-deduplication pool. */
+  public async createVisitorExport(
+    params: Pick<FileRecordParams, 'fileType' | 'name' | 'size' | 'url'>,
+  ) {
+    if (!params.url.startsWith(VISITOR_EXPORT_PREFIX)) throw new Error('Invalid visitor export');
+    const { businessFileUploadCheck } = await import('@/business/server/lambda-routers/file');
+    const { id } = await this.db
+      .transaction(async (transaction) => {
+        await businessFileUploadCheck({
+          actualSize: params.size,
+          inputSize: params.size,
+          transaction,
+          url: params.url,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+        return this.fileModel.create({ ...params, visibility: 'private' }, false, transaction);
+      })
+      .catch(async (error) => {
+        await this.deleteFile(params.url).catch(() => {});
+        throw error;
+      });
+    return { fileId: id, url: await this.getFileAccessUrl({ id, url: params.url }) };
   }
 
   /**
@@ -299,9 +380,9 @@ export class FileService {
         {
           fileHash: params.fileHash,
           fileType: params.fileType,
-          id: params.id,
           metadata: params.metadata,
           name: params.name,
+          ref: params.ref,
           size: params.size,
           source: params.source,
           url: params.url,
@@ -395,7 +476,7 @@ export class FileService {
   public async uploadBase64(
     base64Data: string,
     pathname: string,
-    options?: { fileType?: string },
+    options: { fileType?: string; ref: FileRef },
   ): Promise<{ fileId: string; key: string; url: string }> {
     let base64String: string;
 
@@ -423,8 +504,8 @@ export class FileService {
 
     // Calculate file metadata
     const size = buffer.length;
-    let fileType = options?.fileType || 'application/octet-stream';
-    if (!options?.fileType) {
+    let fileType = options.fileType || 'application/octet-stream';
+    if (!options.fileType) {
       try {
         fileType = inferContentTypeFromImageUrl(pathname);
       } catch {
@@ -433,14 +514,10 @@ export class FileService {
     }
     const hash = sha256(buffer);
 
-    // Generate UUID for cleaner URLs
-    const fileId = uuid();
-
     // Use common method to create file record
     const { fileId: createdId, url } = await this.createFileRecord({
       fileHash: hash,
       fileType,
-      id: fileId, // Use UUID instead of auto-generated ID
       // Keep generated/base64 uploads compatible with UI hash-dedup, which reads metadata.path.
       metadata: {
         date: new Date().toISOString().slice(0, 10),
@@ -449,6 +526,7 @@ export class FileService {
         path: key,
       },
       name,
+      ref: options.ref,
       size,
       url: key, // Store original key (S3 key or desktop://)
     });
@@ -469,8 +547,8 @@ export class FileService {
      * can hold its owner lock without spanning the upload itself. The stored object
      * is removed again when it rejects.
      */
-    beforeRecord?: (trx: Transaction) => Promise<void>,
-    recordOptions?: Pick<FileItem, 'source' | 'visibility'>,
+    beforeRecord: ((trx: Transaction) => Promise<void>) | undefined,
+    recordOptions: Partial<Pick<FileItem, 'source' | 'visibility'>> & { ref: FileRef },
   ): Promise<{ fileId: string; key: string; url: string }> {
     // Use uploadBuffer with explicit contentType so S3 Content-Type matches
     // the actual bytes (e.g. PNG buffer won't get image/jpeg from .jpg pathname)
@@ -479,7 +557,6 @@ export class FileService {
     const name = pathname.split('/').pop() || 'unknown';
     const size = buffer.length;
     const hash = sha256(buffer);
-    const fileId = uuid();
 
     // Derive dirname from pathname for metadata compatibility with UI upload path.
     // UI stores { date, dirname, filename, path } in globalFiles.metadata;
@@ -492,7 +569,6 @@ export class FileService {
       {
         fileHash: hash,
         fileType: mimeType,
-        id: fileId,
         metadata: {
           date: new Date().toISOString().slice(0, 10),
           dirname,

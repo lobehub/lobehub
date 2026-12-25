@@ -160,7 +160,7 @@ describe('resolveEffectiveShareToolGrants — lobe-activator', () => {
   it('does not imply the activator when the share grants no tool', () => {
     // The implied Works grant is enabled directly; it never needs the activator.
     expect(resolveEffectiveShareToolGrants({}).has(LobeActivatorIdentifier)).toBe(false);
-    // A skill-only share already has lobe-skills to load what it granted.
+    // A skill-only share already has builtin-skills to load what it granted.
     expect(
       resolveEffectiveShareToolGrants({ skillGrants: ['pdf-report'] }).has(LobeActivatorIdentifier),
     ).toBe(false);
@@ -186,7 +186,7 @@ describe('resolveEffectiveShareToolGrants — lobe-activator', () => {
   });
 });
 
-describe('resolveEffectiveShareToolGrants — lobe-work', () => {
+describe('resolveEffectiveShareToolGrants — builtin-work', () => {
   it('grants the Works tool to every share, whatever the owner picked', () => {
     expect(resolveEffectiveShareToolGrants({}).get(WorkIdentifier)).toBe('all');
     expect(

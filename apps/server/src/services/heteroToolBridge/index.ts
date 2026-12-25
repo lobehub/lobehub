@@ -1,5 +1,4 @@
 import { builtinTools, getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
-import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import {
   hasCallableMcpEndpoint,
   hasMandatoryApproval,
@@ -20,7 +19,6 @@ import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
 import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
@@ -34,6 +32,7 @@ import { mcpService } from '@/server/services/mcp';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 import { hasServerRuntime } from '@/server/services/toolExecution/serverRuntimes';
 
 import { scoreTool, tokenizeQuery } from './search';
@@ -47,6 +46,8 @@ const log = debug('lobe-server:hetero-tool-bridge');
  * anchored to a native run's messages). They stay out of the bridge.
  */
 const EXCLUDED_BUILTIN_IDS = new Set([
+  // A CLI agent drives artboards with `lh artboard`.
+  'builtin-artboard',
   'claude-code',
   'lobe-activator',
   'lobe-agent',
@@ -54,8 +55,10 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-canvas',
   'lobe-cloud-sandbox',
   'lobe-local-system',
-  'lobe-page-agent',
+  'builtin-page-agent',
   'lobe-remote-device',
+  'builtin-skills',
+  // The skills tool before its rename; never registered, kept so a stray id stays excluded.
   'lobe-skills',
   'lobe-user-interaction',
 ]);
@@ -113,6 +116,8 @@ export type HeteroToolSearchResult =
 export interface HeteroToolExecResult {
   content: string;
   error?: { message: string; type?: string };
+  /** Pictures the tool returned for a model that can see; the producer downloads them. */
+  images?: { url: string }[];
   success: boolean;
 }
 
@@ -434,10 +439,9 @@ export class HeteroToolBridge {
    */
   private async readToolSettings() {
     const { agentId, userId, workspaceId } = this.run;
-    const [policy, featureFlags] = await Promise.all([
+    const [policy, gatedToolIds] = await Promise.all([
       new AgentModel(this.db, userId, workspaceId).getAgentToolPolicy(agentId),
-      // Unreadable flags keep their tools out.
-      getServerFeatureFlagsStateFromRuntimeConfig(userId).catch(() => undefined),
+      listGatedToolIds({ userId, workspaceId }),
     ]);
     const chatConfig = policy?.chatConfig;
     const { globalMemoryEnabled, uninstalledBuiltinIds } = await resolveRunSettings({
@@ -450,7 +454,7 @@ export class HeteroToolBridge {
       agentCreatedAt: policy?.createdAt,
       chatConfig,
       disabledIds: new Set([
-        ...getFeatureDisabledToolIds(featureFlags),
+        ...gatedToolIds,
         ...getUnavailableBuiltinToolIds(optedInIds, chatConfig, uninstalledBuiltinIds, optedInIds),
         ...(globalMemoryEnabled ? [] : ['lobe-user-memory']),
         ...(chatConfig?.searchMode === 'off' ? ['lobe-web-browsing'] : []),
@@ -786,9 +790,19 @@ const buildConnectorContext = (
     workspaceId,
   });
 
+/** `state.images`, where a tool puts what the context engine shows a vision model. */
+const toResultImages = (state: unknown): { url: string }[] => {
+  const images = (state as { images?: unknown } | null | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image: { url?: unknown } | null) =>
+    typeof image?.url === 'string' && image.url ? { url: image.url } : [],
+  );
+};
+
 const toExecResult = (result: {
   content?: unknown;
   error?: { message?: string; type?: string } | unknown;
+  state?: unknown;
   success?: boolean;
 }): HeteroToolExecResult => {
   const content =
@@ -801,5 +815,6 @@ const toExecResult = (result: {
       success: false,
     };
   }
-  return { content, success: true };
+  const images = toResultImages(result.state);
+  return { content, ...(images.length > 0 && { images }), success: true };
 };

@@ -95,8 +95,9 @@ describe('GET /api/agent/messenger/:platform/install', () => {
         buildContext('slack', '/api/agent/messenger/slack/install'),
       );
       expect(res.status).toBe(302);
-      const parsed = new URL(res.headers.get('location')!);
-      expect(parsed.pathname).toBe('/signin');
+      // Relative, so a self-hosted server behind a proxy never sends its bind address.
+      expect(res.headers.get('location')).toMatch(/^\/signin\?callbackUrl=/);
+      const parsed = new URL(res.headers.get('location')!, 'http://localhost');
       expect(parsed.searchParams.get('callbackUrl')).toBe('/api/agent/messenger/slack/install');
     });
 
@@ -121,7 +122,7 @@ describe('GET /api/agent/messenger/:platform/install', () => {
         returnTo: undefined,
       });
 
-      const parsed = new URL(res.headers.get('location')!);
+      const parsed = new URL(res.headers.get('location')!, 'http://localhost');
       expect(parsed.origin + parsed.pathname).toBe('https://slack.com/oauth/v2/authorize');
       expect(parsed.searchParams.get('client_id')).toBe('cid');
       expect(parsed.searchParams.get('state')).toBe('state-nonce-1');
@@ -162,7 +163,7 @@ describe('GET /api/agent/messenger/:platform/install', () => {
         buildContext('discord', '/api/agent/messenger/discord/install'),
       );
       expect(res.status).toBe(302);
-      const parsed = new URL(res.headers.get('location')!);
+      const parsed = new URL(res.headers.get('location')!, 'http://localhost');
       expect(parsed.origin + parsed.pathname).toBe('https://discord.com/api/oauth2/authorize');
       expect(parsed.searchParams.get('client_id')).toBe('D_APP');
       expect(parsed.searchParams.get('response_type')).toBe('code');

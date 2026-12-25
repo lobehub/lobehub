@@ -1,6 +1,6 @@
 'use client';
 
-import { AGENT_CHANNEL_RUN_TOPIC_URL, AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
+import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import {
   ActionIcon,
   Alert,
@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import CopyableLabel from '@/components/CopyableLabel';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { ICON_SIZE } from '@/const/iconSize';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import SectionHeader from '@/features/AgentMail/SectionHeader';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';
@@ -111,11 +112,7 @@ const RunItem = ({ agentId, run }: { agentId: string; run: AgentInboxOpenRun }) 
         {run.topicId && (
           <WorkspaceLink
             {...stylex.props(styles.link)}
-            to={
-              run.channel
-                ? AGENT_CHANNEL_RUN_TOPIC_URL(agentId, run.topicId)
-                : AGENT_CHAT_TOPIC_URL(agentId, run.topicId)
-            }
+            to={AGENT_CHAT_TOPIC_URL(agentId, run.topicId)}
           >
             {t('inbox.run.open')}
           </WorkspaceLink>
@@ -145,7 +142,7 @@ const KeyItem = ({ item, onRevoke }: { item: AgentInboxKey; onRevoke?: () => voi
 
   return (
     <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.card)}>
-      <KeyRoundIcon size={16} />
+      <KeyRoundIcon size={ICON_SIZE.md} />
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis weight={500}>
           {item.name}

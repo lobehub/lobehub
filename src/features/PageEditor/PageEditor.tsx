@@ -5,6 +5,7 @@ import { cssVar, Flexbox } from '@lobehub/ui';
 import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
@@ -34,6 +35,7 @@ import LockStatusBanner from './LockStatusBanner';
 import { PageAgentProvider } from './PageAgentProvider';
 import { PageEditorProvider } from './PageEditorProvider';
 import RightPanel from './RightPanel';
+import { usePageAgentPanelControl } from './RightPanel/OverrideContext';
 import { usePageEditorStore } from './store';
 import TableOfContents from './TableOfContents';
 import TitleSection from './TitleSection';
@@ -497,6 +499,9 @@ export const PageEditor: FC<PageEditorProps> = ({
   syncPageAgentActiveState,
 }) => {
   const { allowed: canEdit } = usePermission('edit_own_content');
+  // Resolved like the editor's own panel (a modal overrides the global
+  // preference), so the loading skeleton reserves exactly the panel that opens.
+  const { expand: panelExpand } = usePageAgentPanelControl();
   const collabEnabled = usePageCollabEnabled();
   // Known once the document loads; a SKILL.md then leaves the room path.
   const collabEligible = usePageCollabEligible(pageId);
@@ -504,7 +509,11 @@ export const PageEditor: FC<PageEditorProps> = ({
   const handleCollabReset = useCallback(() => setCollabEpoch((epoch) => epoch + 1), []);
 
   return (
-    <PageAgentProvider pageId={pageId} syncActiveAgent={syncPageAgentActiveState}>
+    <PageAgentProvider
+      fallback={<PageEditorSkeleton panelOpen={rightPanel !== false && panelExpand} />}
+      pageId={pageId}
+      syncActiveAgent={syncPageAgentActiveState}
+    >
       {/* A collaboration binding lives for the editor kernel's lifetime, so each room gets a
           fresh kernel, and a document that leaves the room path drops the binding. */}
       <EditorProvider

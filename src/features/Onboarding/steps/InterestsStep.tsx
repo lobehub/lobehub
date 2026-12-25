@@ -6,6 +6,7 @@ import { BriefcaseIcon, Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -105,7 +106,7 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
               }
               onClick={() => toggleInterest(item.key)}
             >
-              <Icon color={cssVar.colorTextSecondary} icon={item.icon} size={16} />
+              <Icon color={cssVar.colorTextSecondary} icon={item.icon} size={ICON_SIZE.sm} />
               <Text fontSize={15} weight={500}>
                 {item.label}
               </Text>
@@ -125,7 +126,7 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
           }
           onClick={() => setShowCustomInput(!showCustomInput)}
         >
-          <Icon color={cssVar.colorTextSecondary} icon={BriefcaseIcon} size={16} />
+          <Icon color={cssVar.colorTextSecondary} icon={BriefcaseIcon} size={ICON_SIZE.sm} />
           <Text fontSize={15} weight={500}>
             {t('interests.area.other')}
           </Text>

@@ -183,7 +183,7 @@ export class StreamingExecutorActionImpl {
     const groupId = operation?.context.groupId;
 
     // Resolve agent config with builtin agent runtime config merged
-    // This ensures runtime plugins (e.g., 'lobe-agent-builder' for Agent Builder) are included
+    // This ensures runtime plugins (e.g., 'builtin-agent-builder' for Agent Builder) are included
     // - isSubAgent: filters out lobe-agent tool to prevent nested sub-agent creation
     // - disableTools: clears all plugins for broadcast scenarios
     const agentConfig = resolveClientRunConfig({
@@ -318,11 +318,9 @@ export class StreamingExecutorActionImpl {
     };
 
     // Build modelRuntimeConfig for compression and other runtime features
+    // No `compressionModel`: an explicit one would override the cache-aware
+    // choice, so cold compression resolves the Flash tier through the transport.
     const modelRuntimeConfig = {
-      compressionModel: {
-        model: agentConfigData.model,
-        provider: agentConfigData.provider!,
-      },
       model: agentConfigData.model,
       provider: agentConfigData.provider!,
     };
@@ -647,7 +645,7 @@ export class StreamingExecutorActionImpl {
       modelOverride: params.modelOverride,
       chatConfigOverride: params.chatConfigOverride,
     });
-    // A run with no skill to offer starts without the skill APIs of lobe-skills.
+    // A run with no skill to offer starts without the skill APIs of builtin-skills.
     const {
       state: initialAgentState,
       context: initialAgentContext,
@@ -676,7 +674,6 @@ export class StreamingExecutorActionImpl {
     const modelRuntimeConfig = {
       model,
       provider: provider!,
-      compressionModel: { model, provider: provider! },
     };
     // ===========================================
     // Step 2: Create and Execute Agent Runtime

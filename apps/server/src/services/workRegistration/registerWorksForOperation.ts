@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import {
   classifyEditedFile,
   CLOUD_SANDBOX_IDENTIFIER,
   type EditedFileEntry,
+  FILE_EDIT_SOURCE_IDENTIFIERS,
   type FileEditToolCallRecord,
   getBasename,
   normalizeScanPath,
@@ -19,6 +20,7 @@ import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { WorkModel } from '@/database/models/work';
 import { type LobeChatDatabase } from '@/database/type';
+import { VISITOR_EXPORT_PREFIX, visitorFileOwner } from '@/database/utils/visitorFile';
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
@@ -26,7 +28,7 @@ import { createSandboxService, resolveSandboxSessionConfig } from '@/server/serv
 import { UNEXECUTED_INTERVENTION_STATUSES } from './constants';
 import { createShellPullRequestLinking } from './pullRequestLinking';
 import { resolveRunWorkAccessScope, type ShareVisitorWorkIdentity } from './shareWorkScope';
-import { registerShellWorks } from './shellWorkRegistration';
+import { registerShellWorks, SHELL_COMMAND_IDENTIFIERS } from './shellWorkRegistration';
 
 const log = debug('lobe-server:file-work-registration');
 
@@ -90,6 +92,13 @@ export interface WorksRegistrationOutcome {
   attempted: number;
   /** How many of `attempted` did not end up registered this round. */
   failed: number;
+}
+
+export interface RegisterWorksForOperationOptions {
+  /** Called with the loaded operation tree before the scan runs. */
+  onOperationTreeLoaded?: (
+    tree: Awaited<ReturnType<AgentOperationModel['listOperationTree']>>,
+  ) => void;
 }
 
 /**
@@ -167,7 +176,7 @@ export const redeployFileWork = async (_params: {
  * - `lobe-cloud-sandbox` exportFile — `state.path` IS the sandbox location.
  *   Unlike edits, an export carries no other success signal, so the persisted
  *   result state is required.
- * - `lobe-skills` exportFile — a skill flow (e.g. the pptx skill) routes ALL
+ * - `builtin-skills` exportFile — a skill flow (e.g. the pptx skill) routes ALL
  *   its tool calls through the skills tool, so its export is the only record
  *   carrying the artifact's path. Its state has NO `path` field (only
  *   fileId/filename/url…) and a FAILED export persists no state at all
@@ -191,7 +200,7 @@ const resolveExportedSandboxPath = (
     const path = typeof state?.path === 'string' ? state.path.trim() : '';
     return path ? normalizeScanPath(path) : undefined;
   }
-  if (record.identifier === SkillsIdentifier) {
+  if (isSkillsIdentifier(record.identifier)) {
     if (typeof record.state !== 'object' || record.state === null) return undefined;
     try {
       const path: unknown = JSON.parse(record.arguments ?? '')?.path;
@@ -203,6 +212,14 @@ const resolveExportedSandboxPath = (
   }
   return undefined;
 };
+
+/**
+ * The tools whose output the scans below read. Everything else (crawled pages,
+ * documents, search results) is recorded by call only and stays in the database.
+ */
+const SCANNED_IDENTIFIERS = [
+  ...new Set([...FILE_EDIT_SOURCE_IDENTIFIERS, ...SHELL_COMMAND_IDENTIFIERS]),
+];
 
 /**
  * Collect every tool call of the operation tree, de-duplicated by message id and
@@ -222,6 +239,7 @@ const collectOperationRecords = async (
       // be located (completedAt falls back to "now" inside the model method).
       op.topicId && op.startedAt
         ? messageModel.listMessagePluginsForOperation({
+            bodyIdentifiers: SCANNED_IDENTIFIERS,
             completedAt: op.completedAt,
             operationId: op.id,
             startedAt: op.startedAt,
@@ -279,7 +297,7 @@ const collectOperationRecords = async (
  *   too: binary entity formats are produced by sandbox code execution (not by
  *   the text-based write/edit tools), so the export call is the only persisted
  *   record carrying their path. Both export surfaces count — the sandbox
- *   tool's `exportFile` and the skills tool's (`lobe-skills`) `exportFile`.
+ *   tool's `exportFile` and the skills tool's (`builtin-skills`) `exportFile`.
  * - `deleted` files are skipped (nothing to persist).
  * - One version per operation via the dedup key `op:${operationId}`; a retry of
  *   the same operation is idempotent — an existence probe short-circuits before
@@ -311,11 +329,13 @@ const collectOperationRecords = async (
  */
 export const registerWorksForOperation = async (
   params: RegisterWorksForOperationParams,
+  options?: RegisterWorksForOperationOptions,
 ): Promise<WorksRegistrationOutcome> => {
   const { operationId, serverDB, userId, workspaceId } = params;
 
   const operationModel = new AgentOperationModel(serverDB, userId, workspaceId);
   const tree = await operationModel.listOperationTree(operationId);
+  options?.onOperationTreeLoaded?.(tree);
 
   const completingOp = tree.find((op) => op.id === operationId);
   // The completing op supplies the sandbox session (userId + topicId) and the
@@ -398,7 +418,7 @@ export const registerWorksForOperation = async (
       }
     : null;
 
-  // Works the agent wrote itself (`lobe-work` / `lh work`) were saved mid-run
+  // Works the agent wrote itself (`builtin-work` / `lh work`) were saved mid-run
   // without a cost; give them the same run total the Works below carry. This
   // runs before the record scan: a run whose only output is such a Work may
   // leave no plugin records the scan below needs.
@@ -599,7 +619,7 @@ export const registerWorksForOperation = async (
   // every export. It must be the SAME sandbox the run's tools wrote to: the
   // session is keyed by the acting account (`workspaceId`) and the drive
   // entitlement (`sandboxStorage` claim) on the trusted token, plus the topic's
-  // placement. Resolve them exactly like the `lobe-skills` / `lobe-cloud-sandbox`
+  // placement. Resolve them exactly like the `builtin-skills` / `lobe-cloud-sandbox`
   // runtimes do; a token without them reaches the personal ephemeral sandbox,
   // where a workspace or drive-entitled run's file does not exist, so the
   // export fails and the file card never appears.
@@ -619,7 +639,9 @@ export const registerWorksForOperation = async (
       workspaceId: workspaceId ?? undefined,
     },
   });
-  const fileService = new FileService(serverDB, userId, workspaceId);
+  const visitor = visitorFileOwner(params.agentShareVisitor);
+  const owner = visitor ?? { userId, workspaceId };
+  const fileService = new FileService(serverDB, owner.userId, owner.workspaceId);
   const sandboxService = createSandboxService({
     fileService,
     marketService,
@@ -632,9 +654,10 @@ export const registerWorksForOperation = async (
     serverDB,
     topicId,
     userId,
+    visitorFileOwner: visitor,
   });
 
-  const fileModel = new FileModel(serverDB, userId, workspaceId);
+  const fileModel = new FileModel(serverDB, owner.userId, owner.workspaceId);
   /**
    * The file record an export-only path's last `exportFile` call created, in
    * the export result shape, or `undefined` to export from the sandbox instead.
@@ -642,16 +665,22 @@ export const registerWorksForOperation = async (
    * resolves to a file this account owns. Only a record stored under the
    * random-prefixed key is reused: an older record keyed by the bare filename
    * is overwritten by the next same-day export of that name in the topic, so
-   * its Work version would silently change bytes. A share visitor's run always
+   * its Work version would silently change bytes. A creator-funded share always
    * re-exports: its `exportFile` record carries no Agent Share provenance, and
    * a visitor Work must point at a file fenced off from the creator's library.
    */
   const findReusableExportedFile = async (path: string) => {
-    if (params.agentShareVisitor) return undefined;
+    if (params.agentShareVisitor && !visitor) return undefined;
     const fileId = exportedFileIdByPath.get(path);
     if (!fileId) return undefined;
     const file = await fileModel.findById(fileId);
     if (!file || !isImmutableExportKey(file)) return undefined;
+    if (
+      visitor &&
+      (file.userId !== visitor.userId ||
+        !file.url.startsWith(`${VISITOR_EXPORT_PREFIX}${topicId}/`))
+    )
+      return undefined;
     return {
       fileId: file.id,
       mimeType: file.fileType,
@@ -724,7 +753,7 @@ export const registerWorksForOperation = async (
             // A visitor's exported file gets the same share provenance the
             // upload path stamps (see `shareChat.createFile`), so it never
             // surfaces in the creator's library while `/f/:id` stays openable.
-            ...(params.agentShareVisitor
+            ...(params.agentShareVisitor && !visitor
               ? {
                   metadata: {
                     agentShare: {

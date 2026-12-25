@@ -257,3 +257,23 @@ When a header menu splits creation by source (such as the Marketplace Skills imp
 Enforcement: `src/features/Marketplace/Skills/skillImportMenu.test.ts` covers routing GitHub to the sub-page and opening source-specific modals via `openSingleSkillImportModal` without the multi-source switcher.
 
 Source: user correction on the Marketplace Skills import flow (2026-12-06).
+
+## LOBE-UX-037 — An icon beside a label is never larger than the label
+
+When an icon sits in the same row as text (chips, banners, status lines, list titles, links, hand-built buttons, a disclosure chevron), its size must not exceed the label's font-size. Omit `size` so lobe-ui `Icon` inherits the label's font-size (1em; a lucide component used directly takes `size="1em"`), and set the font-size on the container the icon shares with the label rather than only on the label. Standalone icons (icon-only buttons, avatars, empty states) take `ICON_SIZE` / `ICON_DISPLAY_SIZE` from `@lobechat/const/iconSize`.
+
+Enforcement: `icon-size/no-literal-size` (scripts/iconSizeToken) rejects numeric `size` literals on lobe-ui `Icon` and lucide components. Source: user correction on the home messenger banner, an 18px icon beside 13px text (2026-12-03).
+
+## LOBE-UX-038 — Who owns a skill is a scope switch, not a separate block
+
+Where an agent's skills are listed (the conversation sidebar's Skills tab, the agent's Skills page), the agent's own skills (its registry skills and its document skills) share one list and one row style with the rest; ownership is chosen with a `Segmented` switch — All / This agent / Others (全部 / 本 Agent / 其他) — never a separate block or an "Agent only" tag on each row. "All" puts the agent's own first and adds no empty block for an agent without any; each other scope has its own empty state. The switch remembers the last choice per surface for the app session (`useSkillScope`).
+
+Enforcement: `AgentDocumentsGroup.test.tsx` (scope switch) and `SkillsEditor/index.test.tsx` cover each scope, its empty state and the remembered choice. Source: product owner correction on PR #24616, which first listed agent-owned skills as their own tagged block (2026-12-08).
+
+## LOBE-UX-039 — Important and blocking actions stay unmistakably button-shaped
+
+Reserve borderless and surface-free button variants (`variant="ghost"`, deprecated `type="text"`, `variant="text"`, and `variant="link"`) for low-emphasis secondary controls such as Cancel, Close, View history, or Show more. Never demote an important action — a blocking remediation or retry path, a quota or plan action, an authorization entry, or the sole CTA of a card or non-clickable row — to borderless text or an inline text link.
+
+Match button weight to urgency and keep action placement separate from labels: routine management actions in cards and headers use a visible button surface (`variant="outline"` or `variant="secondary"`); when a resource enters a full or blocking state and the button is the direct path out, promote it to `variant="primary"` unless a sibling primary button already owns the same action bar (in a multi-cell overview where independent resources can block simultaneously, each blocked cell may promote its own unblock CTA while non-blocking cells stay `outline` / `secondary`). Do not append an action button directly after a secondary field label (reserve that inline slot for lightweight metadata icons such as refresh or help); anchor cell and row actions consistently at the trailing edge of the header so identity and actions stay visually distinct across siblings.
+
+Enforcement (quota overview and billing slots are maintained outside this repository): `QuotaCell` separates inline `labelExtra` controls from the trailing `action` slot; regression tests on quota and seat-header cells verify `outline` defaults and `primary` promotion when capacity is exhausted or writes are refused. Source: user correction on the workspace Usage overview card where "Adjust seats" rendered as `type="text"` beside the label and "Expand storage" sat as an understated outlined button beneath a full-storage blocking alert (2026-12-24).

@@ -5,6 +5,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { Link } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { useExpandedSettingsGroups } from '@/features/Settings/hooks/useExpandedSettingsGroups';
@@ -81,7 +82,7 @@ const Body = memo(() => {
                                   <Icon
                                     color={cssVar.colorTextQuaternary}
                                     icon={ArrowUpRight}
-                                    size={14}
+                                    size={ICON_SIZE.sm}
                                   />
                                 ),
                               }

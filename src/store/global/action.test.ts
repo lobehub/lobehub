@@ -593,7 +593,7 @@ describe('createPreferenceSlice', () => {
 
       const { status } = useGlobalStore.getState();
       expect(status.hiddenHomeWidgets).toEqual(HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets);
-      expect(status.showHomePortrait).toBe(false);
+      expect(status.showHomePortrait).toBe(true);
       expect(status.homeRecentsCount).toBe(5);
       expect(status.noWideScreen).toBe(false);
       expect(save).toHaveBeenLastCalledWith(

@@ -137,6 +137,7 @@ const styles = stylex.create({
     gap: '6px',
     alignItems: 'center',
     minWidth: 0,
+    fontSize: '12px',
   },
   headRefText: {
     overflow: 'hidden',
@@ -407,14 +408,14 @@ const Review = memo<ReviewProps>(
 
     const moreMenuItems: DropdownItem[] = [
       {
-        icon: <RefreshCwIcon size={14} />,
+        icon: <RefreshCwIcon size="1em" />,
         key: 'refresh',
         label: t('workingPanel.review.refresh'),
         onClick: () => void invalidateReviewData(),
       },
       { type: 'divider' },
       {
-        icon: <WrapTextIcon size={14} />,
+        icon: <WrapTextIcon size="1em" />,
         key: 'wordWrap',
         label: wordWrap
           ? t('workingPanel.review.wordWrap.disable')
@@ -422,7 +423,7 @@ const Review = memo<ReviewProps>(
         onClick: () => setWordWrap((w) => !w),
       },
       {
-        icon: <WholeWordIcon size={14} />,
+        icon: <WholeWordIcon size="1em" />,
         key: 'textDiff',
         label: textDiff
           ? t('workingPanel.review.textDiff.disable')
@@ -430,7 +431,7 @@ const Review = memo<ReviewProps>(
         onClick: () => setTextDiff((v) => !v),
       },
       {
-        icon: viewMode === 'unified' ? <Columns2Icon size={14} /> : <Rows2Icon size={14} />,
+        icon: viewMode === 'unified' ? <Columns2Icon size="1em" /> : <Rows2Icon size="1em" />,
         key: 'viewMode',
         label:
           viewMode === 'unified'
@@ -470,7 +471,7 @@ const Review = memo<ReviewProps>(
             ? [
                 { type: 'divider' as const },
                 {
-                  icon: <RotateCcwIcon size={14} />,
+                  icon: <RotateCcwIcon size="1em" />,
                   key: 'reset',
                   label: t('workingPanel.review.baseRef.reset'),
                   onClick: () => setBaseOverride(undefined),
@@ -511,7 +512,7 @@ const Review = memo<ReviewProps>(
                 {mode === 'branch'
                   ? t('workingPanel.review.mode.branch')
                   : t('workingPanel.review.mode.unstaged')}
-                <ChevronDownIcon {...stylex.props(styles.caret)} size={12} />
+                <ChevronDownIcon {...stylex.props(styles.caret)} size="1em" />
               </span>
             </DropdownMenu>
             {mode === 'branch' && (baseRef || headRef) && (
@@ -525,12 +526,12 @@ const Review = memo<ReviewProps>(
                     <span {...stylex.props(styles.refName)}>
                       {baseRef ?? t('workingPanel.review.baseRef.unresolved')}
                     </span>
-                    <ChevronDownIcon {...stylex.props(styles.caret)} size={12} />
+                    <ChevronDownIcon {...stylex.props(styles.caret)} size="1em" />
                   </span>
                 </DropdownMenu>
                 {headRef && (
                   <>
-                    <ArrowLeftIcon {...stylex.props(styles.arrow)} size={12} />
+                    <ArrowLeftIcon {...stylex.props(styles.arrow)} size="1em" />
                     <span {...stylex.props(styles.headRefText)}>{headRef}</span>
                   </>
                 )}

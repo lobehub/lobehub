@@ -354,7 +354,7 @@ describe('getServerDefaultHeterogeneousModels', () => {
             {
               abilities: { functionCall: true },
               enabled: true,
-              id: 'lobehub-onboarding-v1',
+              id: 'hidden-chat-model',
               type: 'chat',
               visible: false,
             },
@@ -599,7 +599,7 @@ describe('resolveServerDefaultHeterogeneousModel', () => {
             {
               abilities: { functionCall: true },
               enabled: true,
-              id: 'lobehub-onboarding-v1',
+              id: 'hidden-chat-model',
               type: 'chat',
               visible: false,
             },
@@ -608,12 +608,12 @@ describe('resolveServerDefaultHeterogeneousModel', () => {
       },
     });
 
-    await expect(resolveServerModel('lobehub', 'lobehub-onboarding-v1')).resolves.toEqual({
-      model: 'lobehub-onboarding-v1',
+    await expect(resolveServerModel('lobehub', 'hidden-chat-model')).resolves.toEqual({
+      model: 'hidden-chat-model',
       provider: 'lobehub',
     });
     await expect(
-      resolveServerDefaultHeterogeneousModel('claude-code', 'lobehub-onboarding-v1'),
+      resolveServerDefaultHeterogeneousModel('claude-code', 'hidden-chat-model'),
     ).rejects.toThrow('not compatible with this heterogeneous agent');
   });
 

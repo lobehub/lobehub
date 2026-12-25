@@ -52,4 +52,11 @@ describe('ToolListGroup', () => {
     expect(screen.getAllByText(/^row-/)).toHaveLength(total);
     expect(screen.queryByText('settingAgent.tools.showAll')).toBeNull();
   });
+
+  it('leaves out the add row where nothing can be added', () => {
+    render(<ToolListGroup emptyText="nothing yet" rows={rows(2)} title="Group" />);
+
+    expect(screen.getAllByText(/^row-/)).toHaveLength(2);
+    expect(screen.queryByText('add')).toBeNull();
+  });
 });

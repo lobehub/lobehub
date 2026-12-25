@@ -41,7 +41,7 @@ const FlowLink = () => {
       target="_blank"
     >
       {t('artboard.verify.flowLink')}
-      <Icon icon={ArrowUpRightIcon} size={12} />
+      <Icon icon={ArrowUpRightIcon} />
     </a>
   );
 };

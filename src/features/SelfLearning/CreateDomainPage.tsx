@@ -594,8 +594,8 @@ const CreateDomainPage = memo(() => {
 
                 <Flexbox className={styles.reviewSection} gap={10}>
                   <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <Icon color={cssVar.colorTextTertiary} icon={AnchorIcon} size={16} />
+                    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                      <Icon color={cssVar.colorTextTertiary} icon={AnchorIcon} />
                       <Text fontSize={13} weight={600}>
                         {t('create.anchor.canon')}
                       </Text>
@@ -696,8 +696,8 @@ const CreateDomainPage = memo(() => {
                 </Flexbox>
                 <Flexbox className={styles.reviewSection} gap={10}>
                   <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <Icon color={cssVar.colorTextTertiary} icon={LayersIcon} size={16} />
+                    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                      <Icon color={cssVar.colorTextTertiary} icon={LayersIcon} />
                       <Text fontSize={13} weight={600}>
                         {t('create.anchor.layers')}
                       </Text>

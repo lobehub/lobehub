@@ -148,7 +148,7 @@ const IdleCacheNotice = memo(() => {
                   usual: formatAmount(notice.cost.warmCost),
                 })}
               >
-                <Icon icon={InfoIcon} size={14} style={{ cursor: 'help', flex: 'none' }} />
+                <Icon icon={InfoIcon} style={{ cursor: 'help', flex: 'none' }} />
               </Tooltip>
             )}
           </Flexbox>

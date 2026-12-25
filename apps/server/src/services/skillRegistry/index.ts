@@ -1,18 +1,23 @@
+import { buildSkillUrl } from '@lobechat/builtin-tool-skills';
 import { buildAgentSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agents, workspaceMembers } from '@lobechat/database/schemas';
+import { agents } from '@lobechat/database/schemas';
 import type { SkillResourceMeta, SkillVersionOrigin, SkillVisibility } from '@lobechat/types';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import matter from 'gray-matter';
 import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
+  type OwnedSkillWithAgent,
   type RegistrySkill,
   type SkillPackage,
   type SkillVersionSummary,
 } from '@/database/models/agentSkillRegistry';
+import { WorkspaceModel } from '@/database/models/workspace';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { appEnv } from '@/envs/app';
+import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
@@ -21,6 +26,8 @@ import { skillRegistryStorage } from './storage';
 
 /** Storage reads one package rebuild runs at once. */
 const STORAGE_READ_CONCURRENCY = 5;
+/** Times an update is re-applied on a newer version before it gives up as STALE. */
+const UPDATE_REBASE_ATTEMPTS = 3;
 
 /** A file beside `SKILL.md`, by its path inside the package. */
 export interface SkillFileInput {
@@ -102,17 +109,24 @@ export class SkillRegistryService {
   /**
    * The agent in the caller's scope, with the visibility its own skills mirror.
    *
-   * An agent's own skills are part of the agent, so writing them takes the
-   * right to manage the agent: in a workspace, its creator or a workspace
-   * owner — the rule `assertWorkspaceRowManageable` applies to agents. Reading
-   * one only takes reading the agent.
+   * An agent's own skills are part of the agent's configuration, so reading
+   * one takes reading the agent, and every write (create / update / rollback /
+   * delete / promote) takes edit access to it — the same `edit` rule the
+   * agent's other settings answer to, so a member granted edit on a shared
+   * agent can maintain its skills.
    */
   private resolveAgent = async (
     agentId: string,
     access: 'read' | 'write' = 'read',
   ): Promise<{ visibility: SkillVisibility }> => {
     const [agent] = await this.db
-      .select({ userId: agents.userId, visibility: agents.visibility })
+      .select({
+        slug: agents.slug,
+        userId: agents.userId,
+        virtual: agents.virtual,
+        visibility: agents.visibility,
+        workspaceId: agents.workspaceId,
+      })
       .from(agents)
       .where(
         and(
@@ -123,22 +137,20 @@ export class SkillRegistryService {
       .limit(1);
     if (!agent) throw new SkillRegistryError('AGENT_NOT_FOUND', `Agent not found: ${agentId}`);
 
-    if (access === 'write' && this.workspaceId && agent.userId !== this.userId) {
-      const [member] = await this.db
-        .select({ role: workspaceMembers.role })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.workspaceId, this.workspaceId),
-            eq(workspaceMembers.userId, this.userId),
-            isNull(workspaceMembers.deletedAt),
-          ),
-        )
-        .limit(1);
-      if (member?.role !== 'owner')
+    if (access === 'write' && this.workspaceId) {
+      const allowed = await canPerformResourceAction({
+        action: 'edit',
+        db: this.db,
+        meta: agent,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+      if (!allowed)
         throw new SkillRegistryError(
           'FORBIDDEN',
-          "Only the agent's creator or a workspace owner can change this agent's skills.",
+          "You don't have edit access to this agent, so you can't change its skills.",
         );
     }
 
@@ -210,6 +222,9 @@ export class SkillRegistryService {
     return this.model.listOwned(agentId);
   };
 
+  /** Every agent-owned skill the caller can see, across the agents they can read. */
+  listAllAgentSkills = async (): Promise<OwnedSkillWithAgent[]> => this.model.listAllOwned();
+
   getAgentSkill = async (
     agentId: string,
     target: { id?: string; name?: string },
@@ -239,6 +254,43 @@ export class SkillRegistryService {
   };
 
   /** Creates an agent's own skill, `SKILL.md` and files together, at version 1. */
+  /**
+   * The skill's own page, `/:workspaceSlug?/skills/:id`. Best effort: without
+   * the app origin, or a workspace whose slug cannot be read, there is none.
+   */
+  buildSkillPageUrl = async (id: string): Promise<string | undefined> => {
+    let origin: string | undefined;
+    try {
+      origin = appEnv.APP_URL;
+    } catch {
+      origin = process.env.APP_URL;
+    }
+    if (!origin) return undefined;
+    if (!this.workspaceId) return buildSkillUrl(origin, id);
+
+    try {
+      const workspace = await new WorkspaceModel(this.db, this.userId).findById(this.workspaceId);
+      return workspace?.slug
+        ? buildSkillUrl(origin, id, { workspaceSlug: workspace.slug })
+        : undefined;
+    } catch (error) {
+      console.error('[SkillRegistryService] Failed to resolve workspace slug:', error);
+      return undefined;
+    }
+  };
+
+  /**
+   * Finds which agent owns a skill, for links that carry only the skill id
+   * (`/skills/:id`). Reading it takes reading that agent, as {@link getAgentSkill}.
+   */
+  locateAgentSkill = async (id: string): Promise<{ agentId: string; id: string; name: string }> => {
+    const skill = await this.model.findOwnedById(id);
+    if (!skill?.ownerAgentId)
+      throw new SkillRegistryError('NOT_FOUND', `No agent owns a skill ${id}.`);
+    await this.resolveAgent(skill.ownerAgentId);
+    return { agentId: skill.ownerAgentId, id: skill.id, name: skill.name };
+  };
+
   createAgentSkill = async (params: {
     agentId: string;
     body: string;
@@ -257,6 +309,14 @@ export class SkillRegistryService {
     }
     const files = params.files ?? [];
     assertFiles(files);
+
+    // A skill written from a conversation must say why its first version
+    // exists, as every later version does.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A new skill needs a note: one line on why this version exists.',
+      );
 
     if (await this.model.findOwned(params.agentId, { name }))
       throw new SkillRegistryError(
@@ -323,38 +383,165 @@ export class SkillRegistryService {
         'INVALID',
         'Nothing to update: pass body, description or files.',
       );
+    // A write from a conversation must say why the version exists: the history
+    // is where the next run learns what changed and why.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A skill update needs a note: one line on why this version exists.',
+      );
 
     const upserts = params.files?.upsert ?? [];
     assertFiles(upserts);
-    for (const path of params.files?.remove ?? [])
-      if (!skill.resources?.[path])
-        throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
 
-    const current = await this.readFiles(skill.resources);
-    const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
-    for (const path of params.files?.remove ?? []) byPath.delete(path);
-    for (const file of upserts) byPath.set(file.path, file.content);
-
-    const pkg = await this.buildPackage({
-      body: params.body ?? skill.content ?? '',
-      description: params.description ?? skill.description,
-      files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
-      name: skill.name,
-    });
-
+    // Another write may land between reading the skill and publishing. The
+    // edit is re-applied on the newer version as long as it touches nothing
+    // that write changed, so concurrent runs editing different files of one
+    // skill do not keep bouncing each other with STALE.
+    // The base is what the caller saw: the version just read when it names
+    // none. It must stay fixed across retries, or a retry would rebase onto the
+    // racing write unchecked and silently overwrite it.
     const baseVersion = params.baseVersion ?? skill.latestVersion ?? 0;
-    const result = await this.model.publishVersion(skill.id, baseVersion, {
-      ...pkg,
-      note: params.note,
-      origin: params.origin,
+    let target = skill;
+    for (let attempt = 0; ; attempt++) {
+      const latest = target.latestVersion ?? 0;
+      if (baseVersion !== latest) {
+        const conflict = await this.findUpdateConflict(target, baseVersion, params);
+        if (conflict)
+          throw new SkillRegistryError(
+            'STALE',
+            `The skill changed since version ${baseVersion} (${conflict} changed in version ${latest}); read it again and reapply the change.`,
+          );
+      }
+
+      for (const path of params.files?.remove ?? [])
+        if (!target.resources?.[path])
+          throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
+
+      const current = await this.readFiles(target.resources);
+      const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
+      for (const path of params.files?.remove ?? []) byPath.delete(path);
+      for (const file of upserts) byPath.set(file.path, file.content);
+
+      const pkg = await this.buildPackage({
+        body: params.body ?? target.content ?? '',
+        description: params.description ?? target.description,
+        files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
+        name: target.name,
+      });
+
+      const droppedZips: string[] = [];
+      const result = await this.model.publishVersion(target.id, latest, {
+        ...pkg,
+        droppedZips,
+        note: params.note,
+        origin: params.origin,
+      });
+      if (result !== 'stale') {
+        if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);
+        await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
+        return result;
+      }
+
+      const reread = await this.model.findOwned(params.agentId, { id: target.id });
+      if (!reread || attempt + 1 >= UPDATE_REBASE_ATTEMPTS)
+        throw new SkillRegistryError(
+          'STALE',
+          `The skill changed since version ${baseVersion}; read it again and reapply the change.`,
+        );
+      target = reread;
+    }
+  };
+
+  /**
+   * What an update based on `baseVersion` touches that a later version changed
+   * — the body, the description or one of the files it edits — or undefined
+   * when the update can be applied on top of `latest` as it is. A base version
+   * that cannot be read counts as a conflict.
+   */
+  private findUpdateConflict = async (
+    latest: RegistrySkill,
+    baseVersion: number,
+    params: { body?: string; description?: string; files?: SkillFileEdits },
+  ): Promise<string | undefined> => {
+    const base = await this.model.findVersion(latest.id, baseVersion);
+    if (!base) return `version ${baseVersion} is not available`;
+
+    if (params.body !== undefined && (base.content ?? '') !== (latest.content ?? ''))
+      return 'SKILL.md';
+    if (
+      params.description !== undefined &&
+      (base.manifest?.description ?? '') !== (latest.description ?? '')
+    )
+      return 'the description';
+
+    const paths = [
+      ...(params.files?.upsert ?? []).map((file) => file.path),
+      ...(params.files?.remove ?? []),
+    ];
+    for (const path of paths)
+      if (base.resources?.[path]?.fileHash !== latest.resources?.[path]?.fileHash)
+        return `"${path}"`;
+
+    return undefined;
+  };
+
+  /**
+   * Publishes an earlier version's package again as the next version of an
+   * agent's own skill (origin `{ kind: 'rollback', fromVersion }`), reusing the
+   * stored content, manifest, files and zip as they are. `baseVersion` is the
+   * version the caller expects to be latest — e.g. the one a refine published —
+   * so a write published since then is not silently overwritten (`STALE`).
+   */
+  rollbackAgentSkill = async (params: {
+    agentId: string;
+    baseVersion: number;
+    note?: string;
+    skillId: string;
+    toVersion: number;
+  }): Promise<RegistrySkill> => {
+    await this.resolveAgent(params.agentId, 'write');
+    const skill = await this.model.findOwned(params.agentId, { id: params.skillId });
+    if (!skill)
+      throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${params.skillId}.`);
+
+    const target = await this.model.findVersion(skill.id, params.toVersion);
+    if (!target)
+      throw new SkillRegistryError(
+        'NOT_FOUND',
+        `Skill "${skill.name}" has no version ${params.toVersion}.`,
+      );
+
+    const droppedZips: string[] = [];
+    const result = await this.model.publishVersion(skill.id, params.baseVersion, {
+      content: target.content,
+      description: target.manifest?.description ?? skill.description,
+      droppedZips,
+      manifest: target.manifest,
+      note: params.note ?? `Rolled back to version ${params.toVersion}.`,
+      origin: { fromVersion: params.toVersion, kind: 'rollback' },
+      resources: target.resources ?? {},
+      zipFileHash: target.zipFileHash,
     });
     if (result === 'stale')
       throw new SkillRegistryError(
         'STALE',
-        `The skill changed since version ${baseVersion}; read it again and reapply the change.`,
+        `Skill "${skill.name}" changed after version ${params.baseVersion}; it was not rolled back.`,
       );
     if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
+    await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
     return result;
+  };
+
+  /**
+   * Deletes one of an agent's own skills with its version history. Takes edit
+   * access to the agent, as every other write here.
+   */
+  deleteAgentSkill = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
+    await this.resolveAgent(agentId, 'write');
+    const row = await this.model.deleteOwned(agentId, skillId);
+    if (!row) throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${skillId}.`);
+    return row;
   };
 
   /** Moves an agent's own skill into the library; the agent keeps it through a binding. */

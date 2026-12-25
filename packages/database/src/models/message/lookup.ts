@@ -7,7 +7,21 @@ import type {
 } from '@lobechat/types';
 import { ThreadType } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  not,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import {
   agentsToSessions,
@@ -27,6 +41,7 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
 import { buildMessageSearchSnippet } from './searchSnippet';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 
 export class MessageLookupQueries extends MessageScope {
   /**
@@ -471,21 +486,6 @@ export class MessageLookupQueries extends MessageScope {
     return result[0];
   };
 
-  // Plain select builder instead of `db.query...findMany`: the relational
-  // query API re-qualifies raw SQL fragments to the outer table alias, which
-  // breaks the `topics`-referencing NOT EXISTS inside `notShareVisitorMessage`.
-  queryBySessionId = async (sessionId?: string | null) => {
-    const result = await this.db
-      .select()
-      .from(messages)
-      // Visitor messages have no sessionId, so the null-session (inbox) branch
-      // would otherwise sweep them in.
-      .where(and(this.ownership(), this.matchSession(sessionId), notShareVisitorMessage()))
-      .orderBy(asc(messages.createdAt));
-
-    return result as DBMessageItem[];
-  };
-
   /**
    * Literal, case-insensitive find over one topic's mainline (thread rows are
    * left out), oldest first: the order the conversation reads in. Tool results
@@ -544,8 +544,9 @@ export class MessageLookupQueries extends MessageScope {
       : undefined;
     const candidateIds = candidateResult?.candidates.map(({ id }) => id);
     const result = await this.db
-      .select()
+      .select({ ...getTableColumns(messages), topic: messageTopicAccessColumns })
       .from(messages)
+      .leftJoin(topics, eq(messages.topicId, topics.id))
       .where(
         and(
           this.ownership(),
@@ -558,6 +559,7 @@ export class MessageLookupQueries extends MessageScope {
       )
       .orderBy(desc(messages.createdAt));
 
-    return result as DBMessageItem[];
+    // `topic` is for the caller's view filter only; strip it before returning.
+    return result as (DBMessageItem & { topic: MessageTopicAccess | null })[];
   };
 }

@@ -29,6 +29,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import { openLegacyPluginMigrationModal } from '@/features/Connectors/CustomConnectorModal/imperative';
 import { useConnectorConfigure } from '@/features/Connectors/CustomConnectorModal/useConnectorConfigure';
@@ -62,7 +63,7 @@ import { useAgentMenuConnectors, useUnpinDeletedConnector } from './agentMenuCon
 import { isCapabilityTool, resolveCapabilityConfigPatch } from './capabilityTools';
 import ComposioServerItem from './ComposioServerItem';
 import ComposioSkillIcon from './ComposioSkillIcon';
-import { SKILL_ICON_SIZE } from './constants';
+import { DETAIL_ICON_SIZE, SKILL_ICON_SIZE } from './constants';
 import { resolveImplicitMode } from './librarySkillPolicy';
 import LobehubSkillIcon from './LobehubSkillIcon';
 import LobehubSkillServerItem from './LobehubSkillServerItem';
@@ -263,7 +264,7 @@ export const useControls = ({
       const renderCheck = (value: SkillPolicyMode) =>
         mode === value ? (
           <span {...stylex.props(styles.policyCheck)}>
-            <Icon icon={Check} size={14} />
+            <Icon icon={Check} />
           </span>
         ) : (
           <span {...stylex.props(styles.policyCheck)} />
@@ -307,10 +308,7 @@ export const useControls = ({
               'auto',
               <Icon
                 icon={Zap}
-                size={15}
-                className={
-                  stylex.props(mode === 'auto' ? styles.iconAuto : styles.iconDefault).className
-                }
+                {...stylex.props(mode === 'auto' ? styles.iconAuto : styles.iconDefault)}
               />,
             )}
           {!deleteOnly &&
@@ -319,11 +317,7 @@ export const useControls = ({
               'disabled',
               <Icon
                 icon={Ban}
-                size={15}
-                className={
-                  stylex.props(mode === 'disabled' ? styles.iconDisabled : styles.iconDefault)
-                    .className
-                }
+                {...stylex.props(mode === 'disabled' ? styles.iconDisabled : styles.iconDefault)}
               />,
             )}
           {!deleteOnly && (configureConfig || deleteConfig) && (
@@ -342,7 +336,7 @@ export const useControls = ({
               }}
             >
               <span {...stylex.props(styles.policyItemIcon)}>
-                <Icon icon={Wrench} size={15} />
+                <Icon icon={Wrench} />
               </span>
               <span {...stylex.props(styles.policyText)}>{t('tools.builtins.configure')}</span>
             </button>
@@ -371,11 +365,7 @@ export const useControls = ({
               }}
             >
               <span {...stylex.props(styles.policyItemIcon)}>
-                <Icon
-                  className={stylex.props(styles.deleteIcon).className}
-                  icon={Trash2}
-                  size={15}
-                />
+                <Icon className={stylex.props(styles.deleteIcon).className} icon={Trash2} />
               </span>
               <span {...stylex.props(styles.policyText)}>{t('tools.builtins.uninstall')}</span>
             </button>
@@ -415,7 +405,7 @@ export const useControls = ({
               closeToolDetailPopovers();
             }}
           >
-            <Icon icon={MoreHorizontal} size={15} />
+            <Icon icon={MoreHorizontal} size={ICON_SIZE.sm} />
           </button>
         </Popover>
       );
@@ -668,19 +658,21 @@ export const useControls = ({
             );
             const popoverContent = (
               <ToolItemDetailPopover
-                icon={<ComposioSkillIcon icon={type.icon} label={type.label} size={36} />}
                 identifier={type.identifier}
                 sourceLabel={type.author}
                 title={type.label}
                 description={t(`tools.composio.servers.${type.identifier}.description` as any, {
                   defaultValue: type.description,
                 })}
+                icon={
+                  <ComposioSkillIcon icon={type.icon} label={type.label} size={DETAIL_ICON_SIZE} />
+                }
               />
             );
 
             if (server.status === ComposioServerStatus.ACTIVE) {
               return createManagedSkillItem({
-                badge: <Icon icon={McpIcon} size={12} />,
+                badge: <Icon icon={McpIcon} size={ICON_SIZE.xs} />,
                 deleteConfig: {
                   displayName: type.label,
                   onDelete: () => removeComposioServer(server.identifier),
@@ -752,19 +744,25 @@ export const useControls = ({
             );
             const popoverContent = (
               <ToolItemDetailPopover
-                icon={<LobehubSkillIcon icon={provider.icon} label={provider.label} size={36} />}
                 identifier={provider.id}
                 sourceLabel={provider.author}
                 title={provider.label}
                 description={t(`tools.lobehubSkill.providers.${provider.id}.description` as any, {
                   defaultValue: provider.description,
                 })}
+                icon={
+                  <LobehubSkillIcon
+                    icon={provider.icon}
+                    label={provider.label}
+                    size={DETAIL_ICON_SIZE}
+                  />
+                }
               />
             );
 
             if (server.status === LobehubSkillStatus.CONNECTED || server.isConnected) {
               return createManagedSkillItem({
-                badge: <Icon icon={McpIcon} size={12} />,
+                badge: <Icon icon={McpIcon} size={ICON_SIZE.xs} />,
                 extraTag: provider.author === 'LobeHub' ? officialTag : undefined,
                 icon,
                 id: server.identifier,
@@ -823,14 +821,14 @@ export const useControls = ({
                   style={{ flex: 'none', marginInlineEnd: 0 }}
                 />
               ) : (
-                <Icon icon={SkillsIcon} size={36} />
+                <Icon icon={SkillsIcon} size={DETAIL_ICON_SIZE} />
               )
             }
           />
         );
 
         return createManagedSkillItem({
-          badge: <Icon icon={Wrench} size={12} />,
+          badge: <Icon icon={Wrench} size={ICON_SIZE.xs} />,
           extraTag: officialTag,
           icon,
           id: item.identifier,
@@ -885,7 +883,7 @@ export const useControls = ({
                 avatar ? (
                   <Avatar avatar={avatar} shape={'square'} size={36} />
                 ) : (
-                  <Icon icon={SkillsIcon} size={36} />
+                  <Icon icon={SkillsIcon} size={DETAIL_ICON_SIZE} />
                 )
               }
             />
@@ -914,7 +912,7 @@ export const useControls = ({
         const popoverContent = (
           <ToolItemDetailPopover
             description={connector.mcpServerUrl ?? ''}
-            icon={<Icon icon={McpIcon} size={36} />}
+            icon={<Icon icon={McpIcon} size={DETAIL_ICON_SIZE} />}
             identifier={connector.identifier}
             sourceLabel={t('skillStore.tabs.custom')}
             title={title}
@@ -922,7 +920,7 @@ export const useControls = ({
         );
 
         const item = createManagedSkillItem({
-          badge: <Icon icon={McpIcon} size={12} />,
+          badge: <Icon icon={McpIcon} size={ICON_SIZE.xs} />,
           configureConfig: getConfigure(connector),
           deleteConfig: {
             displayName: title,
@@ -991,14 +989,14 @@ export const useControls = ({
               style={{ flex: 'none', marginInlineEnd: 0 }}
             />
           ) : (
-            <Icon icon={McpIcon} size={36} />
+            <Icon icon={McpIcon} size={DETAIL_ICON_SIZE} />
           )
         }
       />
     );
 
     return createManagedSkillItem({
-      badge: isMcp ? <Icon icon={McpIcon} size={12} /> : undefined,
+      badge: isMcp ? <Icon icon={McpIcon} size={ICON_SIZE.xs} /> : undefined,
       configureConfig: isCustom
         ? { onConfigure: () => openLegacyPluginMigrationModal(item.identifier) }
         : undefined,

@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 import { cx, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -17,26 +18,26 @@ import type {
 
 const getIntentLabelKey = (data?: Partial<DeclareSelfFeedbackIntentParams>) => {
   if (data?.kind === 'memory' && data.action === 'write') {
-    return 'builtins.lobe-self-feedback-intent.inspector.memory.write';
+    return 'builtins.builtin-self-feedback-intent.inspector.memory.write';
   }
 
   if (data?.kind === 'skill' && data.action === 'create') {
-    return 'builtins.lobe-self-feedback-intent.inspector.skill.create';
+    return 'builtins.builtin-self-feedback-intent.inspector.skill.create';
   }
 
   if (data?.kind === 'skill' && data.action === 'refine') {
-    return 'builtins.lobe-self-feedback-intent.inspector.skill.refine';
+    return 'builtins.builtin-self-feedback-intent.inspector.skill.refine';
   }
 
   if (data?.kind === 'skill' && data.action === 'consolidate') {
-    return 'builtins.lobe-self-feedback-intent.inspector.skill.consolidate';
+    return 'builtins.builtin-self-feedback-intent.inspector.skill.consolidate';
   }
 
   if (data?.kind === 'gap' && data.action === 'proposal') {
-    return 'builtins.lobe-self-feedback-intent.inspector.gap.proposal';
+    return 'builtins.builtin-self-feedback-intent.inspector.gap.proposal';
   }
 
-  return 'builtins.lobe-self-feedback-intent.apiName.declareSelfFeedbackIntent';
+  return 'builtins.builtin-self-feedback-intent.apiName.declareSelfFeedbackIntent';
 };
 
 const styles = stylex.create({
@@ -85,20 +86,16 @@ export const DeclareSelfFeedbackIntentInspector = memo<
       {isSettled &&
         pluginState &&
         (pluginState.accepted ? (
-          <Icon
-            className={stylex.props(styles.iconAccepted).className}
-            icon={CheckCircle2}
-            size={14}
-          />
+          <Icon className={stylex.props(styles.iconAccepted).className} icon={CheckCircle2} />
         ) : (
           <>
             <Icon
               className={stylex.props(styles.iconRejected).className}
               icon={CircleAlert}
-              size={14}
+              size={ICON_SIZE.xs}
             />
             <span {...stylex.props(styles.meta)}>
-              {t('builtins.lobe-self-feedback-intent.inspector.rejected')}
+              {t('builtins.builtin-self-feedback-intent.inspector.rejected')}
             </span>
           </>
         ))}

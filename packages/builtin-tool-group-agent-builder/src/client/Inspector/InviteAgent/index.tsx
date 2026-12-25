@@ -43,7 +43,7 @@ export const InviteAgentInspector = memo<
     return (
       <div className={styles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-group-agent-builder.apiName.inviteAgent')}
+          {t('builtins.builtin-group-agent-builder.apiName.inviteAgent')}
         </span>
       </div>
     );
@@ -59,14 +59,14 @@ export const InviteAgentInspector = memo<
           (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
         )}
       >
-        {t('builtins.lobe-group-agent-builder.apiName.inviteAgent')}:
+        {t('builtins.builtin-group-agent-builder.apiName.inviteAgent')}:
       </span>
       {avatar && (
         <Avatar avatar={avatar} shape={'square'} size={20} title={displayName || undefined} />
       )}
       {displayName && <span>{displayName}</span>}
       {!isLoading && isSuccess && (
-        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size={14} />
+        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size="1em" />
       )}
     </Flexbox>
   );

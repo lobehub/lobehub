@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const business = vi.hoisted(() => ({
+  getPlatformAgentDefinition: vi.fn(),
+  loadBusinessConnectorSkills: vi.fn(),
   resolveBusinessConnectorSkillIds: vi.fn(),
   skills: [
     {
@@ -14,13 +16,17 @@ const business = vi.hoisted(() => ({
 }));
 
 vi.mock('@/business/server/connectorSkills', () => ({
-  businessConnectorSkills: business.skills,
+  loadBusinessConnectorSkills: business.loadBusinessConnectorSkills,
   resolveBusinessConnectorSkillIds: business.resolveBusinessConnectorSkillIds,
 }));
 const registry = vi.hoisted(() => ({
   rows: [] as Array<Record<string, any>>,
 }));
 
+vi.mock('@/business/server/platformAgents', () => ({
+  getPlatformAgentDefinition: business.getPlatformAgentDefinition,
+  listPlatformAgents: vi.fn(),
+}));
 vi.mock('@/database/models/agentSkill', () => ({
   AgentSkillModel: vi.fn(function () {
     return {
@@ -41,14 +47,20 @@ vi.mock('@/server/services/userSkill', () => ({
 }));
 
 const { AgentSkillModel } = await import('@/database/models/agentSkill');
-const { buildOperationSkillSet, collectSelectedSkillIds, resolveConnectorSkillIds } =
-  await import('./operationSkillSet');
+const {
+  buildOperationSkillSet,
+  collectSelectedSkillIds,
+  loadConnectorSkills,
+  resolveConnectorSkillIds,
+} = await import('./operationSkillSet');
 
 const SKILL = 'example-cli';
 
 beforeEach(() => {
   vi.clearAllMocks();
   registry.rows = [];
+  business.loadBusinessConnectorSkills.mockResolvedValue(business.skills);
+  business.getPlatformAgentDefinition.mockResolvedValue(undefined);
 });
 
 describe('collectSelectedSkillIds', () => {
@@ -81,6 +93,7 @@ describe('collectSelectedSkillIds', () => {
 describe('resolveConnectorSkillIds', () => {
   const deps = { db: {} as any, userId: 'user-1' };
   const facts = {
+    agentSkillIds: ['platform-skill'],
     cloudSandboxAvailable: true,
     isConnectorEnabled: () => true,
     isShareRun: false,
@@ -90,7 +103,10 @@ describe('resolveConnectorSkillIds', () => {
   it('passes the run facts to the business decision and returns it', async () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [SKILL], withheld: [] });
 
-    expect(await resolveConnectorSkillIds(deps, facts)).toEqual({ offered: [SKILL], withheld: [] });
+    expect(await resolveConnectorSkillIds(deps, business.skills, facts)).toEqual({
+      offered: [SKILL],
+      withheld: [],
+    });
     expect(business.resolveBusinessConnectorSkillIds).toHaveBeenCalledWith({
       ...facts,
       db: deps.db,
@@ -101,10 +117,22 @@ describe('resolveConnectorSkillIds', () => {
   it('withholds every business connector skill when the decision fails', async () => {
     business.resolveBusinessConnectorSkillIds.mockRejectedValue(new Error('db down'));
 
-    expect(await resolveConnectorSkillIds(deps, facts)).toEqual({
+    expect(await resolveConnectorSkillIds(deps, business.skills, facts)).toEqual({
       offered: [],
       withheld: [SKILL],
     });
+  });
+
+  it('decides nothing when no business skill was loaded', async () => {
+    expect(await resolveConnectorSkillIds(deps, [], facts)).toEqual({ offered: [], withheld: [] });
+    expect(business.resolveBusinessConnectorSkillIds).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadConnectorSkills', () => {
+  it('leaves the run without business skills when the load fails', async () => {
+    business.loadBusinessConnectorSkills.mockRejectedValue(new Error('down'));
+    expect(await loadConnectorSkills()).toEqual([]);
   });
 });
 
@@ -178,6 +206,7 @@ describe('buildOperationSkillSet — business connector skills', () => {
     });
     expect(business.resolveBusinessConnectorSkillIds).toHaveBeenCalledWith(
       expect.objectContaining({
+        agentSkillIds: [],
         cloudSandboxAvailable: false,
         isShareRun: true,
         skillActivateMode: 'manual',
@@ -186,11 +215,51 @@ describe('buildOperationSkillSet — business connector skills', () => {
     );
   });
 
+  it('loads the business skills once per operation', async () => {
+    business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
+
+    await build();
+    expect(business.loadBusinessConnectorSkills).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the decision the running platform agent’s skills', async () => {
+    business.getPlatformAgentDefinition.mockResolvedValue({
+      skills: ['platform-skill', SKILL],
+      systemRole: '',
+      title: 'Advisor',
+    });
+    business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [SKILL], withheld: [] });
+
+    expect(
+      await skillIds({ agentConfig: { chatConfig: {}, plugins: [], slug: 'platform:advisor' } }),
+    ).toContain(SKILL);
+    expect(business.getPlatformAgentDefinition).toHaveBeenCalledWith('advisor');
+    expect(business.resolveBusinessConnectorSkillIds).toHaveBeenCalledWith(
+      expect.objectContaining({ agentSkillIds: ['platform-skill', SKILL] }),
+    );
+  });
+
+  it('withholds every business skill when the decision throws', async () => {
+    business.resolveBusinessConnectorSkillIds.mockRejectedValue(new Error('db down'));
+
+    expect(await skillIds({ autoSkillIds: [SKILL], selectedSkillIds: [SKILL] })).not.toContain(
+      SKILL,
+    );
+  });
+
+  it('offers no business skill when none load', async () => {
+    business.loadBusinessConnectorSkills.mockResolvedValue([]);
+
+    expect(await skillIds({ selectedSkillIds: [SKILL] })).not.toContain(SKILL);
+    expect(business.resolveBusinessConnectorSkillIds).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['on by default in agent mode', undefined, { enableAgentMode: true }, true],
     ['turned off on this agent', [{ identifier: 'feishu', mode: 'disabled' }], undefined, false],
     ['turned on explicitly', [{ identifier: 'feishu', mode: 'auto' }], undefined, true],
-    ['off by default in chat mode', undefined, { enableAgentMode: false }, false],
+    ['normalizes legacy chat mode to on by default', undefined, { enableAgentMode: false }, true],
+    ['off by default in custom mode', undefined, { toolMode: 'custom' }, false],
   ])(
     "hands the decision the agent's connector switch: %s",
     async (_label, plugins, chatConfig, expected) => {
@@ -247,6 +316,75 @@ describe('buildOperationSkillSet — skills the agent owns', () => {
 
   beforeEach(() => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
+  });
+
+  it('starts the independent reads together instead of awaiting them in sequence', async () => {
+    let resolveAgentSkills: ((skills: never[]) => void) | undefined;
+    const getAgentSkills = vi.fn(
+      () =>
+        new Promise<never[]>((resolve) => {
+          resolveAgentSkills = resolve;
+        }),
+    );
+
+    const pending = buildOperationSkillSet(
+      {
+        agentDocumentsService: { getAgentSkills } as any,
+        agentModel: { getAgentVisibility: vi.fn().mockResolvedValue('private') } as any,
+        db: {} as any,
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      },
+      {
+        activeDeviceId: undefined,
+        agentConfig: { chatConfig: {}, plugins: [] } as any,
+        agentPlugins: [],
+        autoSkillIds: [],
+        cloudSandboxAvailable: false,
+        disabledPluginIds: [],
+        executionPlan: { kind: 'sandbox', target: 'sandbox' },
+        prompt: 'hello',
+        resolvedAgentId: 'agt-1',
+        selectedSkillIds: [],
+        shareGate: undefined,
+        workspaceInit: { workspace: { instructions: [], skills: [] } } as any,
+      },
+    );
+
+    // Started before the first awaited read settles, not after it.
+    expect(getAgentSkills).toHaveBeenCalledWith('agt-1');
+    resolveAgentSkills!([]);
+    await expect(pending).resolves.toBeDefined();
+  });
+
+  it('returns no skill set when a parallel read rejects, as before', async () => {
+    const result = await buildOperationSkillSet(
+      {
+        agentDocumentsService: {
+          getAgentSkills: vi.fn().mockRejectedValue(new Error('database unavailable')),
+        } as any,
+        agentModel: { getAgentVisibility: vi.fn().mockResolvedValue('private') } as any,
+        db: {} as any,
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      },
+      {
+        activeDeviceId: undefined,
+        agentConfig: { chatConfig: {}, plugins: [] } as any,
+        agentPlugins: [],
+        autoSkillIds: [],
+        cloudSandboxAvailable: false,
+        disabledPluginIds: [],
+        executionPlan: { kind: 'sandbox', target: 'sandbox' },
+        prompt: 'hello',
+        resolvedAgentId: 'agt-1',
+        selectedSkillIds: [],
+        shareGate: undefined,
+        workspaceInit: { workspace: { instructions: [], skills: [] } } as any,
+      },
+    );
+
+    expect(result).toBeUndefined();
   });
 
   it("reads the registry with the run's agent", async () => {

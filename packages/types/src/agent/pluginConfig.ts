@@ -45,16 +45,84 @@ export const AgentPluginEntrySchema: z.ZodType<AgentPluginEntry> = z.union([
 ]);
 
 /**
+ * Builtin tool identifiers that were renamed after agents had saved them, by
+ * their legacy id. Literal copies of each tool package's `Legacy…Identifier`
+ * (this package cannot depend on the tool packages); render, executor and
+ * runtime lookups resolve a legacy id through this map as well, for
+ * message history. The goal and dashboard renames keep their own handling.
+ */
+const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
+  ['lobe-acceptance-evidence', 'builtin-acceptance-evidence'],
+  ['lobe-agent-builder', 'builtin-agent-builder'],
+  ['lobe-attachments', 'builtin-attachments'],
+  ['lobe-brief', 'builtin-brief'],
+  ['lobe-calculator', 'builtin-calculator'],
+  ['lobe-goal-report', 'builtin-goal-report'],
+  ['lobe-goal-supervisor', 'builtin-goal-supervisor'],
+  ['lobe-group-agent-builder', 'builtin-group-agent-builder'],
+  ['lobe-group-management', 'builtin-group-management'],
+  ['lobe-knowledge-base', 'builtin-knowledge-base'],
+  ['lobe-mcp-events', 'builtin-mcp-events'],
+  ['lobe-page-agent', 'builtin-page-agent'],
+  ['lobe-self-feedback-intent', 'builtin-self-feedback-intent'],
+  ['lobe-skill-maintainer', 'builtin-skill-maintainer'],
+  ['lobe-skill-store', 'builtin-skill-store'],
+  ['lobe-skills', 'builtin-skills'],
+  ['lobe-verify', 'builtin-verify'],
+  ['lobe-video-generation', 'builtin-video-generation'],
+  ['lobe-webhook', 'builtin-webhook'],
+  ['lobe-webhook-delivery', 'builtin-webhook-delivery'],
+  ['lobe-work', 'builtin-work'],
+]);
+
+/**
+ * The current identifier of a renamed builtin tool, or `identifier` itself.
+ * Stored configs are never migrated: every read goes through this, and the
+ * next write of a touched entry stores the current id.
+ */
+export const normalizeBuiltinToolIdentifier = (identifier: string): string =>
+  RENAMED_BUILTIN_TOOL_IDENTIFIERS.get(identifier) ?? identifier;
+
+/**
+ * Every id a builtin tool's stored rows may carry, current first: a connector
+ * row, which holds the user's per-tool permissions, keeps the id it was made under.
+ */
+export const builtinToolIdentifierCandidates = (identifier: string): string[] => {
+  const current = normalizeBuiltinToolIdentifier(identifier);
+  const legacy = [...RENAMED_BUILTIN_TOOL_IDENTIFIERS].filter(([, id]) => id === current);
+  return [current, ...legacy.map(([id]) => id)];
+};
+
+/** {@link normalizeBuiltinToolIdentifier} over a stored id list, without duplicates. */
+export const normalizeBuiltinToolIdentifiers = (identifiers: readonly string[]): string[] => [
+  ...new Set(identifiers.map(normalizeBuiltinToolIdentifier)),
+];
+
+/**
+ * An `identifier/apiName` key (the "always allow" list) under the tool's
+ * current identifier, so an approval remembered before a rename still counts.
+ */
+export const normalizeBuiltinToolKey = (toolKey: string): string => {
+  const separator = toolKey.indexOf('/');
+  if (separator === -1) return toolKey;
+  return normalizeBuiltinToolIdentifier(toolKey.slice(0, separator)) + toolKey.slice(separator);
+};
+
+/**
  * Normalizes a single entry: legacy strings and mode-less objects both
  * resolve to `'pinned'`, matching the pre-existing "present in the array ==
- * pinned" behavior.
+ * pinned" behavior. A renamed builtin tool reads as its current identifier
+ * ({@link normalizeBuiltinToolIdentifier}).
  */
 export const parsePluginEntry = (
   entry: AgentPluginEntry,
 ): { identifier: string; mode: AgentPluginMode } =>
   typeof entry === 'string'
-    ? { identifier: entry, mode: 'pinned' }
-    : { identifier: entry.identifier, mode: entry.mode ?? 'pinned' };
+    ? { identifier: normalizeBuiltinToolIdentifier(entry), mode: 'pinned' }
+    : {
+        identifier: normalizeBuiltinToolIdentifier(entry.identifier),
+        mode: entry.mode ?? 'pinned',
+      };
 
 /**
  * Resolves an identifier's mode. An identifier absent from `plugins`
@@ -66,7 +134,9 @@ export const getPluginMode = (
   plugins: AgentPluginEntry[] | undefined,
   identifier: string,
 ): AgentPluginMode => {
-  const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
+  const entry = plugins?.find(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
   return entry ? parsePluginEntry(entry).mode : 'auto';
 };
 
@@ -77,7 +147,9 @@ export const getLibrarySkillMode = (
   plugins: AgentPluginEntry[] | undefined,
   identifier: string,
 ): 'auto' | 'disabled' => {
-  const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
+  const entry = plugins?.find(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
   return entry && parsePluginEntry(entry).mode !== 'disabled' ? 'auto' : 'disabled';
 };
 
@@ -110,7 +182,9 @@ export const getConnectorMode = (
   /** The connector is a user-defined MCP, which has to be turned on per agent. */
   optIn = false,
 ): 'auto' | 'disabled' => {
-  const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
+  const entry = plugins?.find(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
   if (!entry)
     return optIn
       ? OPT_IN_CONNECTOR_IMPLICIT_MODE
@@ -127,7 +201,9 @@ export const shouldEnableConnectorOnConnect = (
   chatConfig?: Parameters<typeof resolveToolMode>[0],
 ): boolean =>
   resolveToolMode(chatConfig) !== 'agent' &&
-  !plugins?.some((entry) => parsePluginEntry(entry).identifier === identifier);
+  !plugins?.some(
+    (entry) => parsePluginEntry(entry).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
 
 const getPluginIdsByMode = (
   plugins: AgentPluginEntry[] | undefined,
@@ -186,7 +262,9 @@ export const upsertPluginMode = (
   implicitMode: AgentPluginMode = 'auto',
 ): AgentPluginEntry[] => {
   const list = plugins ? [...plugins] : [];
-  const index = list.findIndex((item) => parsePluginEntry(item).identifier === identifier);
+  const index = list.findIndex(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
 
   if (mode === implicitMode) {
     if (index !== -1) list.splice(index, 1);
@@ -194,13 +272,17 @@ export const upsertPluginMode = (
   }
 
   if (index === -1) {
-    list.push({ identifier, mode });
+    list.push({ identifier: normalizeBuiltinToolIdentifier(identifier), mode });
     return list;
   }
 
+  // Written under `identifier`: a legacy id the entry matched through
+  // `parsePluginEntry` is upgraded to the current one.
   const existing = list[index];
   list[index] =
-    typeof existing === 'string' ? { identifier: existing, mode } : { ...existing, mode };
+    typeof existing === 'string'
+      ? { identifier: normalizeBuiltinToolIdentifier(identifier), mode }
+      : { ...existing, identifier: normalizeBuiltinToolIdentifier(identifier), mode };
 
   return list;
 };
@@ -222,7 +304,9 @@ export const upsertConnectorEnabled = (
 
 export const getBuiltinOverrides = (plugins?: AgentPluginEntry[] | null): string[] =>
   (plugins ?? []).flatMap((entry) =>
-    typeof entry !== 'string' && entry.builtinOverride ? [entry.identifier] : [],
+    typeof entry !== 'string' && entry.builtinOverride
+      ? [normalizeBuiltinToolIdentifier(entry.identifier)]
+      : [],
   );
 
 export const setBuiltinPluginMode = (
@@ -232,11 +316,13 @@ export const setBuiltinPluginMode = (
 ): AgentPluginEntry[] => {
   const choice = {
     builtinOverride: true,
-    identifier,
+    identifier: normalizeBuiltinToolIdentifier(identifier),
     mode,
   } as const;
   const entries = plugins ?? [];
-  const index = entries.findIndex((entry) => parsePluginEntry(entry).identifier === identifier);
+  const index = entries.findIndex(
+    (entry) => parsePluginEntry(entry).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
   return index === -1
     ? [...entries, choice]
     : entries.map((entry, i) => (i === index ? choice : entry));

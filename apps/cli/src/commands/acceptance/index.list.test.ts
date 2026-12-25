@@ -36,7 +36,7 @@ describe('acceptance list', () => {
         id: 'acc_1',
         requirement: 'Ship it',
         status: 'pending',
-        url: 'https://app.lobehub.com/acceptance/acc_1',
+        url: 'https://lobehub.com/acceptance/acc_1',
       },
     ]);
   });

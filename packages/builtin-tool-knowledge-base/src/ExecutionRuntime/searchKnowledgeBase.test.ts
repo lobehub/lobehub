@@ -39,6 +39,17 @@ describe('KnowledgeBaseExecutionRuntime.searchKnowledgeBase', () => {
     expect(result.state).toMatchObject({ scope: 'none' });
   });
 
+  it('hands the running agent over to the search service', async () => {
+    const { ragService, runtime } = createRuntime();
+
+    await runtime.searchKnowledgeBase({ query: 'refund policy' }, { agentId: 'agent-running' });
+
+    expect(ragService.semanticSearchForChat).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-running' }),
+      undefined,
+    );
+  });
+
   it('keeps the "no relevant files" message when an attached knowledge base has no match', async () => {
     const { runtime } = createRuntime({ ...emptySearch, searchedKnowledgeBaseIds: ['kb_sales'] });
 

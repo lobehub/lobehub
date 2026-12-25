@@ -18,6 +18,7 @@ import botWechat from './references/bot-wechat';
 import config from './references/config';
 import connector from './references/connector';
 import dashboard from './references/dashboard';
+import device from './references/device';
 import doc from './references/doc';
 import emoji from './references/emoji';
 import eval_ from './references/eval';
@@ -28,7 +29,6 @@ import kb from './references/kb';
 import memory from './references/memory';
 import message from './references/message';
 import model from './references/model';
-import plugin from './references/plugin';
 import project from './references/project';
 import provider from './references/provider';
 import quota from './references/quota';
@@ -62,6 +62,7 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/config': config,
     'references/connector': connector,
     'references/dashboard': dashboard,
+    'references/device': device,
     'references/doc': doc,
     'references/emoji': emoji,
     'references/eval': eval_,
@@ -72,7 +73,6 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/memory': memory,
     'references/message': message,
     'references/model': model,
-    'references/plugin': plugin,
     'references/project': project,
     'references/provider': provider,
     'references/quota': quota,

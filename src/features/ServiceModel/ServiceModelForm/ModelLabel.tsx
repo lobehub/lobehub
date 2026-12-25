@@ -2,6 +2,7 @@ import { Flexbox, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 
 import { styles } from './styles';
 
@@ -27,7 +28,7 @@ const ModelLabel = ({ hint, model, name }: ModelLabelProps) => (
     }
   >
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-      <ModelIcon model={model} size={16} type={'avatar'} />
+      <ModelIcon model={model} size={ICON_SIZE.md} type={'avatar'} />
       <Text ellipsis>{name}</Text>
     </Flexbox>
     {hint && <span {...stylex.props(styles.hint)}>{hint}</span>}

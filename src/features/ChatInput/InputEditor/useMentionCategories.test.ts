@@ -2,6 +2,7 @@ import type { SidebarAgentItem } from '@lobechat/types';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useAgentOwnedSkillStore } from '@/store/agentOwnedSkill';
 import { useDiscoverStore } from '@/store/discover';
 import { useHomeStore } from '@/store/home';
 import { useToolStore } from '@/store/tool';
@@ -43,6 +44,7 @@ const makeAgent = (id: string, overrides: Partial<SidebarAgentItem> = {}): Sideb
   pinned: false,
   title: `Agent ${id}`,
   type: 'agent',
+  updatedAt: new Date(0),
   ...overrides,
 });
 
@@ -82,7 +84,11 @@ beforeEach(() => {
     useFetchSkillList: disabledListFetch,
   } as never);
   const fetchAgentSkillsStub = () => ({});
-  useToolStore.setState({ useFetchAgentSkills: fetchAgentSkillsStub } as never);
+  useToolStore.setState({
+    agentDocumentSkillsMap: {},
+    useFetchAgentSkills: fetchAgentSkillsStub,
+  } as never);
+  useAgentOwnedSkillStore.setState({ agentOwnedSkillListMap: {} } as never);
 });
 
 describe('useMentionCategories', () => {
@@ -102,7 +108,8 @@ describe('useMentionCategories', () => {
     expected.delete('agent-current');
 
     expect(ids).toEqual(expected);
-    expect(ids.has(oldest.id)).toBe(true);
+    expect(oldest).toBeDefined();
+    expect(ids.has(oldest!.id)).toBe(true);
   });
 
   describe('private agents', () => {
@@ -134,6 +141,62 @@ describe('useMentionCategories', () => {
 
       const { result } = renderHook(() => useMentionCategories());
       expect(result.current.categories.some((c) => c.id === 'agent-private')).toBe(false);
+    });
+  });
+
+  describe('the agent’s own skills', () => {
+    it('lists registry and legacy document skills first, a registry skill shadowing its legacy namesake', () => {
+      seedHomeStore({});
+      useToolStore.setState({
+        agentDocumentSkillsMap: {
+          'agent-current': [
+            {
+              documentId: 'doc-1',
+              identifier: 'agent-skills:release-notes',
+              name: 'release-notes',
+              title: 'Release notes (legacy)',
+            },
+            {
+              description: 'Triage support tickets',
+              documentId: 'doc-2',
+              identifier: 'agent-skills:support-triage',
+              name: 'support-triage',
+              title: 'Support triage',
+            },
+          ],
+        },
+      } as never);
+      useAgentOwnedSkillStore.setState({
+        agentOwnedSkillListMap: {
+          'agent-current': [
+            {
+              description: 'Draft release notes',
+              id: 'skl_1',
+              identifier: 'agent-skills:release-notes',
+              latestVersion: 2,
+              name: 'release-notes',
+            },
+          ],
+        },
+      } as never);
+
+      const { result } = renderHook(() => useMentionCategories());
+      const skills = result.current.categories.find((c) => c.id === 'skill');
+
+      expect(
+        skills?.items.map((item) => [
+          item.label,
+          item.metadata?.actionCategory,
+          item.metadata?.actionType,
+        ]),
+      ).toEqual([
+        ['release-notes', 'agentSkill', 'agent-skills:release-notes'],
+        ['Support triage', 'agentSkill', 'agent-skills:support-triage'],
+      ]);
+      expect(skills?.items[0].metadata).toMatchObject({
+        description: 'Draft release notes',
+        type: 'skill',
+      });
     });
   });
 });

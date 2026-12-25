@@ -3,7 +3,7 @@ import type { BuiltinToolManifest } from '@lobechat/types';
 import { systemPrompt } from './systemRole';
 import { AcceptanceEvidenceApiName } from './types';
 
-export const AcceptanceEvidenceIdentifier = 'lobe-acceptance-evidence';
+export const AcceptanceEvidenceIdentifier = 'builtin-acceptance-evidence';
 
 export const AcceptanceEvidenceManifest: BuiltinToolManifest = {
   api: [

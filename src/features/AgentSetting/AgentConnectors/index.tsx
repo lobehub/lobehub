@@ -66,7 +66,7 @@ const AgentConnectors = memo(() => {
               padding: '10px 12px',
             }}
           >
-            <LinkIcon size={16} style={{ flexShrink: 0 }} />
+            <LinkIcon size="1em" style={{ flexShrink: 0 }} />
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 500 }}>{connector.name}</div>
               <div style={{ color: 'var(--lobe-colors-neutral-500)', fontSize: 12 }}>

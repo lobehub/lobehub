@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getErrorDetail } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
@@ -237,7 +238,11 @@ const RouteList = (props: RouteListProps) => {
             >
               <Flexbox gap={2} {...stylex.props(styles.text)}>
                 <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-                  <Icon className={stylex.props(styles.icon).className} icon={HashIcon} size={14} />
+                  <Icon
+                    className={stylex.props(styles.icon).className}
+                    icon={HashIcon}
+                    size={ICON_SIZE.sm}
+                  />
                   {!isPersisted || route.channelTitle === null ? (
                     <Text
                       ellipsis

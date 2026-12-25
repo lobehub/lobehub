@@ -16,6 +16,7 @@ import * as taskCallback from './taskCallback';
 import * as trash from './trash';
 import * as update from './update';
 
+export type { AutoMemoryTopic } from './memoryExtractor';
 export type { OwnedWorktreeTopicRow } from './ownedWorktree';
 export { getTopicDeviceId } from './runningOperation';
 export { hasLiveTaskCallbackReservation } from './taskCallback';
@@ -106,6 +107,17 @@ export class TopicModel {
       userId,
       workspaceId,
     });
+  }
+
+  /**
+   * Whether this instance was opted in to share-visitor topics (see
+   * {@link TopicModelOptions.includeShareVisitor}). Run pipelines read it so a
+   * server entry point that drives a visitor topic (an Agent share run, or a
+   * Channel run of a personal Agent connected to a workspace group) is not
+   * rejected by the guards that keep ordinary runs off visitor topics.
+   */
+  get includesShareVisitors(): boolean {
+    return this.ctx.includeShareVisitor ?? false;
   }
 
   /**
@@ -223,6 +235,10 @@ export class TopicModel {
   listTopicsForMemoryExtractor = this.withContext(memoryExtractor.listTopicsForMemoryExtractor);
   countTopicsForMemoryExtractor = this.withContext(memoryExtractor.countTopicsForMemoryExtractor);
   resetMemoryExtractStatus = this.withContext(memoryExtractor.resetMemoryExtractStatus);
+  listTopicsForAutoMemory = this.withContext(memoryExtractor.listTopicsForAutoMemory);
+  listAutoMemoryMessages = this.withContext(memoryExtractor.listAutoMemoryMessages);
+  claimAutoMemoryTopic = this.withContext(memoryExtractor.claimAutoMemoryTopic);
+  settleAutoMemoryTopic = this.withContext(memoryExtractor.settleAutoMemoryTopic);
 
   // **************** Scheduled run (backend cron) *************** //
 

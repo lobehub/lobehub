@@ -57,7 +57,6 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
             <Icon
               color={cssVar.colorTextDescription}
               icon={SignatureIcon}
-              size={32}
               style={{
                 marginInline: 8,
               }}
@@ -68,6 +67,7 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
               fontSize: 28,
               fontWeight: 'bolder',
             },
+            prefix: { fontSize: 28 },
           }}
           suffix={
             <SendButton

@@ -34,6 +34,8 @@ export interface ProviderIniOptions extends Record<string, any> {
   dangerouslyAllowBrowser?: boolean;
   modelIdMapping?: Record<string, string>;
   region?: string;
+  /** Optional Google HarmBlockThreshold override applied to Google / Vertex AI channels. */
+  safetyBlockThreshold?: string;
   sdkType?: string;
   sessionToken?: string;
   /**

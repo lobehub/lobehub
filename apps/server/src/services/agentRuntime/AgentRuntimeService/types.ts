@@ -76,6 +76,7 @@ import type {
 import type {
   acceptsArtboardWorks,
   acceptsFileWorks,
+  acceptsImageToolErrorCard,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
   getOperationStatus,
@@ -152,7 +153,7 @@ export interface AgentRuntimeDelegate {
     topicId: string;
   }) => Promise<void>;
   /**
-   * Fork a group member ("call agent member") under a `lobe-group-management`
+   * Fork a group member ("call agent member") under a `builtin-group-management`
    * tool call. Handles both in-group (non-isolated, shared group session) and
    * isolated members, installing the group-action member completion bridge that
    * enforces the K=N member barrier before resuming/finishing the supervisor.
@@ -300,6 +301,7 @@ type Bound<F> = F extends (svc: any, ...args: infer A) => infer R ? (...args: A)
 export interface AgentRuntimeServiceContext {
   acceptsArtboardWorks: Bound<typeof acceptsArtboardWorks>;
   acceptsFileWorks: Bound<typeof acceptsFileWorks>;
+  acceptsImageToolErrorCard: Bound<typeof acceptsImageToolErrorCard>;
   acceptsMemberRuntimeEnd: Bound<typeof acceptsMemberRuntimeEnd>;
   readonly agentFactory: ((config: GeneralAgentConfig) => Agent) | undefined;
   readonly agentOperationModel: AgentOperationModel;

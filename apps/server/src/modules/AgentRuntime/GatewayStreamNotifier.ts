@@ -297,6 +297,18 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // later refetch). Ordering is all it needs: the push stays unawaited, as
     // it always was, so a step does not wait a gateway round trip for it.
     const ordered = barrier || event.type === 'stream_start';
+    // A heterogeneous run ends through this path (`heteroFinish` publishes its
+    // `agent_runtime_end` as a stored event), not `publishAgentRuntimeEnd`, so
+    // its terminal needs the same treatment: nothing else covers for a lost one
+    // (lobehub#24202), and as a barrier it lands after every chunk issued before.
+    if (event.type === 'agent_runtime_end') {
+      await this.issuePush(operationId, gatewayEvent, {
+        barrier: true,
+        lossless: true,
+        retries: TERMINAL_PUSH_RETRIES,
+      });
+      return;
+    }
     const push = this.issuePush(operationId, gatewayEvent, { barrier: ordered, lossless: true });
     if (barrier && !this.options.deferPushes) await push;
   }

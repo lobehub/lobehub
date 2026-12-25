@@ -199,7 +199,15 @@ describe('resource manager store actions', () => {
   it('should drop the deleted rows from the cached explorer searches', async () => {
     const params = { pageSize: 50, q: 'report' } as any;
     const key = explorerSearchResource.key(params);
-    const row = (id: string): ResourceItem => ({ fileType: 'custom/document', id, name: id });
+    const row = (id: string): ResourceItem => ({
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      fileType: 'custom/document',
+      id,
+      name: id,
+      size: 0,
+      sourceType: 'document',
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
 
     useResourceManagerStore.setState({
       explorerSearchEntries: {
@@ -236,7 +244,17 @@ describe('resource manager store actions', () => {
         [key]: {
           currentPage: 0,
           hasMore: false,
-          items: [{ fileType: 'custom/document', id: 'file-1', name: 'file-1' }],
+          items: [
+            {
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+              fileType: 'custom/document',
+              id: 'file-1',
+              name: 'file-1',
+              size: 0,
+              sourceType: 'document',
+              updatedAt: new Date('2026-01-01T00:00:00Z'),
+            },
+          ],
           pageSize: 50,
           searchParams: params,
           total: 1,
@@ -294,7 +312,17 @@ describe('resource manager store actions', () => {
         [key]: {
           currentPage: 0,
           hasMore: false,
-          items: [{ fileType: 'application/pdf', id: 'hit-1', name: 'hit-1' }],
+          items: [
+            {
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+              fileType: 'application/pdf',
+              id: 'hit-1',
+              name: 'hit-1',
+              size: 0,
+              sourceType: 'file',
+              updatedAt: new Date('2026-01-01T00:00:00Z'),
+            },
+          ],
           pageSize: 50,
           searchParams: params,
           total: 1,
@@ -373,7 +401,17 @@ describe('resource manager store actions', () => {
           [explorerSearchResource.key(params)]: {
             currentPage: 0,
             hasMore: false,
-            items: [{ fileType: 'application/pdf', id: 'hit-1', name: 'report.pdf' }],
+            items: [
+              {
+                createdAt: new Date('2026-01-01T00:00:00Z'),
+                fileType: 'application/pdf',
+                id: 'hit-1',
+                name: 'report.pdf',
+                size: 0,
+                sourceType: 'file',
+                updatedAt: new Date('2026-01-01T00:00:00Z'),
+              },
+            ],
             pageSize: 50,
             searchParams: params,
             total: 1,

@@ -62,7 +62,9 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
           // 1. Create assistant message from child
           const assistantMsg: any = {
             content: child.content || '',
-            createdAt: message.createdAt,
+            // Each step keeps its own row's time; only rows built before blocks
+            // carried one fall back to the group's start.
+            createdAt: child.createdAt ?? message.createdAt,
             id: child.id,
             metadata: child.metadata,
             meta: message.meta,
@@ -115,7 +117,7 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
               if (tool.result) {
                 const toolMsg: any = {
                   content: tool.result.content,
-                  createdAt: message.createdAt,
+                  createdAt: tool.result.createdAt ?? message.createdAt,
                   id: tool.result.id,
                   meta: message.meta,
                   plugin: {

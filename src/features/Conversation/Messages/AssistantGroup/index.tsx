@@ -1,5 +1,6 @@
 'use client';
 
+import { withoutCoveredFiles } from '@lobechat/builtin-tools/operationArtifacts';
 import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
 import { Flexbox, Tag } from '@lobehub/ui';
@@ -24,6 +25,7 @@ import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { useGlobalStore } from '@/store/global';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
 import { sx } from '@/styles/sx';
 
 import { ReactionDisplay } from '../../components/Reaction';
@@ -38,12 +40,14 @@ import type { SteerContinuation } from '../../store/slices/data/steerChains';
 import InterruptedHint from '../Assistant/components/InterruptedHint';
 import ActionRowSpacer from '../components/ActionRowSpacer';
 import Usage from '../components/Extras/Usage';
+import { usageModelVars } from '../components/Extras/Usage/vars.stylex';
 import MessageBranch from '../components/MessageBranch';
 import RefreshingIndicator from '../components/RefreshingIndicator';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
+import CredentialRequests from '../CredentialRequests';
 import EditedFilesCard from '../EditedFilesCard';
 import { useOperationEditedFiles } from '../EditedFilesCard/useOperationEditedFiles';
 import GoalTaskCard from '../GoalTaskCard';
@@ -54,25 +58,66 @@ import FileListViewer from '../User/components/FileListViewer';
 import Group from './components/Group';
 import { resolveWorkflowExpandLevel } from './components/segments';
 import type { WorkflowExpandLevelDefault } from './components/WorkflowCollapse';
+import { actionBarHolderMarker } from './markers.stylex';
 import { buildContinuationChains, collectSignalCallbacks } from './utils/continuations';
 
 const EditState = dynamic(() => import('./components/EditState'), {
   ssr: false,
 });
 
+// The usage row leads the action row only when the holder in front of it is
+// first and has no rendered bar: not hovered, or hovered while the group is
+// still generating, when the singleton bar's host div moves in but renders
+// nothing.
+const NO_ACTION_BAR = ':first-child:is(:empty, :has(> :empty:only-child))';
+
 const actionBarHolderStyles = stylex.create({
-  // The action bar is portaled in only on hover. Spacing it from the usage row
-  // only while it is mounted keeps the idle usage row on the message's left edge.
+  // Spacing the action bar from the usage row only while it renders keeps the
+  // usage row on the message's left edge otherwise. An empty host counts as no
+  // bar: without that the usage row, which is only visible on hover, sits 8px
+  // off the step icons above it.
   holder: {
     height: '28px',
-    marginInlineEnd: { 'default': '8px', ':empty': 0 },
+    marginInlineEnd: {
+      'default': '8px',
+      ':empty': 0,
+      ':has(> :empty:only-child)': 0,
+    },
+  },
+  // Leading the row, the usage sits right under the step rows, so its model
+  // mark takes their grid: centered on the status column (`StepStatusBox`,
+  // 16px compact / 24px loose), the name 6px after it like a step title, and
+  // the loose step trigger's 4px inset (`STEP_TRIGGER_STYLES`).
+  usageCompact: {
+    [usageModelVars.iconGap]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '6px',
+    },
+    [usageModelVars.iconSlot]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '16px',
+    },
+  },
+  usageLoose: {
+    paddingInlineStart: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '4px',
+    },
+    [usageModelVars.iconGap]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '6px',
+    },
+    [usageModelVars.iconSlot]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '24px',
+    },
   },
 });
 
 const actionBarHolder = (
   <div
     {...{ [MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES.assistantGroup]: '' }}
-    {...sx(selectionStyles.hidden, actionBarHolderStyles.holder)}
+    {...sx(selectionStyles.hidden, actionBarHolderStyles.holder, actionBarHolderMarker)}
   />
 );
 
@@ -142,6 +187,11 @@ const GroupMessage = memo<GroupMessageProps>(
       () => [...(children ?? []), ...chains.flatMap((chain) => chain.blocks)],
       [chains, children],
     );
+    // A run's credential card names the reply it posted under: the group or any message in it.
+    const credentialMessageIds = useMemo(
+      () => [id, ...allChildren.map((child: AssistantContentBlock) => child.id)],
+      [allChildren, id],
+    );
     // Supervisor messages render the GROUP's identity (avatar + name + 主管 badge)
     // rather than the supervisor agent's own bare meta (whose title is literally
     // "Supervisor" with no avatar). The flag is a persisted snapshot on the
@@ -182,11 +232,19 @@ const GroupMessage = memo<GroupMessageProps>(
     const isGroupGenerating = useConversationStore(
       messageStateSelectors.isAssistantGroupItemGenerating(tailId),
     );
-    const editedFiles = useOperationEditedFiles(
+    const operationEditedFiles = useOperationEditedFiles(
       isGroupGenerating ? undefined : allChildren,
       // The sandbox-entity → Work handoff only happens on server-runtime rounds
       // (the work anchor marks them); without it the card keeps every entry.
       !!workRootOperationId,
+    );
+    const roundWorks = useConversationStore(
+      dataSelectors.workSummariesByRootOperationId(workRootOperationId),
+      isEqual,
+    );
+    const editedFiles = useMemo(
+      () => withoutCoveredFiles(operationEditedFiles, roundWorks),
+      [operationEditedFiles, roundWorks],
     );
     const derivedGoals = useOperationGoals(allChildren);
     // A goal a CLI agent creates with `lh` gets its card as soon as it exists:
@@ -234,6 +292,7 @@ const GroupMessage = memo<GroupMessageProps>(
     const interrupted = groupInterrupted || blockInterrupted;
 
     const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
+    const { compact } = useDensity();
     const addReaction = useConversationStore((s) => s.addReaction);
     const removeReaction = useConversationStore((s) => s.removeReaction);
     const userId = useUserStore(userProfileSelectors.userId)!;
@@ -335,7 +394,13 @@ const GroupMessage = memo<GroupMessageProps>(
             {/* Model + token usage rides the action row instead of claiming a
                 band of its own between the answer and the round's artifacts. */}
             {showMessageUsage && model && (
-              <Flexbox horizontal align={'center'}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                {...stylex.props(
+                  compact ? actionBarHolderStyles.usageCompact : actionBarHolderStyles.usageLoose,
+                )}
+              >
                 <Usage model={model} performance={performance} provider={provider!} usage={usage} />
               </Flexbox>
             )}
@@ -348,15 +413,18 @@ const GroupMessage = memo<GroupMessageProps>(
           // result, while the action row is chrome about the message. Only
           // mount the wrapper when one exists: a work anchor can be present
           // while `MessageWorks` itself resolves to null.
-          editedFiles.length > 0 || operationGoals.length > 0 ? (
-            <Flexbox gap={8}>
-              {editedFiles.length > 0 && <EditedFilesCard entries={editedFiles} />}
-              {operationGoals.length > 0 && <GoalTaskCard goals={operationGoals} />}
-              {workRootOperationId && <MessageWorks rootOperationId={workRootOperationId} />}
-            </Flexbox>
-          ) : workRootOperationId ? (
-            <MessageWorks rootOperationId={workRootOperationId} />
-          ) : undefined
+          <>
+            {editedFiles.length > 0 || operationGoals.length > 0 ? (
+              <Flexbox gap={8}>
+                {editedFiles.length > 0 && <EditedFilesCard entries={editedFiles} />}
+                {operationGoals.length > 0 && <GoalTaskCard goals={operationGoals} />}
+                {workRootOperationId && <MessageWorks rootOperationId={workRootOperationId} />}
+              </Flexbox>
+            ) : workRootOperationId ? (
+              <MessageWorks rootOperationId={workRootOperationId} />
+            ) : undefined}
+            <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
+          </>
         }
         customAvatarRender={
           isSupervisor

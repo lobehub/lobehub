@@ -30,7 +30,18 @@ export interface BusinessModelListGuard {
    */
   isModelHidden?: (modelId: string, providerId: string) => boolean;
   isModelRestricted?: (modelId: string, providerId: string) => boolean;
+  /**
+   * Whether the guard's predicates have settled. Callers that can trigger a
+   * switch before the user opens a model picker wait for `isReady !== false`
+   * so they do not act on unsettled defaults. Defaults to `true` when omitted.
+   */
+  isReady?: boolean;
   onBeforeModelSelect?: (modelId: string, providerId: string) => boolean | Promise<boolean>;
+  /**
+   * Called when a surface that keeps a disabled model clickable blocks
+   * selection, so the business layer can explain why it cannot be picked.
+   */
+  onDisabledModelClick?: (modelId: string, providerId: string) => void;
   /** Called with the restricted model the user clicked, so each model can open its own upsell. */
   onRestrictedModelClick?: (modelId: string, providerId: string) => void;
   /**

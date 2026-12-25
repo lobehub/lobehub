@@ -29,6 +29,7 @@ import {
   InfoIcon,
   LockIcon,
   PencilIcon,
+  ScreenShareIcon,
   SquareTerminalIcon,
   TerminalIcon,
   XIcon,
@@ -40,7 +41,10 @@ import { useSearchParams } from 'react-router';
 import ManagedDeviceConnectTab, {
   hasManagedDeviceConnectTab,
 } from '@/business/client/features/ManagedDeviceConnectTab';
+import ManagedDeviceResizeAction from '@/business/client/features/ManagedDeviceResizeAction';
+import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
+import { useRemoteView } from '@/features/DeviceStreaming/useRemoteView';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { deviceService } from '@/services/device';
@@ -136,6 +140,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   const isEditableRow = useCanEditDevice()(device);
   const canEdit = isEditableRow && isConfirmed;
   const canOperate = useCanOperateDevice()(device) && isConfirmed;
+  const remoteView = useRemoteView(device);
   // Health monitoring and the directory settings are separate jobs; a tab each
   // keeps the charts from pushing the directories below the fold. The active
   // tab lives in `?tab=` so a view can be linked, reloaded and reached with
@@ -309,9 +314,9 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
       <Flexbox horizontal align={'center'} gap={16}>
         <span className={cx(styles.iconTile, isManagedCloudDevice(device) && styles.iconTileCloud)}>
           {isManagedCloudDevice(device) ? (
-            <Icon icon={CloudIcon} size={26} />
+            <Icon icon={CloudIcon} size={ICON_SIZE.xxl} />
           ) : (
-            getDeviceIcon(device.platform, 26)
+            getDeviceIcon(device.platform, ICON_SIZE.xxl)
           )}
           <span
             className={styles.presence}
@@ -373,6 +378,16 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
             )}
           </Flexbox>
         </Flexbox>
+        {isManagedCloudDevice(device) && canEdit && <ManagedDeviceResizeAction device={device} />}
+        {remoteView.visible && (
+          <Button
+            icon={ScreenShareIcon}
+            title={t('device:streaming.remoteViewDesc')}
+            onClick={() => void remoteView.open()}
+          >
+            {t('device:streaming.remoteView')}
+          </Button>
+        )}
       </Flexbox>
 
       <Tabs
@@ -421,16 +436,25 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
             403. Only renders for workspace devices that aren't the caller's own
             enrollment (personal scope is always editable). */}
         {!isEditableRow && (
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Icon icon={LockIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+          <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 12 }}>
+            <Icon icon={LockIcon} style={{ color: cssVar.colorTextTertiary }} />
             <Text fontSize={12} type={'secondary'}>
-              {t('workspaceSetting.devices.readonlyHint')}
+              {t(
+                device.visibility === 'public'
+                  ? 'workspaceSetting.devices.readonlyHintPublic'
+                  : 'workspaceSetting.devices.readonlyHint',
+              )}
             </Text>
           </Flexbox>
         )}
 
         {tab === 'overview' && (
-          <DeviceOverview canOperate={canOperate} device={device} isCurrent={isCurrent} />
+          <DeviceOverview
+            canEdit={canEdit}
+            canOperate={canOperate}
+            device={device}
+            isCurrent={isCurrent}
+          />
         )}
 
         {tab === 'agents' && <AgentRuntimes device={device} />}

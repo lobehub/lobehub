@@ -114,5 +114,3 @@ jobs:
       - name: Publish to npm
         run: npm publish --provenance --access public --tag "${{ steps.version.outputs.tag }}"
         working-directory: packages/sdk
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

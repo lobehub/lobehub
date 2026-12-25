@@ -167,11 +167,7 @@ const WebhookForm = ({ agentId, item: initialItem, onSaved }: WebhookFormProps) 
     return (
       <Flexbox gap={16}>
         <Flexbox horizontal align={'center'} gap={8}>
-          <Icon
-            className={stylex.props(styles.successIcon).className}
-            icon={CheckCircle2}
-            size={18}
-          />
+          <Icon className={stylex.props(styles.successIcon).className} icon={CheckCircle2} />
           <Text weight={500}>{t('webhook.created.title')}</Text>
         </Flexbox>
         <KeyReveal endpoint={created.item.endpoint} secret={created.secret} />

@@ -8,6 +8,7 @@ import {
   headEntryFollowUpMode,
 } from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import { redisService } from '@/server/services/redis';
+import { createHeartbeatWatch } from '@/server/utils/agentLoopObservation';
 
 import { hookDispatcher } from '../hooks';
 import {
@@ -15,6 +16,9 @@ import {
   type DeferredToolResultControlInput,
   loadDurableToolResultHooks,
 } from '../hooks/deferredToolResultControl';
+import { endRunMeter } from '../runMeterReport';
+import { readVisitorRunOwner } from '../runOwner';
+import { settleRunResources } from '../settleRunResources';
 import { steerQueueScopeOf, subAgentSteerQueueScopeOf } from '../steerQueueScope';
 import {
   type AgentStepContinuation,
@@ -60,7 +64,14 @@ export function startStepLockHeartbeat(
   ownerId: string,
 ): () => void {
   let heartbeatTick = 0;
+  const watch = createHeartbeatWatch({
+    intervalMs: STEP_LOCK_HEARTBEAT_MS,
+    lockTtlMs: STEP_LOCK_TTL_SECONDS * 1000,
+    operationId,
+    stepIndex,
+  });
   const timer = setInterval(() => {
+    watch.beat();
     heartbeatTick += 1;
     const refreshDurableLease = heartbeatTick % DURABLE_LEASE_HEARTBEAT_EVERY_TICKS === 0;
 
@@ -71,6 +82,7 @@ export function startStepLockHeartbeat(
         : Promise.resolve(true),
     ])
       .then(([refreshed, leaseRefreshed]) => {
+        watch.refreshed(refreshed);
         if (!refreshed) {
           log(
             '[%s][%d] Step lock heartbeat did not refresh; ownership may have changed',
@@ -119,6 +131,14 @@ export async function isOperationInterrupted(
 export async function interruptOperation(
   deps: OperationControlDeps,
   operationId: string,
+  options?: {
+    /**
+     * Leave a parked run's row open. The caller reports the ending itself and
+     * then calls {@link settleInterruptedPark}, so the run's own `interrupted`
+     * completion cannot reach the parent before that report.
+     */
+    deferParkSettle?: boolean;
+  },
 ): Promise<boolean> {
   const state = await deps.coordinator.loadAgentState(operationId);
   if (!state) {
@@ -140,10 +160,21 @@ export async function interruptOperation(
       operation.updatedAt &&
       new Date(operation.updatedAt).getTime() < Date.now() - DEAD_OPERATION_LEASE_MS
     ) {
-      return deps.agentOperationModel.settleStaleRunning(
+      const retired = await deps.agentOperationModel.settleStaleRunning(
         operationId,
         new Date(Date.now() - DEAD_OPERATION_LEASE_MS),
       );
+      if (retired) {
+        const owner = readVisitorRunOwner(operation.metadata);
+        if (owner) await settleRunResources(owner, operationId, 'abandoned');
+        await endRunMeter({
+          lost: true,
+          operationId,
+          reason: 'abandoned',
+          userId: operation.userId,
+        });
+      }
+      return retired;
     }
     return false;
   }
@@ -174,6 +205,10 @@ export async function interruptOperation(
   };
   await deps.coordinator.saveAgentState(operationId, interruptedState);
 
+  if (state.status === 'waiting_for_async_tool' && !options?.deferParkSettle) {
+    await settleInterruptedPark(deps, operationId, interruptedState);
+  }
+
   // A run parked for a client has no step that would reach a boundary and
   // settle it, so settle it here — otherwise the row and the topic stay live
   // until the wait expires. Its waiting card goes too: nothing can continue it.
@@ -199,6 +234,30 @@ export async function interruptOperation(
 
   log('[%s] Operation interrupted', operationId);
   return true;
+}
+
+/**
+ * End a stopped run that was parked on an async tool. No step is running that
+ * would reach a boundary and settle it, and a late tool result no longer
+ * resumes a stopped run. Left alone, the row stayed `waiting_for_async_tool`
+ * forever, so its thread refused every follow-up as "still finishing".
+ *
+ * A tool result that won the resume first moved the row to `running`: its step
+ * is scheduled, sees the interrupt mark and settles the run itself, so this
+ * does nothing then.
+ */
+export async function settleInterruptedPark(
+  deps: Pick<OperationControlDeps, 'agentOperationModel' | 'completionLifecycle'>,
+  operationId: string,
+  state: AgentState,
+): Promise<void> {
+  if (!(await deps.agentOperationModel.settleAsyncToolWait(operationId))) return;
+
+  await deps.completionLifecycle.dispatchHooks(
+    operationId,
+    { ...state, status: 'interrupted' },
+    'interrupted',
+  );
 }
 
 /**
@@ -230,6 +289,14 @@ export async function acceptsArtboardWorks(
     log('[%s] Failed to read the artboard Works declaration: %O', operationId, error);
     return false;
   }
+}
+
+export async function acceptsImageToolErrorCard(
+  deps: OperationControlDeps,
+  operationId: string,
+): Promise<boolean> {
+  const metadata = await deps.coordinator.getOperationMetadata(operationId).catch(() => null);
+  return metadata?.acceptsImageToolErrorCard === true;
 }
 
 /**

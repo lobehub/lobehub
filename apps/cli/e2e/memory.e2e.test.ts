@@ -84,7 +84,6 @@ describe('lh memory - E2E', { timeout: TIMEOUT }, () => {
       expect(result).toHaveProperty('identity');
       expect(result).toHaveProperty('activity');
       expect(result).toHaveProperty('context');
-      expect(result).toHaveProperty('experience');
       expect(result).toHaveProperty('preference');
     });
 

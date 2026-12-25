@@ -153,6 +153,18 @@ describe('client-writable message metadata', () => {
       custom: 1,
     });
   });
+  it('drops a forged send time from typed and untyped client metadata', () => {
+    const sentAt = { time: '2020-01-01T00:00:00+00:00', timezone: 'UTC' };
+    expect(ClientMessageMetadataSchema.parse({ collapsed: true, sentAt })).toEqual({
+      collapsed: true,
+    });
+    expect(omitServerOwnedMessageMetadata({ custom: 1, sentAt })).toEqual({ custom: 1 });
+  });
+
+  it('keeps a server-stamped send time on persisted metadata', () => {
+    const sentAt = { time: '2026-12-11T23:52:07+08:00', timezone: 'Asia/Shanghai' };
+    expect(MessageMetadataSchema.parse({ sentAt })).toEqual({ sentAt });
+  });
   const forged = { agentId: 'agt_victim', name: 'Victim Agent' };
 
   it('drops agentSender from client metadata and keeps the rest', () => {

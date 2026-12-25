@@ -118,16 +118,16 @@ vi.mock('@/store/tool/selectors', () => ({
     getUserAgentSkills: () => mocks.skills.filter((skill) => skill.source === 'user'),
   },
   builtinToolSelectors: {
-    fixedDisplayMetaList: () => () => [{ identifier: 'lobe-skills', meta: { title: 'Skills' } }],
+    fixedDisplayMetaList: () => () => [{ identifier: 'builtin-skills', meta: { title: 'Skills' } }],
     installedBuiltinSkills: () => mocks.builtinSkills,
     // The real metadata inventory mixes tools and skill manifests.
     metaList: () => [
-      { identifier: 'lobe-calculator', meta: { title: 'Builtin Tool' } },
+      { identifier: 'builtin-calculator', meta: { title: 'Builtin Tool' } },
       ...mocks.builtinSkills,
       ...mocks.skills,
     ],
     metaListIncludingHidden: () => [
-      { identifier: 'lobe-calculator', meta: { title: 'Builtin Tool' } },
+      { identifier: 'builtin-calculator', meta: { title: 'Builtin Tool' } },
       ...mocks.builtinSkills,
       ...mocks.skills,
     ],
@@ -153,7 +153,7 @@ const leafKeys = (items: ItemType[]): string[] =>
     return [String(item.key)];
   });
 
-const toolIds = ['lobe-calculator', 'community-mcp', 'custom-mcp'];
+const toolIds = ['builtin-calculator', 'community-mcp', 'custom-mcp'];
 const libraryIds = [
   'excel-analysis',
   'custom-writing',
@@ -182,7 +182,7 @@ describe('chat input tool picker', () => {
 
   it.each([
     { id: 'gmail', pin: false },
-    { id: 'lobe-calculator', pin: false },
+    { id: 'builtin-calculator', pin: false },
   ])('offers the applicable activation actions on the $id row', async ({ id, pin }) => {
     mocks.composioEnabled = true;
     mocks.composioServers = [{ identifier: 'gmail', status: ComposioServerStatus.ACTIVE }];
@@ -203,14 +203,14 @@ describe('chat input tool picker', () => {
   });
 
   it('does not list the fixed skill loader as a configurable tool, even with a legacy disable', () => {
-    mocks.plugins = [{ identifier: 'lobe-skills', mode: 'disabled' }];
+    mocks.plugins = [{ identifier: 'builtin-skills', mode: 'disabled' }];
     const { result } = renderHook(() => useControls());
-    act(() => result.current.marketHeader.props.onSearchChange('lobe-skills'));
-    expect(leafKeys(result.current.marketItems)).not.toContain('lobe-skills');
+    act(() => result.current.marketHeader.props.onSearchChange('builtin-skills'));
+    expect(leafKeys(result.current.marketItems)).not.toContain('builtin-skills');
   });
 
   it('keeps an uninstalled calculator selectable and re-enables it for just the edited agent', async () => {
-    const id = 'lobe-calculator';
+    const id = 'builtin-calculator';
     const previous = [{ identifier: id, mode: 'auto' as const }];
     mocks.plugins = previous;
     mocks.uninstalled = [id];
@@ -237,7 +237,7 @@ describe('chat input tool picker', () => {
     expect(option()?.enabled).toBe(false);
   });
 
-  it.each(['lobe-image-generation', 'lobe-video-generation'])(
+  it.each(['lobe-image-generation', 'builtin-video-generation'])(
     're-enables %s as mode auto with builtinOverride in either mode',
     async (id) => {
       mocks.plugins = [{ identifier: id, mode: 'disabled' }];
@@ -337,8 +337,8 @@ describe('chat input tool picker', () => {
     for (const identifier of ['google-drive', 'notion', 'twitter'])
       expect(keys).not.toContain(identifier);
 
-    act(() => result.current.marketHeader.props.onSearchChange('lobe-calculator'));
-    expect(leafKeys(result.current.marketItems)).toEqual(['lobe-calculator']);
+    act(() => result.current.marketHeader.props.onSearchChange('builtin-calculator'));
+    expect(leafKeys(result.current.marketItems)).toEqual(['builtin-calculator']);
     act(() => result.current.marketHeader.props.onSearchChange(''));
     expect(leafKeys(result.current.marketItems)).toContain('slack');
     act(() => result.current.marketHeader.props.onSearchChange('Google Drive'));

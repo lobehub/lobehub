@@ -3,6 +3,7 @@ import { CheckIcon, RouterIcon, TerminalIcon } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { isDesktop } from '@/const/version';
 import { densityVars } from '@/styles/densityVars';
 
@@ -76,9 +77,9 @@ const styles = createStaticStyles(({ css }) => ({
     display: flex;
     gap: 8px;
     align-items: center;
+    font-size: ${cssVar.fontSizeSM};
   `,
   featureText: css`
-    font-size: ${cssVar.fontSizeSM};
     color: ${cssVar.colorTextSecondary};
   `,
 }));
@@ -88,7 +89,7 @@ const FeatureItem = memo(({ children }: { children: React.ReactNode }) => {
   return (
     <div className={styles.featureItem}>
       <Center className={styles.featureIcon}>
-        <CheckIcon color={cssVar.colorSuccess} size={16} />
+        <CheckIcon color={cssVar.colorSuccess} size="1em" />
       </Center>
       <div className={styles.featureText}>{children}</div>
     </div>
@@ -138,7 +139,7 @@ const MCPTypeSelect = ({ value, onChange }: MCPTypeSelectProps) => {
             onClick={disabled ? undefined : () => handleSelect(itemValue)}
           >
             <Center className={styles.checkIcon} style={{ opacity: isActive ? 1 : 0 }}>
-              <CheckIcon size={14} />
+              <CheckIcon size={ICON_SIZE.sm} />
             </Center>
 
             <Flexbox horizontal align={'flex-start'} gap={12}>

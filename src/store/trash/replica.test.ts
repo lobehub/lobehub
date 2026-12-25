@@ -78,7 +78,7 @@ const paged = (items: TrashItem[], nextCursor: string | null = null): TrashListD
 });
 
 /** Never-resolving fetch: the first frame can only come from storage. */
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 /** Route `trashService.list` by the requested filter. */
 const listFor = (
@@ -92,8 +92,11 @@ const listFor = (
 ) =>
   vi
     .mocked(trashService.list)
-    .mockImplementation(async (params?: Omit<TrashListParams, 'deletedByUserId'>) =>
-      byType(params?.resourceType, params?.projectId),
+    .mockImplementation(
+      (params?: Omit<TrashListParams, 'deletedByUserId'>) =>
+        Promise.resolve<Awaited<ReturnType<typeof trashService.list>>>(
+          byType(params?.resourceType, params?.projectId),
+        ) as ReturnType<typeof trashService.list>,
     );
 
 const itemIds = (resourceType?: TrashItem['resourceType'], projectId?: TrashProjectFilter) =>
@@ -382,8 +385,11 @@ describe('trash replicas', () => {
 
   describe('selectors', () => {
     it('totalCount sums the per-type counts of one project filter', async () => {
-      vi.mocked(trashService.countByType).mockImplementation(async (filter) =>
-        filter?.projectId === 'proj_a' ? { topic: 4 } : { agent: 1, topic: 2 },
+      vi.mocked(trashService.countByType).mockImplementation(
+        (filter) =>
+          Promise.resolve<Awaited<ReturnType<typeof trashService.countByType>>>(
+            filter?.projectId === 'proj_a' ? { topic: 4 } : { agent: 1, topic: 2 },
+          ) as ReturnType<typeof trashService.countByType>,
       );
       renderHook(
         () => {

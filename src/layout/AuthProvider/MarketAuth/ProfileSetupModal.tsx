@@ -23,6 +23,7 @@ import EmojiPicker from '@/components/EmojiPicker';
 import ImperativeModal from '@/components/ImperativeModal';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useFileStore } from '@/store/file';
 import { useGlobalStore } from '@/store/global';
@@ -196,7 +197,10 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
         setAvatarUploading(true);
         try {
-          const result = await uploadWithProgress({ file });
+          const result = await uploadWithProgress({
+            file,
+            ref: { kind: 'user', type: 'avatar' },
+          });
           if (result?.url) {
             setAvatarUrl(result.url);
           }
@@ -226,7 +230,10 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
         setBannerUploading(true);
         try {
-          const result = await uploadWithProgress({ file });
+          const result = await uploadWithProgress({
+            file,
+            ref: { kind: 'user', type: 'avatar' },
+          });
           if (result?.url) {
             setBannerUrl(result.url);
           }
@@ -437,7 +444,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                   <Flexbox horizontal align="center" gap={4}>
                     {t('profileSetup.fields.userName.label')}
                     <Tooltip title={t('profileSetup.fields.userName.tooltip')}>
-                      <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                      <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                     </Tooltip>
                   </Flexbox>
                 }
@@ -507,7 +514,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                   <Flexbox horizontal align="center" gap={4}>
                     {t('profileSetup.fields.bannerUrl.label')}
                     <Tooltip title={t('profileSetup.fields.bannerUrl.tooltip')}>
-                      <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                      <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                     </Tooltip>
                   </Flexbox>
                 }
@@ -550,7 +557,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                       >
                         <Flexbox align="center" gap={8}>
                           <ImagePlus
-                            size={24}
+                            size={ICON_SIZE.xxl}
                             style={{ color: bannerUrl ? '#fff' : cssVar.colorTextSecondary }}
                           />
                           <Text
@@ -586,7 +593,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                         }}
                       >
                         <Flexbox horizontal align="center" gap={4}>
-                          <Trash2 size={12} />
+                          <Trash2 size="1em" />
                           {t('profileSetup.fields.bannerUrl.remove')}
                         </Flexbox>
                       </Text>

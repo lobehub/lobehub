@@ -11,6 +11,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   contenderKeyOf,
   pickRankedSet,
@@ -110,7 +111,7 @@ const ContenderRanking = ({ benchmarkId, runs, sets }: ContenderRankingProps) =>
     return {
       color: brand ? adaptBrandColor(brand, theme.isDarkMode) : undefined,
       detail: describe(entry),
-      icon: model ? <ModelIcon model={model} size={20} /> : undefined,
+      icon: model ? <ModelIcon model={model} size={ICON_SIZE.xl} /> : undefined,
       key: entry.run.id,
       name: entry.name,
       // Picking models to compare keeps each one's place on the full board.

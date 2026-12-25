@@ -1,0 +1,149 @@
+syntax = "proto3";
+
+package lobehub.oidc.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
+// InteractionService lets the main service show the pages of a sign-in. The
+// OIDC service keeps the state of the authorization; the main service knows who
+// is signed in and asks the user.
+service InteractionService {
+  // Returns NOT_FOUND when the interaction does not exist, has expired, or
+  // belongs to another browser.
+  rpc GetInteraction(GetInteractionRequest) returns (GetInteractionResponse);
+  // Records the answer and returns where the browser goes on.
+  rpc CompleteInteraction(CompleteInteractionRequest) returns (CompleteInteractionResponse);
+  // Describes any client that may ask for an authorization, also one that is
+  // built in or is identified by a URL. Returns NOT_FOUND for an unknown one.
+  rpc DescribeClient(DescribeClientRequest) returns (DescribeClientResponse);
+  // Creates a device code that the user has already approved, so
+  // `lh login --pair <code>` needs no browser.
+  rpc CreatePairingCode(CreatePairingCodeRequest) returns (CreatePairingCodeResponse);
+  // Tells the callback page of an acceptance sign-in which site the code is for.
+  rpc GetAuthorizationCodeResource(GetAuthorizationCodeResourceRequest) returns (GetAuthorizationCodeResourceResponse);
+  // Ends the OIDC session of one browser. Grants and tokens stay.
+  rpc ClearSession(ClearSessionRequest) returns (ClearSessionResponse);
+}
+
+// A cookie of the OIDC service as the browser sent it to the main service. The
+// OIDC service checks the signature.
+message SignedCookie {
+  string value = 1;
+  string signature = 2;
+}
+
+// InteractionReference names an interaction.
+message InteractionReference {
+  oneof by {
+    // The cookie proves that this browser started the authorization.
+    SignedCookie cookie = 1;
+    // Only for an authorization that started on the service's own domain. Its
+    // cookie never reaches the main service, so the OIDC service checks it when
+    // the browser comes back.
+    string uid = 2;
+  }
+}
+
+message ClientInfo {
+  string client_id = 1;
+  string name = 2;
+  string logo_uri = 3;
+  string policy_uri = 4;
+  // One of LobeHub's own clients, which no user registered.
+  bool built_in = 5;
+  // The account that registered the client. Empty for the others.
+  string owner_id = 6;
+}
+
+message GetInteractionRequest {
+  InteractionReference interaction = 1;
+}
+
+message GetInteractionResponse {
+  string uid = 1;
+  // What the user is asked: "login" or "consent".
+  string prompt = 2;
+  // The parameters of the authorization request, which name the client, the
+  // scopes and the resource. DescribeClient tells more about the client. The main
+  // service starts the authorization over with them after an account switch.
+  google.protobuf.Struct params = 3;
+  // The account of the OIDC session. Empty when there is none yet.
+  string session_account_id = 4;
+  // The user has already confirmed the account in this authorization.
+  bool login_submitted = 5;
+  // Belongs to a device code, so there is no authorization request that could
+  // be started over.
+  bool for_device = 6;
+  // Where the endpoints are when the authorization started on the service's own
+  // domain, such as "https://oidc.example.com". Empty when it started below
+  // /oidc of the main service: then the browser stays on the domain it is on.
+  string direct_url = 7;
+}
+
+message CompleteInteractionRequest {
+  InteractionReference interaction = 1;
+  oneof answer {
+    LoginAnswer login = 2;
+    ConsentAnswer consent = 3;
+    ErrorAnswer error = 4;
+  }
+}
+
+message LoginAnswer {
+  string account_id = 1;
+}
+
+// Grants everything the interaction asks for.
+message ConsentAnswer {
+  string account_id = 1;
+}
+
+// Ends the authorization. The client receives both values.
+message ErrorAnswer {
+  string code = 1;
+  string description = 2;
+}
+
+message CompleteInteractionResponse {
+  string continue_url = 1;
+}
+
+message DescribeClientRequest {
+  string client_id = 1;
+}
+
+message DescribeClientResponse {
+  ClientInfo client = 1;
+}
+
+message CreatePairingCodeRequest {
+  string account_id = 1;
+}
+
+message CreatePairingCodeResponse {
+  string code = 1;
+  google.protobuf.Duration expires_in = 2;
+}
+
+message GetAuthorizationCodeResourceRequest {
+  string code = 1;
+}
+
+message GetAuthorizationCodeResourceResponse {
+  // Empty when the code is unknown or names no resource.
+  string resource = 1;
+}
+
+message ClearSessionRequest {
+  SignedCookie session = 1;
+  // When set, a session of this account stays.
+  string unless_account_id = 2;
+}
+
+message ClearSessionResponse {
+  bool cleared = 1;
+  // The browser's session cookies are worthless and should be removed. Also true
+  // for a cookie with a wrong signature.
+  bool expire_cookies = 2;
+}

@@ -38,9 +38,9 @@ const StatusDot = memo<StatusDotProps>(({ status: rawStatus }) => {
     : `color-mix(in srgb, ${cssVar.colorWarning} 45%, transparent)`;
 
   return (
-    <Flexbox horizontal align={'center'} gap={6}>
+    <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 11 }}>
       {isRunning ? (
-        <RingLoadingIcon ringColor={ringColor} size={10} style={{ color: cssVar.colorWarning }} />
+        <RingLoadingIcon ringColor={ringColor} size="1em" style={{ color: cssVar.colorWarning }} />
       ) : (
         <span
           style={{

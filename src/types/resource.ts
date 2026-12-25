@@ -1,4 +1,5 @@
 import {
+  type FileRefType,
   type FilesTabs,
   type FileUploader,
   type ResourceSourceFilter,
@@ -52,6 +53,8 @@ export interface ResourceItem {
   name: string;
   // Hierarchy
   parentId?: string | null;
+  /** What a file belongs to; `null` or absent is library material. */
+  refType?: FileRefType | null;
 
   // MIME type or custom/folder, custom/document
   size: number;
@@ -109,6 +112,11 @@ export interface ResourceQueryParams {
  */
 export interface CreateFileParams {
   fileType: string;
+  /**
+   * Content hash of the uploaded bytes, required to create the file record.
+   * Optimistic local rows have none.
+   */
+  hash?: string;
   knowledgeBaseId?: string;
   metadata?: Record<string, any>;
   name: string;

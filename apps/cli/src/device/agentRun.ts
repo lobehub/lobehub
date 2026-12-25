@@ -12,12 +12,14 @@ import {
   checkCodexAccountRouting,
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
+import { runCredentialSpawnEnv } from '@lobechat/device-control/run-credentials';
 import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
   type HeteroExecImageRef,
+  sanitizeDeviceAgentEnv,
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 import type {
@@ -28,6 +30,8 @@ import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDir
 import type {
   AgentRunCredential,
   CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -40,14 +44,17 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
-import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
+  /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
   assistantMessageId?: string;
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
   claudeCodeEntrypoint?: string;
@@ -58,6 +65,8 @@ export interface SpawnHeteroAgentRunParams {
   /** Credentials the run's requester allowed; in the child's env only, and masked in its output. */
   credentials?: Record<string, string>;
   cwd?: string;
+  /** See `AgentRunRequestMessage.denyToolPermissions`. */
+  denyToolPermissions?: boolean;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -74,6 +83,8 @@ export interface SpawnHeteroAgentRunParams {
    * its env alone, and is never logged or saved to the task registry.
    */
   runCredential?: AgentRunCredential;
+  /** See `AgentRunRequestMessage.runtimePrompt`. */
+  runtimePrompt?: 'none';
   serverUrl: string;
   systemContext?: string;
   /**
@@ -135,8 +146,7 @@ export function spawnHeteroAgentRun(
         logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
         return { reason: credential.reason, status: 'rejected' as const };
       }
-      const source =
-        params.runCredential && params.agentType === 'claude-code' ? 'run' : 'installed';
+      const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
       logger?.info?.(
         `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
       );
@@ -178,7 +188,7 @@ function startHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   accountEnv: Record<string, string>,
   logger?: SpawnHeteroAgentRunLogger,
-  /** Inherited env keys that would outrank `accountEnv`'s credential. */
+  /** Inherited or agent-configured env keys that would outrank `accountEnv`'s credential. */
   unsetEnv: readonly string[] = [],
 ): Promise<AgentRunAckResult> {
   const {
@@ -230,12 +240,16 @@ function startHeteroAgentRun(
   // the desktop path. `lh hetero exec` coerces both shapes via
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
+    builtinTools: params.builtinTools,
+    callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,
+    denyToolPermissions: params.denyToolPermissions,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext,
+    runtimePrompt: params.runtimePrompt,
     systemContext,
     systemPrompt: params.systemPrompt,
   });
@@ -263,6 +277,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
+        ...sanitizeDeviceAgentEnv(params.agentEnv, unsetEnv),
         ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),
