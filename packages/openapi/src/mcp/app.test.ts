@@ -18,8 +18,8 @@ process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 process.env.OPENAI_API_KEY = 'sk-test-fake-api-key-for-testing';
 
 const holder = vi.hoisted(() => ({
-  /** Whether the deployment adds a tool of its own, as `businessMcpExtension` allows. */
-  extended: false,
+  /** Whether the deployment adds a tool of its own, or the error it fails with instead. */
+  extended: false as Error | boolean,
   /** What an OAuth token says, by token. */
   jwts: {} as Record<string, Record<string, unknown>>,
   objects: new Map<string, Uint8Array>(),
@@ -55,10 +55,12 @@ vi.mock('@/business/server/mcp', async () => {
         ? {
             capabilities: { extensions: { 'test/inbox': {} } },
             instructions: 'The inbox of hosted agents.',
-            register: (server: any) =>
+            register: (server: any) => {
+              if (holder.extended instanceof Error) throw holder.extended;
               server.registerTool('inbox_whoami', { inputSchema: z.object({}) }, async () => ({
                 content: [{ text: JSON.stringify(access), type: 'text' }],
-              })),
+              }));
+            },
           }
         : undefined,
   };
@@ -397,6 +399,33 @@ describe('/mcp transport and auth', () => {
   });
 });
 
+describe('/mcp failures', () => {
+  const post = (contentType: string) =>
+    fetch(MCP_URL, {
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
+      headers: {
+        'accept': 'application/json, text/event-stream',
+        'authorization': `Bearer ${KEYS.full}`,
+        'content-type': contentType,
+      },
+      method: 'POST',
+    });
+
+  it('logs why a server could not be built', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cause = new Error('the inbox is broken');
+    holder.extended = cause;
+    expect((await post('application/json')).status).toBe(500);
+    expect(logged.mock.calls).toEqual([['MCP request failed:', cause]]);
+  });
+
+  it('logs no error for a mistake of the client', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await post('text/plain')).status).toBe(415);
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
 describe('/mcp credentials', () => {
   const toolNames = async (credential: string) =>
     (await (await connect(credential)).listTools()).tools.map(({ name }) => name).sort();
@@ -449,6 +478,19 @@ describe('/mcp credentials', () => {
     const refused = await callJson(client, 'list_agents', { workspaceId: WORKSPACE });
     expect(refused.isError).toBe(true);
     expect(errorText(refused)).toMatch(/^403: Not a member/);
+  });
+
+  it('names list_workspaces only to who can call it', async () => {
+    const seen = async (credential: string) => {
+      const client = await connect(credential);
+      const { tools } = await client.listTools();
+      const { workspaceId } = tools.find(({ name }) => name === 'search_topics')!.inputSchema
+        .properties as Record<string, { description: string }>;
+      return `${client.getInstructions()} ${workspaceId.description}`;
+    };
+    expect((await seen('mcp')).match(/list_workspaces/g)).toHaveLength(2);
+    expect(await seen('scoped')).not.toContain('list_workspaces');
+    expect(await seen('scoped')).toContain('unless you pass a `workspaceId`');
   });
 
   it('offers no choice when the credential or the header has decided', async () => {

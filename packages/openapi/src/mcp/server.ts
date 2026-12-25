@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { CallToolResult, ReadResourceResult } from '@modelcontextprotocol/server';
 import { createMcpHandler, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import debug from 'debug';
@@ -30,14 +32,21 @@ export const LOBEHUB_MCP_SERVER_VERSION = '1.0.0';
 
 const INSTRUCTIONS = `LobeHub is a workspace of AI agents. Use these tools to find an agent (list_agents) and run it (run_agent), to look through past conversations (search_topics, search_messages, get_topic), and to work with files and knowledge bases. A run that is still going when run_agent returns can be polled with get_run.`;
 
-const WORKSPACE_INSTRUCTIONS =
-  'These tools work in your personal space unless you pass a `workspaceId` (list_workspaces lists them). An agent, conversation or file is only found in the workspace it belongs to, so keep passing the same `workspaceId`.';
+/** Whether the caller gets `list_workspaces`. Nothing may point to a tool that is not there. */
+const listsWorkspaces = (ctx: McpCallContext) =>
+  ctx.choosesWorkspace && allowsScopes(ctx, toolScopes(LIST_WORKSPACES_TOOL));
 
-const workspaceIdField = z
-  .string()
-  .min(1)
-  .optional()
-  .describe('The workspace to work in (see `list_workspaces`). Your personal space without it.');
+const workspaceInstructions = (ctx: McpCallContext) =>
+  `These tools work in your personal space unless you pass a \`workspaceId\`${listsWorkspaces(ctx) ? ' (list_workspaces lists them)' : ''}. An agent, conversation or file is only found in the workspace it belongs to, so keep passing the same \`workspaceId\`.`;
+
+const workspaceIdField = (ctx: McpCallContext) =>
+  z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      `The workspace to work in${listsWorkspaces(ctx) ? ' (see `list_workspaces`)' : ''}. Your personal space without it.`,
+    );
 
 const RESOURCE_LIST_LIMIT = 50;
 const TOPIC_RESOURCE_MESSAGES = 100;
@@ -54,7 +63,8 @@ const jsonResource = (uri: URL, value: unknown): ReadResourceResult => ({
  * caller's RBAC with the permission codes of the REST route the capability mirrors.
  */
 const registerCapabilities = (server: McpServer, ctx: McpCallContext) => {
-  for (const tool of ctx.choosesWorkspace ? [LIST_WORKSPACES_TOOL, ...MCP_TOOLS] : MCP_TOOLS) {
+  const workspaceId = workspaceIdField(ctx);
+  for (const tool of listsWorkspaces(ctx) ? [LIST_WORKSPACES_TOOL, ...MCP_TOOLS] : MCP_TOOLS) {
     if (!allowsScopes(ctx, toolScopes(tool))) continue;
     const takesWorkspace = ctx.choosesWorkspace && tool !== LIST_WORKSPACES_TOOL;
 
@@ -63,9 +73,7 @@ const registerCapabilities = (server: McpServer, ctx: McpCallContext) => {
       {
         annotations: tool.annotations,
         description: tool.description,
-        inputSchema: takesWorkspace
-          ? tool.inputSchema.extend({ workspaceId: workspaceIdField })
-          : tool.inputSchema,
+        inputSchema: takesWorkspace ? tool.inputSchema.extend({ workspaceId }) : tool.inputSchema,
         title: tool.title,
       },
       async (args: unknown): Promise<CallToolResult> => {
@@ -202,7 +210,7 @@ export interface McpServerParts {
 export const createLobeHubMcpServer = ({ context, extension }: McpServerParts): McpServer => {
   const instructions = [
     context && INSTRUCTIONS,
-    context?.choosesWorkspace && WORKSPACE_INSTRUCTIONS,
+    context?.choosesWorkspace && workspaceInstructions(context),
     extension?.instructions,
   ].filter(Boolean);
   const server = new McpServer(
@@ -214,10 +222,20 @@ export const createLobeHubMcpServer = ({ context, extension }: McpServerParts): 
   return server;
 };
 
+/** What went wrong with the present request, by the handler's account. */
+const failures = new AsyncLocalStorage<Error[]>();
+
 const createHandler = (responseMode: 'json' | 'sse') =>
   createMcpHandler(
     ({ authInfo }) => createLobeHubMcpServer(authInfo?.extra?.parts as McpServerParts),
-    { responseMode },
+    {
+      // Mistakes of a client end up here, too; `serveMcp` tells them apart by the answer.
+      onerror: (error) => {
+        log('request failed: %O', error);
+        failures.getStore()?.push(error);
+      },
+      responseMode,
+    },
   );
 
 const jsonHandler = createHandler('json');
@@ -230,12 +248,14 @@ const TOOL_NAMES: ReadonlySet<string> = new Set(MCP_TOOLS.map(({ name }) => name
  * Answer one request. Since the protocol version 2026-07-28 every tool call names its tool in a
  * header; for clients of the versions before, the handler streams every answer.
  */
-export const serveMcp = (request: Request, parts: McpServerParts): Promise<Response> => {
+export const serveMcp = async (request: Request, parts: McpServerParts): Promise<Response> => {
   const handler = TOOL_NAMES.has(request.headers.get('mcp-name') ?? '')
     ? streamHandler
     : jsonHandler;
   // The caller is authenticated already; `authInfo` only carries what was found out about them.
-  return handler.fetch(request, {
-    authInfo: { clientId: '', extra: { parts }, scopes: [], token: '' },
-  });
+  const authInfo = { clientId: '', extra: { parts }, scopes: [], token: '' };
+  const errors: Error[] = [];
+  const response = await failures.run(errors, () => handler.fetch(request, { authInfo }));
+  if (response.status >= 500) console.error('MCP request failed:', ...errors);
+  return response;
 };
