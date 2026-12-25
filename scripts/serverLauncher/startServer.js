@@ -126,11 +126,20 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
     ? ['/bin/proxychains', '-q', '/bin/node', scriptPath, ...args]
     : ['/bin/node', scriptPath, ...args];
   return new Promise((resolve, reject) => {
-    const process = spawn(command.shift(), command, { stdio: 'inherit' });
-    process.on('error', reject);
-    process.on('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(`🔴 Process exited with code ${code}`)),
-    );
+    const child = spawn(command.shift(), command, { stdio: 'inherit' });
+
+    // In the container the launcher is PID 1, so `docker stop` signals only the launcher.
+    const forwardSignal = (signal) => child.kill(signal);
+    process.on('SIGTERM', forwardSignal);
+    process.on('SIGINT', forwardSignal);
+
+    child.on('error', reject);
+    child.on('close', (code) => {
+      process.off('SIGTERM', forwardSignal);
+      process.off('SIGINT', forwardSignal);
+      if (code === 0) resolve();
+      else reject(new Error(`🔴 Process exited with code ${code}`));
+    });
   });
 };
 
@@ -163,7 +172,8 @@ const startGateway = async () => {
       console.warn(`⚠️ Gateway: Received status ${res.status}, retrying...`);
     } catch {
       if (i < maxRetries - 1) {
-        await new Promise((r) => setTimeout(r, retryDelay));
+        // unref: a pending retry must not keep the launcher alive after the server has stopped.
+        await new Promise((r) => setTimeout(r, retryDelay).unref());
       }
     }
   }

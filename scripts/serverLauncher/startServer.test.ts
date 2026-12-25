@@ -8,16 +8,27 @@ import { describe, expect, it } from 'vitest';
 const launcher = path.join(import.meta.dirname, 'startServer.js');
 
 /** Exercise the real launcher with child processes replaced by deterministic exits. */
-const launch = async (env: Record<string, string>, failure?: { code: number; script: string }) => {
+const launch = async (
+  env: Record<string, string>,
+  failure?: { code: number; script: string },
+  stopSignal?: string,
+) => {
   const commands: string[][] = [];
   const exits: number[] = [];
+  const signals: string[][] = [];
+  const launcherProcess = new EventEmitter();
   const source = await readFile(launcher, 'utf8');
   const modules: Record<string, unknown> = {
     'node:child_process': {
       spawn: (executable: string, args: string[]) => {
         commands.push([executable, ...args]);
-        const child = new EventEmitter();
-        queueMicrotask(() => child.emit('close', args[0] === failure?.script ? failure.code : 0));
+        const child = Object.assign(new EventEmitter(), {
+          kill: (signal: string) => signals.push([args[0], signal]),
+        });
+        queueMicrotask(() => {
+          if (stopSignal) launcherProcess.emit(stopSignal, stopSignal);
+          child.emit('close', args[0] === failure?.script ? failure.code : 0);
+        });
         return child;
       },
     },
@@ -29,20 +40,20 @@ const launch = async (env: Record<string, string>, failure?: { code: number; scr
     .runInNewContext(source, {
       __dirname: '/app',
       console: { error: () => undefined, log: () => undefined, warn: () => undefined },
-      process: {
+      process: Object.assign(launcherProcess, {
         env,
         exit: (code: number) => {
           exits.push(code);
           throw new Error('launcher exited');
         },
-      },
+      }),
       require: (name: string) =>
         modules[name] ?? { checkDeprecatedAuth: () => undefined, checkGatewayConfig: () => [] },
     })
     .catch((error: Error) => {
       if (error.message !== 'launcher exited') throw error;
     });
-  return { commands, exits };
+  return { commands, exits, launcherProcess, signals };
 };
 
 describe('Docker startup migrations', () => {
@@ -106,4 +117,15 @@ describe('Docker startup migrations', () => {
       expect(result.exits).toEqual([1]);
     },
   );
+});
+
+describe('Docker stop signals', () => {
+  it.each(['SIGTERM', 'SIGINT'])('forwards %s to the running child process', async (signal) => {
+    const result = await launch({ DATABASE_DRIVER: 'node' }, undefined, signal);
+    expect(result.signals).toEqual([
+      ['/app/docker.cjs', signal],
+      ['/app/dist/standalone.js', signal],
+    ]);
+    expect(result.launcherProcess.listenerCount(signal)).toBe(0);
+  });
 });
