@@ -23,6 +23,9 @@ interface RichTextMessageProps {
 
 const LINE_HEIGHT = 1.6;
 const style: CSSProperties = { '--common-line-height': LINE_HEIGHT } as CSSProperties;
+// The document layout would size by width (14px in a side panel); comments keep 16px,
+// as their plain Markdown fallback does.
+const documentStyle: CSSProperties = { ...style, fontSize: 16 };
 const EXTRA_NODES = [
   ActionTagNode,
   ReferTopicNode,
@@ -49,7 +52,7 @@ const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'ch
         className={mentionPlainClassName}
         extraNodes={EXTRA_NODES}
         overrides={RENDERERS}
-        style={style}
+        style={variant === 'default' ? documentStyle : style}
         value={value}
         variant={variant}
       />
