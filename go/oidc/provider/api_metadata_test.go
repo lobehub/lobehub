@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -39,7 +42,8 @@ func TestTheMetadataOfTheAPINamesTheAddressThatTheClientUsed(t *testing.T) {
 		{"api.test", "", "https://api.test/api/v1", "https://lobehub.test/oidc"},
 	} {
 		answer := httptest.NewRecorder()
-		request := httptest.NewRequest("GET", apiMetadataPath, nil)
+		// The main service matches the path with a slash at the end, too.
+		request := httptest.NewRequest("GET", apiMetadataPath+"/", nil)
 		request.Header.Set(EntryHeader, it.host)
 		apiProvider(t, it.public).Forwarded().ServeHTTP(answer, request)
 
@@ -53,6 +57,19 @@ func TestTheMetadataOfTheAPINamesTheAddressThatTheClientUsed(t *testing.T) {
 		if got.Resource != it.resource || len(got.Servers) != 1 || got.Servers[0] != it.issuer {
 			t.Errorf("%+v: got %+v", it, got)
 		}
+		if vary := strings.Join(answer.Header().Values("Vary"), ", "); vary != "Origin, Host, X-Forwarded-Host" {
+			t.Errorf("Vary is %q", vary)
+		}
+	}
+}
+
+func TestADeploymentCanReplaceABuiltInResource(t *testing.T) {
+	own := business.Resource{Audience: APIAudience, Scope: "own", TTL: time.Minute}
+	p := apiProvider(t, "")
+	p.resources = resources(p.config, map[string]business.Resource{APIAudience: own})
+	r := &request{Provider: p, client: &clients.Client{ID: "app", Scope: "openid"}}
+	if it, err := r.target(APIAudience); err != nil || it.scope != own.Scope || it.ttl != own.TTL {
+		t.Errorf("got %+v, %v", it, err)
 	}
 }
 
@@ -71,6 +88,10 @@ func TestAResourceWithoutAScopeAllowsWhatTheClientMayAskFor(t *testing.T) {
 	}
 	r.client.Scope = ""
 	if it, err := r.target("https://api.test/api/v1"); err != nil || it.scope != "read" {
+		t.Errorf("got %+v, %v", it, err)
+	}
+	r.config.Flags.APIScopes = true
+	if it, err := r.target("https://api.test/api/v1"); err != nil || !slices.Contains(strings.Fields(it.scope), "agent:read") {
 		t.Errorf("got %+v, %v", it, err)
 	}
 	for _, id := range []string{"https://lobehub.test/api/v1/", "https://evil.test/api/v1"} {

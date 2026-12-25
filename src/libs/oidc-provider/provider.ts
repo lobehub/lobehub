@@ -34,6 +34,7 @@ import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
 import {
+  apiResourceScope,
   createExtraTokenClaims,
   createRegistrationFeature,
   getOpenPlatformFlags,
@@ -253,7 +254,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           }
           if (review) return review;
 
-          const clientScope = ctx.oidc.client?.scope || 'read';
+          const clientScope = apiResourceScope(ctx.oidc.client?.scope, openPlatform);
 
           // The API by its address, or a deployment's own resource (e.g. its MCP endpoint), for any
           // client that asks for it.
@@ -262,7 +263,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             return {
               accessTokenFormat: 'jwt',
               audience: business.audience,
-              scope: business.scope ?? clientScope,
+              scope: business.scope || clientScope,
               ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
             };
           }

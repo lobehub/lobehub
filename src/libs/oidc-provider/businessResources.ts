@@ -42,14 +42,15 @@ export const apiOriginFor = (host: string): string => {
 /**
  * Whether a token with this audience may be used on this request. Tokens for a resource of its own
  * work only on that resource's paths, so one issued to a third-party client for, e.g., the MCP
- * endpoint never reaches the REST API or tRPC. Every other audience is unaffected.
+ * endpoint never reaches the REST API or tRPC. The address of a resource that is not registered (any
+ * more) opens nothing. Every other audience is a URN and is unaffected.
  */
 export const isAudienceAllowedOn = (aud: unknown, pathname: string | undefined) => {
   const audiences = Array.isArray(aud) ? aud : [aud];
   const resources = Object.values(resourceServers());
   return audiences.every((audience) => {
     const resource = resources.find((it) => it.audience === audience);
-    if (!resource) return true;
+    if (!resource) return !/^https?:/i.test(String(audience));
     return !!pathname && resource.paths.some((path) => isUnder(pathname, path));
   });
 };

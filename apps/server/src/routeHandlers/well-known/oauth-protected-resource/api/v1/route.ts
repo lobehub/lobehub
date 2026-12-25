@@ -18,6 +18,12 @@ export const GET = async (req: RouteRequest) => {
   const origin = apiOriginFor(requestedHost(Object.fromEntries(req.headers)));
   return Response.json(
     buildProtectedResourceMetadata(origin, authEnv.ENABLE_OIDC, oidcIssuerUrl()),
-    { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=3600' } },
+    {
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=3600',
+        'Vary': 'Host, X-Forwarded-Host',
+      },
+    },
   );
 };

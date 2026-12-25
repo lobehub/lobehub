@@ -79,11 +79,11 @@ var apiScopes = []string{
 	"bot:write",
 }
 
-// resources are the targets of access tokens that have an address. A deployment
-// may add more, and replace one that has the same id.
+// resources are the targets of access tokens. A deployment may add more, and
+// replace one that has the same id.
 func resources(config Config, more map[string]business.Resource) map[string]business.Resource {
 	api := clients.Origin(config.Deployment.AppURL) + apiPath
-	out := map[string]business.Resource{api: {Audience: api}}
+	out := map[string]business.Resource{APIAudience: {Audience: APIAudience}, api: {Audience: api}}
 	maps.Copy(out, more)
 	return out
 }

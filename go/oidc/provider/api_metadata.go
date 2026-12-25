@@ -25,6 +25,7 @@ func (r *request) describeAPI() error {
 		return err
 	}
 	r.w.Header().Set("Cache-Control", "public, max-age=3600")
+	r.w.Header().Add("Vary", "Host, X-Forwarded-Host")
 	return r.json(200, map[string]any{
 		"authorization_servers":    []string{rules.Issuer},
 		"bearer_methods_supported": []string{"header"},

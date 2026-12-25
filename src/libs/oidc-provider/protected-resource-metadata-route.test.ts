@@ -49,6 +49,7 @@ describe('GET /.well-known/oauth-protected-resource/api/v1', () => {
   // A client compares `resource` with the address it knows, and trusts nothing else.
   it('names the address of the API that the client has used', async () => {
     auth.ENABLE_OIDC = true;
+    expect((await read()).headers.get('Vary')).toBe('Host, X-Forwarded-Host');
     const resourceAt = async (headers: Record<string, string>) =>
       (await (await read(headers)).json()).resource;
 

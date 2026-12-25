@@ -75,4 +75,14 @@ describe('business resource tokens', () => {
       );
     }
   });
+
+  // Another version of this deployment, or a service with other settings, may know the address.
+  it('are refused everywhere when nobody has registered their address', async () => {
+    for (const pathname of ['/mcp', '/api/v1/agents', undefined]) {
+      token(['https://old.example.com/mcp']);
+      await expect(validateOIDCJWT('t', { pathname })).rejects.toThrow(
+        'issued for another resource',
+      );
+    }
+  });
 });

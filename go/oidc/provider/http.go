@@ -139,8 +139,8 @@ func (p *Provider) Forwarded() http.Handler {
 			signedIn: signedIn,
 		}
 		path := r.URL.Path
-		if path == apiMetadataPath {
-			request.serve(api, path)
+		if strings.TrimSuffix(path, "/") == apiMetadataPath {
+			request.serve(api, apiMetadataPath)
 			return
 		}
 		if path == "/.well-known/oauth-authorization-server/oidc" {

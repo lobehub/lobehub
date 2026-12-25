@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
@@ -76,9 +75,6 @@ func (r *request) target(id string) (*resource, error) {
 		return &resource{id, id, ReviewScope, 8 * time.Hour}, nil
 	}
 	it, ok := r.resources[id]
-	if id == APIAudience {
-		it, ok = business.Resource{Audience: id}, true
-	}
 	if !ok {
 		return nil, invalidTarget("")
 	}
@@ -86,7 +82,12 @@ func (r *request) target(id string) (*resource, error) {
 		it.Scope = r.client.Scope
 	}
 	if it.Scope == "" {
+		// The client has no limit. What the user approves has to stay in the
+		// token: one without any scope of the API is not narrowed.
 		it.Scope = "read"
+		if r.config.Flags.APIScopes {
+			it.Scope += " " + strings.Join(apiScopes, " ")
+		}
 	}
 	return &resource{id, it.Audience, it.Scope, it.TTL}, nil
 }
