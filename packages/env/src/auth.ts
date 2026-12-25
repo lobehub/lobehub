@@ -138,6 +138,12 @@ declare global {
        * APP_URL. The provider keeps answering on APP_URL as well.
        */
       OIDC_ISSUER_ORIGIN?: string;
+      /**
+       * Public address of the OIDC service, the same value as there. LobeHub's own clients read it
+       * from the global config and then use its endpoints (`<address>/token`) instead of the ones
+       * below `/oidc` of this server. Has no effect without `OIDC_SERVICE_URL`.
+       */
+      OIDC_PUBLIC_URL?: string;
       /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
       OIDC_SERVICE_TOKEN?: string;
       /**
@@ -244,6 +250,7 @@ export const getAuthConfig = () => {
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
       OIDC_ISSUER_ORIGIN: z.string().url().optional(),
+      OIDC_PUBLIC_URL: z.string().url().optional(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
 
@@ -359,6 +366,7 @@ export const getAuthConfig = () => {
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
       OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
+      OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
 
