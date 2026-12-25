@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
   const cli = {
     create: { mutate: vi.fn() },
     edit: { mutate: vi.fn() },
+    finish: { mutate: vi.fn() },
     get: { query: vi.fn() },
     guide: { query: vi.fn() },
     list: { query: vi.fn() },
@@ -189,6 +190,24 @@ describe('lh slide edit', () => {
       'Edit 1 has no "op"',
     );
     await expect(lh('edit', DECK, '--edits', '[{')).rejects.toThrow('is not valid JSON');
+  });
+
+  it('starts a draft and finishes it', async () => {
+    const edits = [{ op: 'deleteSlide', slide: 's1' }];
+    mocks.cli.edit.mutate.mockResolvedValue({
+      draft: true,
+      fileId: DECK,
+      title: 'A.pptx',
+      version: 2,
+    });
+    await lh('edit', DECK, '--edits', JSON.stringify(edits), '--draft');
+    expect(mocks.cli.edit.mutate).toHaveBeenCalledWith({ draft: true, edits, fileId: DECK });
+    expect(printed()).toContain('version 2, draft');
+
+    mocks.cli.finish.mutate.mockResolvedValue({ fileId: DECK, title: 'A.pptx', version: 2 });
+    await lh('finish', DECK);
+    expect(mocks.cli.finish.mutate).toHaveBeenCalledWith({ fileId: DECK });
+    expect(printed()).toContain('Finished');
   });
 
   it('names the run it is called in', async () => {

@@ -18,6 +18,8 @@ export interface SlideSummary {
 export interface SlideWriteResult {
   /** Whether the server looked the result over for `notices`. */
   checked?: boolean;
+  /** Whether further changes still go into this version. */
+  draft?: boolean;
   fileId: string;
   /** Refs of what the caller named. */
   names?: { name: string; ref: string }[];
@@ -54,7 +56,13 @@ export interface SlideDeck {
 
 export interface SlideApi {
   create: (input: { deck: SlideDeckInput }) => Promise<SlideWriteResult>;
-  edit: (input: { edits: SlideEdit[]; fileId: string }) => Promise<SlideWriteResult>;
+  edit: (input: {
+    draft?: boolean;
+    edits: SlideEdit[];
+    fileId: string;
+  }) => Promise<SlideWriteResult>;
+  /** Ends the draft: the next change makes a new version. */
+  finish: (input: { fileId: string }) => Promise<SlideSummary>;
   get: (input: { fileId: string }) => Promise<SlideDeck>;
   guide: () => Promise<{ text: string }>;
   list: () => Promise<SlideSummary[]>;
@@ -93,6 +101,7 @@ export const getSlideApi = async (): Promise<SlideApi> => {
   return {
     create: (input) => call(cli.create.mutate(inRun(input))),
     edit: (input) => call(cli.edit.mutate(inRun(input))),
+    finish: (input) => call(cli.finish.mutate(inRun(input))),
     get: (input) => call(cli.get.query(inRun(input))),
     guide: () => call(cli.guide.query(undefined)),
     list: () => call(cli.list.query(inRun())),

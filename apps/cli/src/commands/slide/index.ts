@@ -52,12 +52,16 @@ const printOutcome = ({ checked, names = [], newSlides = [], notices = [] }: Sli
   }
 };
 
-const save = async (fileId: string, edits: SlideEdit[], { json }: JsonOption) => {
+const save = async (
+  fileId: string,
+  edits: SlideEdit[],
+  { draft, json }: JsonOption & { draft?: boolean },
+) => {
   const slides = await getSlideApi();
-  const result = await slides.edit({ edits, fileId });
+  const result = await slides.edit({ edits, fileId, ...(draft && { draft }) });
   if (json !== undefined) return outputJson(result, json);
   console.log(
-    `${pc.green('✓')} Saved ${pc.bold(result.title)} ${pc.dim(`version ${result.version}`)}`,
+    `${pc.green('✓')} Saved ${pc.bold(result.title)} ${pc.dim(`version ${result.version}${result.draft ? ', draft' : ''}`)}`,
   );
   printOutcome(result);
 };
@@ -539,7 +543,8 @@ Examples:
 
   deckCommand('edit', 'Make many changes at once: all are saved as one version, or none')
     .requiredOption('--edits <json>', 'JSON array of edits, a file with it, or - for stdin')
-    .action(async (fileId: string, options: JsonOption & { edits: string }) => {
+    .option('--draft', 'Start a draft: later commands go into this version until `lh slide finish`')
+    .action(async (fileId: string, options: JsonOption & { draft?: boolean; edits: string }) => {
       const edits = toEdits(await readJson(options.edits, 'The edit list'));
       const fromFile = options.edits !== '-' && !/^\s*[[{]/.test(options.edits);
       const folder = fromFile ? path.dirname(path.resolve(options.edits)) : process.cwd();
@@ -551,6 +556,16 @@ Examples:
         options,
       );
     });
+
+  deckCommand('finish', 'End a draft: the next change makes a new version').action(
+    async (fileId: string, { json }: JsonOption) => {
+      const deck = await (await getSlideApi()).finish({ fileId });
+      if (json !== undefined) return outputJson(deck, json);
+      console.log(
+        `${pc.green('✓')} Finished ${pc.bold(deck.title)} ${pc.dim(`version ${deck.version}`)}`,
+      );
+    },
+  );
 
   slide
     .command('guide')
