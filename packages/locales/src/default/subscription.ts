@@ -1187,7 +1187,6 @@ export default {
   'usage.files.cleanup.acknowledge':
     'I understand that other members will lose these files for good',
   'usage.files.cleanup.confirm': 'Delete permanently',
-  'usage.files.cleanup.deleteFile': 'Delete file',
   'usage.files.cleanup.deleteMatching': 'Delete all matching files',
   'usage.files.cleanup.deleteSelected': 'Delete selected files',
   'usage.files.cleanup.desc_one':
@@ -1245,6 +1244,7 @@ export default {
   'usage.files.total_one': '{{size}} in {{count}} file',
   'usage.files.total_other': '{{size}} in {{count}} files',
   'usage.files.unnamedMember': 'Unnamed member',
+  'usage.files.view': 'View',
   'usage.files.viewDetails': 'View details',
   'usage.overview.charge': 'Charges',
   'usage.overview.included': 'Plan usage',

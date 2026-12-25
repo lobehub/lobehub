@@ -56,7 +56,7 @@ export interface FileUsageItem {
   /** Names the row for a cleanup without giving the file away; never opens it. */
   key: string;
   name: string | null;
-  /** Whether the viewer can open it in the resource library. */
+  /** Whether the viewer can open and download it: any file of their own, others' only from the library. */
   openable: boolean;
   origin: FileUsageOrigin;
   size: number;

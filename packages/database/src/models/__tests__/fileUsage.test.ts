@@ -213,25 +213,27 @@ describe('FileUsageModel', () => {
       ]);
     });
 
-    it('marks the recycle bin, and opens only what the library lists', async () => {
+    it("marks the recycle bin, and opens the viewer's own files and what the library lists", async () => {
       await serverDB
         .insert(files)
         .values([
           file('trashed', 5, { deletedAt: new Date(), isDeleted: true }),
-          file('evidence', 4, { source: FileSource.Acceptance }),
+          file('my-evidence', 4, { source: FileSource.Acceptance }),
           file('my-attachment', 3, { source: FileSource.ChatAttachment }),
           file('their-attachment', 2, { source: FileSource.ChatAttachment, userId: otherUserId }),
           file('upload', 1),
+          file('their-evidence', 0, { source: FileSource.Acceptance, userId: otherUserId }),
         ]);
 
       const { items } = await workspaceUsage().listLargest({ limit: 10, offset: 0 });
 
       expect(items.map(({ id, inTrash, openable }) => [id, inTrash, openable])).toEqual([
         ['trashed', true, false],
-        ['evidence', false, false],
+        ['my-evidence', false, true],
         ['my-attachment', false, true],
         ['their-attachment', false, false],
         ['upload', false, true],
+        ['their-evidence', false, false],
       ]);
     });
   });

@@ -22,7 +22,7 @@ import { and, count, desc, eq, exists, inArray, lte, ne, or, sql, sum } from 'dr
 import { files, knowledgeBaseFiles } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
-import { libraryVisibleFile, notAgentShareFile, ownChatAttachment } from '../utils/fileVisibility';
+import { libraryVisibleFile, notAgentShareFile } from '../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
 /** Where each source is reported; sources left out fall back to the storage path. */
@@ -226,9 +226,9 @@ export class FileUsageModel {
           hidden: sql<boolean>`${this.hidden(restrictedKnowledgeBaseIds)}`,
           id: files.id,
           inTrash: sql<boolean>`${files.isDeleted} IS TRUE`,
-          inLibrary: sql<boolean>`COALESCE(${or(
+          mayOpen: sql<boolean>`COALESCE(${or(
+            eq(files.userId, this.userId),
             libraryVisibleFile(files.source, files.metadata),
-            ownChatAttachment(files.source, files.userId, this.userId),
           )}, false)`,
           key: fileKey(),
           name: files.name,
@@ -245,11 +245,11 @@ export class FileUsageModel {
     ]);
 
     return {
-      items: items.map(({ hidden, id, inLibrary, name, ...item }) => ({
+      items: items.map(({ hidden, id, mayOpen, name, ...item }) => ({
         ...item,
         id: hidden ? null : id,
         name: hidden ? null : name,
-        openable: !hidden && inLibrary && !item.inTrash,
+        openable: !hidden && mayOpen && !item.inTrash,
       })),
       total: row?.total ?? 0,
     };
