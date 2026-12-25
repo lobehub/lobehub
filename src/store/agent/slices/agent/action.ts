@@ -2,7 +2,9 @@ import { isDesktop, randomAgentName } from '@lobechat/const';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
+  applyHeteroEnvRemovals,
   applyWorkingDirByDevicePatch,
+  getRemovedHeteroEnvKeys,
   isChatGroupSessionId,
   isSharedExecutionTarget,
   type LobeAgentAgencyConfig,
@@ -113,6 +115,7 @@ export const mergeAgentConfig = (
     // user just cleared reappears until the next full fetch.
     if (Object.hasOwn(config, 'profile')) draft.value.profile = config.profile;
     const agencyConfig = draft.value.agencyConfig;
+    applyHeteroEnvRemovals(agencyConfig, config.agencyConfig);
     if (agencyConfig && options?.workingDirByDeviceSnapshot) {
       // Complete server snapshots also remove device entries omitted by the server.
       agencyConfig.workingDirByDevice = config.agencyConfig?.workingDirByDevice;
@@ -873,6 +876,10 @@ export class AgentSliceActionImpl {
       currentAgencyConfig ?? {},
       agencyConfigPatch,
     ) as PartialDeep<LobeAgentAgencyConfig>;
+
+    // The merge above keeps the old value of a variable the patch removes.
+    const env = agencyConfig.heterogeneousProvider?.env;
+    if (env) for (const key of getRemovedHeteroEnvKeys(agencyConfigPatch)) env[key] = undefined;
 
     // Settings editors may spread a stale agencyConfig. Only directory edits
     // explicitly identify devices whose selections should be written.
