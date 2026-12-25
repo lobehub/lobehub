@@ -423,10 +423,12 @@ export class DeviceExecGrantModel {
               this.own,
               eq(deviceExecGrants.deviceId, row.deviceId),
               eq(deviceExecGrants.granteeId, row.granteeId),
-              eq(deviceExecGrants.status, 'approved'),
               isNull(deviceExecGrants.revokedAt),
               ne(deviceExecGrants.id, row.id),
-              sameTarget,
+              or(
+                and(eq(deviceExecGrants.status, 'approved'), sameTarget),
+                scope === 'user' ? eq(deviceExecGrants.status, 'pending') : undefined,
+              ),
             ),
           );
       }
@@ -478,8 +480,10 @@ export class DeviceExecGrantModel {
         .where(
           and(
             member,
-            eq(deviceExecGrants.status, 'approved'),
-            eq(deviceExecGrants.scope, 'user'),
+            or(
+              eq(deviceExecGrants.status, 'pending'),
+              and(eq(deviceExecGrants.status, 'approved'), eq(deviceExecGrants.scope, 'user')),
+            ),
             approved ? ne(deviceExecGrants.id, approved.id) : undefined,
           ),
         );

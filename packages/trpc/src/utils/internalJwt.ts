@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import debug from 'debug';
 import type { JWTVerifyOptions } from 'jose';
 import { decodeJwt, decodeProtectedHeader } from 'jose';
@@ -304,7 +302,7 @@ export const signDeviceExecToken = async (params: {
     await issueToken('device-exec', {
       claims: {
         device_id: params.deviceId,
-        ...(params.singleUse ? { jti: randomUUID(), single_use: true } : {}),
+        ...(params.singleUse ? { single_use: true } : {}),
         workspace_id: params.workspaceId,
       },
       expires: `${DEVICE_EXEC_TOKEN_TTL_SECONDS}s`,
