@@ -2823,7 +2823,10 @@ export default class HeterogeneousAgentCtr {
 
     if (process.platform === 'win32') {
       try {
-        spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+        spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
       } catch (err) {
         logger.warn('taskkill failed:', err);
       }
