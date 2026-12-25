@@ -32,17 +32,29 @@ const encodeAttribute = (value: string) => value.replaceAll('&', '&amp;').replac
 /** Uploads one local picture and answers with its file id. */
 export type UploadPicture = (filePath: string) => Promise<string>;
 
-const localPath = (reference: string, folder: string) => {
-  let decoded = reference;
+const decodePath = (reference: string) => {
   try {
-    decoded = decodeURIComponent(reference);
+    return decodeURIComponent(reference);
   } catch {
     // A name with a bare % in it is not encoded.
+    return reference;
   }
-  const file = [reference, decoded]
-    .map((name) => path.resolve(folder, name))
-    .find((name) => fs.existsSync(name) && fs.statSync(name).isFile());
-  if (!file) throw new Error(`Picture not found: ${path.resolve(folder, decoded)}`);
+};
+
+/**
+ * The file a page means by a reference: as it is written, or as a browser reads it, percent-encoded
+ * and with a ?query or #fragment after the name (logo.png?v=1).
+ */
+const findFile = (reference: string, folder: string): string | undefined => {
+  const name = reference.replace(/[#?].*$/s, '');
+  return [reference, decodePath(reference), name, decodePath(name)]
+    .map((candidate) => path.resolve(folder, candidate))
+    .find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+};
+
+const localPath = (reference: string, folder: string) => {
+  const file = findFile(reference, folder);
+  if (!file) throw new Error(`Picture not found: ${path.resolve(folder, decodePath(reference))}`);
   if (!PICTURE.test(file)) {
     throw new Error(`Not a picture a slide can hold (PNG, JPEG, GIF or WebP): ${file}`);
   }
@@ -176,10 +188,9 @@ export const readPage = async (filePath: string, upload: UploadPicture): Promise
     const href = attributeOf(tag, 'href');
     const isStylesheet = /\bstylesheet\b/i.test(attributeOf(tag, 'rel') ?? '');
     if (!isStylesheet || !href || NOT_LOCAL.test(href)) continue;
-    const sheet = path.resolve(folder, href);
-    const css = await fs.promises.readFile(sheet, 'utf8').catch(() => {
-      throw new Error(`Stylesheet not found: ${sheet}`);
-    });
+    const sheet = findFile(href, folder);
+    if (!sheet) throw new Error(`Stylesheet not found: ${path.resolve(folder, decodePath(href))}`);
+    const css = await fs.promises.readFile(sheet, 'utf8');
     page += `${html.slice(end, link.index)}<style>${await uploadPictures(css, path.dirname(sheet), upload, 'css')}</style>`;
     end = link.index + tag.length;
   }

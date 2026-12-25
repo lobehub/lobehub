@@ -87,6 +87,25 @@ describe('uploadPictures', () => {
     ).toBe(`${css} p{background:url(file_logo)}`);
   });
 
+  it('finds the file of a picture with a query or a fragment after its name', async () => {
+    fs.writeFileSync(path.join(folder, 'a#b.png'), 'x');
+    const html = [
+      '<img src="logo.png?v=1"><img src="img/my%20chart.png#top">',
+      '<p style="background:url(img/bg.webp?v=2#x)">',
+      '<img src="a%23b.png?v=1"><img src="a#b.png">',
+    ].join('\n');
+    expect(await uploadPictures(html, folder, upload)).toBe(
+      [
+        '<img src="file_logo"><img src="file_mychart">',
+        '<p style="background:url(file_bg)">',
+        '<img src="file_ab"><img src="file_ab">',
+      ].join('\n'),
+    );
+    await expect(uploadPictures('<img src="notes.txt?a=.png">', folder, upload)).rejects.toThrow(
+      'Not a picture',
+    );
+  });
+
   it('takes absolute paths', async () => {
     const file = path.join(folder, 'logo.png');
     expect(await uploadPictures(`<img src="${file}">`, os.tmpdir(), upload)).toBe(
@@ -167,6 +186,14 @@ describe('readPage', () => {
     );
     expect(await readPage(path.join(folder, 'page.html'), upload)).toBe(
       '<!-- <link rel="stylesheet" href="gone.css"> --><style>p{color:red}</style>',
+    );
+  });
+
+  it('takes a stylesheet with a query after its name', async () => {
+    fs.writeFileSync(path.join(folder, 'deck.css'), '.a{background:url(logo.png?v=1)}');
+    fs.writeFileSync(path.join(folder, 'page.html'), '<link rel="stylesheet" href="deck.css?v=3">');
+    expect(await readPage(path.join(folder, 'page.html'), upload)).toBe(
+      '<style>.a{background:url(file_logo)}</style>',
     );
   });
 
