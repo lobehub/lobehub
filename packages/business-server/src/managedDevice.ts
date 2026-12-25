@@ -1,5 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { ManagedDevicePhase, ManagedDeviceSpec } from '@lobechat/types';
+import type { ManagedDevicePhase, ManagedDeviceRuntimeInfo } from '@lobechat/types';
+
+export type { ManagedDeviceRuntimeInfo } from '@lobechat/types';
 
 /**
  * Managed cloud devices are devices the platform creates and runs in the
@@ -30,12 +32,6 @@ export interface ManagedDeviceVisibilityChange {
 
 /** Why a managed device is no longer available to run on. */
 export type ManagedDeviceUnavailableReason = 'ended' | 'frozen';
-
-/** Lifecycle phase and configured hardware spec of one managed cloud device. */
-export interface ManagedDeviceRuntimeInfo {
-  phase?: ManagedDevicePhase;
-  spec?: ManagedDeviceSpec;
-}
 
 export interface ManagedDeviceProvider {
   /**

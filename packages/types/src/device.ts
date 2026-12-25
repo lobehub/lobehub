@@ -268,6 +268,12 @@ export interface ManagedDeviceSpec {
   storageGiB?: number;
 }
 
+/** Lifecycle phase and configured hardware spec of one managed cloud device. */
+export interface ManagedDeviceRuntimeInfo {
+  phase?: ManagedDevicePhase;
+  spec?: ManagedDeviceSpec;
+}
+
 export interface DeviceListItem {
   architecture?: string | null;
   channels: DeviceChannel[];

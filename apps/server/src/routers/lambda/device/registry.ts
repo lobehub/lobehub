@@ -1,4 +1,3 @@
-import type { ManagedDeviceRuntimeInfo } from '@lobechat/business-server/managedDevice';
 import type {
   DeviceChannel,
   DeviceEnroller,
@@ -6,6 +5,7 @@ import type {
   DeviceRunningSummary,
   DeviceScope,
   DeviceWorkspaceShare,
+  ManagedDeviceRuntimeInfo,
   WorkingDirEntry,
 } from '@lobechat/types';
 import {
