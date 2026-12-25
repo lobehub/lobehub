@@ -180,15 +180,23 @@ describe('cutOutFlatBackground with a fixed backdrop', () => {
     expect(alphaAt(image, 30, 30)).toBe(255);
   });
 
-  it('clears a shadow cast on a backdrop the model lit like a studio', () => {
+  it('clears a shadow cast on the backdrop', () => {
     const image = makeImage(60, VIOLET, DARK);
-    paint(image, { b: 218, g: 141, r: 166 }, (x, y) => y < 10 && x % 2 === 0);
     paint(image, { b: 194, g: 126, r: 147 }, (x, y) => x >= 45 && x < 55 && y >= 40 && y < 45);
 
     cutOutFlatBackground(image, { fixedBackdrop });
 
     expect(alphaAt(image, 50, 42)).toBe(0);
     expect(alphaAt(image, 44, 42)).toBe(255);
+  });
+
+  it('keeps a small patch of clothes that has the color of a shadow', () => {
+    const image = makeImage(200, VIOLET, LIGHT_BLUE);
+    paint(image, { b: 194, g: 126, r: 147 }, (x, y) => x >= 50 && x < 57 && y >= 90 && y < 97);
+
+    cutOutFlatBackground(image, { fixedBackdrop });
+
+    expect(alphaAt(image, 55, 93)).toBe(255);
   });
 
   it('takes the backdrop tint out of the silhouette', () => {

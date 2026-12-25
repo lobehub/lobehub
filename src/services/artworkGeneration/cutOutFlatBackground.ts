@@ -94,6 +94,8 @@ const FLAT_BACKDROP_NOISE = 100;
 /** Brightness of the deepest shadow cleared, relative to the backdrop. */
 const DARKEST_SHADOW = 0.7;
 const SHADOW_TOLERANCE = 450;
+/** Folds in light blue clothes come close to the shadow color too, but only in small patches. */
+const MIN_SHADOW_RATIO = 0.003;
 /** How far the backdrop color bleeds into the silhouette, in pixels. */
 const EDGE_WIDTH = 4;
 /** Distance at which a strand too thin to have an inside counts as fully opaque. */
@@ -120,8 +122,7 @@ const distanceSquared = (
 
 /**
  * True for the backdrop color made darker, which is what a cast shadow is: the
- * doll-like styles are sometimes lit like a studio photo despite the prompt. Only
- * asked of a backdrop that is not flat, since clothes can come close to this line.
+ * doll-like styles are sometimes lit like a studio photo despite the prompt.
  */
 const isShadedBackdrop = (
   data: Uint8ClampedArray,
@@ -226,6 +227,50 @@ const locateFixedBackdrop = (
   return { color, frame: 0, isFlat: true };
 };
 
+/** Clears every large shaded patch that touches the cleared backdrop. Returns its pixel count. */
+const clearCastShadow = ({ data, height, width }: RgbaImage, [r, g, b]: Rgb): number => {
+  const pixelCount = width * height;
+  const visited = new Uint8Array(pixelCount);
+  let cleared = 0;
+
+  for (let start = 0; start < pixelCount; start += 1) {
+    if (visited[start] || data[start * 4 + 3] === 0) continue;
+    if (!isShadedBackdrop(data, start * 4, r, g, b)) continue;
+
+    const patch = [start];
+    visited[start] = 1;
+    let touchesBackdrop = false;
+
+    // `patch` grows while it is read: it is both the queue and the result.
+    for (let index = 0; index < patch.length; index += 1) {
+      const pixel = patch[index];
+      const x = pixel % width;
+      const neighbors = [
+        x > 0 ? pixel - 1 : -1,
+        x < width - 1 ? pixel + 1 : -1,
+        pixel - width,
+        pixel + width < pixelCount ? pixel + width : -1,
+      ];
+      for (const neighbor of neighbors) {
+        if (neighbor < 0 || visited[neighbor]) continue;
+        if (data[neighbor * 4 + 3] === 0) {
+          touchesBackdrop = true;
+          continue;
+        }
+        if (!isShadedBackdrop(data, neighbor * 4, r, g, b)) continue;
+        visited[neighbor] = 1;
+        patch.push(neighbor);
+      }
+    }
+
+    if (!touchesBackdrop || patch.length < pixelCount * MIN_SHADOW_RATIO) continue;
+    for (const pixel of patch) data[pixel * 4 + 3] = 0;
+    cleared += patch.length;
+  }
+
+  return cleared;
+};
+
 /**
  * Rebuilds the silhouette next to the cleared backdrop. An edge pixel is a blend
  * of the character and the backdrop; the character's share comes from the pixels
@@ -327,7 +372,6 @@ export const cutOutFlatBackground = (image: RgbaImage, options?: CutOutOptions):
   const backdrop = fixed ? fixed.color : sampleBackdrop(image);
   const [r, g, b] = backdrop;
   const strict = !!fixed && fixed.isFlat;
-  const isLit = !!fixed && !fixed.isFlat;
   const tolerance = options?.tolerance ?? (strict ? FIXED_BACKDROP_TOLERANCE : TOLERANCE);
 
   const pixelCount = width * height;
@@ -337,7 +381,7 @@ export const cutOutFlatBackground = (image: RgbaImage, options?: CutOutOptions):
   const push = (pixel: number) => {
     if (visited[pixel]) return;
     visited[pixel] = 1;
-    if (!isLit && distanceSquared(data, pixel * 4, r, g, b) > tolerance * 4) return;
+    if (distanceSquared(data, pixel * 4, r, g, b) > tolerance * 4) return;
     stack.push(pixel);
   };
 
@@ -375,10 +419,10 @@ export const cutOutFlatBackground = (image: RgbaImage, options?: CutOutOptions):
     const offset = pixel * 4;
     const distance = distanceSquared(data, offset, r, g, b);
 
-    if (distance <= tolerance || (isLit && isShadedBackdrop(data, offset, r, g, b))) {
+    if (distance <= tolerance) {
       data[offset + 3] = 0;
       removed += 1;
-    } else if (strict) {
+    } else if (fixed) {
       // `cleanEdge` decides about the silhouette once the whole backdrop is known.
       continue;
     } else {
@@ -397,9 +441,11 @@ export const cutOutFlatBackground = (image: RgbaImage, options?: CutOutOptions):
     if (y < height - 1) push(pixel + width);
   }
 
+  if (fixed) removed += clearCastShadow(image, backdrop);
+
   const removedRatio = removed / pixelCount;
   const applied = removedRatio >= MIN_REMOVED_RATIO && removedRatio <= MAX_REMOVED_RATIO;
-  if (applied && strict) cleanEdge(image, backdrop, tolerance);
+  if (applied && fixed) cleanEdge(image, backdrop, tolerance);
 
   return { applied, bounds: applied ? subjectBounds(image) : undefined, removedRatio };
 };
