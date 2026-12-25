@@ -8,7 +8,7 @@ const Synap402: ModelProviderCard = {
   // passes the connection check instead of getting a 402 for a paid model
   checkModel: 'qwen3-coder-30b',
   description:
-    'Synap402 is an OpenAI-compatible API for open-weight models, served on dedicated GPUs. It has per-token pricing and a free daily tier.',
+    'Synap402 is an OpenAI-compatible API for open-weight models. It has per-token pricing and a free daily tier.',
   // the API's CORS policy only allows the Authorization and Content-Type request headers, so browser
   // requests from the OpenAI SDK (which adds x-stainless-* headers) fail the preflight
   disableBrowserRequest: true,
