@@ -39,7 +39,6 @@ export type MultiSelectActionType =
   | 'moveToOtherKnowledgeBase'
   | 'batchChunking'
   | 'delete'
-  | 'deleteLibrary'
   | 'removeFromKnowledgeBase';
 
 export interface FolderCrumb {
@@ -487,16 +486,6 @@ export class ResourceManagerStoreActionImpl {
         await fileStore.parseFilesToChunks(chunkableFileIds, { skipExist: true });
         this.clearSelectAllState();
         return;
-      }
-
-      case 'deleteLibrary': {
-        if (!libraryId) return;
-
-        await kbStore.removeKnowledgeBase(libraryId);
-
-        if (typeof window !== 'undefined') {
-          window.location.href = '/knowledge';
-        }
       }
     }
   };
