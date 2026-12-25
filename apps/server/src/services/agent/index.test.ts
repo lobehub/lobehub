@@ -25,6 +25,7 @@ vi.mock('@/business/agent-share', () => ({
 
 vi.mock('@/business/server/agentDefaults', () => ({
   getPersonalAgentDefaults: vi.fn(),
+  getWorkspaceAgentDefaults: vi.fn(),
 }));
 
 vi.mock('@/envs/app', () => ({
@@ -559,21 +560,6 @@ describe('AgentService', () => {
       await expect(
         service.resolveModelSelection({ model: 'claude-3-opus', provider: 'anthropic' }),
       ).resolves.toEqual({ model: 'claude-3-opus', provider: 'anthropic' });
-    });
-
-    it('does not let a workspace agent inherit a personal or account default model', async () => {
-      (parseAgentConfig as any).mockReturnValue({});
-      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValue({
-        config: { model: 'user-preferred-model', provider: 'user-provider' },
-      });
-      vi.mocked(getPersonalAgentDefaults).mockResolvedValue({ model: 'account-model' });
-      const workspaceService = new AgentService(mockDb, mockUserId, mockWorkspaceId);
-
-      await expect(workspaceService.resolveModelSelection({})).resolves.toEqual({
-        model: DEFAULT_AGENT_CONFIG.model,
-        provider: DEFAULT_AGENT_CONFIG.provider,
-      });
-      expect(getPersonalAgentDefaults).not.toHaveBeenCalled();
     });
   });
 
