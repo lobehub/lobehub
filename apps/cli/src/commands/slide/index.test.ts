@@ -251,6 +251,14 @@ describe('lh slide create', () => {
     await lh('create', '--from', spec);
     expect(mocks.cli.create.mutate.mock.lastCall![0].deck.title).toBe('Old');
     await expect(lh('create')).rejects.toThrow('needs a title');
+
+    write('logo.png', 'x');
+    const html = '<img src="logo.png">';
+    await expect(lh('create', '--html', write('2.html', html))).rejects.toThrow('needs a title');
+    await expect(
+      lh('create', '--from', write('b.json', JSON.stringify({ slides: [{ html }] }))),
+    ).rejects.toThrow('needs a title');
+    expect(mocks.uploadLocalFile).not.toHaveBeenCalled();
   });
 });
 

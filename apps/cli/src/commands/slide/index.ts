@@ -142,12 +142,19 @@ Examples:
           throw new Error('Pass either --from or --html, not both.');
         }
         if (options.css && !options.html) throw new Error('--css goes with --html.');
+        // Before any upload, so that a deck that cannot be made leaves no pictures behind.
+        const named = (name?: unknown): string => {
+          if (typeof name !== 'string' || !name.trim()) throw new Error('The deck needs a title.');
+          return name;
+        };
+        let name = options.from ? '' : named(title);
         let deck: Record<string, unknown> = {};
         if (options.from) {
           const content = await readJson(options.from, options.from);
           if (!content || typeof content !== 'object' || Array.isArray(content)) {
             throw new Error('Expected a JSON object with the slides; see `lh slide guide`.');
           }
+          name = named(title ?? (content as { title?: unknown }).title);
           const folder = options.from.trimStart().startsWith('{')
             ? process.cwd()
             : path.dirname(path.resolve(options.from));
@@ -165,9 +172,6 @@ Examples:
             return { css: await uploadPictures(text, folder, uploadPicture, 'css'), slides };
           });
         }
-        const name = title ?? (deck.title as string | undefined);
-        if (!name?.trim()) throw new Error('The deck needs a title.');
-
         const slides = await getSlideApi();
         const result = await slides.create({
           deck: {
