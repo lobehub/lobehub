@@ -161,7 +161,7 @@ export const ExecGrantList = memo<{ deviceId: string }>(({ deviceId }) => {
   const { data, error, isLoading } = useExecGrants(deviceId);
   const lookup = useMemberLookup();
 
-  const revoke = (granteeId: string) => {
+  const revoke = (grantId: string, granteeId: string) => {
     const { name } = lookup(granteeId);
     confirmModal({
       content: t('devices.execGrants.revokeConfirmDesc', { name }),
@@ -169,7 +169,7 @@ export const ExecGrantList = memo<{ deviceId: string }>(({ deviceId }) => {
       okText: t('devices.execGrants.revoke'),
       onOk: async () => {
         try {
-          await deviceService.revokeExec({ deviceId, granteeId });
+          await deviceService.revokeExec({ deviceId, grantId });
           await refreshExecGrants(deviceId);
         } catch (cause) {
           toast.error((cause as Error).message);
@@ -268,7 +268,7 @@ export const ExecGrantList = memo<{ deviceId: string }>(({ deviceId }) => {
             icon={XIcon}
             size={'small'}
             title={t('devices.execGrants.revoke')}
-            onClick={() => revoke(grant.granteeId)}
+            onClick={() => revoke(grant.id, grant.granteeId)}
           />
         </Flexbox>
       );
