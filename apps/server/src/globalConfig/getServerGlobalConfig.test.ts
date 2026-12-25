@@ -19,6 +19,7 @@ interface MockGlobalConfigOptions {
   agentGatewayProtocol?: number;
   agentGatewayUrl?: string;
   appUrl?: string;
+  authEnv?: { OIDC_PUBLIC_URL?: string; OIDC_SERVICE_URL?: string };
   edgeUrl?: string;
   enableAgentGateway?: boolean;
   enablePageCollab?: boolean;
@@ -71,6 +72,7 @@ const mockGlobalConfigDependencies = (
       AUTH_EMAIL_VERIFICATION: false,
       AUTH_ENABLE_MAGIC_LINK: false,
       AUTH_SSO_PROVIDERS: '',
+      ...options.authEnv,
     },
   }));
 
@@ -310,6 +312,18 @@ describe('getServerGlobalConfig', () => {
     await expect(
       loadServerConfig(false, { appUrl: 'https://chat.example.com/' }),
     ).resolves.toHaveProperty('oidcIssuer', 'https://chat.example.com/oidc');
+  });
+
+  it('names the domain of the OIDC service only while this server uses the service', async () => {
+    const OIDC_PUBLIC_URL = 'https://id.example.com';
+    await expect(
+      loadServerConfig(false, {
+        authEnv: { OIDC_PUBLIC_URL, OIDC_SERVICE_URL: 'http://oidc.internal:3311' },
+      }),
+    ).resolves.toHaveProperty('oidcPublicUrl', OIDC_PUBLIC_URL);
+    await expect(
+      loadServerConfig(false, { authEnv: { OIDC_PUBLIC_URL } }),
+    ).resolves.not.toHaveProperty('oidcPublicUrl');
   });
 
   it('reports internal device gateway configuration independently of its public URL', async () => {

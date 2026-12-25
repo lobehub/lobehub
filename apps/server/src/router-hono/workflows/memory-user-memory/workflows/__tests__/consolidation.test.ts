@@ -3,7 +3,12 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { userMemories, userMemoriesContexts, users } from '@/database/schemas';
+import {
+  userMemories,
+  userMemoriesActivities,
+  userMemoriesContexts,
+  users,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { createStepRunner } from '@/server/workflows/testing/stepContext';
 
@@ -141,5 +146,38 @@ describe('consolidationHandler, incremental', () => {
     await run('run-1');
 
     expect(await contexts()).toEqual(['Fundraising']);
+  });
+
+  /** Routes every memory to the first listed context, the way a model picks "the closest one". */
+  const routeToClosest = (reply: { confidence: number; route: string }) =>
+    mocks.generateObject.mockImplementation(async (payload: any) => {
+      if (payload.schema.name !== 'memory_consolidation_route') return answer(payload);
+      const prompt: string = payload.messages[1].content;
+      return {
+        ...reply,
+        context: prompt.match(/- context id=(\S+?)：/)![1],
+        new_context_title: '',
+      };
+    });
+
+  it('opens a new context when the model is unsure about an existing one', async () => {
+    await addMemory('Office move', 1);
+    routeToClosest({ confidence: 0.55, route: 'evidence' });
+
+    await run('run-1');
+
+    expect((await contexts()).sort()).toEqual(['Fundraising', 'Office move']);
+  });
+
+  it('keeps a memory whose route is not one it knows', async () => {
+    await addMemory('Fundraising second round', 1);
+    routeToClosest({ confidence: 0.9, route: 'new' });
+
+    await run('run-1');
+
+    const filed = await db.query.userMemoriesActivities.findMany({
+      where: eq(userMemoriesActivities.userId, userId),
+    });
+    expect(filed).toHaveLength(1);
   });
 });

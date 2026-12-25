@@ -45,6 +45,7 @@ export * from './device';
 export * from './deviceAgentCredential';
 export * from './deviceFilePreviewFailure';
 export * from './deviceGatewayToken';
+export * from './deviceGrant';
 export * from './deviceMetric';
 export * from './discover';
 export * from './document';

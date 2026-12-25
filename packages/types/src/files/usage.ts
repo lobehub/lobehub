@@ -53,18 +53,42 @@ export interface FileUsageItem {
   id: string | null;
   /** In the recycle bin: occupies storage until it is purged. */
   inTrash: boolean;
+  /** Names the row for a cleanup without giving the file away; never opens it. */
+  key: string;
   name: string | null;
-  /** Whether the viewer can open it in the resource library. */
+  /** Whether the viewer can open and download it: any file of their own, others' only from the library. */
   openable: boolean;
   origin: FileUsageOrigin;
   size: number;
   userId: string;
 }
 
-export interface FileUsageListParams {
+export interface FileUsageFilterParams {
   categories?: FileUsageCategory[];
-  limit: number;
-  offset: number;
   origins?: FileUsageOrigin[];
   userIds?: string[];
+}
+
+export interface FileUsageListParams extends FileUsageFilterParams {
+  limit: number;
+  offset: number;
+}
+
+/** The files a workspace cleanup covers: picked rows, or everything the filters match. */
+export type FileUsageCleanupTarget =
+  | { keys: string[] }
+  | {
+      /** Files added after the cleanup was confirmed are kept. */
+      createdBefore: Date;
+      filters: FileUsageFilterParams;
+    };
+
+/** What a cleanup would delete, told before it is confirmed. */
+export interface FileUsageCleanupPreview {
+  bytes: number;
+  files: number;
+  /** Files the viewer may not see, `privateFiles` included. */
+  hiddenFiles: number;
+  /** Other members' private files. */
+  privateFiles: number;
 }

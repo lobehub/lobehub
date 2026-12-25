@@ -1806,6 +1806,13 @@
       "when": 1798125147335,
       "tag": "0257_files_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 258,
+      "version": "7",
+      "when": 1798134193901,
+      "tag": "0258_device_grant_scopes",
+      "breakpoints": true
     }
   ],
   "version": "6"
