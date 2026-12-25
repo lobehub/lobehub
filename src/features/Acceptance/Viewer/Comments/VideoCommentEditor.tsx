@@ -1,5 +1,6 @@
 'use client';
 
+import { uuid } from '@lobechat/utils';
 import { Icon, Text, toast, useModalContext, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -276,7 +277,7 @@ export const VideoCommentEditor = ({
             if (renewed) setSrc(renewed);
           }}
           onRegion={(anchor) => {
-            const note = { ...anchor, clientId: crypto.randomUUID(), content: '' };
+            const note = { ...anchor, clientId: uuid(), content: '' };
             update([...current.current, note]);
             setActiveId(note.clientId);
             setFresh(note.clientId);

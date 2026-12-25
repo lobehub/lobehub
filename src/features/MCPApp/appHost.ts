@@ -1,6 +1,6 @@
 import { resolveConnectorLinkParam } from '@lobechat/mecha';
 import type { SendMessageParams } from '@lobechat/types';
-import { safeParseJSON } from '@lobechat/utils';
+import { safeParseJSON, uuid } from '@lobechat/utils';
 import { isRecord } from '@lobechat/utils/object';
 import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import type { TFunction } from 'i18next';
@@ -196,7 +196,7 @@ export const connectAppView = ({
         linkId: viewLinkId,
       } = getContext();
       const linkId = viewLinkId ?? getMcpAppLinkId(identifier, agentId, initiatingArgs);
-      const invocationId = `${toolCallId}:${name}:${crypto.randomUUID()}`;
+      const invocationId = `${toolCallId}:${name}:${uuid()}`;
       const policy = await getAppToolCallPolicy(identifier, name, { agentId, toolArgs, topicId });
       let allowed = policy === 'allow';
       if (policy === 'confirm') {

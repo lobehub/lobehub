@@ -2,6 +2,7 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { ImessageBridgeConfig, ImessageBridgeStatus } from '@lobechat/electron-client-ipc';
+import { uuid } from '@lobechat/utils';
 import { Button, createStaticStyles, Flexbox, Switch, Tag, Text, toast } from '@lobehub/ui';
 import { Form, useFormInstance, useWatch } from '@lobehub/ui/form';
 import { Wrench } from 'lucide-react';
@@ -117,7 +118,7 @@ const CredentialExtras = memo(() => {
   const ensureWebhookSecret = useCallback((): string => {
     const existing = (form.getValue('credentials.webhookSecret') as string | undefined)?.trim();
     if (existing) return existing;
-    const generated = globalThis.crypto.randomUUID();
+    const generated = uuid();
     form.setValue('credentials.webhookSecret', generated);
     return generated;
   }, [form]);

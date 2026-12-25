@@ -1,6 +1,7 @@
 'use client';
 
 import type { AcceptanceCommentTime, AcceptanceReviewAnnotation } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 import {
   createModal,
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- needs lobe-ui slot: createModal panel
@@ -201,7 +202,7 @@ const ImageCommentEditor = ({
   const [draft, setDraft] = useState<EvidenceCommentDraft>(
     () =>
       readEvidenceCommentDraft(key) ?? {
-        clientId: crypto.randomUUID(),
+        clientId: uuid(),
         content: '',
         rect: null,
       },

@@ -1,4 +1,5 @@
 import type { ArtboardCommentAnchor, ArtboardRect } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 
 import { artboardService } from '@/services/artboard';
 
@@ -47,7 +48,7 @@ export const commentTargetAt = (
 export const addThread = async (artboardId: string, target: CommentTarget, content: string) => {
   const thread = await artboardService.addComment(artboardId, {
     ...target,
-    clientId: crypto.randomUUID(),
+    clientId: uuid(),
     content,
   });
   await mutateArtboardComments(artboardId);
@@ -55,7 +56,7 @@ export const addThread = async (artboardId: string, target: CommentTarget, conte
 };
 
 export const replyThread = async (artboardId: string, threadId: string, content: string) => {
-  await artboardService.replyComment(threadId, crypto.randomUUID(), content);
+  await artboardService.replyComment(threadId, uuid(), content);
   await mutateArtboardComments(artboardId);
 };
 
