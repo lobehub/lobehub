@@ -1,6 +1,5 @@
 import { LobeAi21AI } from './providers/ai21';
 import { Lobe302AI } from './providers/ai302';
-import { LobeModelPopAI } from './providers/modelpop';
 import { LobeAi360AI } from './providers/ai360';
 import { LobeAiHubMixAI } from './providers/aihubmix';
 import { LobeAkashChatAI } from './providers/akashchat';
@@ -46,6 +45,7 @@ import { LobeMetaAI } from './providers/meta';
 import { LobeMinimaxAI } from './providers/minimax';
 import { LobeMinimaxCodingPlanAI } from './providers/minimaxCodingPlan';
 import { LobeMistralAI } from './providers/mistral';
+import { LobeModelPopAI } from './providers/modelpop';
 import { LobeModelScopeAI } from './providers/modelscope';
 import { LobeMoonshotAI } from './providers/moonshot';
 import { LobeNebiusAI } from './providers/nebius';
@@ -94,7 +94,6 @@ import { LobeZhipuAI } from './providers/zhipu';
 export const providerRuntimeMap = {
   ai21: LobeAi21AI,
   ai302: Lobe302AI,
-  modelpop: LobeModelPopAI,
   ai360: LobeAi360AI,
   aihubmix: LobeAiHubMixAI,
   akashchat: LobeAkashChatAI,
@@ -140,6 +139,7 @@ export const providerRuntimeMap = {
   minimax: LobeMinimaxAI,
   minimaxcodingplan: LobeMinimaxCodingPlanAI,
   mistral: LobeMistralAI,
+  modelpop: LobeModelPopAI,
   modelscope: LobeModelScopeAI,
   moonshot: LobeMoonshotAI,
   nebius: LobeNebiusAI,

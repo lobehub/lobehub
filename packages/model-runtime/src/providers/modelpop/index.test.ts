@@ -58,22 +58,29 @@ describe('LobeModelPopAI - params', () => {
   });
 
   describe('models', () => {
-    it('should preserve ModelPop-specific contextWindowTokens over upstream defaults', async () => {
+    it('should preserve ModelPop-specific metadata and pricing over upstream defaults', async () => {
       const mockClient = {
         models: {
           list: async () => ({
-            data: [{ id: 'claude-opus-5' }, { id: 'gpt-6.2-astra' }],
+            data: [
+              { id: 'claude-opus-5-6' },
+              { id: 'claude-opus-5' },
+              { id: 'gpt-6.2-astra' },
+            ],
           }),
         },
       } as any;
 
       const models = await params.models?.({ client: mockClient });
+      const opus56 = models?.find((m) => m.id === 'claude-opus-5-6');
       const opus = models?.find((m) => m.id === 'claude-opus-5');
       const astra = models?.find((m) => m.id === 'gpt-6.2-astra');
 
-      expect(opus?.contextWindowTokens).toBe(200_000);
-      expect(opus?.maxOutput).toBe(64_000);
-      expect(astra?.contextWindowTokens).toBe(400_000);
+      expect(opus56?.contextWindowTokens).toBe(1_000_000);
+      expect(opus56?.maxOutput).toBe(128_000);
+      expect(opus?.contextWindowTokens).toBe(1_000_000);
+      expect(opus?.maxOutput).toBe(128_000);
+      expect(astra?.contextWindowTokens).toBe(1_050_000);
     });
   });
 });

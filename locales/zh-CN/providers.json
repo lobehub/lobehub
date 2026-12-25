@@ -1,7 +1,6 @@
 {
   "ai21.description": "AI21 Labs 为企业构建基础模型和 AI 系统，加速生成式 AI 的落地应用。",
   "ai302.description": "302.AI 是一个按需付费的 AI 平台，提供丰富的 AI API 和在线 AI 应用目录。",
-  "modelpop.description": "ModelPop AI 是一个统一多模态 AI API 网关，通过单一美元按量付费 API Key 聚合前沿文本、生图与视频模型，且生图/视频失败任务自动 $0 退费。",
   "ai360.description": "360 AI 是来自 360 的模型与服务平台，提供如 360GPT2 Pro、360GPT Pro 和 360GPT Turbo 等自然语言处理模型，结合大参数规模与多模态能力，支持文本生成、语义理解、对话与代码处理，定价灵活，满足多样化需求。",
   "aihubmix.description": "AIHubMix 通过统一 API 提供多种 AI 模型的访问能力。",
   "akashchat.description": "Akash 是一个无需许可的云资源市场，与传统云提供商相比，其定价具有竞争力。",
@@ -47,6 +46,7 @@
   "minimax.description": "MiniMax 成立于 2021 年，致力于构建通用 AI，拥有多模态基础模型，包括万亿参数的 MoE 文本模型、语音模型与视觉模型，并推出海螺 AI 等应用。",
   "minimaxcodingplan.description": "MiniMax Token Plan 通过固定月费订阅方式访问 MiniMax 模型（包括 M4 和 M3.1 Flash）用于编程任务。",
   "mistral.description": "Mistral 提供先进的通用、专业与研究型模型，支持复杂推理、多语言任务与代码生成，具备函数调用能力以实现定制集成。",
+  "modelpop.description": "ModelPop AI 是一个统一多模态 AI API 网关，通过单一美元按量付费 API Key 聚合前沿文本、生图与视频模型，且生图/视频失败任务自动 $0 退费。",
   "modelscope.description": "ModelScope 是阿里云的模型即服务平台，提供丰富的 AI 模型与推理服务。",
   "moonshot.description": "Moonshot（北京月之暗面科技）推出多款 NLP 模型，适用于内容创作、科研、推荐与医疗分析等场景，具备强大的长文本与复杂生成能力。",
   "nebius.description": "Nebius 通过大规模 GPU 集群与垂直整合的云平台，为全球 AI 创新者提供高性能基础设施。",

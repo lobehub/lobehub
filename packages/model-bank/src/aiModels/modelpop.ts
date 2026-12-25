@@ -105,11 +105,11 @@ const modelpopChatModels: AIChatModelCard[] = [
       reasoning: true,
       vision: true,
     },
-    contextWindowTokens: 200_000,
+    contextWindowTokens: 1_000_000,
     displayName: 'Claude Opus 5',
     enabled: true,
     id: 'claude-opus-5',
-    maxOutput: 64_000,
+    maxOutput: 128_000,
     pricing: {
       units: [
         { name: 'textInput', rate: 1.55, strategy: 'fixed', unit: 'millionTokens' },
@@ -125,11 +125,11 @@ const modelpopChatModels: AIChatModelCard[] = [
       reasoning: true,
       vision: true,
     },
-    contextWindowTokens: 200_000,
+    contextWindowTokens: 1_000_000,
     displayName: 'Claude Sonnet 5',
     enabled: true,
     id: 'claude-sonnet-5',
-    maxOutput: 64_000,
+    maxOutput: 128_000,
     pricing: {
       units: [
         { name: 'textInput', rate: 0.62, strategy: 'fixed', unit: 'millionTokens' },
@@ -145,7 +145,7 @@ const modelpopChatModels: AIChatModelCard[] = [
       reasoning: true,
       vision: true,
     },
-    contextWindowTokens: 400_000,
+    contextWindowTokens: 1_050_000,
     displayName: 'GPT 6.2 Astra',
     enabled: true,
     id: 'gpt-6.2-astra',
@@ -165,7 +165,7 @@ const modelpopChatModels: AIChatModelCard[] = [
       reasoning: true,
       vision: true,
     },
-    contextWindowTokens: 400_000,
+    contextWindowTokens: 1_050_000,
     displayName: 'GPT 6.1 Terra',
     enabled: true,
     id: 'gpt-6.1-terra',
@@ -204,11 +204,11 @@ const modelpopChatModels: AIChatModelCard[] = [
       functionCall: true,
       reasoning: true,
     },
-    contextWindowTokens: 131_072,
+    contextWindowTokens: 1_000_000,
     displayName: 'DeepSeek V4.1 Flash',
     enabled: true,
     id: 'deepseek-v4.1-flash',
-    maxOutput: 65_536,
+    maxOutput: 384_000,
     pricing: {
       units: [
         { name: 'textInput', rate: 0.08, strategy: 'fixed', unit: 'millionTokens' },
@@ -224,11 +224,11 @@ const modelpopChatModels: AIChatModelCard[] = [
       reasoning: true,
       vision: true,
     },
-    contextWindowTokens: 256_000,
+    contextWindowTokens: 500_000,
     displayName: 'Grok 4.7',
     enabled: true,
     id: 'grok-4.7',
-    maxOutput: 65_536,
+    maxOutput: 500_000,
     pricing: {
       units: [
         { name: 'textInput', rate: 0.52, strategy: 'fixed', unit: 'millionTokens' },
