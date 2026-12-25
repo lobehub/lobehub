@@ -427,7 +427,11 @@ export class AgentDocumentsExecutionRuntime {
       }
     }
 
-    return { content: describeMissingDocument(id, reason), success: false };
+    return {
+      content: describeMissingDocument(id, reason),
+      ...(apiName === 'readDocument' && { state: { id, notFound: true } }),
+      success: false,
+    };
   }
 
   /** A failed lookup only costs the explanation; the document is missing either way. */

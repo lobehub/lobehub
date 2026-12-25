@@ -64,6 +64,23 @@ describe('RevokedDocumentResultFilter', () => {
     expect(withheld.messages[0].content).toBe(formatRevokedDocumentResult([live]));
   });
 
+  it('keeps the explanation of a read that found nothing', async () => {
+    const failed = {
+      ...readDocumentMessage('gone'),
+      content: 'Document not found: gone. It was deleted from your documents.',
+      pluginState: { id: 'gone', notFound: true },
+    };
+
+    expect(collectDocumentReads([failed])).toEqual([]);
+    expect((await run([failed], ['gone'])).messages[0].content).toBe(failed.content);
+
+    // An older result without the mark may hold the document text.
+    const unmarked = { ...failed, content: RULE, pluginState: undefined };
+    expect((await run([unmarked], ['gone'])).messages[0].content).toBe(
+      formatRevokedDocumentResult(['gone']),
+    );
+  });
+
   it('withholds a historical readKnowledge result of a deleted document', async () => {
     const result = await run(
       [

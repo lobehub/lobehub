@@ -70,6 +70,11 @@ export interface ReadDocumentState {
   /** @deprecated Written by older versions only; the document lives in the message body. */
   content?: string;
   id: string;
+  /**
+   * The read found nothing, so the message holds an explanation and no document text. Without this
+   * mark the result counts as one of a deleted document and is withheld from the model.
+   */
+  notFound?: boolean;
   /** The id the call gave, when it was a miscopied one and `id` is the document it meant. */
   requestedId?: string;
   title?: string;

@@ -72,7 +72,10 @@ const documentIdsOfRead = ({ apiName, arguments: rawArgs, identifier, state }: T
     }
   } else {
     // readDocument accepts the binding id as `id` or the backing id as `documentId`.
-    const { id: readId, requestedId } = resultState;
+    const { id: readId, notFound, requestedId } = resultState;
+    // Nothing was read: the message explains why, and the model needs that to go on. Results of
+    // older versions carry no mark and stay judged by their id.
+    if (notFound === true) return ids;
     for (const id of [args?.id, args?.documentId, readId]) {
       if (nonEmptyString(id)) ids.add(id);
     }
