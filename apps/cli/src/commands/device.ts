@@ -16,15 +16,23 @@ import {
   type ExecBridgeRelaySource,
   runExecStdioBridge,
 } from '../device/execBridge';
-import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
+import { handleExecSessionOpen } from '../device/execRelay';
 import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import {
+  getPoolHomeDir,
+  getPoolStatus,
+  pooledRemoteDeviceContext,
+  RbepPoolHost,
+  stopPoolHost,
+} from '../device/rbepPool';
 import {
   clearSessionDevice,
   isDeviceIdOmitted,
   readSessionDevice,
   writeSessionDevice,
 } from '../device/sessionDevice';
+import { cliVersion } from '../pkg';
 import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
@@ -683,7 +691,7 @@ export function registerDeviceCommand(program: Command) {
           return;
         }
         const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
-        const result = await runRemoteDeviceContext({
+        const result = await pooledRemoteDeviceContext({
           deviceId,
           gatewayUrl: gw.endpoint.url,
           path: targetPath,
@@ -701,4 +709,68 @@ export function registerDeviceCommand(program: Command) {
         if (rendered) process.stdout.write(rendered);
       },
     );
+
+  // ── _pool (hidden: local persistent RBEP connection pool host) ──
+
+  device
+    .command('_pool', { hidden: true })
+    .description('Internal: run the local RBEP connection pool host for `lh device`')
+    .action(async () => {
+      const host = new RbepPoolHost({
+        home: getPoolHomeDir(),
+        onIdle: () => process.exit(0),
+        version: cliVersion,
+      });
+      const started = await host.start();
+      if (!started) {
+        process.exit(0);
+        return;
+      }
+
+      const shutdown = () => {
+        void host.stop().finally(() => process.exit(0));
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+    });
+
+  // ── pool status | stop ────────────────────────────────
+
+  const poolCmd = device
+    .command('pool')
+    .description('Inspect or stop the local persistent RBEP connection pool');
+
+  poolCmd
+    .command('status')
+    .description('Show warm pooled RBEP sessions on this machine')
+    .option('--json', 'Output JSON')
+    .action(async (options: { json?: boolean }) => {
+      const status = await getPoolStatus();
+      if (options.json) {
+        outputJson(status ?? { running: false, sessions: [] });
+        return;
+      }
+      if (!status) {
+        console.log(pc.dim('RBEP connection pool is not running.'));
+        return;
+      }
+      console.log(
+        pc.bold(`RBEP Pool (pid ${status.pid}, ${status.sessions.length} warm session(s))`),
+      );
+      for (const s of status.sessions) {
+        const ws = s.workspaceId ? ` [ws:${s.workspaceId}]` : '';
+        console.log(
+          `  ${s.deviceId}${ws}  active=${s.activeOps}  idle=${Math.round(s.idleMs / 1000)}s`,
+        );
+      }
+    });
+
+  poolCmd
+    .command('stop')
+    .description('Stop the local RBEP connection pool and close warm sessions')
+    .action(async () => {
+      const stopped = await stopPoolHost();
+      if (stopped) log.info('Stopped local RBEP connection pool.');
+      else console.log(pc.dim('RBEP connection pool is not running.'));
+    });
 }
