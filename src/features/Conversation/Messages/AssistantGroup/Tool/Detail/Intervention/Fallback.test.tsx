@@ -191,12 +191,14 @@ describe('FallbackIntervention', () => {
         assistantGroupId="assistant-group-1"
         id="message-1"
         identifier="downstream-tool"
-        requestArgs="{}"
+        requestArgs={JSON.stringify({ description: 'Create a companies table', sql: 'CREATE …' })}
         toolCallId="tool-call-1"
       />,
     );
 
     expect(screen.getByText('Downstream tool → Run SQL')).toBeInTheDocument();
+    // The parameters are collapsed, so what the call does has to be on the card itself.
+    expect(screen.getByText('Create a companies table')).toBeInTheDocument();
   });
 
   it('shows the activation reason for activateTools interventions', () => {
