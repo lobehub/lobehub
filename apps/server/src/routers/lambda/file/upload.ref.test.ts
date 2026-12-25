@@ -119,10 +119,11 @@ describe('uploadRouter.createFile ref', () => {
     expect(storedRef()).toEqual({ type: 'message' });
   });
 
-  it('treats an upload that names no ref as library material', async () => {
+  it('treats an upload that names no ref as library material, marked as a guess', async () => {
     await caller().createFile(upload);
 
-    expect(storedRef()).toEqual({ type: 'library' });
+    // Lobot names no ref; the mark lets the message that sends the file claim it.
+    expect(storedRef()).toEqual({ defaulted: true, type: 'library' });
   });
 
   it('refuses a ref id, which only the server binds', async () => {
