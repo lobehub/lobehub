@@ -18,12 +18,9 @@ import {
 import { useInViewport } from 'ahooks';
 import {
   CloudIcon,
-  CpuIcon,
   EyeOffIcon,
+  GaugeIcon,
   GlobeIcon,
-  HardDriveIcon,
-  type LucideIcon,
-  MemoryStickIcon,
   MoreVerticalIcon,
   ScreenShareIcon,
   Share2Icon,
@@ -47,10 +44,12 @@ import {
   getDeviceCardViewState,
   removeConfirmDescKey,
 } from './deviceCardActions';
-import { formatPercent, usageLevel } from './DeviceHealth/format';
+import { formatPercent } from './DeviceHealth/format';
 import { USAGE_COLOR, useDeviceMetricSeries } from './DeviceHealth/shared';
 import { litSegments } from './DeviceHealth/UsageMeter';
 import { currentUsage } from './DeviceHealth/viewState';
+import { type LoadHint, loadHint } from './deviceLoadHint';
+import { formatLoadReadings } from './DeviceLoadMeter';
 import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
 import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
@@ -134,13 +133,13 @@ const styles = createStaticStyles(({ css }) => ({
     display: inline-flex;
     flex: none;
     flex-direction: row;
-    gap: 1px;
+    gap: 2px;
     align-items: center;
   `,
   loadSegment: css`
     width: 3px;
     height: 10px;
-    border-radius: 1px;
+    border-radius: 1.5px;
     background: ${cssVar.colorFillSecondary};
   `,
   // Presence dot leading the footer's status text, so "online" reads as one
@@ -153,54 +152,43 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-interface LoadMetricBarItem {
-  icon: LucideIcon;
-  key: 'cpu' | 'disk' | 'memory';
-  label: string;
-  value: number;
-}
-
 const CARD_LOAD_SEGMENTS = 10;
 
-const HorizontalLoadBars = memo<{
-  items: LoadMetricBarItem[];
+const SingleLoadBar = memo<{
+  hint: LoadHint;
   tooltip: string;
-}>(({ items, tooltip }) => (
-  <Tooltip title={tooltip}>
-    <Flexbox
-      horizontal
-      align={'center'}
-      aria-label={tooltip}
-      gap={12}
-      role={'img'}
-      style={{ flex: 'none' }}
-    >
-      {items.map(({ icon, key, value }) => {
-        const level = usageLevel(value) ?? 'normal';
-        const lit = litSegments(value, CARD_LOAD_SEGMENTS);
-        const color = USAGE_COLOR[level];
-        const iconColor = level === 'normal' ? cssVar.colorTextTertiary : color;
+}>(({ hint, tooltip }) => {
+  const peak = Math.max(...hint.readings.map((r) => r.value));
+  const lit = litSegments(peak, CARD_LOAD_SEGMENTS);
+  const color = USAGE_COLOR[hint.level];
+  const iconColor = hint.level === 'normal' ? cssVar.colorTextTertiary : color;
 
-        return (
-          <Flexbox horizontal align={'center'} gap={5} key={key} style={{ flex: 'none' }}>
-            <Icon icon={icon} size={ICON_SIZE.xs} style={{ color: iconColor }} />
-            <span className={styles.loadBar}>
-              {Array.from({ length: CARD_LOAD_SEGMENTS }, (_, i) => (
-                <span
-                  className={styles.loadSegment}
-                  key={i}
-                  style={i < lit ? { background: color } : undefined}
-                />
-              ))}
-            </span>
-          </Flexbox>
-        );
-      })}
-    </Flexbox>
-  </Tooltip>
-));
+  return (
+    <Tooltip title={tooltip}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        aria-label={tooltip}
+        gap={6}
+        role={'img'}
+        style={{ flex: 'none' }}
+      >
+        <Icon icon={GaugeIcon} size={ICON_SIZE.xs} style={{ color: iconColor }} />
+        <span className={styles.loadBar}>
+          {Array.from({ length: CARD_LOAD_SEGMENTS }, (_, i) => (
+            <span
+              className={styles.loadSegment}
+              key={i}
+              style={i < lit ? { background: color } : undefined}
+            />
+          ))}
+        </span>
+      </Flexbox>
+    </Tooltip>
+  );
+});
 
-HorizontalLoadBars.displayName = 'DeviceCardHorizontalLoadBars';
+SingleLoadBar.displayName = 'DeviceCardSingleLoadBar';
 
 interface DeviceCardProps {
   device: DeviceListItem;
@@ -239,42 +227,15 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
 
   const freshUsage = online && !managedStatus ? currentUsage(data) : null;
   const freshDiskPercent = freshUsage ? (data?.points.at(-1)?.diskPercent ?? null) : null;
-  const loadItems: LoadMetricBarItem[] = [];
-  if (freshUsage) {
-    if (freshUsage.cpuPercent !== null) {
-      loadItems.push({
-        icon: CpuIcon,
-        key: 'cpu',
-        label: t('devices.health.cpu'),
-        value: freshUsage.cpuPercent,
-      });
-    }
-    if (freshUsage.memoryPercent !== null) {
-      loadItems.push({
-        icon: MemoryStickIcon,
-        key: 'memory',
-        label: t('devices.health.memory'),
-        value: freshUsage.memoryPercent,
-      });
-    }
-    if (freshDiskPercent !== null) {
-      loadItems.push({
-        icon: HardDriveIcon,
-        key: 'disk',
-        label: t('devices.health.disk'),
-        value: freshDiskPercent,
-      });
-    }
-  }
-  const loadTooltip =
-    loadItems.length > 0
-      ? [
-          ...loadItems.map(({ label, value }) => `${label} ${formatPercent(value)}`),
-          ...(freshUsage?.loadPercent !== null && freshUsage?.loadPercent !== undefined
-            ? [`${t('devices.health.loadShort')} ${formatPercent(freshUsage.loadPercent)}`]
-            : []),
-        ].join(' · ')
-      : undefined;
+  const overallLoad = loadHint(freshUsage);
+  const loadTooltip = overallLoad
+    ? [
+        formatLoadReadings(overallLoad.readings, (key) => t(key)),
+        ...(freshDiskPercent !== null
+          ? [`${t('devices.health.disk')} ${formatPercent(freshDiskPercent)}`]
+          : []),
+      ].join(' · ')
+    : undefined;
 
   // Rendered inline (not as a dot tooltip): "when was this machine last
   // reachable" is the answer needed to pick between rows, and hover can't
@@ -575,7 +536,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
             className={styles.presence}
             style={{ background: presenceDotColor(managedStatus, online) }}
           />
-          {!isManaged && !managedStatus && online && loadItems.length > 0 ? (
+          {!isManaged && !managedStatus && online && overallLoad ? (
             <Tooltip title={activityText}>
               <Text ellipsis fontSize={13} style={{ minWidth: 0 }} type={'secondary'}>
                 {channels.length > 1
@@ -596,9 +557,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
             </Text>
           )}
         </Flexbox>
-        {loadItems.length > 0 && loadTooltip && (
-          <HorizontalLoadBars items={loadItems} tooltip={loadTooltip} />
-        )}
+        {overallLoad && loadTooltip && <SingleLoadBar hint={overallLoad} tooltip={loadTooltip} />}
       </Flexbox>
     </div>
   );
