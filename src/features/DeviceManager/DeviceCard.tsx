@@ -46,9 +46,11 @@ import {
   getDeviceCardViewState,
   removeConfirmDescKey,
 } from './deviceCardActions';
-import { useDeviceMetricSeries } from './DeviceHealth/shared';
+import { USAGE_COLOR, useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
-import { latestUsageView } from './DeviceHealth/viewState';
+import { currentUsage, latestUsageView } from './DeviceHealth/viewState';
+import { loadHint } from './deviceLoadHint';
+import DeviceLoadMeter, { type DeviceLoad, formatLoadReadings } from './DeviceLoadMeter';
 import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
 import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
@@ -176,15 +178,17 @@ interface DeviceCardProps {
 }
 
 const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpen }) => {
-  // Cards are not virtualized; only own-device cards on screen poll usage meters.
-  // Managed cloud cards use a flat summary layout without per-card live meters.
+  // Cards are not virtualized; only visible own-device cards and running
+  // managed cloud cards poll live metrics (sleeping cloud hosts stay silent).
   const isManaged = isManagedCloudDevice(device);
+  const channels = device.channels ?? [];
+  const online = channels.length > 0;
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
   const { data, error } = useDeviceMetricSeries(
     device.deviceId,
     device.scope,
-    !!inViewport && !isManaged,
+    !!inViewport && (!isManaged || online),
   );
   const { t } = useTranslation('setting');
   const { t: tCommon } = useTranslation('common');
@@ -196,10 +200,24 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
 
   const isFallback = device.identitySource === 'fallback';
   const managedStatus = getManagedDeviceStatus(device);
-  // Online when the device has at least one live connection in `device.channels`.
-  const channels = device.channels ?? [];
-  const online = channels.length > 0;
   const usage = latestUsageView({ data, error });
+  const managedLoadHint =
+    isManaged && online && !managedStatus ? loadHint(currentUsage(data)) : null;
+  const managedLoad: DeviceLoad | null = managedLoadHint
+    ? {
+        hint: managedLoadHint,
+        summary: formatLoadReadings(managedLoadHint.readings, (key) => t(key)),
+      }
+    : null;
+  const managedInlineReadings = managedLoadHint
+    ? managedLoadHint.readings.filter((r) => r.metric === 'cpu' || r.metric === 'memory')
+    : [];
+  const managedLoadInline = managedLoadHint
+    ? formatLoadReadings(
+        managedInlineReadings.length > 0 ? managedInlineReadings : managedLoadHint.readings,
+        (key) => t(key),
+      )
+    : undefined;
   const { displayName, hasDistinctHostname, healthVariant, runningTopicsReachable } =
     getDeviceCardViewState({
       device,
@@ -550,23 +568,52 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
         horizontal
         align={'center'}
         className={cx(styles.footer, isManaged && styles.footerCompact)}
-        gap={8}
+        gap={12}
+        justify={'space-between'}
       >
-        <span
-          aria-hidden
-          className={styles.presence}
-          style={{ background: presenceDotColor(managedStatus, online) }}
-        />
-        <Text
-          ellipsis
-          fontSize={13}
-          style={{ minWidth: 0 }}
-          type={managedStatus === 'failed' ? 'danger' : 'secondary'}
-        >
-          {isManaged && !managedStatus && online
-            ? t('devices.managed.status.running')
-            : activityText}
-        </Text>
+        <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
+          <span
+            aria-hidden
+            className={styles.presence}
+            style={{ background: presenceDotColor(managedStatus, online) }}
+          />
+          <Text
+            ellipsis
+            fontSize={13}
+            style={{ minWidth: 0 }}
+            type={managedStatus === 'failed' ? 'danger' : 'secondary'}
+          >
+            {isManaged && !managedStatus && online
+              ? t('devices.managed.status.running')
+              : activityText}
+          </Text>
+        </Flexbox>
+        {managedLoad && managedLoadInline && (
+          <Tooltip title={managedLoad.summary}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              gap={6}
+              style={{ flex: 'none', maxWidth: '65%', minWidth: 0 }}
+            >
+              <DeviceLoadMeter load={managedLoad} />
+              <Text
+                ellipsis
+                fontSize={12}
+                type={'secondary'}
+                style={{
+                  color:
+                    managedLoad.hint.level === 'normal'
+                      ? undefined
+                      : USAGE_COLOR[managedLoad.hint.level],
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {managedLoadInline}
+              </Text>
+            </Flexbox>
+          </Tooltip>
+        )}
       </Flexbox>
     </div>
   );
