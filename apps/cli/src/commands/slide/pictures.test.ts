@@ -68,8 +68,10 @@ describe('uploadPictures', () => {
     expect(await uploadPictures(`${html}<img src="logo.png">`, folder, upload)).toBe(
       `${html}<img src="file_logo">`,
     );
-    const css = '/* background:url(gone.png) */ p{color:red}';
-    expect(await uploadPictures(css, folder, upload, 'css')).toBe(css);
+    const css = `/* background:url(gone.png) */ p::after{content:"Use url(gone.png)"}`;
+    expect(
+      await uploadPictures(`${css} p{background:url("logo.png")}`, folder, upload, 'css'),
+    ).toBe(`${css} p{background:url(file_logo)}`);
   });
 
   it('takes absolute paths', async () => {

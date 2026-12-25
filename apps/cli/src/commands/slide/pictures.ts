@@ -9,8 +9,9 @@ const PARTS =
   /<!--.*?-->|(<style\b[^>]*>)(.*?)(<\/style\s*>)|<([a-z][^\s/>]*)(?:[^"'>]|"[^"]*"|'[^']*')*>/gis;
 /** One attribute after another, so that a `src=` inside of a value is none. */
 const ATTRIBUTE = /(\s)([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
-/** A comment, which is left alone, or a picture. */
-const CSS_PICTURE = /\/\*.*?\*\/|\burl\(\s*(["']?)(.*?)\1\s*\)/gis;
+/** A comment or a text, which are left alone, or a picture. */
+const CSS_PICTURE =
+  /\/\*.*?\*\/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\burl\(\s*(["']?)(.*?)\1\s*\)/gis;
 /** What a slide takes as it is (a file id, a reference inside the page) or refuses itself. */
 const NOT_LOCAL = /^(?:file_[\w-]+$|#|\/\/|[a-z][a-z\d+.-]+:|\{\{)/i;
 
