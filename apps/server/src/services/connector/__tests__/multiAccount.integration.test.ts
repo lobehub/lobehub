@@ -154,7 +154,7 @@ describe('OAuth account routing over real HTTP and database', () => {
             redirectUri,
             scopes,
             state: 'fixture-state',
-            prompt: 'select_account',
+            promptCandidates: ['select_account'],
           });
           const url = new URL(authorizationUrl);
           url.searchParams.set('account', account);

@@ -1,6 +1,5 @@
 'use client';
 
-import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { ChannelRunTopic } from '@lobechat/types';
 import { Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -17,6 +16,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useChatStore } from '@/store/chat';
 
+import { channelRunTopicUrl } from './channelRunTopicUrl';
 import RequesterAvatar from './RequesterAvatar';
 
 /** Where a run was asked: `# channel › thread`, or the Thread alone under its Channel's group. */
@@ -53,8 +53,7 @@ const ChannelRunTopicItem = memo<ChannelRunTopicItemProps>(({ agentId, showChann
   const navigate = useWorkspaceAwareNavigate();
   const workspaceSlug = useActiveWorkspaceSlug();
 
-  // Opens at the Agent's topic URL, beside the same sidebar as its own topics.
-  const path = AGENT_CHAT_TOPIC_URL(agentId, topic.id);
+  const path = channelRunTopicUrl(agentId, topic);
   const requesterName = topic.requester?.name || t('channelRunTopics.unknownRequester');
   const title = channelRunTopicTitle(topic) || t('channelRunTopics.untitled');
   const place = channelRunTopicPlace(topic, !!showChannel);
