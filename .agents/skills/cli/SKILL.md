@@ -66,6 +66,7 @@ apps/cli/src/
 │   ├── search.ts             # Global search
 │   ├── session-group.ts      # Agent session group management
 │   ├── skill.ts              # Agent skill management
+│   ├── slide/                # PowerPoint decks edited on the server (not on every deployment)
 │   ├── status.ts             # Gateway connectivity check
 │   ├── task/                 # Agent task management (assignees, checkpoints, deps, review)
 │   ├── thread.ts             # Message thread management
@@ -126,6 +127,7 @@ apps/cli/src/
 | `lh migrate`       | -     | Import data from external tools (OpenClaw, ChatGPT, Claude, etc.)                   |
 | `lh bot`           | -     | Manage bot integrations (channels, access policies, messengers)                     |
 | `lh skill`         | -     | Skill CRUD + import (GitHub/URL/market)                                             |
+| `lh slide`         | -     | PowerPoint decks: create, import, edit in place, view as pictures, download         |
 | `lh model`         | -     | Model CRUD, toggle, batch-toggle, clear                                             |
 | `lh provider`      | -     | Provider CRUD, config, test, toggle                                                 |
 | `lh search`        | -     | Global search across all types                                                      |
