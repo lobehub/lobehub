@@ -243,6 +243,44 @@ describe('SkillSync', () => {
     expect(await laptop.read('project/skills/dc/SKILL.md')).toContain('v1');
   });
 
+  it.each(['its name', 'its folder'])(
+    'leaves a project alone after its link is removed, when it was pushed by %s',
+    async (by) => {
+      const laptop = await computer();
+      const project = laptop.at('project/skills/dc');
+      await laptop.write('project/skills/dc/SKILL.md', skillMd('dc', 'v1'));
+      await mkdir(laptop.at('.claude/skills'), { recursive: true });
+      await symlink(project, laptop.at('.claude/skills/dc'));
+      await laptop.sync.push({ names: [by === 'its name' ? 'dc' : project] });
+
+      await rm(laptop.at('.claude/skills/dc'));
+      library.edit('skill-1', { [SKILL_MD]: skillMd('dc', 'v2') });
+
+      expect(await laptop.states()).toEqual({ dc: 'missing-locally' });
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'skipped' }]);
+      // Asking for it installs a copy of its own.
+      expect(await laptop.sync.pull({ force: true, names: ['dc'] })).toMatchObject([
+        { action: 'pulled' },
+      ]);
+      expect(await laptop.read('.agents/skills/dc/SKILL.md')).toContain('v2');
+      expect(await laptop.read('project/skills/dc/SKILL.md')).toContain('v1');
+    },
+  );
+
+  it('does not write an edit of another copy into the project', async () => {
+    const laptop = await computer();
+    await laptop.write('project/skills/dc/SKILL.md', skillMd('dc', 'v1'));
+    await mkdir(laptop.at('.claude/skills'), { recursive: true });
+    await symlink(laptop.at('project/skills/dc'), laptop.at('.claude/skills/dc'));
+    await laptop.sync.push({ names: ['dc'] });
+    await laptop.write('.agents/skills/dc/SKILL.md', skillMd('dc', 'v1'));
+    await laptop.sync.sync();
+
+    await laptop.write('.agents/skills/dc/SKILL.md', skillMd('dc', 'v2'));
+    expect(await laptop.sync.sync()).toMatchObject([{ action: 'pushed', version: 2 }]);
+    expect(await laptop.read('project/skills/dc/SKILL.md')).toContain('v1');
+  });
+
   it('leaves out what Claude Code downloads itself, and counts a linked skill once', async () => {
     const laptop = await computer();
     await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));

@@ -52,7 +52,7 @@ const STATE_LABEL: Record<SkillState, string> = {
   'duplicate': 'several folders, one name',
   'local-changes': 'changed here (push)',
   'local-only': 'only on this computer',
-  'missing-locally': 'folder removed here',
+  'missing-locally': 'removed from this computer',
   'synced': 'in sync',
   'unreadable': 'cannot be read',
 };
@@ -65,7 +65,7 @@ const shortPath = (dir: string) => {
 
 const folderCell = ({ copies = [], duplicates, local, record }: SkillEntry) => {
   if (duplicates) return duplicates.map(shortPath).join(', ');
-  if (!local) return record ? shortPath(record.dir) : '';
+  if (!local) return record && !record.external ? shortPath(record.dir) : '';
   const target = local.linkTarget ? ` → ${shortPath(local.linkTarget)}` : '';
   return [shortPath(local.dir) + target, ...copies.map(({ dir }) => shortPath(dir))].join(', ');
 };

@@ -31,7 +31,7 @@ export type SkillState =
   | 'conflict'
   | 'local-only'
   | 'cloud-only'
-  /** Linked, and its folder is gone. */
+  /** Linked, and its folder, or the link that installed it, is gone. */
   | 'missing-locally'
   /** Linked, and no longer in the library. */
   | 'deleted-in-cloud'
@@ -116,11 +116,14 @@ export class SkillSync {
     const records = this.options.state.list();
 
     const locals = new Map(scanned.map((skill) => [skill.realDir, skill]));
-    for (const skill of extra) locals.set(skill.realDir, skill);
+    // One that is installed too keeps what the scan knows, such as being a link.
+    for (const skill of extra) if (!locals.has(skill.realDir)) locals.set(skill.realDir, skill);
     // A folder outside the usual places stays linked once it was pushed by its path.
     const linkedDirs = new Set(records.flatMap(({ copies = [], dir }) => [dir, ...copies]));
+    // One that was a link does not: without the link it is no longer installed.
+    const external = new Set(records.flatMap((record) => (record.external ? record.dir : [])));
     for (const dir of linkedDirs) {
-      if (locals.has(dir) || !existsSync(path.join(dir, SKILL_MD))) continue;
+      if (locals.has(dir) || external.has(dir) || !existsSync(path.join(dir, SKILL_MD))) continue;
       const skill = await openLocalSkill(dir).catch(() => undefined);
       if (skill) locals.set(dir, skill);
     }
@@ -206,7 +209,9 @@ export class SkillSync {
       const print = prints.get(local);
       const copies = all.filter(
         (skill) =>
-          skill !== local && [print, record.fingerprint].includes(prints.get(skill) as string),
+          skill !== local &&
+          !skill.linkTarget &&
+          [print, record.fingerprint].includes(prints.get(skill) as string),
       );
       const changedHere = print !== record.fingerprint;
       if (!remote) return { copies, local, state: 'deleted-in-cloud' };
@@ -346,7 +351,7 @@ export class SkillSync {
       );
       if (record && record.id !== result.id) this.options.state.remove(record.id);
       const { copies, problem } = await this.updateCopies(entry, files);
-      this.remember(result, local.realDir, fingerprint(files), copies);
+      this.remember(result, local, fingerprint(files), copies);
       return {
         action: result.status === 'unchanged' ? 'unchanged' : 'pushed',
         dir,
@@ -409,7 +414,8 @@ export class SkillSync {
     if (!local) await linkIntoClaude(this.options.home, dir);
     const { copies, problem } = await this.updateCopies(entry, fetched.files);
     // A folder beside the linked one joins it by content on the next run.
-    if (!entry.shadows) this.remember(fetched, dir, fingerprint(fetched.files), copies);
+    if (!entry.shadows)
+      this.remember(fetched, { realDir: dir }, fingerprint(fetched.files), copies);
     return { action: 'pulled', backup, dir, name, reason: problem, version: fetched.version };
   };
 
@@ -431,7 +437,11 @@ export class SkillSync {
           return this.pushOne(entry, request, false);
         }
         case 'missing-locally': {
-          return { action: 'skipped', name: entry.name, reason: 'Its folder was removed here' };
+          return {
+            action: 'skipped',
+            name: entry.name,
+            reason: 'It was removed from this computer',
+          };
         }
         case 'deleted-in-cloud': {
           return {
@@ -487,7 +497,7 @@ export class SkillSync {
     const linked = record ? [record.dir, ...(record.copies ?? [])] : [];
     const sameDirs = dirs.length === linked.length && dirs.every((dir) => linked.includes(dir));
     if (!dryRun && !shadows && !sameDirs)
-      this.remember(remote!, dirs[0], await localFingerprint(local!), dirs.slice(1));
+      this.remember(remote!, local!, await localFingerprint(local!), dirs.slice(1));
     return { action: 'unchanged', dir: local!.dir, name, version: remote!.version };
   };
 
@@ -514,13 +524,14 @@ export class SkillSync {
 
   private remember = (
     { id, name, version }: RemotePackage | RemoteSkill,
-    dir: string,
+    { linkTarget, realDir }: Pick<LocalSkill, 'linkTarget' | 'realDir'>,
     print: string,
     copies: string[] = [],
   ) =>
     this.options.state.save({
       ...(copies.length > 0 && { copies }),
-      dir,
+      dir: realDir,
+      ...(linkTarget && { external: true }),
       fingerprint: print,
       id,
       name,

@@ -10,6 +10,8 @@ export interface SyncRecord {
   copies?: string[];
   /** The folder, with links resolved. */
   dir: string;
+  /** `dir` was installed through a link from elsewhere, such as a project: never written to. */
+  external?: boolean;
   /** `fingerprint` of the folder then: a different one now means local changes. */
   fingerprint: string;
   id: string;
