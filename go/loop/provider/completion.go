@@ -399,6 +399,15 @@ func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 	return nil
 }
 
+// isErrorCode reports a value that can name an error: old types are numbers.
+func isErrorCode(value any) bool {
+	switch value.(type) {
+	case string, float64:
+		return true
+	}
+	return false
+}
+
 // streamExecutionError is createStreamExecutionError: an error event as the
 // error LobeHub throws.
 func streamExecutionError(data any) *Failure {
@@ -426,14 +435,14 @@ func streamExecutionError(data any) *Failure {
 	if name, ok := record.Get("name").(string); ok {
 		failure.Name = name
 	}
-	kind, ok := record.Get("errorType").(string)
-	if !ok {
-		kind = js.AsString(record.Get("type"))
+	kind := record.Get("errorType")
+	if !isErrorCode(kind) {
+		kind = record.Get("type")
 	}
-	if !errorCodes().codes[kind] {
+	if !isErrorCode(kind) || !errorCodes().codes[js.String(kind)] {
 		return failure
 	}
-	failure.Type = kind
+	failure.Type = js.String(kind)
 	failure.Detail.Set("errorType", kind)
 	if body == nil && nested != nil {
 		body = js.Obj("error", nested)
