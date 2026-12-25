@@ -266,6 +266,12 @@ export interface ChannelMessagePostedFor {
  * with the requester as its sender.
  */
 export interface ChannelSharedAgentAccess {
+  /**
+   * The share let its creator and the Agent's editors read visitor conversations when this run was
+   * claimed, and told the visitor so. Absent on runs from before that notice or while it was off;
+   * access that rests on a default, or on editing the Agent, never reaches back to those.
+   */
+  creatorView?: true;
   ownerId: string;
   shareId: string;
   visitorScope?: AgentShareVisitorContext['visitorScope'];

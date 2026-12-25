@@ -16,9 +16,10 @@ export type AgentShareDeviceAccess = 'allowlist' | 'contacts' | 'everyone' | 'no
 
 export interface AgentShareConfig {
   /**
-   * Whether the creator may view visitor sessions/topics created against this
-   * share. Defaults to `false` — visitor conversations are private to the
-   * visitor unless the creator explicitly opts into oversight.
+   * The creator's own choice on whether they, and a Workspace Agent's editors,
+   * may read visitor conversations. Absent until they make one; read it through
+   * `canCreatorViewShareSessions`, which defaults to `true` while the owner pays
+   * and is always `false` when visitors pay.
    */
   allowCreatorViewSessions?: boolean;
   /**

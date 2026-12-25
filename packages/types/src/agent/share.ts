@@ -13,6 +13,16 @@ export type AgentShareVisibility = ShareVisibility | 'card';
 export const AGENT_SHARE_BILLING_MODES = ['owner', 'visitor'] as const;
 export type AgentShareBillingMode = (typeof AGENT_SHARE_BILLING_MODES)[number];
 
+/**
+ * Whether the share's creator (and, in a Workspace, the Agent's editors) may read visitor
+ * conversations. On by default while the owner pays for them; the creator can turn it off. A
+ * conversation its visitor pays for is the visitor's own, so no stored choice opens it.
+ */
+export const canCreatorViewShareSessions = (
+  config:
+    { allowCreatorViewSessions?: boolean; billingMode?: AgentShareBillingMode } | null | undefined,
+): boolean => config?.billingMode !== 'visitor' && (config?.allowCreatorViewSessions ?? true);
+
 /** A share that admits someone besides its owner: by link, or by an owner's card. */
 export const isLiveAgentShareVisibility = (visibility: string | null | undefined) =>
   visibility === 'link' || visibility === 'card';
@@ -93,7 +103,7 @@ export interface SharedAgentDeliveryStats {
  * an error mid-chat.
  */
 export interface SharedAgentTerms {
-  /** Whether the creator opted into reading visitor conversations. */
+  /** Whether the creator, and a Workspace Agent's editors, may read visitor conversations. */
   allowCreatorViewSessions: boolean;
   /**
    * Total upload space (bytes) the creator opened to visitor attachments on

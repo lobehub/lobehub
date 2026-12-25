@@ -315,6 +315,7 @@
   "scheduledStatusTip": "将于 {{time}} 运行",
   "searchPlaceholder": "搜索话题…",
   "searchResultEmpty": "暂无搜索结果",
+  "shareVisitorTopics.backToAgent": "返回助手",
   "shareVisitorTopics.backToShare": "返回分享",
   "shareVisitorTopics.empty": "还没有访客对话",
   "shareVisitorTopics.readOnly": "只读",

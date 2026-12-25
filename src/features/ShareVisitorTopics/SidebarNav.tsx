@@ -1,6 +1,6 @@
 'use client';
 
-import { AGENT_SHARE_VISITOR_TOPIC_URL } from '@lobechat/const';
+import { AGENT_CHAT_URL, AGENT_SHARE_VISITOR_TOPIC_URL } from '@lobechat/const';
 import type { ShareVisitorTopicGroup } from '@lobechat/types';
 import {
   AccordionHeader,
@@ -25,6 +25,7 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SideBarLayout from '@/features/NavPanel/SideBarLayout';
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
+import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
@@ -96,13 +97,15 @@ const VisitorGroup = ({
 
 /**
  * Replaces the Agent's topic sidebar on the visitors page: the visitors' run topics through the
- * share link, grouped by visitor, with the way back to the Share settings they were opened from.
+ * share link, grouped by visitor, with the way back to the Share settings they were opened from. An
+ * editor who cannot manage the Agent has no Share settings, so theirs leads back to the Agent.
  * Every visitor starts expanded; collapsing one is remembered while the page stays open.
  */
 const ShareVisitorSidebarNav = () => {
   const { t } = useTranslation('topic');
   const navigate = useWorkspaceAwareNavigate();
   const agentId = useActiveRouteParams().aid!;
+  const { canManageResource } = useResourceAccess('agent', agentId);
   const { error, groups, isLoading, mutate } = useShareVisitorTopicGroups(agentId);
   const { activeTopicId, activeVisitorId } = useActiveVisitorTopic(groups);
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -170,8 +173,18 @@ const ShareVisitorSidebarNav = () => {
               flex={1}
               icon={ChevronLeftIcon}
               style={{ textAlign: 'start' }}
-              title={t('shareVisitorTopics.backToShare')}
-              onClick={() => navigate(buildAgentProfileTabPath(agentId, 'share'))}
+              title={t(
+                canManageResource
+                  ? 'shareVisitorTopics.backToShare'
+                  : 'shareVisitorTopics.backToAgent',
+              )}
+              onClick={() =>
+                navigate(
+                  canManageResource
+                    ? buildAgentProfileTabPath(agentId, 'share')
+                    : AGENT_CHAT_URL(agentId),
+                )
+              }
             />
             <ToggleLeftPanelButton drawerOnly />
           </Flexbox>

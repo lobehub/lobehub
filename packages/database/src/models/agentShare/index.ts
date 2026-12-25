@@ -12,7 +12,11 @@ import type {
   AgentShareGrantSource,
   AgentShareVisibility,
 } from '@lobechat/types';
-import { normalizeBuiltinToolIdentifiers, normalizeShareToolGrants } from '@lobechat/types';
+import {
+  canCreatorViewShareSessions,
+  normalizeBuiltinToolIdentifiers,
+  normalizeShareToolGrants,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 
@@ -38,8 +42,11 @@ import {
 } from './personGrants';
 import { grantSourceAfterRevoke } from './requestGrantSource';
 
+/**
+ * `allowCreatorViewSessions` is deliberately not stored: absent means "the default for who pays"
+ * (`canCreatorViewShareSessions`), and a stored value is always the creator's own choice.
+ */
 const DEFAULT_AGENT_SHARE_CONFIG = {
-  allowCreatorViewSessions: false,
   allowReadMemory: false,
   demoCases: [],
   featuredWorkIds: [],
@@ -54,8 +61,7 @@ const DEFAULT_AGENT_SHARE_CONFIG = {
 const normalizeAgentShareConfig = (
   config: AgentShareConfig | null,
 ): NormalizedAgentShareConfig => ({
-  allowCreatorViewSessions:
-    config?.allowCreatorViewSessions ?? DEFAULT_AGENT_SHARE_CONFIG.allowCreatorViewSessions,
+  allowCreatorViewSessions: canCreatorViewShareSessions(config),
   allowReadMemory: config?.allowReadMemory ?? DEFAULT_AGENT_SHARE_CONFIG.allowReadMemory,
   autoGrantAgentTools: config?.autoGrantAgentTools,
   /** Left absent like `tipStyle`: readers take absent as `owner`. */

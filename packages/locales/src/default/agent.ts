@@ -1047,9 +1047,9 @@ export default {
   'share.settings.limits.monthlySpendLimitHint':
     'Visitor runs stop once this month’s spend on this agent reaches the cap. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitTipsHint':
-    'Caps what you pay for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
+    'The most you pay for visitor runs each month, reset on the 1st (UTC). Tips are used first and don’t count; 0 means tips only.',
   'share.settings.limits.monthlySpendLimitWorkspaceTipsHint':
-    'Caps what the workspace pays for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
+    'The most the workspace pays for visitor runs each month, reset on the 1st (UTC). Tips are used first and don’t count; 0 means tips only.',
   'share.settings.limits.monthlySpendLimitUnit': 'USD',
   'share.settings.limits.saved': 'Limits saved',
   'share.settings.limits.title': 'Limits',
@@ -1281,6 +1281,90 @@ export default {
   /** @deprecated See `share.settings.tools.onDemandDesc`. */
   'share.settings.tools.showOnDemand': 'Show on-demand tools',
   'share.settings.tools.title': 'Tools visitors can use',
+  'share.settings.billing.groupDesc': 'Who pays for visitors’ chats, and how far the cost can go.',
+  'share.settings.billing.modeOwnerHint': 'Charged to your account.',
+  'share.settings.billing.modeVisitorHint':
+    'Each visitor uses their own credits and is told so before sending a message.',
+  'share.settings.billing.modeWorkspaceHint':
+    'Charged to the workspace budget, not to any member’s own allowance.',
+  'share.settings.capabilities.groupDesc':
+    'Which of your tools, skills and memory the agent may use when it talks to visitors.',
+  'share.settings.capabilities.title': 'What visitors can use',
+  'share.settings.device.groupDesc':
+    'Whether visitors can have the agent read files and run commands on your machine. This is the riskiest setting, and it is off by default.',
+  'share.settings.link.edit': 'Change link',
+  'share.settings.link.open': 'Open',
+  'share.settings.link.pausedDesc':
+    'Visitors can’t open the link right now. The link and settings stay the same when you turn it back on.',
+  'share.settings.link.start': 'Start sharing',
+  'share.settings.link.startDesc':
+    'You get a link that anyone signed in can use to chat with this agent. Their usage is charged to your account, and you can change the limits and permissions at any time.',
+  'share.settings.link.startTitle': 'Share this agent',
+  'share.settings.link.startWorkspaceDesc':
+    'You get a link that anyone signed in can use to chat with this agent. Their usage is charged to the workspace budget, and you can change the limits and permissions at any time.',
+  'share.settings.link.statusOff': 'Paused',
+  'share.settings.link.statusOn': 'Sharing',
+  'share.settings.link.summary.owner':
+    'Anyone signed in with the link can use this agent. You pay, up to {{limit}} a month.',
+  'share.settings.link.summary.tipsOnly':
+    'Anyone signed in with the link can use this agent. Only visitors’ tips pay for it.',
+  'share.settings.link.summary.visitor':
+    'Anyone signed in with the link can use this agent. Each visitor pays for their own usage.',
+  'share.settings.link.summary.workspace':
+    'Anyone signed in with the link can use this agent. The workspace pays, up to {{limit}} a month.',
+  'share.settings.privacy.groupDesc': 'Who besides the visitor can read a visitor’s conversations.',
+  'share.settings.privacy.title': 'Conversation privacy',
+  'share.settings.privacy.viewSessions': 'Read visitor conversations',
+  'share.settings.privacy.viewSessionsHint':
+    'You can read what visitors discuss with this agent. Visitors are told before they start.',
+  'share.settings.privacy.viewSessionsOffHint': 'Only visitors can see their own conversations.',
+  'share.settings.privacy.viewSessionsWorkspaceHint':
+    'The creator and members who can edit this agent can read them. Visitors are told before they start.',
+  'share.settings.privacy.visitorPaid': 'Only visitors can see their conversations',
+  'share.settings.privacy.visitorPaidHint':
+    'Visitors pay for these conversations, so nobody else can read them.',
+  'share.settings.row.change': 'Change',
+  'share.settings.row.done': 'Close',
+  'share.settings.row.granted_one': '{{count}} open to visitors: {{names}}',
+  'share.settings.row.granted_other': '{{count}} open to visitors: {{names}}',
+  'share.settings.row.manage': 'Manage',
+  'share.settings.skills.grantedNone': 'None are open to visitors yet.',
+  'share.settings.skills.runNotice':
+    'Skills you open run under your account and follow their own instructions.',
+  'share.settings.tabs.settings': 'Settings',
+  'share.settings.tabs.visitors': 'Visitors',
+  'share.settings.tips.disabledHint':
+    'The button is hidden. Tips you already received keep paying for visitor runs.',
+  'share.settings.tools.deviceNever':
+    'Tools that could reach your device or local files are never listed here.',
+  'share.settings.tools.grantedNone': 'None are open yet, so visitors can only chat.',
+  'share.settings.usage.ofLimit': 'of {{limit}}',
+  'share.settings.usage.people': 'Visitors',
+  'share.settings.usage.uploadsOff': 'uploads off',
+  'share.settings.usage.visitorConversations': 'Conversations',
+  'share.settings.visitors.empty':
+    'Nobody has talked to this agent yet. Send the link above, and conversations will show up here.',
+  'share.settings.visitors.openSettings': 'Open settings',
+  'share.settings.visitors.readers': 'You can read these conversations.',
+  'share.settings.visitors.readersWorkspace':
+    'The creator and members who can edit this agent can read these.',
+  'share.settings.visitors.reviewSettings': 'Review settings',
+  'share.settings.visitors.title': 'Visitor conversations',
+  'share.settings.visitors.topicCount_one': '{{count}} conversation',
+  'share.settings.visitors.topicCount_other': '{{count}} conversations',
+  'share.settings.visitors.unlisted_one':
+    '{{count}} more conversation isn’t listed: when it started, its visitor wasn’t told that you could read it.',
+  'share.settings.visitors.unlisted_other':
+    '{{count}} more conversations aren’t listed: when they started, their visitors weren’t told that you could read them.',
+  'share.settings.visitors.viewAll': 'See all {{count}} visitors',
+  'share.settings.visitors.viewOff':
+    'Reading visitor conversations is off. Only visitors can see their own.',
+  'share.settings.visitors.visitorPaid':
+    'Conversations that visitors pay for are visible only to them.',
+  'share.visitor.privacyNoticeWorkspaceEditorsVisible':
+    'This topic runs in the workspace that owns this agent. Its creator and members who can edit the agent can read the messages, so don’t share sensitive information.',
+  'share.visitor.profile.terms.visibilityWorkspaceEditors':
+    'The creator and workspace members who can edit this agent can read your topics.',
   'share.settings.updateError': 'Could not save the change. Please try again.',
   'share.visitor.access.backHome': 'Back to home',
   'share.visitor.access.forbidden': "You don't have access to this shared agent.",
@@ -1317,7 +1401,7 @@ export default {
   'share.visitor.privacyNotice':
     'This topic runs on the creator’s account. Only you can see its messages.',
   'share.visitor.privacyNoticeCreatorVisible':
-    'This topic runs on the creator’s account. The creator has turned on topic access and may read its messages, so avoid sharing sensitive information.',
+    'This topic runs under the creator’s account. The creator can read the messages, so don’t share sensitive information.',
   'share.visitor.privacyNoticeWorkspace':
     'This topic runs in the owner workspace. Only you can see its messages.',
   'share.visitor.privacyNoticeWorkspaceCreatorVisible':
@@ -1360,7 +1444,7 @@ export default {
     'You can attach files; this agent has {{size}} of file storage for visitors.',
   'share.visitor.profile.terms.uploadsOff': 'Attachments are turned off.',
   'share.visitor.profile.terms.visibilityCreator':
-    'The creator has turned on topic access and may read the messages in your topics.',
+    'The creator can read the messages in your topics.',
   'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
   'share.visitor.profile.terms.visitorCredits':
     'Replies use your personal or workspace credits. Check which credits the conversation uses before sending.',

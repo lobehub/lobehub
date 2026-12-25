@@ -5,6 +5,7 @@ import {
   DEFAULT_AGENT_CHAT_CONFIG,
 } from '@lobechat/const';
 import {
+  canCreatorViewShareSessions,
   getOptedInPluginIds,
   type SharedAgentData,
   type SharedAgentDeliveryStats,
@@ -204,7 +205,7 @@ export const buildSharedAgentData = async (
     slug: share.shareConfig.slug ?? null,
     stats: { ...stats, ...deliveryStats, views: share.userViewCount },
     terms: {
-      allowCreatorViewSessions: share.shareConfig.allowCreatorViewSessions ?? false,
+      allowCreatorViewSessions: canCreatorViewShareSessions(share.shareConfig),
       maxFileStorage: share.shareConfig.maxFileStorage ?? AGENT_SHARE_DEFAULT_MAX_FILE_STORAGE,
       maxMessagesPerVisitor:
         share.shareConfig.maxMessagesPerVisitor ?? AGENT_SHARE_DEFAULT_MAX_MESSAGES_PER_VISITOR,

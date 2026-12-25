@@ -8,7 +8,7 @@ import {
 
 /** A value differing from each setting's default; a new setting needs one here. */
 const CHANGED: Required<AgentShareConfig> = {
-  allowCreatorViewSessions: true,
+  allowCreatorViewSessions: false,
   allowReadMemory: true,
   autoGrantAgentTools: true,
   billingMode: 'visitor',

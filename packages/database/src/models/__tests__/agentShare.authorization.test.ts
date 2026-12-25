@@ -80,7 +80,7 @@ describe('AgentShareModel authorization changes', () => {
       after: {
         capabilities: expect.objectContaining({ allowReadMemory: true }),
         deviceAccess: { deviceAccess: 'none', deviceAllowUserIds: [], shareId: share!.id },
-        disclosure: { allowCreatorViewSessions: false, shareId: share!.id },
+        disclosure: { allowCreatorViewSessions: true, shareId: share!.id },
         shareId: share!.id,
         visibility: 'link',
       },

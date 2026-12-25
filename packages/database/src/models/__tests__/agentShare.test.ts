@@ -74,7 +74,7 @@ describe('AgentShareModel', () => {
       expect(share).toMatchObject({
         agentId,
         shareConfig: {
-          allowCreatorViewSessions: false,
+          allowCreatorViewSessions: true,
           allowReadMemory: false,
           maxMessagesPerVisitor: 100,
           toolGrants: [],
@@ -422,7 +422,7 @@ describe('AgentShareModel', () => {
       const resolvedShare = await AgentShareModel.findByShareId(serverDB, legacyShare.id);
 
       expect(ownerShare?.shareConfig).toEqual({
-        allowCreatorViewSessions: false,
+        allowCreatorViewSessions: true,
         allowReadMemory: false,
         demoCases: [],
         deviceAccess: 'none',
@@ -468,6 +468,23 @@ describe('AgentShareModel', () => {
         declinedGrantIds: ['builtin-video-generation'],
         toolGrants: [{ identifier: 'builtin-calculator' }],
       });
+    });
+
+    it('lets the creator read visitor conversations unless they said no or visitors pay', async () => {
+      const share = await agentShareModel.create(agentId);
+      // Nothing is stored until the creator decides, so a stored value is always their choice.
+      const [stored] = await serverDB
+        .select({ config: agentShares.shareConfig })
+        .from(agentShares)
+        .where(eq(agentShares.id, share!.id));
+      expect(stored.config).not.toHaveProperty('allowCreatorViewSessions');
+
+      const reads = async (config: AgentShareConfig) =>
+        (await agentShareModel.updateConfig(agentId, config))?.shareConfig.allowCreatorViewSessions;
+      expect(await reads({ billingMode: 'visitor' })).toBe(false);
+      expect(await reads({ billingMode: 'owner' })).toBe(true);
+      expect(await reads({ allowCreatorViewSessions: false })).toBe(false);
+      expect(await reads({ allowCreatorViewSessions: true, billingMode: 'visitor' })).toBe(false);
     });
 
     it('reads and updates the complete config', async () => {

@@ -7,6 +7,7 @@ import type {
   AgentShareVisibilityAuthorizationSnapshot,
 } from '@lobechat/types';
 import {
+  canCreatorViewShareSessions,
   isLiveAgentShareVisibility,
   normalizeBuiltinToolIdentifiers,
   normalizeShareToolGrants,
@@ -33,7 +34,8 @@ export const AGENT_SHARE_SETTING_AUTHORIZATION_KIND = {
   allowCreatorViewSessions: 'agent_share.disclosure',
   allowReadMemory: 'agent_share.capabilities',
   autoGrantAgentTools: 'agent_share.capabilities',
-  billingMode: null,
+  // Who pays decides whether anyone but the visitor may read the conversation.
+  billingMode: 'agent_share.disclosure',
   declinedGrantIds: 'agent_share.capabilities',
   demoCases: null,
   deviceAccess: 'agent_share.device_access',
@@ -91,7 +93,7 @@ const capabilitiesSnapshot = (
 const disclosureSnapshot = (
   share: AgentShareAuthorizationState,
 ): AgentShareDisclosureAuthorizationSnapshot => ({
-  allowCreatorViewSessions: share.shareConfig?.allowCreatorViewSessions ?? false,
+  allowCreatorViewSessions: canCreatorViewShareSessions(share.shareConfig),
   shareId: share.id,
 });
 

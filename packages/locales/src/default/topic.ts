@@ -352,6 +352,7 @@ export default {
   'scheduledStatusTip': 'Scheduled to run at {{time}}.',
   'searchPlaceholder': 'Search topics...',
   'searchResultEmpty': 'No search results found.',
+  'shareVisitorTopics.backToAgent': 'Back to agent',
   'shareVisitorTopics.backToShare': 'Back to share',
   'shareVisitorTopics.empty': 'No visitor conversations yet',
   'shareVisitorTopics.readOnly': 'Read-only',
