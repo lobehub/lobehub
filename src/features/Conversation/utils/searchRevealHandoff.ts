@@ -22,12 +22,6 @@ type Listener = (topicId: string) => void;
 
 const handoffs = new Map<string, SearchRevealHandoff>();
 const listeners = new Set<Listener>();
-const activeTopicSearchPanes = new Set<string>();
-const activePaneListeners = new Set<() => void>();
-
-const notifyActivePaneListeners = () => {
-  for (const listener of activePaneListeners) listener();
-};
 
 const isExpired = (entry: SearchRevealHandoff, now: number) =>
   now - entry.createdAt > SEARCH_REVEAL_HANDOFF_TTL_MS;
@@ -77,31 +71,11 @@ export const clearSearchRevealHandoff = (topicId?: string): void => {
     return;
   }
   handoffs.clear();
-  activeTopicSearchPanes.clear();
 };
 
 export const subscribeSearchRevealHandoff = (listener: Listener): (() => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-  };
-};
-
-export const setTopicSearchPaneActive = (topicId: string, active: boolean): void => {
-  if (!topicId) return;
-  const changed = active
-    ? !activeTopicSearchPanes.has(topicId) && (activeTopicSearchPanes.add(topicId), true)
-    : activeTopicSearchPanes.delete(topicId);
-  if (!changed) return;
-  notifyActivePaneListeners();
-};
-
-export const isTopicSearchPaneActive = (topicId: string | undefined): boolean =>
-  Boolean(topicId && activeTopicSearchPanes.has(topicId));
-
-export const subscribeTopicSearchPaneActive = (listener: () => void): (() => void) => {
-  activePaneListeners.add(listener);
-  return () => {
-    activePaneListeners.delete(listener);
   };
 };
