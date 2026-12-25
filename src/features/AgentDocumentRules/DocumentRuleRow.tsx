@@ -77,20 +77,25 @@ const DocumentRuleRow = memo<DocumentRuleRowProps>(
           onChange={(value) => void update({ audience: value as AgentDocumentAudience })}
         />
         {mode === 'always' ? (
-          <InputNumber
-            aria-label={t('settingAgent.documentRules.column.maxTokens')}
-            controls={false}
-            disabled={disabled}
-            min={0}
-            placeholder={t('settingAgent.documentRules.maxTokens.unlimited')}
-            size={'small'}
-            style={{ width: '100%' }}
-            value={cap}
-            variant={'filled'}
-            onBlur={saveCap}
-            onChange={(value) => setCap(value === null ? null : Number(value))}
-            onPressEnter={saveCap}
-          />
+          <Flexbox horizontal align={'center'} gap={8}>
+            <span {...stylex.props(ruleTableStyles.narrowLabel)}>
+              {t('settingAgent.documentRules.column.maxTokens')}
+            </span>
+            <InputNumber
+              aria-label={t('settingAgent.documentRules.column.maxTokens')}
+              controls={false}
+              disabled={disabled}
+              min={0}
+              placeholder={t('settingAgent.documentRules.maxTokens.unlimited')}
+              size={'small'}
+              style={{ width: '100%' }}
+              value={cap}
+              variant={'filled'}
+              onBlur={saveCap}
+              onChange={(value) => setCap(value === null ? null : Number(value))}
+              onPressEnter={saveCap}
+            />
+          </Flexbox>
         ) : (
           <Text fontSize={12} type={'secondary'} {...stylex.props(ruleTableStyles.wideOnly)}>
             {t('settingAgent.documentRules.maxTokens.notApplicable')}

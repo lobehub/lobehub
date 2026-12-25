@@ -4,7 +4,7 @@ import type { AgentDocumentAudience } from '@lobechat/types';
 import { Button, Center, Empty, Flexbox, Icon, SearchBar, Skeleton, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronLeftIcon, FileTextIcon, SearchXIcon } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { Virtuoso } from 'react-virtuoso';
@@ -23,7 +23,7 @@ import {
 } from '@/store/agentDocument';
 
 import DocumentRuleRow from './DocumentRuleRow';
-import { filterRules, isConfigurable, LOAD_MODES, type LoadMode } from './filterRules';
+import { filterRules, isConfigurable, LOAD_MODES, type LoadMode, orderRules } from './filterRules';
 import { DOCUMENT_RULES_QUERY } from './navigation';
 import RuleColumnHeader from './RuleColumnHeader';
 import { ruleTableStyles } from './style';
@@ -52,7 +52,14 @@ const AgentDocumentRules = memo(() => {
   const [audience, setAudience] = useState<AgentDocumentAudience>();
   const { ref, scrollParent } = useClosestScrollParent();
 
-  const configurable = useMemo(() => documents?.filter(isConfigurable) ?? [], [documents]);
+  const shownIds = useRef<string[]>([]);
+  const configurable = useMemo(
+    () => orderRules(documents?.filter(isConfigurable) ?? [], shownIds.current),
+    [documents],
+  );
+  useEffect(() => {
+    shownIds.current = configurable.map(({ id }) => id);
+  }, [configurable]);
   const rows = useMemo(
     () => filterRules(configurable, { audience, keyword, mode }),
     [audience, configurable, keyword, mode],

@@ -26,6 +26,13 @@ export const ruleTableStyles = stylex.create({
     fontSize: '12px',
     paddingBlock: '8px',
   },
+  /** Names the cap where the header has no column for it. */
+  narrowLabel: {
+    color: cssVar.colorTextSecondary,
+    display: { 'default': 'none', '@container (max-width: 640px)': 'block' },
+    flex: 'none',
+    fontSize: '12px',
+  },
   row: {
     borderBlockStartColor: cssVar.colorFillSecondary,
     borderBlockStartStyle: 'solid',

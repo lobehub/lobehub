@@ -1,7 +1,7 @@
 import { PolicyLoad } from '@lobechat/agent-templates';
 import { describe, expect, it } from 'vitest';
 
-import { filterRules, isConfigurable } from './filterRules';
+import { filterRules, isConfigurable, orderRules } from './filterRules';
 
 const doc = (
   title: string,
@@ -28,6 +28,30 @@ describe('isConfigurable', () => {
   });
 });
 
+describe('orderRules', () => {
+  const row = (id: string, policyLoad: PolicyLoad = PolicyLoad.PROGRESSIVE) => ({ id, policyLoad });
+  const ids = (documents: ReturnType<typeof row>[], shown: string[] = []) =>
+    orderRules(documents, shown).map(({ id }) => id);
+
+  it('lists always-loaded documents first and keeps the order within each group', () => {
+    expect(
+      ids([row('a'), row('b', PolicyLoad.ALWAYS), row('c'), row('d', PolicyLoad.ALWAYS)]),
+    ).toEqual(['b', 'd', 'a', 'c']);
+  });
+
+  it('keeps rows in place after a save moved the document up in the list', () => {
+    expect(ids([row('c', PolicyLoad.ALWAYS), row('a'), row('b')], ['a', 'b', 'c'])).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+  });
+
+  it('puts documents that appear later above the rows on screen', () => {
+    expect(ids([row('new'), row('b'), row('a')], ['a', 'b'])).toEqual(['new', 'a', 'b']);
+  });
+});
+
 describe('filterRules', () => {
   const documents = [
     doc('Weekly report'),
@@ -37,15 +61,6 @@ describe('filterRules', () => {
   ];
   const titles = (filter: Parameters<typeof filterRules>[1]) =>
     filterRules(documents, filter).map(({ title }) => title);
-
-  it('lists always-loaded documents first and keeps the order within each group', () => {
-    expect(titles({ keyword: '' })).toEqual([
-      'Decisions',
-      'Glossary',
-      'Weekly report',
-      'Salary notes',
-    ]);
-  });
 
   it('combines the search with both column filters', () => {
     expect(titles({ audience: 'private', keyword: '' })).toEqual(['Decisions', 'Salary notes']);
