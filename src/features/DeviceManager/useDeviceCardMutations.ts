@@ -15,8 +15,7 @@ import { getDeviceActionErrorMessage } from './deviceActionError';
  */
 export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   const onError = (error: unknown) => toast.error(getDeviceActionErrorMessage(error));
-  const onSuccess = () => refreshDeviceList();
-  const onRemoveSuccess = () => {
+  const onQuotaAffectingSuccess = () => {
     void refreshDeviceList();
     void refreshOwnDeviceQuota();
   };
@@ -26,17 +25,17 @@ export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   // scope.
   const removePersonal = lambdaQuery.device.removeDevice.useMutation({
     onError,
-    onSuccess: onRemoveSuccess,
+    onSuccess: onQuotaAffectingSuccess,
   });
   const removeWorkspace = lambdaQuery.device.removeWorkspaceDevice.useMutation({
     onError,
-    onSuccess: onRemoveSuccess,
+    onSuccess: onQuotaAffectingSuccess,
   });
-  // Success feedback is the row itself moving to the other tab after the list
-  // refresh.
+  // Publishing a private workspace device takes a public quota slot, and
+  // pulling a public one back to private frees it — refresh the quota too.
   const setVisibility = lambdaQuery.device.setWorkspaceDeviceVisibility.useMutation({
     onError,
-    onSuccess,
+    onSuccess: onQuotaAffectingSuccess,
   });
 
   return {

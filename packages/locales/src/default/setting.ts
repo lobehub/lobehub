@@ -1099,19 +1099,25 @@ export default {
   'devices.ownQuota.gate.slotFreed':
     'Slot available ({{count}} / {{limit}}). You can connect your new device now.',
   'devices.ownQuota.gate.title': 'Device limit reached',
+  'devices.ownQuota.gate.workspaceCloudExemptHint':
+    'Cloud machines and private devices don’t count toward this limit; existing devices can still reconnect.',
   'devices.ownQuota.gate.workspaceDesc':
-    'This workspace plan includes up to {{limit}} own devices. Upgrade the workspace plan to connect more machines, or remove an unused device below to free a slot.',
+    'This workspace plan includes up to {{limit}} shared public devices (private devices are unlimited). Upgrade the workspace plan to share more machines, or make a public device private or remove one below to free a slot.',
   'devices.ownQuota.gate.workspaceOverDesc':
-    'This workspace plan includes up to {{limit}} own devices, and {{count}} are currently registered (existing devices stay connected). Upgrade the workspace plan to add more right away, or remove {{removeCount}} devices below to free a slot.',
-  'devices.ownQuota.gate.workspaceTitle': 'Workspace device limit reached',
+    'This workspace plan includes up to {{limit}} shared public devices, and {{count}} are currently published (existing devices stay connected; private devices are unlimited). Upgrade the workspace plan to share more machines right away, or remove {{removeCount}} public devices below to free a slot.',
+  'devices.ownQuota.gate.workspaceTitle': 'Workspace shared device limit reached',
   'devices.ownQuota.pillFullHint':
     'Device limit reached. Upgrade your plan or remove an unused device to free a slot.',
+  'devices.ownQuota.workspacePillFullHint':
+    'Shared public device limit reached (private devices are unlimited). Make a device private, remove one, or upgrade the workspace plan.',
+  'devices.ownQuota.workspacePillHint':
+    '{{count}} of {{limit}} shared public devices used (private devices don’t count toward this limit)',
   'devices.ownQuota.usage': 'Your devices: {{count}} of {{limit}}',
-  'devices.ownQuota.workspaceUsage': 'Workspace devices: {{count}} of {{limit}}',
+  'devices.ownQuota.workspaceUsage': 'Shared workspace devices: {{count}} of {{limit}}',
   'devices.errors.ownDeviceLimitReached':
     'Your plan allows {{limit}} devices and all are in use. Remove a device you no longer use, or upgrade your plan.',
   'devices.errors.workspaceDeviceLimitReached':
-    "This workspace's plan allows {{limit}} devices and all are in use. Remove a device from the workspace, or upgrade the workspace plan.",
+    "This workspace's plan allows {{limit}} shared public devices and all are in use. Make a device private, remove one, or upgrade the workspace plan.",
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',

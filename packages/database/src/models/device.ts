@@ -339,18 +339,20 @@ export class DeviceModel {
   };
 
   /**
-   * Own devices (managed cloud devices excluded) in the pool a registration of
-   * `deviceId` writes to: the caller's personal devices, or every device of
-   * `workspaceId` whoever enrolled it and whatever its visibility. `registered`
-   * tells whether `deviceId` already holds a row there, so a re-registration
-   * never needs a new slot.
+   * Own devices (managed cloud devices excluded) in the pool a registration or
+   * publish of `deviceId` writes to: the caller's personal devices, or the
+   * collaborative PUBLIC devices of `workspaceId` (private workspace devices do
+   * not count against the workspace cap). `registered` tells whether `deviceId`
+   * already holds a counted slot in that pool, so re-registering an existing
+   * personal or already-public workspace device never needs a new slot, while
+   * publishing a private workspace device checks room before taking one.
    */
   countOwnDevices = async (
     deviceId: string,
     workspaceId?: string,
   ): Promise<{ count: number; registered: boolean }> => {
     const pool = workspaceId
-      ? eq(devices.workspaceId, workspaceId)
+      ? and(eq(devices.workspaceId, workspaceId), eq(devices.visibility, 'public'))
       : and(eq(devices.userId, this.userId), isNull(devices.workspaceId));
     const [row] = await this.db
       .select({
