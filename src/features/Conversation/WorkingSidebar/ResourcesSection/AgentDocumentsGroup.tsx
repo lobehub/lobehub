@@ -659,6 +659,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       handleDragStart: handleOwnedSkillDragStart,
       isOwned,
       openDetail: openOwnedSkill,
+      prefetchOnHover: prefetchOwnedSkill,
       renderExtra: renderOwnedSkillExtra,
       selectSkill: selectOwnedSkill,
     } = ownedRows;
@@ -736,7 +737,9 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     if (!agentId) return null;
 
-    if (isLoading) {
+    // The Skills tab only merges document skills into its list, so it shows the
+    // skills it already has rather than waiting for the whole document list.
+    if (isLoading && activeFilter !== 'skills') {
       if (compact) return <SkeletonList compact rows={6} />;
       return (
         <Center flex={1} paddingBlock={24}>
@@ -788,6 +791,8 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
             onSelectSkill={selectMergedAgentSkill}
             onSkillContextMenu={handleMergedAgentSkillContextMenu}
             onSkillDragStart={handleMergedAgentSkillDragStart}
+            // In the chat a click picks the skill for the composer instead of opening it.
+            onSkillHover={resolvedOpenMode === 'route' ? prefetchOwnedSkill : undefined}
           />
         )}
         {!!ownedSkillsError && (
@@ -817,7 +822,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       const hasUser = userSkillItems.length > 0;
       const otherCount = (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
       const activeCount = (hasAgent ? 1 : 0) + otherCount;
-      const isAgentLoading = isOwnedSkillsLoading;
+      const isAgentLoading = isOwnedSkillsLoading || isLoading;
       const isOtherLoading = showProjectSkills && isProjectSkillsLoading;
 
       const loadingOrEmpty = (loading: boolean, emptyText: string) => {

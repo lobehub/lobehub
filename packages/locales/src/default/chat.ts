@@ -380,7 +380,6 @@ export default {
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
   'agentOwnedSkill.action.delete': 'Delete',
-  'agentOwnedSkill.action.details': 'View details',
   'agentOwnedSkill.action.more': 'More actions',
   'agentOwnedSkill.action.preview': 'Preview',
   'agentOwnedSkill.action.promote': 'Add to library',

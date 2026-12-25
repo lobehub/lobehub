@@ -1,6 +1,6 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
 import type React from 'react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import {
   type AgentOwnedSkillRef,
@@ -16,6 +16,9 @@ import {
 } from '@/store/agentOwnedSkill';
 
 import { useSelectSkill } from './useSelectSkill';
+
+/** How long the pointer rests on a row before its skill is read ahead of the click. */
+const SKILL_HOVER_PREFETCH_DELAY = 100;
 
 /**
  * The skills this agent owns in the skill registry: not part of the user's
@@ -57,9 +60,9 @@ interface AgentOwnedSkillRowsOptions {
 /**
  * Row behaviour for the agent's own registry skills when they share one list
  * with its document skills: click selects into the composer by the registry
- * identifier, the name carries the version, the trailing slot a preview button and a menu, and the menu or
- * a right-click opens the detail or promotes the skill. `isOwned` tells the
- * host which rows these handlers are for.
+ * identifier, the name carries the version, the trailing slot a preview button
+ * and a menu, and the menu or a right-click promotes or deletes the skill.
+ * `isOwned` tells the host which rows these handlers are for.
  */
 export const useAgentOwnedSkillRows = ({
   agentId,
@@ -88,6 +91,21 @@ export const useAgentOwnedSkillRows = ({
     [getIdentifier],
   );
 
+  // Warms the skill the pointer rests on; sweeping across the list reads nothing.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  const prefetchOnHover = useCallback(
+    (item: SkillListItem) => {
+      clearTimeout(hoverTimer.current);
+      if (!byId.has(item.id)) return;
+      hoverTimer.current = setTimeout(
+        () => void agentOwnedSkillActions.prefetchSkillDetail({ agentId, skillId: item.id }),
+        SKILL_HOVER_PREFETCH_DELAY,
+      );
+    },
+    [agentId, byId],
+  );
+
   const renderExtra = useCallback(
     (item: SkillListItem) => (
       <SkillRowActions menuItems={buildMenuItems(item)} onPreview={() => openDetail(item)} />
@@ -100,6 +118,7 @@ export const useAgentOwnedSkillRows = ({
     handleDragStart,
     isOwned,
     openDetail,
+    prefetchOnHover,
     renderExtra,
     selectSkill,
   };
