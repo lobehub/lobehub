@@ -15,6 +15,7 @@ import {
   tokensOf,
 } from './flows';
 import { describeParity, type Scenario } from './parity';
+import { APP_URL } from './services';
 
 const REFUSED: Record<string, Record<string, string | undefined>> = {
   'a bad code challenge': { code_challenge: 'short' },
@@ -144,6 +145,26 @@ const scenarios: Record<string, Scenario> = {
       body: { clientId: 'lca_app' },
       status: 200,
     });
+  },
+  // Its token opens the whole endpoint, although the client names no scope of it.
+  'the MCP endpoint, silently': async ({ browser, pool }) => {
+    await insertApp(pool, { scopes: ['openid', 'agent:read'] });
+    const b = browser('user_a');
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const silent = { ...app, prompt: 'none', scope: 'openid' };
+    const mcp = { ...silent, resource: `${APP_URL}/mcp` };
+    codeOf(await signIn(b, { ...app, scope: 'openid agent:read' }));
+    codeOf(await b.send(authorizeUrl(silent)));
+
+    const refused = await b.send(authorizeUrl(mcp));
+    expect(refused.headers.location).toContain('error=consent_required');
+    const uid = interactionOf(await b.send(authorizeUrl({ ...mcp, prompt: undefined })))!;
+    const { body } = await b.send(`/oidc/interaction/${uid}`);
+    expect(body).toMatchObject({ prompt: 'consent', scopes: ['openid', 'mcp'] });
+
+    codeOf(await signIn(b, { ...mcp, prompt: undefined }));
+    codeOf(await b.send(authorizeUrl(mcp)));
+    codeOf(await b.send(authorizeUrl(silent)));
   },
   'another account in the session': gone((_, pool) =>
     pool.query(

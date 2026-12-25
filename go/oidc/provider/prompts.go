@@ -93,6 +93,17 @@ const (
 	resourceScopesMissing = "rs_scopes_missing"
 )
 
+// scopesToAllow returns the scopes of a target that the user has to have
+// allowed. A token for a resource with a scope of its own opens all of it,
+// whichever scopes the client asks for, so there it is always that scope.
+func (r *request) scopesToAllow(target *resource) []string {
+	supported := strings.Fields(target.scope)
+	if r.resources[target.id].Scope != "" {
+		return supported
+	}
+	return strings.Fields(within(r.params.scopes(), supported))
+}
+
 func (r *request) consentPrompt() *openPrompt {
 	answered := r.result != nil && r.result.Consent != nil
 	it := &openPrompt{Prompt: store.Prompt{Name: "consent", Details: map[string]any{}}}
@@ -115,8 +126,7 @@ func (r *request) consentPrompt() *openPrompt {
 	}
 	missing := map[string][]string{}
 	for _, target := range r.requested {
-		asked := strings.Fields(within(r.params.scopes(), strings.Fields(target.scope)))
-		if scopes := without(asked, strings.Fields(r.grant.Resources[target.id])); len(scopes) > 0 {
+		if scopes := without(r.scopesToAllow(target), strings.Fields(r.grant.Resources[target.id])); len(scopes) > 0 {
 			missing[target.id] = scopes
 		}
 	}

@@ -156,6 +156,21 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(interactionOf(await person.authorize(less))).toBeDefined();
   });
 
+  it('lets a user pass to the MCP endpoint only who has allowed the client that', async () => {
+    const person = openBrowser('user_a');
+    const mcp = { resource: `${APP_URL}/mcp`, scope: 'openid' };
+    await signIn(person, { scope: 'openid' });
+    expect(interactionOf(await person.authorize(mcp))).toBeDefined();
+
+    await signIn(person, mcp);
+    const { pool } = running.database;
+    const { rows } = await pool.query('SELECT id FROM oidc_grants');
+    expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
+    // The new grant says so by itself: it counts when the earlier ones are gone.
+    await pool.query('DELETE FROM oidc_grants WHERE id = ANY($1)', [rows.map(({ id }) => id)]);
+    expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
+  });
+
   // `auth_time` says that the user was there, so nobody may answer for them.
   it('asks the user when the client wants to know how old the sign-in is', async () => {
     const person = openBrowser('user_a');

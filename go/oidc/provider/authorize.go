@@ -513,7 +513,7 @@ func (r *request) allowedBefore() (bool, error) {
 	fresh.Meta = meta("Grant", newID(), grantTTL)
 	fresh.AddScope(r.knownScopes()...)
 	for _, target := range r.requested {
-		fresh.AddResourceScope(target.id, strings.Fields(within(r.params.scopes(), strings.Fields(target.scope)))...)
+		fresh.AddResourceScope(target.id, r.scopesToAllow(target)...)
 	}
 	return true, r.store.SaveGrant(ctx, fresh)
 }
