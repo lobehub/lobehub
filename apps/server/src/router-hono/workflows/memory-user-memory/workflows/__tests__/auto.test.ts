@@ -5,11 +5,14 @@ import { createStepRunner } from '@/server/workflows/testing/stepContext';
 const mocks = vi.hoisted(() => ({
   checkGuard: vi.fn(),
   filterMemoryEnabledUserIds: vi.fn(),
+  filterPersonaDue: vi.fn(),
   listAutoMemoryUserIds: vi.fn(),
   listTopics: vi.fn(),
   processTopic: vi.fn(),
+  triggerAutoPersona: vi.fn(),
   triggerAutoUser: vi.fn(),
   triggerConsolidation: vi.fn(),
+  updatePersona: vi.fn(),
 }));
 
 vi.mock('@/business/server/autoMemory', () => ({
@@ -25,6 +28,7 @@ vi.mock('@/server/globalConfig/parseMemoryExtractionConfig', () => ({
 }));
 vi.mock('@/server/services/memory/userMemory/extract', () => ({
   MemoryExtractionWorkflowService: {
+    triggerAutoPersona: mocks.triggerAutoPersona,
     triggerAutoUser: mocks.triggerAutoUser,
     triggerConsolidation: mocks.triggerConsolidation,
   },
@@ -34,6 +38,12 @@ vi.mock('@/server/services/memory/userMemory/auto/service', () => ({
     return { listTopics: mocks.listTopics, processTopic: mocks.processTopic };
   }),
 }));
+vi.mock('@/server/services/memory/userMemory/auto/persona', () => ({
+  AutoPersonaService: vi.fn(function () {
+    return { update: mocks.updatePersona };
+  }),
+  filterPersonaDue: mocks.filterPersonaDue,
+}));
 vi.mock('../runGuard', () => ({
   checkGuard: mocks.checkGuard,
   ensureWorkflowStarted: vi.fn().mockResolvedValue({ started: true }),
@@ -41,6 +51,7 @@ vi.mock('../runGuard', () => ({
 
 const { autoDispatchHandler } = await import('../autoDispatch');
 const { autoProcessUserHandler } = await import('../autoProcessUser');
+const { autoUpdatePersonaHandler } = await import('../autoUpdatePersona');
 
 const context = (requestPayload: unknown) =>
   ({ requestPayload, run: createStepRunner(), workflowRunId: 'wfr' }) as never;
@@ -92,6 +103,34 @@ describe('autoDispatchHandler', () => {
     expect(mocks.triggerAutoUser.mock.calls.map(([id]) => id)).toEqual(['b']);
   });
 
+  it('starts a persona update only for the users who are due', async () => {
+    mocks.listAutoMemoryUserIds.mockResolvedValueOnce(['a', 'b', 'c']);
+    mocks.filterMemoryEnabledUserIds.mockResolvedValueOnce(['a', 'b']);
+    mocks.filterPersonaDue.mockResolvedValueOnce(['b']);
+
+    // Without named users `force` is ignored, or one schedule would rewrite every persona.
+    expect(await autoDispatchHandler(context({ force: true, task: 'persona' }))).toEqual({
+      task: 'persona',
+      users: 1,
+    });
+
+    expect(mocks.filterPersonaDue).toHaveBeenCalledWith({}, ['a', 'b']);
+    expect(mocks.triggerAutoPersona.mock.calls).toEqual([
+      ['b', 'https://app.test', expect.objectContaining({ force: false })],
+    ]);
+  });
+
+  it('updates a named persona that is not due when forced', async () => {
+    mocks.listAutoMemoryUserIds.mockResolvedValueOnce(['a', 'b']);
+
+    await autoDispatchHandler(context({ force: true, task: 'persona', userIds: ['b'] }));
+
+    expect(mocks.filterPersonaDue).not.toHaveBeenCalled();
+    expect(mocks.triggerAutoPersona.mock.calls).toEqual([
+      ['b', 'https://app.test', expect.objectContaining({ force: true })],
+    ]);
+  });
+
   it('starts nothing for an unknown task or when an operator disabled it', async () => {
     expect(await autoDispatchHandler(context({ task: 'other' }))).toMatchObject({ users: 0 });
     mocks.checkGuard.mockResolvedValue(blocked);
@@ -136,5 +175,22 @@ describe('autoProcessUserHandler', () => {
 
     expect(await autoProcessUserHandler(context({ userId: 'u' }))).toEqual({ skipped: true });
     expect(mocks.processTopic).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('autoUpdatePersonaHandler', () => {
+  it('updates one persona, unless an operator disabled it or no user is named', async () => {
+    mocks.updatePersona.mockResolvedValue({ status: 'completed', version: 2 });
+
+    expect(await autoUpdatePersonaHandler(context({ force: true, userId: 'u' }))).toEqual({
+      status: 'completed',
+      version: 2,
+    });
+    expect(mocks.updatePersona).toHaveBeenCalledWith({ force: true });
+
+    expect(await autoUpdatePersonaHandler(context({}))).toMatchObject({ status: 'failed' });
+    mocks.checkGuard.mockResolvedValue(blocked);
+    expect(await autoUpdatePersonaHandler(context({ userId: 'u' }))).toEqual({ skipped: true });
+    expect(mocks.updatePersona).toHaveBeenCalledTimes(1);
   });
 });

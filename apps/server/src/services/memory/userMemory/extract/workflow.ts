@@ -25,6 +25,7 @@ import type {
 } from './payload';
 
 const WORKFLOW_PATHS = {
+  autoPersona: '/api/workflows/memory-user-memory/auto/update-persona',
   autoUser: '/api/workflows/memory-user-memory/auto/process-user',
   consolidation: '/api/workflows/memory-user-memory/pipelines/consolidation/run',
   hourly: '/api/workflows/memory-user-memory/call-cron-hourly-analysis',
@@ -302,6 +303,28 @@ export class MemoryExtractionWorkflowService {
       body: { userId },
       flowControl: {
         key: `memory-user-memory.auto.process-user.${userId}`,
+        parallelism: 1,
+      } satisfies FlowControl,
+      headers: options?.extraHeaders,
+      url,
+    });
+  }
+
+  /** Brings one user's persona up to date; `force` skips the check that it is due. */
+  static triggerAutoPersona(
+    userId: string,
+    baseUrl: string,
+    options?: { extraHeaders?: Record<string, string>; force?: boolean },
+  ) {
+    if (!baseUrl) {
+      throw new Error('Missing baseUrl for workflow trigger');
+    }
+
+    const url = getWorkflowUrl(WORKFLOW_PATHS.autoPersona, baseUrl);
+    return this.getClient().trigger({
+      body: { force: options?.force, userId },
+      flowControl: {
+        key: `memory-user-memory.auto.update-persona.${userId}`,
         parallelism: 1,
       } satisfies FlowControl,
       headers: options?.extraHeaders,
