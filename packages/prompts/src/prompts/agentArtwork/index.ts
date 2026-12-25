@@ -1,8 +1,13 @@
 import { escapeXmlAttr, escapeXmlContent } from '../search/xmlEscape';
 import type { AgentAvatarStyle } from './avatarStyles';
-import { AVATAR_STYLE_DIRECTIONS, isAgentAvatarStyle } from './avatarStyles';
+import { AVATAR_STYLE_DIRECTIONS, isAgentAvatarStyle, keyColorOf } from './avatarStyles';
 
-export { AGENT_AVATAR_STYLES, type AgentAvatarStyle, isAgentAvatarStyle } from './avatarStyles';
+export {
+  AGENT_AVATAR_STYLES,
+  type AgentAvatarStyle,
+  artworkBackdropColor,
+  isAgentAvatarStyle,
+} from './avatarStyles';
 
 export type AgentArtworkKind = 'avatar' | 'background';
 export type AgentArtworkComposition = 'avatar' | 'fullBody';
@@ -67,16 +72,10 @@ const BACKGROUND_STYLE_OVERRIDES: Partial<Record<AgentArtworkStyle, string>> = {
   lobe: 'Render it as a soft 3D cartoon world with smooth rounded matte forms, playful proportions, and one vivid saturated dominant color filling the frame.',
 };
 
-const styleDirectionOf = (
-  style: AgentArtworkStyle,
-  composition: AgentArtworkComposition = 'avatar',
-): string => {
-  if (!isAgentAvatarStyle(style)) return STYLE_DIRECTIONS[style];
-
-  const { fullBodyMedium, medium } = AVATAR_STYLE_DIRECTIONS[style];
-
-  return `Render it as ${(composition === 'fullBody' && fullBodyMedium) || medium}.`;
-};
+const styleDirectionOf = (style: AgentArtworkStyle): string =>
+  isAgentAvatarStyle(style)
+    ? `Render it as ${AVATAR_STYLE_DIRECTIONS[style]}.`
+    : STYLE_DIRECTIONS[style];
 
 /**
  * Image models collapse "AI agent" semantics into the same starry-space /
@@ -105,25 +104,18 @@ const WORKSPACE_CANVAS_DIRECTION = `Fill the entire square canvas edge to edge w
 const AVATAR_CANVAS_DIRECTION = `Use the entire square canvas for the character. ${KEYABLE_BACKDROP_DIRECTION} The result must remain clear as a small app avatar.`;
 const FULL_BODY_CANVAS_DIRECTION = `Use the entire portrait canvas for a clean character presentation. ${KEYABLE_BACKDROP_DIRECTION}`;
 
-/** Avatar styles are full-bleed: the medium's own ground stays in the picture. */
-const buildBackdropCanvasDirection = (style: AgentAvatarStyle): string =>
-  `Fill the entire square canvas edge to edge, with ${AVATAR_STYLE_DIRECTIONS[style].backdrop} behind the character, rendered in the same medium. Keep the backdrop simple and clearly separated from the character. No words, no letters, no logo, and no watermark. The result must remain clear as a small app avatar.`;
+/** Like {@link KEYABLE_BACKDROP_DIRECTION}, with the color fixed by `keyColorOf`. */
+const buildKeyColorCanvasDirection = (style: AgentAvatarStyle): string => {
+  const { hex, name } = keyColorOf(style);
 
-/**
- * A full body is always cut out, and the avatar styles draw people whose clothes
- * and medium vary too much to leave the key color to the model: it picked blue
- * behind a cyanotype and cream behind a cream skirt, and the cut-out took parts
- * of the character with it. Soft violet is rare in all of these palettes, and
- * stays unobtrusive in a gap the cut-out cannot reach (between the legs).
- */
-const buildKeyColorCanvasDirection = (style: AgentAvatarStyle): string =>
-  `Place the character against one completely flat, uniform ${style === 'cyanotype' ? 'amber (#F2B33D)' : 'soft violet (#B794F6)'} background: exactly that one solid color reaching all four edges and corners of the canvas, and no such color on the character itself. Only the character is drawn in the medium above, standing alone with nothing around or beneath the shoes: the background has no paper margin, no brushed or torn edge, no texture, no gradient, no shading, no scenery, no ground plane, and no cast or drop shadow, so it can be keyed out cleanly. No frame, no border, no words, no letters, and no logo.`;
+  return `Place the character against one completely flat, uniform ${name} (${hex}) background: exactly that one solid color all around the character, right up to the edges and corners of the canvas, and no such color on the character itself. Only the character is drawn in the medium above, standing alone with nothing around it: the background has no paper margin, no brushed or torn edge, no texture, no gradient, no shading, no scenery, no ground plane, and no cast or drop shadow, so it can be keyed out cleanly. Whatever stands behind the people in the attached images is not part of the style. No frame, no border, no words, no letters, and no logo.`;
+};
 
 /**
  * These presets exist to give an agent a human presence, so a person is the
  * default subject; the agent's own identity can still ask for something else.
  */
-const PORTRAIT_COMPOSITION_DIRECTION = `Compose a head-and-shoulders portrait of one warm, likeable person with a natural expression, centered, with the head large enough to read at a small size. Vary age, face, hair, and clothing to fit the agent; draw no glasses unless the agent or the user mentions them. Show the agent's field through clothing or at most one small accessory, never floating icons, documents, or labels. Only draw an animal or another creature when the agent's identity clearly calls for one.`;
+const PORTRAIT_COMPOSITION_DIRECTION = `Compose a head-and-shoulders portrait of one warm, likeable person with a natural expression, centered, with the head large enough to read at a small size, plain background visible above the hair and on both sides, and the clothes running off the bottom edge: the chest is cropped by the canvas, never a floating bust or a vignette that ends above it. Vary age, face, hair, and clothing to fit the agent; draw no glasses unless the agent or the user mentions them. Show the agent's field through clothing or at most one small accessory, never floating icons, documents, or labels. Only draw an animal or another creature when the agent's identity clearly calls for one.`;
 
 const AVATAR_COMPOSITION_DIRECTION = `Compose a close-up avatar: the head fills most of the frame, with at most a little of the upper body visible.`;
 const FULL_BODY_COMPOSITION_DIRECTION = `Compose a complete head-to-toe character image: show the entire body clearly, centered in a natural standing or action pose, with comfortable breathing room around the silhouette. Keep the face expressive and readable.`;
@@ -289,12 +281,8 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
     input.kind === 'background'
       ? (BACKGROUND_STYLE_OVERRIDES[style] ?? styleDirectionOf(style))
       : isAgentAvatarStyle(style)
-        ? styleDirectionOf(style, composition)
+        ? styleDirectionOf(style)
         : CUT_OUT_STYLE_OVERRIDES[style];
-  const backdropStyle =
-    input.kind === 'avatar' && composition === 'avatar' && isAgentAvatarStyle(style)
-      ? style
-      : undefined;
 
   const styleReferenceCount = countStyleReferences(input.styleReferenceImageUrls);
   const styleReferenceDirection = buildStyleReferenceDirection(
@@ -324,7 +312,7 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
     const referenceDirection = counterpartReferenceUrl?.trim()
       ? composition === 'fullBody'
         ? `\n\nUse the attached existing avatar as the exact character source of truth. Preserve the same identity, face, hair, outfit, accessories, color palette, materials, and rendering style while extending that character into a complete head-to-toe pose. Do not redesign or reinterpret the character. Take nothing but the character from it — ignore the avatar's background entirely and use the flat keyable backdrop described above instead.`
-        : `\n\nUse the attached existing profile background as the visual source of truth. Preserve its dominant color palette, materials, lighting, atmosphere, and recurring motifs while distilling them into a single avatar subject. The avatar must feel designed as part of the same identity system, not merely depict a related topic. Carry the background's palette into the character only — never reproduce its scenery behind the character; keep the ${backdropStyle ? '' : 'flat keyable '}backdrop described above.`
+        : `\n\nUse the attached existing profile background as the visual source of truth. Preserve its dominant color palette, materials, lighting, atmosphere, and recurring motifs while distilling them into a single avatar subject. The avatar must feel designed as part of the same identity system, not merely depict a related topic. Carry the background's palette into the character only — never reproduce its scenery behind the character; keep the flat keyable backdrop described above.`
       : '';
 
     const compositionDirection =
@@ -332,17 +320,14 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
         ? isAgentAvatarStyle(style)
           ? `${FULL_BODY_COMPOSITION_DIRECTION} ${FULL_BODY_FRAMING_DIRECTION}`
           : FULL_BODY_COMPOSITION_DIRECTION
-        : backdropStyle
+        : isAgentAvatarStyle(style)
           ? PORTRAIT_COMPOSITION_DIRECTION
           : AVATAR_COMPOSITION_DIRECTION;
-    const canvasDirection =
-      composition === 'fullBody'
-        ? isAgentAvatarStyle(style)
-          ? buildKeyColorCanvasDirection(style)
-          : FULL_BODY_CANVAS_DIRECTION
-        : backdropStyle
-          ? buildBackdropCanvasDirection(backdropStyle)
-          : AVATAR_CANVAS_DIRECTION;
+    const canvasDirection = isAgentAvatarStyle(style)
+      ? buildKeyColorCanvasDirection(style)
+      : composition === 'fullBody'
+        ? FULL_BODY_CANVAS_DIRECTION
+        : AVATAR_CANVAS_DIRECTION;
 
     const canvasShape = composition === 'fullBody' ? 'portrait' : 'square';
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_ARTWORK_STYLES,
   AGENT_AVATAR_STYLES,
+  artworkBackdropColor,
   buildAgentArtworkPrompt,
   buildWorkspaceArtworkPrompt,
 } from './index';
@@ -387,12 +388,14 @@ describe('avatar style presets', () => {
     expect(new Set(prompts).size).toBe(AGENT_AVATAR_STYLES.length);
   });
 
-  it.each(AGENT_AVATAR_STYLES)('keeps the %s backdrop in the avatar', (style) => {
+  it.each(AGENT_AVATAR_STYLES)('asks for a keyable backdrop on a %s avatar', (style) => {
     const prompt = build(style);
 
-    expect(prompt).toContain('behind the character, rendered in the same medium');
-    expect(prompt).not.toContain('keyed out cleanly');
-    expect(prompt).not.toContain('completely flat, uniform background');
+    expect(prompt).toContain('keyed out cleanly');
+    expect(prompt).toContain('head-and-shoulders portrait');
+    expect(prompt).not.toContain('soles of the shoes');
+    // Competes with the fixed key color.
+    expect(prompt).not.toContain('uniform background color that contrasts');
   });
 
   it.each(AGENT_AVATAR_STYLES)('asks for a keyable backdrop on a %s full body', (style) => {
@@ -400,12 +403,24 @@ describe('avatar style presets', () => {
 
     expect(prompt).toContain('keyed out cleanly');
     expect(prompt).toContain('soles of the shoes');
-    expect(prompt).not.toContain('behind the character, rendered in the same medium');
   });
 
   it('keys a blue-only medium against a color it cannot contain', () => {
-    expect(build('cyanotype', { composition: 'fullBody' })).toContain('uniform amber');
-    expect(build('crochet', { composition: 'fullBody' })).toContain('uniform soft violet');
+    for (const composition of ['avatar', 'fullBody'] as const) {
+      expect(build('cyanotype', { composition })).toContain('uniform amber');
+      expect(build('crochet', { composition })).toContain('uniform soft violet');
+    }
+  });
+
+  it('tells the cut-out the color the prompt asks for', () => {
+    for (const style of AGENT_AVATAR_STYLES) {
+      const hex = artworkBackdropColor(style)!
+        .map((channel) => channel.toString(16).padStart(2, '0'))
+        .join('');
+
+      expect(build(style)).toContain(`#${hex.toUpperCase()}`);
+    }
+    expect(artworkBackdropColor('anime')).toBeUndefined();
   });
 
   it('leaves the full-body wording of the original styles unchanged', () => {
@@ -420,11 +435,9 @@ describe('avatar style presets', () => {
     expect(prompt).not.toContain('soft violet');
   });
 
-  it('does not name the leather sheet on a full body', () => {
-    expect(build('painted-leather')).toContain('painted on leather');
-    expect(build('painted-leather', { composition: 'fullBody' })).not.toContain(
-      'painted on leather',
-    );
+  it('does not name the sheet the medium sits on', () => {
+    expect(build('painted-leather')).not.toContain('painted on leather');
+    expect(build('rubber-stamp')).not.toContain('on cream paper');
   });
 
   it('keeps the sample people out of the generated character', () => {
