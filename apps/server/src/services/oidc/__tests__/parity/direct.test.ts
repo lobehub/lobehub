@@ -157,6 +157,43 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(interactionOf(await person.authorize(less))).toBeDefined();
   });
 
+  it('lets a user pass to the MCP endpoint only who has allowed the client that', async () => {
+    const person = openBrowser('user_a');
+    const mcp = { resource: `${APP_URL}/mcp`, scope: 'openid' };
+    await signIn(person, { scope: 'openid' });
+    expect(interactionOf(await person.authorize(mcp))).toBeDefined();
+
+    await signIn(person, mcp);
+    const { pool } = running.database;
+    const { rows } = await pool.query('SELECT id FROM oidc_grants');
+    expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
+    // The new grant says so by itself: it counts when the earlier ones are gone.
+    await pool.query('DELETE FROM oidc_grants WHERE id = ANY($1)', [rows.map(({ id }) => id)]);
+    expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
+  });
+
+  it('lets a user pass to the API only who has allowed the client more than the MCP endpoint', async () => {
+    // Without scopes of its own, so its tokens open all of the API.
+    const redirect_uri = 'http://localhost:8787/lobehub-oidc/consent/callback';
+    const person = openPerson(running, 'user_a', { client_id: 'lobehub-market', redirect_uri });
+    const api = { scope: 'openid' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+    await signIn(person, mcp);
+    const scopesAt = async (changes: Record<string, string>) => {
+      const uid = interactionOf(await person.authorize(changes));
+      return ((await person.web.send(`/oidc/interaction/${uid}`)).body as { scopes: string[] })
+        .scopes;
+    };
+    expect(await scopesAt(api)).toEqual(['openid', 'api']);
+    expect(await scopesAt({ ...api, prompt: 'consent' })).toEqual(['openid', 'api']);
+
+    await signIn(person, api);
+    expect((await person.authorize(api)).headers.location).toMatch(redirect_uri);
+    // Allowed already, so this is a login to the API like any other one.
+    expect(await scopesAt({ ...api, prompt: 'consent' })).toEqual(['openid']);
+    expect((await person.authorize(mcp)).headers.location).toMatch(redirect_uri);
+  });
+
   // `auth_time` says that the user was there, so nobody may answer for them.
   it('asks the user when the client wants to know how old the sign-in is', async () => {
     const person = openBrowser('user_a');

@@ -78,7 +78,9 @@ func (r *request) target(id string) (*resource, error) {
 	if !ok {
 		return nil, invalidTarget("")
 	}
-	if it.Scope == "" {
+	// What an app gets for itself is limited to its scopes everywhere: nobody has
+	// consented.
+	if it.Scope == "" || r.params.get("grant_type") == clients.GrantClientCredentials {
 		it.Scope = r.client.Scope
 	}
 	if it.Scope == "" {

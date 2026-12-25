@@ -3,30 +3,74 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { Hono } from 'hono';
 import OpenAI from 'openai';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * `/api/v1/mcp` driven by the official MCP SDK client over a real HTTP port:
- * the real `McpRoutes` behind the same auth + workspace middlewares `app.ts` mounts, the real tool
- * registry, the openapi services it calls and the real agent runtime, on a
- * PGlite database. API keys are real `api_keys` rows, so scope filtering and
- * workspace binding run exactly as in production. Only the database handle,
- * object storage and the LLM are stand-ins. `MCP_TEST_LOG=1` prints every
- * JSON-RPC exchange.
+ * `/mcp` driven by the official MCP SDK client over a real HTTP port: the real app with its auth and
+ * workspace middlewares, the real tool registry, the openapi services it calls and the real agent
+ * runtime, on a PGlite database. API keys are real `api_keys` rows, so scope filtering and workspace
+ * binding run exactly as in production. Only the database handle, object storage, the LLM and the
+ * verification of OAuth tokens are stand-ins. `MCP_TEST_LOG=1` prints every JSON-RPC exchange.
  */
 Object.assign(process.env, { NODE_ENV: process.env.NODE_ENV ?? 'test' });
 process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 process.env.OPENAI_API_KEY = 'sk-test-fake-api-key-for-testing';
 
 const holder = vi.hoisted(() => ({
+  /** Whether the deployment adds a tool of its own, or the error it fails with instead. */
+  extended: false as Error | boolean,
+  /** What an OAuth token says, by token. */
+  jwts: {} as Record<string, Record<string, unknown>>,
   objects: new Map<string, Uint8Array>(),
   serverDB: undefined as unknown,
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: async () => holder.serverDB,
+}));
+
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ENABLE_BUSINESS_FEATURES: true,
+}));
+vi.mock('@/envs/auth', async (importOriginal) => {
+  const { authEnv } = await importOriginal<{ authEnv: object }>();
+  return { authEnv: { ...authEnv, ENABLE_OIDC: true } };
+});
+vi.mock('@/libs/oidc-provider/jwt', () => ({
+  validateOIDCJWT: async (token: string) => {
+    const tokenData = holder.jwts[token];
+    if (!tokenData) throw new Error('invalid token');
+    return { clientId: tokenData.client_id, tokenData, userId: tokenData.sub };
+  },
+}));
+/** A deployment with an inbox: for inbox keys, and for whoever acts as the user. */
+vi.mock('@/business/server/mcp', async () => {
+  const { z } = await import('zod');
+  return {
+    businessMcpEndpoint: () => undefined,
+    businessMcpExtension: (_c: unknown, access: { asUser: boolean; inboxAgentId?: string }) =>
+      holder.extended && (access.asUser || access.inboxAgentId)
+        ? {
+            capabilities: { extensions: { 'test/inbox': {} } },
+            instructions: 'The inbox of hosted agents.',
+            register: (server: any) => {
+              if (holder.extended instanceof Error) throw holder.extended;
+              server.registerTool('inbox_whoami', { inputSchema: z.object({}) }, async () => ({
+                content: [{ text: JSON.stringify(access), type: 'text' }],
+              }));
+            },
+          }
+        : undefined,
+  };
+});
+
+/** Workspaces are a business feature: the open-source build lists none. */
+vi.mock('../services/workspace.service', () => ({
+  WorkspaceRestService: class {
+    listWorkspaces = async () => [{ id: 'e1-mcp-ws', name: 'E1 MCP', plan: 'pro', role: 'owner' }];
+  },
 }));
 
 /** In-memory object storage in place of S3. */
@@ -73,39 +117,32 @@ const {
   workspaces,
 } = await import('@/database/schemas');
 const { hashApiKey } = await import('@lobechat/utils/server');
-const { HTTPException } = await import('hono/http-exception');
-const { errorInitFromException, renderApiError } = await import('../common/errors');
-const { userAuthMiddleware } = await import('../middleware/auth');
-const { workspaceAuthMiddleware } = await import('../middleware/workspace');
-const McpRoutes = (await import('./mcp.route')).default;
+const { defaultMcpEndpoint } = await import('@/libs/oidc-provider/mcpEndpoint');
+const { mcpApp } = await import('./app');
 
 const serverDB = await getTestDB();
 holder.serverDB = serverDB;
-
-const app = new Hono().basePath('/api/v1');
-app.onError((error, c) =>
-  error instanceof HTTPException
-    ? renderApiError(c, errorInitFromException(error))
-    : renderApiError(c, { message: error.message, status: 500 }),
-);
-app.use('*', userAuthMiddleware);
-app.use('*', workspaceAuthMiddleware);
-app.route('/mcp', McpRoutes);
 
 const OWNER = 'e1-mcp-owner';
 const STRANGER = 'e1-mcp-stranger';
 const WORKSPACE = 'e1-mcp-ws';
 const FINAL_ANSWER = 'The release notes are ready.';
 let MCP_URL: string;
+/** What a client of the protocol version 2026-07-28 says about itself in every request. */
+const META = {
+  'io.modelcontextprotocol/clientCapabilities': {},
+  'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1.0.0' },
+  'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+};
 
-/** Serve the app on a real port, the way the Next.js route hands it requests. */
+/** Serve the app on a real port, the way the server hands it requests. */
 const httpServer = http.createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers))
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : value);
-  const response = await app.fetch(
+  const response = await mcpApp.fetch(
     new Request(`http://${req.headers.host}${req.url}`, {
       body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
       headers,
@@ -118,7 +155,7 @@ const httpServer = http.createServer(async (req, res) => {
 
 beforeAll(async () => {
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
-  MCP_URL = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}/api/v1/mcp`;
+  MCP_URL = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}/mcp`;
 });
 afterAll(() => new Promise<void>((resolve) => httpServer.close(() => resolve())));
 
@@ -138,6 +175,7 @@ const loggingFetch: typeof fetch = async (input, init) => {
 const KEYS = {
   chatOnly: 'sk-lh-e1mcpchatonly001',
   full: 'sk-lh-e1mcpfullaccess1',
+  inbox: 'sk-lh-e1mcpagentinbox1',
   noModel: 'sk-lh-e1mcpnomodelinv1',
   stranger: 'sk-lh-e1mcpstranger001',
   workspace: 'sk-lh-e1mcpworkspace01',
@@ -156,6 +194,8 @@ const ALL_TOOLS = [
   'search_topics',
   'upload_file',
 ];
+
+const CHAT_TOOLS = ['get_topic', 'search_messages', 'search_topics'];
 
 const clients: Client[] = [];
 
@@ -187,6 +227,11 @@ let strangerTopicId: string;
 
 beforeEach(async () => {
   holder.objects.clear();
+  holder.extended = false;
+  holder.jwts = {
+    mcp: { aud: defaultMcpEndpoint().url, client_id: 'lca_app', scope: '', sub: OWNER },
+    scoped: { aud: 'urn:lobehub:chat', client_id: 'lca_app', scope: 'chat:read', sub: OWNER },
+  };
   for (const table of [
     files,
     messages,
@@ -221,6 +266,7 @@ beforeEach(async () => {
     .values([
       key(KEYS.full, OWNER, ['*']),
       key(KEYS.chatOnly, OWNER, ['chat:read']),
+      key(KEYS.inbox, OWNER, ['agent-inbox:agt_hosted']),
       key(KEYS.noModel, OWNER, ['agent:read', 'run:write']),
       key(KEYS.stranger, STRANGER, ['*']),
       key(KEYS.workspace, OWNER, ['*'], WORKSPACE),
@@ -281,7 +327,7 @@ afterEach(async () => {
   await Promise.all(clients.splice(0).map((client) => client.close()));
 });
 
-describe('/api/v1/mcp transport and auth', () => {
+describe('/mcp transport and auth', () => {
   it('refuses a request without credentials', async () => {
     const res = await fetch(MCP_URL, {
       body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
@@ -292,6 +338,9 @@ describe('/api/v1/mcp transport and auth', () => {
       method: 'POST',
     });
     expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toBe(
+      `Bearer realm="LobeHub MCP", resource_metadata="${defaultMcpEndpoint().metadataUrl}"`,
+    );
   });
 
   it('refuses an unknown API key', async () => {
@@ -327,11 +376,7 @@ describe('/api/v1/mcp transport and auth', () => {
   it("filters tools, resources and prompts by the key's scopes", async () => {
     const client = await connect(KEYS.chatOnly);
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual([
-      'get_topic',
-      'search_messages',
-      'search_topics',
-    ]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(CHAT_TOOLS);
 
     // A tool outside the key's scopes is not there to call.
     await expect(client.callTool({ arguments: {}, name: 'list_agents' })).rejects.toThrow(
@@ -360,7 +405,119 @@ describe('/api/v1/mcp transport and auth', () => {
   });
 });
 
-describe('/api/v1/mcp tools', () => {
+describe('/mcp failures', () => {
+  const post = (contentType: string) =>
+    fetch(MCP_URL, {
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
+      headers: {
+        'accept': 'application/json, text/event-stream',
+        'authorization': `Bearer ${KEYS.full}`,
+        'content-type': contentType,
+      },
+      method: 'POST',
+    });
+
+  it('logs why a server could not be built', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cause = new Error('the inbox is broken');
+    holder.extended = cause;
+    expect((await post('application/json')).status).toBe(500);
+    expect(logged.mock.calls).toEqual([['MCP request failed:', cause]]);
+  });
+
+  it('logs no error for a mistake of the client', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await post('text/plain')).status).toBe(415);
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
+describe('/mcp credentials', () => {
+  const toolNames = async (credential: string) =>
+    (await (await connect(credential)).listTools()).tools.map(({ name }) => name).sort();
+
+  it('keeps an agent inbox key away from the data of its user', async () => {
+    holder.extended = true;
+    const client = await connect(KEYS.inbox);
+    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(['inbox_whoami']);
+    expect(client.getServerCapabilities()).not.toHaveProperty('resources');
+    expect(client.getServerCapabilities()).not.toHaveProperty('prompts');
+    expect(client.getInstructions()).toBe('The inbox of hosted agents.');
+    await expect(client.callTool({ arguments: {}, name: 'list_agents' })).rejects.toThrow(
+      /Tool list_agents not found/,
+    );
+    expect(errorText(await callJson(client, 'inbox_whoami'))).toBe(
+      JSON.stringify({ asUser: false, inboxAgentId: 'agt_hosted' }),
+    );
+  });
+
+  it('refuses an agent inbox key where there is no inbox', async () => {
+    await expect(connect(KEYS.inbox)).rejects.toThrow(/forbidden/);
+  });
+
+  it('gives the inbox to who acts as the user, not to restricted credentials', async () => {
+    holder.extended = true;
+    expect(await toolNames(KEYS.full)).toEqual([...ALL_TOOLS, 'inbox_whoami'].sort());
+    expect(await toolNames(KEYS.chatOnly)).toEqual(CHAT_TOOLS);
+    expect(await toolNames('scoped')).toEqual(CHAT_TOOLS);
+  });
+
+  it('gives a token for this endpoint everything, whatever scopes its client asked for', async () => {
+    holder.extended = true;
+    expect(await toolNames('mcp')).toEqual(
+      [...ALL_TOOLS, 'inbox_whoami', 'list_workspaces'].sort(),
+    );
+  });
+
+  it('lets a signed-in user choose the workspace of a call, and only one of theirs', async () => {
+    const client = await connect('mcp');
+    expect(client.getInstructions()).toContain('personal space unless you pass a `workspaceId`');
+    const { data } = await callJson(client, 'list_workspaces');
+    expect(data.workspaces).toEqual([{ id: WORKSPACE, name: 'E1 MCP', role: 'owner' }]);
+
+    const ids = async (args = {}) =>
+      (await callJson(client, 'list_agents', args)).data.agents.map(({ id }: any) => id);
+    expect(await ids()).toEqual([agentId]);
+    expect(await ids({ workspaceId: WORKSPACE })).toEqual([workspaceAgentId]);
+
+    await serverDB.delete(workspaceMembers);
+    const refused = await callJson(client, 'list_agents', { workspaceId: WORKSPACE });
+    expect(refused.isError).toBe(true);
+    expect(errorText(refused)).toMatch(/^403: Not a member/);
+  });
+
+  it('names list_workspaces only to who can call it', async () => {
+    const seen = async (credential: string) => {
+      const client = await connect(credential);
+      const { tools } = await client.listTools();
+      const { workspaceId } = tools.find(({ name }) => name === 'search_topics')!.inputSchema
+        .properties as Record<string, { description: string }>;
+      return `${client.getInstructions()} ${workspaceId.description}`;
+    };
+    expect((await seen('mcp')).match(/list_workspaces/g)).toHaveLength(2);
+    expect(await seen('scoped')).not.toContain('list_workspaces');
+    expect(await seen('scoped')).toContain('unless you pass a `workspaceId`');
+  });
+
+  it('offers no choice when the credential or the header has decided', async () => {
+    for (const client of [
+      await connect(KEYS.full),
+      await connect('mcp', { 'x-workspace-id': WORKSPACE }),
+    ]) {
+      const { tools } = await client.listTools();
+      expect(tools.map(({ name }) => name).sort()).toEqual(ALL_TOOLS);
+      for (const { inputSchema } of tools)
+        expect(inputSchema.properties ?? {}).not.toHaveProperty('workspaceId');
+    }
+    // An argument that a tool does not have must not get a key out of its own space.
+    const { data } = await callJson(await connect(KEYS.full), 'list_agents', {
+      workspaceId: WORKSPACE,
+    });
+    expect(data.agents.map(({ id }: any) => id)).toEqual([agentId]);
+  });
+});
+
+describe('/mcp tools', () => {
   it('lists only the caller’s own agents, scoped to the workspace the key belongs to', async () => {
     const personal = await callJson(await connect(KEYS.full), 'list_agents');
     expect(personal.isError).toBeFalsy();
@@ -488,7 +645,7 @@ describe('/api/v1/mcp tools', () => {
   });
 });
 
-describe('/api/v1/mcp run_agent', () => {
+describe('/mcp run_agent', () => {
   const answerStream = () => {
     const chunks = [
       {
@@ -587,7 +744,7 @@ describe('/api/v1/mcp run_agent', () => {
     vi.spyOn(OpenAI.Responses.prototype, 'create').mockImplementation(
       () => new Promise(() => {}) as any,
     );
-    const { MCP_TOOLS } = await import('../mcp/tools');
+    const { MCP_TOOLS } = await import('./tools');
     const runAgent = MCP_TOOLS.find((tool) => tool.name === 'run_agent')!;
     const controller = new AbortController();
     let settled = false;
@@ -596,6 +753,7 @@ describe('/api/v1/mcp run_agent', () => {
         {
           apiKeyScopes: null,
           authType: 'apikey',
+          choosesWorkspace: false,
           db: serverDB,
           signal: controller.signal,
           userId: OWNER,
@@ -617,6 +775,62 @@ describe('/api/v1/mcp run_agent', () => {
     expect(['queued', 'running']).toContain(run.status);
   }, 20_000);
 
+  it.each([
+    { headers: {}, meta: undefined, name: 'a client of the versions before' },
+    {
+      headers: {
+        'mcp-method': 'tools/call',
+        'mcp-name': 'run_agent',
+        'mcp-protocol-version': '2026-07-28',
+      },
+      meta: META,
+      name: 'a client of 2026-07-28',
+    },
+  ] as { headers: Record<string, string>; meta?: object; name: string }[])(
+    'answers $name with a stream while a run goes on',
+    async ({ headers, meta }) => {
+      // The model never answers, and proxies give up on a response that stays silent.
+      vi.spyOn(OpenAI.Responses.prototype, 'create').mockImplementation(
+        () => new Promise(() => {}) as any,
+      );
+      vi.useFakeTimers({ toFake: ['setInterval'] });
+      const closed = new AbortController();
+      try {
+        const response = await mcpApp.fetch(
+          new Request(MCP_URL, {
+            body: JSON.stringify({
+              id: 1,
+              jsonrpc: '2.0',
+              method: 'tools/call',
+              params: {
+                _meta: meta,
+                arguments: { agentId, input: 'Hang', waitSeconds: 120 },
+                name: 'run_agent',
+              },
+            }),
+            headers: {
+              'accept': 'application/json, text/event-stream',
+              'authorization': `Bearer ${KEYS.full}`,
+              'content-type': 'application/json',
+              ...headers,
+            },
+            method: 'POST',
+            signal: closed.signal,
+          }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toContain('text/event-stream');
+
+        const first = response.body!.getReader().read();
+        vi.advanceTimersByTime(15_000);
+        expect(new TextDecoder().decode((await first).value)).toMatch(/^:/);
+      } finally {
+        closed.abort();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("refuses to run another user's agent", async () => {
     const client = await connect(KEYS.full);
     const refused = await callJson(client, 'run_agent', {
@@ -629,7 +843,66 @@ describe('/api/v1/mcp run_agent', () => {
   });
 });
 
-describe('/api/v1/mcp resources and prompts', () => {
+describe('/mcp tools of a deployment', () => {
+  // They may wait, too, and proxies give up on a response that stays silent.
+  it('are answered with a stream', async () => {
+    holder.extended = true;
+    const response = await mcpApp.fetch(
+      new Request(MCP_URL, {
+        body: JSON.stringify({
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: { _meta: META, arguments: {}, name: 'inbox_whoami' },
+        }),
+        headers: {
+          'accept': 'application/json, text/event-stream',
+          'authorization': `Bearer ${KEYS.full}`,
+          'content-type': 'application/json',
+          'mcp-method': 'tools/call',
+          'mcp-name': 'inbox_whoami',
+          'mcp-protocol-version': '2026-07-28',
+        },
+        method: 'POST',
+      }),
+    );
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    expect(await response.text()).toContain('asUser');
+  });
+});
+
+describe('/mcp resources and prompts', () => {
+  // Nothing here ever tells of a change, so an open stream would only take up a place.
+  it('ends a subscription to changes at once', async () => {
+    const response = await mcpApp.fetch(
+      new Request(MCP_URL, {
+        body: JSON.stringify({
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'subscriptions/listen',
+          params: {
+            _meta: META,
+            notifications: {
+              promptsListChanged: true,
+              resourcesListChanged: true,
+              toolsListChanged: true,
+            },
+          },
+        }),
+        headers: {
+          'accept': 'application/json, text/event-stream',
+          'authorization': `Bearer ${KEYS.full}`,
+          'content-type': 'application/json',
+          'mcp-method': 'subscriptions/listen',
+          'mcp-protocol-version': '2026-07-28',
+        },
+        method: 'POST',
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"resultType":"complete"');
+  });
+
   it('lists and reads agent and topic resources', async () => {
     const client = await connect(KEYS.full);
     const { resources } = await client.listResources();

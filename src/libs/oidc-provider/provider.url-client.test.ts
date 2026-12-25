@@ -216,7 +216,14 @@ beforeAll(async () => {
           accountId: details.session!.accountId,
           clientId: details.params.client_id as string,
         });
-      grant.addOIDCScope(((details.prompt.details.missingOIDCScope as string[]) ?? []).join(' '));
+      // Like `OIDCService.grantConsentPrompt`.
+      const { missingOIDCScope = [], missingResourceScopes = {} } = details.prompt.details as {
+        missingOIDCScope?: string[];
+        missingResourceScopes?: Record<string, string[]>;
+      };
+      grant.addOIDCScope(missingOIDCScope.join(' '));
+      for (const [indicator, scopes] of Object.entries(missingResourceScopes))
+        grant.addResourceScope(indicator, scopes.join(' '));
       const location = await provider.interactionResult(req, res, {
         consent: { grantId: await grant.save() },
       });

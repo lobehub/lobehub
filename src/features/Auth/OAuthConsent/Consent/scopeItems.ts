@@ -39,10 +39,13 @@ const ICON_FAMILY_SET: ReadonlySet<string> = new Set(ICON_FAMILIES);
 
 /** The second-line copy the grouped rows use (namespace `oauth`). */
 export type ScopeDetailKey =
+  | 'consent.item.api.detail'
   | 'consent.item.identity.email'
   | 'consent.item.identity.profile'
   | 'consent.item.identity.profileAndEmail'
-  | 'consent.item.keepAlive.detail';
+  | 'consent.item.keepAlive.detail'
+  | 'consent.item.mcp.detail'
+  | 'consent.item.mcpInbox.detail';
 
 /** One row of the consent page's permission list. */
 export interface ScopeItem {
@@ -55,6 +58,13 @@ export interface ScopeItem {
   /** i18n key (namespace `oauth`) of the row's title. */
   titleKey: string;
 }
+
+/** Scopes that let the app do more than one line can say. */
+const SCOPE_DETAILS: Record<string, ScopeDetailKey> = {
+  'api': 'consent.item.api.detail',
+  'mcp': 'consent.item.mcp.detail',
+  'mcp:inbox': 'consent.item.mcpInbox.detail',
+};
 
 const IDENTITY_SCOPES = new Set(['openid', 'profile', 'email']);
 
@@ -100,6 +110,7 @@ export const scopeItemsFor = (
     if (IDENTITY_SCOPES.has(scope) || scope === 'offline_access') continue;
     items.push({
       code: isOAuthApiScope(scope) ? scope : undefined,
+      detailKey: SCOPE_DETAILS[scope],
       icon: iconFor(scope),
       key: scope,
       titleKey: scopeDescriptionKey(scope, reviewKind),
