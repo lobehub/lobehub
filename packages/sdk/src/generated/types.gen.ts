@@ -3988,6 +3988,12 @@ export type TaskContext = {
         [key: string]: unknown;
     };
     /**
+     * The run waiting for a free concurrent-run slot; it starts on its own.
+     */
+    queuedRun?: {
+        [key: string]: unknown;
+    };
+    /**
      * Schedule and heartbeat bookkeeping.
      */
     scheduler?: {
@@ -4129,6 +4135,9 @@ export type TaskDetail = {
     } | null;
     priority?: number | null;
     projectId?: string | null;
+    queuedRun?: {
+        queuedAt: string;
+    } | null;
     schedule?: {
         maxExecutions?: number | null;
         notifyOnSuccess?: boolean;

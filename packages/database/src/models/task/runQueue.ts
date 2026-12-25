@@ -74,13 +74,7 @@ export const clearQueuedRun = async (
   const cleared = await ctx.db
     .update(tasks)
     .set(withoutQueuedRun())
-    .where(
-      and(
-        eq(tasks.id, id),
-        taskOwnership(ctx),
-        runId ? queuedRunIs(runId) : hasQueuedRun,
-      ),
-    )
+    .where(and(eq(tasks.id, id), taskOwnership(ctx), runId ? queuedRunIs(runId) : hasQueuedRun))
     .returning({ id: tasks.id });
   return cleared.length > 0;
 };
@@ -90,14 +84,7 @@ export const cancelQueuedRun = async (ctx: TaskModelContext, id: string): Promis
   const canceled = await ctx.db
     .update(tasks)
     .set(withoutQueuedRun())
-    .where(
-      and(
-        eq(tasks.id, id),
-        ne(tasks.status, 'running'),
-        taskOwnership(ctx),
-        hasQueuedRun,
-      ),
-    )
+    .where(and(eq(tasks.id, id), ne(tasks.status, 'running'), taskOwnership(ctx), hasQueuedRun))
     .returning({ id: tasks.id });
   return canceled.length > 0;
 };
