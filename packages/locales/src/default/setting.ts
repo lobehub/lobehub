@@ -1233,6 +1233,7 @@ export default {
   'devices.managed.resize.titleFallback': 'Resize cloud machine',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
+  'devices.managed.status.running': 'Running',
   'devices.managed.status.sleeping': 'Sleeping',
   'devices.managed.status.sleepingHint': 'Sleeping · wakes when an agent needs it',
   'devices.managed.status.starting': 'Starting',

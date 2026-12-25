@@ -850,6 +850,7 @@
   "devices.managed.resize.titleFallback": "调整云主机配置",
   "devices.managed.status.deleting": "删除中",
   "devices.managed.status.failed": "不可用",
+  "devices.managed.status.running": "运行中",
   "devices.managed.status.sleeping": "休眠中",
   "devices.managed.status.sleepingHint": "休眠中 · 智能体需要时自动唤醒",
   "devices.managed.status.starting": "启动中",

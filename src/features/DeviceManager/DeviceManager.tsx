@@ -745,7 +745,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                 </Flexbox>
               )}
               <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
-              <DeviceGrid>
+              <DeviceGrid alignStart>
                 {managedDevices.map(renderDevice)}
                 {companionCard}
               </DeviceGrid>

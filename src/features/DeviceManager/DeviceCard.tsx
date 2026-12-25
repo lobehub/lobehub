@@ -8,6 +8,7 @@ import {
   confirmModal,
   createStaticStyles,
   cssVar,
+  cx,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -64,6 +65,10 @@ const styles = createStaticStyles(({ css }) => ({
     padding-block: 20px 16px;
     padding-inline: 20px;
   `,
+  bodyCompact: css`
+    padding-block: 16px;
+    padding-inline: 20px;
+  `,
   card: css`
     cursor: pointer;
 
@@ -110,6 +115,10 @@ const styles = createStaticStyles(({ css }) => ({
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
 
     background: ${cssVar.colorFillQuaternary};
+  `,
+  footerCompact: css`
+    min-height: 40px;
+    padding-block: 10px;
   `,
   iconTile: css`
     display: flex;
@@ -167,10 +176,16 @@ interface DeviceCardProps {
 }
 
 const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpen }) => {
-  // Cards are not virtualized; only cards on screen keep their usage meters polling.
+  // Cards are not virtualized; only own-device cards on screen poll usage meters.
+  // Managed cloud cards use a flat summary layout without per-card live meters.
+  const isManaged = isManagedCloudDevice(device);
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
-  const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope, !!inViewport);
+  const { data, error } = useDeviceMetricSeries(
+    device.deviceId,
+    device.scope,
+    !!inViewport && !isManaged,
+  );
   const { t } = useTranslation('setting');
   const { t: tCommon } = useTranslation('common');
   const { t: tDevice } = useTranslation('device');
@@ -180,7 +195,6 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
   const { removeDevice, setVisibility } = useDeviceCardMutations(device.scope);
 
   const isFallback = device.identitySource === 'fallback';
-  const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);
   // Online when the device has at least one live connection in `device.channels`.
   const channels = device.channels ?? [];
@@ -357,8 +371,8 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
         }
       }}
     >
-      <Flexbox className={styles.body} gap={20}>
-        <Flexbox horizontal align={'flex-start'} gap={16}>
+      <Flexbox className={isManaged ? styles.bodyCompact : styles.body} gap={isManaged ? 0 : 20}>
+        <Flexbox horizontal align={isManaged ? 'center' : 'flex-start'} gap={16}>
           <div className={styles.iconTile}>
             {isManaged ? (
               <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
@@ -461,17 +475,29 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
           </Flexbox>
         </Flexbox>
 
-        {hasDistinctHostname ? (
-          <div className={styles.infoGrid}>
-            <Flexbox gap={4} style={{ minWidth: 0 }}>
-              <Text fontSize={13} type={'secondary'}>
-                {t('devices.card.hostname')}
-              </Text>
-              <span className={styles.code} title={device.hostname ?? undefined}>
-                {device.hostname || '--'}
-              </span>
-            </Flexbox>
-            <Flexbox gap={4} style={{ minWidth: 0 }}>
+        {!isManaged &&
+          (hasDistinctHostname ? (
+            <div className={styles.infoGrid}>
+              <Flexbox gap={4} style={{ minWidth: 0 }}>
+                <Text fontSize={13} type={'secondary'}>
+                  {t('devices.card.hostname')}
+                </Text>
+                <span className={styles.code} title={device.hostname ?? undefined}>
+                  {device.hostname || '--'}
+                </span>
+              </Flexbox>
+              <Flexbox gap={4} style={{ minWidth: 0 }}>
+                <Text fontSize={13} type={'secondary'}>
+                  {t('devices.card.runningTopics')}
+                </Text>
+                <DeviceRunningSummaryValue
+                  deviceId={device.deviceId}
+                  online={runningTopicsReachable}
+                />
+              </Flexbox>
+            </div>
+          ) : (
+            <div className={styles.infoRow}>
               <Text fontSize={13} type={'secondary'}>
                 {t('devices.card.runningTopics')}
               </Text>
@@ -479,52 +505,53 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
                 deviceId={device.deviceId}
                 online={runningTopicsReachable}
               />
-            </Flexbox>
-          </div>
-        ) : (
-          <div className={styles.infoRow}>
-            <Text fontSize={13} type={'secondary'}>
-              {t('devices.card.runningTopics')}
-            </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} online={runningTopicsReachable} />
-          </div>
-        )}
+            </div>
+          ))}
 
-        {healthVariant === 'sleeping' ? (
-          <div className={styles.statusNotice}>
-            <Text fontSize={13} weight={500}>
-              {t('devices.card.sleepingTitle')}
-            </Text>
-            <Text color={cssVar.colorTextTertiary} fontSize={12}>
-              {t('devices.card.sleepingDesc')}
-            </Text>
-          </div>
-        ) : healthVariant === 'offline' ? (
-          <div className={styles.statusNotice}>
-            <Text fontSize={13} type={'secondary'} weight={500}>
-              {t('devices.card.offlineTitle')}
-            </Text>
-            <Text color={cssVar.colorTextTertiary} fontSize={12}>
-              {t('devices.card.offlineDesc')}
-            </Text>
-          </div>
-        ) : usage.loading || healthVariant === 'loading' ? (
-          <UsageMeterGroup loading>
-            <UsageMeterSkeleton />
-            <UsageMeterSkeleton />
-          </UsageMeterGroup>
-        ) : (
-          <UsageMeterGroup>
-            <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
-            <UsageMeter label={t('devices.card.memoryUsage')} value={usage.latest?.memoryPercent} />
-            {usage.reportsDisk && (
-              <UsageMeter label={t('devices.card.diskUsage')} value={usage.latest?.diskPercent} />
-            )}
-          </UsageMeterGroup>
-        )}
+        {!isManaged &&
+          (healthVariant === 'sleeping' ? (
+            <div className={styles.statusNotice}>
+              <Text fontSize={13} weight={500}>
+                {t('devices.card.sleepingTitle')}
+              </Text>
+              <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                {t('devices.card.sleepingDesc')}
+              </Text>
+            </div>
+          ) : healthVariant === 'offline' ? (
+            <div className={styles.statusNotice}>
+              <Text fontSize={13} type={'secondary'} weight={500}>
+                {t('devices.card.offlineTitle')}
+              </Text>
+              <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                {t('devices.card.offlineDesc')}
+              </Text>
+            </div>
+          ) : usage.loading || healthVariant === 'loading' ? (
+            <UsageMeterGroup loading>
+              <UsageMeterSkeleton />
+              <UsageMeterSkeleton />
+            </UsageMeterGroup>
+          ) : (
+            <UsageMeterGroup>
+              <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
+              <UsageMeter
+                label={t('devices.card.memoryUsage')}
+                value={usage.latest?.memoryPercent}
+              />
+              {usage.reportsDisk && (
+                <UsageMeter label={t('devices.card.diskUsage')} value={usage.latest?.diskPercent} />
+              )}
+            </UsageMeterGroup>
+          ))}
       </Flexbox>
 
-      <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={cx(styles.footer, isManaged && styles.footerCompact)}
+        gap={8}
+      >
         <span
           aria-hidden
           className={styles.presence}
@@ -536,7 +563,9 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
           style={{ minWidth: 0 }}
           type={managedStatus === 'failed' ? 'danger' : 'secondary'}
         >
-          {activityText}
+          {isManaged && !managedStatus && online
+            ? t('devices.managed.status.running')
+            : activityText}
         </Text>
       </Flexbox>
     </div>

@@ -4,6 +4,9 @@ import type { ReactNode } from 'react';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
+  alignStart: css`
+    align-items: start;
+  `,
   // Cards carry their own frame, so the grid sits bare in its host. Columns
   // step by the host's own width — one on a phone, then two, three and four —
   // keeping every card at least ~270px wide. The settings Devices tab spans the
@@ -34,6 +37,8 @@ const styles = createStaticStyles(({ css }) => ({
 }));
 
 interface DeviceGridProps {
+  /** Keep cards at their natural height instead of stretching to the tallest sibling. */
+  alignStart?: boolean;
   children: ReactNode;
   className?: string;
 }
@@ -42,9 +47,9 @@ interface DeviceGridProps {
  * The device card grid — shared by the loaded list and its skeleton, so the
  * loading → loaded swap keeps every card in place.
  */
-const DeviceGrid = ({ children, className }: DeviceGridProps) => (
+const DeviceGrid = ({ alignStart, children, className }: DeviceGridProps) => (
   <div className={styles.host}>
-    <div className={cx(styles.grid, className)}>{children}</div>
+    <div className={cx(styles.grid, alignStart && styles.alignStart, className)}>{children}</div>
   </div>
 );
 
