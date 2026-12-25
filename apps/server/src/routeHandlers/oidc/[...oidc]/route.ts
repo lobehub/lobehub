@@ -8,6 +8,8 @@ import {
   createNodeResponse,
   toFetchHeaders,
 } from '@/libs/oidc-provider/http-adapter';
+import { oidcServiceTarget } from '@/libs/oidc-provider/service';
+import { forwardToOidcService } from '@/server/services/oidc/forward';
 import { getOIDCProvider } from '@/server/services/oidc/oidcProvider';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
@@ -26,6 +28,9 @@ const handler = async (req: RouteRequest) => {
       log('OIDC is not enabled');
       return new Response('OIDC is not enabled', { status: 404 });
     }
+
+    const service = oidcServiceTarget();
+    if (service) return await forwardToOidcService(req, service);
 
     // Get the OIDC Provider instance
     const provider = await getOIDCProvider();

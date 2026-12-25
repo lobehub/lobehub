@@ -13,6 +13,7 @@ import {
   getOpenPlatformFlags,
   oauthTokenApiScopes,
 } from '@/libs/oidc-provider/openPlatform';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { validateApiKeyFormat } from '@/utils/apiKey';
 import { extractBearerToken } from '@/utils/server/auth';
 
@@ -135,6 +136,7 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
           allowClientCredentials: getOpenPlatformFlags().clientCredentials,
           allowScopedTokens: true,
           pathname: new URL(c.req.url).pathname,
+          verifier: 'openapi',
         });
         if (tokenInfo.tokenData?.purpose === 'hetero-operation') {
           throw new Error('Operation tokens are only accepted by heterogeneous model endpoints');
@@ -173,6 +175,8 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
         log('OIDC authentication successful, userId: %s', userId);
       } catch (error) {
         log('OIDC authentication failed: %O', error);
+        if (error instanceof TokenKeysUnavailableError)
+          throw new HTTPException(503, { cause: error, message: 'Try again later' });
       }
     } else {
       log('Bearer token provided but does not match API Key format and OIDC is not enabled');

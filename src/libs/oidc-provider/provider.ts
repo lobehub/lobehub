@@ -24,6 +24,7 @@ import {
   reviewResourceServer,
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
+import { profileOf } from './account';
 import { DrizzleAdapter } from './adapter';
 import { businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
@@ -343,17 +344,15 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
               sub: user.id,
             };
 
+            const profile = profileOf(user);
             if (scope.includes('profile')) {
-              claims.name =
-                user.fullName ||
-                user.username ||
-                `${user.firstName || ''} ${user.lastName || ''}`.trim();
-              claims.picture = user.avatar;
+              claims.name = profile.name;
+              claims.picture = profile.picture;
             }
 
             if (scope.includes('email')) {
-              claims.email = user.email;
-              claims.email_verified = !!user.emailVerifiedAt;
+              claims.email = profile.email;
+              claims.email_verified = profile.email_verified;
             }
 
             logProvider('Returning claims: %O', claims);

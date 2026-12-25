@@ -2,6 +2,9 @@ import type { DescService } from '@bufbuild/protobuf';
 import { type Client, createClient, type Interceptor } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-node';
 
+export type { DescService } from '@bufbuild/protobuf';
+export { type Client, Code, ConnectError } from '@connectrpc/connect';
+
 export interface GoClientOptions {
   /** Where the Go service listens for internal requests. */
   baseUrl: string;

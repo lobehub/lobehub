@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePreviewFileItem } from './usePreviewFileItem';
 
 const useFetchKnowledgeItem = vi.fn();
-let portalFile: { fileId: string; source?: { name: string; url: string } } | undefined;
+let portalFile:
+  { fileId: string; name?: string; source?: { name: string; url: string } } | undefined;
 
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: unknown) => unknown) => selector({}),
@@ -13,6 +14,7 @@ vi.mock('@/store/chat', () => ({
 vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: {
     previewFileId: () => portalFile?.fileId,
+    previewFileName: () => portalFile?.name,
     previewFileSource: () => portalFile?.source,
   },
 }));
@@ -69,6 +71,22 @@ describe('usePreviewFileItem', () => {
     expect(useFetchKnowledgeItem).toHaveBeenCalledWith('file_2');
     expect(result.current.data).toBe(data);
     expect(result.current.fromSource).toBe(false);
+  });
+
+  it('lets the editor start from the name before the file item has loaded', () => {
+    portalFile = { fileId: 'file_1', name: 'deck.pptx' };
+    const Loading = () => null;
+    useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: true });
+    useBusinessFileEditor.mockReturnValue({ isLoading: true, Loading });
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({
+      file: { name: 'deck.pptx' },
+      fileId: 'file_1',
+      missing: false,
+    });
+    expect(result.current).toMatchObject({ isLoading: true, Loading });
   });
 
   const latest = {

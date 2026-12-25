@@ -66,6 +66,8 @@ interface ToolTitleProps {
   identifier: string;
   isAborted?: boolean;
   isLoading?: boolean;
+  /** Waits for approval, or was declined: neither running nor done. */
+  isNotRun?: boolean;
   partialArgs?: Record<string, unknown>;
   /** The settled tool result, so a failed goal command is not titled as done. */
   result?: { error?: unknown; state?: any };
@@ -81,7 +83,7 @@ const isCJK = (value: string) => /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.tes
  * keep the "<label> <keyword>" shape in the smaller code font.
  */
 const ToolTitle = memo<ToolTitleProps>(
-  ({ identifier, apiName, args, partialArgs, isLoading, isAborted, result }) => {
+  ({ identifier, apiName, args, partialArgs, isLoading, isAborted, isNotRun, result }) => {
     const { t } = useTranslation('plugin');
     const { compact } = useDensity();
     const labelCompact = compact && !isAborted && styles.labelCompact;
@@ -98,7 +100,7 @@ const ToolTitle = memo<ToolTitleProps>(
       (key) => t(key as any, { defaultValue: '' }) as string,
       identifier,
       apiName,
-      isLoading,
+      isLoading ? 'running' : isNotRun || isAborted ? 'notRun' : 'settled',
     );
 
     const effectiveArgs = args ?? partialArgs;
