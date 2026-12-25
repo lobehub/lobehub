@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
-import { devices, users, workspaceMembers, workspaces } from '@/database/schemas';
+import { deviceExecGrants, devices, users, workspaceMembers, workspaces } from '@/database/schemas';
 
 import { resolveTerminalGrant, terminalGrantInput } from './terminalGrant';
 import { workspaceDeviceGrant } from './workspaceDevice';
@@ -103,5 +103,28 @@ describe('public workspace device execution', () => {
         and(eq(workspaceMembers.userId, holder), eq(workspaceMembers.workspaceId, workspaceId)),
       );
     expect(await read()).toBeUndefined();
+  });
+  it('takes only what a manager of the device approved, for running commands', async () => {
+    const read = () => workspaceDeviceGrant(db, actor, deviceId);
+    const { request } = await grants.request({ command: 'ls', deviceId, granteeId: userId });
+    expect(await read()).toBeUndefined();
+    await grants.decide({ decidedBy: holder, decision: 'reject', id: request.id });
+    expect(await read()).toBeUndefined();
+    // Has an Agent run in one directory, and one command session of a run.
+    await db.insert(deviceExecGrants).values([
+      {
+        action: 'run',
+        deviceId,
+        granteeId: userId,
+        scope: 'user',
+        status: 'approved',
+        workingDirectory: '/work',
+        workspaceId,
+      },
+      { deviceId, granteeId: userId, status: 'approved', workspaceId },
+    ]);
+    expect(await read()).toBeUndefined();
+    await grant();
+    expect((await read())?.deviceOwnerId).toBe(holder);
   });
 });

@@ -1,9 +1,10 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
-import { deviceExecGrants, devices, workspaceMembers } from '@/database/schemas';
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import { devices, workspaceMembers } from '@/database/schemas';
 import {
   canEditWorkspaceDevice,
   canOperateWorkspaceDevice,
@@ -67,25 +68,9 @@ export async function workspaceDeviceGrant(
   const admin = canEditWorkspaceDevice(parsed.data, userId, registration.userId, registration);
   let grantId: string | undefined;
   if (!admin) {
-    const grants = await db
-      .select({ id: deviceExecGrants.id })
-      .from(deviceExecGrants)
-      .where(
-        and(
-          eq(deviceExecGrants.workspaceId, workspaceId),
-          eq(deviceExecGrants.deviceId, deviceId),
-          eq(deviceExecGrants.granteeId, userId),
-          isNull(deviceExecGrants.revokedAt),
-          or(
-            isNull(deviceExecGrants.expiresAt),
-            gt(deviceExecGrants.expiresAt, sql`clock_timestamp()`),
-          ),
-        ),
-      )
-      .limit(2)
-      .for('share');
-    if (grants.length !== 1) return;
-    grantId = grants[0].id;
+    const grant = await new DeviceExecGrantModel(db, workspaceId).findActive(deviceId, userId);
+    if (!grant) return;
+    grantId = grant.id;
   }
   return {
     deviceOwnerId: registration.userId,
