@@ -121,6 +121,8 @@ const LibraryGallery = memo(() => {
     <Flexbox height={'100%'}>
       <NavHeader
         style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
+        // In a narrow window the search box gives way, not the tabs.
+        styles={mobile ? undefined : { left: { flexShrink: 0 }, right: { minWidth: 0 } }}
         left={
           <Flexbox horizontal align={'center'} style={{ marginLeft: 8 }}>
             {showAgentSpaces ? (
