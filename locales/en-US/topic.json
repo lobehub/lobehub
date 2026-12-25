@@ -51,7 +51,6 @@
   "actions.removeUnstarred": "Delete unstarred topics",
   "actions.removeUnstarredOwn": "Delete my unstarred topics",
   "actions.reportProblem": "Report bug",
-  "actions.searchTopic": "Search topics",
   "actions.unmarkCompleted": "Unarchive",
   "actions.unpin": "Unpin",
   "channelRunTopics.empty": "No channel conversations yet",

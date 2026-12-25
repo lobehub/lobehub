@@ -51,7 +51,6 @@
   "actions.removeUnstarred": "删除未收藏话题",
   "actions.removeUnstarredOwn": "删除我创建的未收藏话题",
   "actions.reportProblem": "报告问题",
-  "actions.searchTopic": "搜索话题",
   "actions.unmarkCompleted": "取消归档",
   "actions.unpin": "取消置顶",
   "channelRunTopics.empty": "暂无频道对话",

@@ -71,7 +71,7 @@ export const useOpenMenuItems = ({
           ) : undefined,
         icon: <Icon icon={openedTabs.includes(key) ? CheckIcon : tab.icon} />,
         key,
-        label: key === 'search' ? t('workingPanel.search.findInTopic') : tab.label,
+        label: tab.label,
         onClick: () => {
           openTab(key);
           requestTabFocus(key);
