@@ -93,9 +93,13 @@ const FRAME_MARGIN_RATIO = 0.012;
 const FLAT_BACKDROP_NOISE = 100;
 /** Brightness of the deepest shadow cleared, relative to the backdrop. */
 const DARKEST_SHADOW = 0.7;
-const SHADOW_TOLERANCE = 450;
-/** Folds in light blue clothes come close to the shadow color too, but only in small patches. */
-const MIN_SHADOW_RATIO = 0.003;
+const SHADOW_TOLERANCE = 300;
+/** The smallest patch treated as a cast shadow, as a share of the picture. */
+const MIN_SHADOW_RATIO = 0.002;
+/** Share of a patch's pixels that lie fully inside it: 0.88 and up for shadows, 0.74 at most for clothes. */
+const SMOOTH_PATCH_RATIO = 0.82;
+/** Islands smaller than this are what is left of a shadow's edge. */
+const CRUMB_RATIO = 0.0005;
 /** How far the backdrop color bleeds into the silhouette, in pixels. */
 const EDGE_WIDTH = 4;
 /** Distance at which a strand too thin to have an inside counts as fully opaque. */
@@ -227,46 +231,78 @@ const locateFixedBackdrop = (
   return { color, frame: 0, isFlat: true };
 };
 
-/** Clears every large shaded patch that touches the cleared backdrop. Returns its pixel count. */
+/** Connected area of `matches` pixels that starts at `start`; every pixel in it is marked visited. */
+const collectPatch = (
+  width: number,
+  visited: Uint32Array,
+  start: number,
+  matches: (pixel: number) => boolean,
+): { inner: number; pixels: number[] } => {
+  const pixels = [start];
+  let inner = 0;
+  // Labels the patch, so a neighbor can be told apart from an earlier patch. 0 is unvisited.
+  const label = start + 1;
+  visited[start] = label;
+
+  // `pixels` grows while it is read: it is both the queue and the result.
+  for (let index = 0; index < pixels.length; index += 1) {
+    const pixel = pixels[index];
+    const x = pixel % width;
+    let same = 0;
+
+    for (const neighbor of [
+      x > 0 ? pixel - 1 : -1,
+      x < width - 1 ? pixel + 1 : -1,
+      pixel - width,
+      pixel + width,
+    ]) {
+      if (neighbor < 0 || neighbor >= visited.length) continue;
+      if (visited[neighbor] === label) {
+        same += 1;
+        continue;
+      }
+      if (visited[neighbor] || !matches(neighbor)) continue;
+      visited[neighbor] = label;
+      pixels.push(neighbor);
+      same += 1;
+    }
+    if (same === 4) inner += 1;
+  }
+
+  return { inner, pixels };
+};
+
+/**
+ * Clears the shadow a character casts on the backdrop, together with the crumbs
+ * it leaves behind. A shadow is one large smooth area; folds and yarn in light
+ * blue clothes reach the same color only as a thin or ragged patch.
+ * Returns the number of cleared pixels.
+ */
 const clearCastShadow = ({ data, height, width }: RgbaImage, [r, g, b]: Rgb): number => {
   const pixelCount = width * height;
-  const visited = new Uint8Array(pixelCount);
+  const isOpaque = (pixel: number) => data[pixel * 4 + 3] > 0;
   let cleared = 0;
 
-  for (let start = 0; start < pixelCount; start += 1) {
-    if (visited[start] || data[start * 4 + 3] === 0) continue;
-    if (!isShadedBackdrop(data, start * 4, r, g, b)) continue;
-
-    const patch = [start];
-    visited[start] = 1;
-    let touchesBackdrop = false;
-
-    // `patch` grows while it is read: it is both the queue and the result.
-    for (let index = 0; index < patch.length; index += 1) {
-      const pixel = patch[index];
-      const x = pixel % width;
-      const neighbors = [
-        x > 0 ? pixel - 1 : -1,
-        x < width - 1 ? pixel + 1 : -1,
-        pixel - width,
-        pixel + width < pixelCount ? pixel + width : -1,
-      ];
-      for (const neighbor of neighbors) {
-        if (neighbor < 0 || visited[neighbor]) continue;
-        if (data[neighbor * 4 + 3] === 0) {
-          touchesBackdrop = true;
-          continue;
-        }
-        if (!isShadedBackdrop(data, neighbor * 4, r, g, b)) continue;
-        visited[neighbor] = 1;
-        patch.push(neighbor);
-      }
+  const clearPatches = (
+    matches: (pixel: number) => boolean,
+    shouldClear: (patch: { inner: number; pixels: number[] }) => boolean,
+  ) => {
+    const visited = new Uint32Array(pixelCount);
+    for (let start = 0; start < pixelCount; start += 1) {
+      if (visited[start] || !matches(start)) continue;
+      const patch = collectPatch(width, visited, start, matches);
+      if (!shouldClear(patch)) continue;
+      for (const pixel of patch.pixels) data[pixel * 4 + 3] = 0;
+      cleared += patch.pixels.length;
     }
+  };
 
-    if (!touchesBackdrop || patch.length < pixelCount * MIN_SHADOW_RATIO) continue;
-    for (const pixel of patch) data[pixel * 4 + 3] = 0;
-    cleared += patch.length;
-  }
+  clearPatches(
+    (pixel) => isOpaque(pixel) && isShadedBackdrop(data, pixel * 4, r, g, b),
+    ({ inner, pixels }) =>
+      pixels.length >= pixelCount * MIN_SHADOW_RATIO && inner >= pixels.length * SMOOTH_PATCH_RATIO,
+  );
+  if (cleared > 0) clearPatches(isOpaque, ({ pixels }) => pixels.length < pixelCount * CRUMB_RATIO);
 
   return cleared;
 };
