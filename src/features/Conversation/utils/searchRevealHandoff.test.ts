@@ -4,7 +4,6 @@ import {
   clearSearchRevealHandoff,
   consumeSearchRevealHandoff,
   isTopicSearchPaneActive,
-  peekSearchRevealHandoff,
   SEARCH_REVEAL_HANDOFF_TTL_MS,
   setSearchRevealHandoff,
   setTopicSearchPaneActive,
@@ -21,36 +20,24 @@ describe('searchRevealHandoff', () => {
     const listener = vi.fn();
     const unsubscribe = subscribeSearchRevealHandoff(listener);
 
-    setSearchRevealHandoff(
-      { messageId: 'msg_42', openTopicSearch: false, query: '  openssl  ', topicId: 'tpc_1' },
-      1000,
-    );
+    setSearchRevealHandoff({ messageId: 'msg_42', query: '  openssl  ', topicId: 'tpc_1' }, 1000);
 
     expect(listener).toHaveBeenCalledWith('tpc_1');
-    expect(peekSearchRevealHandoff('tpc_1', 2000)).toEqual({
+    expect(consumeSearchRevealHandoff('tpc_1', 2000)).toEqual({
       createdAt: 1000,
       messageId: 'msg_42',
-      openTopicSearch: false,
       query: 'openssl',
       topicId: 'tpc_1',
     });
-
-    // Predicate mismatch leaves the handoff untouched for its real consumer.
-    expect(
-      consumeSearchRevealHandoff('tpc_1', (entry) => Boolean(entry.openTopicSearch), 2000),
-    ).toBeUndefined();
-    expect(
-      consumeSearchRevealHandoff('tpc_1', (entry) => !entry.openTopicSearch, 2000)?.messageId,
-    ).toBe('msg_42');
-    expect(peekSearchRevealHandoff('tpc_1', 2000)).toBeUndefined();
+    expect(consumeSearchRevealHandoff('tpc_1', 2000)).toBeUndefined();
 
     unsubscribe();
   });
 
   it('expires entries older than TTL', () => {
-    setSearchRevealHandoff({ openTopicSearch: true, query: 'advisory', topicId: 'tpc_2' }, 1000);
+    setSearchRevealHandoff({ messageId: 'msg_7', query: 'advisory', topicId: 'tpc_2' }, 1000);
     expect(
-      peekSearchRevealHandoff('tpc_2', 1000 + SEARCH_REVEAL_HANDOFF_TTL_MS + 1),
+      consumeSearchRevealHandoff('tpc_2', 1000 + SEARCH_REVEAL_HANDOFF_TTL_MS + 1),
     ).toBeUndefined();
   });
 

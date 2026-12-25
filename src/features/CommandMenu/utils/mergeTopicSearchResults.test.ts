@@ -62,11 +62,8 @@ describe('mergeTopicSearchResults', () => {
       { id: 'tpc_untitled', title: 'Untitled topic' },
     ]);
     expect(merged[0].matchedMessage).toBeUndefined();
-    expect(merged[0].matchedMessageCount).toBe(0);
     expect(merged[1].matchedMessage?.id).toBe('msg_body');
-    expect(merged[1].matchedMessageCount).toBe(1);
     expect(merged[2].agent).toBeNull();
-    expect(merged[2].matchedMessageCount).toBe(1);
   });
 
   it('deduplicates topics matched by title and multiple messages (newest in recent, first in relevance)', () => {
@@ -107,10 +104,8 @@ describe('mergeTopicSearchResults', () => {
 
     expect(byRecent).toHaveLength(1);
     expect(byRecent[0].matchedMessage?.id).toBe('msg_second');
-    expect(byRecent[0].matchedMessageCount).toBe(2);
     expect(byRelevance).toHaveLength(1);
     expect(byRelevance[0].matchedMessage?.id).toBe('msg_best');
-    expect(byRelevance[0].matchedMessageCount).toBe(2);
   });
 
   it('orders newer body-only topics first in recent mode and older title matches first in relevance mode', () => {

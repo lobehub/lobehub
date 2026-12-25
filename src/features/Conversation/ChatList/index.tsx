@@ -25,7 +25,6 @@ import {
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useUserStore } from '@/store/user';
 import { authSelectors, labPreferSelectors } from '@/store/user/selectors';
-import { isMobileSurface } from '@/utils/mobileSurface';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import SkeletonList from '../components/SkeletonList';
@@ -399,10 +398,7 @@ const ChatListContent = memo<ChatListProps>(
       if (!topicId) return;
 
       const consume = () => {
-        const handoff = consumeSearchRevealHandoff(
-          topicId,
-          (entry) => !entry.openTopicSearch || isMobileSurface(),
-        );
+        const handoff = consumeSearchRevealHandoff(topicId);
         if (!handoff) return;
         setTransientHighlight({ keyword: handoff.query, messageId: handoff.messageId });
       };

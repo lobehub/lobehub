@@ -113,12 +113,6 @@ const SearchResults = memo<SearchResultsProps>(
     const videoTopics = useVideoStore(videoGenerationTopicSelectors.generationTopics);
     const activeVideoTopicId = useVideoStore((s) => s.activeGenerationTopicId);
 
-    const messageCountByTopicId = new Map<string, number>();
-    for (const item of results) {
-      if (item.type !== 'message' || !item.topicId) continue;
-      messageCountByTopicId.set(item.topicId, (messageCountByTopicId.get(item.topicId) ?? 0) + 1);
-    }
-
     const handleNavigate = (result: FtsSearchResult, position: number) => {
       onResultClick({ position, resultType: result.type });
       switch (result.type) {
@@ -131,13 +125,6 @@ const SearchResults = memo<SearchResultsProps>(
           break;
         }
         case 'topic': {
-          if (searchQuery.trim()) {
-            setSearchRevealHandoff({
-              openTopicSearch: true,
-              query: searchQuery,
-              topicId: result.id,
-            });
-          }
           if (result.agentId) {
             navigate(AGENT_CHAT_TOPIC_URL(result.agentId, result.id));
           } else if (result.groupId) {
@@ -152,7 +139,6 @@ const SearchResults = memo<SearchResultsProps>(
           if (result.topicId && searchQuery.trim()) {
             setSearchRevealHandoff({
               messageId: result.id,
-              openTopicSearch: (messageCountByTopicId.get(result.topicId) ?? 0) >= 2,
               query: searchQuery,
               topicId: result.topicId,
             });
@@ -353,7 +339,6 @@ const SearchResults = memo<SearchResultsProps>(
         if (searchQuery.trim()) {
           setSearchRevealHandoff({
             messageId: item.matchedMessage.id,
-            openTopicSearch: item.matchedMessageCount >= 2,
             query: searchQuery,
             topicId: item.id,
           });
@@ -366,13 +351,6 @@ const SearchResults = memo<SearchResultsProps>(
           navigate('/');
         }
       } else {
-        if (searchQuery.trim()) {
-          setSearchRevealHandoff({
-            openTopicSearch: true,
-            query: searchQuery,
-            topicId: item.id,
-          });
-        }
         if (item.agentId) {
           navigate(AGENT_CHAT_TOPIC_URL(item.agentId, item.id));
         } else if (item.groupId) {

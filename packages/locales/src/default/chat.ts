@@ -4920,7 +4920,6 @@ export default {
   'workingPanel.files.title': 'Files',
   'workingPanel.search.empty': 'No messages contain "{{keyword}}"',
   'workingPanel.search.error': 'Search failed. Try again.',
-  'workingPanel.search.findInTopic': 'Find in topic',
   'workingPanel.search.hint':
     'Searches every message in this topic, including earlier history that is not loaded yet.',
   'workingPanel.search.limitReached':

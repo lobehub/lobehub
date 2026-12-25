@@ -73,14 +73,9 @@ import {
   useInterfaceDensity,
 } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
-import { isMobileSurface } from '@/utils/mobileSurface';
 import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import { type ComposerTarget, createComposerTarget, resolveThreadComposerTarget } from '../types';
-import {
-  peekSearchRevealHandoff,
-  subscribeSearchRevealHandoff,
-} from '../utils/searchRevealHandoff';
 import DeferredSkeleton from './DeferredSkeleton';
 import DynamicTabPanes, { dynamicTabDescriptor } from './DynamicTabPanes';
 import {
@@ -626,24 +621,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       updateOpenedTabs,
     ],
   );
-
-  const openTabRef = useRef(openTab);
-  useEffect(() => {
-    openTabRef.current = openTab;
-  }, [openTab]);
-
-  // Auto-open the Search tab on desktop when navigating from a topic search hit.
-  useEffect(() => {
-    if (!topicId || isMobileSurface()) return;
-    const checkHandoff = () => {
-      const handoff = peekSearchRevealHandoff(topicId);
-      if (handoff?.openTopicSearch) openTabRef.current('search');
-    };
-    checkHandoff();
-    return subscribeSearchRevealHandoff((updatedTopicId) => {
-      if (updatedTopicId === topicId) checkHandoff();
-    });
-  }, [topicId]);
 
   const openBrowserTab = useCallback(() => {
     if (!browserAvailable) return undefined;

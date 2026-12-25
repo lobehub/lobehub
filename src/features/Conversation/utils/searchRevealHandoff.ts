@@ -1,21 +1,19 @@
 /**
  * Short-lived in-memory handoff from unified search (CommandMenu) into a
- * mounted Conversation view, so navigating to a message or topic carries the
- * searched keyword for highlighting and optional TopicSearchPane auto-open.
+ * mounted Conversation view, so navigating to a message carries the searched
+ * keyword for transient highlighting without opening the right sidebar.
  */
 export const SEARCH_REVEAL_HANDOFF_TTL_MS = 15_000;
 
 export interface SearchRevealHandoff {
   createdAt: number;
   messageId?: string;
-  openTopicSearch?: boolean;
   query: string;
   topicId: string;
 }
 
 export interface SearchRevealHandoffInput {
   messageId?: string;
-  openTopicSearch?: boolean;
   query: string;
   topicId: string;
 }
@@ -55,36 +53,21 @@ export const setSearchRevealHandoff = (
   handoffs.set(input.topicId, {
     createdAt: now,
     messageId: input.messageId,
-    openTopicSearch: input.openTopicSearch,
     query,
     topicId: input.topicId,
   });
   notify(input.topicId);
 };
 
-export const peekSearchRevealHandoff = (
+export const consumeSearchRevealHandoff = (
   topicId: string | undefined,
   now: number = Date.now(),
 ): SearchRevealHandoff | undefined => {
   if (!topicId) return undefined;
   const entry = handoffs.get(topicId);
   if (!entry) return undefined;
-  if (isExpired(entry, now)) {
-    handoffs.delete(topicId);
-    return undefined;
-  }
-  return entry;
-};
-
-export const consumeSearchRevealHandoff = (
-  topicId: string | undefined,
-  predicate?: (entry: SearchRevealHandoff) => boolean,
-  now: number = Date.now(),
-): SearchRevealHandoff | undefined => {
-  const entry = peekSearchRevealHandoff(topicId, now);
-  if (!entry) return undefined;
-  if (predicate && !predicate(entry)) return undefined;
   handoffs.delete(entry.topicId);
+  if (isExpired(entry, now)) return undefined;
   return entry;
 };
 

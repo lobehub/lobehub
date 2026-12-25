@@ -19,11 +19,7 @@ import { agentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { sidebarRow } from '@/styles/density.stylex';
 
-import {
-  consumeSearchRevealHandoff,
-  setTopicSearchPaneActive,
-  subscribeSearchRevealHandoff,
-} from '../../utils/searchRevealHandoff';
+import { setTopicSearchPaneActive } from '../../utils/searchRevealHandoff';
 import { splitHighlightSegments } from './highlightSegments';
 import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from './highlightSheet';
 import { useConversationHighlight } from './useConversationHighlight';
@@ -169,12 +165,6 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
       : undefined,
   );
 
-  const [pendingHandoff, setPendingHandoff] = useState<{
-    keyword: string;
-    messageId?: string;
-    openTopicSearch?: boolean;
-  }>();
-
   useConversationHighlight({ activeMessageId: activeId, enabled: active, keyword });
 
   useEffect(() => {
@@ -182,41 +172,6 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
     setTopicSearchPaneActive(topicId, true);
     return () => setTopicSearchPaneActive(topicId, false);
   }, [active, topicId]);
-
-  // Consume unified-search handoffs targeted at this topic to prefill and jump.
-  useEffect(() => {
-    const consume = () => {
-      const handoff = consumeSearchRevealHandoff(topicId, (entry) =>
-        Boolean(entry.openTopicSearch),
-      );
-      if (!handoff) return;
-      setValue(handoff.query);
-      setPendingHandoff({
-        keyword: handoff.query.trim(),
-        messageId: handoff.messageId,
-        openTopicSearch: handoff.openTopicSearch,
-      });
-    };
-    consume();
-    return subscribeSearchRevealHandoff((updatedTopicId) => {
-      if (updatedTopicId === topicId) consume();
-    });
-  }, [topicId]);
-
-  useEffect(() => {
-    if (!pendingHandoff || isSearching || keyword !== pendingHandoff.keyword) return;
-    if (matches.length === 0) {
-      setPendingHandoff(undefined);
-      return;
-    }
-    const targetId = pendingHandoff.messageId
-      ? matches.some((m) => m.id === pendingHandoff.messageId)
-        ? pendingHandoff.messageId
-        : undefined
-      : matches[0]?.id;
-    if (targetId) select(targetId);
-    setPendingHandoff(undefined);
-  }, [isSearching, keyword, matches, pendingHandoff, select]);
 
   // Mod+F lands here: focus and select, so typing replaces the last keyword.
   useEffect(() => {

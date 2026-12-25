@@ -20,7 +20,6 @@ import HeaderActions from './HeaderActions';
 import ShareButton from './ShareButton';
 import Tags from './Tags';
 import TerminalPanelToggle from './TerminalPanelToggle';
-import TopicSearchToggle from './TopicSearchToggle';
 import WorkingPanelToggle from './WorkingPanelToggle';
 
 // Below this column width the header is a solid in-flow bar with a bottom
@@ -201,7 +200,6 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
               <OpenInAppButton workingDirectory={workingDirectory} />
             )}
             <TerminalPanelToggle />
-            <TopicSearchToggle />
             <TopicCommentButton />
             <ShareButton />
             <WorkingPanelToggle />
