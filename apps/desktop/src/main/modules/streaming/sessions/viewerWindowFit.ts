@@ -16,14 +16,12 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 export const fitViewerBounds = ({
   chromeHeight,
   current,
-  minWidth,
   scaleFactor,
   source,
   workArea,
 }: {
   chromeHeight: number;
   current: WindowRect;
-  minWidth: number;
   scaleFactor: number;
   source: { height: number; width: number };
   workArea: WindowRect;
@@ -38,8 +36,8 @@ export const fitViewerBounds = ({
     maxWidth / source.width,
     maxPictureHeight / source.height,
   );
-  const fittedWidth = Math.max(minWidth, Math.round(source.width * scale));
-  const height = Math.round(source.height * scale) + chromeHeight;
+  const fittedWidth = Math.max(1, Math.round(source.width * scale));
+  const height = Math.max(1, Math.round(source.height * scale)) + chromeHeight;
   const centerX = current.x + current.width / 2;
   const centerY = current.y + current.height / 2;
   return {

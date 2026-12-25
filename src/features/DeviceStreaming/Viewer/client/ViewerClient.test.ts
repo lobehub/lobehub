@@ -190,6 +190,25 @@ describe('ViewerClient source selection', () => {
     expect(keyframes()).toBe(before + 1);
   });
 
+  it('refits the last confirmed picture on demand without selecting the source again', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    await fromHost({
+      codec: 'hevc',
+      height: 800,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 1200,
+    });
+    sourceSizes.length = 0;
+    const before = selects().length;
+    client.fitWindow?.();
+    expect(sourceSizes).toEqual([{ height: 800, width: 1200 }]);
+    expect(selects()).toHaveLength(before);
+    client.dispose();
+    client.fitWindow?.();
+    expect(sourceSizes).toHaveLength(1);
+  });
+
   it('reports the size of each source the publisher starts streaming', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);

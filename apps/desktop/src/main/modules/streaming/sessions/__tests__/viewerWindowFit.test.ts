@@ -16,7 +16,6 @@ describe('fitViewerBounds', () => {
       const next = fitViewerBounds({
         chromeHeight: CHROME,
         current: { height: 880, width: 480, x: 720, y: 100 },
-        minWidth: 360,
         scaleFactor,
         source: { height: 800, width: 1200 },
         workArea,
@@ -29,7 +28,6 @@ describe('fitViewerBounds', () => {
     const next = fitViewerBounds({
       chromeHeight: CHROME,
       current: { height: 600, width: 800, x: -900, y: 40 },
-      minWidth: 360,
       scaleFactor: 2,
       source: { height: 1000, width: 4000 },
       workArea: { height: 900, width: 1001, x: -1001, y: 0 },
@@ -45,7 +43,6 @@ describe('fitViewerBounds', () => {
     const next = fitViewerBounds({
       chromeHeight: CHROME,
       current,
-      minWidth: 360,
       scaleFactor: 2,
       source: { height: 2160, width: 3840 },
       workArea,
@@ -62,7 +59,6 @@ describe('fitViewerBounds', () => {
     const next = fitViewerBounds({
       chromeHeight: CHROME,
       current: { height: 600, width: 1000, x: 400, y: 200 },
-      minWidth: 360,
       scaleFactor: 2,
       source: { height: 2622, width: 1206 },
       workArea,
@@ -75,7 +71,6 @@ describe('fitViewerBounds', () => {
     const next = fitViewerBounds({
       chromeHeight: CHROME,
       current: { height: 880, width: 480, x: 1400, y: 150 },
-      minWidth: 360,
       scaleFactor: 2,
       source: { height: 2160, width: 3840 },
       workArea,
@@ -85,15 +80,14 @@ describe('fitViewerBounds', () => {
     expect(next.y + next.height).toBeLessThanOrEqual(workArea.y + workArea.height);
   });
 
-  it('never goes narrower than the window minimum', () => {
+  it('keeps a narrow portrait picture proportional even below the default window minimum', () => {
     const next = fitViewerBounds({
       chromeHeight: CHROME,
       current: { height: 880, width: 480, x: 100, y: 100 },
-      minWidth: 360,
       scaleFactor: 2,
       source: { height: 3000, width: 600 },
       workArea,
     });
-    expect(next.width).toBe(360);
+    expect(next.width).toBe(Math.round((next.height - CHROME) / 5));
   });
 });

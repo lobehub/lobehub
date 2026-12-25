@@ -187,6 +187,7 @@ export class ViewerClient {
   private readonly decodeStartedAt = new Map<number, number>();
   private framesThisSecond = 0;
   private bytesThisSecond = 0;
+  private sourceSize?: { height: number; width: number };
   private resolution?: { height: number; width: number };
   private encoder?: { bitrate: number; link?: StreamLink };
   private decodeMs = 0;
@@ -197,7 +198,17 @@ export class ViewerClient {
   private readonly probe?: TapProbe;
   private timer?: ReturnType<typeof setInterval>;
 
+  /** Only standalone viewers own a native window. */
+  readonly fitWindow?: () => void;
+
   constructor(private readonly options: ViewerClientOptions) {
+    const { onSourceSize } = options;
+    if (onSourceSize) {
+      this.fitWindow = () => {
+        if (this.sourceSize && this.snapshot.streaming && this.snapshot.connection !== 'ended')
+          onSourceSize(this.sourceSize);
+      };
+    }
     this.snapshot.clipboardSync = options.clipboardSync?.read();
     this.snapshot.quality = options.quality?.read();
     if (options.probe) {
@@ -549,7 +560,8 @@ export class ViewerClient {
         // Video and control travel apart: the new source's first keyframe may have decoded before
         // this, and an idle desktop sends no other frame to show the picture by.
         if (streaming !== previous) this.requestKeyframe();
-        this.options.onSourceSize?.({ height: message.height, width: message.width });
+        this.sourceSize = { height: message.height, width: message.width };
+        this.fitWindow?.();
         break;
       }
       case 'encoder': {
@@ -738,6 +750,14 @@ export class ViewerClient {
       this.resolution.height !== frame.displayHeight
     ) {
       this.resolution = { height: frame.displayHeight, width: frame.displayWidth };
+      // Rotation can change the decoded picture without another source selection.
+      if (
+        this.sourceSize?.width !== frame.displayWidth ||
+        this.sourceSize.height !== frame.displayHeight
+      ) {
+        this.sourceSize = this.resolution;
+        this.fitWindow?.();
+      }
       this.followFold();
     }
     this.probe?.onFrame(frame);
