@@ -1,3 +1,5 @@
+import { cssVar } from '@lobehub/ui';
+
 const SLIDES_EXTENSIONS = new Set(['ppt', 'pptx']);
 
 export const isSlidesExtension = (extension?: string): boolean =>
@@ -8,8 +10,8 @@ export const mimeTypeMap: Record<string, string> = {
   doc: '#2b56b1',
   docx: '#2b56b1',
   pdf: '#de2429',
-  ppt: '#f35b22',
-  pptx: '#f35b22',
+  ppt: cssVar.volcano,
+  pptx: cssVar.volcano,
   text: '#607180',
   txt: '#607180',
   xls: '#2f6d3f',

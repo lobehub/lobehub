@@ -145,15 +145,17 @@ describe('getWorkTypeDescriptor', () => {
     });
 
     it.each(['/tmp/deck/slides.pptx', '/tmp/deck/legacy.ppt', '/tmp/deck/Q4.PPTX'])(
-      'uses the dedicated SlidesFileIcon for %s',
+      'uses the dedicated full-tile SlidesFileIcon for %s',
       (filePath) => {
         const item = {
           ...baseFileItem,
           description: filePath,
           event: { metadata: { filePath } },
         } as any;
+        const descriptor = getWorkTypeDescriptor(item);
 
-        expect(getWorkTypeDescriptor(item).getIcon(item)).toBe(SlidesFileIcon);
+        expect(descriptor.getIcon(item)).toBe(SlidesFileIcon);
+        expect(descriptor.isTileIcon?.(item)).toBe(true);
       },
     );
 
@@ -163,8 +165,10 @@ describe('getWorkTypeDescriptor', () => {
         description: '/tmp/deck/appendix.pdf',
         event: { metadata: { filePath: '/tmp/deck/appendix.pdf' } },
       } as any;
+      const descriptor = getWorkTypeDescriptor(item);
 
-      expect(getWorkTypeDescriptor(item).getIcon(item)).not.toBe(SlidesFileIcon);
+      expect(descriptor.getIcon(item)).not.toBe(SlidesFileIcon);
+      expect(descriptor.isTileIcon?.(item)).toBe(false);
     });
   });
 

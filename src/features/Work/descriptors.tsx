@@ -233,6 +233,12 @@ interface WorkTypeDescriptor<Item extends WorkListItem | WorkSummaryItem> {
    * falls through to its bare identifier at the call site so data gaps stay visible.
    */
   getTitle: (item: Item) => string | null;
+  /**
+   * Whether `getIcon` renders a full-bleed rounded tile (e.g. `SlidesFileIcon`)
+   * that replaces the card's 36×36 neutral icon container instead of sitting
+   * centered inside it as an 18px glyph.
+   */
+  isTileIcon?: (item: Item) => boolean;
 }
 
 /**
@@ -411,6 +417,11 @@ export const WORK_TYPE_DESCRIPTORS: {
       if (item.title?.trim()) return item.title;
       const path = getFileWorkPath(item);
       return path ? getBasename(path) : item.title;
+    },
+    isTileIcon: (item) => {
+      const path = getFileWorkPath(item);
+      const classified = path ? classifyEditedFile(path) : undefined;
+      return classified?.category === 'entity' && classified.entityKind === 'slides';
     },
   },
   external: {
