@@ -149,11 +149,6 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
         active={isSkillPageActive}
         icon={SkillsIcon}
         title={t('tab.skills')}
-        onMouseEnter={() => {
-          if (!agentId || !firstSkillId) return;
-          void preloadAgentResourceRoutes().catch(() => {});
-          void agentOwnedSkillActions.prefetchSkillDetail({ agentId, skillId: firstSkillId });
-        }}
         onClick={() => {
           if (!agentId) return;
           switchTopic(null, { skipRefreshMessage: true });
@@ -163,6 +158,11 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
               : buildAgentProfileTabPath(agentId, 'skills'),
             { query: { collection: null } },
           );
+        }}
+        onMouseEnter={() => {
+          if (!agentId || !firstSkillId) return;
+          void preloadAgentResourceRoutes().catch(() => {});
+          void agentOwnedSkillActions.prefetchSkillDetail({ agentId, skillId: firstSkillId });
         }}
       />
     </Flexbox>
