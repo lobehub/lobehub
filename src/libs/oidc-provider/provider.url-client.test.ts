@@ -273,4 +273,8 @@ describe('a client identified by its metadata document', () => {
     const { params } = await signedInBrowser().signIn(authorize({ client_id: NARROW_CLIENT_ID }));
     expect((await redeem(params, NARROW_CLIENT_ID)).refresh_token).toBeUndefined();
   });
+
+  it('can be looked up outside a request, as the consent page does', async () => {
+    await expect(provider.Client.find(CLIENT_ID)).resolves.toMatchObject({ clientName: 'Client' });
+  });
 });

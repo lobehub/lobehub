@@ -12,9 +12,10 @@ import type { Client, KoaContextWithOIDC } from 'oidc-provider';
  *
  * Must run before the provider checks the prompt and the scopes.
  */
-export const askConsentForOfflineAccess = (ctx: KoaContextWithOIDC, client: Client) => {
-  const { params, route } = ctx.oidc;
-  if (route !== 'authorization' || !params) return;
+export const askConsentForOfflineAccess = (ctx: KoaContextWithOIDC | undefined, client: Client) => {
+  // There is no context when a page looks the client up outside a request to the provider.
+  const params = ctx?.oidc?.route === 'authorization' && ctx.oidc.params;
+  if (!params) return;
 
   const wordsOf = (value: unknown) => (typeof value === 'string' ? value.split(' ') : []);
   const prompts = wordsOf(params.prompt);
