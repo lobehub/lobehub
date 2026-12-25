@@ -70,7 +70,7 @@ export function agentDocOwnership(ctx: AgentDocumentContext) {
   return and(
     buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, agentDocuments),
     excludesPrivate(ctx)
-      ? sql`${agentDocuments.policy} -> 'context' ->> 'audience' IS DISTINCT FROM 'private'`
+      ? sql`COALESCE(${agentDocuments.policy} -> 'context' ->> 'audience', '') <> 'private'`
       : undefined,
     exists(
       ctx.db
