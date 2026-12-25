@@ -1,6 +1,7 @@
 'use client';
 
 import type { AgentArtworkComposition, AgentArtworkStyle } from '@lobechat/prompts';
+import { isAgentAvatarStyle } from '@lobechat/prompts';
 import type { AgentProfile } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { memo, useCallback, useState } from 'react';
@@ -90,7 +91,8 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
         const result = await generateCharacterSet({
           composition,
           currentAvatarUrl: avatarSource.imageUrl,
-          finalizeAvatar: toTransparentAvatar,
+          // These styles include their paper, canvas or wall; cutting it out loses the look.
+          finalizeAvatar: isAgentAvatarStyle(nextStyle) ? undefined : toTransparentAvatar,
           generate: generateAgentArtwork,
           input: commonInput,
         });

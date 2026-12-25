@@ -1,8 +1,7 @@
 'use client';
 
-import { imageUrl } from '@lobechat/const';
 import type { AgentArtworkComposition, AgentArtworkStyle } from '@lobechat/prompts';
-import { AGENT_ARTWORK_STYLES } from '@lobechat/prompts';
+import { AGENT_ARTWORK_STYLES, AGENT_AVATAR_STYLES } from '@lobechat/prompts';
 import {
   AccordionHeader,
   AccordionItem,
@@ -38,16 +37,17 @@ import { useTranslation } from 'react-i18next';
 import Avatar from '@/components/Avatar';
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { avatarRemountKey, openFilePicker } from '@/features/AgentProfileArtwork/utils';
-import { CHIEF_AGENT_ARTWORKS, DEFAULT_CHIEF_AGENT_ARTWORK } from '@/features/ChiefAgent/artwork';
 import { HOME_PORTRAIT_VISIBLE_RATIO } from '@/features/Home/portraitFraming';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 
-const GALLERY_STYLES = AGENT_ARTWORK_STYLES;
-const LOBE_STYLE_PREVIEW =
-  CHIEF_AGENT_ARTWORKS.find((item) => item.id === 'sienna')?.avatar ??
-  DEFAULT_CHIEF_AGENT_ARTWORK.avatar;
+import { stylePreviewImageUrl } from './styleReferences';
+
+const GALLERY_STYLES: readonly AgentArtworkStyle[] = [
+  ...AGENT_ARTWORK_STYLES,
+  ...AGENT_AVATAR_STYLES,
+];
 
 /**
  * The avatar fills its own grid column and the full-body slot stretches to the
@@ -59,10 +59,12 @@ const AVATAR_INSET = 40;
 const PREVIEW_MAX_SIZE = 240;
 /**
  * The style gallery is a picker, not content. At full-bleed thumbnail size its
- * five saturated images outweighed the artwork the modal is actually about, so
- * it is sized as a control strip.
+ * saturated images outweighed the artwork the modal is actually about, so it is
+ * sized as a control strip: at the modal's full width every preset plus the
+ * reference tile fits in two rows.
  */
 const STYLE_THUMB_SIZE = 64;
+const STYLE_TILE_SIZE = STYLE_THUMB_SIZE + 8;
 const GENERATE_SECTION_KEY = 'generate';
 /**
  * Vertical breathing room inside the full-body slot. The avatar gets a much
@@ -73,16 +75,17 @@ const FULL_BODY_INSET = 12;
 
 const styles = createStaticStyles(({ css }) => ({
   galleryGrid: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: start;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(${STYLE_TILE_SIZE}px, 1fr));
+    row-gap: 8px;
+    justify-items: center;
   `,
   galleryItem: css`
     cursor: pointer;
 
-    width: ${STYLE_THUMB_SIZE + 8}px;
-    padding: 4px;
+    box-sizing: border-box;
+    width: ${STYLE_TILE_SIZE}px;
+    padding: 3px;
     border: 1px solid transparent;
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -476,10 +479,10 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
       (next: AgentArtworkStyle) => (event: { key: string; preventDefault: () => void }) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          setStyle(next);
+          selectStyle(next);
         }
       },
-      [],
+      [selectStyle],
     );
 
     const isGenerating = (composition: AgentArtworkComposition) =>
@@ -675,6 +678,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                           key={item}
                           role={'button'}
                           tabIndex={0}
+                          title={t(`artworkStudio.style.${item}`)}
                           onClick={() => selectStyle(item)}
                           onKeyDown={keySelect(item)}
                         >
@@ -682,11 +686,8 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                             <img
                               alt={t(`artworkStudio.style.${item}`)}
                               className={styles.galleryThumb}
-                              src={
-                                item === 'lobe'
-                                  ? LOBE_STYLE_PREVIEW
-                                  : imageUrl(`agent-artwork-styles/style-${item}.webp`)
-                              }
+                              loading={'lazy'}
+                              src={stylePreviewImageUrl(item)}
                             />
                           </div>
                           <Text ellipsis className={styles.galleryLabel}>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_ARTWORK_STYLES,
+  AGENT_AVATAR_STYLES,
   buildAgentArtworkPrompt,
   buildWorkspaceArtworkPrompt,
 } from './index';
@@ -371,6 +372,55 @@ describe('buildAgentArtworkPrompt', () => {
 
     expect(prompt).toContain('minimalist hand-drawn line art');
     expect(prompt).not.toContain('illustration style');
+  });
+});
+
+describe('avatar style presets', () => {
+  const build = (
+    style: (typeof AGENT_AVATAR_STYLES)[number],
+    input?: Partial<Parameters<typeof buildAgentArtworkPrompt>[0]>,
+  ) => buildAgentArtworkPrompt({ id: 'agent-1', kind: 'avatar', style, ...input });
+
+  it('renders a distinct direction for every preset', () => {
+    const prompts = AGENT_AVATAR_STYLES.map((style) => build(style));
+
+    expect(new Set(prompts).size).toBe(AGENT_AVATAR_STYLES.length);
+  });
+
+  it.each(AGENT_AVATAR_STYLES)('keeps the %s backdrop in the avatar', (style) => {
+    const prompt = build(style);
+
+    expect(prompt).toContain('behind the character, rendered in the same medium');
+    expect(prompt).not.toContain('keyed out cleanly');
+    expect(prompt).not.toContain('completely flat, uniform background');
+  });
+
+  it.each(AGENT_AVATAR_STYLES)('asks for a keyable backdrop on a %s full body', (style) => {
+    const prompt = build(style, { composition: 'fullBody' });
+
+    expect(prompt).toContain('keyed out cleanly');
+    expect(prompt).not.toContain('behind the character, rendered in the same medium');
+  });
+
+  it('keeps the sample people out of the generated character', () => {
+    const prompt = build('cyanotype', {
+      styleReferenceImageUrls: ['https://example.com/male.webp', 'https://example.com/female.webp'],
+      styleReferenceSource: 'preset',
+    });
+
+    expect(prompt).toContain('are samples, not the subject');
+    expect(prompt).toContain('leave out the glasses they wear');
+    expect(prompt).not.toContain('mascot-like');
+  });
+
+  it('follows a user-supplied reference instead of fencing it off', () => {
+    const prompt = build('cyanotype', {
+      styleReferenceImageUrls: ['https://example.com/me.webp'],
+      styleReferenceSource: 'custom',
+    });
+
+    expect(prompt).toContain('Follow its appearance closely');
+    expect(prompt).not.toContain('are samples, not the subject');
   });
 });
 
