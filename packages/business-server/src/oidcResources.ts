@@ -33,7 +33,7 @@ export interface BusinessClientIdMetadataDocument {
 
 /**
  * The deployment's extra resources, keyed by resource indicator. The open-source build has none
- * besides its MCP endpoint, which every build has; an entry with the same key replaces that one.
+ * besides its MCP endpoint, which every build has; an entry for another `/mcp` address replaces it.
  */
 export const businessResourceServers = (): Record<string, BusinessResourceServer> => ({});
 

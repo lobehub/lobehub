@@ -30,11 +30,13 @@ LobeHub 可以作为 [MCP](https://modelcontextprotocol.io) Server，让编码�
 - 传输方式：Streamable HTTP，无状态。客户端用 `POST` 发送 JSON-RPC；`GET` 和 `DELETE` 返回 `405`。需要同时接受 `application/json` 和 `text/event-stream`：耗时较长的工具以流返回，每 15 秒发送一次注释，空闲超时不要短于这个时间。
 - 鉴权：`Authorization: Bearer <token>`，使用 API Key 或 OAuth access token。
 
-| 凭证                        | 可用工具                                  |
-| ------------------------- | ------------------------------------- |
-| API Key                   | scope 覆盖的工具；完全访问的 Key 可用全部工具          |
-| 面向此端点的 OAuth token        | 全部工具                                  |
-| 面向 REST API 的 OAuth token | 与 REST API 一致：全部工具，或其 API scope 覆盖的工具 |
+| 凭证                                  | 可用工具                                  |
+| ----------------------------------- | ------------------------------------- |
+| API Key                             | scope 覆盖的工具；完全访问的 Key 可用全部工具          |
+| 面向此端点的 OAuth token                  | 全部工具                                  |
+| 面向 `urn:lobehub:chat` 的 OAuth token | 与 REST API 一致：全部工具，或其 API scope 覆盖的工具 |
+| 面向 `<origin>/api/v1` 的 OAuth token  | 无：它只能用于 REST API，`/mcp` 返回 `401`      |
+| 应用自己的 token（`client_credentials`）   | 其 API scope 覆盖的工具                     |
 
 给编码助手使用时，建议单独创建一个 API Key，只授予它需要的下列 scope。
 

@@ -30,18 +30,22 @@ export const needsDesktopConfirmation = (
  *
  * - A resource with a scope of its own, such as the MCP endpoint, always needs that scope.
  * - A token for the API without any of its scopes opens all of it. A grant that names no resource is
- *   of a login to the API, as all of them were once; any other one has to name the API.
+ *   of a login to the API, as all of them were once; any other one has to name the API. A request
+ *   that asks for nothing there is gets refused, so the user must not agree to all of the API first.
  */
 const missingResourceScopes = ({ oidc }: KoaContextWithOIDC) => {
   const requested = Object.entries(oidc.resourceServers ?? {});
   const granted = oidc.grant!.resources ?? {};
-  const namesResources = Object.keys(granted).length > 0 || requested.some(([it]) => isOpened(it));
+  const asksOpened = requested.some(([it]) => isOpened(it));
+  const namesResources = Object.keys(granted).length > 0 || asksOpened;
+  const asksNothing = !asksOpened && oidc.requestParamOIDCScopes.size === 0;
 
   const needed = (indicator: string, scopes: Set<string>) => {
     if (isOpened(indicator)) return [...scopes];
     const asked = [...oidc.requestParamScopes].filter((it) => scopes.has(it));
     if (!isApi(indicator) || !namesResources || asked.some(isOAuthApiScope)) return asked;
-    return asked.length === 0 || !granted[indicator] ? [...asked, WHOLE_API_SCOPE] : asked;
+    if (asked.length === 0) return asksNothing ? [] : [WHOLE_API_SCOPE];
+    return granted[indicator] ? asked : [...asked, WHOLE_API_SCOPE];
   };
 
   const missing: Record<string, string[]> = {};

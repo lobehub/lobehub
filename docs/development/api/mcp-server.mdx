@@ -30,11 +30,13 @@ This is the opposite direction from the MCP servers you add **to** LobeHub Agent
 - Transport: Streamable HTTP, stateless. Clients send JSON-RPC with `POST`; `GET` and `DELETE` return `405`. Accept both `application/json` and `text/event-stream`: a tool that takes long answers with a stream that sends a comment every 15 seconds, so set no shorter idle timeout.
 - Authentication: `Authorization: Bearer <token>`, with an API key or an OAuth access token.
 
-| Credential                    | Tools                                                                   |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| API key                       | Those its scopes reach; all of them with a full-access key              |
-| OAuth token for this endpoint | All of them                                                             |
-| OAuth token for the REST API  | The same as in the REST API: all of them, or those its API scopes reach |
+| Credential                                | Tools                                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| API key                                   | Those its scopes reach; all of them with a full-access key              |
+| OAuth token for this endpoint             | All of them                                                             |
+| OAuth token for `urn:lobehub:chat`        | The same as in the REST API: all of them, or those its API scopes reach |
+| OAuth token for `<origin>/api/v1`         | None: it works on the REST API only, and `/mcp` answers `401`           |
+| An app's own token (`client_credentials`) | Those its API scopes reach                                              |
 
 For a coding assistant, create a dedicated API key with only the scopes below that it needs.
 

@@ -15,7 +15,7 @@ vi.mock('@/business/server/oidcResources', () => ({
   businessResourceServers: () => ({
     'https://mcp.example.com/mcp': {
       audience: 'https://mcp.example.com/mcp',
-      consentScopes: ['mcp', 'mcp:more'],
+      consentScopes: ['mcp', 'mcp:more', 'usage:read'],
       paths: ['/mcp'],
       scope: 'mcp',
     },
@@ -83,18 +83,21 @@ describe('business resource tokens', () => {
 
   it('name on the consent page what they can do, whatever the client asks for', () => {
     const named = (scopes: string[], resource: unknown) => consentScopesFor({ resource, scopes });
-    expect(named(['openid'], MCP)).toEqual(['openid', 'mcp', 'mcp:more']);
-    expect(named(['mcp'], MCP)).toEqual(['mcp', 'mcp:more']);
+    expect(named(['openid'], MCP)).toEqual(['openid', 'mcp', 'mcp:more', 'usage:read']);
+    expect(named(['mcp'], MCP)).toEqual(['mcp', 'mcp:more', 'usage:read']);
     expect(named([], ['https://other.example.com', MCP])).toEqual([
       'read',
       'write',
       'mcp',
       'mcp:more',
+      'usage:read',
     ]);
     expect(named(['openid'], 'urn:lobehub:chat')).toEqual(['openid']);
     expect(named(['openid'], undefined)).toEqual(['openid']);
     // A scope of the endpoint says nothing about a token for something else.
     expect(named(['openid', 'mcp'], 'urn:lobehub:chat')).toEqual(['openid']);
+    // The API has this one, too.
+    expect(named(['usage:read'], 'urn:lobehub:chat')).toEqual(['usage:read']);
   });
 
   it('name all of the API where the user could think of the MCP endpoint only', () => {

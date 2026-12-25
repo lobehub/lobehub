@@ -32,5 +32,8 @@ export const businessMcpExtension = (
   _access: McpAccess,
 ): BusinessMcpExtension | undefined => undefined;
 
-/** The address clients are given for the MCP endpoint, when it is not `<APP_URL>/mcp`. */
+/**
+ * The address clients are given for the MCP endpoint, when it is not `<APP_URL>/mcp`. Clients can
+ * only sign in to it when `businessResourceServers` and the resources of the Go service name it, too.
+ */
 export const businessMcpEndpoint = (): McpEndpoint | undefined => undefined;

@@ -118,13 +118,18 @@ func (r *request) scopesToAllow(target *resource) []string {
 		return supported
 	}
 	asked := strings.Fields(within(r.params.scopes(), supported))
-	named := len(r.grant.Resources) > 0 || slices.ContainsFunc(r.requested, r.opened)
+	asksOpened := slices.ContainsFunc(r.requested, r.opened)
+	named := len(r.grant.Resources) > 0 || asksOpened
 	if !r.api(target) || !named || slices.ContainsFunc(asked, func(it string) bool { return slices.Contains(apiScopes, it) }) {
 		return asked
 	}
 	// A token for the API without any of its scopes opens all of it. A grant that
 	// names no resource is of a login to the API, as all of them were once; any
-	// other one has to name the API.
+	// other one has to name the API. A request that asks for nothing there is gets
+	// refused, so the user must not agree to all of the API first.
+	if len(asked) == 0 && !asksOpened && len(r.knownScopes()) == 0 {
+		return nil
+	}
 	if len(asked) == 0 || r.grant.Resources[target.id] == "" {
 		return append(asked, wholeAPI)
 	}

@@ -231,6 +231,15 @@ const scenarios: Record<string, Scenario> = {
     codeOf(await signIn(other, mcp));
     codeOf(await other.send(authorizeUrl({ ...api, prompt: 'none' })));
   },
+  // Nothing it asks for exists, so the user must not agree to all of the API for a refusal.
+  'the API without a scope that exists, after the MCP endpoint': async ({ browser }) => {
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...UNLIMITED, resource: `${APP_URL}/mcp`, scope: 'openid' }));
+    for (const scope of [undefined, 'offline_access', 'other']) {
+      const refused = await b.send(authorizeUrl({ ...UNLIMITED, scope }));
+      expect(refused.headers.location).toContain('error=access_denied');
+    }
+  },
   // The page must not name the endpoint for a token that does not work there.
   'a scope of the MCP endpoint at the API': async ({ browser }) => {
     const b = browser('user_a');

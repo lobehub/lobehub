@@ -1,3 +1,4 @@
+import { isOAuthApiScope } from '@lobechat/const';
 import urlJoin from 'url-join';
 
 import {
@@ -105,7 +106,8 @@ const scopesOf = ({ consentScopes, scope }: BusinessResourceServer): string[] =>
 
 /**
  * What the consent page lists: the scopes the client asks for, and what a token for the requested
- * resources can do in any case. A scope of a resource that the request is not for says nothing.
+ * resources can do in any case. A scope of a resource that the request is not for says nothing,
+ * unless the API has it, too.
  *
  * All of the API is only named where the user could take the request for one about the MCP endpoint
  * alone: when it is for both, or for the API after a consent to the endpoint.
@@ -134,5 +136,7 @@ export const consentScopesFor = ({
   const elsewhere = new Set(
     Object.values(resourceServers()).flatMap((it) => (it.scope ? scopesOf(it) : [])),
   );
-  return [...new Set([...scopes.filter((it) => !elsewhere.has(it)), ...implied])];
+  return [
+    ...new Set([...scopes.filter((it) => isOAuthApiScope(it) || !elsewhere.has(it)), ...implied]),
+  ];
 };
