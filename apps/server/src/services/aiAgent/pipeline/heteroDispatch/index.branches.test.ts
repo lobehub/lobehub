@@ -3,13 +3,14 @@ import { CHANNEL_CLI_INSTRUCTIONS } from '@lobechat/prompts';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  humanizeHeteroDispatchError,
-  resolveHeteroDispatchErrorType,
-} from '../../helpers/heteroErrors';
+import { resolveDeviceDispatchError } from '../../helpers/deviceDispatchError';
+import { humanizeHeteroDispatchError } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from '.';
 import { dispatchHeteroAgent } from '.';
+
+const NOT_BOUND = { errorType: 'DeviceNotBound', message: 'No bound device for hetero agent' };
+const DENIED = { errorType: 'DeviceAccessDenied', message: 'Device access denied' };
 
 const mocks = vi.hoisted(() => ({
   completeOperation: vi.fn(),
@@ -360,7 +361,7 @@ describe('dispatchHeteroAgent — external agents', () => {
       deps,
       finalizeParams({
         detail: 'This sender is not allowed to run agents on a bound device.',
-        message: 'Device access denied',
+        ...DENIED,
       }),
     );
     expect(result).toStrictEqual(
@@ -388,7 +389,7 @@ describe('dispatchHeteroAgent — external agents', () => {
       deps,
       finalizeParams({
         detail: 'Running agents on a bound device is not allowed in this channel.',
-        message: 'Device access denied',
+        ...DENIED,
       }),
     );
   });
@@ -406,6 +407,7 @@ describe('dispatchHeteroAgent — external agents', () => {
       deps,
       finalizeParams({
         detail: 'No local or connected device is available for this agent.',
+        errorType: ChatErrorType.DeviceNotBound,
         message: 'No execution device for external agent',
       }),
     );
@@ -438,8 +440,7 @@ describe('dispatchHeteroAgent — external agents', () => {
         detail: 'DEVICE_NOT_FOUND',
         deviceRoute: { deviceId: 'dev-1', userId: 'author-1' },
         errorData,
-        errorType: resolveHeteroDispatchErrorType('DEVICE_NOT_FOUND'),
-        message: humanizeHeteroDispatchError('DEVICE_NOT_FOUND'),
+        ...resolveDeviceDispatchError({ device: null, raw: 'DEVICE_NOT_FOUND' }),
       }),
     );
     expect(result).toStrictEqual(
@@ -584,7 +585,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
 
     expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
       deps,
-      finalizeParams({ detail, message: 'No bound device for hetero agent' }),
+      finalizeParams({ detail, ...NOT_BOUND }),
     );
     expect(result).toStrictEqual(
       errorResult({ error: 'No bound device', message: 'Hetero agent requires a bound device' }),
@@ -640,8 +641,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
         detail: 'DEVICE_NOT_FOUND',
         deviceRoute: { deviceId: 'dev-1', userId: 'user-1' },
         errorData,
-        errorType: resolveHeteroDispatchErrorType('DEVICE_NOT_FOUND'),
-        message: humanizeHeteroDispatchError('DEVICE_NOT_FOUND'),
+        ...resolveDeviceDispatchError({ device: null, raw: 'DEVICE_NOT_FOUND' }),
       }),
     );
     expect(result).toStrictEqual(
@@ -947,7 +947,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
       finalizeParams({
         detail:
           'No device bound. Pick a local or connected device in the Execution Device switcher.',
-        message: 'No bound device for hetero agent',
+        ...NOT_BOUND,
       }),
     );
     expect(result).toStrictEqual(

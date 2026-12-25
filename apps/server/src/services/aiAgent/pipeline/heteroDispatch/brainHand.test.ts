@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   recordHeteroDeviceRoute: vi.fn(),
   registerDeviceRunWorkingDirectory: vi.fn(),
   resolveAuthFailure: vi.fn(),
+  waitForManagedDeviceOnline: vi.fn(),
+  wakeManagedDeviceOrReason: vi.fn(),
 }));
 
 vi.mock('@/database/models/agentOperation', () => ({
@@ -40,8 +42,8 @@ vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
   findWakeableManagedDevices: mocks.findWakeableManagedDevices,
-  waitForManagedDeviceOnline: vi.fn(),
-  wakeManagedDevice: vi.fn(),
+  waitForManagedDeviceOnline: mocks.waitForManagedDeviceOnline,
+  wakeManagedDeviceOrReason: mocks.wakeManagedDeviceOrReason,
 }));
 vi.mock('@/server/services/deviceGateway/managedDeviceUnavailable', () => ({
   describeUnavailableManagedDevice: vi.fn(),
@@ -270,5 +272,66 @@ describe('dispatchBrainHandRun', () => {
         runCredential,
       }),
     );
+  });
+
+  describe('failure type', () => {
+    const dispatch = () => {
+      const { deps, prepared, run } = createBaseInput();
+      return dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: { brainDeviceId: 'dev_brain_1' },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+    };
+    const failure = () => mocks.failHeteroDispatch.mock.calls[0][2];
+
+    beforeEach(() => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_HAND_PROXY_RUNTIME] },
+      });
+    });
+
+    it.each([
+      ['has no live connection', 'DEVICE_OFFLINE', 'ManagedDeviceUnreachable'],
+      ['has no capable client', 'NO_CAPABLE_CONNECTION', 'ManagedDeviceUnreachable'],
+      [
+        'cannot be reached through a gateway',
+        'GATEWAY_NOT_CONFIGURED',
+        'DeviceGatewayNotConfigured',
+      ],
+    ])('counts a Brain that %s as a platform failure', async (_, error, errorType) => {
+      mocks.dispatchAgentRun.mockResolvedValue({ error, success: false });
+      await dispatch();
+
+      expect(failure()).toMatchObject({ errorType });
+    });
+
+    it.each([
+      ['is refused for the plan limit', 'quota', 'ManagedDeviceConcurrencyLimitExceeded'],
+      ['fails', 'provider_error', 'ManagedDeviceWakeFailed'],
+      ['is accepted but never comes online', undefined, 'ManagedDeviceWakeFailed'],
+    ])('names an unreachable Brain whose wake %s', async (_, reason, errorType) => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({ ok: false, reason: 'unreachable' });
+      mocks.findWakeableManagedDevices.mockResolvedValue([
+        { deviceId: 'dev_brain_1', scope: 'personal' },
+      ]);
+      mocks.wakeManagedDeviceOrReason.mockResolvedValue(reason);
+      mocks.waitForManagedDeviceOnline.mockResolvedValue(false);
+      await dispatch();
+
+      expect(failure()).toMatchObject({ errorType });
+      expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    });
+
+    it('asks for a new binding when the Hand device is gone', async () => {
+      mocks.resolveAuthFailure.mockResolvedValue({ code: 'DEVICE_NOT_FOUND' });
+      await dispatch();
+
+      expect(failure()).toMatchObject({ errorType: 'DeviceBindingStale' });
+    });
   });
 });

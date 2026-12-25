@@ -1,9 +1,10 @@
 import { buildHeterogeneousSystemPrompt } from '@lobechat/heterogeneous-agents';
+import type { ManagedDeviceWakeFailureReason } from '@lobechat/observability-otel/modules/managed-device-wake';
 import type { ExecAgentResult, HeteroHandTarget } from '@lobechat/types';
 import {
-  ChatErrorType,
   getWorkingDirSessionPath,
   isWorkingDirectorySelectionFixed,
+  MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -22,16 +23,16 @@ import { describeUnavailableManagedDevice } from '@/server/services/deviceGatewa
 import {
   findWakeableManagedDevices,
   waitForManagedDeviceOnline,
-  wakeManagedDevice,
+  wakeManagedDeviceOrReason,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildRemoteDeviceHeteroContext } from '@/server/services/heterogeneousAgent/remoteDeviceHeteroContext';
 import { restoreOwnedWorktreeBeforeServerRun } from '@/server/services/worktreeCleanup';
 
 import {
-  humanizeHeteroDispatchError,
-  isDeviceResponseTimeout,
-  resolveHeteroDispatchErrorType,
-} from '../../helpers/heteroErrors';
+  isDeviceNotConnected,
+  resolveDeviceDispatchError,
+} from '../../helpers/deviceDispatchError';
+import { isDeviceResponseTimeout } from '../../helpers/heteroErrors';
 import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingDirectory';
 import type { ExecRunContext } from '../../types';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
@@ -46,6 +47,9 @@ import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types
 import { failHeteroDispatch, settleInOrder } from './utils';
 
 const log = debug('lobe-server:ai-agent-service');
+
+/** The Brain is a node LobeHub keeps running, so its failures are never the user's device's. */
+const BRAIN_DEVICE = { identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE };
 
 /**
  * Dispatch a locked-down Brain-Hand Claude Code run:
@@ -105,18 +109,25 @@ export const dispatchBrainHandRun = async (
   // Fail closed: a Brain node must advertise `hetero-hand-proxy-v1` so native
   // local tools are guaranteed stripped before any credential is sent.
   let handProxySupport = await traceHeteroStage('brain hand_proxy_probe', probeBrain);
+  let wakeFailure: ManagedDeviceWakeFailureReason | undefined;
   if (handProxySupport.kind === 'unreachable') {
     const wakeable = await findWakeableManagedDevices(
       { db: deps.db, userId: deps.userId, workspaceId: brainDeviceWorkspaceId },
       [brainDeviceId],
     );
     const target = wakeable.find((d) => d.deviceId === brainDeviceId);
-    if (
-      target &&
-      (await wakeManagedDevice(deps.userId, target, { source: 'hetero_dispatch' })) &&
-      (await waitForManagedDeviceOnline(deps.userId, target, { source: 'hetero_dispatch' }))
-    ) {
-      handProxySupport = await traceHeteroStage('brain hand_proxy_probe_after_wake', probeBrain);
+    if (target) {
+      wakeFailure = await wakeManagedDeviceOrReason(deps.userId, target, {
+        source: 'hetero_dispatch',
+      });
+      if (!wakeFailure) {
+        if (await waitForManagedDeviceOnline(deps.userId, target, { source: 'hetero_dispatch' }))
+          handProxySupport = await traceHeteroStage(
+            'brain hand_proxy_probe_after_wake',
+            probeBrain,
+          );
+        else wakeFailure = 'timeout';
+      }
     }
   }
   if (handProxySupport.kind !== 'supported') {
@@ -128,7 +139,16 @@ export const dispatchBrainHandRun = async (
     return failHeteroDispatch(
       deps,
       run,
-      { detail, message: detail },
+      {
+        ...resolveDeviceDispatchError({
+          device: BRAIN_DEVICE,
+          isShareVisitor: deps.includeShareVisitor,
+          raw:
+            handProxySupport.kind === 'unreachable' ? 'DEVICE_OFFLINE' : 'DEVICE_NO_CAPABLE_CLIENT',
+          wakeFailure,
+        }),
+        detail,
+      },
       { error: detail, message: detail },
     );
   }
@@ -175,7 +195,15 @@ export const dispatchBrainHandRun = async (
       return failHeteroDispatch(
         deps,
         run,
-        { detail, errorData: authError, message: detail },
+        {
+          ...resolveDeviceDispatchError({
+            device: null,
+            isShareVisitor: deps.includeShareVisitor,
+            raw: 'DEVICE_NOT_FOUND',
+          }),
+          detail,
+          errorData: authError,
+        },
         { error: 'DEVICE_NOT_FOUND', errorData: authError, message: detail },
       );
     }
@@ -342,16 +370,20 @@ export const dispatchBrainHandRun = async (
   await runAccountRecorded;
 
   if (!result.success) {
-    const baseErrorType = resolveHeteroDispatchErrorType(result.error);
     const unavailable =
-      baseErrorType === ChatErrorType.DeviceGatewayNotConfigured && !deps.includeShareVisitor
+      isDeviceNotConnected(result.error) && !deps.includeShareVisitor
         ? await describeUnavailableManagedDevice(
             { userId: deps.userId, workspaceId: brainDeviceWorkspaceId },
             brainDeviceId,
           )
         : undefined;
-    const errorType = unavailable?.errorType ?? baseErrorType;
     const finalize = {
+      ...resolveDeviceDispatchError({
+        device: BRAIN_DEVICE,
+        isShareVisitor: deps.includeShareVisitor,
+        raw: result.error,
+        unavailable,
+      }),
       detail: result.error ?? 'Brain device dispatch failed',
       deviceRoute: {
         deviceId: brainDeviceId,
@@ -359,8 +391,6 @@ export const dispatchBrainHandRun = async (
         ...(brainDeviceWorkspaceId ? { workspaceId: brainDeviceWorkspaceId } : {}),
       },
       errorData: result.errorData,
-      errorType,
-      message: unavailable?.message ?? humanizeHeteroDispatchError(result.error),
     };
     const failure = {
       error: result.error,
