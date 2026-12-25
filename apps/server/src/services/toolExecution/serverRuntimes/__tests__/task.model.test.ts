@@ -56,12 +56,16 @@ describe('task runtime — a run waiting for a slot', () => {
     taskCaller.run.mockResolvedValue({ queued: true });
 
     const single = await runtime.runTask({ identifier: 'T-1' });
-    expect(single.content).toContain('do not run it again');
-    expect(single.state).toMatchObject({ queued: true });
+    expect(single).toMatchObject({
+      content: expect.stringContaining('do not run it again'),
+      state: { queued: true },
+    });
 
     const batch = await runtime.runTasks({ identifiers: ['T-1'] });
-    expect(batch.content).toContain('queued, starts once a run slot is free');
-    expect(batch.state).toMatchObject({ failed: 0, succeeded: 1 });
+    expect(batch).toMatchObject({
+      content: expect.stringContaining('queued, starts once a run slot is free'),
+      state: { failed: 0, succeeded: 1 },
+    });
   });
 });
 

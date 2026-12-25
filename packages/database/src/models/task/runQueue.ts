@@ -14,18 +14,21 @@ export interface TaskRunQueueOwner {
 
 const queuedAt = sql`${tasks.context} -> 'queuedRun' ->> 'queuedAt'`;
 
+// COALESCE, not `IS NULL`: see jsonbNullTest.test.ts.
+const hasQueuedRun = sql`COALESCE(${tasks.context} -> 'queuedRun' ->> 'id', '') <> ''`;
+
 const queuedBy = ({ userId, workspaceId }: TaskRunQueueOwner) =>
   and(
     workspaceId
       ? eq(tasks.workspaceId, workspaceId)
       : and(eq(tasks.createdByUserId, userId), isNull(tasks.workspaceId)),
     notTrashed(tasks.isDeleted),
-    sql`${queuedAt} IS NOT NULL`,
+    hasQueuedRun,
   );
 
 /** Whether this run is the one waiting on the task; null: that none waits. */
 export const queuedRunIs = (runId: string | null) =>
-  sql`${tasks.context} -> 'queuedRun' ->> 'id' IS NOT DISTINCT FROM ${runId}::text`;
+  sql`COALESCE(${tasks.context} -> 'queuedRun' ->> 'id', '') = ${runId ?? ''}`;
 
 const withoutQueuedRun = () => ({
   context: sql`${tasks.context} - 'queuedRun'`,
@@ -75,7 +78,7 @@ export const clearQueuedRun = async (
       and(
         eq(tasks.id, id),
         taskOwnership(ctx),
-        runId ? queuedRunIs(runId) : sql`${queuedAt} IS NOT NULL`,
+        runId ? queuedRunIs(runId) : hasQueuedRun,
       ),
     )
     .returning({ id: tasks.id });
@@ -92,7 +95,7 @@ export const cancelQueuedRun = async (ctx: TaskModelContext, id: string): Promis
         eq(tasks.id, id),
         ne(tasks.status, 'running'),
         taskOwnership(ctx),
-        sql`${queuedAt} IS NOT NULL`,
+        hasQueuedRun,
       ),
     )
     .returning({ id: tasks.id });
