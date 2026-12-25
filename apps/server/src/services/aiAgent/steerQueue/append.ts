@@ -20,13 +20,25 @@ export async function appendBoundFollowUp(
   { entry, scope }: { entry: QueuedFollowUp; scope: SteerQueueScope },
   pastLastRead = async () => !(await isRunAlive(ctx, ctx.userId, operationId)),
 ): Promise<'ended' | 'full' | 'queued' | 'unavailable' | 'unknown'> {
+  /** The run may have the entry already, so a check that fails leaves it unknown. */
+  const takeOutAfter = async (over: () => Promise<boolean>) => {
+    try {
+      return (await over()) && (await redisService.steerQueue.remove(scope, entry.id))
+        ? 'ended'
+        : 'queued';
+    } catch (error) {
+      log('[%s] Checking the queue after append failed: %O', operationId, error);
+      return 'unknown';
+    }
+  };
   if (isTurn(operationId)) {
     const { turnFollowUps } = await import('@/server/services/agentLoop/turn/followUps');
     const outcome =
       (await turnFollowUps(ctx.db)?.queue(operationId, entry, scope)) ?? 'unavailable';
-    if (outcome !== 'queued' || (await isRunAlive(ctx, ctx.userId, operationId))) return outcome;
     // It may have come to the queue after the turn let go of it.
-    return (await redisService.steerQueue.remove(scope, entry.id)) ? 'ended' : 'queued';
+    return outcome === 'queued'
+      ? takeOutAfter(async () => !(await isRunAlive(ctx, ctx.userId, operationId)))
+      : outcome;
   }
   const appendOnce = () =>
     redisService.steerQueue.append(scope, entry, operationId).catch((error) => {
@@ -40,12 +52,5 @@ export async function appendBoundFollowUp(
   if (length === 'taken') return 'queued';
   if (length === undefined || length === 'notStored')
     return uncertain && length === undefined ? 'unknown' : 'unavailable';
-  try {
-    if ((await pastLastRead()) && (await redisService.steerQueue.remove(scope, entry.id)))
-      return 'ended';
-  } catch (error) {
-    log('[%s] Checking the queue after append failed: %O', operationId, error);
-    return 'unknown';
-  }
-  return 'queued';
+  return takeOutAfter(pastLastRead);
 }
