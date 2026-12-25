@@ -22,7 +22,7 @@ Authorization: Bearer <token>
 The server decides what kind of token it is by its shape:
 
 - A token in the API key format (`sk-lh-` plus 58 lowercase letters and digits, or 16 for keys created earlier) is looked up as an **API key**. The key must be enabled and not expired.
-- Any other token is validated as an **OIDC access token** (an RS256 JWT for the audience `urn:lobehub:chat`), signed by the deployment's OIDC provider. Self-hosted instances accept OIDC tokens only when `JWKS_KEY` is configured.
+- Any other token is validated as an **OIDC access token** (an RS256 JWT for the audience `urn:lobehub:chat` or `<origin>/api/v1`), signed by the deployment's OIDC provider. Self-hosted instances accept OIDC tokens only when `JWKS_KEY` is configured.
 
 There is no `X-API-Key` header. A missing or invalid token returns `401` with a challenge that says where to authenticate:
 
@@ -30,16 +30,18 @@ There is no `X-API-Key` header. A missing or invalid token returns `401` with a 
 WWW-Authenticate: Bearer realm="LobeHub API", resource_metadata="https://app.lobehub.com/.well-known/oauth-protected-resource/api/v1"
 ```
 
-That URL is the API's [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected resource metadata: the resource (`<origin>/api/v1`), its authorization server (`<origin>/oidc`, when OIDC is enabled) and the bearer method. The authorization server's [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) metadata is at `<origin>/.well-known/oauth-authorization-server/oidc`, the same document as the OIDC discovery below.
+That URL is the API's [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected resource metadata: the resource (`<origin>/api/v1`), its authorization server and the bearer method. The authorization server is `<origin>/oidc`, or the domain of its own that a deployment gives its OIDC service, such as `https://oidc.lobehub.com` on LobeHub Cloud. It is only named when OIDC is enabled. Take the endpoints from its [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) metadata: `https://oidc.lobehub.com/.well-known/oauth-authorization-server`, or `<origin>/.well-known/oauth-authorization-server/oidc` for `<origin>/oidc`.
+
+A client that finds its way with these documents sends the `resource` it has read, `<origin>/api/v1`. The token it gets works on `/api/v1` only.
 
 ## Choose a Credential
 
-| You are building | Use |
-| --- | --- |
-| A server-side integration, script, or CI job acting as yourself | An API key with the narrowest scopes that work |
-| A native or desktop app where each user signs in | OIDC authorization code with PKCE, with a public client the deployment provides (see [OIDC with PKCE](#oidc-with-pkce)) |
-| A third-party web app that users authorize | An OAuth app registered in Settings: client secret plus PKCE (see below) |
-| A command-line tool on a device without a browser | The OIDC device flow (used by the built-in `lobehub-cli` client) |
+| You are building                                                | Use                                                                                                                     |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| A server-side integration, script, or CI job acting as yourself | An API key with the narrowest scopes that work                                                                          |
+| A native or desktop app where each user signs in                | OIDC authorization code with PKCE, with a public client the deployment provides (see [OIDC with PKCE](#oidc-with-pkce)) |
+| A third-party web app that users authorize                      | An OAuth app registered in Settings: client secret plus PKCE (see below)                                                |
+| A command-line tool on a device without a browser               | The OIDC device flow (used by the built-in `lobehub-cli` client)                                                        |
 
 ## API Keys
 
@@ -90,7 +92,7 @@ Which client you can use:
      &state=<random state>
    ```
 
-   `resource=urn:lobehub:chat` asks for an access token that `/api/v1` accepts. `offline_access` with `prompt=consent` returns a refresh token.
+   `resource=urn:lobehub:chat` asks for an access token that `/api/v1` accepts. The address of the API, `resource=<origin>/api/v1`, does so as well. `offline_access` with `prompt=consent` returns a refresh token.
 
 3. After sign-in, LobeHub redirects to `redirect_uri` with `code` and `state`. Reject the callback if `state` does not match.
 
@@ -127,7 +129,7 @@ By default an OAuth access token is a full user token: it reaches the same API a
   Three capabilities are off by default and turned on per deployment: `OIDC_ENABLE_API_SCOPES` makes
   the API key scopes (same names, described on the consent page) OAuth scopes, and narrows a token
   that carries any to them; `OIDC_ENABLE_DYNAMIC_REGISTRATION` opens registration at `POST
-  /oidc/reg` with a single-use registration token the app owner mints on the OAuth Apps page;
+    /oidc/reg` with a single-use registration token the app owner mints on the OAuth Apps page;
   `OIDC_ENABLE_CLIENT_CREDENTIALS` (with API scopes) adds the `client_credentials` grant for
   server-to-server apps, accepted by the public REST API only.
 </Callout>
@@ -136,15 +138,15 @@ By default an OAuth access token is a full user token: it reaches the same API a
 
 Requests run in either the caller's personal space or one Workspace. The Workspace is resolved from the credential and the optional `X-Workspace-Id` header:
 
-| Credential | `X-Workspace-Id` | Result |
-| --- | --- | --- |
-| Workspace API key | Not sent | Runs in the key's Workspace |
-| Workspace API key | Same Workspace | Runs in the key's Workspace |
-| Workspace API key | Different Workspace | `403` `Workspace API Key cannot access a different workspace` |
-| Personal API key | Sent | `403` `Personal API Key cannot access workspace data` |
-| OIDC token | Sent | Runs in that Workspace if the user is a member, otherwise `403` `Not a member of this workspace` |
-| OIDC token | Unknown Workspace id | `404` `Workspace not found` |
-| Workspace API key | Its Workspace does not allow API keys | `403` `Workspace API Key access is not available` |
+| Credential        | `X-Workspace-Id`                      | Result                                                                                           |
+| ----------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Workspace API key | Not sent                              | Runs in the key's Workspace                                                                      |
+| Workspace API key | Same Workspace                        | Runs in the key's Workspace                                                                      |
+| Workspace API key | Different Workspace                   | `403` `Workspace API Key cannot access a different workspace`                                    |
+| Personal API key  | Sent                                  | `403` `Personal API Key cannot access workspace data`                                            |
+| OIDC token        | Sent                                  | Runs in that Workspace if the user is a member, otherwise `403` `Not a member of this workspace` |
+| OIDC token        | Unknown Workspace id                  | `404` `Workspace not found`                                                                      |
+| Workspace API key | Its Workspace does not allow API keys | `403` `Workspace API Key access is not available`                                                |
 
 Inside a Workspace, some operations also need a minimum Workspace role (`viewer` \< `member` \< `admin` \< `owner`). A request below it returns `403` `Requires <role> role or higher`.
 
@@ -154,37 +156,37 @@ Scopes are defined in [`packages/const/src/apiKeyScope.ts`](https://github.com/l
 
 ### Available Scopes
 
-| Scope | Grants |
-| --- | --- |
-| `*` | Full access: everything the creator can do, except the explicit `device:operate` |
-| `agent:read` / `agent:write` | Agents, Agent groups, tasks, goals, plugins, skills |
-| `agent:credential:write` | Setting a password, token, or signing key on an Agent account (needs `agent:write` as well) |
-| `agent:transfer` | Moving an Agent to another Workspace or member (needs `agent:write` as well) |
-| `chat:read` / `chat:write` | Topics, messages, threads, sessions, translations |
-| `model:invoke` | Calling models in conversations: `POST /responses`, `/chat`, message replies and translations, and starting or resuming Agent runs. Spends credits |
-| `model:read` / `model:write` | Providers and model configuration |
+| Scope                                  | Grants                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*`                                    | Full access: everything the creator can do, except the explicit `device:operate`                                                                                                                                                                                                       |
+| `agent:read` / `agent:write`           | Agents, Agent groups, tasks, goals, plugins, skills                                                                                                                                                                                                                                    |
+| `agent:credential:write`               | Setting a password, token, or signing key on an Agent account (needs `agent:write` as well)                                                                                                                                                                                            |
+| `agent:transfer`                       | Moving an Agent to another Workspace or member (needs `agent:write` as well)                                                                                                                                                                                                           |
+| `chat:read` / `chat:write`             | Topics, messages, threads, sessions, translations                                                                                                                                                                                                                                      |
+| `model:invoke`                         | Calling models in conversations: `POST /responses`, `/chat`, message replies and translations, and starting or resuming Agent runs. Spends credits                                                                                                                                     |
+| `model:read` / `model:write`           | Providers and model configuration                                                                                                                                                                                                                                                      |
 | `generation:read` / `generation:write` | Text, JSON object, image, video, speech, and transcription generation: `/text`, `/objects`, `/images`, `/videos`, `/generations`, `/audio`. `generation:write` starts generations, which spend credits, and deletes generated assets; `generation:read` reads their status and results |
-| `run:read` / `run:write` | Agent runs at `/runs`. `run:read` reads a run's status, events, interventions, and queued messages; `run:write` cancels it, resolves interventions, submits tool results, queues or removes messages, and replaces its context |
-| `file:read` / `file:write` | Files, uploads, parsing, and chunks |
-| `knowledge:read` / `knowledge:write` | Libraries (knowledge bases), documents, chunks |
-| `mcp:read` / `mcp:write` | MCP server configuration |
-| `tool:invoke` | Calling an installed connector or MCP tool as the key's user: `POST /tools/call`, `POST /mcp-servers/{id}/tools/call`. Approval-gated tools are refused |
-| `eval:read` / `eval:write` | Evaluations, Benchmarks, Datasets, Test Cases |
-| `usage:read` | Usage and credit quota |
-| `workspace:read` / `workspace:write` | Workspace details, members, audit log |
-| `user:read` / `user:write` | The user profile, settings, Memory, notifications |
-| `document:read` / `document:write` | Documents (Pages), their versions, comments and share settings, topic notebooks (`/documents`, `/notebooks`). `/documents` also accepts keys issued with `knowledge:*` |
-| `share:read` / `share:write` | Public share links of topics, pages, Agents and artifacts |
-| `project:read` / `project:write` | Projects, their member Agents, knowledge bases, works and completion review |
-| `widget:read` / `widget:write` | Widgets and their drafts |
-| `widget:publish` | Running and publishing a widget script with the owner's connector credentials (needs `widget:read` as well) |
-| `dashboard:read` / `dashboard:write` | Dashboards and their widget layout |
-| `artifact:publish` | Publishing an HTML artifact to a public URL (`POST /artifacts`) |
-| `oauth_app:read` / `oauth_app:write` | OAuth apps (`/oauth-apps`) |
-| `trash:read` / `trash:write` | The recycle bin: list, restore, purge (`/trash`) |
-| `bot:read` / `bot:write` | Bots, their channels and messages (`/bots`) |
-| `device:read` | Devices and cloud sandboxes: list, status, project files and git state |
-| `device:operate` | Running commands, writing files and changing git state on those devices and sandboxes. An **explicit** scope: full access does not include it, and it must be ticked by name |
+| `run:read` / `run:write`               | Agent runs at `/runs`. `run:read` reads a run's status, events, interventions, and queued messages; `run:write` cancels it, resolves interventions, submits tool results, queues or removes messages, and replaces its context                                                         |
+| `file:read` / `file:write`             | Files, uploads, parsing, and chunks                                                                                                                                                                                                                                                    |
+| `knowledge:read` / `knowledge:write`   | Libraries (knowledge bases), documents, chunks                                                                                                                                                                                                                                         |
+| `mcp:read` / `mcp:write`               | MCP server configuration                                                                                                                                                                                                                                                               |
+| `tool:invoke`                          | Calling an installed connector or MCP tool as the key's user: `POST /tools/call`, `POST /mcp-servers/{id}/tools/call`. Approval-gated tools are refused                                                                                                                                |
+| `eval:read` / `eval:write`             | Evaluations, Benchmarks, Datasets, Test Cases                                                                                                                                                                                                                                          |
+| `usage:read`                           | Usage and credit quota                                                                                                                                                                                                                                                                 |
+| `workspace:read` / `workspace:write`   | Workspace details, members, audit log                                                                                                                                                                                                                                                  |
+| `user:read` / `user:write`             | The user profile, settings, Memory, notifications                                                                                                                                                                                                                                      |
+| `document:read` / `document:write`     | Documents (Pages), their versions, comments and share settings, topic notebooks (`/documents`, `/notebooks`). `/documents` also accepts keys issued with `knowledge:*`                                                                                                                 |
+| `share:read` / `share:write`           | Public share links of topics, pages, Agents and artifacts                                                                                                                                                                                                                              |
+| `project:read` / `project:write`       | Projects, their member Agents, knowledge bases, works and completion review                                                                                                                                                                                                            |
+| `widget:read` / `widget:write`         | Widgets and their drafts                                                                                                                                                                                                                                                               |
+| `widget:publish`                       | Running and publishing a widget script with the owner's connector credentials (needs `widget:read` as well)                                                                                                                                                                            |
+| `dashboard:read` / `dashboard:write`   | Dashboards and their widget layout                                                                                                                                                                                                                                                     |
+| `artifact:publish`                     | Publishing an HTML artifact to a public URL (`POST /artifacts`)                                                                                                                                                                                                                        |
+| `oauth_app:read` / `oauth_app:write`   | OAuth apps (`/oauth-apps`)                                                                                                                                                                                                                                                             |
+| `trash:read` / `trash:write`           | The recycle bin: list, restore, purge (`/trash`)                                                                                                                                                                                                                                       |
+| `bot:read` / `bot:write`               | Bots, their channels and messages (`/bots`)                                                                                                                                                                                                                                            |
+| `device:read`                          | Devices and cloud sandboxes: list, status, project files and git state                                                                                                                                                                                                                 |
+| `device:operate`                       | Running commands, writing files and changing git state on those devices and sandboxes. An **explicit** scope: full access does not include it, and it must be ticked by name                                                                                                           |
 
 Some operations need several scopes. For example `POST /responses` needs `model:invoke`, `chat:write`, and `agent:write`, because it runs an Agent and writes the conversation. Starting a run (`POST /runs`), resolving an intervention, submitting tool results, and queueing a message need `model:invoke` next to `run:write`, so a key with only the `run:*` scopes can watch and steer runs without spending. Transcribing a stored file by `fileId` also needs `file:read`.
 
@@ -198,6 +200,6 @@ A scope check failure returns `403` `insufficient_scope`; see [Error Codes](/doc
 
 These scopes are added by open pull requests together with the endpoints that need them:
 
-| Scope | Endpoints | Pull request |
-| --- | --- | --- |
+| Scope                            | Endpoints   | Pull request                                            |
+| -------------------------------- | ----------- | ------------------------------------------------------- |
 | `webhook:read` / `webhook:write` | `/webhooks` | [#23272](https://github.com/lobehub/lobehub/pull/23272) |

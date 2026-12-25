@@ -74,17 +74,22 @@ func (r *request) target(id string) (*resource, error) {
 		}
 		return &resource{id, id, ReviewScope, 8 * time.Hour}, nil
 	}
-	if it, ok := r.resources[id]; ok {
-		return &resource{id, it.Audience, it.Scope, it.TTL}, nil
+	it, ok := r.resources[id]
+	if !ok {
+		return nil, invalidTarget("")
 	}
-	if id == APIAudience {
-		scope := r.client.Scope
-		if scope == "" {
-			scope = "read"
+	if it.Scope == "" {
+		it.Scope = r.client.Scope
+	}
+	if it.Scope == "" {
+		// The client has no limit. What the user approves has to stay in the
+		// token: one without any scope of the API is not narrowed.
+		it.Scope = "read"
+		if r.config.Flags.APIScopes {
+			it.Scope += " " + strings.Join(apiScopes, " ")
 		}
-		return &resource{id, id, scope, 0}, nil
 	}
-	return nil, invalidTarget("")
+	return &resource{id, it.Audience, it.Scope, it.TTL}, nil
 }
 
 // targets resolves the "resource" parameter, or the default without one.

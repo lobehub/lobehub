@@ -1,6 +1,9 @@
 package provider
 
 import (
+	"maps"
+
+	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 )
 
@@ -20,6 +23,9 @@ const (
 	extensionResource = "urn:lobehub:acceptance-extension"
 	extensionScope    = "acceptance:extension"
 	ReviewScope       = "acceptance:review"
+
+	// The public API of the main service, which clients may name by its address.
+	apiPath = "/api/v1"
 )
 
 // apiScopes are the scopes of LobeHub's public API that an app may ask for.
@@ -71,6 +77,15 @@ var apiScopes = []string{
 	"device:operate",
 	"bot:read",
 	"bot:write",
+}
+
+// resources are the targets of access tokens. A deployment may add more, and
+// replace one that has the same id.
+func resources(config Config, more map[string]business.Resource) map[string]business.Resource {
+	api := clients.Origin(config.Deployment.AppURL) + apiPath
+	out := map[string]business.Resource{APIAudience: {Audience: APIAudience}, api: {Audience: api}}
+	maps.Copy(out, more)
+	return out
 }
 
 func supportedScopes(flags Flags) []string {

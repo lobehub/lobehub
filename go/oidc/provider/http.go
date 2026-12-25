@@ -122,6 +122,9 @@ func (p *Provider) forwardedBase() string {
 // service only: it believes who is signed in.
 func (p *Provider) Forwarded() http.Handler {
 	endpoints := p.endpoints()
+	api := map[string][]endpoint{
+		apiMetadataPath: {{name: "protected_resource", methods: "GET", handle: (*request).describeAPI, cors: corsOpen}},
+	}
 	base := p.forwardedBase()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		signedIn, err := url.PathUnescape(r.Header.Get(UserHeader))
@@ -136,6 +139,10 @@ func (p *Provider) Forwarded() http.Handler {
 			signedIn: signedIn,
 		}
 		path := r.URL.Path
+		if strings.TrimSuffix(path, "/") == apiMetadataPath {
+			request.serve(api, apiMetadataPath)
+			return
+		}
 		if path == "/.well-known/oauth-authorization-server/oidc" {
 			path = "/oidc/.well-known/openid-configuration"
 		}
