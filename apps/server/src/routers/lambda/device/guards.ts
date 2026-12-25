@@ -90,7 +90,7 @@ export const assertDeviceOperable = async (
     if (personal && isHiddenBrainDevice(personal)) {
       throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
     }
-    return;
+    return personal;
   }
 
   const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);

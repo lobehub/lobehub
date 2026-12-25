@@ -37,7 +37,7 @@ describe('assertDeviceOperable (hidden coding-plan Brain lockdown)', () => {
 
     await expect(
       assertDeviceOperable({ deviceModel, userId: 'user_1' }, 'dev_regular', 'open a terminal'),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ deviceId: 'dev_regular' });
   });
 
   it('forbids workspace-scope operations on a hidden Brain device even for workspace owners', async () => {

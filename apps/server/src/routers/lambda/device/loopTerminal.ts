@@ -77,21 +77,20 @@ export async function relayLoopTerminal<M extends Method>(
     throw terminalError(412);
 
   const { deviceId } = input;
-  const device = ctx.workspaceId ? checked : await ctx.deviceModel.findPersonalByDeviceId(deviceId);
   if (
-    !device ||
-    device.deviceId !== deviceId ||
-    (device.workspaceId ?? undefined) !== ctx.workspaceId
+    !checked ||
+    checked.deviceId !== deviceId ||
+    (checked.workspaceId ?? undefined) !== ctx.workspaceId
   )
     throw new TRPCError({ code: 'NOT_FOUND' });
   if (ctx.workspaceId && (!ctx.workspaceRole || ctx.workspaceRole === 'viewer'))
     throw terminalError(403);
   await assertDeviceExecAllowed(ctx, deviceId, checked);
   let grant;
-  if (ctx.userId !== device.userId) {
+  if (ctx.userId !== checked.userId) {
     if (!ctx.workspaceId || !config.LOOP_DEVICE_GRANT_TOKEN) throw terminalError(403);
     grant = await workspaceDeviceGrant(ctx.serverDB, ctx, deviceId);
-    if (!grant || grant.deviceOwnerId !== device.userId) throw terminalError(403);
+    if (!grant || grant.deviceOwnerId !== checked.userId) throw terminalError(403);
   }
 
   const body = JSON.stringify({ method, params: params.data, client: input.client });

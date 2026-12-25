@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 
+import { HIDDEN_BRAIN_DEVICE_ROLE, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { jwtVerify } from 'jose';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -229,6 +230,23 @@ describe('Go terminal relay', () => {
     }
     expect(mocks.personal).toHaveBeenCalledTimes(5);
     expect(mocks.createTerminalSession).not.toHaveBeenCalled();
+  });
+  it('never reaches a hidden Brain device', async () => {
+    const hidden = {
+      deviceId,
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+      metadata: { role: HIDDEN_BRAIN_DEVICE_ROLE },
+      userId: 'user-1',
+    };
+    mocks.personal.mockResolvedValue({ ...hidden, workspaceId: null });
+    await expect(caller().createTerminalSession(open)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    mocks.workspace.mockResolvedValue({ ...hidden, workspaceId: 'team', visibility: 'public' });
+    await expect(
+      operateRouter
+        .createCaller({ userId: 'user-1', workspaceId: 'team', workspaceRole: 'owner' } as never)
+        .createTerminalSession(open),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(records).toHaveLength(0);
   });
   it('binds shared actions to the current owner and grant, checking every read after revocation', async () => {
     const member = (workspaceRole = 'member') =>
