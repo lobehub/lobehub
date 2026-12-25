@@ -401,7 +401,7 @@ export default {
   'oauthApp.migration.confirm.ok': 'Turn off the old issuer',
   'oauthApp.migration.confirm.title': 'Turn off the old issuer for this app?',
   'oauthApp.migration.desc':
-    'LobeHub sign-in has moved to {{issuer}}. {{oldIssuer}} still works for this app, so you can move it without interrupting anyone. The client ID, secret and redirect URIs stay the same.',
+    'LobeHub sign-in has moved to {{issuer}}. {{oldIssuer}} still works for this app, so you can move it without interrupting anyone. Its client ID and settings stay the same.',
   'oauthApp.migration.failed': "The old issuer couldn't be turned off. Try again.",
   'oauthApp.migration.finish': '2. Turn off the old issuer',
   'oauthApp.migration.finishDesc.device':

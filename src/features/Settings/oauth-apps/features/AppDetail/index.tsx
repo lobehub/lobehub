@@ -253,7 +253,8 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
       <IntegrationCard
         applicationType={detail.applicationType}
         clientId={detail.id}
-        issuer={detail.issuer}
+        // A project that starts now needs no move later: the app works with both.
+        issuer={detail.nextIssuer ?? detail.issuer}
         name={detail.name}
       />
       <div {...stylex.props(styles.statsCard)}>
