@@ -739,23 +739,37 @@ export class KnowledgeRepo {
   /**
    * Who made something in a library (`knowledgeBaseId`) or, without one, in the
    * resource surfaces outside it: the options of the creator filters.
-   * `filesOnly` is the drive, whose only documents are folders.
+   * `filesOnly` is the drive, whose only documents are folders: it lists a
+   * library's pages through their file row. `excludeKnowledgeBaseIds` leaves out
+   * what the listings hide from the caller, as in `query`.
    */
   listCreators = async ({
+    excludeKnowledgeBaseIds,
     filesOnly,
     knowledgeBaseId,
-  }: { filesOnly?: boolean; knowledgeBaseId?: string } = {}): Promise<ResourceCreators> =>
+  }: {
+    excludeKnowledgeBaseIds?: string[];
+    filesOnly?: boolean;
+    knowledgeBaseId?: string;
+  } = {}): Promise<ResourceCreators> =>
     this.creators.list({
+      backingPageWhere: filesOnly || knowledgeBaseId ? this.documentScope() : undefined,
       documentWhere: and(
         this.documentScope(),
         knowledgeBaseId
           ? eq(d.knowledgeBaseId, knowledgeBaseId)
           : notInArray(d.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES]),
+        !knowledgeBaseId && excludeKnowledgeBaseIds?.length
+          ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
+          : undefined,
         filesOnly ? eq(d.fileType, CUSTOM_FOLDER_FILE_TYPE) : undefined,
       ),
       fileWhere: and(
         this.fileScope(),
         knowledgeBaseId ? this.inKnowledgeBase(knowledgeBaseId) : this.libraryFile(),
+        !knowledgeBaseId && excludeKnowledgeBaseIds?.length
+          ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
+          : undefined,
       ),
     });
 

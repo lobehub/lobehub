@@ -93,20 +93,33 @@ export class CreatorQueries {
     });
   };
 
-  /** Everyone who made something among the documents `d` and files `f` these conditions keep. */
+  /**
+   * Everyone who made something among the documents `d` and files `f` these conditions keep.
+   * `backingPageWhere` is for listings that show a page through its file row: it
+   * keeps the pages `d` whose agent counts as the file's.
+   */
   list = async ({
+    backingPageWhere,
     documentWhere,
     fileWhere,
   }: {
+    backingPageWhere?: SQL;
     documentWhere?: SQL;
     fileWhere?: SQL;
   }): Promise<ResourceCreators> => {
     const delivered = this.deliveredFiles().as('delivered');
-    const [fromDocuments, fromFiles, fileOwners] = await Promise.all([
+    const [fromDocuments, fromBackingPages, fromFiles, fileOwners] = await Promise.all([
       this.db
         .selectDistinct({ agentId: d.createdByAgentId, userId: d.userId })
         .from(d)
         .where(documentWhere),
+      backingPageWhere
+        ? this.db
+            .selectDistinct({ agentId: d.createdByAgentId })
+            .from(f)
+            .innerJoin(d, eq(d.fileId, f.id))
+            .where(and(isNotNull(d.createdByAgentId), backingPageWhere, fileWhere))
+        : Promise.resolve([]),
       this.db
         .selectDistinct({ agentId: delivered.agentId })
         .from(f)
@@ -119,7 +132,7 @@ export class CreatorQueries {
     ]);
 
     const agentsById = await this.findAgents(
-      [...fromDocuments, ...fromFiles].flatMap(({ agentId }) => agentId ?? []),
+      [...fromDocuments, ...fromBackingPages, ...fromFiles].flatMap(({ agentId }) => agentId ?? []),
     );
     const members = await this.findUsers(
       this.scope.workspaceId ? [...fromDocuments, ...fileOwners].map(({ userId }) => userId) : [],

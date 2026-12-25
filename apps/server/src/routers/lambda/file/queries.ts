@@ -240,7 +240,11 @@ export const queriesRouter = router({
     .input(z.object({ filesOnly: z.boolean().optional(), knowledgeBaseId: z.string().optional() }))
     .query(async ({ ctx, input }) => {
       if (input.knowledgeBaseId) await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId);
-      return ctx.knowledgeRepo.listCreators(input);
+      const excludeKnowledgeBaseIds = input.knowledgeBaseId
+        ? undefined
+        : await getRestrictedKnowledgeBaseIds(ctx);
+
+      return ctx.knowledgeRepo.listCreators({ ...input, excludeKnowledgeBaseIds });
     }),
   recentPages: fileProcedure
     .input(

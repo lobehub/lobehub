@@ -27,7 +27,8 @@ const mapToResourceItem = (item: FileListItem): ResourceItem => {
 
     createdAt: item.createdAt,
 
-    creatorAgent: item.creatorAgent ?? null,
+    // Only the lists report who made a row; `null` would claim that nobody did.
+    creatorAgent: item.creatorAgent,
 
     editorData: item.editorData,
 
@@ -66,7 +67,7 @@ const mapToResourceItem = (item: FileListItem): ResourceItem => {
 
     updatedAt: item.updatedAt,
 
-    uploader: item.uploader ?? null,
+    uploader: item.uploader,
 
     // File-specific fields
     url: item.url,

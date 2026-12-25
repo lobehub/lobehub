@@ -191,6 +191,10 @@ describe('personal scope', () => {
     expect(ids((await repo().listCreators({ knowledgeBaseId: 'creators-kb' })).agents)).toEqual([
       scanner,
     ]);
+    // The drive lists these pages through their file row, so it offers their agent too.
+    expect(ids((await repo().listCreators({ filesOnly: true })).agents)).toEqual(
+      [scanner, writer].sort(),
+    );
   });
 });
 
@@ -231,5 +235,50 @@ describe('workspace scope', () => {
     const { agents, users } = await repo().listCreators();
     expect(ids(agents)).toEqual([scanner]);
     expect(ids(users)).toEqual([mate, me].sort());
+  });
+
+  it('offers nobody who only made something in a knowledge base the caller cannot browse', async () => {
+    const hidden = 'creators-kb-restricted';
+    const hiddenAgent = 'creators-agent-hidden';
+    await db.insert(users).values({ fullName: 'Hidden', id: 'creators-hidden' });
+    await db.insert(agents).values({
+      id: hiddenAgent,
+      title: 'Hidden',
+      userId: mate,
+      visibility: 'public',
+      workspaceId,
+    });
+    await db
+      .insert(knowledgeBases)
+      .values({ id: hidden, name: 'KB', userId: mate, visibility: 'public', workspaceId });
+    await addFile('ws-hidden-file', {
+      fileType: 'custom/document',
+      refType: 'library',
+      userId: 'creators-hidden',
+      workspaceId,
+    });
+    await db.insert(knowledgeBaseFiles).values({
+      fileId: 'ws-hidden-file',
+      knowledgeBaseId: hidden,
+      userId: 'creators-hidden',
+      workspaceId,
+    });
+    await addPage('ws-hidden', {
+      createdByAgentId: hiddenAgent,
+      fileId: 'ws-hidden-file',
+      knowledgeBaseId: hidden,
+      userId: 'creators-hidden',
+      workspaceId,
+    });
+
+    for (const filesOnly of [false, true]) {
+      const open = await repo().listCreators({ filesOnly });
+      expect(ids(open.agents)).toContain(hiddenAgent);
+      expect(ids(open.users)).toContain('creators-hidden');
+
+      const narrowed = await repo().listCreators({ excludeKnowledgeBaseIds: [hidden], filesOnly });
+      expect(ids(narrowed.agents)).not.toContain(hiddenAgent);
+      expect(ids(narrowed.users)).not.toContain('creators-hidden');
+    }
   });
 });
