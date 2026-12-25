@@ -27,7 +27,7 @@ const asJsonb = (value: Record<string, unknown> | null | undefined) =>
  * Loro would otherwise move it back.
  */
 export const keepStoredCollabCrdt = (next: Record<string, unknown> | null | undefined): SQL =>
-  sql`CASE WHEN ${documents.metadata} -> ${KEY} IS NULL THEN ${asJsonb(next)} ELSE coalesce(${asJsonb(next)}, '{}'::jsonb) || jsonb_build_object(${KEY}::text, ${documents.metadata} -> ${KEY}) END`;
+  sql`CASE WHEN NOT coalesce(jsonb_exists(${documents.metadata}, ${KEY}), false) THEN ${asJsonb(next)} ELSE coalesce(${asJsonb(next)}, '{}'::jsonb) || jsonb_build_object(${KEY}::text, ${documents.metadata} -> ${KEY}) END`;
 
 /** The stored metadata with the page's collaboration format set to `crdt`. */
 export const withCollabCrdt = (crdt: PageCollabCrdt): SQL =>
