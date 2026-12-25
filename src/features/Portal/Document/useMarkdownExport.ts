@@ -17,13 +17,6 @@ import { getDocumentRenderMode } from '@/utils/documentRenderMode';
 export const useMarkdownExport = (documentId: string | undefined) => {
   const { t } = useTranslation('file');
 
-  // The editor canvas keeps the live buffer in the document store; the detail
-  // replica reflects the last persisted markdown. Prefer the store (fresher) —
-  // including an intentionally emptied buffer — and fall back to the replica
-  // copy only while the editor has not produced a buffer for this document.
-  const storeContent = useDocumentStore((s) =>
-    documentId ? s.documents[documentId]?.content : undefined,
-  );
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
   const { data: documentMeta } = useFetchDocumentDetail(documentId);
 
@@ -31,6 +24,16 @@ export const useMarkdownExport = (documentId: string | undefined) => {
   if (!documentMeta || mode === 'file' || mode === 'html') return;
 
   return async () => {
+    // The editor canvas keeps the live buffer in the document store; the detail
+    // replica reflects the last persisted markdown. Prefer the store (fresher) —
+    // including an intentionally emptied buffer — and fall back to the replica
+    // copy only while the editor has not produced a buffer for this document.
+    // The store reads the editor after a pause, so read it now.
+    const store = useDocumentStore.getState();
+    store.flushEditorSync(documentId);
+    const storeContent = documentId
+      ? useDocumentStore.getState().documents[documentId]?.content
+      : undefined;
     const content = storeContent ?? documentMeta.content ?? '';
     const baseName = documentMeta.title || documentMeta.filename || 'Untitled';
     // Agent-written titles often carry the extension already (`notes.md`).

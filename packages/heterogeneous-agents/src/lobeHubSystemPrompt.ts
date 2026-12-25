@@ -1,3 +1,5 @@
+import type { HeteroHandToolsMode } from '@lobechat/types';
+
 import { usesHeterogeneousAgentSystemRole } from './config';
 
 /**
@@ -100,6 +102,27 @@ export const credentialRequestPrompt =
   'Keys and tokens: when a task needs an API key, token or password you do not have (it is not in your environment), never ask the person to paste it into the chat or to put it in this machine\'s environment or config. Run `lh vault request <ENV_NAME>... --reason "<what you will do with it>"`, naming each value after the environment variable you will read it from (`GITHUB_TOKEN`) and every value the task needs together on one card (`lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY`). It posts a card in this conversation where the person saves the key or allows one they saved; you never see the value. This run cannot read it: it is in your environment from your next run in this conversation once they allow it. So end your turn saying the card is there and what you will do once it is allowed.';
 
 /**
+ * System prompt for a Brain-Hand run where Claude Code's native local tools are
+ * disabled and all file, search, and shell operations proxy through `lobe_cc`
+ * MCP tools onto the user's selected execution environment (their connected
+ * computer or cloud sandbox).
+ */
+export const buildHandProxyPrompt = (mode: HeteroHandToolsMode): string => {
+  if (mode === 'none') {
+    return 'Your built-in local shell and file tools are disabled for this conversation because no execution environment is attached. Answer directly or use the available LobeHub tools (`lobehub_search` / `lobehub_exec`) and `ask_user_question`.';
+  }
+  const targetDesc =
+    mode === 'local-system'
+      ? "the user's selected execution device (their computer or cloud machine)"
+      : 'a LobeHub cloud sandbox';
+  return [
+    `Your built-in local tools are disabled; all file, search, and shell operations execute on ${targetDesc} through your \`lobe_cc\` MCP tools (\`read_file\`, \`write_file\`, \`edit_file\`, \`move_files\`, \`glob_files\`, \`grep_content\`, \`search_files\`, \`run_command\`, \`get_command_output\`, \`kill_command\`${mode === 'cloud-sandbox' ? ', `list_files`, `execute_code`, `export_file`' : ''}).`,
+    'When the user references a local file or folder with `<localFile path="..." />`, inspect or edit it directly in place using these tools instead of asking the user to upload it. For image files (PNG/JPEG/GIF/WebP), call `read_file` directly — it returns the image visually.',
+    'People read your replies in LobeHub from the cloud, so to share a generated image or deliverable file with them, upload it via `run_command` (`lh file upload <path> --json`) or `export_file` (in cloud sandbox) rather than pasting a bare local path.',
+  ].join(' ');
+};
+
+/**
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
@@ -115,6 +138,8 @@ export const buildHeterogeneousSystemPrompt = (
     builtinTools?: 'default' | 'none';
     /** The run may post a credential card in its conversation (`vault:request`). */
     credentialRequests?: boolean;
+    /** Brain-Hand proxy mode: replaces host-local shell rules with Hand MCP guidance. */
+    handTools?: HeteroHandToolsMode;
     systemRole?: string | null;
   } = {},
 ): string | undefined => {
@@ -124,12 +149,14 @@ export const buildHeterogeneousSystemPrompt = (
   const toolRules =
     options.builtinTools === 'none'
       ? []
-      : [
-          remoteViewerFilePrompt,
-          computerUsePrompt,
-          persistentTerminalPrompt,
-          ...(options.credentialRequests ? [credentialRequestPrompt] : []),
-        ];
+      : options.handTools
+        ? [buildHandProxyPrompt(options.handTools)]
+        : [
+            remoteViewerFilePrompt,
+            computerUsePrompt,
+            persistentTerminalPrompt,
+            ...(options.credentialRequests ? [credentialRequestPrompt] : []),
+          ];
   return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
     .filter(Boolean)
     .join('\n\n');

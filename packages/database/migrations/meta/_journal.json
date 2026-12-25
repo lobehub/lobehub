@@ -1817,8 +1817,22 @@
     {
       "idx": 259,
       "version": "7",
-      "when": 1798170555970,
-      "tag": "0259_video_frame_embeddings",
+      "when": 1798176879988,
+      "tag": "0259_oidc_client_issuer_migrated",
+      "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1798188886063,
+      "tag": "0260_user_memory_persona_document_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1798193083303,
+      "tag": "0261_video_frame_embeddings",
       "breakpoints": true
     }
   ],

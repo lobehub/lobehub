@@ -240,6 +240,7 @@ describe('knowledgeBaseRuntime createDocument', () => {
     expect(mocks.createDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         content: '- ship it\n',
+        createdByAgentId: 'agt_research',
         editorData: expect.objectContaining({ root: expect.anything() }),
         title: 'Launch checklist',
       }),

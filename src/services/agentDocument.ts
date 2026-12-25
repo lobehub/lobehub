@@ -152,6 +152,10 @@ class AgentDocumentService {
     return lambdaClient.agentDocument.listRevokedDocumentReads.query(params);
   };
 
+  explainMissingDocument = async (params: { agentId: string; id: string }) => {
+    return lambdaClient.agentDocument.explainMissingDocument.query(params);
+  };
+
   readDocument = async (params: {
     agentId: string;
     format?: 'xml' | 'markdown' | 'both';
@@ -329,6 +333,8 @@ class AgentDocumentService {
     agentId: string;
     parentId?: string | null;
     title: string;
+    /** Set by the agent's own tool call; a user's click in the tree leaves it out. */
+    trigger?: 'tool';
   }) => {
     const result = await lambdaClient.agentDocument.createFolder.mutate(params);
     await revalidateAgentDocuments(params.agentId);

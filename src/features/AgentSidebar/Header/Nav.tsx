@@ -100,7 +100,7 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
         <NavItem
           icon={SearchIcon}
           title={t('tab.search')}
-          onClick={() => toggleCommandMenu(true)}
+          onClick={() => toggleCommandMenu(true, { mode: 'search', typeFilter: 'topic' })}
         />
       )}
       {showProfile && isMobileSurface() && (

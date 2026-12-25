@@ -54,7 +54,7 @@ export const webBrowsingRuntime: ServerRuntimeRegistration = {
                   agentVisibility,
                   documentAccessScope,
                 );
-                const doc = await service.upsertCrawledDocument({ ...params, topicId });
+                const doc = await service.upsertCrawledDocument({ ...params, agentId, topicId });
                 if (agentId) {
                   const documents = new AgentDocumentsService(
                     serverDB,

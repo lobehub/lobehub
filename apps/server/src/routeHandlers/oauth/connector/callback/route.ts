@@ -1,4 +1,3 @@
-import { OFFICIAL_CLOUD_URL, OFFICIAL_URL } from '@lobechat/const';
 import { IssuerMismatchError } from '@modelcontextprotocol/client';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -8,7 +7,6 @@ import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { serverDB } from '@/database/server';
-import { appEnv } from '@/envs/app';
 import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import {
   assertOIDCUserActive,
@@ -26,6 +24,7 @@ import {
   toClientInformation,
 } from '@/server/services/connector/oauth';
 import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
+import { connectorCallbackOrigins } from '@/server/services/connector/oauthIdentity';
 import {
   consumeConnectorOAuthState,
   saveConnectorOAuthCompletion,
@@ -37,15 +36,10 @@ import type { RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-server:connector:oauth-callback');
 
-// The official cloud serves one app on two hosts, and `APP_URL` names only one of them: a page
-// on the other would never receive the result.
-const OFFICIAL_ORIGINS = [OFFICIAL_URL, OFFICIAL_CLOUD_URL];
-
 const targetOrigins = (): string[] => {
   try {
-    if (!appEnv.APP_URL) return ['*'];
-    const { origin } = new URL(appEnv.APP_URL);
-    return OFFICIAL_ORIGINS.includes(origin) ? OFFICIAL_ORIGINS : [origin];
+    // A page on another host of this deployment would otherwise never receive the result.
+    return connectorCallbackOrigins();
   } catch {
     return ['*'];
   }

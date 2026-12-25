@@ -31,6 +31,7 @@ import type {
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
@@ -309,6 +310,8 @@ export async function dispatchAgentRun(
     /** See `AgentRunRequestMessage.denyToolPermissions`. */
     denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: HeteroHandToolsMode;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;

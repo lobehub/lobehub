@@ -149,6 +149,7 @@ export const notebookRouter = router({
       // Create the document
       const document = await ctx.documentModel.create({
         content: input.content,
+        createdByAgentId: operation?.agentId,
         description: input.description,
         fileType: input.type,
         metadata: input.metadata,

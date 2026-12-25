@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "9e4ec96f-a246-400f-9d6b-6dd106fa9467",
+  "id": "860952b4-3b98-4b88-b791-eb24b8f1a10c",
   "policies": {},
   "prevId": "79736e73-b1f2-440e-b768-d028966c9cdd",
   "roles": {},
@@ -35551,6 +35551,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "issuer_migrated_at": {
+          "name": "issuer_migrated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "accessed_at": {
           "name": "accessed_at",
           "type": "timestamp with time zone",
@@ -39649,77 +39655,6 @@
           "tableFrom": "unstructured_chunks",
           "tableTo": "files",
           "columnsFrom": ["file_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.video_frame_embeddings": {
-      "name": "video_frame_embeddings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "chunk_id": {
-          "name": "chunk_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "embedding": {
-          "name": "embedding",
-          "type": "vector(768)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "video_frame_embeddings_chunk_id_unique": {
-          "name": "video_frame_embeddings_chunk_id_unique",
-          "columns": [
-            {
-              "expression": "chunk_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "video_frame_embeddings_chunk_id_chunks_id_fk": {
-          "name": "video_frame_embeddings_chunk_id_chunks_id_fk",
-          "tableFrom": "video_frame_embeddings",
-          "tableTo": "chunks",
-          "columnsFrom": ["chunk_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"

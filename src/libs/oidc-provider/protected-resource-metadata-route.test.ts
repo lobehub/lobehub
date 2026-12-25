@@ -1,18 +1,37 @@
+// @vitest-environment node
 // The route lives under `.well-known`, a dot directory vitest excludes, so its test sits here.
 import { describe, expect, it, vi } from 'vitest';
+
+import { createRouteRequest } from '@/server/utils/routeRequest';
 
 const auth = vi.hoisted(() => ({ ENABLE_OIDC: true }));
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv: auth }));
+vi.mock('@/business/server/oidcResources', () => {
+  const url = 'https://api.lobehub.com/api/v1';
+  return {
+    businessResourceServers: () => ({
+      'urn:other': { audience: 'urn:other', paths: ['/other'] },
+      [url]: { audience: url, paths: ['/api/v1'] },
+    }),
+  };
+});
 
 const { GET: getProtectedResourceMetadata } =
   await import('@/server/routeHandlers/well-known/oauth-protected-resource/api/v1/route');
 
+const read = (headers: Record<string, string> = {}) =>
+  getProtectedResourceMetadata(
+    createRouteRequest('http://10.0.0.1:3210/.well-known/oauth-protected-resource/api/v1', {
+      headers,
+    }),
+  );
+
 describe('GET /.well-known/oauth-protected-resource/api/v1', () => {
   it('describes the /api/v1 resource and its issuer (RFC 9728)', async () => {
     auth.ENABLE_OIDC = true;
-    const res = getProtectedResourceMetadata();
+    const res = await read();
     const body = await res.json();
 
     expect(body.resource).toBe('https://app.lobehub.com/api/v1');
@@ -24,6 +43,21 @@ describe('GET /.well-known/oauth-protected-resource/api/v1', () => {
   it('names no authorization server without OIDC', async () => {
     auth.ENABLE_OIDC = false;
 
-    expect(await getProtectedResourceMetadata().json()).not.toHaveProperty('authorization_servers');
+    expect(await (await read()).json()).not.toHaveProperty('authorization_servers');
+  });
+
+  // A client compares `resource` with the address it knows, and trusts nothing else.
+  it('names the address of the API that the client has used', async () => {
+    auth.ENABLE_OIDC = true;
+    expect((await read()).headers.get('Vary')).toBe('Host, X-Forwarded-Host');
+    const resourceAt = async (headers: Record<string, string>) =>
+      (await (await read(headers)).json()).resource;
+
+    const other = 'https://api.lobehub.com/api/v1';
+    expect(await resourceAt({ host: 'api.lobehub.com' })).toBe(other);
+    expect(await resourceAt({ 'host': '10.0.0.1', 'x-forwarded-host': 'API.lobehub.com' })).toBe(
+      other,
+    );
+    expect(await resourceAt({ host: 'evil.example.com' })).toBe('https://app.lobehub.com/api/v1');
   });
 });

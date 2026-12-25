@@ -22,6 +22,7 @@ import { Editor, useEditorState } from '@lobehub/editor/react';
 import { createStaticStyles, cx } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import { HISTORY_MERGE_TAG } from 'lexical';
 import type { CSSProperties, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -212,6 +213,20 @@ export interface InternalEditorProps extends EditorCanvasProps {
   contentChangeLockRef?: RefObject<boolean>;
 
   /**
+   * Report every update that touched nodes, without exporting the document to
+   * compare it with the previous one. Exporting a long page costs hundreds of
+   * milliseconds per keystroke; the caller decides later whether anything
+   * changed (the document store does at its deferred read), so an update that
+   * leaves the tree as it was is reported too.
+   *
+   * Until the first edit after a load, updates tagged `history-merge` are not
+   * reported: they are plugins normalizing the loaded body (caret anchors, code
+   * highlight, image sizes, a virtualized island's write-back), and reporting
+   * them would read and save the whole body right after it opened.
+   */
+  deferContentCompare?: boolean;
+
+  /**
    * Editor instance (required)
    */
   editor: IEditor;
@@ -227,6 +242,7 @@ const InternalEditor = memo<InternalEditorProps>(
     className,
     contentChangeLockRef,
     contentStyle,
+    deferContentCompare = false,
     disabled,
     editable = true,
     editor,
@@ -493,6 +509,8 @@ const InternalEditor = memo<InternalEditorProps>(
 
     // Use refs for stable references across re-renders
     const previousDocumentSnapshotRef = useRef<unknown>(undefined);
+    // Whether no edit has been reported since the last load (see `deferContentCompare`).
+    const awaitingFirstEditRef = useRef(true);
     const onContentChangeRef = useRef(onContentChange);
     onContentChangeRef.current = onContentChange;
 
@@ -505,30 +523,44 @@ const InternalEditor = memo<InternalEditorProps>(
       if (!lexicalEditor) return;
 
       // Initialize snapshot before registering listener
-      previousDocumentSnapshotRef.current = editor.getDocument('json');
+      if (!deferContentCompare) previousDocumentSnapshotRef.current = editor.getDocument('json');
 
-      const unregister = lexicalEditor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
-        // Skip selection-only / caret-movement updates — no content was mutated.
-        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+      const unregister = lexicalEditor.registerUpdateListener(
+        ({ dirtyElements, dirtyLeaves, tags }) => {
+          // Skip selection-only / caret-movement updates — no content was mutated.
+          if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
 
-        const currentDocumentSnapshot = editor.getDocument('json');
+          if (deferContentCompare) {
+            if (contentChangeLockRef?.current) {
+              awaitingFirstEditRef.current = true;
+              return;
+            }
+            if (disabled) return;
+            if (awaitingFirstEditRef.current && tags.has(HISTORY_MERGE_TAG)) return;
+            awaitingFirstEditRef.current = false;
+            onContentChangeRef.current?.();
+            return;
+          }
 
-        if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
-          previousDocumentSnapshotRef.current = currentDocumentSnapshot;
+          const currentDocumentSnapshot = editor.getDocument('json');
 
-          // During document hydration (e.g. route switch), we only advance snapshot
-          // and skip external change callback to avoid false dirty checks.
-          if (contentChangeLockRef?.current) return;
-          if (disabled) return;
+          if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
+            previousDocumentSnapshotRef.current = currentDocumentSnapshot;
 
-          onContentChangeRef.current?.();
-        }
-      });
+            // During document hydration (e.g. route switch), we only advance snapshot
+            // and skip external change callback to avoid false dirty checks.
+            if (contentChangeLockRef?.current) return;
+            if (disabled) return;
+
+            onContentChangeRef.current?.();
+          }
+        },
+      );
 
       return () => {
         unregister();
       };
-    }, [contentChangeLockRef, disabled, editor]); // Only depend on stable refs and editor
+    }, [contentChangeLockRef, deferContentCompare, disabled, editor]); // Only depend on stable refs and editor
 
     return (
       <>

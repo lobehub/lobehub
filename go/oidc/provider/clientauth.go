@@ -64,6 +64,12 @@ func (p *Provider) registered(row *db.OidcClient) (*clients.Client, error) {
 		}
 	}
 	client, _, err := p.parseMetadata(given, p.limits())
+	if client != nil {
+		client.IssuerSetAt = row.CreatedAt
+		if row.IssuerMigratedAt != nil {
+			client.IssuerSetAt = *row.IssuerMigratedAt
+		}
+	}
 	return client, err
 }
 
@@ -154,6 +160,9 @@ func (r *request) findAuthenticated() error {
 		return invalidClient("client not found")
 	}
 	if err := r.identified(client); err != nil {
+		return err
+	}
+	if err := r.checkEntry(); err != nil {
 		return err
 	}
 	if !slices.Contains(methods, client.AuthMethod) {

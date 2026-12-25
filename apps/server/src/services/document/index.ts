@@ -5,9 +5,10 @@ import {
   CUSTOM_FOLDER_FILE_TYPE,
   HTML_DOCUMENT_FILE_TYPE,
   isCountedAuthoredDocumentFileType,
+  USER_MEMORY_PERSONA_FILE_TYPE,
 } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
-import { type DocumentItem, type FileItem } from '@lobechat/database/schemas';
+import { type DocumentItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
 import type { FileDocument } from '@lobechat/file-loaders';
 import type { DocumentAccessScope, DocumentWriteSource, FileAccessScope } from '@lobechat/types';
@@ -41,6 +42,7 @@ import { bindReferencedFiles } from '../file/bindReferencedFiles';
 import { collectAttachmentUrlsFromEditorData } from '../file/extractFileIdsFromEditorData';
 import { parseFileInWorker } from '../fileParse';
 import { normalizeParseFileError } from '../fileParse/normalizeError';
+import { syncBackingDocumentUpdateToPersona } from '../memory/userMemory/persona/document';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import { countEditorDataText } from './editorData';
@@ -202,6 +204,8 @@ export class DocumentService {
   async createDocument(
     params: {
       content?: string;
+      /** The agent that wrote it through a tool or the CLI; leave unset for a user's own document. */
+      createdByAgentId?: string;
       editorData?: Record<string, any>;
       fileType?: string;
       knowledgeBaseId?: string;
@@ -316,6 +320,7 @@ export class DocumentService {
 
     const document = await this.documentModel.create({
       content,
+      createdByAgentId: params.createdByAgentId,
       editorData,
       fileId,
       fileType,
@@ -1001,6 +1006,22 @@ export class DocumentService {
         await fileModel.update(currentDocument.fileId, fileUpdates);
       }
 
+      if (
+        !this.workspaceId &&
+        currentDocument.fileType === USER_MEMORY_PERSONA_FILE_TYPE &&
+        (contentChanged || params.title !== undefined)
+      ) {
+        await syncBackingDocumentUpdateToPersona(transactionDb, {
+          content: params.content,
+          documentId: id,
+          editorData: editorDataParam,
+          previousTitle: currentDocument.title,
+          title: params.title,
+          updatedAt,
+          userId: this.userId,
+        });
+      }
+
       changed = rowUpdated;
 
       return {
@@ -1120,18 +1141,6 @@ export class DocumentService {
       await cleanup();
     }
 
-    return this.saveParsedFile({ ...file, id: fileId }, fileDocument, accessScope);
-  }
-
-  private async saveParsedFile(
-    file: Pick<FileItem, 'id' | 'name' | 'parentId' | 'url' | 'visibility'>,
-    fileDocument: Pick<
-      FileDocument,
-      'content' | 'metadata' | 'pages' | 'totalCharCount' | 'totalLineCount'
-    >,
-    accessScope: FileAccessScope = ordinaryFileAccessScope,
-  ): Promise<LobeDocument> {
-    const fileId = file.id;
     try {
       // Extract title from metadata or use file name (remove extension)
       const title =
@@ -1140,16 +1149,10 @@ export class DocumentService {
         'Untitled';
 
       const document = await this.db.transaction(async (tx) => {
-        // The existence check above ran before the download and the parse, so
-        // another request can have published its own row for this file in the
-        // meantime. Serialize the write per file so two concurrent `parseFile`
-        // calls cannot both insert one. `hashtext` returns int4 while
-        // `pg_advisory_xact_lock` takes bigint, so cast. Under the default READ
-        // COMMITTED isolation the re-check below takes a fresh snapshot once the
-        // lock is granted, so it sees whatever the holder committed. The parse
-        // itself stays outside the transaction: it downloads and reads the whole
-        // file, and holding a connection that long would turn every large upload
-        // into pool pressure.
+        // Download and parse outside the transaction to avoid holding a connection.
+        // Under READ COMMITTED, the lookup after this per-file lock sees any row
+        // published by a concurrent parser while we waited. The lock takes bigint
+        // but hashtext returns int4.
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${`parseFile:${fileId}`})::bigint)`,
         );

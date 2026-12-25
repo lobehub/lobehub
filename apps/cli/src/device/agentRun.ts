@@ -32,6 +32,7 @@ import type {
   CodexCollaborationMode,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -67,6 +68,8 @@ export interface SpawnHeteroAgentRunParams {
   cwd?: string;
   /** See `AgentRunRequestMessage.denyToolPermissions`. */
   denyToolPermissions?: boolean;
+  /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
+  handTools?: HeteroHandToolsMode;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -244,6 +247,7 @@ function startHeteroAgentRun(
     callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,
     denyToolPermissions: params.denyToolPermissions,
+    handTools: params.handTools,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,

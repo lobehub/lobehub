@@ -377,7 +377,7 @@ export default {
   'oauthApp.integration.issuer': 'Issuer',
   'oauthApp.integration.oneClick': 'One-prompt integration',
   'oauthApp.integration.oneClickDesc':
-    'Paste this prompt into a coding agent such as Claude Code or Codex to add LobeHub sign-in to your project.',
+    'Paste this prompt into a coding agent such as LobeHub, Claude Code or Codex to add LobeHub sign-in to your project.',
   'oauthApp.integration.prompt.device':
     'Add LobeHub sign-in to this command-line tool using the OAuth 2.0 device authorization flow.\n\n- Issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (public client, no secret)\n- Device authorization endpoint: {{deviceAuthorization}}\n- Token endpoint: {{token}}\n- Scopes: openid profile email offline_access\n\nRequest a device code, show the user the verification URL and code, and poll the token endpoint until they approve. Store the refresh token securely (for example in the OS keychain) and refresh the access token when it expires.',
   'oauthApp.integration.prompt.web':
@@ -393,6 +393,30 @@ export default {
     'Let a CLI tool or your own website sign people in with their LobeHub account.',
   'oauthApp.list.emptyTitle': 'Create your first OAuth app',
   'oauthApp.list.neverUsed': 'Never used',
+  'oauthApp.migration.action': "I've migrated",
+  'oauthApp.migration.confirm.content.device':
+    "{{oldIssuer}} refuses this app right away. Copies of your tool that still use it can't sign in or stay signed in until people update them. This cannot be undone.",
+  'oauthApp.migration.confirm.content.web':
+    "{{oldIssuer}} refuses this app right away. A deployment that still uses it can't sign users in or keep them signed in. This cannot be undone.",
+  'oauthApp.migration.confirm.ok': 'Turn off the old endpoint',
+  'oauthApp.migration.confirm.title': 'Turn off the old OIDC endpoint for this app?',
+  'oauthApp.migration.desc':
+    "LobeHub's OIDC endpoint has moved to {{issuer}}. {{oldIssuer}} still works for this app, so you can move it without interrupting anyone. Its client ID and settings stay the same.",
+  'oauthApp.migration.failed': "The old endpoint couldn't be turned off. Try again.",
+  'oauthApp.migration.finish': '2. Turn off the old endpoint',
+  'oauthApp.migration.finishDesc.device':
+    'Once the people who use your tool have updated it. After that, only the new endpoint accepts this app.',
+  'oauthApp.migration.finishDesc.web':
+    'Once every deployment runs the updated version. After that, only the new endpoint accepts this app.',
+  'oauthApp.migration.prompt.device':
+    'Move LobeHub sign-in in this command-line tool to LobeHub\'s new OIDC endpoint, without signing anyone out.\n\n- Old issuer: {{oldIssuer}}\n- New issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (unchanged, and so are the scopes)\n- New device authorization endpoint: {{deviceAuthorization}}\n- New token endpoint: {{token}}\n\n1. Send every request to the new issuer: device authorization, polling, renewal and revocation. The paths differ as well, so replace whole URLs, not only the host.\n2. Keep the refresh tokens that are already stored: the new token endpoint renews them. Do not make people sign in again.\n3. Accept both issuers wherever "iss" is checked, and nothing else. New sign-ins carry the new issuer. People who signed in earlier keep the old one, also after a renewal, until they sign in again. If "iss" must match a single configured value, change that to these two instead of turning the check off.\n4. It is the same account system: "sub" does not change. If accounts or stored credentials are looked up by issuer, treat both issuers as the same one.\n\nTest a new sign-in and the renewal of an earlier one. Then tell me what you changed and that I should release it. I will turn off the old endpoint in LobeHub only after people have updated, because older versions stop signing in and renewing at that moment.',
+  'oauthApp.migration.prompt.web':
+    'Move "Sign in with LobeHub" in this project to LobeHub\'s new OIDC endpoint, without interrupting sign-ins.\n\n- Old issuer: {{oldIssuer}}\n- New issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (unchanged, and so are the client secret, redirect URIs and scopes)\n- New authorization endpoint: {{authorization}}\n- New token endpoint: {{token}}\n\n1. Send every request to the new issuer: sign-in, code exchange, renewal and revocation. The paths differ as well, so replace whole URLs, not only the host.\n2. Keep the refresh tokens that are already stored: the new token endpoint renews them.\n3. Accept both issuers wherever "iss" is checked (the ID token and the "iss" parameter of the callback), and nothing else. New sign-ins carry the new issuer. Users who signed in earlier keep the old one, also after a renewal, until they sign in again, and so does a sign-in that is under way during the deployment. If the library takes a single issuer, configure the new one and add the old one in its validation hook. Do not turn the check off.\n4. It is the same account system: "sub" does not change. If users are looked up by issuer and "sub", treat both issuers as the same one, so that nobody ends up with a second account.\n\nTest a new sign-in and the renewal of an earlier one. Then tell me what you changed and that I should deploy it. I will turn off the old endpoint in LobeHub only after every deployment runs the new version, because older ones stop working at that moment.',
+  'oauthApp.migration.success': 'The app now uses the new OIDC endpoint',
+  'oauthApp.migration.title': 'Move to the new OIDC endpoint',
+  'oauthApp.migration.update': '1. Update your project',
+  'oauthApp.migration.updateDesc':
+    'Paste this prompt into a coding agent such as LobeHub, Claude Code or Codex. Your project then works with both endpoints, so sign-ins keep working during the move.',
   'oauthApp.redirectUris.add': 'Add redirect URI',
   'oauthApp.redirectUris.empty':
     'No redirect URIs yet. Add one so users can sign in with this app.',

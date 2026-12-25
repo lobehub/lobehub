@@ -79,7 +79,6 @@ export const useOpenMenuItems = ({
     };
 
     const workspaceGroup = group('workspace', t('workingPanel.openMenu.workspace'), [
-      'search',
       'review',
       'pr',
       'files',

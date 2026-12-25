@@ -5,6 +5,7 @@ import {
   ChatErrorType,
   DENY_TOOL_PERMISSIONS_RUNTIME,
   HETERO_CALLER_TOOLS_RUNTIME,
+  HETERO_HAND_PROXY_RUNTIME,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
@@ -140,6 +141,22 @@ export const checkCallerToolsSupport = async (
   const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
   if (!clientKinds) return { kind: 'unreachable' };
   return runtimes?.includes(HETERO_CALLER_TOOLS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that a Brain node enforces Brain-Hand lockdown (`--tools ""`,
+ * `--setting-sources ""`, empty scratch cwd) and mounts direct Hand MCP tools
+ * on `lobe_cc`. Fails closed when unreachable or outdated so an unlocked CLI
+ * can never spawn with credentials on a Brain node.
+ */
+export const checkHandProxySupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_HAND_PROXY_RUNTIME)
     ? { clientKinds, kind: 'supported' }
     : { kind: 'outdated' };
 };

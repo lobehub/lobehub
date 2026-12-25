@@ -2,6 +2,7 @@ import type {
   CodexCollaborationMode,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -56,6 +57,8 @@ export const buildHeteroExecStdinPayload = (params: {
   collaborationMode?: CodexCollaborationMode;
   /** Claude Code: deny tool permission requests instead of raising cards. */
   denyToolPermissions?: boolean;
+  /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
+  handTools?: HeteroHandToolsMode;
   imageList?: HeteroExecImageRef[];
   isNewSession?: boolean;
   permissionMode?: HeteroPermissionMode;
@@ -74,6 +77,7 @@ export const buildHeteroExecStdinPayload = (params: {
     callerTools,
     collaborationMode,
     denyToolPermissions,
+    handTools,
     imageList = [],
     isNewSession,
     permissionMode,
@@ -83,7 +87,7 @@ export const buildHeteroExecStdinPayload = (params: {
     systemContext,
     systemPrompt,
   } = params;
-  const lobeHubCli = builtinTools !== 'none' && runtimePrompt !== 'none';
+  const lobeHubCli = builtinTools !== 'none' && !handTools && runtimePrompt !== 'none';
   const blocks = buildHeterogeneousPrompt({
     imageList,
     isNewSession,
@@ -99,6 +103,7 @@ export const buildHeteroExecStdinPayload = (params: {
     systemPrompt ||
     denyToolPermissions ||
     builtinTools ||
+    handTools ||
     runtimePrompt ||
     callerTools?.length
   ) {
@@ -108,6 +113,7 @@ export const buildHeteroExecStdinPayload = (params: {
       ...(collaborationMode && { collaborationMode }),
       content: blocks,
       ...(denyToolPermissions && { denyToolPermissions: true }),
+      ...(handTools && { handTools }),
       ...(permissionMode && { permissionMode }),
       resumeFallback:
         resumeFallbackSystemContext === undefined
