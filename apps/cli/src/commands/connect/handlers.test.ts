@@ -465,3 +465,73 @@ describe('bindGatewayClientHandlers external-only connection', () => {
     );
   });
 });
+
+describe('bindGatewayClientHandlers (brainOnly)', () => {
+  let client: ReturnType<typeof createClient>['client'] & {
+    sendAgentRunAck: ReturnType<typeof vi.fn>;
+    sendRpcResponse: ReturnType<typeof vi.fn>;
+  };
+  let handlers: Record<string, (...args: any[]) => Promise<void>>;
+
+  beforeEach(() => {
+    vi.mocked(executeToolCall)
+      .mockReset()
+      .mockResolvedValue({ content: 'cancelled', success: true });
+    vi.mocked(executeDeviceMcpCall).mockClear();
+    const created = createClient();
+    client = Object.assign(created.client, {
+      sendAgentRunAck: vi.fn(),
+      sendRpcResponse: vi.fn(),
+    });
+    handlers = created.handlers;
+    bindGatewayClientHandlers(client as unknown as GatewayClient, {
+      ...createContext(),
+      brainOnly: true,
+    });
+  });
+
+  const lastToolReply = () => client.sendToolCallResponse.mock.calls.at(-1)![0].result;
+
+  it('refuses device shell/file tools but allows cancelHeteroTask', async () => {
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'runCommand' }));
+    expect(lastToolReply()).toMatchObject({ success: false });
+    expect(executeToolCall).not.toHaveBeenCalled();
+
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'cancelHeteroTask' }));
+    expect(lastToolReply()).toMatchObject({ success: true });
+    expect(executeToolCall).toHaveBeenCalledWith(
+      'cancelHeteroTask',
+      expect.anything(),
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it('refuses terminal, file and git RPCs', async () => {
+    await handlers.rpc_request({
+      method: 'createTerminalSession',
+      params: {},
+      requestId: 'r-term',
+    });
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r-term',
+      result: expect.objectContaining({ success: false }),
+    });
+  });
+
+  it('rejects unlocked or non-Claude agent runs', async () => {
+    await handlers.agent_run_request({ agentType: 'claude-code', operationId: 'op-unlocked' });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-unlocked', status: 'rejected' }),
+    );
+
+    await handlers.agent_run_request({
+      agentType: 'codex',
+      handTools: 'local-system',
+      operationId: 'op-codex',
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-codex', status: 'rejected' }),
+    );
+  });
+});

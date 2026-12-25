@@ -23,7 +23,7 @@ Use listDocuments/readDocument for this agent's notes, skills, documents and pre
 </core_capabilities>
 
 <ids>
-Every entry has two ids: \`id\` (the agent-document uuid) and \`documentId\` (the \`docs_…\` id). Read/edit calls take \`id\`; parent parameters (\`parentId\`) are documented with \`documentId\`. Every parameter accepts either one, and an unknown parent id is an error rather than an empty result, so if a call reports "Parent not found", re-list instead of assuming the parent is empty.
+Every entry has two ids: \`id\` (the agent-document uuid) and \`documentId\` (the \`docs_…\` id). Read/edit calls take \`id\`; parent parameters (\`parentId\`) are documented with \`documentId\`. Every parameter accepts either one, and an unknown parent id is reported as "Parent not found" rather than as an empty result: re-list instead of assuming the parent is empty. createDocument then saves the document at the root; move it instead of creating it again.
 </ids>
 
 <hierarchy>

@@ -287,7 +287,7 @@ describe('gatherContextFacts', () => {
       expect(findAgentDocument).toHaveBeenCalledWith('agt_1', 'doc-1');
       expect(facts.step.documentReferences).toEqual([
         { content: 'Voice rules', documentId: 'doc-1', title: 'Voice' },
-        { documentId: 'doc-2', title: 'X' },
+        { documentId: 'doc-2', notFound: true, title: 'X' },
       ]);
     });
 

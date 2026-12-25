@@ -3,13 +3,17 @@
 // `withHeadlessEditorLock` on the request thread when no worker is available. Keep the imports
 // to editor code: the worker bundles this module and must not pull in database or auth code.
 import {
+  anchorInsertByText,
   canApplyAsReviewDiff,
   describeLiteXMLEditStep,
+  describeQuotedIds,
   findLiteXMLEditStepProblem,
   findMalformedLiteXML,
+  getReferencedIds,
   indexLiteXMLDocument,
   normalizeLiteXMLFragment,
   planLiteXMLEditSteps,
+  repairLiteXML,
   RichListDocumentPlugin,
 } from '@lobechat/editor-runtime';
 import type { HeadlessEditorOptions, HeadlessLiteXMLOperation } from '@lobehub/editor/headless';
@@ -78,6 +82,26 @@ const toHeadlessLiteXMLOperation = (
         delay,
         id: operation.id,
       };
+    }
+  }
+};
+
+const repairOperation = (
+  operation: AgentDocumentLiteXMLOperation,
+): AgentDocumentLiteXMLOperation => {
+  switch (operation.action) {
+    case 'insert': {
+      return { ...operation, litexml: repairLiteXML(operation.litexml) };
+    }
+    case 'modify': {
+      const { litexml } = operation;
+      return {
+        ...operation,
+        litexml: Array.isArray(litexml) ? litexml.map(repairLiteXML) : repairLiteXML(litexml),
+      };
+    }
+    case 'remove': {
+      return operation;
     }
   }
 };
@@ -245,18 +269,25 @@ export const applyLiteXMLToEditorData = async ({
 
   try {
     const beforeSnapshot = exportSnapshot(editor, true);
+    const beforeLiteXML = beforeSnapshot.litexml ?? '';
+    const beforeDocument = indexLiteXMLDocument(beforeLiteXML);
     let current = beforeSnapshot;
 
     // Apply in array order, one operation at a time, so every operation is
     // checked on its own: an unknown id or an operation the editor silently
     // drops fails the whole batch instead of being counted as applied.
+    // Resolve quote anchors against the initial document before planning so
+    // inserts sharing a target (e.g. a quote and a canonical id) merge and
+    // preserve order, and `affectsAnchor` recognizes mutations to that anchor.
     for (const step of planLiteXMLEditSteps(
-      operations,
-      indexLiteXMLDocument(beforeSnapshot.litexml ?? ''),
+      operations.map((operation) =>
+        anchorInsertByText(repairOperation(operation), beforeLiteXML, beforeDocument.ids),
+      ),
+      beforeDocument,
     )) {
-      const { operation } = step;
       const label = describeLiteXMLEditStep(step, operations.length);
       const document = indexLiteXMLDocument(current.litexml ?? '');
+      const operation = anchorInsertByText(step.operation, current.litexml ?? '', document.ids);
 
       const malformed = 'litexml' in operation && findMalformedLiteXML(operation.litexml);
       if (malformed) {
@@ -267,8 +298,14 @@ export const applyLiteXMLToEditorData = async ({
 
       const problem = findLiteXMLEditStepProblem(operation, document);
       if (problem) {
+        const quoted = describeQuotedIds(
+          getReferencedIds(operation).filter((id) => !id || !document.ids.has(id)),
+          current.litexml ?? '',
+        );
         throw new AgentDocumentEditRejectedError(
-          `${label} failed: ${problem}. ${NOTHING_SAVED_HINT}`,
+          quoted
+            ? `${label} failed: ${problem}: ${quoted}. No operations were saved; retry the whole batch with that id.`
+            : `${label} failed: ${problem}. ${NOTHING_SAVED_HINT}`,
         );
       }
 

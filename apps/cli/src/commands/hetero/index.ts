@@ -43,7 +43,7 @@ import { createLocalTraceStore } from '../../utils/traceStore';
 import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
-import { callerToolSpawnArgs, callerToolSpawnEnv } from './callerTools';
+import { callerToolSpawnArgs, callerToolSpawnEnv, resolveBrainScratchCwd } from './callerTools';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { startInterventionRelay } from './interventionRelay';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
@@ -889,12 +889,15 @@ const exec = async (options: ExecOptions): Promise<void> => {
   });
   const toolEnv = callerToolSpawnEnv(options.type, resolved);
   const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
+  const spawnCwd = resolved.handTools
+    ? resolveBrainScratchCwd(options.topic)
+    : options.cwd || process.cwd();
   const spawnOptions = {
     agentType: options.type,
     askUserBridge: askBridge,
     command: resolvedCommand.command,
     commandVersion: resolvedCommand.version,
-    cwd: options.cwd || process.cwd(),
+    cwd: spawnCwd,
     detached: process.env[HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV] !== '1',
     env: commandEnv,
     extraArgs,

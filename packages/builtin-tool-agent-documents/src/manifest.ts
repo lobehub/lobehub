@@ -33,7 +33,7 @@ export const AgentDocumentsManifest: BuiltinToolManifest = {
           },
           parentId: {
             description:
-              'Parent to create the document under: a folder, or a document such as the workflow/SOP whose run this document records. Pass its "documentId" (or "id") from listDocuments or createFolder. Omit to create at the root. Fails if the parent does not exist.',
+              'Parent to create the document under: a folder, or a document such as the workflow/SOP whose run this document records. Pass its "documentId" (or "id") from listDocuments or createFolder. Omit to create at the root. If the parent does not exist, the document is created at the root and the result says so.',
             type: 'string',
           },
           scope: {
