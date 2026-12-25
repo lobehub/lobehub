@@ -33,6 +33,7 @@ import { getOIDCCookieKeys } from './cookies';
 import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
+import { askConsentForOfflineAccess } from './offlineAccess';
 import {
   apiResourceScope,
   createExtraTokenClaims,
@@ -56,11 +57,16 @@ const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   if (!cimd) return { enabled: false };
   return {
     ack: 'draft-03',
-    allowClient: (_ctx, client) =>
-      cimd.allowClient({
+    allowClient: (ctx, client) => {
+      const allowed = cimd.allowClient({
         clientId: client.clientId,
         redirectUris: [...(client.redirectUris ?? [])],
-      }),
+      });
+      // The only hook between loading such a client, which happens for every request, and the
+      // check of its scopes.
+      if (allowed) askConsentForOfflineAccess(ctx, client);
+      return allowed;
+    },
     allowFetch: (_ctx, clientId) => cimd.allowFetch(clientId),
     enabled: true,
   };
