@@ -452,6 +452,7 @@ export default {
   'inaccessibleFile.desc': 'No access — it may have been set to private or deleted by its owner',
   'inaccessibleFile.name': 'Unavailable file',
   'internalLink.agent.open': 'Open agent',
+  'internalLink.skill.open': 'Open skill page',
   'agentProfile.creator': 'Creator',
   'agentProfile.files_one': '{{count}} file',
   'agentProfile.files_other': '{{count}} files',
@@ -5134,6 +5135,7 @@ export default {
   'internalLink.preview.agent': 'Agent',
   'internalLink.preview.document': 'Page',
   'internalLink.preview.goal': 'Goal',
+  'internalLink.preview.skill': 'Skill',
   'internalLink.preview.task': 'Task',
   'internalLink.preview.verify': 'Verification report',
   'internalLink.preview.verifyCounts':
