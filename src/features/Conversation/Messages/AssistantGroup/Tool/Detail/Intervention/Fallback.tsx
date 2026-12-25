@@ -102,6 +102,12 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
       () => (stagedArguments ? JSON.stringify(stagedArguments, null, 2) : requestArgs),
       [stagedArguments, requestArgs],
     );
+    // The parameters start collapsed, so what the call says it does stands on the card. Only a
+    // tool with its own copy is known to mean that by `description`; elsewhere it may be data.
+    const callDescription =
+      registeredCopy && typeof parsedArgs.description === 'string'
+        ? parsedArgs.description.trim()
+        : '';
     const argCount = typeof parsedArgs === 'object' ? Object.keys(parsedArgs).length : 0;
     // The parameters start collapsed, so the account a connector call acts as
     // is named next to the action: approving "send email" must say from where.
@@ -202,6 +208,7 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
           </span>
         </Flexbox>
 
+        {callDescription && <div {...stylex.props(styles.reason)}>{callDescription}</div>}
         {activationReason && <div {...stylex.props(styles.reason)}>{activationReason}</div>}
         {accountName && (
           <div {...stylex.props(styles.reason)}>
