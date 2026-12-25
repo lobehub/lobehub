@@ -7,7 +7,7 @@ import { getImageUrl } from './useScreenshot';
 
 const { error, success } = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('@lobehub/ui', () => ({ toast: { error, success } }));
-vi.mock('i18next', () => ({ t: (key: string) => key }));
+vi.mock('i18next', () => ({ t: (key: string, { ns }: { ns: string }) => `${ns}:${key}` }));
 vi.mock('./useScreenshot', () => ({ getImageUrl: vi.fn(), ImageType: { PNG: 'png' } }));
 
 class Item {
@@ -17,13 +17,15 @@ class Item {
 describe('useImgToClipboard', () => {
   const write = vi.fn<(items: Item[]) => Promise<void>>();
   const png = new Blob(['png'], { type: 'image/png' });
+  const dataUrl = 'data:image/png;base64,cG5n';
+  const denied = new DOMException('Denied', 'NotAllowedError');
 
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal('ClipboardItem', Item);
     vi.stubGlobal('navigator', { clipboard: { write } });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => png, ok: true }));
-    vi.mocked(getImageUrl).mockResolvedValue('data:image/png;base64,cG5n');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => png }));
+    vi.mocked(getImageUrl).mockResolvedValue(dataUrl);
     write.mockResolvedValue();
   });
 
@@ -51,53 +53,61 @@ describe('useImgToClipboard', () => {
       imageType: 'png',
       width: 640,
     });
+    expect(write.mock.contexts[0]).toBe(navigator.clipboard);
     const image = write.mock.calls[0][0][0].data['image/png'];
-    capture.resolve('data:image/png;base64,cG5n');
+    capture.resolve(dataUrl);
     await expect(image).resolves.toBe(png);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(dataUrl);
+    await act(() => hook.current.onCopy());
+    expect(write).toHaveBeenCalledTimes(1);
     expect(hook.current.loading).toBe(true);
     expect(success).not.toHaveBeenCalled();
 
     result.resolve();
     await act(() => done);
     expect(hook.current.loading).toBe(false);
-    expect(success).toHaveBeenCalledExactlyOnceWith('copySuccess');
+    expect(success).toHaveBeenCalledExactlyOnceWith('common:copySuccess');
     expect(error).not.toHaveBeenCalled();
-  });
 
-  it('reports permission denial and allows a retry', async () => {
-    write.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
-    const { result } = renderHook(() => useImgToClipboard());
-    await act(() => result.current.onCopy());
-    expect(error).toHaveBeenCalledExactlyOnceWith('copyFail');
-    expect(success).not.toHaveBeenCalled();
-    expect(result.current.loading).toBe(false);
-
-    await act(() => result.current.onCopy());
+    await act(() => hook.current.onCopy());
     expect(write).toHaveBeenCalledTimes(2);
-    expect(success).toHaveBeenCalledExactlyOnceWith('copySuccess');
   });
 
-  it('handles a failed capture even if the clipboard does not consume the image', async () => {
-    vi.mocked(getImageUrl).mockRejectedValueOnce(new Error('Encoding failed'));
+  it.each([
+    ['permission denial', () => write.mockRejectedValueOnce(denied)],
+    ['a failed capture', () => vi.mocked(getImageUrl).mockRejectedValueOnce(new Error('Encoding'))],
+  ])('reports %s and allows a retry', async (_, fail) => {
+    fail();
     const { result } = renderHook(() => useImgToClipboard());
     await act(() => result.current.onCopy());
-    expect(error).toHaveBeenCalledExactlyOnceWith('copyFail');
+    expect(error).toHaveBeenCalledExactlyOnceWith('common:copyFail');
     expect(success).not.toHaveBeenCalled();
     expect(result.current.loading).toBe(false);
+
+    await act(() => result.current.onCopy());
+    expect(getImageUrl).toHaveBeenLastCalledWith({ id: '#preview', imageType: 'png' });
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(success).toHaveBeenCalledExactlyOnceWith('common:copySuccess');
   });
 
-  it('handles a synchronous write error followed by a late capture rejection', async () => {
+  it.each([
+    [
+      'throws',
+      () => {
+        throw denied;
+      },
+    ],
+    ['rejects', () => Promise.reject(denied)],
+  ])('reports a write that %s once, even if the capture fails later', async (_, deny) => {
     const capture = Promise.withResolvers<string>();
     vi.mocked(getImageUrl).mockReturnValueOnce(capture.promise);
-    write.mockImplementationOnce(() => {
-      throw new Error('Write unavailable');
-    });
+    write.mockImplementationOnce(deny);
     const { result } = renderHook(() => useImgToClipboard());
     await act(() => result.current.onCopy());
-    capture.reject(new Error('Capture failed'));
-    expect(error).toHaveBeenCalledExactlyOnceWith('copyFail');
-    expect(success).not.toHaveBeenCalled();
     expect(result.current.loading).toBe(false);
+    await act(async () => capture.reject(new Error('Capture failed')));
+    expect(error).toHaveBeenCalledExactlyOnceWith('common:copyFail');
+    expect(success).not.toHaveBeenCalled();
   });
 
   it('does not capture or claim success when the clipboard is unavailable', async () => {
@@ -105,7 +115,7 @@ describe('useImgToClipboard', () => {
     const { result } = renderHook(() => useImgToClipboard());
     await act(() => result.current.onCopy());
     expect(getImageUrl).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledExactlyOnceWith('copyFail');
+    expect(error).toHaveBeenCalledExactlyOnceWith('common:copyFail');
     expect(success).not.toHaveBeenCalled();
     expect(result.current.loading).toBe(false);
   });
