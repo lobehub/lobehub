@@ -54,6 +54,33 @@ describe('useWizardAgents', () => {
     expect(result.current.filteredAgents).toBe(result.current.availableAgents);
   });
 
+  // The wizard creates a public group, and `addAgentsToGroup` refuses private
+  // members there after the group is already saved.
+  it('leaves out private workspace agents', () => {
+    act(() =>
+      useHomeStore.setState({
+        privateAgentGroups: [
+          {
+            id: 'sg_private',
+            items: [sidebarAgent('agt_private_folder', '2026-05-03')],
+            name: 'Private',
+            sort: 0,
+          },
+        ],
+        privatePinnedAgents: [sidebarAgent('agt_private_pinned', '2026-05-02')],
+        privateUngroupedAgents: [sidebarAgent('agt_private', '2026-05-01')],
+      }),
+    );
+
+    const { result } = renderHook(() => useWizardAgents(''));
+
+    expect(result.current.availableAgents.map((agent) => agent.id)).toEqual([
+      'agt_garden',
+      'agt_recipe',
+      'agt_named',
+    ]);
+  });
+
   it('matches the search term against name, title and description', () => {
     const { result: byName } = renderHook(() => useWizardAgents(' ada '));
     const { result: byTitle } = renderHook(() => useWizardAgents('recipe'));

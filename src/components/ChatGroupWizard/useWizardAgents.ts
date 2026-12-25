@@ -6,11 +6,12 @@ import { useAddableGroupMembers } from '@/features/AddAgentMemberModal/useAddabl
 const NO_EXISTING_MEMBERS: string[] = [];
 
 /**
- * Agents the create group wizard offers: the sidebar agent list, as in the Add
- * member picker, and the ones matching the search term.
+ * Agents the create group wizard offers: the shared part of the sidebar agent
+ * list, and the ones matching the search term. The wizard creates a public
+ * group, which refuses the caller's private workspace agents.
  */
 export const useWizardAgents = (searchTerm: string) => {
-  const { availableAgents } = useAddableGroupMembers(NO_EXISTING_MEMBERS);
+  const { availableAgents } = useAddableGroupMembers(NO_EXISTING_MEMBERS, { sharedOnly: true });
 
   const filteredAgents = useMemo(() => {
     const searchLower = searchTerm.trim().toLowerCase();
