@@ -34,16 +34,20 @@ const DocumentRuleRow = memo<DocumentRuleRowProps>(
     const storedCap = document.maxTokens || null;
     const [cap, setCap] = useState<number | null>(storedCap);
     useEffect(() => setCap(storedCap), [storedCap]);
+    // A focused InputNumber keeps the text typed into it whatever `value` says, so showing the
+    // stored cap again takes a new input.
+    const [capInputKey, setCapInputKey] = useState(0);
+    const restoreCap = () => {
+      setCap(storedCap);
+      setCapInputKey((key) => key + 1);
+    };
 
     const disabled = !canEdit || !!saving;
     const title = document.title || document.filename;
 
     const saveCap = () => {
       const next = Math.max(0, Math.round(cap ?? 0));
-      if (next !== (storedCap ?? 0)) {
-        // The input keeps its own draft; without this it would go on showing a cap nobody stored.
-        void update({ maxTokens: next }, () => setCap(storedCap));
-      }
+      if (next !== (storedCap ?? 0)) void update({ maxTokens: next }, restoreCap);
     };
 
     return (
@@ -88,6 +92,7 @@ const DocumentRuleRow = memo<DocumentRuleRowProps>(
               aria-label={t('settingAgent.documentRules.column.maxTokens')}
               controls={false}
               disabled={disabled}
+              key={capInputKey}
               min={0}
               placeholder={t('settingAgent.documentRules.maxTokens.unlimited')}
               size={'small'}
