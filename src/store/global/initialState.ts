@@ -53,7 +53,6 @@ export type WorkingSidebarTab =
   | 'params'
   | 'pr'
   | 'review'
-  | 'search'
   | 'skills'
   | 'tools'
   | 'web'

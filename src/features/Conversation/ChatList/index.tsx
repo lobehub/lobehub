@@ -3,15 +3,7 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import type { ReactNode } from 'react';
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import { getMessageListCacheIdentity, isMessageListServerVerified } from '@/services/message/cache';
@@ -39,14 +31,13 @@ import {
   useConversationStore,
   useConversationStoreApi,
 } from '../store';
+import { TopicFind } from '../TopicFind';
+import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from '../TopicFind/highlightSheet';
+import { useConversationHighlight } from '../TopicFind/useConversationHighlight';
 import {
   consumeSearchRevealHandoff,
-  isTopicSearchPaneActive,
   subscribeSearchRevealHandoff,
-  subscribeTopicSearchPaneActive,
 } from '../utils/searchRevealHandoff';
-import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from '../WorkingSidebar/Search/highlightSheet';
-import { useConversationHighlight } from '../WorkingSidebar/Search/useConversationHighlight';
 import AgentSignalReceiptList from './components/AgentSignalReceiptList';
 import CompressedHistoryGap from './components/CompressedHistoryGap';
 import CompressedMemberRow from './components/CompressedMemberRow';
@@ -99,6 +90,10 @@ export interface ChatListProps {
    * Disable the actions bar for all messages (e.g., in share page)
    */
   disableActionsBar?: boolean;
+  /**
+   * Enables the floating Mod+F find-in-topic bar over this conversation list.
+   */
+  enableTopicFind?: boolean;
   /**
    * Optional visibility filter applied to the rendered list only. Data flows
    * (fetch cache, AI context assembly, message counts) are untouched — used
@@ -169,6 +164,7 @@ const ChatListContent = memo<ChatListProps>(
   ({
     defaultWorkflowExpandLevel,
     disableActionsBar,
+    enableTopicFind,
     filterItem,
     footerSlot,
     headerSlot,
@@ -378,17 +374,15 @@ const ChatListContent = memo<ChatListProps>(
     const loadEarlierMessages = useConversationStore((s) => s.loadEarlierMessages);
     const loadCompressedGroupHistory = useConversationStore((s) => s.loadCompressedGroupHistory);
     const switchMessageBranch = useConversationStore((s) => s.switchMessageBranch);
-    // Track whether TopicSearchPane is actually active for this topic rather than
-    // reading global workingSidebarTab, which can remain 'search' from another topic.
-    const topicSearchPaneActive = useSyncExternalStore(
-      subscribeTopicSearchPaneActive,
-      () => isTopicSearchPaneActive(context.topicId ?? undefined),
-      () => false,
-    );
+    const [findOpen, setFindOpen] = useState(false);
     const [transientHighlight, setTransientHighlight] = useState<{
       keyword: string;
       messageId?: string;
     }>();
+    const handleFindOpenChange = useCallback((open: boolean) => {
+      setFindOpen(open);
+      if (open) setTransientHighlight(undefined);
+    }, []);
 
     // Consume message-jump handoffs so keywords stay highlighted without forcing
     // the right sidebar open; Esc or switching topics clears the highlight.
@@ -419,7 +413,7 @@ const ChatListContent = memo<ChatListProps>(
 
     useConversationHighlight({
       activeMessageId: transientHighlight?.messageId,
-      enabled: Boolean(transientHighlight) && !topicSearchPaneActive,
+      enabled: Boolean(transientHighlight) && !findOpen,
       keyword: transientHighlight?.keyword ?? '',
     });
 
@@ -570,10 +564,17 @@ const ChatListContent = memo<ChatListProps>(
 
     return (
       <Flexbox style={{ height: '100%', minHeight: 0, position: 'relative' }}>
-        {transientHighlight && !topicSearchPaneActive && (
+        {transientHighlight && !findOpen && (
           <style href={'lobe-topic-search-highlight'} precedence={'default'}>
             {TOPIC_SEARCH_HIGHLIGHT_SHEET}
           </style>
+        )}
+        {enableTopicFind && context.topicId && !isSharePage && (
+          <TopicFind
+            key={context.topicId}
+            topicId={context.topicId}
+            onOpenChange={handleFindOpenChange}
+          />
         )}
         {messageAuthorAgentIds.map((agentId) => (
           <MessageAuthorConfigLoader

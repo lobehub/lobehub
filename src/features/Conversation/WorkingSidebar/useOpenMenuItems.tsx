@@ -1,5 +1,4 @@
-import { HotkeyEnum } from '@lobechat/const/hotkeys';
-import { type DropdownItem, Hotkey, Icon } from '@lobehub/ui';
+import { type DropdownItem, Icon } from '@lobehub/ui';
 import { CheckIcon, PanelsTopLeftIcon, SquareTerminalIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,8 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { mcpEntryInstanceId, mcpEntryTabKey } from '@/features/MCPApp/entrypoints';
 import { useMcpAppEntrypoints } from '@/features/MCPApp/useMcpAppEntrypoints';
 import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
-import { useUserStore } from '@/store/user';
-import { settingsSelectors } from '@/store/user/selectors';
 
 import { BROWSER_TAB_KEY, type SidebarTabDescriptor } from './dynamicTabs';
 import { usePublishLinkApps } from './usePublishLinkApps';
@@ -44,7 +41,6 @@ export const useOpenMenuItems = ({
   topicId,
 }: OpenMenuOptions) => {
   const { t } = useTranslation(['chat', 'setting', 'plugin']);
-  const findInTopicHotkey = useUserStore(settingsSelectors.getHotkeyById(HotkeyEnum.FindInTopic));
   const entries = useMcpAppEntrypoints(agentId, topicId);
   usePublishLinkApps({ agentId, available: !!mcpAppsAvailable, entries, scope, topicId });
   return useCallback((): DropdownItem[] => {
@@ -65,10 +61,6 @@ export const useOpenMenuItems = ({
       }
 
       return {
-        extra:
-          key === 'search' && findInTopicHotkey ? (
-            <Hotkey keys={findInTopicHotkey} variant={'borderless'} />
-          ) : undefined,
         icon: <Icon icon={openedTabs.includes(key) ? CheckIcon : tab.icon} />,
         key,
         label: tab.label,
@@ -87,7 +79,6 @@ export const useOpenMenuItems = ({
     };
 
     const workspaceGroup = group('workspace', t('workingPanel.openMenu.workspace'), [
-      'search',
       'review',
       'pr',
       'files',
@@ -173,7 +164,6 @@ export const useOpenMenuItems = ({
     mcpAppsAvailable,
     availableTabs,
     extraTabs,
-    findInTopicHotkey,
     openBrowserTab,
     openTab,
     openedTabs,

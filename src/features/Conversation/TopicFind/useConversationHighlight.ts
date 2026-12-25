@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { findLocateTargetElement } from '@/features/Portal/TopicComments/messageLocator';
 
-import { VLIST_CLASS_NAME } from '../../ChatList/constants';
+import { VLIST_CLASS_NAME } from '../ChatList/constants';
 import {
   clearTopicSearchHighlights,
   findKeywordRanges,
