@@ -113,7 +113,7 @@
     "electron-store": "^11.0.2",
     "electron-updater": "^6.8.9",
     "electron-window-state": "^5.0.3",
-    "es-toolkit": "^1.52.0",
+    "es-toolkit": "^1.53.1",
     "eslint": "10.11.0",
     "execa": "^10.0.1",
     "fast-glob": "^3.3.3",
