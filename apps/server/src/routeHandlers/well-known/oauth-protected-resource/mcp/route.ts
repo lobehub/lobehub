@@ -6,10 +6,10 @@ import {
 } from '@/libs/oidc-provider/mcpEndpoint';
 
 /** RFC 9728 protected resource metadata of the MCP endpoint at `/mcp`. */
-export const GET = (request: Request) =>
+export const GET = () =>
   Response.json(
     buildMcpProtectedResourceMetadata(
-      businessMcpEndpoint(request) ?? defaultMcpEndpoint(),
+      businessMcpEndpoint() ?? defaultMcpEndpoint(),
       authEnv.ENABLE_OIDC,
     ),
     { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=3600' } },

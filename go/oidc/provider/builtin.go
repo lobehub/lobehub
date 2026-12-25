@@ -2,6 +2,7 @@ package provider
 
 import (
 	"maps"
+	"net/url"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -81,11 +82,18 @@ var apiScopes = []string{
 }
 
 // resources are the targets of access tokens besides the API. A deployment may
-// add more, and replace one that has the same id.
+// add more. Clients know the MCP endpoint by one address, so one that a
+// deployment names takes the place of the usual one.
 func resources(config Config, more map[string]business.Resource) map[string]business.Resource {
-	mcp := clients.Origin(config.Deployment.AppURL) + mcpPath
-	out := map[string]business.Resource{mcp: {Audience: mcp, Scope: mcpScope}}
+	out := map[string]business.Resource{}
 	maps.Copy(out, more)
+	for id := range more {
+		if it, err := url.Parse(id); err == nil && it.Path == mcpPath {
+			return out
+		}
+	}
+	mcp := clients.Origin(config.Deployment.AppURL) + mcpPath
+	out[mcp] = business.Resource{Audience: mcp, Scope: mcpScope}
 	return out
 }
 

@@ -32,10 +32,5 @@ export const businessMcpExtension = (
   _access: McpAccess,
 ): BusinessMcpExtension | undefined => undefined;
 
-/**
- * The address of the MCP endpoint a request came to, when the deployment has more than
- * `<APP_URL>/mcp`.
- */
-export const businessMcpEndpoint = (
-  _request: Pick<Request, 'headers' | 'url'>,
-): McpEndpoint | undefined => undefined;
+/** The address clients are given for the MCP endpoint, when it is not `<APP_URL>/mcp`. */
+export const businessMcpEndpoint = (): McpEndpoint | undefined => undefined;

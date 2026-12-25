@@ -67,7 +67,7 @@ app.onError((error, c) => {
   if (error.status === 401)
     c.header(
       WWW_AUTHENTICATE_HEADER,
-      mcpBearerChallenge(businessMcpEndpoint(c.req.raw) ?? defaultMcpEndpoint()),
+      mcpBearerChallenge(businessMcpEndpoint() ?? defaultMcpEndpoint()),
     );
   return renderApiError(c, errorInitFromException(error));
 });

@@ -13,8 +13,7 @@ const { GET: getMcpMetadata } =
   await import('@/server/routeHandlers/well-known/oauth-protected-resource/mcp/route');
 
 describe('GET /.well-known/oauth-protected-resource/mcp', () => {
-  const read = () =>
-    getMcpMetadata(new Request('https://app.lobehub.com/.well-known/oauth-protected-resource/mcp'));
+  const read = () => getMcpMetadata();
 
   it('describes the MCP endpoint and its issuer (RFC 9728)', async () => {
     auth.ENABLE_OIDC = true;
