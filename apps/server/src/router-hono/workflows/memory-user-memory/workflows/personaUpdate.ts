@@ -8,6 +8,7 @@ import {
 } from '@/server/services/memory/userMemory/extract/errors';
 import {
   buildUserPersonaJobInput,
+  evaluateAutoPersonaEligibility,
   UserPersonaService,
 } from '@/server/services/memory/userMemory/persona/service';
 import { runStep } from '@/server/workflows/step';
@@ -18,6 +19,10 @@ import { isHourlyMemoryExtractionCancelled } from './utils';
 const WORKFLOW_PATH = 'api/workflows/memory-user-memory/pipelines/persona/update-writing';
 
 const workflowPayloadSchema = z.object({
+  /** Set by the weekly auto-dispatch: uses the platform-paid locked writer model + weekly gating. */
+  automatic: z.boolean().optional(),
+  /** Bypasses the 7-day cadence and new-memory gates on an automatic run (still skips empty accounts). */
+  force: z.boolean().optional(),
   hourlyTaskId: z.string().uuid().optional(),
   userIds: z.array(z.string()).optional(),
 });
@@ -74,12 +79,30 @@ export const personaUpdateHandler = async (context: WorkflowContext) => {
     if (!guard.result) return guard.response;
 
     const stepResult = await runStep(context, stepName, async () => {
-      const jobInput = await buildUserPersonaJobInput(db, userId);
+      let preserveUserEdits = false;
+      if (payload.automatic) {
+        const eligibility = await evaluateAutoPersonaEligibility(db, userId, {
+          force: payload.force,
+        });
+        if (!eligibility.eligible) {
+          return { reason: eligibility.reason, skipped: true as const, userId };
+        }
+        preserveUserEdits = eligibility.preserveUserEdits;
+      }
+
+      const jobInput = await buildUserPersonaJobInput(db, userId, { preserveUserEdits });
       try {
-        const result = await service.composeWriting({ ...jobInput, userId });
+        const result = await service.composeWriting({
+          ...jobInput,
+          automatic: payload.automatic,
+          operationId: context.workflowRunId,
+          userId,
+        });
         return {
+          ...(result.backingDocumentId ? { backingDocumentId: result.backingDocumentId } : {}),
           diffId: result.diff?.id,
           documentId: result.document.id,
+          ...(result.historyId ? { historyId: result.historyId } : {}),
           userId,
           version: result.document.version,
         };
