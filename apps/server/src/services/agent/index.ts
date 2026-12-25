@@ -28,6 +28,10 @@ import {
   type PersonalAgentDefaults,
 } from '@/business/server/agentDefaults';
 import { listPlatformAgents } from '@/business/server/platformAgents';
+import {
+  getWorkspaceAgentDefaults,
+  type WorkspaceAgentDefaults,
+} from '@/business/server/workspaceAgentDefaults';
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
@@ -64,6 +68,7 @@ import { type UpdateAgentResult } from './type';
 interface DefaultAgentConfigLayers {
   accountDefault?: PersonalAgentDefaults;
   userDefault?: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>;
+  workspaceDefault?: WorkspaceAgentDefaults;
 }
 
 const log = debug('lobe-agent:service');
@@ -501,7 +506,8 @@ export class AgentService {
    * shared agent persisted with an empty model (e.g. the workspace inbox)
    * resolves to whoever opens it — the creator's personal default leaks in and
    * the workspace looks "initialized" with their model. For workspace-scoped
-   * reads we skip the user layer and fall back to the system default instead.
+   * reads we skip the user and personal-account layers and apply only the
+   * workspace-level default layer (when provided) above the system default.
    */
   private mergeDefaultConfig(
     agent: any,
@@ -513,15 +519,22 @@ export class AgentService {
       accountDefault: defaults.accountDefault,
       serverDefault: getServerDefaultAgentConfig(),
       userDefault: defaults.userDefault,
+      workspaceDefault: defaults.workspaceDefault,
       workspaceId: this.workspaceId,
     });
   }
 
-  /** The personal-scope default layers: account defaults and the user's own default Agent settings. */
+  /**
+   * Scope-appropriate default layers: workspace-level defaults in a workspace,
+   * or account defaults and the user's own default Agent settings in personal scope.
+   */
   private async loadDefaultAgentConfig(
     runFacts?: Pick<RunFacts, 'userSettings'>,
   ): Promise<DefaultAgentConfigLayers> {
-    if (this.workspaceId) return {};
+    if (this.workspaceId) {
+      const workspaceDefault = await getWorkspaceAgentDefaults(this.workspaceId, this.userId);
+      return { workspaceDefault };
+    }
 
     // Inside a turn the fact reader already holds this user's settings row,
     // so the default layer comes from there instead of a second read of it.
