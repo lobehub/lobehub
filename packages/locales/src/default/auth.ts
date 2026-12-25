@@ -377,7 +377,7 @@ export default {
   'oauthApp.integration.issuer': 'Issuer',
   'oauthApp.integration.oneClick': 'One-prompt integration',
   'oauthApp.integration.oneClickDesc':
-    'Paste this prompt into a coding agent such as Claude Code or Codex to add LobeHub sign-in to your project.',
+    'Paste this prompt into a coding agent such as LobeHub, Claude Code or Codex to add LobeHub sign-in to your project.',
   'oauthApp.integration.prompt.device':
     'Add LobeHub sign-in to this command-line tool using the OAuth 2.0 device authorization flow.\n\n- Issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (public client, no secret)\n- Device authorization endpoint: {{deviceAuthorization}}\n- Token endpoint: {{token}}\n- Scopes: openid profile email offline_access\n\nRequest a device code, show the user the verification URL and code, and poll the token endpoint until they approve. Store the refresh token securely (for example in the OS keychain) and refresh the access token when it expires.',
   'oauthApp.integration.prompt.web':
@@ -416,7 +416,7 @@ export default {
   'oauthApp.migration.title': 'Move to the new OIDC endpoint',
   'oauthApp.migration.update': '1. Update your project',
   'oauthApp.migration.updateDesc':
-    'Paste this prompt into a coding agent such as Claude Code or Codex. Your project then works with both endpoints, so sign-ins keep working during the move.',
+    'Paste this prompt into a coding agent such as LobeHub, Claude Code or Codex. Your project then works with both endpoints, so sign-ins keep working during the move.',
   'oauthApp.redirectUris.add': 'Add redirect URI',
   'oauthApp.redirectUris.empty':
     'No redirect URIs yet. Add one so users can sign in with this app.',
