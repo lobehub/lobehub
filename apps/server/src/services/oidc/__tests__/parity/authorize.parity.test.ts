@@ -7,6 +7,7 @@ import {
   answerPages,
   authorizeUrl,
   codeOf,
+  goOn,
   insertApp,
   interactionOf,
   redeem,
@@ -38,6 +39,12 @@ const REFUSED: Record<string, Record<string, string | undefined>> = {
   'none among other prompts': { prompt: 'none login' },
   'a request object': { request: 'x' },
   'a request address': { request_uri: 'https://evil.test/' },
+};
+
+/** A client without scopes of its own: its tokens open all of the API. */
+const UNLIMITED = {
+  client_id: 'lobehub-market',
+  redirect_uri: 'http://localhost:8787/lobehub-oidc/consent/callback',
 };
 
 /** The user opens the page of an authorization that has ended meanwhile. */
@@ -160,11 +167,41 @@ const scenarios: Record<string, Scenario> = {
     expect(refused.headers.location).toContain('error=consent_required');
     const uid = interactionOf(await b.send(authorizeUrl({ ...mcp, prompt: undefined })))!;
     const { body } = await b.send(`/oidc/interaction/${uid}`);
-    expect(body).toMatchObject({ prompt: 'consent', scopes: ['openid', 'mcp'] });
+    expect(body).toMatchObject({
+      prompt: 'consent',
+      scopes: expect.arrayContaining(['openid', 'mcp']),
+    });
 
     codeOf(await signIn(b, { ...mcp, prompt: undefined }));
     codeOf(await b.send(authorizeUrl(mcp)));
     codeOf(await b.send(authorizeUrl(silent)));
+  },
+  'the API, silently, after the MCP endpoint': async ({ browser }) => {
+    const api = { ...UNLIMITED, scope: 'openid email' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+
+    const b = browser('user_a');
+    codeOf(await signIn(b, mcp));
+    const refused = await b.send(authorizeUrl({ ...api, prompt: 'none' }));
+    expect(refused.headers.location).toContain('error=consent_required');
+    codeOf(await signIn(b, api));
+    for (const it of [api, mcp]) codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+  },
+  'the API, silently, after an earlier login to it': async ({ browser, pool }) => {
+    const api = { ...UNLIMITED, scope: 'openid email' };
+    const b = browser('user_a');
+    codeOf(await signIn(b, api));
+    // As the grants of all logins before: they name no resource.
+    const { rows } = await pool.query("SELECT data -> 'resources' AS resources FROM oidc_grants");
+    expect(rows).toEqual([{ resources: null }]);
+    codeOf(await b.send(authorizeUrl({ ...api, prompt: 'none' })));
+
+    // Both at once are one question.
+    const both = `${authorizeUrl(api)}&resource=${encodeURIComponent(`${APP_URL}/mcp`)}`;
+    const uid = interactionOf(await b.send(both))!;
+    const answered = await b.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    codeOf(await goOn(b, answered));
+    codeOf(await b.send(`${both}&prompt=none`));
   },
   'another account in the session': gone((_, pool) =>
     pool.query(

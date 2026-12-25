@@ -93,15 +93,31 @@ const (
 	resourceScopesMissing = "rs_scopes_missing"
 )
 
+// wholeAPI is the scope in a grant that allows all of LobeHub's API.
+const wholeAPI = "read"
+
+// opened tells whether a token for the target opens all of it, whichever scopes
+// the client asks for: a resource with a scope of its own.
+func (r *request) opened(target *resource) bool {
+	return r.resources[target.id].Scope != ""
+}
+
 // scopesToAllow returns the scopes of a target that the user has to have
-// allowed. A token for a resource with a scope of its own opens all of it,
-// whichever scopes the client asks for, so there it is always that scope.
+// allowed. Without the scopes that a client did not ask for, a token could open
+// more than the user knows.
 func (r *request) scopesToAllow(target *resource) []string {
 	supported := strings.Fields(target.scope)
-	if r.resources[target.id].Scope != "" {
+	if r.opened(target) {
 		return supported
 	}
-	return strings.Fields(within(r.params.scopes(), supported))
+	asked := strings.Fields(within(r.params.scopes(), supported))
+	// A client without scopes of its own gets all of the API when it asks for none
+	// of its scopes. A grant that names no resource is of a login to the API, as
+	// all of them were once; any other one has to name the API.
+	if len(asked) == 0 && r.client.Scope == "" && (len(r.grant.Resources) > 0 || slices.ContainsFunc(r.requested, r.opened)) {
+		return []string{wholeAPI}
+	}
+	return asked
 }
 
 func (r *request) consentPrompt() *openPrompt {

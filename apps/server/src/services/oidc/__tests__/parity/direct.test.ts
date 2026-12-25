@@ -171,6 +171,20 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
   });
 
+  it('lets a user pass to the API only who has allowed the client more than the MCP endpoint', async () => {
+    // Without scopes of its own, so its tokens open all of the API.
+    const redirect_uri = 'http://localhost:8787/lobehub-oidc/consent/callback';
+    const person = openPerson(running, 'user_a', { client_id: 'lobehub-market', redirect_uri });
+    const api = { scope: 'openid' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+    await signIn(person, mcp);
+    expect(interactionOf(await person.authorize(api))).toBeDefined();
+
+    await signIn(person, api);
+    expect((await person.authorize(api)).headers.location).toMatch(redirect_uri);
+    expect((await person.authorize(mcp)).headers.location).toMatch(redirect_uri);
+  });
+
   // `auth_time` says that the user was there, so nobody may answer for them.
   it('asks the user when the client wants to know how old the sign-in is', async () => {
     const person = openBrowser('user_a');
