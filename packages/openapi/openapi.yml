@@ -12285,6 +12285,12 @@ components:
           propertyNames:
             type: string
           additionalProperties: {}
+        queuedRun:
+          description: The run waiting for a free concurrent-run slot; it starts on its own.
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties: {}
         scheduler:
           description: Schedule and heartbeat bookkeeping.
           type: object
@@ -12797,6 +12803,16 @@ components:
           type:
             - string
             - "null"
+        queuedRun:
+          anyOf:
+            - type: object
+              properties:
+                queuedAt:
+                  type: string
+              required:
+                - queuedAt
+              additionalProperties: false
+            - type: "null"
         schedule:
           type: object
           properties:

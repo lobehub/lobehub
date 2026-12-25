@@ -86,6 +86,8 @@ export const transferTo = async (
           assigneeAgentId: targetWorkspaceId === ctx.workspaceId ? task.assigneeAgentId : null,
           createdByUserId: targetUserId,
           config: remapCheckpointConfig(task.config, relocations),
+          // Its waiting run was for the queue of the scope it leaves.
+          context: sql`${tasks.context} - 'queuedRun'`,
           currentTopicId: null,
           identifier,
           seq,
@@ -199,6 +201,8 @@ export const copyToWorkspace = async (
           context: {
             ...(original.context as Record<string, unknown>),
             duplicatedFrom: original.id,
+            // Asked for on the original only.
+            queuedRun: undefined,
           },
           createdByAgentId: null,
           createdByUserId: targetUserId,

@@ -29,6 +29,43 @@ describe('QStashTaskScheduler', () => {
     });
   });
 
+  describe('scheduleRunQueueDrain', () => {
+    const url = 'https://app.example.com/api/workflows/task/run-queue-drain';
+
+    it('merges the drains one owner asks for within the same interval', async () => {
+      vi.useFakeTimers({ now: 60_000 });
+      try {
+        await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'u', workspaceId: 'ws' });
+        vi.setSystemTime(89_000);
+        await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'other', workspaceId: 'ws' });
+        vi.setSystemTime(90_000);
+        await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'u', workspaceId: 'ws' });
+        await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'u' });
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(publishJSON).toHaveBeenNthCalledWith(1, {
+        body: { userId: 'u', workspaceId: 'ws' },
+        deduplicationId: 'task-run-queue-ws-2',
+        delay: 30,
+        url,
+      });
+      expect(publishJSON.mock.calls.map(([message]) => message.deduplicationId)).toEqual([
+        'task-run-queue-ws-2',
+        'task-run-queue-ws-2',
+        'task-run-queue-ws-3',
+        'task-run-queue-u-3',
+      ]);
+    });
+
+    it('never merges a drain asked for right away', async () => {
+      await scheduler.scheduleRunQueueDrain({ delay: 0, userId: 'u' });
+
+      expect(publishJSON).toHaveBeenCalledWith({ body: { userId: 'u' }, delay: 0, url });
+    });
+  });
+
   describe('scheduleNextTopic', () => {
     it('publishes a delayed message to /heartbeat-tick and returns messageId', async () => {
       publishJSON.mockResolvedValue({ messageId: 'msg-abc' });

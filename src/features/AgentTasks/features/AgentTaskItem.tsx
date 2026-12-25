@@ -1,4 +1,4 @@
-import type { TaskStatus } from '@lobechat/types';
+import type { TaskContext, TaskStatus } from '@lobechat/types';
 import { Block, ContextMenuTrigger, cssVar, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
 import { ArchiveIcon, LockIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
@@ -99,8 +99,9 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
     [navigate, routeScope, taskListOriginState],
   );
 
+  const queued = (task.context as TaskContext | null)?.queuedRun?.status === task.status;
   const scheduledBadge =
-    status === 'scheduled' ? (
+    queued || status === 'scheduled' ? (
       <Block
         horizontal
         align={'center'}
@@ -111,7 +112,9 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
         variant={'outlined'}
       >
         <Text fontSize={12} type={'secondary'}>
-          {tChat('taskDetail.status.scheduled', { defaultValue: 'Scheduled' })}
+          {queued
+            ? tChat('taskDetail.queuedRun.label')
+            : tChat('taskDetail.status.scheduled', { defaultValue: 'Scheduled' })}
         </Text>
       </Block>
     ) : null;

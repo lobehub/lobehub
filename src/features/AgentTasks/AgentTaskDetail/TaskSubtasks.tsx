@@ -349,14 +349,17 @@ const TaskSubtasks = memo(() => {
           const res = await runReadySubtasks(taskId);
           const kicked = res.data.kickedOff.length;
           const failed = res.data.failed?.length ?? 0;
+          const queued = res.data.queued?.length ?? 0;
           if (failed > 0) {
             toast.warning(
               t('taskDetail.runAll.partialFailure', {
                 failed,
-                ok: kicked,
-                total: kicked + failed,
+                ok: kicked + queued,
+                total: kicked + queued + failed,
               }),
             );
+          } else if (queued > 0) {
+            toast.info(t('taskDetail.runAll.queued', { count: queued, started: kicked }));
           } else {
             toast.success(t('taskDetail.runAll.kickedOff', { count: kicked }));
           }

@@ -2666,6 +2666,11 @@ export default {
   'taskDetail.partOfGoal': 'Part of goal',
   'taskDetail.pauseTask': 'Pause task',
   'taskDetail.rerunTask': 'Re-run task',
+  'taskDetail.queuedRun.cancel': 'Leave queue',
+  'taskDetail.queuedRun.hint': 'All concurrent runs are in use. Starts automatically when one ends',
+  'taskDetail.queuedRun.label': 'Queued',
+  'taskDetail.queuedRun.toast':
+    'Queued. All concurrent runs are in use, so it starts automatically when one ends.',
   'taskDetail.runNow': 'Run now',
   'taskDetail.runTask': 'Run',
   'taskDetail.statusStrip.openAcceptance': 'Open acceptance',
@@ -2724,6 +2729,8 @@ export default {
   'taskDetail.runAll.cancel': 'Cancel',
   'taskDetail.runAll.kickedOff': 'Started {{count}} subtask(s); downstream layers will follow.',
   'taskDetail.runAll.partialFailure': 'Started {{ok}} of {{total}} subtask(s); {{failed}} failed.',
+  'taskDetail.runAll.queued':
+    'Started {{started}} subtask(s). {{count}} queued until a concurrent run ends.',
   'taskDetail.runAll.loading': 'Loading subtask plan...',
   'taskDetail.reassignDisabled': 'Cannot reassign agent while task is running',
   'taskDetail.titlePlaceholder': 'Task title',

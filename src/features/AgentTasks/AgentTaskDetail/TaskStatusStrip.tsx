@@ -4,7 +4,7 @@ import type { TaskStatus } from '@lobechat/types';
 import { Button, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ExternalLink, Stamp } from 'lucide-react';
+import { ClockIcon, ExternalLink, Stamp } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -82,6 +82,7 @@ const TaskStatusStrip = memo(() => {
   const assigneeAgentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
   const assigneeUserId = useTaskStore(taskDetailSelectors.activeTaskAssigneeUserId);
   const canRun = useTaskStore(taskDetailSelectors.canRunActiveTask);
+  const queued = !!useTaskStore(taskDetailSelectors.activeTaskQueuedRun);
   const acceptanceWait = useTaskAcceptanceWait();
   const acceptance = useTaskAcceptanceState();
   const countdown = useNextRunCountdown();
@@ -95,7 +96,11 @@ const TaskStatusStrip = memo(() => {
 
   let badge;
   let title: string;
-  if (lead.kind === 'acceptance') {
+  if (queued) {
+    // The run on its way outranks how the last one ended.
+    badge = <Icon color={cssVar.colorTextSecondary} icon={ClockIcon} size={iconSize} />;
+    title = t('taskDetail.queuedRun.label');
+  } else if (lead.kind === 'acceptance') {
     const meta = ACCEPTANCE_STATE_META[lead.state];
     badge = (
       <Icon
@@ -125,7 +130,9 @@ const TaskStatusStrip = memo(() => {
   }
 
   let subtitle: string | undefined;
-  if (countdown) {
+  if (queued) {
+    subtitle = t('taskDetail.queuedRun.hint');
+  } else if (countdown) {
     subtitle =
       countdown.type === 'days'
         ? t('taskDetail.nextRunCountdownDays', countdown)

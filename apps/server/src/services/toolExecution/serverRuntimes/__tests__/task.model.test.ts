@@ -24,8 +24,19 @@ const createdTask = {
 
 const setup = () => {
   const taskService = { createTask: vi.fn().mockResolvedValue(createdTask) };
-  const taskCaller = { update: vi.fn().mockResolvedValue({ data: { id: 'task-1' } }) };
-  const taskModel = { resolve: vi.fn().mockResolvedValue(createdTask) };
+  const taskCaller = {
+    run: vi.fn(),
+    update: vi.fn().mockResolvedValue({ data: { id: 'task-1' } }),
+  };
+  const taskModel = {
+    resolve: vi.fn().mockResolvedValue(createdTask),
+    resolveRefs: vi.fn().mockResolvedValue({
+      ambiguous: [],
+      byRef: new Map([['T-1', createdTask]]),
+      missing: [],
+      tasks: [createdTask],
+    }),
+  };
   const runtime = createTaskRuntime({
     agentId: 'agt-1',
     agentModel: { existsById: vi.fn().mockResolvedValue(true) } as any,
@@ -38,6 +49,21 @@ const setup = () => {
   });
   return { runtime, taskCaller, taskService };
 };
+
+describe('task runtime — a run waiting for a slot', () => {
+  it('tells the model that it starts on its own', async () => {
+    const { runtime, taskCaller } = setup();
+    taskCaller.run.mockResolvedValue({ queued: true });
+
+    const single = await runtime.runTask({ identifier: 'T-1' });
+    expect(single.content).toContain('do not run it again');
+    expect(single.state).toMatchObject({ queued: true });
+
+    const batch = await runtime.runTasks({ identifiers: ['T-1'] });
+    expect(batch.content).toContain('queued, starts once a run slot is free');
+    expect(batch.state).toMatchObject({ failed: 0, succeeded: 1 });
+  });
+});
 
 describe('task runtime — task model', () => {
   beforeEach(() => {

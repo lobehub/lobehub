@@ -47,7 +47,7 @@ describe('runHeartbeatTick', () => {
     hasUnresolvedUrgentByTask: vi.fn().mockResolvedValue(false),
   };
   const mockRunner = {
-    runTask: vi.fn(),
+    runOrQueueTask: vi.fn().mockResolvedValue({ operationId: 'op-1' }),
   };
 
   const baseTask = (overrides: Partial<Record<string, unknown>> = {}) => ({
@@ -73,7 +73,7 @@ describe('runHeartbeatTick', () => {
 
   it('runs the task and excludes transient error briefs from tick gating', async () => {
     mockSelectTask.mockResolvedValue([baseTask()]);
-    mockRunner.runTask.mockResolvedValue(undefined);
+    mockRunner.runOrQueueTask.mockResolvedValue({ operationId: 'op-1' });
 
     const outcome = await runHeartbeatTick(taskId, userId);
 
@@ -81,7 +81,7 @@ describe('runHeartbeatTick', () => {
     expect(mockBriefModel.hasUnresolvedUrgentByTask).toHaveBeenCalledWith(taskId, {
       excludeTypes: ['error'],
     });
-    expect(mockRunner.runTask).toHaveBeenCalledWith({ taskId, trigger: 'heartbeat' });
+    expect(mockRunner.runOrQueueTask).toHaveBeenCalledWith({ taskId, trigger: 'heartbeat' });
   });
 
   it('excludes trashed tasks from the queued tick lookup', async () => {
@@ -102,7 +102,7 @@ describe('runHeartbeatTick', () => {
     expect(mockBriefModel.hasUnresolvedUrgentByTask).toHaveBeenCalledWith(taskId, {
       excludeTypes: ['error'],
     });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   it('skips an archived task without running it', async () => {
@@ -111,7 +111,7 @@ describe('runHeartbeatTick', () => {
     const outcome = await runHeartbeatTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: false, reason: 'archived' });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   it('skips a stale tick whose generation token no longer matches', async () => {
@@ -122,21 +122,30 @@ describe('runHeartbeatTick', () => {
     const outcome = await runHeartbeatTick(taskId, userId, 'tick-old');
 
     expect(outcome).toEqual({ ran: false, reason: 'stale-tick' });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   it('allows legacy tokenless ticks when no active generation is stored', async () => {
     mockSelectTask.mockResolvedValue([baseTask({ context: {} })]);
-    mockRunner.runTask.mockResolvedValue(undefined);
+    mockRunner.runOrQueueTask.mockResolvedValue({ operationId: 'op-1' });
 
     const outcome = await runHeartbeatTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: true, taskIdentifier: 'T-1' });
   });
 
+  it('reports a run that waits for a free slot as queued', async () => {
+    mockSelectTask.mockResolvedValue([baseTask()]);
+    mockRunner.runOrQueueTask.mockResolvedValueOnce({ queued: true });
+
+    expect(await runHeartbeatTick(taskId, userId)).toMatchObject({ ran: false, reason: 'queued' });
+  });
+
   it('returns in-flight when runTask raises a CONFLICT', async () => {
     mockSelectTask.mockResolvedValue([baseTask()]);
-    mockRunner.runTask.mockRejectedValue(new TRPCError({ code: 'CONFLICT', message: 'busy' }));
+    mockRunner.runOrQueueTask.mockRejectedValue(
+      new TRPCError({ code: 'CONFLICT', message: 'busy' }),
+    );
 
     const outcome = await runHeartbeatTick(taskId, userId);
 

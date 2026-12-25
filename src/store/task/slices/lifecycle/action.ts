@@ -1,5 +1,7 @@
 import type { TaskDetailData, TaskStatus } from '@lobechat/types';
+import { toast } from '@lobehub/ui';
 import debug from 'debug';
+import { t } from 'i18next';
 
 import { taskService } from '@/services/task';
 import type { StoreSetter } from '@/store/types';
@@ -90,6 +92,7 @@ export class TaskLifecycleSliceActionImpl {
       if (options?.throwOnError) throw error;
       return null;
     }
+    if ('queued' in result) toast.info(t('taskDetail.queuedRun.toast', { ns: 'chat' }));
 
     // The server-side execution has already succeeded. Cache refreshes are
     // best-effort and must not turn that success into a retryable run failure,
@@ -105,6 +108,12 @@ export class TaskLifecycleSliceActionImpl {
     }
 
     return result;
+  };
+
+  /** Withdraws the run that waits for a free slot; the task stays as it is. */
+  cancelQueuedRun = async (id: string): Promise<void> => {
+    await taskService.cancelQueuedRun(id);
+    await Promise.all([this.#get().internal_refreshTaskDetail(id), this.#get().refreshTaskList()]);
   };
 
   runReadySubtasks = async (parentTaskId: string) => {

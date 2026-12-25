@@ -9,6 +9,7 @@ import { GoalGraphModel } from '@/database/models/goalGraph';
 import { TaskModel } from '@/database/models/task';
 
 import { TaskRunnerService } from '../../taskRunner';
+import { TaskRunSlotUnavailableError } from '../../taskRunner/runSlot';
 import { GoalAssignmentService } from '../assignment';
 import { learnedRulesClause, planSkillIdentifier } from '../batchPlanSkill';
 import { GOAL_ACCEPTANCE_TASK_TITLE } from '../decideNextMove';
@@ -303,6 +304,20 @@ export const dispatchWork = async (
     // dispatched again and threw, the queue redelivered each throw, and one
     // sleeping laptop became three uncharged runs per sweep with no bound.
     const message = error instanceof Error ? error.message : String(error);
+    // The owner's concurrent-run cap is full, which is no failure of the Task: it
+    // goes back as it was, and the next advance (a sibling ending, or the sweep)
+    // dispatches it. It never joins the run queue, which knows no goal budget,
+    // pause or `maxConcurrentTasks`.
+    if (error instanceof TaskRunSlotUnavailableError) {
+      await ctx.taskModel.updateStatusIfCurrent(task.id, 'running', task.status);
+      return {
+        goalId,
+        message: `Task ${task.identifier} is waiting for a free run slot`,
+        nodeId,
+        outcome: 'waiting_external',
+        taskId: task.id,
+      };
+    }
     if (isDeviceUnavailableFailure(message)) {
       await parkDeviceUnavailableDispatch(ctx.taskModel, task, message).catch((releaseError) => {
         console.error('[GoalService.tick] failed to park claimed task:', releaseError);

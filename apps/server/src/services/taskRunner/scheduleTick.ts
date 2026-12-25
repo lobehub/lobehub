@@ -36,6 +36,7 @@ export type ScheduleTickSkipReason =
   | 'no-pattern'
   | 'not-found'
   | 'paused'
+  | 'queued'
   | 'schedule-changed'
   | 'terminal';
 
@@ -151,7 +152,11 @@ export async function runScheduleTick(
 
   const runner = new TaskRunnerService(db, userId, wsId);
   try {
-    await runner.runTask({ taskId, trigger: 'schedule' });
+    const result = await runner.runOrQueueTask({ taskId, trigger: 'schedule' });
+    if ('queued' in result) {
+      log('queued task=%s: every run slot is taken', taskId);
+      return { ran: false, reason: 'queued' };
+    }
   } catch (e) {
     // Concurrent tick / manual run already running this task — graceful skip.
     if (e instanceof TRPCError && e.code === 'CONFLICT') {

@@ -9,7 +9,10 @@ vi.mock('@/store/user', () => ({ useUserStore: { getState: () => ({}) } }));
 vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: {} }));
 vi.mock('@/store/chat', () => ({ getChatStoreState: vi.fn() }));
 vi.mock('@/store/task', () => ({
-  getTaskStoreState: () => ({ refreshTaskList: mocks.refreshTaskList }),
+  getTaskStoreState: () => ({
+    internal_refreshTaskDetail: vi.fn(),
+    refreshTaskList: mocks.refreshTaskList,
+  }),
 }));
 vi.mock('@/store/task/slices/detail/reducer', () => ({ findSubtaskParentId: vi.fn() }));
 vi.mock('@/services/task', () => ({ taskService: { find: mocks.find, run: mocks.run } }));
@@ -59,6 +62,18 @@ describe('TaskExecutor batch references', () => {
       'task_1',
       expect.objectContaining({ model: 'fixed-model', provider: 'working' }),
     );
+  });
+  it('tells the model that a run waiting for a slot starts on its own', async () => {
+    mocks.run.mockResolvedValue({ queued: true });
+
+    const batch = await taskExecutor.runTasks({ identifiers: ['T-1'] });
+    expect(batch.success).toBe(true);
+    expect(batch.content).toContain('queued, starts once a run slot is free');
+
+    const single = await taskExecutor.runTask({ identifier: 'T-1' });
+    expect(single.success).toBe(true);
+    expect(single.content).toContain('do not run it again');
+    expect(single.state).toMatchObject({ queued: true });
   });
   it('includes lookup and kickoff failures in the model-visible content', async () => {
     mocks.find.mockRejectedValueOnce(new Error('Task not found: T-9'));

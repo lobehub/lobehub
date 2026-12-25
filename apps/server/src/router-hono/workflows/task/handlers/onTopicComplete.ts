@@ -9,6 +9,7 @@ import { taskRunSettleReason } from '@/server/services/agentRuntime/completionRe
 import { redisService } from '@/server/services/redis';
 import { TaskLifecycleService } from '@/server/services/taskLifecycle';
 import { isRunAlreadySettled } from '@/server/services/taskLifecycle/reconcile';
+import { wakeTaskRunQueue } from '@/server/services/taskRunner/runQueue';
 
 const log = debug('lobe-server:workflows:task:on-topic-complete');
 
@@ -144,6 +145,7 @@ export async function onTopicComplete(c: Context) {
     }
 
     if (claim === 'claimed') await redisService.taskRunDelivery.markSettled(operationId);
+    await wakeTaskRunQueue(db, { userId, workspaceId: wsId });
 
     return c.json({ success: true });
   } catch (error) {

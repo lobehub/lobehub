@@ -15,7 +15,8 @@ const hasInFlightSubtask = (subtasks: TaskDetailSubtask[] | undefined): boolean 
 // a manual refresh. Returns false once everything settles so SWR stops polling.
 export const hasInFlightActivity = (detail: TaskDetailData | undefined): boolean => {
   if (!detail) return false;
-  if (detail.status === 'running') return true;
+  // A queued run starts on its own, so the page has to look for it.
+  if (detail.status === 'running' || detail.queuedRun) return true;
   if (hasInFlightSubtask(detail.subtasks)) return true;
   return (
     detail.activities?.some(

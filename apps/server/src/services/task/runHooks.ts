@@ -3,6 +3,7 @@ import type { TaskRunTrigger } from '@lobechat/types';
 import type { LobeChatDatabase } from '@/database/type';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import { TaskLifecycleService } from '@/server/services/taskLifecycle';
+import { wakeTaskRunQueue } from '@/server/services/taskRunner/runQueue';
 
 export interface TaskRunHookParams {
   db: LobeChatDatabase;
@@ -48,6 +49,7 @@ export const createTaskRunHooks = (params: TaskRunHookParams): AgentHook[] => {
           taskIdentifier,
           topicId: event.topicId,
         });
+        await wakeTaskRunQueue(db, { userId, workspaceId });
       },
       id: 'task-on-complete',
       type: 'onComplete' as const,

@@ -360,14 +360,14 @@ describe('TaskRecommendationService', () => {
         taskId: persisted.createdTaskIds[recommendationId],
       };
     });
-    const runTask = vi.fn(async () => ({ taskId: 'task-1' }));
+    const runOrQueueTask = vi.fn(async () => ({ taskId: 'task-1' }));
     const service = new TaskRecommendationService({
       configurator: new TaskRecommendationConfigurator(),
       connectorData: {},
       materializer: { materialize },
       onboarding: { getInboxAgentId: vi.fn(async () => 'inbox-1') },
       providers: new Map(),
-      runner: { runTask },
+      runner: { runOrQueueTask },
       topic: {
         findById: vi.fn(async () => ({
           metadata: { onboardingSession: { taskRecommendations: persisted } },
@@ -396,14 +396,14 @@ describe('TaskRecommendationService', () => {
       topicId: 'topic-1',
     });
     expect(persisted.createdTaskIds).toEqual({ 'recommendation-1': 'task-1' });
-    expect(runTask).toHaveBeenCalledTimes(1);
-    expect(runTask).toHaveBeenCalledWith({ taskId: 'task-1' });
+    expect(runOrQueueTask).toHaveBeenCalledTimes(1);
+    expect(runOrQueueTask).toHaveBeenCalledWith({ taskId: 'task-1' });
   });
 
   /** @example A failed immediate kickoff leaves the durable task available for manual retry. */
   it('keeps the created task mapping when immediate execution fails', async () => {
     const persisted = structuredClone(session);
-    const runTask = vi.fn(async () => {
+    const runOrQueueTask = vi.fn(async () => {
       throw new Error('QStash unavailable');
     });
     const service = new TaskRecommendationService({
@@ -417,7 +417,7 @@ describe('TaskRecommendationService', () => {
       },
       onboarding: { getInboxAgentId: vi.fn(async () => 'inbox-1') },
       providers: new Map(),
-      runner: { runTask },
+      runner: { runOrQueueTask },
       topic: {
         findById: vi.fn(async () => ({
           metadata: { onboardingSession: { taskRecommendations: persisted } },
@@ -436,7 +436,7 @@ describe('TaskRecommendationService', () => {
       }),
     ).resolves.toEqual({ 'recommendation-1': 'task-1' });
 
-    expect(runTask).toHaveBeenCalledWith({ taskId: 'task-1' });
+    expect(runOrQueueTask).toHaveBeenCalledWith({ taskId: 'task-1' });
     expect(consoleError).toHaveBeenCalledWith(
       '[TaskRecommendationService] failed to start onboarding task:',
       expect.any(Error),

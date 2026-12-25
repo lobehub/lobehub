@@ -2,6 +2,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskLifecycleService } from '@/server/services/taskLifecycle';
+import { wakeTaskRunQueue } from '@/server/services/taskRunner/runQueue';
 
 import { onTopicComplete } from './onTopicComplete';
 
@@ -21,6 +22,7 @@ vi.mock('@/server/services/taskLifecycle', () => ({
     return { onTopicComplete: lifecycleOnTopicComplete };
   }),
 }));
+vi.mock('@/server/services/taskRunner/runQueue', () => ({ wakeTaskRunQueue: vi.fn() }));
 vi.mock('@/server/services/taskLifecycle/reconcile', () => ({ isRunAlreadySettled }));
 vi.mock('@/server/services/redis', () => ({
   redisService: { taskRunDelivery: { claim, markSettled, release } },
@@ -65,6 +67,15 @@ describe('onTopicComplete webhook', () => {
     claim.mockReset().mockResolvedValue('claimed');
     markSettled.mockReset().mockResolvedValue(undefined);
     release.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('hands the freed slot to the runs waiting under the same cap', async () => {
+    await onTopicComplete(makeContext(failedRunPayload).context);
+
+    expect(wakeTaskRunQueue).toHaveBeenCalledWith(expect.anything(), {
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
   });
 
   it('drives the lifecycle for a run nobody has settled yet', async () => {

@@ -5,6 +5,8 @@ import {
   TASK_AUTOMATION_FAILURE_FUSE,
 } from '@lobechat/types';
 
+import { readQueuedRun } from '@/server/services/taskRunner/runQueue';
+
 const toIso = (value: Date | string | null | undefined) =>
   value ? new Date(value).toISOString() : null;
 
@@ -14,7 +16,7 @@ export const projectTaskDetailState = (
   taskConfig: Record<string, unknown> | undefined,
 ): Pick<
   TaskDetailData,
-  'archivedAt' | 'channelDelivery' | 'fusePause' | 'heartbeat' | 'schedule'
+  'archivedAt' | 'channelDelivery' | 'fusePause' | 'heartbeat' | 'queuedRun' | 'schedule'
 > => {
   const taskContext = task.context ? (task.context as TaskContext) : undefined;
   const scheduleConfig = (taskConfig?.schedule ?? {}) as { maxExecutions?: number | null };
@@ -27,6 +29,8 @@ export const projectTaskDetailState = (
     task.automationMode === 'schedule' &&
     task.status === 'paused' &&
     consecutiveFailures >= TASK_AUTOMATION_FAILURE_FUSE;
+
+  const queuedRun = readQueuedRun(task);
 
   return {
     archivedAt: toIso(task.archivedAt),
@@ -46,6 +50,7 @@ export const projectTaskDetailState = (
             timeout: task.heartbeatTimeout,
           }
         : undefined,
+    queuedRun: queuedRun ? { queuedAt: queuedRun.queuedAt } : null,
     schedule:
       task.schedulePattern || task.scheduleTimezone || scheduleConfig.maxExecutions != null
         ? {

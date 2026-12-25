@@ -1,3 +1,4 @@
+import { toast } from '@lobehub/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope, createReplicaState, REPLICA_INDEX_KEY } from '@/libs/replica';
@@ -16,6 +17,7 @@ import {
 vi.mock('@/services/task', () => ({
   taskService: {
     archive: vi.fn(),
+    cancelQueuedRun: vi.fn(),
     cancelTopic: vi.fn(),
     deleteTopic: vi.fn(),
     run: vi.fn(),
@@ -73,6 +75,15 @@ describe('TaskLifecycleSliceAction', () => {
     });
   });
 
+  describe('cancelQueuedRun', () => {
+    it('withdraws the waiting run and reloads the task', async () => {
+      await useTaskStore.getState().cancelQueuedRun('T-1');
+
+      expect(taskService.cancelQueuedRun).toHaveBeenCalledWith('T-1');
+      expect(taskDetailRefreshes('T-1')).not.toHaveLength(0);
+    });
+  });
+
   describe('runTask', () => {
     it('should optimistically set status to running and call service', async () => {
       vi.mocked(taskService.run).mockResolvedValue({ success: true } as any);
@@ -95,6 +106,15 @@ describe('TaskLifecycleSliceAction', () => {
         continueTopicId: 'tpc_1',
         prompt: 'Focus on edge cases',
       });
+    });
+
+    it('says so when the run waits for a free slot', async () => {
+      const info = vi.spyOn(toast, 'info').mockImplementation(() => ({}) as any);
+      vi.mocked(taskService.run).mockResolvedValue({ queued: true, success: true } as any);
+
+      await useTaskStore.getState().runTask('T-1');
+
+      expect(info).toHaveBeenCalledTimes(1);
     });
 
     it('should refresh detail on error', async () => {

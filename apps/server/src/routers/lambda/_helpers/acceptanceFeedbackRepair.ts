@@ -322,7 +322,8 @@ export async function dispatchAcceptanceFeedbackRepair(
     )
       .createCaller(projectCtx)
       .run({ id: task.id });
-    if (!result.operationId || !result.topicId) throw new Error('The task run did not start');
+    if ('queued' in result || !result.operationId || !result.topicId)
+      throw new Error('The task run did not start');
     started = {
       agentId,
       dispatched: true,

@@ -76,6 +76,11 @@ export const ScheduleStateCell = ({ now, state }: ScheduleStateCellProps) => {
           })
         : t('taskList.scheduled.state.runningNoDuration'),
     },
+    queued: {
+      color: cssVar.colorTextSecondary,
+      hint: t('taskDetail.queuedRun.hint'),
+      text: t('taskDetail.queuedRun.label'),
+    },
     stopped: {
       color: cssVar.colorError,
       hint: state.pauseCause

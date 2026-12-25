@@ -178,13 +178,14 @@ export class GoalReportService {
       `Writing the Goal report (${trigger})`,
     );
 
-    const run = await new TaskRunnerService(this.db, this.userId, this.workspaceId).runTask({
+    const run = await new TaskRunnerService(this.db, this.userId, this.workspaceId).runOrQueueTask({
       additionalPluginIds: [GoalReportIdentifier],
       maxSteps: REPORT_MAX_STEPS,
       taskId,
       trigger: 'goal',
     });
-    return { operationId: run.operationId, taskId };
+    // A report waiting for a slot has no operation yet; the Task still leads to it.
+    return { ...('queued' in run ? {} : { operationId: run.operationId }), taskId };
   };
 
   /**

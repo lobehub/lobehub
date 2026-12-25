@@ -260,6 +260,16 @@ export const recoverAfterVerification = async (
     };
   }
 
+  if (recovery.outcome === 'awaiting-slot') {
+    return {
+      goalId: graph.goal.id,
+      message: `Task ${task.identifier} is waiting for a free run slot`,
+      nodeId,
+      outcome: 'waiting_external',
+      taskId: task.id,
+    };
+  }
+
   // The goal was paused or ended (a close fenced it) while this advance was
   // deciding: start nothing and do not reopen it.
   if (recovery.outcome === 'goal-stopped') {

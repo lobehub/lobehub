@@ -44,7 +44,9 @@ export const createTaskExecutionRouter = (
             ctx.userId,
             ctx.workspaceId ?? undefined,
           );
-          return await runner.runTask({
+          // A repair dispatch waits for its operation, so it is refused rather than queued.
+          const start = onOperationCreated ? 'runTask' : 'runOrQueueTask';
+          return await runner[start]({
             continueTopicId: input.continueTopicId,
             deviceId: input.deviceId,
             extraPrompt: input.prompt,
@@ -107,6 +109,18 @@ export const createTaskExecutionRouter = (
           message: 'Watchdog check failed',
         });
       }
+    }),
+    cancelQueuedRun: taskProcedureWrite.input(idInput).mutation(async ({ input, ctx }) => {
+      const task = await resolveTaskOrThrow(ctx.taskModel, input.id);
+      if (task.automationMode) {
+        // A heartbeat's next tick is armed by the run that ends, so dropping the
+        // waiting one would end the loop while it still reads as scheduled.
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Turn off the schedule to withdraw the waiting run of a recurring task.',
+        });
+      }
+      return { canceled: await ctx.taskModel.cancelQueuedRun(task.id), success: true };
     }),
     cancelTopic: taskProcedureWrite
       .input(z.object({ topicId: z.string() }))

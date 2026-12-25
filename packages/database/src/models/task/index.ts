@@ -4,6 +4,7 @@ import type {
   TaskActivityLogPayload,
   TaskActivityLogType,
   TaskItem,
+  TaskQueuedRun,
   TaskVerifyConfig,
   WorkspaceData,
 } from '@lobechat/types';
@@ -32,6 +33,8 @@ import * as documents from './documents';
 import * as queries from './queries';
 import { resolveRefs } from './refs';
 import * as rows from './rows';
+import type { TaskRunQueueOwner } from './runQueue';
+import * as runQueue from './runQueue';
 import type { InterruptedRunningTopic, OrphanedRunningTopic } from './scheduling';
 import * as scheduling from './scheduling';
 import * as transfer from './transfer';
@@ -46,6 +49,7 @@ import {
   withStaleReposCleared,
 } from './utils';
 
+export type { TaskRunQueueOwner } from './runQueue';
 export type { InterruptedRunningTopic, OrphanedRunningTopic } from './scheduling';
 export { TaskTreeProjectMoveError } from './tree';
 export { isTaskIdentifierUniqueViolation, taskActivityActor } from './utils';
@@ -339,8 +343,9 @@ export class TaskModel {
     currentStatus: string,
     status: string,
     extra?: { completedAt?: Date | null; error?: string | null; startedAt?: Date },
+    queuedRunId?: string | null,
   ): Promise<TaskItem | null> {
-    return rows.updateStatusIfCurrent(this.ctx, id, currentStatus, status, extra);
+    return rows.updateStatusIfCurrent(this.ctx, id, currentStatus, status, extra, queuedRunId);
   }
 
   async updateStatusIfCurrentForIds(
@@ -406,15 +411,11 @@ export class TaskModel {
   /**
    * Deep-merge into the task's context JSONB. Used by the heartbeat scheduler
    * to update `context.scheduler.{tickMessageId, consecutiveFailures, ...}`
-   * without disturbing other namespaces under context.
+   * without disturbing other namespaces under context. Read under a row lock,
+   * like {@link updateTaskConfig}: a waiting run is written to it independently.
    */
   async updateContext(id: string, partial: Record<string, unknown>): Promise<TaskItem | null> {
-    const task = await this.findById(id);
-    if (!task) return null;
-
-    const current = (task.context as Record<string, unknown>) || {};
-    const context = merge(current, partial);
-    return this.update(id, { context });
+    return config.rewriteContext(this.ctx, id, (current) => merge(current, partial));
   }
 
   // ========== Checkpoint ==========
@@ -513,6 +514,47 @@ export class TaskModel {
    */
   async findOwnStuckTasks(): Promise<TaskItem[]> {
     return scheduling.findStuckTasks(this.db, taskOwnership(this.ctx));
+  }
+
+  async queueRun(
+    id: string,
+    current: { queuedRunId?: string; status: string },
+    run: TaskQueuedRun,
+  ): Promise<TaskItem | null> {
+    return runQueue.queueRun(this.ctx, id, current, run);
+  }
+
+  async clearQueuedRun(id: string, runId?: string): Promise<boolean> {
+    return runQueue.clearQueuedRun(this.ctx, id, runId);
+  }
+
+  async cancelQueuedRun(id: string): Promise<boolean> {
+    return runQueue.cancelQueuedRun(this.ctx, id);
+  }
+
+  static async dropQueuedRun(
+    db: LobeChatDatabase,
+    owner: TaskRunQueueOwner,
+    id: string,
+    runId: string,
+  ): Promise<void> {
+    return runQueue.dropQueuedRun(db, owner, id, runId);
+  }
+
+  static async listQueuedRuns(
+    db: LobeChatDatabase,
+    owner: TaskRunQueueOwner,
+    limit: number,
+  ): Promise<TaskItem[]> {
+    return runQueue.listQueuedRuns(db, owner, limit);
+  }
+
+  static async findQueuedRun(
+    db: LobeChatDatabase,
+    owner: TaskRunQueueOwner,
+    id: string,
+  ): Promise<TaskItem | undefined> {
+    return runQueue.findQueuedRun(db, owner, id);
   }
 
   static async getScheduledTasks(db: LobeChatDatabase): Promise<TaskItem[]> {

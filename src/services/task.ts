@@ -262,6 +262,8 @@ class TaskService {
     params?: { continueTopicId?: string; model?: string; prompt?: string; provider?: string },
   ) => lambdaClient.task.run.mutate({ id, ...params });
 
+  cancelQueuedRun = async (id: string) => lambdaClient.task.cancelQueuedRun.mutate({ id });
+
   previewSubtaskLayers = async (id: string) => lambdaClient.task.previewSubtaskLayers.query({ id });
 
   runReadySubtasks = async (id: string) => lambdaClient.task.runReadySubtasks.mutate({ id });

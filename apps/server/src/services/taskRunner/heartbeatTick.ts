@@ -25,6 +25,7 @@ export type HeartbeatTickSkipReason =
   | 'mode-changed'
   | 'no-interval'
   | 'not-found'
+  | 'queued'
   | 'stale-tick'
   | 'terminal';
 
@@ -89,7 +90,11 @@ export async function runHeartbeatTick(
 
   const runner = new TaskRunnerService(db, userId, wsId);
   try {
-    await runner.runTask({ taskId, trigger: 'heartbeat' });
+    const result = await runner.runOrQueueTask({ taskId, trigger: 'heartbeat' });
+    if ('queued' in result) {
+      log('queued task=%s: every run slot is taken', taskId);
+      return { ran: false, reason: 'queued' };
+    }
   } catch (e) {
     // Concurrent tick / manual run already running this task — treat as a
     // graceful skip. runTask's own rollback only fires when *it* set running,

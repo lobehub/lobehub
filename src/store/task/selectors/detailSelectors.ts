@@ -165,6 +165,12 @@ const activeTaskFusePause = (s: TaskStoreState) => {
   return detail?.status === 'paused' ? (detail.fusePause ?? null) : null;
 };
 
+/** The run waiting for a free slot, until a start or a status change moves the task on. */
+const activeTaskQueuedRun = (s: TaskStoreState) => {
+  const detail = activeTaskDetail(s);
+  return detail?.status === 'running' ? null : (detail?.queuedRun ?? null);
+};
+
 const activeTaskTopicCount = (s: TaskStoreState) => activeTaskDetail(s)?.topicCount ?? 0;
 
 const canRunActiveTask = (s: TaskStoreState): boolean => {
@@ -230,6 +236,7 @@ export const taskDetailSelectors = {
   activeTaskPriority,
   activeTaskProjectId,
   activeTaskProvider,
+  activeTaskQueuedRun,
   activeTaskRuntimeConfig,
   activeTaskScheduleMaxExecutions,
   activeTaskScheduleNotifyOnSuccess,

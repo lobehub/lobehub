@@ -14,7 +14,7 @@ vi.mock('@/database/models/task', () => ({ TaskModel: vi.fn() }));
 vi.mock('@/database/models/taskTopic', () => ({ TaskTopicModel: vi.fn() }));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn().mockImplementation(function () {
-    return { getAgentModelConfig: vi.fn() };
+    return { getAgentAgencyConfig: vi.fn(), getAgentModelConfig: vi.fn() };
   }),
 }));
 vi.mock('@/database/models/brief', () => ({ BriefModel: vi.fn() }));

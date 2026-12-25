@@ -1,3 +1,5 @@
+import type { TaskContext } from '@lobechat/types';
+
 import type { TaskModel } from '@/database/models/task';
 
 /**
@@ -18,4 +20,10 @@ export const claimGoalTask = async (
   decidedOn: { id: string; status: string },
   to: 'backlog' | 'running',
   extra?: { error?: string | null; startedAt?: Date },
-) => taskModel.updateStatusIfCurrent(decidedOn.id, decidedOn.status, to, extra);
+) => {
+  const claimed = await taskModel.updateStatusIfCurrent(decidedOn.id, decidedOn.status, to, extra);
+  // The Goal's own run takes the place of one somebody left waiting for a slot.
+  if (claimed && to === 'running' && (claimed.context as TaskContext | null)?.queuedRun)
+    await taskModel.clearQueuedRun(claimed.id);
+  return claimed;
+};
