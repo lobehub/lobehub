@@ -250,9 +250,9 @@ export const getAuthConfig = () => {
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
       OIDC_ISSUER_ORIGIN: z.string().url().optional(),
-      OIDC_PUBLIC_URL: z.string().url().optional(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
+      OIDC_PUBLIC_URL: z.string().url().optional(),
 
       // OAuth open platform — every switch is off unless set to `1`
       // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
@@ -366,9 +366,9 @@ export const getAuthConfig = () => {
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
       OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
-      OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
+      OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
       OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',
