@@ -1,4 +1,4 @@
-import { DatabaseIcon } from 'lucide-react';
+import { PuzzleIcon } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -44,7 +44,7 @@ describe('buildAgentProfileTabPath', () => {
 describe('pages a deployment adds', () => {
   const added = {
     after: 'knowledge' as const,
-    icon: DatabaseIcon,
+    icon: PuzzleIcon,
     label: 'Added',
     value: 'added' as never,
   };
