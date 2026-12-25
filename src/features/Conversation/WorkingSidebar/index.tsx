@@ -518,12 +518,16 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     ? `topic:${topicId}`
     : `draft:${activeAgentId ?? 'default'}:${workingDirectory ?? 'none'}`;
   const pinnedTabsAgentKey = activeAgentId ?? 'default';
+  const defaultBusinessTabs = useMemo(() => extraTabs.filter((tab) => tab.defaultOpen), [extraTabs]);
   const defaultOpenedTabs = useMemo(
     () =>
-      [filesAvailable && 'files', 'skills', isHetero ? 'claudeMemory' : 'documents'].filter(
-        (tab): tab is string => !!tab && isAvailableTab(tab),
-      ),
-    [filesAvailable, isAvailableTab, isHetero],
+      [
+        filesAvailable && 'files',
+        'skills',
+        isHetero ? 'claudeMemory' : 'documents',
+        ...defaultBusinessTabs.map((tab) => tab.key),
+      ].filter((tab): tab is string => !!tab && isAvailableTab(tab)),
+    [defaultBusinessTabs, filesAvailable, isAvailableTab, isHetero],
   );
   const [openTabsByContext, setOpenTabsByContext] = useLocalStorageState<Record<string, string[]>>(
     OPEN_TABS_STORAGE_KEY,
@@ -900,6 +904,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                 <Overview
                   active
                   agentId={activeAgentId}
+                  defaultBusinessTabs={defaultBusinessTabs}
                   deviceId={remoteDeviceId}
                   environmentAvailable={filesystemEnvironmentAvailable}
                   pullRequest={pullRequest}
