@@ -5,7 +5,7 @@ import {
   type ToolManifestInfo,
 } from '@lobechat/builtin-tool-activator/executionRuntime';
 import { type SkillsExecutionRuntime } from '@lobechat/builtin-tool-skills/executionRuntime';
-import { describeLockedDevicePicker } from '@lobechat/types';
+import { describeWithheldDevicePicker } from '@lobechat/types';
 
 import {
   emitToolOutcomeSafely,
@@ -136,11 +136,14 @@ export const activatorRuntime: ServerRuntimeRegistration = {
             return result;
           }
         : undefined,
-      // A device-locked run walls the picker off, so activating it can only fail;
-      // say why, so the model sends the user to the device selector instead.
+      // A device-locked run, or a run with no device at all, walls the picker
+      // off, so activating it can only fail; say why, so the model sends the
+      // user to the device selector instead of retrying a "Not found".
       explainNotFound: (identifier) =>
         identifier === REMOTE_DEVICE_TOOL_IDENTIFIER && context.executionPlan
-          ? describeLockedDevicePicker(context.executionPlan)
+          ? describeWithheldDevicePicker(context.executionPlan, {
+              canUseDevice: context.canUseDevice,
+            })
           : undefined,
       getActivatedToolIds: () => [...activatedIds],
       getToolManifests: async (identifiers: string[]): Promise<ToolManifestInfo[]> => {
