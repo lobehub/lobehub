@@ -6,6 +6,8 @@ import writeFileAtomic from 'write-file-atomic';
 
 /** What a folder and its library skill had in common when they last matched. */
 export interface SyncRecord {
+  /** Other folders that held the same skill then, such as one per agent. They follow `dir`. */
+  copies?: string[];
   /** The folder, with links resolved. */
   dir: string;
   /** `fingerprint` of the folder then: a different one now means local changes. */
@@ -22,7 +24,8 @@ const isRecord = (value: unknown): value is SyncRecord => {
   const item = toRecord(value);
   return (
     ['dir', 'fingerprint', 'id', 'name'].every((key) => typeof item?.[key] === 'string') &&
-    typeof item?.version === 'number'
+    typeof item?.version === 'number' &&
+    (item.copies === undefined || Array.isArray(item.copies))
   );
 };
 

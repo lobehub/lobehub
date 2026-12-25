@@ -8,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises';
 import os from 'node:os';
@@ -280,6 +281,101 @@ describe('SkillSync', () => {
       { action: 'pulled', dryRun: true },
     ]);
     expect(existsSync(desktop.at('.agents'))).toBe(false);
+  });
+
+  it('links nothing on a dry run, even a copy that already matches', async () => {
+    const laptop = await computer();
+    await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+    await laptop.sync.push({ all: true });
+    const desktop = await computer();
+    await desktop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+
+    await desktop.sync.pull({ all: true, dryRun: true });
+    await desktop.sync.push({ all: true, dryRun: true });
+
+    expect(existsSync(desktop.at('.lobehub/skill-sync.json'))).toBe(false);
+    expect(await desktop.sync.sync()).toEqual([]);
+  });
+
+  describe('when a skill has a folder per agent', () => {
+    const AGENTS = '.agents/skills/deploy/SKILL.md';
+    const CLAUDE = '.claude/skills/deploy/SKILL.md';
+    const twoFolders = async () => {
+      const laptop = await computer();
+      await laptop.write(AGENTS, skillMd('deploy', 'v1'));
+      await laptop.write(CLAUDE, skillMd('deploy', 'v1'));
+      await laptop.sync.push({ all: true });
+      return laptop;
+    };
+
+    it('updates each of them from the library', async () => {
+      const laptop = await twoFolders();
+      library.edit('skill-1', { [SKILL_MD]: skillMd('deploy', 'v2') });
+
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'pulled', version: 2 }]);
+      expect(await laptop.read(AGENTS)).toContain('v2');
+      expect(await laptop.read(CLAUDE)).toContain('v2');
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'unchanged' }]);
+    });
+
+    it('pushes an edit made in either, and gives it to the other', async () => {
+      const laptop = await twoFolders();
+      await laptop.write(CLAUDE, skillMd('deploy', 'v2'));
+
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'pushed', version: 2 }]);
+      expect(await laptop.read(AGENTS)).toContain('v2');
+      expect(await laptop.states()).toEqual({ deploy: 'synced' });
+    });
+
+    it('asks when both were edited differently', async () => {
+      const laptop = await twoFolders();
+      await laptop.write(AGENTS, skillMd('deploy', 'one'));
+      await laptop.write(CLAUDE, skillMd('deploy', 'two'));
+
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'conflict' }]);
+      expect(library.skills.get('skill-1')?.version).toBe(1);
+    });
+
+    it('never uploads or overwrites a different skill that turns up under the name', async () => {
+      const laptop = await computer();
+      await laptop.write(AGENTS, skillMd('deploy', 'v1'));
+      await laptop.sync.push({ all: true });
+      await laptop.write(CLAUDE, skillMd('deploy', 'unrelated'));
+      library.edit('skill-1', { [SKILL_MD]: skillMd('deploy', 'v2') });
+
+      const outcomes = await laptop.sync.sync();
+      expect(outcomes).toMatchObject([{ action: 'pulled' }, { action: 'skipped' }]);
+      expect(outcomes[1].reason).toContain('.claude/skills/deploy');
+      expect(await laptop.read(AGENTS)).toContain('v2');
+      expect(await laptop.read(CLAUDE)).toContain('unrelated');
+      expect(library.skills.get('skill-1')?.version).toBe(2);
+    });
+  });
+
+  it('lets a folder it cannot read stop only that skill', async () => {
+    const laptop = await computer();
+    await laptop.write('.agents/skills/good/SKILL.md', skillMd('good', 'v1'));
+    await laptop.write('.agents/skills/huge/SKILL.md', skillMd('huge', 'v1'));
+    await laptop.sync.push({ all: true });
+    library.edit('skill-1', { [SKILL_MD]: skillMd('good', 'v2') });
+    await laptop.write('.agents/skills/huge/model.bin', '');
+    await truncate(laptop.at('.agents/skills/huge/model.bin'), 129 * 1024 * 1024);
+
+    expect(await laptop.states()).toEqual({ good: 'cloud-changes', huge: 'unreadable' });
+    expect(await laptop.sync.pull({ names: ['good'] })).toMatchObject([{ action: 'pulled' }]);
+    const outcomes = await laptop.sync.sync();
+    expect(outcomes).toMatchObject([{ action: 'unchanged' }, { action: 'failed' }]);
+    expect(outcomes[1].reason).toContain('larger than 128 MB');
+  });
+
+  it('claims no base version for a skill the library no longer has', async () => {
+    const laptop = await computer();
+    await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+    await laptop.sync.push({ all: true });
+    library.skills.clear();
+
+    await laptop.sync.push({ names: ['deploy'] });
+    expect(library.published.at(-1)).toMatchObject({ baseVersion: undefined, id: undefined });
   });
 
   it('reports one failure and carries on with the rest', async () => {

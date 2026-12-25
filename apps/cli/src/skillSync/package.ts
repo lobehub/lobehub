@@ -3,6 +3,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { safeMatterOptions } from '@lobechat/utils/safeMatterOptions';
+import { isEqual } from 'es-toolkit';
 import { unzipSync, zipSync } from 'fflate';
 import matter from 'gray-matter';
 
@@ -92,7 +93,7 @@ export const readSkillFolder = async (dir: string): Promise<ReadSkillResult> => 
       } else if (info.isFile()) {
         total += info.size;
         if (total > MAX_PACKAGE_BYTES)
-          throw new Error(`The folder is larger than ${MAX_PACKAGE_BYTES / 1024 / 1024} MB`);
+          throw new Error(`${root} is larger than ${MAX_PACKAGE_BYTES / 1024 / 1024} MB`);
         files.set(relativePath, await readFile(resolved));
       }
     }
@@ -154,13 +155,31 @@ export const unzipSkill = (bytes: Uint8Array): SkillFiles => {
   return files;
 };
 
-/** Where the library records a skill's origin; not part of its own front matter. */
-const LIBRARY_ONLY_FIELDS = new Set(['sourceUrl']);
+/**
+ * The library's front matter fields, without what an import adds about where the
+ * skill came from: `sourceUrl`, and the `repository` that URL points into.
+ */
+const libraryFields = (manifest: Record<string, unknown> = {}): Record<string, unknown> => {
+  const { description: _, name: __, repository, sourceUrl, ...fields } = manifest;
+  const imported =
+    typeof sourceUrl === 'string' &&
+    typeof repository === 'string' &&
+    sourceUrl.startsWith(repository);
+  return repository === undefined || imported ? fields : { ...fields, repository };
+};
+
+/** The library stores front matter as JSON, and only the name and URL of an author. */
+const asStored = (field: string, value: unknown): unknown => {
+  const stored: unknown = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  if (field !== 'author' || typeof stored !== 'object' || stored === null) return stored;
+  const { name, url } = stored as { name?: unknown; url?: unknown };
+  return { name, ...(url !== undefined && { url }) };
+};
 
 /**
  * `SKILL.md` as the library has it. The archive keeps the author's own file, but
- * an edit made in the app changes only the stored body and name, so the file is
- * written again when the two no longer agree.
+ * an edit made in the app changes only the stored body and front matter fields, so
+ * the file is written again when the two no longer agree.
  */
 export const currentSkillMd = (
   skill: {
@@ -171,23 +190,28 @@ export const currentSkillMd = (
   },
   archived?: Uint8Array,
 ): Uint8Array => {
-  let fields: Record<string, unknown> | undefined;
+  const stored = libraryFields(skill.manifest ?? undefined);
+  let fields = stored;
   if (archived) {
     try {
-      const { body, data } = parseFrontMatter(new TextDecoder().decode(archived));
-      const { description, name } = readFrontMatter(new TextDecoder().decode(archived));
-      if (body === skill.content.trim() && name === skill.name && description === skill.description)
+      const raw = new TextDecoder().decode(archived);
+      const { body, data } = parseFrontMatter(raw);
+      const { description, name } = readFrontMatter(raw);
+      const edited = Object.entries(stored).filter(
+        ([field, value]) => !isEqual(asStored(field, data[field]), value),
+      );
+      if (
+        edited.length === 0 &&
+        body === skill.content.trim() &&
+        name === skill.name &&
+        description === skill.description
+      )
         return archived;
-      // A file without front matter: the library derived its name and description from the body.
-      if (Object.keys(data).length === 0 && body === skill.content.trim()) return archived;
-      fields = data;
+      fields = { ...data, ...Object.fromEntries(edited) };
     } catch {
-      // Unreadable front matter: write a clean one below.
+      // Unreadable front matter: write a clean one from what the library stored.
     }
   }
-  fields ??= Object.fromEntries(
-    Object.entries(skill.manifest ?? {}).filter(([key]) => !LIBRARY_ONLY_FIELDS.has(key)),
-  );
   const { description: _, name: __, ...rest } = fields;
   return new TextEncoder().encode(
     matter.stringify(`\n${skill.content.trim()}\n`, {

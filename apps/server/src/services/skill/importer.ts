@@ -20,6 +20,7 @@ import {
 } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
+import { isEqual, omit } from 'es-toolkit';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import {
@@ -58,6 +59,14 @@ const unchanged = (skill: SkillItem, parsed: ParsedZipSkill) =>
   skill.content === parsed.content &&
   skill.name === parsed.manifest.name &&
   skill.description === parsed.manifest.description;
+
+/** An edit in the app can change the front matter alone, which leaves the archive as it was. */
+const sameManifest = (skill: SkillItem, parsed: ParsedZipSkill) => {
+  // Through JSON, as the row was stored: YAML turns a date into a `Date`.
+  const own = (manifest: SkillManifest) =>
+    omit(JSON.parse(JSON.stringify(manifest ?? {})), ['repository', 'sourceUrl']);
+  return isEqual(own(skill.manifest), own(parsed.manifest));
+};
 
 const log = debug('lobe-chat:service:skill-importer');
 
@@ -253,7 +262,8 @@ export class SkillImporter {
         throw new SkillImportError(`Skill with name "${manifest.name}" already exists`, 'CONFLICT');
 
       if (existing) {
-        if (unchanged(existing, parsed)) return { skill: existing, status: 'unchanged' };
+        if (unchanged(existing, parsed) && sameManifest(existing, parsed))
+          return { skill: existing, status: 'unchanged' };
         this.assertCanOverwrite(existing);
         if (!input.force && input.baseVersion !== (existing.latestVersion ?? 0))
           throw new SkillImportError(

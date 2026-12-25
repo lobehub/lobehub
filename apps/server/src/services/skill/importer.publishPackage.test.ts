@@ -11,6 +11,8 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentSkillModel } from '@/database/models/agentSkill';
+
 import { SkillImporter } from './importer';
 
 const mocks = vi.hoisted(() => ({ parseZipPackage: vi.fn() }));
@@ -119,6 +121,21 @@ describe('SkillImporter.publishPackage', () => {
     const again = await importer.publishPackage({ zipFileId: 'f' });
 
     expect(again).toMatchObject({ skill: { id: skill.id, latestVersion: 1 }, status: 'unchanged' });
+  });
+
+  it('does not take a package for unchanged once its front matter was edited in the app', async () => {
+    await upload('v1');
+    const { skill } = await importer.publishPackage({ zipFileId: 'f' });
+    await new AgentSkillModel(db, userId).update(skill.id, {
+      manifest: { ...skill.manifest, license: 'MIT' },
+    });
+
+    await expect(
+      importer.publishPackage({ baseVersion: 1, id: skill.id, zipFileId: 'f' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const forced = await importer.publishPackage({ force: true, id: skill.id, zipFileId: 'f' });
+    expect(forced).toMatchObject({ skill: { latestVersion: 3 }, status: 'updated' });
+    expect(forced.skill.manifest).not.toHaveProperty('license');
   });
 
   it('renames a skill with its folder, but not onto another skill', async () => {

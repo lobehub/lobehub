@@ -6,9 +6,8 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
-import { resolveIdentityFingerprint } from '../auth/identity';
+import { resolveToken } from '../auth/resolveToken';
 import { resolveCliDirName } from '../constants/identity';
-import { resolveServerUrl } from '../settings';
 import {
   type SkillEntry,
   type SkillState,
@@ -33,11 +32,10 @@ interface SyncCommandOptions {
 const createSync = async () => {
   const home = os.homedir();
   const cliHome = path.join(home, resolveCliDirName());
-  const scope = [
-    resolveServerUrl(),
-    resolveIdentityFingerprint() ?? 'unknown',
-    resolveWorkspaceId() ?? 'personal',
-  ].join('#');
+  // Asks the server whose API key it is: a link made under one account must never
+  // vouch for another account's skill of the same name.
+  const { serverUrl, userId } = await resolveToken({});
+  const scope = [serverUrl, `user:${userId}`, resolveWorkspaceId() ?? 'personal'].join('#');
   return new SkillSync({
     backupRoot: path.join(cliHome, 'skill-backups'),
     home,
@@ -56,6 +54,7 @@ const STATE_LABEL: Record<SkillState, string> = {
   'local-only': 'only on this computer',
   'missing-locally': 'folder removed here',
   'synced': 'in sync',
+  'unreadable': 'cannot be read',
 };
 
 /** `~/…`, as the reader would type it. */
@@ -64,11 +63,11 @@ const shortPath = (dir: string) => {
   return dir === home || dir.startsWith(home + path.sep) ? `~${dir.slice(home.length)}` : dir;
 };
 
-const folderCell = ({ duplicates, local, record }: SkillEntry) => {
+const folderCell = ({ copies = [], duplicates, local, record }: SkillEntry) => {
   if (duplicates) return duplicates.map(shortPath).join(', ');
   if (!local) return record ? shortPath(record.dir) : '';
   const target = local.linkTarget ? ` → ${shortPath(local.linkTarget)}` : '';
-  return shortPath(local.dir) + target;
+  return [shortPath(local.dir) + target, ...copies.map(({ dir }) => shortPath(dir))].join(', ');
 };
 
 const MARK: Record<SyncAction, string> = {
@@ -134,12 +133,14 @@ export const registerSkillSyncCommands = (skill: Command) => {
         const entries = await (await createSync()).status();
         if (options.json) {
           outputJson(
-            entries.map(({ duplicates, local, name, record, remote, state }) => ({
+            entries.map(({ copies, duplicates, local, name, problem, record, remote, state }) => ({
+              copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
               dir: local?.dir ?? record?.dir,
               duplicates,
               id: remote?.id,
               linkTarget: local?.linkTarget,
               name,
+              problem,
               state,
               version: remote?.version,
             })),

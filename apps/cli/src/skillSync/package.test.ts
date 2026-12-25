@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -76,6 +76,39 @@ describe('skill package', () => {
     expect(await readFile(path.join(outside, 'id_rsa'), 'utf8')).toBe('private');
   });
 
+  it('leaves the folder as it was when the new files cannot all be written', async () => {
+    const skill = path.join(dir, 'skill');
+    const outside = path.join(dir, 'outside');
+    await mkdir(skill);
+    await mkdir(outside);
+    await writeFile(path.join(skill, 'old.sh'), 'old');
+    await symlink(outside, path.join(skill, 'docs'));
+
+    await expect(
+      writeSkillFolder(
+        skill,
+        new Map([
+          ['SKILL.md', bytes(SKILL)],
+          ['docs/newdir/reference.md', bytes('x')],
+        ]),
+        ['old.sh'],
+      ),
+    ).rejects.toThrow('outside');
+
+    expect((await readdir(skill)).sort()).toEqual(['docs', 'old.sh']);
+    expect(await readdir(outside)).toEqual([]);
+    expect((await readdir(dir)).sort()).toEqual(['outside', 'skill']);
+  });
+
+  it('replaces a file with a folder of the same name', async () => {
+    const skill = path.join(dir, 'skill');
+    await mkdir(skill);
+    await writeFile(path.join(skill, 'docs'), 'one file');
+
+    await writeSkillFolder(skill, new Map([['docs/a.md', bytes('a')]]), ['docs']);
+    expect(await readFile(path.join(skill, 'docs/a.md'), 'utf8')).toBe('a');
+  });
+
   describe('currentSkillMd', () => {
     const skill = { content: 'Body', description: 'About a', name: 'a' };
 
@@ -89,6 +122,31 @@ describe('skill package', () => {
       expect(edited).toContain('allowed-tools: Bash');
       expect(edited).toContain('Edited');
       expect(edited).not.toContain('Body');
+    });
+
+    it('writes a front matter edit made in the app, and only that', () => {
+      const archived = bytes(
+        '---\nname: a\ndescription: About a\nallowed-tools: Bash\nlicense: MIT\ndate: 2026-01-02\nauthor:\n  name: Me\n  mail: me@x\n---\n\nBody\n',
+      );
+      const manifest = {
+        'allowed-tools': 'Bash',
+        'author': { name: 'Me' },
+        'date': '2026-01-02T00:00:00.000Z',
+        'description': 'About a',
+        'license': 'MIT',
+        'name': 'a',
+        'repository': 'https://github.com/o/r',
+        'sourceUrl': 'https://github.com/o/r/tree/main/a',
+      };
+      expect(currentSkillMd({ ...skill, manifest }, archived)).toBe(archived);
+
+      const edited = text(
+        currentSkillMd({ ...skill, manifest: { ...manifest, license: 'Apache-2.0' } }, archived),
+      );
+      expect(edited).toContain('license: Apache-2.0');
+      expect(edited).toContain('allowed-tools: Bash');
+      expect(edited).toContain('mail: me@x');
+      expect(edited).not.toContain('github.com');
     });
 
     it('writes the file for a skill that was never packaged', () => {

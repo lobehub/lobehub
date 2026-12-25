@@ -3,6 +3,7 @@ import {
   cp,
   lstat,
   mkdir,
+  mkdtemp,
   realpath,
   rename,
   rm,
@@ -18,10 +19,28 @@ import { isWithin, type SkillFiles } from './package';
 const SHEBANG = [0x23, 0x21];
 const isScript = (content: Uint8Array) => SHEBANG.every((byte, index) => content[index] === byte);
 
+/** Whether `relativePath` stays inside `root` on disk, following the links already there. */
+const staysInside = async (root: string, relativePath: string): Promise<boolean> => {
+  let folder = root;
+  for (const segment of relativePath.split('/').slice(0, -1)) {
+    folder = path.join(folder, segment);
+    const info = await lstat(folder).catch(() => undefined);
+    // Nothing there yet: what gets created below cannot lead elsewhere.
+    if (!info) return true;
+    if (!info.isSymbolicLink()) continue;
+    const real = await realpath(folder).catch(() => undefined);
+    if (!real || !isWithin(root, real)) return false;
+    folder = real;
+  }
+  return true;
+};
+
 /**
  * Makes a folder hold exactly `files`, apart from what a skill never carries
  * (`node_modules`, `.git`, …), which stays. `previous` names the files the
- * folder had: the ones no longer in the skill are removed.
+ * folder had: the ones no longer in the skill are removed. Every path is checked
+ * and every file is written beside the folder first, so a package that cannot be
+ * installed leaves the folder as it was.
  */
 export const writeSkillFolder = async (
   dir: string,
@@ -30,37 +49,42 @@ export const writeSkillFolder = async (
 ) => {
   await mkdir(dir, { recursive: true });
   const root = await realpath(dir);
-
-  /** The parent as it really is on disk: a link there must not lead the write elsewhere. */
-  const parentOf = async (relativePath: string, create: boolean) => {
-    const parent = path.join(root, path.dirname(relativePath));
-    if (create) await mkdir(parent, { recursive: true });
-    const real = await realpath(parent).catch(() => undefined);
-    return real && isWithin(root, real) ? real : undefined;
-  };
-
-  for (const name of previous) {
-    if (files.has(name)) continue;
-    const parent = await parentOf(name, false);
-    if (!parent) continue;
-    await rm(path.join(parent, path.basename(name)), { force: true });
-    for (let folder = parent; folder !== root; folder = path.dirname(folder)) {
-      const removed = await rmdir(folder).then(
-        () => true,
-        () => false,
-      );
-      if (!removed) break;
-    }
+  for (const name of files.keys()) {
+    if (!(await staysInside(root, name)))
+      throw new Error(`${name} would be written outside the skill's folder`);
   }
 
-  for (const [name, content] of files) {
-    const parent = await parentOf(name, true);
-    if (!parent) throw new Error(`${name} would be written outside the skill's folder`);
-    const target = path.join(parent, path.basename(name));
-    const staged = `${target}.lh-${process.pid}`;
-    await writeFile(staged, content);
-    if (isScript(content)) await chmod(staged, 0o755);
-    await rename(staged, target);
+  // Beside the folder, so moving a file in is a rename; hidden, so no agent lists it.
+  const staging = await mkdtemp(path.join(path.dirname(root), '.lh-skill-'));
+  try {
+    const staged: [string, string][] = [];
+    for (const [name, content] of files) {
+      const file = path.join(staging, String(staged.length));
+      await writeFile(file, content);
+      if (isScript(content)) await chmod(file, 0o755);
+      staged.push([name, file]);
+    }
+
+    for (const name of previous) {
+      if (files.has(name) || !(await staysInside(root, name))) continue;
+      const target = path.join(root, name);
+      await rm(target, { force: true });
+      for (let folder = path.dirname(target); folder !== root; folder = path.dirname(folder)) {
+        const removed = await rmdir(folder).then(
+          () => true,
+          () => false,
+        );
+        if (!removed) break;
+      }
+    }
+
+    for (const [name, file] of staged) {
+      const target = path.join(root, name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await rename(file, target);
+    }
+  } finally {
+    await rm(staging, { force: true, recursive: true });
   }
 };
 
