@@ -26,6 +26,8 @@ export const UpdateLoadRuleInspector = memo<
       title={t('builtins.lobe-agent-documents.apiName.updateLoadRule')}
       meta={[
         loadMode && t(`builtins.lobe-agent-documents.inspector.loadMode.${loadMode}`),
+        pluginState?.audience &&
+          t(`builtins.lobe-agent-documents.inspector.audience.${pluginState.audience}`),
         ruleType,
       ]}
     />
