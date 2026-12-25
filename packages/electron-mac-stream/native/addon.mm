@@ -554,13 +554,18 @@ Napi::Value ListWindowsJs(const Napi::CallbackInfo &info) {
   return out;
 }
 
-// windowFrame(id): { x, y, width, height } in global points, or null once the window is gone.
+// Fetch the title only for the periodic check, never for each pointer event.
 Napi::Value WindowFrameJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
   CGRect frame;
-  if (info.Length() < 1 || !info[0].IsNumber() || !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame))
+  std::optional<std::string> title;
+  const bool includeTitle = info.Length() > 1 && info[1].ToBoolean().Value();
+  if (info.Length() < 1 || !info[0].IsNumber() ||
+      !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame, includeTitle ? &title : nullptr))
     return env.Null();
-  return FrameToJs(env, frame);
+  Napi::Object result = FrameToJs(env, frame);
+  if (title) result.Set("title", *title);
+  return result;
 }
 
 // focusWindow(id): whether the window was raised with its app brought to the front.

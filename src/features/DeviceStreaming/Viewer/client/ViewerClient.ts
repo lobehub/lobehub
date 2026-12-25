@@ -110,6 +110,8 @@ export interface ViewerSnapshot {
   stats: ViewerStats;
   /** What the publisher actually streams; input follows this, not the picker. */
   streaming?: string;
+  /** Latest title sample, which can arrive before the source is confirmed. */
+  streamWindow?: StreamWindowEntry;
   unlocking: boolean;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
@@ -185,6 +187,7 @@ export class ViewerClient {
   private readonly decodeStartedAt = new Map<number, number>();
   private framesThisSecond = 0;
   private bytesThisSecond = 0;
+  private sourceSize?: { height: number; width: number };
   private resolution?: { height: number; width: number };
   private encoder?: { bitrate: number; link?: StreamLink };
   private decodeMs = 0;
@@ -195,7 +198,17 @@ export class ViewerClient {
   private readonly probe?: TapProbe;
   private timer?: ReturnType<typeof setInterval>;
 
+  /** Only standalone viewers own a native window. */
+  readonly fitWindow?: () => void;
+
   constructor(private readonly options: ViewerClientOptions) {
+    const { onSourceSize } = options;
+    if (onSourceSize) {
+      this.fitWindow = () => {
+        if (this.sourceSize && this.snapshot.streaming && this.snapshot.connection !== 'ended')
+          onSourceSize(this.sourceSize);
+      };
+    }
     this.snapshot.clipboardSync = options.clipboardSync?.read();
     this.snapshot.quality = options.quality?.read();
     if (options.probe) {
@@ -500,8 +513,19 @@ export class ViewerClient {
         if (initial) this.selectSource(initial);
         break;
       }
+      case 'window-title': {
+        this.set({ streamWindow: message.window });
+        break;
+      }
       case 'windows': {
-        this.set({ windows: message.windows });
+        // A fresh picker listing supersedes an earlier sample of the same window.
+        const { streamWindow } = this.snapshot;
+        this.set({
+          streamWindow: message.windows.some(({ id }) => id === streamWindow?.id)
+            ? undefined
+            : streamWindow,
+          windows: message.windows,
+        });
         break;
       }
       case 'device-body': {
@@ -536,7 +560,8 @@ export class ViewerClient {
         // Video and control travel apart: the new source's first keyframe may have decoded before
         // this, and an idle desktop sends no other frame to show the picture by.
         if (streaming !== previous) this.requestKeyframe();
-        this.options.onSourceSize?.({ height: message.height, width: message.width });
+        this.sourceSize = { height: message.height, width: message.width };
+        this.fitWindow?.();
         break;
       }
       case 'encoder': {
@@ -725,6 +750,14 @@ export class ViewerClient {
       this.resolution.height !== frame.displayHeight
     ) {
       this.resolution = { height: frame.displayHeight, width: frame.displayWidth };
+      // Rotation can change the decoded picture without another source selection.
+      if (
+        this.sourceSize?.width !== frame.displayWidth ||
+        this.sourceSize.height !== frame.displayHeight
+      ) {
+        this.sourceSize = this.resolution;
+        this.fitWindow?.();
+      }
       this.followFold();
     }
     this.probe?.onFrame(frame);

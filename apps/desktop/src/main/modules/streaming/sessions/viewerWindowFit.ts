@@ -5,38 +5,39 @@ export interface WindowRect {
   y: number;
 }
 
-const MAX_SCREEN_FRACTION = 0.8;
+const MAX_SCREEN_FRACTION = 0.95;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 /**
- * Bounds that show a whole source of `source` pixels below the viewer's toolbar
- * (`chromeHeight`): as large as fits in 80% of the screen's work area, centered where the window
- * was, and kept on that screen.
+ * Electron bounds are in device-independent pixels. Match the source's physical pixels
+ * unless the picture and toolbar together would exceed 95% of the display's work area.
  */
 export const fitViewerBounds = ({
   chromeHeight,
   current,
-  minWidth,
+  scaleFactor,
   source,
   workArea,
 }: {
   chromeHeight: number;
   current: WindowRect;
-  minWidth: number;
+  scaleFactor: number;
   source: { height: number; width: number };
   workArea: WindowRect;
 }): WindowRect => {
-  const aspect = source.width / source.height;
-  const maxWidth = workArea.width * MAX_SCREEN_FRACTION;
-  let pictureHeight = workArea.height * MAX_SCREEN_FRACTION - chromeHeight;
-  let width = pictureHeight * aspect;
-  if (width > maxWidth) {
-    width = maxWidth;
-    pictureHeight = width / aspect;
-  }
-  const fittedWidth = Math.max(minWidth, Math.round(width));
-  const height = Math.round(pictureHeight + chromeHeight);
+  const maxWidth = Math.floor(workArea.width * MAX_SCREEN_FRACTION);
+  const maxPictureHeight = Math.max(
+    1,
+    Math.floor(workArea.height * MAX_SCREEN_FRACTION) - chromeHeight,
+  );
+  const scale = Math.min(
+    1 / scaleFactor,
+    maxWidth / source.width,
+    maxPictureHeight / source.height,
+  );
+  const fittedWidth = Math.max(1, Math.round(source.width * scale));
+  const height = Math.max(1, Math.round(source.height * scale)) + chromeHeight;
   const centerX = current.x + current.width / 2;
   const centerY = current.y + current.height / 2;
   return {

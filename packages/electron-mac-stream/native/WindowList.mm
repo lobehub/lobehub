@@ -66,12 +66,16 @@ std::vector<WindowInfo> ListWindows(std::string *error) {
   return windows;
 }
 
-bool WindowFrame(uint32_t windowId, CGRect *frame) {
+bool WindowFrame(uint32_t windowId, CGRect *frame, std::optional<std::string> *title) {
   CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, windowId);
   if (!list) return false;
   bool found = false;
   if (CFArrayGetCount(list) > 0) {
     NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(list, 0);
+    if (title) {
+      NSString *name = info[(__bridge NSString *)kCGWindowName];
+      if (name) *title = Utf8(name);
+    }
     NSDictionary *bounds = info[(__bridge NSString *)kCGWindowBounds];
     found = bounds && CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, frame);
   }

@@ -17,7 +17,7 @@ const viewerFitters = new Map<number, (source: SourceSize, chromeHeight: number)
 
 /**
  * Resizes the viewer window whose page is `webContentsId` to show a source of `source` pixels
- * whole, until the user resizes that window by hand.
+ * whole, on source changes and when the viewer asks to fit again.
  */
 export const fitViewerWindow = (webContentsId: number, source: SourceSize, chromeHeight: number) =>
   viewerFitters.get(webContentsId)?.(source, chromeHeight);
@@ -56,26 +56,19 @@ export const openViewerWindow = (options: {
   );
   const window = browser.browserWindow;
   const contentsId = window.webContents.id;
-  // setBounds does not emit will-resize, so this only records a drag by the user.
-  let resizedByUser = false;
-  window.on('will-resize', () => {
-    resizedByUser = true;
-  });
+  const [defaultMinWidth, minHeight] = window.getMinimumSize();
   viewerFitters.set(contentsId, (source, chromeHeight) => {
-    if (resizedByUser || window.isDestroyed() || window.isFullScreen() || window.isMaximized())
-      return;
+    if (window.isDestroyed()) return;
+    // Only the picture scales when dragging. The title bar keeps its logical height.
+    window.setAspectRatio(source.width / source.height, { height: chromeHeight, width: 0 });
+    if (window.isFullScreen() || window.isMaximized()) return;
+
     const current = window.getBounds();
-    const [minWidth] = window.getMinimumSize();
-    window.setBounds(
-      fitViewerBounds({
-        chromeHeight,
-        current,
-        minWidth,
-        source,
-        workArea: screen.getDisplayMatching(current).workArea,
-      }),
-      true,
-    );
+    const { scaleFactor, workArea } = screen.getDisplayMatching(current);
+    const bounds = fitViewerBounds({ chromeHeight, current, scaleFactor, source, workArea });
+    // A tall source can fit the screen only below the usual toolbar minimum.
+    window.setMinimumSize(Math.min(defaultMinWidth, bounds.width), minHeight);
+    window.setBounds(bounds);
   });
   const windowId = window.id;
   const { keyboard } = options;
