@@ -25,6 +25,7 @@ import {
   WORKFLOW_STREAMING_TITLE_MIN_HEIGHT_PX,
   WORKFLOW_WORKING_ELAPSED_SHOW_AFTER_MS,
 } from '../constants';
+import { findLiveViewCall } from '../liveView';
 import {
   areWorkflowToolsComplete,
   formatReasoningDuration,
@@ -34,6 +35,7 @@ import {
   shapeProseForWorkflowHeadline,
 } from '../toolDisplayNames';
 import { getBlocksEndCreatedAt, getFirstBlockCreatedAt } from './groupChain';
+import LiveViewButton from './LiveViewButton';
 import type { RenderableAssistantContentBlock } from './types';
 import WorkflowExpandedList from './WorkflowExpandedList';
 
@@ -273,6 +275,11 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     ]);
 
     const streaming = !allComplete;
+    // The row is folded for most people while it runs, so what a call draws has its way in here.
+    const liveViewCall = useMemo(
+      () => (streaming ? findLiveViewCall(blocks) : undefined),
+      [blocks, streaming],
+    );
     /** Where a manual open from the summary row lands: the full list, in both
      *  phases. Opening a workflow means "show me everything that ran"; the
      *  height cap only hides part of the answer behind another click. `semi`
@@ -561,7 +568,12 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
         variant="borderless"
         items={[
           {
-            action: expandToggleNode,
+            action: (
+              <>
+                {liveViewCall && <LiveViewButton {...liveViewCall} />}
+                {expandToggleNode}
+              </>
+            ),
             alwaysShowAction: true,
             children: (
               <WorkflowExpandedList
