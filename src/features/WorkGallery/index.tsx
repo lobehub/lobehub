@@ -1,6 +1,5 @@
 'use client';
 
-import type { WorkSummaryItem } from '@lobechat/types';
 import { Button, Center, createStaticStyles, cssVar, cx, Empty, Flexbox } from '@lobehub/ui';
 import { PackageOpenIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -17,10 +16,9 @@ import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
 import { densityVars } from '@/styles/densityVars';
 import { isMobileSurface } from '@/utils/mobileSurface';
-import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
 import type { WorkGalleryKey } from './const';
-import { WorkGalleryCell, WorkGalleryGrid } from './Grid';
+import { WorkGalleryGrid } from './Grid';
 import { useWorkspaceWorksInfinite } from './hooks';
 import WorkGallerySkeleton, { WorkGalleryCardSkeletons } from './Skeleton';
 import { useOpenWork } from './useOpenWork';
@@ -65,27 +63,6 @@ const styles = createStaticStyles(({ css }) => ({
     &::-webkit-scrollbar {
       display: none;
     }
-  `,
-  groupCount: css`
-    flex: none;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  groupHeader: css`
-    overflow: hidden;
-    display: flex;
-    gap: 10px;
-    align-items: baseline;
-
-    margin-block-end: ${densityVars.spaceBase};
-
-    white-space: nowrap;
-  `,
-  groupTitle: css`
-    flex: none;
-    font-size: ${densityVars.fontSize};
-    font-weight: 600;
-    color: ${cssVar.colorText};
   `,
   loadMoreError: css`
     display: flex;
@@ -174,7 +151,7 @@ interface WorkGalleryProps {
 }
 
 const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
-  const { t, i18n } = useTranslation('file');
+  const { t } = useTranslation('file');
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null);
   useFetchAgentList();
 
@@ -195,43 +172,6 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
     () => (activeAgentId ? items.filter((item) => item.originAgentId === activeAgentId) : items),
     [activeAgentId, items],
   );
-  const groups = useMemo(() => {
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    const dateKey = (date: Date) =>
-      `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-    const todayKey = dateKey(today);
-    const yesterdayKey = dateKey(yesterday);
-    const byDate = new Map<string, { items: WorkSummaryItem[]; title: string }>();
-
-    for (const item of filteredItems) {
-      const date = new Date(item.updatedAt);
-      const key = dateKey(date);
-      const title =
-        key === todayKey
-          ? t('work.date.today')
-          : key === yesterdayKey
-            ? t('work.date.yesterday')
-            : new Intl.DateTimeFormat(i18n.language, {
-                day: 'numeric',
-                month: 'short',
-                year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
-              }).format(date);
-      const group = byDate.get(key);
-      if (group) group.items.push(item);
-      else byDate.set(key, { items: [item], title });
-    }
-
-    return [...byDate.entries()].map(([key, group]) => ({
-      key,
-      ...group,
-      totalCost: formatWorkVersionCost(
-        group.items.reduce((total, item) => total + (item.totalCost || 0), 0),
-      ),
-    }));
-  }, [filteredItems, i18n.language, t]);
-
   const handleOpen = useOpenWork();
 
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -284,36 +224,14 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
     return (
       <>
         <WorkGalleryGrid>
-          {groups.flatMap((group) =>
-            group.items.map((item, index) => (
-              <WorkGalleryCell
-                key={item.id}
-                header={
-                  index === 0 && (
-                    <div className={styles.groupHeader}>
-                      <span className={styles.groupTitle}>{group.title}</span>
-                      <span className={styles.groupCount}>
-                        {t('work.count', { count: group.items.length })}
-                      </span>
-                      {group.totalCost && (
-                        <span className={styles.groupCount}>
-                          {t('work.totalCost', { cost: group.totalCost })}
-                        </span>
-                      )}
-                    </div>
-                  )
-                }
-              >
-                <WorkPreviewCard
-                  item={item}
-                  storage={
-                    item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined
-                  }
-                  onOpen={handleOpen}
-                />
-              </WorkGalleryCell>
-            )),
-          )}
+          {filteredItems.map((item) => (
+            <WorkPreviewCard
+              item={item}
+              key={item.id}
+              storage={item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined}
+              onOpen={handleOpen}
+            />
+          ))}
           {isLoadingMore && <WorkGalleryCardSkeletons count={4} />}
         </WorkGalleryGrid>
         <div aria-hidden ref={sentinelRef} style={{ height: 1 }} />

@@ -85,7 +85,7 @@ describe('WorkGallery card grid', () => {
     mocks.items = [];
   });
 
-  it('lays every day out in one grid and labels only the first card of each day', () => {
+  it('lists Works of different days in one grid, in order, without day headers', () => {
     const now = new Date();
     const yesterday = new Date(now);
     yesterday.setDate(now.getDate() - 1);
@@ -96,14 +96,13 @@ describe('WorkGallery card grid', () => {
     ];
     render(<WorkGallery galleryKey={'all'} />);
 
-    const cells = screen
-      .getAllByTestId('work-card')
-      .map((card) => card.parentElement!.parentElement!);
-    expect(new Set(cells.map((cell) => cell.parentElement)).size).toBe(1);
-    expect(cells.map((cell) => cell.textContent)).toEqual([
-      'work.date.todaywork.countwork.totalCosttoday-1',
+    const cards = screen.getAllByTestId('work-card');
+    const grid = cards[0].parentElement!;
+    expect(cards.every((card) => card.parentElement === grid)).toBe(true);
+    expect([...grid.children].map((child) => child.textContent)).toEqual([
+      'today-1',
       'today-2',
-      'work.date.yesterdaywork.countwork.totalCostyesterday-1',
+      'yesterday-1',
     ]);
   });
 });

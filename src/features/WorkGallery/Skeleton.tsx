@@ -4,7 +4,7 @@ import { memo } from 'react';
 import ArticleSkeleton from '@/components/Skeleton/Article';
 import { densityVars } from '@/styles/densityVars';
 
-import { WorkGalleryCell, WorkGalleryGrid } from './Grid';
+import { WorkGalleryGrid } from './Grid';
 
 const styles = createStaticStyles(({ css }) => ({
   card: css`
@@ -25,14 +25,12 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-/** Placeholder cells; render them inside a `WorkGalleryGrid`. */
+/** Placeholder cards; render them inside a `WorkGalleryGrid`. */
 export const WorkGalleryCardSkeletons = memo<{ count?: number }>(({ count = 8 }) =>
   Array.from({ length: count }).map((_, index) => (
-    <WorkGalleryCell key={index}>
-      <div className={styles.card}>
-        <ArticleSkeleton rows={6} />
-      </div>
-    </WorkGalleryCell>
+    <div className={styles.card} key={index}>
+      <ArticleSkeleton rows={6} />
+    </div>
   )),
 );
 
