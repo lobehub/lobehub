@@ -18,9 +18,10 @@ export interface OwnDeviceLimitGateView {
 
 /**
  * Pure view-model for the full-quota decision gate inside `DeviceConnectModal`:
- * filters the device list to the occupied own-device pool, computes how many
- * removals free a slot when grandfathered devices exceed the plan cap, and
- * counts private workspace devices owned by other members that the list hides.
+ * filters the device list to the occupied own-device pool (personal own devices,
+ * or collaborative PUBLIC own devices in a workspace — private workspace
+ * devices do not consume workspace slots) and computes how many removals free a
+ * slot when grandfathered devices exceed the plan cap.
  */
 export const deriveOwnDeviceLimitGateView = ({
   allDevices,
@@ -35,11 +36,14 @@ export const deriveOwnDeviceLimitGateView = ({
 }): OwnDeviceLimitGateView => {
   const isWorkspace = scope === 'workspace';
   const ownDevices = (allDevices ?? []).filter(
-    (device) => device.scope === scope && !isManagedCloudDevice(device),
+    (device) =>
+      device.scope === scope &&
+      !isManagedCloudDevice(device) &&
+      (!isWorkspace || device.visibility === 'public'),
   );
   const isOverLimit = count > limit;
   const removeCount = Math.max(1, count - limit + 1);
-  const hiddenWorkspaceDevices = isWorkspace ? Math.max(0, count - ownDevices.length) : 0;
+  const hiddenWorkspaceDevices = 0;
 
   return {
     descKey: isWorkspace

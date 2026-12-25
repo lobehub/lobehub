@@ -581,6 +581,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
       : ownDevices.length;
 
+  const ownTabTooltip = isWorkspace
+    ? hasOwnQuotaLimit
+      ? ownQuotaFull
+        ? t('devices.ownQuota.workspacePillFullHint')
+        : t('devices.ownQuota.workspacePillHint', {
+            count: ownDeviceQuota.count,
+            limit: ownDeviceQuota.limit,
+          })
+      : undefined
+    : ownQuotaFull
+      ? t('devices.ownQuota.pillFullHint')
+      : undefined;
+
   const tabs = hasBothKinds && (
     // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
     <div style={{ flex: '0 1 auto', maxWidth: '100%', minWidth: 0, overflowX: 'auto' }}>
@@ -603,7 +616,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
             key: 'own',
             label: (
-              <Tooltip title={ownQuotaFull ? t('devices.ownQuota.pillFullHint') : undefined}>
+              <Tooltip title={ownTabTooltip}>
                 <Flexbox horizontal align={'center'} gap={6}>
                   {t(
                     isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own',
