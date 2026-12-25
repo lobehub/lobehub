@@ -40,6 +40,7 @@ import { checkHandProxySupport } from '../shareHeteroGate';
 import { joinSystemContext } from '../viewedTaskContext';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
+import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import { scheduleTimedOutDispatchConfirmation } from './timeoutConfirmation';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch, settleInOrder } from './utils';
@@ -133,6 +134,15 @@ export const dispatchBrainHandRun = async (
   }
 
   // ── Resolve Hand target & working directory (never on the Brain) ──────────
+  // Never route Hand tools back onto the Brain node itself (for example a legacy
+  // coding-plan agent whose boundDeviceId still points at the hidden Brain):
+  // degrade the Hand to Cloud Sandbox so the Brain stays locked down.
+  const effectiveHandPlan: ExecutionPlan =
+    (handPlan.kind === 'device' || handPlan.kind === 'device-wakeable') &&
+    handPlan.deviceId === brainDeviceId
+      ? { kind: 'sandbox', target: 'sandbox' }
+      : handPlan;
+
   let heteroHand: HeteroHandTarget;
   let handContextExtra: string | undefined;
   let handWorktreeContext: { activeWorktree?: { path: string; sourceDirectory?: string } } = {};
@@ -140,8 +150,8 @@ export const dispatchBrainHandRun = async (
     uncommittedChanges?: Awaited<ReturnType<typeof readUncommittedChanges>>;
   } = {};
 
-  if (handPlan.kind === 'device' || handPlan.kind === 'device-wakeable') {
-    const handDeviceId = handPlan.deviceId;
+  if (effectiveHandPlan.kind === 'device' || effectiveHandPlan.kind === 'device-wakeable') {
+    const handDeviceId = effectiveHandPlan.deviceId;
     const handDeviceWorkspaceId = cliDeviceWorkspaceId;
     const deviceModel = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
     const [handDevice, authError] = await settleInOrder([
@@ -235,7 +245,7 @@ export const dispatchBrainHandRun = async (
       if (uncommitted) handUncommittedContext = { uncommittedChanges: uncommitted };
     }
 
-    const localSandbox = isLocalSandboxEnabled(agentConfig.agencyConfig, handPlan.target);
+    const localSandbox = isLocalSandboxEnabled(agentConfig.agencyConfig, effectiveHandPlan.target);
     heteroHand = {
       deviceId: handDeviceId,
       ...(handDeviceWorkspaceId ? { deviceWorkspaceId: handDeviceWorkspaceId } : {}),
@@ -251,7 +261,7 @@ export const dispatchBrainHandRun = async (
     if (handCwd) {
       handContextExtra = `Execution environment working directory on the user's device: ${handCwd}`;
     }
-  } else if (handPlan.kind === 'sandbox') {
+  } else if (effectiveHandPlan.kind === 'sandbox') {
     heteroHand = { mode: 'cloud-sandbox' };
     const sandboxCwd = prepared.sandbox?.cwd;
     if (sandboxCwd) {
@@ -297,6 +307,20 @@ export const dispatchBrainHandRun = async (
       });
 
   const dispatchedAt = new Date();
+  const runAccountRecorded = brainRoute.planPurchaseId
+    ? recordRunAccount(
+        deps,
+        operationId,
+        buildRunAccountRecord({
+          deviceId: brainDeviceId,
+          plan: {
+            applied: Boolean(brainRoute.runCredential),
+            purchaseId: brainRoute.planPurchaseId,
+          },
+          scheduledAt: dispatchedAt,
+        }),
+      )
+    : undefined;
   const result = await traceHeteroStage('brain gateway_dispatch', () =>
     deviceGateway.dispatchAgentRun({
       ...deviceHeteroParams,
@@ -315,6 +339,7 @@ export const dispatchBrainHandRun = async (
       workspaceId: brainDeviceWorkspaceId,
     }),
   );
+  await runAccountRecorded;
 
   if (!result.success) {
     const baseErrorType = resolveHeteroDispatchErrorType(result.error);

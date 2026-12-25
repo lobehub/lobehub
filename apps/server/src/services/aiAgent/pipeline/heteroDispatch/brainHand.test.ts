@@ -218,4 +218,57 @@ describe('dispatchBrainHandRun', () => {
       }),
     );
   });
+
+  it('degrades Hand to cloud-sandbox when handPlan targets the Brain device itself and records planPurchaseId', async () => {
+    mocks.readDeviceSystemInfo.mockResolvedValue({
+      ok: true,
+      systemInfo: { supportedAgentRuntimes: [HETERO_HAND_PROXY_RUNTIME] },
+    });
+    const { deps, prepared, run } = createBaseInput();
+    const runCredential = {
+      provider: 'claude-code' as const,
+      secret: {
+        expiresAt: '2027-01-01T00:00:00Z',
+        token: 'sk-ant-oat-secret',
+        type: 'claude-oauth-token' as const,
+      },
+    };
+
+    const result = await dispatchBrainHandRun(deps, run, {
+      agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+      appContext: undefined,
+      brainRoute: {
+        brainDeviceId: 'dev_brain_1',
+        planPurchaseId: 'pur_claude_1',
+        runCredential,
+      },
+      handPlan: { deviceId: 'dev_brain_1', kind: 'device', target: 'device' },
+      heteroType: 'claude-code',
+      prepared,
+    });
+
+    expect(result).toBeUndefined();
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith('op_1', {
+      heteroHand: { mode: 'cloud-sandbox' },
+    });
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith(
+      'op_1',
+      expect.objectContaining({
+        runAccount: expect.objectContaining({
+          deviceId: 'dev_brain_1',
+          purchaseId: 'pur_claude_1',
+          source: 'plan',
+        }),
+      }),
+    );
+    expect(deps.bindTopicWorkingDirectory).not.toHaveBeenCalled();
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cwd: undefined,
+        deviceId: 'dev_brain_1',
+        handTools: 'cloud-sandbox',
+        runCredential,
+      }),
+    );
+  });
 });
