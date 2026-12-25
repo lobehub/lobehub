@@ -53,6 +53,7 @@ describe('AgentDocumentModel public surface', () => {
       'getLoadableDocuments',
       'hasByAgent',
       'hasHiddenDescendants',
+      'hasPrivateDocumentsInLibrary',
       'listByAgent',
       'listByDocumentIds',
       'listByParent',

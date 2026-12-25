@@ -12,7 +12,9 @@ import { resolveConversationDocumentScope } from '@/server/services/agentDocumen
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 
 import { agentDocumentsRuntime } from '../agentDocuments';
+import { attachmentsRuntime } from '../attachments';
 import { knowledgeBaseRuntime } from '../knowledgeBase';
+import { notebookRuntime } from '../notebook';
 
 const mocks = vi.hoisted(() => ({ search: vi.fn() }));
 
@@ -197,6 +199,44 @@ describe('a private agent document', () => {
       agentDocumentReadIds: [],
       documentIds: [],
     });
+  });
+
+  it.each([
+    ['the owner', ownerInDirectMessage, true],
+    ['a group', ownerInGroup, false],
+  ])('answers the tools that take any document id: %s', async (_, botContext, allowed) => {
+    const attachments = attachmentsRuntime.factory(runContext(botContext)) as any;
+    const notebook = notebookRuntime.factory(runContext(botContext)) as any;
+
+    for (const result of [
+      await attachments.readAttachment({ fileId: secret.documentId }),
+      await notebook.getDocument({ id: secret.documentId }),
+      await notebook.updateDocument({
+        append: true,
+        content: 'and nothing else',
+        id: secret.documentId,
+      }),
+    ]) {
+      expect(result.success).toBe(allowed);
+      if (!allowed) expect(result.content).not.toContain('40k');
+    }
+  });
+
+  it('keeps a group from deleting a library that holds it', async () => {
+    await db.insert(knowledgeBases).values({ id: 'kb_audience', name: 'Finance', userId });
+    await db
+      .update(documents)
+      .set({ knowledgeBaseId: 'kb_audience' })
+      .where(eq(documents.id, secret.documentId));
+
+    const refused = await (
+      await knowledgeTool(ownerInGroup)
+    ).deleteKnowledgeBase({ id: 'kb_audience' });
+    expect(refused.success).toBe(false);
+    expect(refused.content).toContain('cannot be deleted from this conversation');
+
+    const deleted = await (await knowledgeTool()).deleteKnowledgeBase({ id: 'kb_audience' });
+    expect(deleted.success).toBe(true);
   });
 
   describe('between documents the group can see', () => {

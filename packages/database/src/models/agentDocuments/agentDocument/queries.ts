@@ -26,6 +26,7 @@ import type { LobeChatDatabase, Transaction } from '../../../type';
 import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { isUuid } from '../../../utils/uuid';
+import { buildWorkspaceWhere } from '../../../utils/workspace';
 import { deriveAgentDocumentFields } from '../deriveFields';
 import { canReadDocument, parseLoadRules, resolveDocumentAudience } from '../policy';
 import {
@@ -368,11 +369,12 @@ export async function listBindingStatesByRefs(
  *   conversation other people can see.
  *
  * Expects:
- * - `ids` mixes `documents.id` and `files.id` values. A file counts through the document it backs.
+ * - `ids` mixes `documents.id` and `files.id` values.
  *
  * Returns:
- * - The matching subset of `ids`. A document another agent keeps private counts too, unless
- *   `agentId` holds it itself with a wider audience.
+ * - The matching subset of `ids`. One file can have several rows (its parsed text, an import into
+ *   the agent), and the rule set on one covers them all. A document another agent keeps private
+ *   counts too, unless `agentId` holds it itself with a wider audience.
  */
 export async function listPrivateDocumentIds(
   ctx: AgentDocumentContext,
@@ -382,7 +384,20 @@ export async function listPrivateDocumentIds(
   const uniqueIds = [...new Set(ids)].filter((id) => id.length > 0);
   if (uniqueIds.length === 0) return [];
 
-  const rows = await ctx.db
+  const backed = await ctx.db
+    .select({ fileId: documents.fileId, id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, documents),
+        inArray(documents.id, uniqueIds),
+        isNotNull(documents.fileId),
+      ),
+    );
+  const fileOf = new Map(backed.map(({ fileId, id }) => [id, fileId]));
+  const fileIds = [...new Set([...uniqueIds, ...backed.flatMap(({ fileId }) => fileId ?? [])])];
+
+  const bindings = await ctx.db
     .select({
       agentId: agentDocuments.agentId,
       documentId: agentDocuments.documentId,
@@ -395,21 +410,54 @@ export async function listPrivateDocumentIds(
       and(
         agentDocOwnership(withPrivateDocuments(ctx)),
         isNull(agentDocuments.deletedAt),
-        or(inArray(agentDocuments.documentId, uniqueIds), inArray(documents.fileId, uniqueIds)),
+        or(inArray(agentDocuments.documentId, uniqueIds), inArray(documents.fileId, fileIds)),
       ),
     );
 
-  const own = new Set<string>();
-  const hidden = new Set<string>();
-  for (const row of rows) {
-    const refs = [row.documentId, ...(row.fileId ? [row.fileId] : [])];
-    const isPrivate =
-      resolveDocumentAudience(row.policy as AgentDocumentPolicy | null) === 'private';
-    if (isPrivate) refs.forEach((ref) => hidden.add(ref));
-    else if (row.agentId === agentId) refs.forEach((ref) => own.add(ref));
-  }
+  const isPrivate = ({ policy }: (typeof bindings)[number]) =>
+    resolveDocumentAudience(policy as AgentDocumentPolicy | null) === 'private';
 
-  return uniqueIds.filter((id) => hidden.has(id) && !own.has(id));
+  return uniqueIds.filter((id) => {
+    // The agent's rule for this very row decides, whatever other rows of the file say.
+    const exact = bindings.find((row) => row.agentId === agentId && row.documentId === id);
+    if (exact) return isPrivate(exact);
+
+    const fileId = fileOf.get(id) ?? id;
+    const related = bindings.filter((row) => row.documentId === id || row.fileId === fileId);
+    return (
+      related.some(isPrivate) && !related.some((row) => row.agentId === agentId && !isPrivate(row))
+    );
+  });
+}
+
+/**
+ * Whether deleting this library would take a `private` document of any agent with it, filed
+ * there directly or through its file.
+ */
+export async function hasPrivateDocumentsInLibrary(
+  ctx: AgentDocumentContext,
+  knowledgeBaseId: string,
+): Promise<boolean> {
+  const libraryFiles = ctx.db
+    .select({ fileId: knowledgeBaseFiles.fileId })
+    .from(knowledgeBaseFiles)
+    .where(eq(knowledgeBaseFiles.knowledgeBaseId, knowledgeBaseId));
+
+  const rows = await ctx.db
+    .select({ policy: agentDocuments.policy })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(agentDocuments.documentId, documents.id))
+    .where(
+      and(
+        agentDocOwnership(withPrivateDocuments(ctx)),
+        isNull(agentDocuments.deletedAt),
+        or(eq(documents.knowledgeBaseId, knowledgeBaseId), inArray(documents.fileId, libraryFiles)),
+      ),
+    );
+
+  return rows.some(
+    ({ policy }) => resolveDocumentAudience(policy as AgentDocumentPolicy | null) === 'private',
+  );
 }
 
 /**

@@ -1,13 +1,61 @@
 import type { KnowledgeBaseExecutionRuntime } from '@lobechat/builtin-tool-knowledge-base/executionRuntime';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
+
+import type { ToolExecutionContext } from '../types';
+
 type RuntimeServices = ConstructorParameters<typeof KnowledgeBaseExecutionRuntime>;
 type RagService = RuntimeServices[0];
 type KnowledgeBaseService = NonNullable<RuntimeServices[1]>;
 type DocumentService = NonNullable<RuntimeServices[2]>;
 type FileService = NonNullable<RuntimeServices[3]>;
 
-/** Which of these document or file ids the conversation must not learn about. */
-export type ListPrivateIds = (ids: string[]) => Promise<string[]>;
+export interface PrivateDocuments {
+  /** Whether deleting this library would take a private document with it. */
+  inLibrary: (knowledgeBaseId: string) => Promise<boolean>;
+  /** Which of these document or file ids the conversation must not learn about. */
+  list: (ids: string[]) => Promise<string[]>;
+}
+
+/**
+ * The documents this run must keep to itself, or `undefined` where it may use them all. Every
+ * tool that takes a document or file id outside the agent's own document queries asks here.
+ */
+export const resolvePrivateDocuments = (
+  context: ToolExecutionContext,
+): PrivateDocuments | undefined => {
+  const { agentId, serverDB, userId, workspaceId } = context;
+  const scope = resolveConversationDocumentScope(context);
+  if (!serverDB || !userId || scope.type !== 'ordinary' || !scope.excludePrivate) return undefined;
+
+  const model = new AgentDocumentModel(serverDB, userId, workspaceId);
+  return {
+    inLibrary: (knowledgeBaseId) => model.hasPrivateDocumentsInLibrary(knowledgeBaseId),
+    list: (ids) => model.listPrivateDocumentIds(ids, agentId),
+  };
+};
+
+/** Reads text by id, answering for a private document as if it did not exist. */
+export const withoutPrivateContents =
+  (
+    getFileContents: RagService['getFileContents'],
+    privateDocuments: PrivateDocuments,
+  ): RagService['getFileContents'] =>
+  async (ids, signal) => {
+    const hidden = new Set(await privateDocuments.list(ids));
+    const visibleIds = ids.filter((id) => !hidden.has(id));
+    const contents = visibleIds.length > 0 ? await getFileContents(visibleIds, signal) : [];
+    return [
+      ...contents,
+      ...[...hidden].map((id) => ({
+        content: '',
+        error: 'Document not found',
+        fileId: id,
+        filename: `Unknown document ${id}`,
+      })),
+    ];
+  };
 
 export interface KnowledgeServices {
   document: DocumentService;
@@ -30,8 +78,9 @@ export interface KnowledgeServices {
  */
 export const hidePrivateDocuments = (
   { document, file, knowledgeBase, rag }: KnowledgeServices,
-  listPrivateIds: ListPrivateIds,
+  privateDocuments: PrivateDocuments,
 ): KnowledgeServices => {
+  const listPrivateIds = privateDocuments.list;
   const isPrivate = async (id: string) => (await listPrivateIds([id])).length > 0;
 
   const visibleOnly = async <T>(items: T[], idOf: (item: T) => string | null | undefined) => {
@@ -74,26 +123,21 @@ export const hidePrivateDocuments = (
         const result = await knowledgeBase.getKnowledgeItems(params);
         return { ...result, items: await visibleOnly(result.items, ({ id }) => id) };
       },
+      // Deleting a library also deletes the files only it holds, whoever may see them.
+      removeKnowledgeBase: async (id) => {
+        if (await privateDocuments.inLibrary(id))
+          throw new Error(
+            `Knowledge base "${id}" cannot be deleted from this conversation: it contains documents that are not available here. The owner can delete it in LobeHub.`,
+          );
+        return knowledgeBase.removeKnowledgeBase(id);
+      },
       removeFilesFromKnowledgeBase: async (knowledgeBaseId, ids) => {
         await assertNonePrivate(ids);
         return knowledgeBase.removeFilesFromKnowledgeBase(knowledgeBaseId, ids);
       },
     },
     rag: {
-      getFileContents: async (ids, signal) => {
-        const hidden = new Set(await listPrivateIds(ids));
-        const visibleIds = ids.filter((id) => !hidden.has(id));
-        const contents = visibleIds.length > 0 ? await rag.getFileContents(visibleIds, signal) : [];
-        return [
-          ...contents,
-          ...[...hidden].map((id) => ({
-            content: '',
-            error: 'Document not found',
-            fileId: id,
-            filename: `Unknown document ${id}`,
-          })),
-        ];
-      },
+      getFileContents: withoutPrivateContents(rag.getFileContents, privateDocuments),
       semanticSearchForChat: async (params, signal) => {
         const result = await rag.semanticSearchForChat(params, signal);
         const [chunks, documents, fileResults] = await Promise.all([

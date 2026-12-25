@@ -4,7 +4,14 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { agents, documents, files, users } from '../../../schemas';
+import {
+  agents,
+  documents,
+  files,
+  knowledgeBaseFiles,
+  knowledgeBases,
+  users,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { AgentDocumentModel, PolicyLoad } from '../agentDocument';
 
@@ -133,6 +140,76 @@ describe('AgentDocumentModel audience', () => {
         'file_audience',
       ]);
       expect(await own.listPrivateDocumentIds([], agentId)).toEqual([]);
+    });
+
+    describe('for a file with several rows', () => {
+      const parsedId = 'docs_audience_parsed';
+
+      beforeEach(async () => {
+        await db.insert(files).values({
+          fileType: 'application/pdf',
+          id: 'file_audience',
+          name: 'contract.pdf',
+          size: 1,
+          url: 'contract.pdf',
+          userId,
+        });
+        // Parsing an upload writes a row of its own, apart from any import into an agent.
+        await db.insert(documents).values({
+          content: 'parsed text',
+          fileId: 'file_audience',
+          fileType: 'application/pdf',
+          id: parsedId,
+          source: 'contract.pdf',
+          sourceType: 'file',
+          totalCharCount: 11,
+          totalLineCount: 1,
+          userId,
+        });
+      });
+
+      const importFile = async (filename: string) => {
+        const imported = await create(filename);
+        await db
+          .update(documents)
+          .set({ fileId: 'file_audience' })
+          .where(eq(documents.id, imported.documentId));
+        return imported;
+      };
+
+      it('covers the parsed text as well as the import', async () => {
+        const imported = await importFile('contract.pdf');
+        expect(await own.listPrivateDocumentIds([parsedId], agentId)).toEqual([]);
+
+        await own.updateToolLoadRule(imported.id, { audience: 'private' });
+        expect(await own.listPrivateDocumentIds([parsedId], agentId)).toEqual([parsedId]);
+      });
+
+      it('lets another import of the agent open the file, but not the private row', async () => {
+        const secret = await importFile('contract.pdf');
+        await importFile('contract copy.pdf');
+        await own.updateToolLoadRule(secret.id, { audience: 'private' });
+
+        expect(
+          await own.listPrivateDocumentIds([parsedId, 'file_audience', secret.documentId], agentId),
+        ).toEqual([secret.documentId]);
+      });
+
+      it('finds the library a private file would be deleted with', async () => {
+        await db.insert(knowledgeBases).values([
+          { id: 'kb_audience', name: 'Contracts', userId },
+          { id: 'kb_other', name: 'Other', userId },
+        ]);
+        await db
+          .insert(knowledgeBaseFiles)
+          .values({ fileId: 'file_audience', knowledgeBaseId: 'kb_audience', userId });
+        const imported = await importFile('contract.pdf');
+        expect(await own.hasPrivateDocumentsInLibrary('kb_audience')).toBe(false);
+
+        await own.updateToolLoadRule(imported.id, { audience: 'private' });
+        expect(await own.hasPrivateDocumentsInLibrary('kb_audience')).toBe(true);
+        expect(await own.hasPrivateDocumentsInLibrary('kb_other')).toBe(false);
+      });
     });
 
     it('lets the wider audience of the agent itself win over another agent', async () => {

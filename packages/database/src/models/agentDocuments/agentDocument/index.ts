@@ -390,6 +390,11 @@ export class AgentDocumentModel {
     return queries.listPrivateDocumentIds(this.ctx, ids, agentId);
   }
 
+  /** Whether deleting this library would take a `private` document with it. */
+  async hasPrivateDocumentsInLibrary(knowledgeBaseId: string): Promise<boolean> {
+    return queries.hasPrivateDocumentsInLibrary(this.ctx, knowledgeBaseId);
+  }
+
   /** Which of these document or file ids the current conversation may not use. */
   async listHiddenDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
     return queries.listHiddenDocumentIds(this.ctx, ids, agentId);
