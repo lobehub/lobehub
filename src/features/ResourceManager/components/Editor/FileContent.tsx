@@ -17,8 +17,9 @@ interface FilePreviewerProps {
 const FilePreviewer = memo<FilePreviewerProps>(({ fileId, onClose }) => {
   const { Editor, file, isLoading } = useFileDetail(fileId);
 
-  if (!fileId || !file) return null;
+  if (!fileId) return null;
   if (isLoading) return <Loading />;
+  if (!file) return null;
 
   const viewer = <FileViewer {...file} imageTools={<ImageEditTools />} onClose={onClose} />;
   // An editor has its own toolbar and scrolling, so it takes the whole page.

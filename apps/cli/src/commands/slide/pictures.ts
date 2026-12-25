@@ -4,7 +4,9 @@ import path from 'node:path';
 /** Pictures PowerPoint files can hold; the server refuses others. */
 const PICTURE = /\.(?:gif|jpe?g|png|webp)$/i;
 
-const IMG_TAG = /<img\b(?:[^"'>]|"[^"]*"|'[^']*')*>/gi;
+/** A stylesheet of the page, or any tag. */
+const STYLE_OR_TAG =
+  /(<style\b[^>]*>)(.*?)(<\/style\s*>)|<([a-z][^\s/>]*)(?:[^"'>]|"[^"]*"|'[^']*')*>/gis;
 /** One attribute after another, so that a `src=` inside of a value is none. */
 const ATTRIBUTE = /(\s)([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 const CSS_PICTURE = /\burl\(\s*(["']?)(.*?)\1\s*\)/gi;
@@ -31,34 +33,51 @@ const localPath = (reference: string, folder: string) => {
   return file;
 };
 
-/** The text with every picture it names replaced by what `change` makes of it. */
-const mapPictures = (text: string, change: (reference: string) => string | undefined) =>
-  text
-    .replaceAll(IMG_TAG, (tag) =>
-      tag.replaceAll(ATTRIBUTE, (match, space, name, double, single, bare) => {
-        const id = name.toLowerCase() === 'src' && change(double ?? single ?? bare ?? '');
-        return id ? `${space}${name}="${id}"` : match;
-      }),
-    )
-    .replaceAll(CSS_PICTURE, (match, _quote, reference) => {
-      const id = change(reference);
-      return id ? `url(${id})` : match;
-    });
+type Markup = 'css' | 'html';
+type ChangePicture = (reference: string) => string | undefined;
+
+const mapCss = (css: string, change: ChangePicture) =>
+  css.replaceAll(CSS_PICTURE, (match, _quote, reference) => {
+    const id = change(reference);
+    return id ? `url(${id})` : match;
+  });
+
+/**
+ * The text with every picture it names replaced by what `change` makes of it. In HTML that is an
+ * <img>, a style attribute or a <style>: the words of a slide may speak of url(…) themselves.
+ */
+const mapPictures = (text: string, markup: Markup, change: ChangePicture) =>
+  markup === 'css'
+    ? mapCss(text, change)
+    : text.replaceAll(STYLE_OR_TAG, (tag, open, css, close, tagName) => {
+        if (open) return `${open}${mapCss(css, change)}${close}`;
+        return tag.replaceAll(ATTRIBUTE, (match, space, name, double, single, bare) => {
+          const value: string = double ?? single ?? bare ?? '';
+          if (name.toLowerCase() === 'style') {
+            const at = match.lastIndexOf(value);
+            return `${match.slice(0, at)}${mapCss(value, change)}${match.slice(at + value.length)}`;
+          }
+          const isPicture = tagName.toLowerCase() === 'img' && name.toLowerCase() === 'src';
+          const id = isPicture && change(value);
+          return id ? `${space}${name}="${id}"` : match;
+        });
+      });
 
 /** Slide HTML or CSS with its local pictures uploaded and named by file id. */
 export const uploadPictures = async (
   text: string,
   folder: string,
   upload: UploadPicture,
+  markup: Markup = 'html',
 ): Promise<string> => {
   const files = new Map<string, string>();
-  mapPictures(text, (reference) => {
+  mapPictures(text, markup, (reference) => {
     if (reference && !NOT_LOCAL.test(reference)) files.set(reference, localPath(reference, folder));
     return undefined;
   });
   const ids = new Map<string, string>();
   for (const [reference, file] of files) ids.set(reference, await upload(file));
-  return ids.size === 0 ? text : mapPictures(text, (reference) => ids.get(reference));
+  return ids.size === 0 ? text : mapPictures(text, markup, (reference) => ids.get(reference));
 };
 
 /**
@@ -78,7 +97,7 @@ export const withPictures = async <T>(
   });
 };
 
-const MARKUP_FIELDS = new Set(['css', 'html']);
+const isMarkupField = (name: string): name is Markup => name === 'css' || name === 'html';
 /** Fields whose values are HTML by name. */
 const MARKUP_MAPS = new Set(['components', 'slots']);
 
@@ -87,10 +106,10 @@ export const uploadPicturesIn = async <T>(
   value: T,
   folder: string,
   upload: UploadPicture,
-  isMarkup = false,
+  markup?: Markup,
 ): Promise<T> => {
   if (typeof value === 'string') {
-    return (isMarkup ? await uploadPictures(value, folder, upload) : value) as T;
+    return (markup ? await uploadPictures(value, folder, upload, markup) : value) as T;
   }
   if (Array.isArray(value)) {
     const items = [];
@@ -103,11 +122,12 @@ export const uploadPicturesIn = async <T>(
     if (MARKUP_MAPS.has(key) && item && typeof item === 'object') {
       const named: [string, unknown][] = [];
       for (const [name, html] of Object.entries(item)) {
-        named.push([name, await uploadPicturesIn(html, folder, upload, true)]);
+        named.push([name, await uploadPicturesIn(html, folder, upload, 'html')]);
       }
       entries.push([key, Object.fromEntries(named)]);
     } else {
-      entries.push([key, await uploadPicturesIn(item, folder, upload, MARKUP_FIELDS.has(key))]);
+      const field = isMarkupField(key) ? key : undefined;
+      entries.push([key, await uploadPicturesIn(item, folder, upload, field)]);
     }
   }
   return Object.fromEntries(entries) as T;
@@ -134,7 +154,7 @@ export const readPage = async (filePath: string, upload: UploadPicture): Promise
     const css = await fs.promises.readFile(sheet, 'utf8').catch(() => {
       throw new Error(`Stylesheet not found: ${sheet}`);
     });
-    page += `${html.slice(end, link.index)}<style>${await uploadPictures(css, path.dirname(sheet), upload)}</style>`;
+    page += `${html.slice(end, link.index)}<style>${await uploadPictures(css, path.dirname(sheet), upload, 'css')}</style>`;
     end = link.index + tag.length;
   }
   return uploadPictures(page + html.slice(end), folder, upload);

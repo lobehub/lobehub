@@ -21,7 +21,13 @@ import {
   readJson,
   toEdits,
 } from './input';
-import { readPage, uploadPictures, uploadPicturesIn, withPictures } from './pictures';
+import {
+  readPage,
+  type UploadPicture,
+  uploadPictures,
+  uploadPicturesIn,
+  withPictures,
+} from './pictures';
 
 type JsonOption = { json?: boolean | string };
 
@@ -34,6 +40,16 @@ const upload = async (filePath: string): Promise<string> => {
     conversationAgentId: process.env.LOBEHUB_AGENT_ID?.trim() || undefined,
   });
   return id;
+};
+
+/** `withPictures` that leaves no picture behind on a server without decks. */
+const withDeckPictures = <T>(prepare: (upload: UploadPicture) => Promise<T>) => {
+  let available: Promise<unknown> | undefined;
+  return withPictures(async (filePath) => {
+    available ??= getSlideApi().then((slides) => slides.guide());
+    await available;
+    return upload(filePath);
+  }, prepare);
 };
 
 const deckUrl = async (fileId: string) =>
@@ -67,7 +83,7 @@ const save = async (
 };
 
 const pagesOf = (files: string[]) =>
-  withPictures(upload, async (uploadPicture) => {
+  withDeckPictures(async (uploadPicture) => {
     const pages: string[] = [];
     for (const file of files) pages.push(await readPage(file, uploadPicture));
     return pages;
@@ -135,18 +151,18 @@ Examples:
           const folder = options.from.trimStart().startsWith('{')
             ? process.cwd()
             : path.dirname(path.resolve(options.from));
-          deck = await withPictures(upload, (uploadPicture) =>
+          deck = await withDeckPictures((uploadPicture) =>
             uploadPicturesIn(content as Record<string, unknown>, folder, uploadPicture),
           );
         } else if (options.html) {
           const { css, html } = options;
-          deck = await withPictures(upload, async (uploadPicture) => {
+          deck = await withDeckPictures(async (uploadPicture) => {
             const slides: object[] = [];
             for (const file of html) slides.push({ html: await readPage(file, uploadPicture) });
             if (!css) return { slides };
             const text = await fs.promises.readFile(css, 'utf8');
             const folder = path.dirname(path.resolve(css));
-            return { css: await uploadPictures(text, folder, uploadPicture), slides };
+            return { css: await uploadPictures(text, folder, uploadPicture, 'css'), slides };
           });
         }
         const name = title ?? (deck.title as string | undefined);
@@ -328,8 +344,8 @@ Examples:
           fileId,
           [
             edit('styleShapes', {
-              css: await withPictures(upload, (uploadPicture) =>
-                uploadPictures(css, process.cwd(), uploadPicture),
+              css: await withDeckPictures((uploadPicture) =>
+                uploadPictures(css, process.cwd(), uploadPicture, 'css'),
               ),
               shapes: refs.split(',').map((ref) => ref.trim()),
               ...where,
@@ -550,9 +566,7 @@ Examples:
       const folder = fromFile ? path.dirname(path.resolve(options.edits)) : process.cwd();
       return save(
         fileId,
-        await withPictures(upload, (uploadPicture) =>
-          uploadPicturesIn(edits, folder, uploadPicture),
-        ),
+        await withDeckPictures((uploadPicture) => uploadPicturesIn(edits, folder, uploadPicture)),
         options,
       );
     });

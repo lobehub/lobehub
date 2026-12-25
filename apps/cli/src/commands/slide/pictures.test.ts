@@ -49,6 +49,20 @@ describe('uploadPictures', () => {
     );
   });
 
+  it('leaves the words of a slide alone', async () => {
+    const words = '<p title="url(gone.png)">Write url(gone.png) or url(logo.png)</p>';
+    expect(await uploadPictures(words, folder, upload)).toBe(words);
+    expect(await uploadPicturesIn({ slots: { title: 'url(gone.png)' } }, folder, upload)).toEqual({
+      slots: { title: 'url(gone.png)' },
+    });
+    expect(upload).not.toHaveBeenCalled();
+
+    const page = `<style media="all">.a{background:url('logo.png')}</style><p style='color:red;background:url("img/bg.webp")'>`;
+    expect(await uploadPictures(page, folder, upload)).toBe(
+      `<style media="all">.a{background:url(file_logo)}</style><p style='color:red;background:url(file_bg)'>`,
+    );
+  });
+
   it('takes absolute paths', async () => {
     const file = path.join(folder, 'logo.png');
     expect(await uploadPictures(`<img src="${file}">`, os.tmpdir(), upload)).toBe(

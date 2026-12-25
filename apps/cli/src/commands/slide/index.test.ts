@@ -46,6 +46,10 @@ const lh = async (...args: string[]) => {
   await program.parseAsync(['node', 'lh', 'slide', ...args]);
 };
 
+const missing = new TRPCClientError('No procedure found on path "fileEditor.slides.cli.guide"', {
+  result: { error: { data: { code: 'NOT_FOUND' } } } as any,
+});
+
 /** The edits a command sends. */
 const editsOf = async (...args: string[]) => {
   mocks.cli.edit.mutate.mockClear();
@@ -250,11 +254,20 @@ describe('lh slide create', () => {
   });
 });
 
-describe('lh slide import', () => {
-  const missing = new TRPCClientError('No procedure found on path "fileEditor.slides.cli.guide"', {
-    result: { error: { data: { code: 'NOT_FOUND' } } } as any,
+describe('lh slide on a server without decks', () => {
+  it.each([
+    ['create', 'Q4', '--html'],
+    ['add', DECK, '--html'],
+  ])('uploads no picture for %s', async (...args) => {
+    mocks.cli.guide.query.mockRejectedValue(missing);
+    write('logo.png', 'x');
+    const page = write('1.html', '<img src="logo.png">');
+    await expect(lh(...args, page)).rejects.toThrow(SLIDES_NOT_ENABLED_MESSAGE);
+    expect(mocks.uploadLocalFile).not.toHaveBeenCalled();
   });
+});
 
+describe('lh slide import', () => {
   it('uploads nothing to a server without decks', async () => {
     mocks.cli.guide.query.mockRejectedValue(missing);
     await expect(lh('import', write('a.pptx', 'x'))).rejects.toThrow(SLIDES_NOT_ENABLED_MESSAGE);
