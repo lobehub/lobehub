@@ -49,8 +49,8 @@ import {
 } from './deviceCardActions';
 import { formatPercent, usageLevel } from './DeviceHealth/format';
 import { USAGE_COLOR, useDeviceMetricSeries } from './DeviceHealth/shared';
+import { litSegments } from './DeviceHealth/UsageMeter';
 import { currentUsage } from './DeviceHealth/viewState';
-import { LOAD_HINT_SEGMENTS } from './deviceLoadHint';
 import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
 import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
@@ -134,13 +134,13 @@ const styles = createStaticStyles(({ css }) => ({
     display: inline-flex;
     flex: none;
     flex-direction: row;
-    gap: 2px;
+    gap: 1px;
     align-items: center;
   `,
   loadSegment: css`
-    width: 5px;
-    height: 4px;
-    border-radius: 1.5px;
+    width: 3px;
+    height: 10px;
+    border-radius: 1px;
     background: ${cssVar.colorFillSecondary};
   `,
   // Presence dot leading the footer's status text, so "online" reads as one
@@ -160,10 +160,7 @@ interface LoadMetricBarItem {
   value: number;
 }
 
-const litCountForPercent = (value: number): number =>
-  value <= 0
-    ? 0
-    : Math.min(LOAD_HINT_SEGMENTS, Math.max(1, Math.ceil((value / 100) * LOAD_HINT_SEGMENTS)));
+const CARD_LOAD_SEGMENTS = 10;
 
 const HorizontalLoadBars = memo<{
   items: LoadMetricBarItem[];
@@ -174,21 +171,21 @@ const HorizontalLoadBars = memo<{
       horizontal
       align={'center'}
       aria-label={tooltip}
-      gap={10}
+      gap={12}
       role={'img'}
       style={{ flex: 'none' }}
     >
       {items.map(({ icon, key, value }) => {
         const level = usageLevel(value) ?? 'normal';
-        const lit = litCountForPercent(value);
+        const lit = litSegments(value, CARD_LOAD_SEGMENTS);
         const color = USAGE_COLOR[level];
         const iconColor = level === 'normal' ? cssVar.colorTextTertiary : color;
 
         return (
-          <Flexbox horizontal align={'center'} gap={4} key={key} style={{ flex: 'none' }}>
+          <Flexbox horizontal align={'center'} gap={5} key={key} style={{ flex: 'none' }}>
             <Icon icon={icon} size={ICON_SIZE.xs} style={{ color: iconColor }} />
             <span className={styles.loadBar}>
-              {Array.from({ length: LOAD_HINT_SEGMENTS }, (_, i) => (
+              {Array.from({ length: CARD_LOAD_SEGMENTS }, (_, i) => (
                 <span
                   className={styles.loadSegment}
                   key={i}
