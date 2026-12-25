@@ -96,6 +96,13 @@ const (
 // wholeAPI is the scope in a grant that allows all of LobeHub's API.
 const wholeAPI = "read"
 
+// api tells whether tokens for the target are for the API, limited to its scopes
+// in them, if there are any.
+func (r *request) api(target *resource) bool {
+	it, known := r.resources[target.id]
+	return known && it.Scope == ""
+}
+
 // opened tells whether a token for the target opens all of it, whichever scopes
 // the client asks for: a resource with a scope of its own.
 func (r *request) opened(target *resource) bool {
@@ -111,11 +118,15 @@ func (r *request) scopesToAllow(target *resource) []string {
 		return supported
 	}
 	asked := strings.Fields(within(r.params.scopes(), supported))
-	// A client that asks for no scope of the API gets all of it. A grant that names
-	// no resource is of a login to the API, as all of them were once; any other one
-	// has to name the API.
-	if len(asked) == 0 && (len(r.grant.Resources) > 0 || slices.ContainsFunc(r.requested, r.opened)) {
-		return []string{wholeAPI}
+	named := len(r.grant.Resources) > 0 || slices.ContainsFunc(r.requested, r.opened)
+	if !r.api(target) || !named || slices.ContainsFunc(asked, func(it string) bool { return slices.Contains(apiScopes, it) }) {
+		return asked
+	}
+	// A token for the API without any of its scopes opens all of it. A grant that
+	// names no resource is of a login to the API, as all of them were once; any
+	// other one has to name the API.
+	if len(asked) == 0 || r.grant.Resources[target.id] == "" {
+		return append(asked, wholeAPI)
 	}
 	return asked
 }

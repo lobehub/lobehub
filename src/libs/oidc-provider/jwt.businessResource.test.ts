@@ -7,6 +7,7 @@ vi.mock('@/envs/auth', () => ({
     JWKS_KEY: JSON.stringify({
       keys: [{ alg: 'RS256', e: 'AQAB', kid: 'k', kty: 'RSA', n: 'n', use: 'sig' }],
     }),
+    OIDC_ENABLE_API_SCOPES: true,
   },
 }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
@@ -92,6 +93,8 @@ describe('business resource tokens', () => {
     ]);
     expect(named(['openid'], 'urn:lobehub:chat')).toEqual(['openid']);
     expect(named(['openid'], undefined)).toEqual(['openid']);
+    // A scope of the endpoint says nothing about a token for something else.
+    expect(named(['openid', 'mcp'], 'urn:lobehub:chat')).toEqual(['openid']);
   });
 
   it('name all of the API where the user could think of the MCP endpoint only', () => {

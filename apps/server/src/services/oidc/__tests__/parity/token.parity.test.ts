@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { expect } from 'vitest';
 
 import type { Browser, RequestOptions } from './browser';
 import { codeOf, insertAccessToken, insertApp, redeem, refresh, signIn, tokensOf } from './flows';
@@ -203,6 +204,9 @@ const scenarios: Record<string, Scenario> = {
     await token({ scope: 'agent:read model:read' });
     await token({ scope: 'agent:read openid' });
     await token({ resource: 'https://evil.test/', scope: 'agent:read' });
+    // Nobody consents to what this token does, so its scopes limit it at the MCP endpoint, too.
+    const { body } = await token({ resource: `${APP_URL}/mcp`, scope: 'agent:read' });
+    expect(body).toMatchObject({ scope: 'agent:read' });
     await pool.query('UPDATE oidc_clients SET user_id = NULL');
     await token({ scope: 'agent:read' });
   },

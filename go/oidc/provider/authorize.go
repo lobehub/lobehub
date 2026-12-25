@@ -340,8 +340,19 @@ func (r *request) checkChallenge() error {
 }
 
 func (r *request) useResources() (err error) {
-	r.requested, err = r.targets()
-	return err
+	if r.requested, err = r.targets(); err != nil {
+		return err
+	}
+	// An authorization has to ask for something, or the user consents and is
+	// refused. A client that names nothing it could get means the resource (RFC
+	// 6749, section 3.3).
+	for _, target := range r.requested {
+		asked := r.params.scopes()
+		if r.opened(target) && len(r.knownScopes()) == 0 && within(asked, strings.Fields(target.scope)) == "" {
+			r.params["scope"] = strings.Join(append(asked, target.scope), " ")
+		}
+	}
+	return nil
 }
 
 func (r *request) checkMaxAge() error {

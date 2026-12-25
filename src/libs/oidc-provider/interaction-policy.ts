@@ -1,9 +1,9 @@
-import { isDesktopOidcClient } from '@lobechat/const';
+import { isDesktopOidcClient, isOAuthApiScope } from '@lobechat/const';
 import debug from 'debug';
 import { interactionPolicy, type KoaContextWithOIDC } from 'oidc-provider';
 
 import { needsWebSessionLogin } from './acceptanceReview';
-import { isOpened, WHOLE_API_SCOPE } from './businessResources';
+import { isApi, isOpened, WHOLE_API_SCOPE } from './businessResources';
 
 const { base, Check } = interactionPolicy;
 const log = debug('lobe-oidc:interaction-policy');
@@ -29,18 +29,19 @@ export const needsDesktopConfirmation = (
  * otherwise the client could get it silently. `go/oidc/provider/prompts.go` has the same rule.
  *
  * - A resource with a scope of its own, such as the MCP endpoint, always needs that scope.
- * - A client that asks for no scope of the API gets all of it. A grant that names no resource is of
- *   a login to the API, as all of them were once; any other one has to name the API.
+ * - A token for the API without any of its scopes opens all of it. A grant that names no resource is
+ *   of a login to the API, as all of them were once; any other one has to name the API.
  */
 const missingResourceScopes = ({ oidc }: KoaContextWithOIDC) => {
   const requested = Object.entries(oidc.resourceServers ?? {});
-  const namesResources =
-    Object.keys(oidc.grant!.resources ?? {}).length > 0 || requested.some(([it]) => isOpened(it));
+  const granted = oidc.grant!.resources ?? {};
+  const namesResources = Object.keys(granted).length > 0 || requested.some(([it]) => isOpened(it));
 
   const needed = (indicator: string, scopes: Set<string>) => {
     if (isOpened(indicator)) return [...scopes];
     const asked = [...oidc.requestParamScopes].filter((it) => scopes.has(it));
-    return asked.length === 0 && namesResources ? [WHOLE_API_SCOPE] : asked;
+    if (!isApi(indicator) || !namesResources || asked.some(isOAuthApiScope)) return asked;
+    return asked.length === 0 || !granted[indicator] ? [...asked, WHOLE_API_SCOPE] : asked;
   };
 
   const missing: Record<string, string[]> = {};

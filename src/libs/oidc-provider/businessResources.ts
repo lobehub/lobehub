@@ -8,12 +8,14 @@ import {
 import { API_V1_PATH } from './discovery-metadata';
 import { oidcIssuerOrigin } from './issuer';
 import { MCP_PATH, mcpResourceServer } from './mcpEndpoint';
-import { oauthTokenApiScopes } from './openPlatform';
+import { getOpenPlatformFlags, oauthTokenApiScopes } from './openPlatform';
+
+export const API_AUDIENCE = 'urn:lobehub:chat';
 
 /** The scope in a grant that allows all of LobeHub's API. */
 export const WHOLE_API_SCOPE = 'read';
 
-/** What the consent page calls that. Clients cannot ask for it. */
+/** What the consent page calls that. */
 const WHOLE_API_CONSENT_SCOPE = 'api';
 
 const isUnder = (pathname: string, base: string) =>
@@ -57,6 +59,10 @@ export const businessResourceFor = (indicator: string): BusinessResourceServer |
 /** Whether a token for it opens all of it, whichever scopes the client asks for. */
 export const isOpened = (indicator: string) => !!businessResourceFor(indicator)?.scope;
 
+/** Whether tokens for it are for the API, limited to its scopes in them, if there are any. */
+export const isApi = (indicator: string) =>
+  indicator === API_AUDIENCE || (!!businessResourceFor(indicator) && !isOpened(indicator));
+
 /**
  * The origin under which the client that asked this host knows the REST API. A client only trusts
  * metadata of the address it has used. Hosts that are not registered get the deployment's own.
@@ -94,9 +100,12 @@ export interface ConsentRequest {
   scopes: string[];
 }
 
+const scopesOf = ({ consentScopes, scope }: BusinessResourceServer): string[] =>
+  consentScopes ?? scope?.split(' ') ?? [];
+
 /**
  * What the consent page lists: the scopes the client asks for, and what a token for the requested
- * resources can do in any case.
+ * resources can do in any case. A scope of a resource that the request is not for says nothing.
  *
  * All of the API is only named where the user could take the request for one about the MCP endpoint
  * alone: when it is for both, or for the API after a consent to the endpoint.
@@ -110,19 +119,20 @@ export const consentScopesFor = ({
   const indicators = [resource].flat().filter((it): it is string => typeof it === 'string');
   const implied = indicators.flatMap((indicator) => {
     const it = businessResourceFor(indicator);
-    return it?.consentScopes ?? it?.scope?.split(' ') ?? [];
+    return it ? scopesOf(it) : [];
   });
 
-  const others = indicators.filter((it) => !isOpened(it));
   const besidesMcp =
-    (others.length > 0 && others.length < indicators.length) ||
-    others.some((it) => missing[it]?.includes(WHOLE_API_SCOPE));
+    indicators.some(isOpened) || indicators.some((it) => missing[it]?.includes(WHOLE_API_SCOPE));
   const isUnlimited = !oauthTokenApiScopes({
     clientCredentials: false,
     clientId,
-    scope: scopes.join(' '),
+    scope: getOpenPlatformFlags().apiScopes ? scopes.join(' ') : undefined,
   });
-  if (besidesMcp && isUnlimited) implied.push(WHOLE_API_CONSENT_SCOPE);
+  if (indicators.some(isApi) && besidesMcp && isUnlimited) implied.push(WHOLE_API_CONSENT_SCOPE);
 
-  return [...new Set([...scopes, ...implied])];
+  const elsewhere = new Set(
+    Object.values(resourceServers()).flatMap((it) => (it.scope ? scopesOf(it) : [])),
+  );
+  return [...new Set([...scopes.filter((it) => !elsewhere.has(it)), ...implied])];
 };

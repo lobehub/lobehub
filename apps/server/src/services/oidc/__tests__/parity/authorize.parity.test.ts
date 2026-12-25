@@ -211,6 +211,43 @@ const scenarios: Record<string, Scenario> = {
     codeOf(await answerPages(b, asked));
     codeOf(await b.send(`${both}&prompt=none`));
   },
+  'an app with scopes at the API after the MCP endpoint': async ({ browser, pool }) => {
+    await insertApp(pool);
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const api = { ...app, scope: 'openid' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+
+    const b = browser('user_a');
+    codeOf(await signIn(b, mcp));
+    const asked = await b.send(authorizeUrl(api));
+    const { body } = await b.send(`/oidc/interaction/${interactionOf(asked)}`);
+    expect(body).toMatchObject({ scopes: ['openid', 'api'] });
+    codeOf(await answerPages(b, asked));
+    for (const it of [api, mcp]) codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+
+    // The other way round, the login to the API stays as it is.
+    const other = browser('user_b');
+    codeOf(await signIn(other, api));
+    codeOf(await signIn(other, mcp));
+    codeOf(await other.send(authorizeUrl({ ...api, prompt: 'none' })));
+  },
+  // The page must not name the endpoint for a token that does not work there.
+  'a scope of the MCP endpoint at the API': async ({ browser }) => {
+    const b = browser('user_a');
+    const uid = interactionOf(
+      await goOn(b, await b.send(authorizeUrl({ ...UNLIMITED, scope: 'openid mcp' }))),
+    )!;
+    const { body } = await b.send(`/oidc/interaction/${uid}`);
+    expect(body).toMatchObject({ scopes: ['openid'] });
+  },
+  'the MCP endpoint without a scope that exists': async ({ browser }) => {
+    const b = browser('user_a');
+    for (const scope of [undefined, 'offline_access', 'other']) {
+      const it = { ...UNLIMITED, resource: `${APP_URL}/mcp`, scope };
+      codeOf(await signIn(b, { ...it, prompt: 'login' }));
+      codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+    }
+  },
   // Its token is limited to the scopes of the API in it, and not at all without any.
   'the API, silently, after a part of it': async ({ browser }) => {
     const b = browser('user_a');
