@@ -297,9 +297,18 @@ func (r *request) identified(client *clients.Client) error {
 // checkEntry refuses an app that has to use the service's own domain. Its owner
 // was never told the address of the main service, so no login gets lost.
 func (r *request) checkEntry() error {
+	if r.client.CreatedAt.IsZero() {
+		return nil
+	}
+	return r.checkAge(r.client.CreatedAt)
+}
+
+// checkAge does so for an app of that age, which may not exist yet. What counts
+// is where the app asked: its user enters the code of a device in LobeHub.
+func (r *request) checkAge(createdAt time.Time) error {
 	public := r.config.Deployment.PublicURL
 	limit := r.r.Header.Get(AppsBeforeHeader)
-	if !r.entry.Forwarded || public == nil || limit == "" || r.client.CreatedAt.IsZero() {
+	if public == nil || limit == "" || !grantEntry(r.entry, r.deviceCode).Forwarded {
 		return nil
 	}
 	before, err := time.Parse(time.RFC3339, limit)
@@ -307,7 +316,7 @@ func (r *request) checkEntry() error {
 		slog.ErrorContext(r.r.Context(), "a header of the main service is not valid", "header", AppsBeforeHeader, "error", err)
 		return nil
 	}
-	if r.client.CreatedAt.Before(before) {
+	if createdAt.Before(before) {
 		return nil
 	}
 	return protocolError("unauthorized_client", "this app has to use the issuer "+clients.Origin(public))

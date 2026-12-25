@@ -151,8 +151,9 @@ export const oauthAppRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       const { app, secret } = await ctx.oauthApps.create(input);
+      const issuerOf = await oauthAppIssuers();
 
-      return { ...app, clientSecret: secret };
+      return { ...app, clientSecret: secret, issuer: issuerOf(app.createdAt) };
     }),
 
   /**

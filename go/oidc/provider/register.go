@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/lobehub/lobehub/go/oidc/clients"
@@ -99,6 +100,10 @@ func (r *request) createClient(given clients.Metadata) error {
 	}
 	if !found {
 		return invalidToken("initial access token not found")
+	}
+	// The token can be older than the rule, and its owner was shown this address.
+	if err := r.checkAge(time.Now()); err != nil {
+		return err
 	}
 
 	given["client_id"] = "lcd_" + random(18)

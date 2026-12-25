@@ -99,7 +99,9 @@ export interface ConnectorOAuthIdentityConfig {
 /**
  * The issuer that new OAuth apps use in place of `<APP_URL>/oidc`: their owners
  * are shown it, and the OIDC service refuses them at the other one. Apps created
- * before `since` can use either, and are still shown `<APP_URL>/oidc`.
+ * before `since` can use either, and are still shown `<APP_URL>/oidc`. Set `since`
+ * to the current time whenever this is switched on again: the apps created while
+ * it was off were shown the old one.
  */
 export interface OAuthAppIssuerConfig {
   enabled: boolean;
