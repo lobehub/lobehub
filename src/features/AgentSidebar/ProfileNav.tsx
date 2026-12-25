@@ -1,6 +1,7 @@
 'use client';
 
 import { Flexbox, Text } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import type { LucideIcon } from 'lucide-react';
 import {
   ChartColumnBigIcon,
@@ -18,7 +19,6 @@ import {
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UserRoundIcon,
   UsersIcon,
   WebhookIcon,
@@ -62,7 +62,7 @@ const TAB_ICONS: Record<BuiltinAgentProfileTab, LucideIcon> = {
   'profile': UserRoundIcon,
   'self-evolving': DnaIcon,
   'share': Share2Icon,
-  'skills': SparklesIcon,
+  'skills': SkillsIcon,
   'statistics': ChartColumnBigIcon,
   'tools': WrenchIcon,
   'webhook': WebhookIcon,
