@@ -1,3 +1,4 @@
+import { uuid } from '@lobechat/utils';
 import { useEffect } from 'react';
 
 import { useCacheScope } from '@/libs/swr/useCacheScope';
@@ -43,7 +44,7 @@ export function useRecoverClientMcpSteps() {
             op.context.topicId === context.topicId && ['running', 'pending'].includes(op.status),
         );
         if (active) continue;
-        const owner = crypto.randomUUID();
+        const owner = uuid();
         const scopedClient = createWorkspaceLambdaClient(step.workspaceId ?? null);
         const claim = await scopedClient.mcpElicitation.leaseClientStep.mutate({
           operationId: step.operationId,
