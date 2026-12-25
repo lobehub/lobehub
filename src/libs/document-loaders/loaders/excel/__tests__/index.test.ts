@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { type CellValue, Workbook } from 'exceljs';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ChunkingLoader } from '../../index';
@@ -61,14 +62,21 @@ describe('ExcelLoader', () => {
     const sheet = workbook.addWorksheet('Tickets');
     sheet.addRow(['Ticket', 'Title']);
     sheet.addRow([
-      { hyperlink: 'https://example.com/1234', text: 1234 },
+      { hyperlink: 'https://example.com/1234', text: '1234' },
       {
         hyperlink: 'https://example.com/docs',
         text: { richText: [{ text: 'Login ' }, { font: { bold: true }, text: 'broken' }] },
       },
     ] as unknown as CellValue[]);
 
-    const chunks = await ExcelLoader(new Blob([Buffer.from(await workbook.xlsx.writeBuffer())]));
+    // exceljs writes every linked value as a string, Excel keeps a linked number numeric.
+    const files = unzipSync(new Uint8Array(await workbook.xlsx.writeBuffer()));
+    const path = 'xl/worksheets/sheet1.xml';
+    const xml = strFromU8(files[path]).replace(/<c r="A2" t="s"><v>\d+/, '<c r="A2"><v>1234');
+    expect(xml).toContain('<c r="A2"><v>1234</v></c>');
+    files[path] = strToU8(xml);
+
+    const chunks = await ExcelLoader(new Blob([Buffer.from(zipSync(files))]));
 
     expect(chunks.map((chunk) => chunk.pageContent)).toEqual(['Ticket: 1234\nTitle: Login broken']);
   });
