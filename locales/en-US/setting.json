@@ -775,6 +775,7 @@
   "devices.health.cpu": "CPU",
   "devices.health.cpuCores_one": "CPU · {{count}} core",
   "devices.health.cpuCores_other": "CPU · {{count}} cores",
+  "devices.health.disk": "Disk",
   "devices.health.empty": "No health data yet. It starts recording once this device runs the latest LobeHub desktop app or CLI.",
   "devices.health.error": "Couldn't load health data",
   "devices.health.level.critical": "Critical",

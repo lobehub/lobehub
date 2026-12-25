@@ -775,6 +775,7 @@
   "devices.health.cpu": "CPU",
   "devices.health.cpuCores_one": "CPU · {{count}} 核",
   "devices.health.cpuCores_other": "CPU · {{count}} 核",
+  "devices.health.disk": "磁盘",
   "devices.health.empty": "暂无运行数据。设备运行最新版 LobeHub 桌面端或 CLI 后开始记录。",
   "devices.health.error": "运行状况加载失败",
   "devices.health.level.critical": "过高",

@@ -1149,6 +1149,7 @@ export default {
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
   'devices.health.cpu': 'CPU',
+  'devices.health.disk': 'Disk',
   'devices.health.error': "Couldn't load health data",
   'devices.health.loading': 'Loading health data…',
   'devices.health.retry': 'Retry',
