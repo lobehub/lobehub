@@ -24,12 +24,14 @@ import { type PartialDeep } from 'type-fest';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import {
-  type AgentModelDefaults,
   getPersonalAgentDefaults,
-  getWorkspaceAgentDefaults,
   type PersonalAgentDefaults,
 } from '@/business/server/agentDefaults';
 import { listPlatformAgents } from '@/business/server/platformAgents';
+import {
+  getWorkspaceAgentDefaults,
+  type WorkspaceAgentDefaults,
+} from '@/business/server/workspaceAgentDefaults';
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
@@ -66,7 +68,7 @@ import { type UpdateAgentResult } from './type';
 interface DefaultAgentConfigLayers {
   accountDefault?: PersonalAgentDefaults;
   userDefault?: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>;
-  workspaceDefault?: AgentModelDefaults;
+  workspaceDefault?: WorkspaceAgentDefaults;
 }
 
 const log = debug('lobe-agent:service');

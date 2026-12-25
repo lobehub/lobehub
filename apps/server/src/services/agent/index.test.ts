@@ -25,6 +25,9 @@ vi.mock('@/business/agent-share', () => ({
 
 vi.mock('@/business/server/agentDefaults', () => ({
   getPersonalAgentDefaults: vi.fn(),
+}));
+
+vi.mock('@/business/server/workspaceAgentDefaults', () => ({
   getWorkspaceAgentDefaults: vi.fn(),
 }));
 

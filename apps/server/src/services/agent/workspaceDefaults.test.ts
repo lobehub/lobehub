@@ -2,10 +2,8 @@
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  getPersonalAgentDefaults,
-  getWorkspaceAgentDefaults,
-} from '@/business/server/agentDefaults';
+import { getPersonalAgentDefaults } from '@/business/server/agentDefaults';
+import { getWorkspaceAgentDefaults } from '@/business/server/workspaceAgentDefaults';
 import { UserModel } from '@/database/models/user';
 import { mergeAgentDefaultConfig } from '@/database/utils/agentConfig';
 import { parseAgentConfig } from '@/server/globalConfig/parseDefaultAgent';
@@ -14,6 +12,9 @@ import { AgentService } from './index';
 
 vi.mock('@/business/server/agentDefaults', () => ({
   getPersonalAgentDefaults: vi.fn(),
+}));
+
+vi.mock('@/business/server/workspaceAgentDefaults', () => ({
   getWorkspaceAgentDefaults: vi.fn(),
 }));
 

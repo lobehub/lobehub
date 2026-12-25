@@ -25,6 +25,8 @@ vi.mock('@lobechat/builtin-skills', () => ({
 vi.mock('@/business/agent-share', () => ({ AGENT_SHARE_ALLOWED_PROVIDERS: undefined }));
 vi.mock('@/business/server/agentDefaults', () => ({
   getPersonalAgentDefaults: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@/business/server/workspaceAgentDefaults', () => ({
   getWorkspaceAgentDefaults: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/server/globalConfig', () => ({
