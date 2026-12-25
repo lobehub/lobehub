@@ -11,6 +11,7 @@ import {
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
+import { resolveHeteroBrainRoute } from '@/business/server/heteroBrainRoute';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
   createAgentStateManager,
@@ -22,6 +23,7 @@ import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
+import { dispatchBrainHandRun } from './brainHand';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
 import { recordHeteroDeviceRoute } from './deviceRoute';
@@ -539,46 +541,81 @@ const dispatchHeteroAgentImpl = async (
       prepared,
     };
     let failure: ExecAgentResult | undefined;
-    switch (heteroPlan.kind) {
-      case 'sandbox': {
-        failure = await traceHeteroStage('sandbox_spawn', () =>
-          spawnInCloudSandbox(deps, run, {
-            deviceAccessDenied,
-            disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
-            heteroType,
-            prepared,
-          }),
-        );
-        break;
-      }
-      case 'device-wakeable': {
-        // Wakes the device and dispatches after the response, once it is
-        // online (or when the wait times out, through the offline handling).
-        failure = await traceHeteroStage('waking_device_dispatch', () =>
-          dispatchToWakingCliDevice(deps, run, {
-            ...cliDispatchParams,
-            device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
-            heteroPlan,
-          }),
-        );
-        break;
-      }
-      case 'device': {
-        // Behind `agent_deferred_hetero_dispatch` a plain chat send answers
-        // now and the device steps run after the response.
-        if (await deferDispatchPromise) {
-          deferCliDeviceDispatch(deps, run, { ...cliDispatchParams, heteroPlan });
+    // Brain-Hand separation (Claude Code): when the deployment assigns an
+    // isolated hidden Brain node, dispatch locked-down Claude Code to the Brain
+    // and route file/shell operations to the user's selected Hand (`heteroPlan`)
+    // via `lobe_cc` MCP tools.
+    const brainRoute =
+      heteroType === 'claude-code' && !callerToolsRequested && !shareGate
+        ? await traceHeteroStage('resolve_brain_route', () =>
+            resolveHeteroBrainRoute({
+              ...(prepared.topic?.metadata?.heteroRunAccount?.accountId && {
+                accountId: prepared.topic.metadata.heteroRunAccount.accountId,
+              }),
+              agentId: resolvedAgentId,
+              agentType: heteroType,
+              ...(cliDeviceId && { handDeviceId: cliDeviceId }),
+              operationId,
+              userId: deps.userId,
+              ...(deps.workspaceId && { workspaceId: deps.workspaceId }),
+            }),
+          )
+        : undefined;
+
+    if (brainRoute) {
+      failure = await traceHeteroStage('brain_hand_dispatch', () =>
+        dispatchBrainHandRun(deps, run, {
+          agentConfig,
+          appContext,
+          brainRoute,
+          cliDeviceWorkspaceId,
+          handPlan: heteroPlan,
+          heteroType,
+          prepared,
+        }),
+      );
+    } else {
+      switch (heteroPlan.kind) {
+        case 'sandbox': {
+          failure = await traceHeteroStage('sandbox_spawn', () =>
+            spawnInCloudSandbox(deps, run, {
+              deviceAccessDenied,
+              disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+              heteroType,
+              prepared,
+            }),
+          );
           break;
         }
-        failure = await traceHeteroStage('device_dispatch', () =>
-          dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
-        );
-        break;
-      }
-      default: {
-        failure = await traceHeteroStage('device_dispatch', () =>
-          dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
-        );
+        case 'device-wakeable': {
+          // Wakes the device and dispatches after the response, once it is
+          // online (or when the wait times out, through the offline handling).
+          failure = await traceHeteroStage('waking_device_dispatch', () =>
+            dispatchToWakingCliDevice(deps, run, {
+              ...cliDispatchParams,
+              device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
+              heteroPlan,
+            }),
+          );
+          break;
+        }
+        case 'device': {
+          // Behind `agent_deferred_hetero_dispatch` a plain chat send answers
+          // now and the device steps run after the response.
+          if (await deferDispatchPromise) {
+            deferCliDeviceDispatch(deps, run, { ...cliDispatchParams, heteroPlan });
+            break;
+          }
+          failure = await traceHeteroStage('device_dispatch', () =>
+            dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
+          );
+          break;
+        }
+        default: {
+          failure = await traceHeteroStage('device_dispatch', () =>
+            dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
+          );
+        }
       }
     }
     if (failure) return failure;

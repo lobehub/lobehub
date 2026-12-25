@@ -37,6 +37,14 @@ import { prepareCompletionReply } from './completionWatch';
 export interface GatewayHandlerContext {
   /** Present when `LOBEHUB_DEVICE_ACTIVITY_COMMAND` reports this device's work. */
   activity?: ActivityReporter;
+  /**
+   * Hidden coding-plan Brain node lockdown (`LOBEHUB_BRAIN_ONLY=1`): refuses
+   * `exec_session_open` (`lh device exec`), interactive terminals, tunnels, file
+   * browsing, and non-hand-proxy agent runs. Only locked-down Brain-Hand Claude
+   * Code runs, cancellation (`cancelHeteroTask`), CLI maintenance, and credential
+   * RPCs are permitted.
+   */
+  brainOnly?: boolean;
   /** Present when an `agent-browser` binary enabled the browser tool on this device. */
   browser?: Awaited<ReturnType<typeof resolveBrowserDevice>>;
   /** Present when `--auv` enabled Computer Use on this device. */
@@ -85,6 +93,20 @@ const MAINTENANCE_RPC_METHODS: ReadonlySet<string> = new Set([
   'restartCli',
 ]);
 
+/** RPCs permitted on a hidden Brain-only node (maintenance + server-managed credential/quota). */
+const BRAIN_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
+  ...MAINTENANCE_RPC_METHODS,
+  'checkAgentCredential',
+  'getClaudeCodeQuota',
+  'installAgentCredential',
+  'removeAgentCredential',
+]);
+
+const BRAIN_ONLY_TOOL_APIS: ReadonlySet<string> = new Set(['cancelHeteroTask']);
+
+const BRAIN_ONLY_REFUSAL =
+  'This node is a platform-managed coding-plan Brain; direct terminal, file, exec, and unlocked agent operations are disabled.';
+
 /**
  * How long after its last tool call a conversation may still count on what this process keeps for
  * it: MCP sessions with their state, output of finished commands, operation scopes. As long as
@@ -102,6 +124,7 @@ export function bindGatewayClientHandlers(
 ) {
   const {
     activity,
+    brainOnly,
     browser,
     computerUse,
     deps,
@@ -145,6 +168,14 @@ export function bindGatewayClientHandlers(
     const startedAt = performance.now();
     const dispatch = async () => {
       const type = toolCall.type ?? 'tool';
+      if (brainOnly && (type !== 'tool' || !BRAIN_ONLY_TOOL_APIS.has(toolCall.apiName))) {
+        return {
+          content: BRAIN_ONLY_REFUSAL,
+          error: BRAIN_ONLY_REFUSAL,
+          state: undefined,
+          success: false,
+        };
+      }
       if (
         externalOnly &&
         (type !== 'tool' ||
@@ -251,6 +282,14 @@ export function bindGatewayClientHandlers(
     if (isDaemonChild) appendLog(`[RPC] ${method} (${requestId})`);
     else info(`Received rpc_request: method=${method} (${requestId})`);
 
+    if (brainOnly && !BRAIN_ONLY_RPC_METHODS.has(method)) {
+      client.sendRpcResponse({
+        requestId,
+        result: { error: BRAIN_ONLY_REFUSAL, success: false },
+      });
+      return;
+    }
+
     if (externalOnly && !MAINTENANCE_RPC_METHODS.has(method)) {
       client.sendRpcResponse({
         requestId,
@@ -297,6 +336,15 @@ export function bindGatewayClientHandlers(
       endActivity?.();
       return;
     }
+    if (brainOnly && (request.agentType !== 'claude-code' || !request.handTools)) {
+      client.sendAgentRunAck({
+        operationId: request.operationId,
+        reason: BRAIN_ONLY_REFUSAL,
+        status: 'rejected',
+      });
+      endActivity?.();
+      return;
+    }
     try {
       const { serverUrl, token } = getAuth();
       // A managed computer has no login of a person's own; anywhere else the server takes that one.
@@ -324,6 +372,7 @@ export function bindGatewayClientHandlers(
             credentials,
             cwd: request.cwd,
             denyToolPermissions: request.denyToolPermissions,
+            handTools: request.handTools,
             imageList: request.imageList,
             jwt: request.jwt,
             operationId: request.operationId,
@@ -358,6 +407,10 @@ export function bindGatewayClientHandlers(
   client.on('exec_session_open', async (request: ExecSessionOpenMessage) => {
     recordRequest();
     // No relay socket is opened, so the requester sees the session never come up.
+    if (brainOnly) {
+      error(`Refused exec_session_open: ${BRAIN_ONLY_REFUSAL}`);
+      return;
+    }
     if (externalOnly) {
       error(`Refused exec_session_open: ${EXTERNAL_ONLY_REFUSAL}`);
       return;

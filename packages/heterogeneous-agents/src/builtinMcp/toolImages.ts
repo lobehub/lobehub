@@ -27,14 +27,34 @@ const downloadImage = async (url: string) => {
   return { bytes, mimeType };
 };
 
+export interface ToolImageInput {
+  /** Base64-encoded image bytes when already available without an HTTP fetch. */
+  data?: string;
+  mimeType?: string;
+  url?: string;
+}
+
+const decodeInlineImage = async (data: string, declaredMimeType?: string) => {
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.length === 0) throw new Error('empty image');
+  if (bytes.length > MAX_IMAGE_BYTES) throw new Error('image exceeds size limit');
+  const mimeType = (await inferImageMimeTypeFromBytes(bytes)) ?? declaredMimeType;
+  if (!mimeType || !SUPPORTED_IMAGE_TYPES.has(mimeType)) throw new Error('not a supported image');
+  return { bytes, mimeType };
+};
+
 /**
  * The pictures of a LobeHub tool result as MCP image blocks, in their order. One that cannot be
  * shown becomes a line of text instead, so the agent neither loses the others nor believes it
  * has seen it.
  */
-export const loadToolImages = async (images: { url: string }[]): Promise<McpContentBlock[]> => {
+export const loadToolImages = async (images: ToolImageInput[]): Promise<McpContentBlock[]> => {
   const downloads = await Promise.allSettled(
-    images.slice(0, MAX_IMAGES).map(({ url }) => downloadImage(url)),
+    images.slice(0, MAX_IMAGES).map((image) => {
+      if (image.data) return decodeInlineImage(image.data, image.mimeType);
+      if (image.url) return downloadImage(image.url);
+      return Promise.reject(new Error('missing image source'));
+    }),
   );
 
   let total = 0;

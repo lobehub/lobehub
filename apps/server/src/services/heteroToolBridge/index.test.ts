@@ -49,6 +49,47 @@ vi.mock('@lobechat/builtin-tools', () => ({
       },
       title: 'Knowledge Base',
     },
+    {
+      identifier: 'lobe-local-system',
+      manifest: {
+        api: [
+          {
+            description: 'Read a file',
+            humanIntervention: {
+              dynamic: { default: 'never', policy: 'required', type: 'pathScopeAudit' },
+            },
+            name: 'readFile',
+            parameters: {},
+          },
+          {
+            description: 'Run command',
+            humanIntervention: 'required',
+            name: 'runCommand',
+            parameters: {},
+          },
+        ],
+        identifier: 'lobe-local-system',
+        meta: { title: 'Local System' },
+      },
+      title: 'Local System',
+    },
+    {
+      identifier: 'lobe-cloud-sandbox',
+      manifest: {
+        api: [
+          { description: 'Read sandbox file', name: 'readFile', parameters: {} },
+          {
+            description: 'Delete files',
+            humanIntervention: 'always',
+            name: 'deleteFiles',
+            parameters: {},
+          },
+        ],
+        identifier: 'lobe-cloud-sandbox',
+        meta: { title: 'Cloud Sandbox' },
+      },
+      title: 'Cloud Sandbox',
+    },
   ],
 }));
 vi.mock('@/server/services/toolExecution/serverRuntimes', () => ({
@@ -515,5 +556,129 @@ describe('HeteroToolBridge.resolveRun', () => {
     await expect(HeteroToolBridge.resolveRun(dbWith([operation]), params)).resolves.toMatchObject({
       agentId: 'agt_1',
     });
+  });
+
+  it('reads authoritative heteroHand metadata from the operation row', async () => {
+    const resolved = await HeteroToolBridge.resolveRun(
+      dbWith([
+        {
+          ...operation,
+          metadata: {
+            heteroHand: {
+              deviceId: 'dev_hand_1',
+              localSandbox: true,
+              mode: 'local-system',
+              workingDirectory: '/Users/dev/repo',
+            },
+          },
+        },
+      ]),
+      { operationId: 'op_1', userId: 'u_1' },
+    );
+    expect(resolved.hand).toEqual({
+      deviceId: 'dev_hand_1',
+      localSandbox: true,
+      mode: 'local-system',
+      workingDirectory: '/Users/dev/repo',
+    });
+  });
+});
+
+describe('HeteroToolBridge Brain-Hand execution', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.executeTool.mockResolvedValue({ content: 'ok', success: true });
+    mocks.getAgentVisibility.mockResolvedValue('private');
+    mocks.getAgentToolPolicy.mockResolvedValue({ chatConfig: {}, plugins: [] });
+    mocks.resolveRunSettings.mockResolvedValue({
+      globalMemoryEnabled: true,
+      uninstalledBuiltinIds: [],
+    });
+  });
+
+  it('keeps local-system and cloud-sandbox forbidden when the run has no hand target', async () => {
+    await expect(
+      bridge().exec({
+        api: 'readFile',
+        arguments: { path: '/etc/hosts' },
+        identifier: 'lobe-local-system',
+      }),
+    ).rejects.toThrow('not available');
+    await expect(
+      bridge().exec({
+        api: 'readFile',
+        arguments: { path: '/workspace/a.txt' },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).rejects.toThrow('not available');
+  });
+
+  it('authorizes local-system hand APIs with the server-recorded device and cwd, and still blocks cloud-sandbox', async () => {
+    const handBridge = new HeteroToolBridge({} as any, {
+      ...run,
+      hand: {
+        deviceId: 'dev_mac_1',
+        localSandbox: true,
+        localSandboxNetwork: false,
+        mode: 'local-system',
+        workingDirectory: '/Users/alice/app',
+      },
+    });
+
+    const result = await handBridge.exec({
+      api: 'runCommand',
+      arguments: { command: 'ls', description: 'List files' },
+      identifier: 'lobe-local-system',
+    });
+    expect(result).toEqual({ content: 'ok', success: true });
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ apiName: 'runCommand', identifier: 'lobe-local-system' }),
+      expect.objectContaining({
+        activeDeviceId: 'dev_mac_1',
+        activeDeviceScope: 'personal',
+        localSandbox: true,
+        localSandboxNetwork: false,
+        workingDirectory: '/Users/alice/app',
+      }),
+    );
+
+    await expect(
+      handBridge.exec({
+        api: 'readFile',
+        arguments: { path: '/workspace/a' },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).rejects.toThrow('not available');
+  });
+
+  it('authorizes cloud-sandbox hand APIs but keeps deleteFiles and local-system blocked', async () => {
+    const sandboxBridge = new HeteroToolBridge({} as any, {
+      ...run,
+      hand: { mode: 'cloud-sandbox' },
+    });
+
+    await expect(
+      sandboxBridge.exec({
+        api: 'readFile',
+        arguments: { path: '/workspace/main.py' },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).resolves.toEqual({ content: 'ok', success: true });
+
+    await expect(
+      sandboxBridge.exec({
+        api: 'deleteFiles',
+        arguments: { paths: ['/workspace/main.py'] },
+        identifier: 'lobe-cloud-sandbox',
+      }),
+    ).rejects.toThrow('not available');
+
+    await expect(
+      sandboxBridge.exec({
+        api: 'readFile',
+        arguments: { path: '/etc/hosts' },
+        identifier: 'lobe-local-system',
+      }),
+    ).rejects.toThrow('not available');
   });
 });

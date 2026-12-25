@@ -10,6 +10,7 @@ import { toRunningDisplayNameKey } from './constants';
 import {
   areWorkflowToolsComplete,
   formatReasoningDuration,
+  getBuiltinApiLabel,
   getToolDisplayName,
   getWorkflowStreamingHeadlineState,
   getWorkflowSummaryText,
@@ -221,6 +222,43 @@ describe('tool display names', () => {
       return !running || running === copy[key];
     });
     expect(missing).toEqual([]);
+  });
+
+  it('uses friendly labels for Brain-Hand MCP proxy tool names', () => {
+    expect(getToolDisplayName('mcp__lobe_cc__read_file')).toBe('Read a file');
+    expect(getToolDisplayName('mcp__lobe_cc__read_file', { isRunning: true })).toBe(
+      'Reading a file',
+    );
+    expect(getToolDisplayName('mcp__lobe_cc__edit_file')).toBe('Edited a file');
+    expect(getToolDisplayName('mcp__lobe_cc__write_file')).toBe('Wrote a file');
+    expect(getToolDisplayName('mcp__lobe_cc__run_command')).toBe('Ran a command');
+    expect(getToolDisplayName('mcp__lobe_cc__export_file')).toBe('Exported file');
+    expect(getToolDisplayName('mcp__lobe_cc__export_file', { isRunning: true })).toBe(
+      'Exporting file',
+    );
+    const mockTranslate = (key: string) =>
+      ({
+        'builtins.claude-code.apiName.Bash': 'Run command',
+        'builtins.claude-code.apiName.Edit': 'Edit file',
+        'builtins.claude-code.apiName.Read': 'Read file',
+        'builtins.claude-code.apiName.Write': 'Write file',
+        'builtins.lobe-cloud-sandbox.apiName.exportFile': 'Export file',
+      })[key] ?? '';
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__read_file', 'settled'),
+    ).toBe('Read file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__edit_file', 'settled'),
+    ).toBe('Edit file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__run_command', 'settled'),
+    ).toBe('Run command');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__write_file', 'settled'),
+    ).toBe('Write file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__export_file', 'settled'),
+    ).toBe('Export file');
   });
 
   it('leaves unknown MCP tools on the title-case fallback', () => {

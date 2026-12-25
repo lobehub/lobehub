@@ -5,6 +5,7 @@ import type {
   DeviceMetricSample,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -442,6 +443,13 @@ export interface AgentRunRequestMessage {
    * run on the agent owner's machine). An older `lh` ignores it.
    */
   denyToolPermissions?: boolean;
+  /**
+   * Brain-hand execution mode: strips Claude Code's native local tools and host
+   * settings and mounts direct Hand MCP tools on `lobe_cc` routed to the chosen
+   * Hand execution environment. Only sent to clients advertising
+   * `hetero-hand-proxy-v1`.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
