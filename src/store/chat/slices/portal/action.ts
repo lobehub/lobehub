@@ -525,6 +525,15 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ ...params, type: PortalViewType.MemoryDetail });
   };
 
+  /** One of an agent's own skills; the view finds its owner when `agentId` is unknown. */
+  openSkillDetail = (skillId: string, agentId?: string): void => {
+    this.#get().pushPortalView({
+      ...(agentId ? { agentId } : {}),
+      skillId,
+      type: PortalViewType.SkillDetail,
+    });
+  };
+
   openFilePreview = (file: PortalFile, options?: { sourceTopicId?: string }): void => {
     this.#get().pushPortalView({
       file,
