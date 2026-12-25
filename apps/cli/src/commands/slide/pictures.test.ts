@@ -63,6 +63,15 @@ describe('uploadPictures', () => {
     );
   });
 
+  it('skips what is commented out', async () => {
+    const html = '<!-- <img src="gone.png"> <style>p{background:url(gone.png)}</style> -->';
+    expect(await uploadPictures(`${html}<img src="logo.png">`, folder, upload)).toBe(
+      `${html}<img src="file_logo">`,
+    );
+    const css = '/* background:url(gone.png) */ p{color:red}';
+    expect(await uploadPictures(css, folder, upload, 'css')).toBe(css);
+  });
+
   it('takes absolute paths', async () => {
     const file = path.join(folder, 'logo.png');
     expect(await uploadPictures(`<img src="${file}">`, os.tmpdir(), upload)).toBe(
@@ -132,6 +141,17 @@ describe('readPage', () => {
     );
     expect(await readPage(path.join(folder, 'page.html'), upload)).toBe(
       '<link rel="icon" href="logo.png"><style>.a{background:url(file_bg)}</style><link rel="stylesheet" href="https://fonts.example.com/a.css"><p>Hi</p>',
+    );
+  });
+
+  it('takes links without quotes, and skips those commented out', async () => {
+    fs.writeFileSync(path.join(folder, 'theme.css'), 'p{color:red}');
+    fs.writeFileSync(
+      path.join(folder, 'page.html'),
+      '<!-- <link rel="stylesheet" href="gone.css"> --><link rel=stylesheet href=theme.css>',
+    );
+    expect(await readPage(path.join(folder, 'page.html'), upload)).toBe(
+      '<!-- <link rel="stylesheet" href="gone.css"> --><style>p{color:red}</style>',
     );
   });
 

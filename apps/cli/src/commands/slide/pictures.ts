@@ -4,12 +4,13 @@ import path from 'node:path';
 /** Pictures PowerPoint files can hold; the server refuses others. */
 const PICTURE = /\.(?:gif|jpe?g|png|webp)$/i;
 
-/** A stylesheet of the page, or any tag. */
-const STYLE_OR_TAG =
-  /(<style\b[^>]*>)(.*?)(<\/style\s*>)|<([a-z][^\s/>]*)(?:[^"'>]|"[^"]*"|'[^']*')*>/gis;
+/** A comment, which is left alone, a stylesheet of the page, or any tag. */
+const PARTS =
+  /<!--.*?-->|(<style\b[^>]*>)(.*?)(<\/style\s*>)|<([a-z][^\s/>]*)(?:[^"'>]|"[^"]*"|'[^']*')*>/gis;
 /** One attribute after another, so that a `src=` inside of a value is none. */
 const ATTRIBUTE = /(\s)([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
-const CSS_PICTURE = /\burl\(\s*(["']?)(.*?)\1\s*\)/gi;
+/** A comment, which is left alone, or a picture. */
+const CSS_PICTURE = /\/\*.*?\*\/|\burl\(\s*(["']?)(.*?)\1\s*\)/gis;
 /** What a slide takes as it is (a file id, a reference inside the page) or refuses itself. */
 const NOT_LOCAL = /^(?:file_[\w-]+$|#|\/\/|[a-z][a-z\d+.-]+:|\{\{)/i;
 
@@ -38,7 +39,7 @@ type ChangePicture = (reference: string) => string | undefined;
 
 const mapCss = (css: string, change: ChangePicture) =>
   css.replaceAll(CSS_PICTURE, (match, _quote, reference) => {
-    const id = change(reference);
+    const id = reference && change(reference);
     return id ? `url(${id})` : match;
   });
 
@@ -49,8 +50,9 @@ const mapCss = (css: string, change: ChangePicture) =>
 const mapPictures = (text: string, markup: Markup, change: ChangePicture) =>
   markup === 'css'
     ? mapCss(text, change)
-    : text.replaceAll(STYLE_OR_TAG, (tag, open, css, close, tagName) => {
+    : text.replaceAll(PARTS, (tag, open, css, close, tagName) => {
         if (open) return `${open}${mapCss(css, change)}${close}`;
+        if (!tagName) return tag;
         return tag.replaceAll(ATTRIBUTE, (match, space, name, double, single, bare) => {
           const value: string = double ?? single ?? bare ?? '';
           if (name.toLowerCase() === 'style') {
@@ -133,7 +135,14 @@ export const uploadPicturesIn = async <T>(
   return Object.fromEntries(entries) as T;
 };
 
-const STYLESHEET = /<link\b[^>]*>/gi;
+const LINKS = /<!--.*?-->|<link\b(?:[^"'>]|"[^"]*"|'[^']*')*>/gis;
+
+const attributeOf = (tag: string, wanted: string): string | undefined => {
+  for (const [, , name, double, single, bare] of tag.matchAll(ATTRIBUTE)) {
+    if (name.toLowerCase() === wanted) return double ?? single ?? bare;
+  }
+  return undefined;
+};
 
 /**
  * A page of the deck from an HTML file, with the local stylesheets it links to written into it: a
@@ -146,10 +155,12 @@ export const readPage = async (filePath: string, upload: UploadPicture): Promise
 
   let page = '';
   let end = 0;
-  for (const link of html.matchAll(STYLESHEET)) {
+  for (const link of html.matchAll(LINKS)) {
     const [tag] = link;
-    const href = /\bhref\s*=\s*(["'])(.*?)\1/i.exec(tag)?.[2];
-    if (!/\brel\s*=\s*["']?stylesheet/i.test(tag) || !href || NOT_LOCAL.test(href)) continue;
+    if (tag.startsWith('<!--')) continue;
+    const href = attributeOf(tag, 'href');
+    const isStylesheet = /\bstylesheet\b/i.test(attributeOf(tag, 'rel') ?? '');
+    if (!isStylesheet || !href || NOT_LOCAL.test(href)) continue;
     const sheet = path.resolve(folder, href);
     const css = await fs.promises.readFile(sheet, 'utf8').catch(() => {
       throw new Error(`Stylesheet not found: ${sheet}`);
