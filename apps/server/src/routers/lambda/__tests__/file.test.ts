@@ -792,7 +792,7 @@ describe('fileRouter', () => {
         fileHash: 'test-hash',
         fileType: 'text/plain',
         id: 'settled-file-id',
-        metadata: {},
+        metadata: { refDefaulted: true },
         name: 'test.txt',
         parentId: null,
         size: 100,
