@@ -1,6 +1,7 @@
 import type { DeviceListItem } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 
+import { refreshManagedDeviceQuota } from '@/business/client/hooks/useManagedDeviceQuota';
 import { lambdaQuery } from '@/libs/trpc/client';
 
 import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
@@ -18,6 +19,7 @@ export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   const onQuotaAffectingSuccess = () => {
     void refreshDeviceList();
     void refreshOwnDeviceQuota();
+    void refreshManagedDeviceQuota();
   };
 
   // Workspace devices are self-or-owner-gated + workspace-scoped on the

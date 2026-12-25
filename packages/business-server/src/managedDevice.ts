@@ -1,5 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { ManagedDevicePhase } from '@lobechat/types';
+import type { ManagedDevicePhase, ManagedDeviceRuntimeInfo } from '@lobechat/types';
+
+export type { ManagedDeviceRuntimeInfo } from '@lobechat/types';
 
 /**
  * Managed cloud devices are devices the platform creates and runs in the
@@ -48,6 +50,14 @@ export interface ManagedDeviceProvider {
    * deployment may read this from its database.
    */
   isAvailable: () => Promise<boolean>;
+  /**
+   * Phases and configured specs of the caller's managed devices, keyed by
+   * `devices.deviceId`. Optional: when omitted, callers fall back to
+   * {@link listStates} for phases only.
+   */
+  listRuntimeInfo?: (
+    scope: ManagedDeviceScope,
+  ) => Promise<Record<string, ManagedDeviceRuntimeInfo>>;
   /** Phases of the caller's managed devices, keyed by `devices.deviceId`. */
   listStates: (scope: ManagedDeviceScope) => Promise<Record<string, ManagedDevicePhase>>;
   /**
