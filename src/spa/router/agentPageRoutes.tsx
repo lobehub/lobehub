@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router';
 
+import { BusinessAgentPageRoutes } from '@/business/client/BusinessAgentPageRoutes';
 import { agentDocumentRouteMeta } from '@/features/AgentDocumentPage/routeMeta';
 import { goalDetailRouteMeta } from '@/features/AgentGoals/routeMeta';
 import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
@@ -51,6 +52,7 @@ import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
 export const agentPageChildren: RouteObject[] = [
+  ...BusinessAgentPageRoutes,
   {
     children: [
       {
