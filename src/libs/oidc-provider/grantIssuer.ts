@@ -2,16 +2,14 @@ import type { IncomingMessage } from 'node:http';
 
 import Provider from 'oidc-provider';
 
-import { legacyOidcIssuerUrl, oidcIssuerUrl } from './issuer';
+import { oidcIssuerUrl } from './issuer';
 
 /**
- * Moving the issuer (`OIDC_ISSUER_ORIGIN`) must not change what clients that already know the old
- * one are told. A client that validates `iss` (OIDC Core §3.1.3.7, RFC 9207) compares every ID
- * token, JWT access token and authorization response against the issuer it discovered, so:
- *
- * - a grant keeps the issuer it was created under: refreshing a pre-move grant still yields
- *   `iss = <APP_URL>/oidc`, while grants created after the move get the new issuer;
- * - discovery requested on the old origin still describes the old issuer (RFC 8414 §3.3).
+ * A grant keeps the issuer it was created under. The separate OIDC service (`OIDC_SERVICE_URL`)
+ * uses the same tables and names itself in the grants of its own domain. When a deployment goes
+ * back to this provider, or moves to another APP_URL, those logins are still renewed here, and a
+ * client that validates `iss` (OIDC Core §3.1.3.7, RFC 9207) compares every ID token, JWT access
+ * token and authorization response against the issuer it discovered.
  *
  * oidc-provider takes a single issuer at construction and reads `provider.issuer` whenever it
  * signs or answers, so the provider's `issuer` is replaced by a getter that resolves it for the
@@ -30,10 +28,10 @@ type IssuerContext = {
   req?: { [REQUEST_ISSUER]?: string };
 };
 
-/** The issuer a stored grant belongs to. Grants stored before the issuer was recorded are the old one's. */
+/** The issuer a stored grant belongs to. Grants stored before the issuer was recorded are ours. */
 export const grantIssuerOf = (data: Record<string, unknown> | undefined): string => {
   const issuer = data?.[GRANT_ISSUER_KEY];
-  return typeof issuer === 'string' ? issuer : legacyOidcIssuerUrl();
+  return typeof issuer === 'string' ? issuer : oidcIssuerUrl();
 };
 
 /**
@@ -43,10 +41,7 @@ export const grantIssuerOf = (data: Record<string, unknown> | undefined): string
 export const withGrantIssuer = (
   payload: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
-): Record<string, unknown> => ({
-  ...payload,
-  [GRANT_ISSUER_KEY]: previous ? grantIssuerOf(previous) : oidcIssuerUrl(),
-});
+): Record<string, unknown> => ({ ...payload, [GRANT_ISSUER_KEY]: grantIssuerOf(previous) });
 
 /** Called when the adapter loads a grant, so the request serving it can answer with its issuer. */
 export const rememberGrantIssuer = (grantId: string, data: Record<string, unknown> | undefined) => {
@@ -61,13 +56,11 @@ export const setRequestIssuer = (req: IncomingMessage, issuer: string) => {
 };
 
 export const issuerForContext = (ctx: IssuerContext | undefined, fallback: string): string => {
-  if (!ctx) return fallback;
-
-  const pinned = ctx.req?.[REQUEST_ISSUER];
+  const pinned = ctx?.req?.[REQUEST_ISSUER];
   if (pinned) return pinned;
 
-  const grantId = ctx.oidc?.entities?.Grant?.jti;
-  return (grantId && ctx[GRANT_ISSUERS]?.get(grantId)) || fallback;
+  const grantId = ctx?.oidc?.entities?.Grant?.jti;
+  return (grantId && ctx?.[GRANT_ISSUERS]?.get(grantId)) || fallback;
 };
 
 /** Makes `provider.issuer` follow the request being served; outside a request it stays as built. */
