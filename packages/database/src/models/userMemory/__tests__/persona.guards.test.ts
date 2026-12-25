@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { userPersonaDocuments, users } from '../../../schemas';
+import { userPersonaDocumentHistories, userPersonaDocuments, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { UserPersonaModel } from '../persona';
 
@@ -104,5 +104,69 @@ describe('UserPersonaModel guards', () => {
       expect((await model.getLatestDocument('work'))?.persona).toBe('work persona');
       expect((await otherModel.getLatestDocument())?.persona).toBe('theirs');
     });
+  });
+});
+
+describe('UserPersonaModel.replaceVersion', () => {
+  const model = new UserPersonaModel(serverDB, userId);
+  const write = async (persona: string) => (await model.upsertPersona({ persona })).document;
+
+  it.each([
+    ['no history entry', () => serverDB.delete(userPersonaDocumentHistories)],
+    [
+      'an entry without a snapshot',
+      () =>
+        serverDB
+          .update(userPersonaDocumentHistories)
+          .set({ snapshotPersona: null, snapshotTagline: null }),
+    ],
+  ])('keeps a version restorable that had %s', async (_, damage) => {
+    const { document } = await model.upsertPersona({
+      persona: 'old',
+      snapshot: 'old',
+      tagline: 'old tagline',
+    });
+    await damage().where(eq(userPersonaDocumentHistories.userId, userId));
+
+    expect(await model.replaceVersion(document, { persona: 'new' })).toMatchObject({
+      persona: 'new',
+      version: 2,
+    });
+
+    const versions = await model.listVersions();
+    expect(versions.map((v) => [v.nextVersion, v.snapshotPersona, v.snapshotTagline])).toEqual([
+      [2, 'new', 'old tagline'],
+      [1, 'old', 'old tagline'],
+    ]);
+    expect((await model.restoreVersion(versions[1].id)).document.persona).toBe('old');
+  });
+
+  it('writes nothing over a persona that changed, appeared or was deleted since', async () => {
+    const base = await write('first');
+    await write('second');
+    expect(await model.replaceVersion(base, { persona: 'late' })).toBeUndefined();
+    expect(await model.replaceVersion(undefined, { persona: 'late' })).toBeUndefined();
+    expect((await model.getLatestPersonaDocument())?.persona).toBe('second');
+
+    const latest = await model.getLatestPersonaDocument();
+    await model.deletePersona();
+    expect(await model.replaceVersion(latest, { persona: 'late' })).toBeUndefined();
+    expect(await model.getLatestPersonaDocument()).toBeUndefined();
+  });
+
+  it('confirms a version without making a new one', async () => {
+    const base = await write('text');
+    const old = new Date('2026-01-01');
+    await serverDB
+      .update(userPersonaDocuments)
+      .set({ updatedAt: old })
+      .where(eq(userPersonaDocuments.userId, userId));
+
+    await model.confirmVersion({ id: base.id, version: 99 });
+    expect((await model.getLatestPersonaDocument())?.updatedAt).toEqual(old);
+    await model.confirmVersion(base);
+    const confirmed = await model.getLatestPersonaDocument();
+    expect(confirmed?.version).toBe(1);
+    expect(confirmed!.updatedAt.getTime()).toBeGreaterThan(old.getTime());
   });
 });

@@ -8,6 +8,10 @@ import {
   autoProcessUserHandler,
   autoProcessUserWorkflowOptions,
 } from './workflows/autoProcessUser';
+import {
+  autoUpdatePersonaHandler,
+  autoUpdatePersonaWorkflowOptions,
+} from './workflows/autoUpdatePersona';
 import { consolidationHandler, consolidationWorkflowOptions } from './workflows/consolidation';
 import { hourlyWorkflowHandler, hourlyWorkflowOptions } from './workflows/hourly';
 import { personaUpdateHandler, personaUpdateWorkflowOptions } from './workflows/personaUpdate';
@@ -38,6 +42,16 @@ app.post(
       url: '/api/workflows/memory-user-memory/auto/process-user',
     }),
     { ...autoProcessUserWorkflowOptions, qstashClient: createWorkflowQstashClient() },
+  ),
+);
+
+app.post(
+  '/auto/update-persona',
+  serve(
+    withOtelMetricsForUpstashWorkflows(autoUpdatePersonaHandler, {
+      url: '/api/workflows/memory-user-memory/auto/update-persona',
+    }),
+    { ...autoUpdatePersonaWorkflowOptions, qstashClient: createWorkflowQstashClient() },
   ),
 );
 
