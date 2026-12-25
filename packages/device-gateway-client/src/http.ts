@@ -340,6 +340,8 @@ export class GatewayHttpClient {
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: AgentRunRequestMessage['brainExec'];
     builtinTools?: AgentRunRequestMessage['builtinTools'];
     callerTools?: AgentRunRequestMessage['callerTools'];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
@@ -355,6 +357,8 @@ export class GatewayHttpClient {
     /** See `AgentRunRequestMessage.denyToolPermissions`. */
     denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: AgentRunRequestMessage['handTools'];
     /** Image attachments forwarded into the `agent_run_request` message. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;

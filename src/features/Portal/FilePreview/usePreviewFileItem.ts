@@ -7,24 +7,7 @@ import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useFileStore } from '@/store/file';
 import { type FileListItem } from '@/types/files';
 
-const toFileItem = (id: string, { name, url }: { name: string; url: string }): FileListItem => {
-  const createdAt = new Date(0);
-  return {
-    chunkCount: null,
-    chunkingError: null,
-    createdAt,
-    embeddingError: null,
-    // FileViewer falls back to the name's extension when the type is empty.
-    fileType: '',
-    finishEmbedding: false,
-    id,
-    name,
-    size: 0,
-    sourceType: 'file',
-    updatedAt: createdAt,
-    url,
-  };
-};
+import { toFileItem } from './toFileItem';
 
 /**
  * The file the FilePreview portal shows, shared by its title, body and menu.
@@ -39,6 +22,7 @@ const toFileItem = (id: string, { name, url }: { name: string; url: string }): F
  */
 export const usePreviewFileItem = () => {
   const previewFileId = useChatStore(chatPortalSelectors.previewFileId);
+  const name = useChatStore(chatPortalSelectors.previewFileName);
   const source = useChatStore(chatPortalSelectors.previewFileSource);
   const useFetchFileItem = useFileStore((s) => s.useFetchKnowledgeItem);
   const fetched = useFetchFileItem(source ? undefined : previewFileId);
@@ -47,8 +31,12 @@ export const usePreviewFileItem = () => {
   const missing = fetched.error
     ? normalizeAsyncError(fetched.error).status === 404
     : !!previewFileId && !fetched.data && !fetched.isLoading;
-  const { editor, isLoading: isEditorLoading } = useBusinessFileEditor({
-    file: fetched.data,
+  const {
+    editor,
+    isLoading: isEditorLoading,
+    Loading,
+  } = useBusinessFileEditor({
+    file: fetched.data ?? (name && !source ? { name } : undefined),
     fileId: source ? undefined : previewFileId,
     missing: !source && missing,
   });
@@ -78,6 +66,7 @@ export const usePreviewFileItem = () => {
     fromSource: false,
     // The editor decides which version, name and link to show.
     isLoading: fetched.isLoading || isEditorLoading,
+    Loading,
     mutate: fetched.mutate,
   } as const;
 };

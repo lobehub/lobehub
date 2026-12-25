@@ -124,6 +124,15 @@ func (a *Apps) SetEnabled(ctx context.Context, owner Owner, id string, enabled b
 	return a.store.Queries().SetClientEnabled(ctx, db.SetClientEnabledParams{ID: app.ID, Enabled: &enabled})
 }
 
+// MarkIssuerMigrated records that the app has moved to the issuer of new apps.
+func (a *Apps) MarkIssuerMigrated(ctx context.Context, owner Owner, id string) error {
+	app, err := a.Get(ctx, owner, id)
+	if err != nil {
+		return err
+	}
+	return a.store.Queries().SetClientIssuerMigrated(ctx, app.ID)
+}
+
 // RotateSecret gives an app its first secret or a new one, and returns it.
 func (a *Apps) RotateSecret(ctx context.Context, owner Owner, id string) (string, error) {
 	app, err := a.Get(ctx, owner, id)

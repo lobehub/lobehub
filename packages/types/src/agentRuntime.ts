@@ -520,6 +520,23 @@ export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';
 export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
 
 /**
+ * Device capability of a client whose `lh hetero exec` enforces Brain-Hand
+ * lockdown (`--tools "" --strict-mcp-config --disable-slash-commands --setting-sources ""`,
+ * isolated empty cwd) and mounts direct Hand MCP tools on `lobe_cc`. A
+ * brain-hand run only dispatches to a connection advertising this capability.
+ */
+export const HETERO_HAND_PROXY_RUNTIME = 'hetero-hand-proxy-v1';
+
+/**
+ * Device capability of a client that supports Brain-Hand execution via
+ * `lh device exec` / `lh device read|edit|write|cp`: runs the native CLI
+ * harness in an isolated empty scratch directory, pre-binds the Hand device
+ * and working directory in `sessionDevice`, and refuses raw OAuth credentials
+ * on `LOBEHUB_BRAIN_ONLY=1` nodes.
+ */
+export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
+
+/**
  * Device capability of a client that redeems a run's `credentialTicket` with the login of the
  * person who connected it, so the saved keys they allowed reach a run on their own computer. An
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
@@ -527,6 +544,49 @@ export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
 export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
 
 export type HeteroBuiltinTools = 'default' | 'none';
+
+/**
+ * Brain-hand execution mode for a locked-down heterogeneous CLI (Claude Code).
+ * When set, native local tools and host settings are stripped on the Brain and
+ * file/shell operations proxy through first-class MCP tools on `lobe_cc` to
+ * the chosen Hand target (`local-system` device or `cloud-sandbox`).
+ */
+export type HeteroHandToolsMode = 'cloud-sandbox' | 'local-system' | 'none';
+
+/**
+ * Pre-bound Hand target for a Brain-Hand run operating via `lh device exec` and
+ * `lh device read|edit|write|cp`. The Brain CLI keeps its native harness in an
+ * isolated empty scratch directory and pre-seeds `sessionDevice` with this
+ * target so Turn-1 commands hit the user's device and working directory directly.
+ */
+export interface HeteroBrainExecTarget {
+  /** Human-readable name/hostname of the Hand device, when known. */
+  deviceName?: string;
+  /** Gateway device ID of the Hand machine (present when `mode === 'local-system'`). */
+  handDeviceId?: string;
+  /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
+  handDeviceWorkspaceId?: string;
+  /** Resolved working directory on the Hand device. */
+  handWorkingDirectory?: string;
+  mode: HeteroHandToolsMode;
+}
+
+/**
+ * Authoritative Hand execution target persisted on `agent_operations.metadata.heteroHand`
+ * and read exclusively server-side by `HeteroToolBridge`.
+ */
+export interface HeteroHandTarget {
+  /** Gateway device ID of the Hand machine (when `mode === 'local-system'`). */
+  deviceId?: string;
+  /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
+  deviceWorkspaceId?: string;
+  /** Whether shell commands on the local Hand are fenced by the device sandbox. */
+  localSandbox?: boolean;
+  localSandboxNetwork?: boolean;
+  mode: HeteroHandToolsMode;
+  /** Resolved working directory on the Hand device. */
+  workingDirectory?: string;
+}
 
 export interface HeteroCallerTool {
   description?: string;
@@ -536,6 +596,22 @@ export interface HeteroCallerTool {
 
 export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTools =>
   value === 'default' || value === 'none';
+
+export const isHeteroHandToolsMode = (value: unknown): value is HeteroHandToolsMode =>
+  value === 'local-system' || value === 'cloud-sandbox' || value === 'none';
+
+export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExecTarget => {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  if (!isHeteroHandToolsMode(obj.mode)) return false;
+  if (obj.deviceName !== undefined && typeof obj.deviceName !== 'string') return false;
+  if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
+  if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
+    return false;
+  if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')
+    return false;
+  return true;
+};
 
 export const toHeteroCallerTools = (value: unknown): HeteroCallerTool[] => {
   if (!Array.isArray(value)) return [];

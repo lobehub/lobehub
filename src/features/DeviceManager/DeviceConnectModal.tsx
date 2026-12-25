@@ -116,12 +116,15 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
     const workspaceId = useActiveWorkspaceId();
     const isWorkspace = scope === 'workspace';
     const quotaScope = isWorkspace ? 'workspace' : 'personal';
+    // Only collaborative public workspace devices consume the workspace cap;
+    // enrolling a private workspace device is never blocked by quota.
+    const quotaApplies = !isWorkspace || visibility === 'public';
 
-    const { data: quota } = useOwnDeviceQuota(quotaScope, open, {
+    const { data: quota } = useOwnDeviceQuota(quotaScope, open && quotaApplies, {
       // Refresh promptly when returning from a checkout tab or plans modal.
       focusThrottleInterval: 5_000,
     });
-    const isFull = isOwnDeviceQuotaFull(quota);
+    const isFull = quotaApplies && isOwnDeviceQuotaFull(quota);
 
     const [active, setActive] = useState<'cli' | 'desktop'>(initialTab ?? 'desktop');
     const [slotFreed, setSlotFreed] = useState(false);

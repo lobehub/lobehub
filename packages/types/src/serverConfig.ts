@@ -249,6 +249,13 @@ export interface GlobalServerConfig {
    */
   oidcIssuer?: string;
   /**
+   * Public address of the separate OIDC service (`OIDC_PUBLIC_URL`). LobeHub's own clients sign in
+   * and renew there: its endpoints have the paths of `/oidc` without that prefix, such as
+   * `<oidcPublicUrl>/token`. Absent when the server has no such service; clients then use `/oidc`
+   * of the server itself.
+   */
+  oidcPublicUrl?: string;
+  /**
    * The sandbox the page agent edits pages in: Market (needs the user's Market
    * authorization unless the trusted client is configured), Onlyboxes, or none.
    */

@@ -118,9 +118,21 @@ export const workspaceRouter = router({
     .mutation(async ({ ctx, input }) => {
       const scope = { userId: ctx.userId, workspaceId: ctx.workspaceId };
       try {
-        return await withOwnDeviceSlot(ctx.serverDB, input.deviceId, scope, (model) =>
-          model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId }),
-        );
+        // Only collaborative public workspace devices count against the
+        // workspace own-device cap; private enrollments (default) are unlimited.
+        if (input.visibility === 'public') {
+          return await withOwnDeviceSlot(ctx.serverDB, input.deviceId, scope, (model) =>
+            model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId }),
+          );
+        }
+        return await new DeviceModel(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId,
+        ).registerWorkspaceDevice({
+          ...input,
+          workspaceId: ctx.workspaceId,
+        });
       } catch (error) {
         throw toRegistrationError(error);
       }
@@ -200,12 +212,16 @@ export const workspaceRouter = router({
         throw error;
       }
 
-      // A machine new to the workspace takes one of its plan's device slots;
-      // refuse it here, before the machine opens a share connection.
-      await assertOwnDeviceSlot(model, probe.identity.deviceId, {
-        userId: ctx.userId,
-        workspaceId: ctx.workspaceId,
-      });
+      const nextVisibility = input.visibility ?? 'private';
+
+      // Only collaborative public devices take a workspace own-device slot;
+      // refuse it here before the machine opens a share connection.
+      if (nextVisibility === 'public') {
+        await assertOwnDeviceSlot(model, probe.identity.deviceId, {
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
+      }
 
       // Caller-invisible rows (another member's private enrollment) were
       // rejected above, so an undefined here really means "no row yet".
@@ -252,10 +268,20 @@ export const workspaceRouter = router({
       }
 
       if (existing) {
-        const row = await model.overwriteSharedWorkspaceDevice(existing.deviceId, {
-          sharedFromDeviceId: personal.deviceId,
-          visibility: input.visibility ?? 'private',
-        });
+        const overwrite = (target: DeviceModel) =>
+          target.overwriteSharedWorkspaceDevice(existing.deviceId, {
+            sharedFromDeviceId: personal.deviceId,
+            visibility: nextVisibility,
+          });
+        const row =
+          nextVisibility === 'public'
+            ? await withOwnDeviceSlot(
+                ctx.serverDB,
+                existing.deviceId,
+                { userId: ctx.userId, workspaceId: ctx.workspaceId },
+                overwrite,
+              )
+            : await overwrite(model);
         if (personal.friendlyName && !row?.friendlyName) {
           await model.updateWorkspaceDevice(existing.deviceId, {
             friendlyName: personal.friendlyName,
@@ -264,30 +290,34 @@ export const workspaceRouter = router({
         return {
           deviceId: existing.deviceId,
           success: true as const,
-          visibility: row?.visibility ?? input.visibility ?? 'private',
+          visibility: row?.visibility ?? nextVisibility,
         };
       }
 
       let row;
       try {
-        // Re-checked under the pool lock: another machine may have taken the
-        // last slot during the gateway round trip.
+        // Re-checked under the pool lock when publishing: another machine may
+        // have taken the last public slot during the gateway round trip.
         const { identity } = result;
-        row = await withOwnDeviceSlot(
-          ctx.serverDB,
-          identity.deviceId,
-          { userId: ctx.userId, workspaceId: ctx.workspaceId },
-          (slot) =>
-            slot.registerWorkspaceDevice({
-              deviceId: identity.deviceId,
-              hostname: personal.hostname,
-              identitySource: parseReportedIdentitySource(identity.identitySource),
-              platform: personal.platform,
-              sharedFromDeviceId: personal.deviceId,
-              visibility: input.visibility,
-              workspaceId: ctx.workspaceId,
-            }),
-        );
+        const register = (target: DeviceModel) =>
+          target.registerWorkspaceDevice({
+            deviceId: identity.deviceId,
+            hostname: personal.hostname,
+            identitySource: parseReportedIdentitySource(identity.identitySource),
+            platform: personal.platform,
+            sharedFromDeviceId: personal.deviceId,
+            visibility: input.visibility,
+            workspaceId: ctx.workspaceId,
+          });
+        row =
+          nextVisibility === 'public'
+            ? await withOwnDeviceSlot(
+                ctx.serverDB,
+                identity.deviceId,
+                { userId: ctx.userId, workspaceId: ctx.workspaceId },
+                register,
+              )
+            : await register(model);
       } catch (error) {
         // The machine has already opened and persisted a share connection
         // above, and this (private-by-default) row is what hides it from other
@@ -364,6 +394,13 @@ export const workspaceRouter = router({
             workspaceId: ctx.workspaceId,
           });
         });
+      } else if (input.visibility === 'public') {
+        await withOwnDeviceSlot(
+          ctx.serverDB,
+          input.deviceId,
+          { userId: ctx.userId, workspaceId: ctx.workspaceId },
+          (slot) => slot.setWorkspaceDeviceVisibility(input.deviceId, 'public'),
+        );
       } else {
         await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
       }

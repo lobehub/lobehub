@@ -1,6 +1,10 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
-import { applyWorkingDirByDevicePatch, isPlatformAgentSlug } from '@lobechat/types';
+import {
+  applyHeteroEnvRemovals,
+  applyWorkingDirByDevicePatch,
+  isPlatformAgentSlug,
+} from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, type SQL } from 'drizzle-orm';
@@ -451,6 +455,8 @@ export const updateConfig = async (
 
   // Apply the processed parameters
   mergedValue.params = Object.keys(updatedParams).length > 0 ? updatedParams : undefined;
+
+  applyHeteroEnvRemovals(mergedValue.agencyConfig, data.agencyConfig);
 
   // Opt-in replacement prevents old clients' complete cached maps from
   // deleting Git metadata on devices they did not actually edit.

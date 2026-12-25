@@ -32,7 +32,7 @@ import { getComposioClient } from '@/libs/composio';
 import { getMCPConnectionErrorType, inferCrudType } from '@/libs/mcp/utils';
 import { mergeRouters, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { getConnectorRedirectUri } from '@/server/services/connector/oauth';
+import { resolveConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
 import { loadConnectorPresentation } from '@/server/services/connector/presentation';
 import {
   ConnectorDeviceOwnerOnlyError,
@@ -325,10 +325,28 @@ const connectorCoreRouter = router({
 
   /**
    * The exact redirect URI the server will send to the OAuth/DCR endpoints.
-   * The Add modal must display THIS value (not a client-derived origin) so the
-   * URI the user registers matches the one used at authorize time.
+   * The form must display THIS value (not a client-derived origin) and store it
+   * with a client ID the user enters, so the URI they register matches the one
+   * used at authorize time. With `id`, the one that connector keeps using.
    */
-  getRedirectUri: wsCompatProcedure.query(() => ({ redirectUri: getConnectorRedirectUri() })),
+  getRedirectUri: connectorProcedure
+    .input(
+      z
+        .object({
+          /** See `startOAuth`. */
+          acceptsCallbackUrl: z.boolean().optional(),
+          id: z.string().uuid().optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) => {
+      const connector = input?.id ? await ctx.connectorModel.findById(input.id) : undefined;
+      const { redirectUri } = await resolveConnectorOAuthIdentity({
+        acceptsCallbackUrl: input?.acceptsCallbackUrl,
+        existing: connector?.oidcConfig,
+      });
+      return { redirectUri };
+    }),
 
   /**
    * The caller's standing under the workspace connector policy: whether they may

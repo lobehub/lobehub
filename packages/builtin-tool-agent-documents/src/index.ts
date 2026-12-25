@@ -1,4 +1,5 @@
 export { agentShareSystemPrompt } from './agentShareSystemRole';
+export { matchDocumentRef, type ReferencedDocument } from './documentReference';
 export { LibraryManifest } from './library/manifest';
 export { resolveAgentDocumentsManifest } from './library/resolveManifest';
 export {

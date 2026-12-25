@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import app from './index';
 
+// With it, the server answers LobeHub's other services, though not here.
+vi.hoisted(() => {
+  process.env.INTERNAL_RPC_PORT = '3313';
+  process.env.INTERNAL_RPC_TOKENS = `oidc=${'x'.repeat(32)}`;
+});
+
 vi.mock('./agent', () => ({
   default: { fetch: () => new Response('agent') },
 }));
@@ -41,6 +47,14 @@ vi.mock('./trpc/tools', () => ({
 }));
 
 describe('standalone Hono routes', () => {
+  it('does not serve the internal services, which have a port of their own', async () => {
+    const response = await app.request('/lobehub.oidc.v1.HostService/ResolveAccount', {
+      method: 'POST',
+    });
+
+    expect(response.status).toBe(404);
+  });
+
   it('applies the site redirects before any route', async () => {
     const response = await app.request('/login');
 

@@ -1,8 +1,8 @@
 ---
 title: Connect to LobeHub as an MCP Server
 description: >-
-  Use LobeHub from Claude Code, Cursor, or Codex through its MCP server at
-  /api/v1/mcp: tools, resources, authentication, and scopes.
+  Use LobeHub from Claude Code, Cursor, or Codex through its MCP server:
+  tools, resources, authentication, and scopes.
 tags:
   - LobeHub
   - MCP
@@ -14,24 +14,41 @@ tags:
 # Connect to LobeHub as an MCP Server
 
 <Callout type="info">
-  **Coming soon** ([#23318](https://github.com/lobehub/lobehub/pull/23318)). The MCP server is not
-  on LobeHub Cloud yet. Tool names and limits below come from the pull request and can change before
-  release.
+  **Coming soon** ([#25767](https://github.com/lobehub/lobehub/pull/25767)). The MCP server is not
+  on LobeHub Cloud yet, so `https://mcp.lobehub.com/mcp` does not work as described here until then.
 </Callout>
 
 LobeHub can act as an [MCP](https://modelcontextprotocol.io) server, so a coding assistant or any MCP client can list your Agents, run one, and read Topics, messages, files, and Libraries.
 
-The same pull request adds a user guide for this at `docs/usage/integrations/mcp-server`; this page is the developer reference.
+The user guide is [Use LobeHub from Claude Code, Cursor and Codex](/docs/usage/integrations/mcp-server); this page is the developer reference.
 
 This is the opposite direction from the MCP servers you add **to** LobeHub Agents (managed through `/api/v1/mcp-servers`, available today).
 
 ## Endpoint and Authentication
 
-- URL: `https://app.lobehub.com/api/v1/mcp` (or `<your origin>/api/v1/mcp`)
-- Transport: Streamable HTTP, stateless. Clients send JSON-RPC with `POST`; `GET` and `DELETE` return `405`.
-- Authentication: the same as the REST API, `Authorization: Bearer <API key or OIDC token>`. Send `X-Workspace-Id` with an OIDC token to work in a Workspace; a Workspace API key uses its own Workspace.
+- URL: `https://mcp.lobehub.com/mcp` (self-hosted: `<your origin>/mcp`)
+- Transport: Streamable HTTP, stateless. Clients send JSON-RPC with `POST`; `GET` and `DELETE` return `405`. Accept both `application/json` and `text/event-stream`: a tool that takes long answers with a stream that sends a comment every 15 seconds, so set no shorter idle timeout.
+- Authentication: `Authorization: Bearer <token>`, with an API key or an OAuth access token.
 
-The server only lists the tools your credential's scopes reach. Create a dedicated API key with only the scopes below that you want the assistant to have.
+| Credential                                | Tools                                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| API key                                   | Those its scopes reach; all of them with a full-access key              |
+| OAuth token for this endpoint             | All of them                                                             |
+| OAuth token for `urn:lobehub:chat`        | The same as in the REST API: all of them, or those its API scopes reach |
+| OAuth token for `<origin>/api/v1`         | None: it works on the REST API only, and `/mcp` answers `401`           |
+| An app's own token (`client_credentials`) | Those its API scopes reach                                              |
+
+For a coding assistant, create a dedicated API key with only the scopes below that it needs.
+
+### Signing In
+
+The endpoint is an OAuth resource of its own. Its metadata ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) is at `/.well-known/oauth-protected-resource/mcp` on the same origin, and a `401` names it in `WWW-Authenticate`. Clients pass the endpoint's URL as `resource` ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)) and use an [OAuth app](/docs/development/api/authentication#oauth-apps) for the client id. The token they get works on `/mcp` only; the REST API refuses it.
+
+A self-hosted deployment without `JWKS_KEY` issues no tokens. Its metadata then names no authorization server, and only API keys work.
+
+### Workspaces
+
+An API key works in the space it belongs to. With an OAuth token, `X-Workspace-Id` chooses the Workspace of a request. Without that header, the tools work in the personal space unless a call passes `workspaceId`; `list_workspaces` lists the possible values. Each call checks that the user is still a member. Resources and prompts have no such argument, so without the header they are those of the personal space.
 
 ## Tools
 
@@ -44,6 +61,7 @@ The server only lists the tools your credential's scopes reach. Create a dedicat
 | `list_files`, `read_file`                       | List and read files                                                        | `file:read`                 |
 | `upload_file`                                   | Upload a file                                                              | `file:write`                |
 | `list_knowledge_bases`                          | List Libraries                                                             | `knowledge:read`            |
+| `list_workspaces`                               | List Workspaces; only when a call may choose one                           | `workspace:read`            |
 
 Resources: `lobehub://agents`, `lobehub://agents/{agentId}`, `lobehub://topics/{topicId}`. Prompt: `summarize_topic`.
 
@@ -54,7 +72,7 @@ When `run_agent` does not finish within `waitSeconds`, it returns the run id; ca
 ### Claude Code
 
 ```bash
-claude mcp add --transport http lobehub https://app.lobehub.com/api/v1/mcp \
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
   --header "Authorization: Bearer sk-lh-your-key"
 ```
 
@@ -66,7 +84,7 @@ Add to `~/.cursor/mcp.json`:
 {
   "mcpServers": {
     "lobehub": {
-      "url": "https://app.lobehub.com/api/v1/mcp",
+      "url": "https://mcp.lobehub.com/mcp",
       "headers": { "Authorization": "Bearer sk-lh-your-key" }
     }
   }
@@ -79,7 +97,7 @@ Add to `~/.codex/config.toml` and export `LOBEHUB_API_KEY`:
 
 ```toml
 [mcp_servers.lobehub]
-url = "https://app.lobehub.com/api/v1/mcp"
+url = "https://mcp.lobehub.com/mcp"
 bearer_token_env_var = "LOBEHUB_API_KEY"
 ```
 

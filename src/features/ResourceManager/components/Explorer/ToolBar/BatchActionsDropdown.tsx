@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import RepoIcon from '@/components/LibIcon';
+import { useLibraryActions } from '@/features/ResourceLibrary/useLibraryActions';
 import { confirmDeleteFiles } from '@/features/ResourceManager/components/FileUsage/confirmDelete';
 import { useKnowledgeBaseListContext } from '@/features/ResourceManager/components/KnowledgeBaseListProvider';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -26,7 +27,6 @@ export type MultiSelectActionType =
   | 'moveToOtherKnowledgeBase'
   | 'batchChunking'
   | 'delete'
-  | 'deleteLibrary'
   | 'removeFromKnowledgeBase';
 
 interface BatchActionsDropdownProps {
@@ -45,6 +45,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
   const isAgentLibrary = useKnowledgeBaseStore(
     knowledgeBaseSelectors.isAgentLibrary(libraryId ?? undefined),
   );
+  const { confirmDelete: confirmDeleteLibrary } = useLibraryActions(libraryId ?? '');
   const knowledgeBases = useKnowledgeBaseListContext();
   const activeWorkspaceId = useActiveWorkspaceId();
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
@@ -56,26 +57,14 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
     // Show delete library option only when in a knowledge base and no files selected
     if (!canEditResources) return items;
 
-    if (libraryId && selectCount === 0) {
+    // An agent's own library goes with its agent; the server refuses to delete it.
+    if (libraryId && !isAgentLibrary && selectCount === 0) {
       items.push({
         danger: true,
         icon: <Icon icon={Trash2Icon} />,
         key: 'deleteLibrary',
         label: t('header.actions.deleteLibrary', { ns: 'file' }),
-        onClick: async () => {
-          confirmModal({
-            cancelText: t('cancel', { ns: 'common' }),
-            content: t('library.list.confirmRemoveLibrary', { ns: 'file' }),
-            okButtonProps: {
-              danger: true,
-            },
-            okText: t('delete', { ns: 'common' }),
-            onOk: async () => {
-              await onActionClick('deleteLibrary');
-            },
-            title: t('header.actions.deleteLibrary', { ns: 'file' }),
-          });
-        },
+        onClick: confirmDeleteLibrary,
       });
       return items;
     }
@@ -225,6 +214,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
     onActionClick,
     isAgentLibrary,
     addFilesToKnowledgeBase,
+    confirmDeleteLibrary,
     resolveSelectedResourceIds,
     t,
     knowledgeBases,

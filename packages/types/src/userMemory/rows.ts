@@ -558,6 +558,7 @@ export interface UserPersonaDocument {
   accessedAt: Date;
   capturedAt: Date;
   createdAt: Date;
+  documentId: string | null;
   id: string;
   memoryIds: string[] | null;
   metadata: Record<string, unknown> | null;
@@ -575,6 +576,7 @@ export interface UserPersonaDocumentInsert {
   accessedAt?: Date;
   capturedAt?: Date;
   createdAt?: Date;
+  documentId?: string | null;
   id?: string;
   memoryIds?: string[] | null;
   metadata?: Record<string, unknown> | null;

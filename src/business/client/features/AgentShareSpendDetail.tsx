@@ -1,4 +1,5 @@
 export interface AgentShareSpendDetailProps {
+  hideWhenEmpty?: boolean;
   shareId: string;
 }
 

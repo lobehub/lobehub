@@ -31,6 +31,7 @@ import {
   type WorkBranch,
   type WorkIcon,
 } from './descriptors';
+import FileWorkActions from './FileWorkActions';
 import { openExternalWork } from './openExternalWork';
 import { useResourceDeletedPrompt } from './useResourceDeletedPrompt';
 
@@ -112,6 +113,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  iconTile: css`
+    background: transparent;
   `,
   inlineBranch: css`
     flex: 1 1 0;
@@ -318,7 +322,8 @@ interface WorkSummaryCardProps {
    */
   previewArtboard?: boolean;
   /**
-   * Show business actions in the title row of the `card` variant. Only the conversation's own
+   * Show business actions in the title row of the `card` variant, and download
+   * and preview on a file. Only the conversation's own
    * message cards pass it; other surfaces (galleries, sidebars, share visitors)
    * keep the card action-free.
    */
@@ -364,6 +369,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
 
     const descriptor = getWorkTypeDescriptor(item);
     const Icon = descriptor.getIcon(item);
+    const isTileIcon = descriptor.isTileIcon?.(item) ?? false;
     const stateLabelKey = descriptor.getStateLabelKey?.(item);
     const stateLabel = stateLabelKey ? tTopic(stateLabelKey) : undefined;
     const title =
@@ -434,7 +440,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           return;
         }
         case 'filePreview': {
-          openFilePreview({ fileId: openTarget.fileId });
+          openFilePreview({ fileId: openTarget.fileId, name: openTarget.name });
           return;
         }
         case 'collection': {
@@ -547,9 +553,16 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         {fanUrls.length > 1 ? (
           <CollectionFan urls={fanUrls} />
         ) : (
-          <Flexbox align={'center'} className={styles.icon} justify={'center'} title={stateLabel}>
+          <Flexbox
+            align={'center'}
+            className={cx(styles.icon, isTileIcon && styles.iconTile)}
+            justify={'center'}
+            title={stateLabel}
+          >
             {(coverUrl ?? linkAppIcon) ? (
               <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
+            ) : isTileIcon ? (
+              <Icon className={styles.coverFill} />
             ) : (
               <Icon size={ICON_SIZE.lg} />
             )}
@@ -571,6 +584,13 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             variant={'card'}
           />
         </Flexbox>
+        {showActions && !resourceDeleted && openTarget?.kind === 'filePreview' && (
+          <FileWorkActions
+            fileId={openTarget.fileId}
+            name={openTarget.name ?? title}
+            onPreview={handleOpen}
+          />
+        )}
       </Flexbox>
     );
 

@@ -28,6 +28,10 @@ import {
   type PersonalAgentDefaults,
 } from '@/business/server/agentDefaults';
 import { listPlatformAgents } from '@/business/server/platformAgents';
+import {
+  getWorkspaceAgentDefaults,
+  type WorkspaceAgentDefaults,
+} from '@/business/server/workspaceAgentDefaults';
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
@@ -64,6 +68,7 @@ import { type UpdateAgentResult } from './type';
 interface DefaultAgentConfigLayers {
   accountDefault?: PersonalAgentDefaults;
   userDefault?: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>;
+  workspaceDefault?: WorkspaceAgentDefaults;
 }
 
 const log = debug('lobe-agent:service');
@@ -213,7 +218,11 @@ export class AgentService {
    * (`heterogeneousProvider: null`) is checked as usual, and a real provider saved next to the
    * driver is checked too, since clearing the driver would make it the native selection.
    */
-  async assertShareModelAllowed(agentId: string, patch: PartialDeep<AgentItem> = {}) {
+  async assertShareModelAllowed(
+    agentId: string,
+    patch: PartialDeep<AgentItem> = {},
+    options: { disallowHeterogeneous?: boolean } = {},
+  ) {
     if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
 
     const agent = await this.agentModel.getAgentConfigById(agentId);
@@ -227,7 +236,19 @@ export class AgentService {
           ? null
           : merge(agent.agencyConfig ?? {}, patch.agencyConfig)
         : agent.agencyConfig;
+    const effectiveModel = 'model' in patch ? patch.model : agent.model;
     const provider = 'provider' in patch ? patch.provider : agent.provider;
+    if (
+      options.disallowHeterogeneous &&
+      (effectiveAgencyConfig?.heterogeneousProvider ||
+        isHeterogeneousAgentModelId(effectiveModel ?? ''))
+    ) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          'Visitor-paid shared agents require a hosted model. Switch billing mode or turn off sharing first.',
+      });
+    }
     if (
       isAgentShareModelRestrictionExempt({
         agencyConfig: effectiveAgencyConfig as AgentItem['agencyConfig'],
@@ -295,8 +316,13 @@ export class AgentService {
   }
 
   /** Pin inherited defaults so later account changes cannot alter a published model. */
-  async prepareShareModel(agentId: string) {
-    const selection = await this.assertShareModelAllowed(agentId);
+  async prepareShareModel(agentId: string, options: { disallowHeterogeneous?: boolean } = {}) {
+    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
+    const disallowHeterogeneous =
+      options.disallowHeterogeneous ??
+      (await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(agentId))
+        ?.shareConfig?.billingMode === 'visitor';
+    const selection = await this.assertShareModelAllowed(agentId, {}, { disallowHeterogeneous });
     if (selection) await this.agentModel.updateConfig(agentId, selection);
   }
 
@@ -480,7 +506,8 @@ export class AgentService {
    * shared agent persisted with an empty model (e.g. the workspace inbox)
    * resolves to whoever opens it — the creator's personal default leaks in and
    * the workspace looks "initialized" with their model. For workspace-scoped
-   * reads we skip the user layer and fall back to the system default instead.
+   * reads we skip the user and personal-account layers and apply only the
+   * workspace-level default layer (when provided) above the system default.
    */
   private mergeDefaultConfig(
     agent: any,
@@ -492,15 +519,22 @@ export class AgentService {
       accountDefault: defaults.accountDefault,
       serverDefault: getServerDefaultAgentConfig(),
       userDefault: defaults.userDefault,
+      workspaceDefault: defaults.workspaceDefault,
       workspaceId: this.workspaceId,
     });
   }
 
-  /** The personal-scope default layers: account defaults and the user's own default Agent settings. */
+  /**
+   * Scope-appropriate default layers: workspace-level defaults in a workspace,
+   * or account defaults and the user's own default Agent settings in personal scope.
+   */
   private async loadDefaultAgentConfig(
     runFacts?: Pick<RunFacts, 'userSettings'>,
   ): Promise<DefaultAgentConfigLayers> {
-    if (this.workspaceId) return {};
+    if (this.workspaceId) {
+      const workspaceDefault = await getWorkspaceAgentDefaults(this.workspaceId, this.userId);
+      return { workspaceDefault };
+    }
 
     // Inside a turn the fact reader already holds this user's settings row,
     // so the default layer comes from there instead of a second read of it.
@@ -640,7 +674,9 @@ export class AgentService {
         agentId,
       );
       if (isLiveAgentShareVisibility(share?.visibility)) {
-        const selection = await this.assertShareModelAllowed(agentId, value);
+        const selection = await this.assertShareModelAllowed(agentId, value, {
+          disallowHeterogeneous: share?.shareConfig?.billingMode === 'visitor',
+        });
         value = { ...value, ...selection };
       }
     }

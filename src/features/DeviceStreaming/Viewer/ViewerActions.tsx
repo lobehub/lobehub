@@ -13,6 +13,7 @@ import {
   LockIcon,
   RefreshCwIcon,
   Rotate3dIcon,
+  ScanIcon,
   SmartphoneIcon,
   Volume1Icon,
   Volume2Icon,
@@ -75,6 +76,17 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
 
   return (
     <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={2}>
+      {viewer.fitWindow && (
+        <ActionIcon
+          aria-label={t('streaming.fitWindow')}
+          disabled={!live}
+          icon={ScanIcon}
+          size={ACTION_SIZE}
+          title={t('streaming.fitWindow')}
+          tooltipProps={{ placement: 'bottom' }}
+          onClick={viewer.fitWindow}
+        />
+      )}
       <ActionIcon
         active={sound}
         aria-label={t(sound ? 'streaming.sound.on' : 'streaming.sound.off')}

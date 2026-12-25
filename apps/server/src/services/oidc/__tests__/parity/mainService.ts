@@ -10,6 +10,9 @@ import * as requestScopeModule from '@/server/utils/requestScope';
 
 import { type Browser, USER_COOKIE } from './browser';
 
+/** The items of Edge Config, for every main service of a test. */
+export const edgeConfig: Record<string, unknown> = {};
+
 const getSession = async ({ headers }: { headers: Headers }) => {
   const id = parse(headers.get('cookie') ?? '')[USER_COOKIE];
   return id ? { session: { createdAt: new Date() }, user: { id } } : null;
@@ -35,6 +38,12 @@ export const startMainService = async (
     getServerDB: async () => db,
     getServerDBInstance: () => db,
   }));
+  vi.doMock('@/server/services/edgeConfig', () => ({
+    EdgeConfig: class {
+      static isEnabled = () => true;
+      getValue = async (key: string) => edgeConfig[key];
+    },
+  }));
   vi.unstubAllEnvs(); // A service that was started before has other settings.
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 
@@ -47,7 +56,7 @@ export const startMainService = async (
   // Loaded now, while the settings of this service are in place.
   const modules: Record<string, RouteModule> = {};
   for (const [file, load] of Object.entries(routeModules)) modules[file] = await load();
-  const { default: oidcHost } = await import('@/server/router-hono/oidc-host');
+  const { createInternalRpc } = await import('@/server/router-hono/internal-rpc');
   const { createStandaloneServer } = await import('@/server/router-hono/standaloneServer');
   const { OIDCService } = await import('@/server/services/oidc');
   const { oauthAppStore } = await import('@/server/services/oidc/apps');
@@ -61,17 +70,23 @@ export const startMainService = async (
   const app = new Hono();
   app.use('*', requestScopeModule.requestScope());
   app.use('/oidc/*', oidcSignInGate());
-  app.all('/api/oidc-host/*', (c) => oidcHost.fetch(c.req.raw));
   app.use('*', fileRoutes(compileRouteTrees([{ modules, root: '../../../../routeHandlers' }])));
 
-  const { close, listen, server } = createStandaloneServer(app, {
-    host: '127.0.0.1',
-    keepAliveTimeoutMs: 5000,
-    logger: { error: console.error, info: () => {} },
-    port: 0,
-    shutdownTimeoutMs: 5000,
-  });
-  await listen();
+  const listen = async (it: Hono) => {
+    const { close, listen, server } = createStandaloneServer(it, {
+      host: '127.0.0.1',
+      keepAliveTimeoutMs: 5000,
+      logger: { error: console.error, info: () => {} },
+      port: 0,
+      shutdownTimeoutMs: 5000,
+    });
+    await listen();
+    return { close, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  };
+  const { close, origin } = await listen(app);
+  const rpc = createInternalRpc();
+  // On a free port, not the one in the settings: other services run beside this one.
+  const internal = rpc && (await listen(rpc.app));
 
   return {
     OIDCService,
@@ -86,13 +101,18 @@ export const startMainService = async (
       });
       return { cleared, written };
     },
-    close,
+    close: async () => {
+      await close();
+      await internal?.close();
+    },
     encrypt: keeper.encrypt,
+    /** Where the OIDC service reaches this one. */
+    internalOrigin: internal?.origin ?? '',
     internalTokens,
     loginTokens,
     /** What happens when a user is banned or signs out everywhere. */
     revokeUser: (userId: string) => revokeOIDCArtifactsByUserId(db, userId),
-    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    origin,
   };
 };
 

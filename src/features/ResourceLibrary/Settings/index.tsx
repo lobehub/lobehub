@@ -16,7 +16,6 @@ import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import NavHeader from '@/features/NavHeader';
-import { LIBRARY_INDEX_PATH } from '@/features/ResourceHome/paths';
 import { useKnowledgeBaseItem } from '@/features/ResourceManager/hooks/useKnowledgeItem';
 import { buildLibraryPath } from '@/features/ResourceManager/utils/resourcePath';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -50,9 +49,7 @@ const SettingsBody = memo<{ library: KnowledgeBaseItem }>(({ library }) => {
       ?.find((item) => item.id === library.id),
   ) as (KnowledgeBaseItem & { permissionManageable?: boolean }) | undefined;
 
-  const { confirmDelete, confirmMakePrivate, confirmPublish } = useLibraryActions(library.id, {
-    onDeleted: () => navigate(LIBRARY_INDEX_PATH, { replace: true }),
-  });
+  const { confirmDelete, confirmMakePrivate, confirmPublish } = useLibraryActions(library.id);
 
   const visibility = row?.visibility ?? library.visibility;
   const isPrivate = visibility === 'private';

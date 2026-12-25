@@ -5,6 +5,7 @@ import {
   CUSTOM_FOLDER_FILE_TYPE,
   HTML_DOCUMENT_FILE_TYPE,
   isCountedAuthoredDocumentFileType,
+  USER_MEMORY_PERSONA_FILE_TYPE,
 } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
@@ -40,6 +41,7 @@ import { bindReferencedFiles } from '../file/bindReferencedFiles';
 import { collectAttachmentUrlsFromEditorData } from '../file/extractFileIdsFromEditorData';
 import { parseFileInWorker } from '../fileParse';
 import { normalizeParseFileError } from '../fileParse/normalizeError';
+import { syncBackingDocumentUpdateToPersona } from '../memory/userMemory/persona/document';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import { countEditorDataText } from './editorData';
@@ -201,6 +203,8 @@ export class DocumentService {
   async createDocument(
     params: {
       content?: string;
+      /** The agent that wrote it through a tool or the CLI; leave unset for a user's own document. */
+      createdByAgentId?: string;
       editorData?: Record<string, any>;
       fileType?: string;
       knowledgeBaseId?: string;
@@ -315,6 +319,7 @@ export class DocumentService {
 
     const document = await this.documentModel.create({
       content,
+      createdByAgentId: params.createdByAgentId,
       editorData,
       fileId,
       fileType,
@@ -998,6 +1003,22 @@ export class DocumentService {
         if (params.title !== undefined) fileUpdates.name = params.title;
         if (params.parentId !== undefined) fileUpdates.parentId = params.parentId;
         await fileModel.update(currentDocument.fileId, fileUpdates);
+      }
+
+      if (
+        !this.workspaceId &&
+        currentDocument.fileType === USER_MEMORY_PERSONA_FILE_TYPE &&
+        (contentChanged || params.title !== undefined)
+      ) {
+        await syncBackingDocumentUpdateToPersona(transactionDb, {
+          content: params.content,
+          documentId: id,
+          editorData: editorDataParam,
+          previousTitle: currentDocument.title,
+          title: params.title,
+          updatedAt,
+          userId: this.userId,
+        });
       }
 
       changed = rowUpdated;

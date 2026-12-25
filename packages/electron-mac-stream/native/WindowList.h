@@ -2,6 +2,7 @@
 
 #import <CoreGraphics/CoreGraphics.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,7 @@ struct WindowInfo {
 // Screen Recording; fills `error` and returns an empty list when they cannot be listed.
 std::vector<WindowInfo> ListWindows(std::string *error);
 // Where the window is now, in global points; false once it is gone.
-bool WindowFrame(uint32_t windowId, CGRect *frame);
+bool WindowFrame(uint32_t windowId, CGRect *frame, std::optional<std::string> *title);
 // Brings the window and its app to the front so typed keys reach it. Needs Accessibility.
 bool FocusWindow(uint32_t windowId);
 

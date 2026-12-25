@@ -525,6 +525,15 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ ...params, type: PortalViewType.MemoryDetail });
   };
 
+  /** One of an agent's own skills; the view finds its owner when `agentId` is unknown. */
+  openSkillDetail = (skillId: string, agentId?: string): void => {
+    this.#get().pushPortalView({
+      ...(agentId ? { agentId } : {}),
+      skillId,
+      type: PortalViewType.SkillDetail,
+    });
+  };
+
   openFilePreview = (file: PortalFile, options?: { sourceTopicId?: string }): void => {
     this.#get().pushPortalView({
       file,
@@ -824,6 +833,11 @@ export class ChatPortalActionImpl {
   openTopicComments = (topicId: string, messageId?: string): void => {
     useGlobalStore.getState().openWorkingSidebar('comments');
     this.#get().pushPortalView({ messageId, topicId, type: PortalViewType.TopicComments });
+  };
+
+  /** Watch a call beside the conversation while it runs. */
+  openToolCall = (call: { identifier: string; messageId: string; toolCallId: string }): void => {
+    this.#get().pushPortalView({ ...call, type: PortalViewType.ToolCall });
   };
 
   openToolUI = (messageId: string, identifier: string, params?: Record<string, any>): void => {

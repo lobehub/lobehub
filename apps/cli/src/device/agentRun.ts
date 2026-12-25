@@ -30,8 +30,10 @@ import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDir
 import type {
   AgentRunCredential,
   CodexCollaborationMode,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -44,6 +46,7 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
+import { clearSessionDevice, resolveSessionKey, writeSessionDevice } from './sessionDevice';
 
 export interface SpawnHeteroAgentRunParams {
   /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */
@@ -53,6 +56,8 @@ export interface SpawnHeteroAgentRunParams {
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
   assistantMessageId?: string;
+  /** Brain-Hand `lh device exec` target; pre-seeds `sessionDevice` for this topic. */
+  brainExec?: HeteroBrainExecTarget;
   builtinTools?: HeteroBuiltinTools;
   callerTools?: HeteroCallerTool[];
   /** Claude Code account the server routed this run to. */
@@ -67,6 +72,8 @@ export interface SpawnHeteroAgentRunParams {
   cwd?: string;
   /** See `AgentRunRequestMessage.denyToolPermissions`. */
   denyToolPermissions?: boolean;
+  /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
+  handTools?: HeteroHandToolsMode;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -235,15 +242,36 @@ function startHeteroAgentRun(
     ...(extraArgs ?? []),
   ];
 
+  // Pre-seed this conversation's default remote device + cwd for Brain-Hand
+  // `lh device exec` runs so Turn-1 commands hit the user's selected Hand
+  // device and working directory without listing devices or repeating `--cwd`.
+  if (params.brainExec) {
+    const sessionKey = resolveSessionKey({ LOBEHUB_TOPIC_ID: topicId });
+    if (params.brainExec.mode === 'local-system' && params.brainExec.handDeviceId) {
+      writeSessionDevice(
+        params.brainExec.handDeviceId,
+        {
+          cwd: params.brainExec.handWorkingDirectory ?? '',
+          workspaceId: params.brainExec.handDeviceWorkspaceId ?? '',
+        },
+        sessionKey,
+      );
+    } else {
+      clearSessionDevice(sessionKey);
+    }
+  }
+
   // systemContext / image attachments turn the payload into a content-block
   // array: context block first, then the user's prompt, then images — mirrors
   // the desktop path. `lh hetero exec` coerces both shapes via
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
+    brainExec: params.brainExec,
     builtinTools: params.builtinTools,
     callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,
     denyToolPermissions: params.denyToolPermissions,
+    handTools: params.handTools,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,

@@ -50,6 +50,52 @@ const run = async (messages: any[], documentIds?: string[]) =>
   }).process(createContext(messages));
 
 describe('RevokedDocumentResultFilter', () => {
+  it('judges a read by a miscopied id by the document it returned', async () => {
+    const live = 'dabe2a4e-9cb1-43c3-a8fc-c5d0cba14fd5';
+    const miscopied = 'dabe2a4e-9cb1-43c3-a8fc-c5d0cba14fd7';
+    const read = {
+      ...readDocumentMessage(miscopied),
+      pluginState: { id: live, requestedId: miscopied, title: 'rules.md' },
+    };
+
+    // No binding has the miscopied id, so it would count as a deleted document.
+    expect(collectDocumentReads([read]).map(({ documentId }) => documentId)).toEqual([live]);
+    const withheld = await run([read], [live]);
+    expect(withheld.messages[0].content).toBe(formatRevokedDocumentResult([live]));
+  });
+
+  it('ignores a raw normalized docs_ reference recorded in requestedId', async () => {
+    const live = 'dabe2a4e-9cb1-43c3-a8fc-c5d0cba14fd5';
+    const rawRef = 'docs_ABC,';
+    const read = {
+      ...readDocumentMessage(rawRef),
+      pluginState: { id: live, requestedId: rawRef, title: 'rules.md' },
+    };
+
+    expect(collectDocumentReads([read]).map(({ documentId }) => documentId)).toEqual([live]);
+    expect((await run([read], [rawRef])).messages[0].content).toContain(RULE);
+    expect((await run([read], [live])).messages[0].content).toBe(
+      formatRevokedDocumentResult([live]),
+    );
+  });
+
+  it('keeps the explanation of a read that found nothing', async () => {
+    const failed = {
+      ...readDocumentMessage('gone'),
+      content: 'Document not found: gone. It was deleted from your documents.',
+      pluginState: { id: 'gone', notFound: true },
+    };
+
+    expect(collectDocumentReads([failed])).toEqual([]);
+    expect((await run([failed], ['gone'])).messages[0].content).toBe(failed.content);
+
+    // An older result without the mark may hold the document text.
+    const unmarked = { ...failed, content: RULE, pluginState: undefined };
+    expect((await run([unmarked], ['gone'])).messages[0].content).toBe(
+      formatRevokedDocumentResult(['gone']),
+    );
+  });
+
   it('withholds a historical readKnowledge result of a deleted document', async () => {
     const result = await run(
       [

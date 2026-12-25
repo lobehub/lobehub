@@ -3,8 +3,10 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -390,6 +392,13 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /**
+   * Brain-Hand `lh device exec` mode: keeps the CLI's native harness inside an
+   * isolated empty scratch directory and pre-seeds `sessionDevice` with the
+   * user's Hand device and working directory. Only sent to clients advertising
+   * `hetero-brain-exec-v1`.
+   */
+  brainExec?: HeteroBrainExecTarget;
   /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
   builtinTools?: HeteroBuiltinTools;
   /**
@@ -442,6 +451,13 @@ export interface AgentRunRequestMessage {
    * run on the agent owner's machine). An older `lh` ignores it.
    */
   denyToolPermissions?: boolean;
+  /**
+   * Brain-hand execution mode: strips Claude Code's native local tools and host
+   * settings and mounts direct Hand MCP tools on `lobe_cc` routed to the chosen
+   * Hand execution environment. Only sent to clients advertising
+   * `hetero-hand-proxy-v1`.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so

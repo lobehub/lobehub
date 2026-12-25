@@ -1,6 +1,11 @@
 package provider
 
 import (
+	"maps"
+	"net/url"
+	"slices"
+
+	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 )
 
@@ -20,6 +25,13 @@ const (
 	extensionResource = "urn:lobehub:acceptance-extension"
 	extensionScope    = "acceptance:extension"
 	ReviewScope       = "acceptance:review"
+
+	// The MCP endpoint of the main service (src/libs/oidc-provider/mcpEndpoint.ts).
+	mcpPath  = "/mcp"
+	mcpScope = "mcp"
+
+	// The public API of the main service, which clients may name by its address.
+	apiPath = "/api/v1"
 )
 
 // apiScopes are the scopes of LobeHub's public API that an app may ask for.
@@ -71,6 +83,25 @@ var apiScopes = []string{
 	"device:operate",
 	"bot:read",
 	"bot:write",
+}
+
+// resources are the targets of access tokens. A deployment may add more, and
+// replace one that has the same id. Clients know the MCP endpoint by one address,
+// so one that a deployment names takes the place of the usual one.
+func resources(config Config, more map[string]business.Resource) map[string]business.Resource {
+	app := clients.Origin(config.Deployment.AppURL)
+	api, mcp := app+apiPath, app+mcpPath
+	out := map[string]business.Resource{APIAudience: {Audience: APIAudience}, api: {Audience: api}}
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(more)), isMCPAddress) {
+		out[mcp] = business.Resource{Audience: mcp, Scope: mcpScope}
+	}
+	maps.Copy(out, more)
+	return out
+}
+
+func isMCPAddress(id string) bool {
+	it, err := url.Parse(id)
+	return err == nil && it.Path == mcpPath
 }
 
 func supportedScopes(flags Flags) []string {

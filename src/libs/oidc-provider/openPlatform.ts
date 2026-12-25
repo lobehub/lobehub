@@ -40,6 +40,15 @@ export const getOpenPlatformFlags = (env: typeof authEnv = authEnv): OpenPlatfor
 export const openPlatformScopes = (flags: OpenPlatformFlags): string[] =>
   flags.apiScopes ? [...OAUTH_API_SCOPES] : [];
 
+/**
+ * What a client may ask for on the API. One without scopes of its own has no limit, so the API
+ * scopes that the user approves have to stay in its token: a token without any is not narrowed.
+ */
+export const apiResourceScope = (
+  clientScope: string | undefined,
+  flags: OpenPlatformFlags,
+): string => clientScope || ['read', ...openPlatformScopes(flags)].join(' ');
+
 // ---------------------------------------------------------------------------
 // Identifiers
 // ---------------------------------------------------------------------------
@@ -153,7 +162,8 @@ export const consumeRegistrationToken = async (db: LobeChatDatabase, token: stri
 // Registration rules
 // ---------------------------------------------------------------------------
 
-const OIDC_SCOPES = new Set(['openid', 'profile', 'email', 'offline_access']);
+/** Scopes that say who the user is, and for how long, whatever a token is for. */
+export const OIDC_SCOPES = new Set(['openid', 'profile', 'email', 'offline_access']);
 
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 

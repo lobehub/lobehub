@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { PuzzleIcon } from 'lucide-react';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  addBusinessAgentProfileTabs,
   type AgentProfileTab,
   buildAgentProfileTabOptions,
   buildAgentProfileTabPath,
   getAgentProfileTab,
   groupAgentProfileTabOptions,
 } from './tabOptions';
+
+vi.mock('@/business/client/agentProfileTabs', () => ({ businessAgentProfileTabs: ['added'] }));
 
 const labels = {
   'automations': 'tab.automations',
@@ -34,6 +38,44 @@ const labels = {
 describe('buildAgentProfileTabPath', () => {
   it('builds the sub-route of the agent', () => {
     expect(buildAgentProfileTabPath('agt_1', 'statistics')).toBe('/agent/agt_1/statistics');
+  });
+});
+
+describe('pages a deployment adds', () => {
+  const added = {
+    after: 'knowledge' as const,
+    icon: PuzzleIcon,
+    label: 'Added',
+    value: 'added' as never,
+  };
+  const knowledge = { label: 'tab.knowledge', value: 'knowledge' as const };
+  const opening = { label: 'tab.opening', value: 'opening' as const };
+  const engine = { label: 'tab.engine', value: 'engine' as const };
+
+  it('recognises their URLs as part of the profile group', () => {
+    expect(getAgentProfileTab('/acme/agent/agt_1/added')).toBe('added');
+    expect(getAgentProfileTab('/agent/agt_1/added/other')).toBeUndefined();
+  });
+
+  it('lists one after the page it names, in the same section', () => {
+    const options = addBusinessAgentProfileTabs([knowledge, opening, engine], [added]);
+
+    expect(options.map(({ value }) => value)).toEqual(['knowledge', 'added', 'opening', 'engine']);
+    expect(
+      groupAgentProfileTabOptions(options).map(({ key, options }) => [
+        key,
+        options.map(({ value }) => value),
+      ]),
+    ).toEqual([
+      ['shape', ['knowledge', 'added', 'opening']],
+      ['setup', ['engine']],
+    ]);
+  });
+
+  it('keeps one whose neighbour is hidden', () => {
+    const options = addBusinessAgentProfileTabs([engine], [added]);
+
+    expect(groupAgentProfileTabOptions(options).map(({ key }) => key)).toEqual(['shape', 'setup']);
   });
 });
 

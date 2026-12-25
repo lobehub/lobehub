@@ -8610,6 +8610,10 @@ components:
         id:
           type: string
           description: The client id (`lca_…`).
+        issuer:
+          type: string
+          description: The OIDC issuer to set the app up with. Its discovery document is
+            at `<issuer>/.well-known/openid-configuration`.
         lastUsedAt:
           anyOf:
             - type: string
@@ -8659,6 +8663,7 @@ components:
         - grants
         - hasSecret
         - id
+        - issuer
         - lastUsedAt
         - logoUri
         - name
@@ -8693,6 +8698,10 @@ components:
         id:
           type: string
           description: The client id (`lca_…`).
+        issuer:
+          type: string
+          description: The OIDC issuer to set the app up with. Its discovery document is
+            at `<issuer>/.well-known/openid-configuration`.
         lastUsedAt:
           anyOf:
             - type: string
@@ -8749,6 +8758,7 @@ components:
         - grants
         - hasSecret
         - id
+        - issuer
         - lastUsedAt
         - logoUri
         - name

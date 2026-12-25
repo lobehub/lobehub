@@ -15,7 +15,6 @@ import {
   MessageCircleIcon,
   PanelRightCloseIcon,
   PlusIcon,
-  SearchIcon,
   Settings2Icon,
   WrenchIcon,
 } from 'lucide-react';
@@ -52,7 +51,6 @@ import { getWorkingDirectoryPathString } from '@/helpers/workingDirectoryPath';
 import { useDeferredMount } from '@/hooks/useDeferredMount';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
-import { useFindInTopicHotkey } from '@/hooks/useHotkeys';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { releaseClosedSidebarTabs } from '@/services/electron/browserTabs';
 import { useAgentStore } from '@/store/agent';
@@ -107,7 +105,6 @@ import PullRequestSidebarTab from './PullRequest/SidebarTab';
 import { useSidebarPullRequests } from './PullRequest/useSidebarPullRequests';
 import ResourcesSection from './ResourcesSection';
 import Review from './Review';
-import { TopicSearchPane } from './Search';
 import { useBrowserTabSync } from './useBrowserTabSync';
 import { useExtraWorkingSidebarTabs } from './useExtraWorkingSidebarTabs';
 import { useMcpAppSidebar } from './useMcpAppSidebar';
@@ -424,8 +421,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       ? currentPortalView.topicId
       : undefined;
   const isCurrentTopicComments = currentCommentTopicId === topicId;
-  const searchAvailable = !!topicId;
-  useFindInTopicHotkey(searchAvailable);
   const agentLibraryEnabled = useServerConfigStore(serverConfigSelectors.enableAgentKnowledgeSpace);
   const tabDescriptors = useMemo<SidebarTabDescriptor[]>(
     () => [
@@ -450,9 +445,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
             { icon: GlobeIcon, key: 'web', label: t('workingPanel.resources.filter.web') },
           ]),
       { icon: BoxesIcon, key: 'works', label: t('workingPanel.works.title') },
-      ...(searchAvailable
-        ? [{ icon: SearchIcon, key: 'search', label: t('workingPanel.search.title') }]
-        : []),
       ...(commentsAvailable
         ? [{ icon: MessageCircleIcon, key: 'comments', label: t('topicComment.title') }]
         : []),
@@ -495,7 +487,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       paramsAvailable,
       pullRequest,
       reviewAvailable,
-      searchAvailable,
       t,
       toolsAvailable,
     ],
@@ -518,12 +509,19 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     ? `topic:${topicId}`
     : `draft:${activeAgentId ?? 'default'}:${workingDirectory ?? 'none'}`;
   const pinnedTabsAgentKey = activeAgentId ?? 'default';
+  const defaultBusinessTabs = useMemo(
+    () => extraTabs.filter((tab) => tab.defaultOpen),
+    [extraTabs],
+  );
   const defaultOpenedTabs = useMemo(
     () =>
-      [filesAvailable && 'files', 'skills', isHetero ? 'claudeMemory' : 'documents'].filter(
-        (tab): tab is string => !!tab && isAvailableTab(tab),
-      ),
-    [filesAvailable, isAvailableTab, isHetero],
+      [
+        filesAvailable && 'files',
+        'skills',
+        isHetero ? 'claudeMemory' : 'documents',
+        ...defaultBusinessTabs.map((tab) => tab.key),
+      ].filter((tab): tab is string => !!tab && isAvailableTab(tab)),
+    [defaultBusinessTabs, filesAvailable, isAvailableTab, isHetero],
   );
   const [openTabsByContext, setOpenTabsByContext] = useLocalStorageState<Record<string, string[]>>(
     OPEN_TABS_STORAGE_KEY,
@@ -900,6 +898,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                 <Overview
                   active
                   agentId={activeAgentId}
+                  defaultBusinessTabs={defaultBusinessTabs}
                   deviceId={remoteDeviceId}
                   environmentAvailable={filesystemEnvironmentAvailable}
                   pullRequest={pullRequest}
@@ -1031,20 +1030,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                   >
                     <TopicCommentsSidebar />
                   </Flexbox>
-                )}
-                {!!topicId && (
-                  <Activity mode={showRightPanel && activeTab === 'search' ? 'visible' : 'hidden'}>
-                    <Flexbox
-                      className={stylex.props(styles.pane).className}
-                      style={{ overflow: 'hidden' }}
-                    >
-                      <TopicSearchPane
-                        active={!!showRightPanel && activeTab === 'search'}
-                        key={topicId}
-                        topicId={topicId}
-                      />
-                    </Flexbox>
-                  </Activity>
                 )}
                 {paramsAvailable && activeTab === 'params' && (
                   <Flexbox className={stylex.props(styles.pane).className}>

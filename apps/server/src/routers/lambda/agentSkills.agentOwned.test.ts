@@ -330,7 +330,7 @@ describe('agentSkills.delete', () => {
 
   it('still deletes a library skill through the deletion repository', async () => {
     mocks.findLibrarySkill.mockResolvedValue({ id: 'lib-1', userId: 'user' });
-    mocks.deleteLibrarySkill.mockResolvedValue({ success: true });
+    mocks.deleteLibrarySkill.mockResolvedValue({ droppedZips: [], success: true });
 
     await expect(caller().delete({ id: 'lib-1' })).resolves.toEqual({ success: true });
     expect(mocks.locateAgentSkill).not.toHaveBeenCalled();

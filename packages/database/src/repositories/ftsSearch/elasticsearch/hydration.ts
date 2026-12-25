@@ -59,6 +59,7 @@ import type {
   FtsSearchMemoryResult,
   FtsSearchMessageResult,
   FtsSearchPageResult,
+  FtsSearchSort,
   FtsSearchTopicResult,
 } from '../types';
 import type { FtsSearchCandidateHit, FtsSearchHydratedScore } from './types';
@@ -254,6 +255,7 @@ export const hydrateTopics = async (
   scope: FtsSearchBackendScope,
   limit: number,
   agentId?: string,
+  sort: FtsSearchSort = 'recent',
 ): Promise<FtsSearchTopicResult[]> => {
   if (hits.length === 0) return [];
 
@@ -307,7 +309,11 @@ export const hydrateTopics = async (
     );
 
   return attachScores(rows, hits)
-    .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
+    .sort((left, right) =>
+      sort === 'relevance'
+        ? left.relevance - right.relevance || right.updatedAt.getTime() - left.updatedAt.getTime()
+        : right.updatedAt.getTime() - left.updatedAt.getTime(),
+    )
     .slice(0, limit)
     .map((row) => ({
       agent: row.agentMatchedId
@@ -340,6 +346,7 @@ export const hydrateMessages = async (
   scope: FtsSearchBackendScope,
   limit: number,
   agentId?: string,
+  sort: FtsSearchSort = 'recent',
 ): Promise<FtsSearchMessageResult[]> => {
   if (hits.length === 0) return [];
 
@@ -360,6 +367,7 @@ export const hydrateMessages = async (
       sessionMatchedId: sessions.id,
       topicId: messages.topicId,
       topicMatchedId: topics.id,
+      topicTitle: topics.title,
       updatedAt: messages.updatedAt,
     })
     .from(messages)
@@ -420,7 +428,11 @@ export const hydrateMessages = async (
     );
 
   return attachScores(rows, hits)
-    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+    .sort((left, right) =>
+      sort === 'relevance'
+        ? left.relevance - right.relevance || right.createdAt.getTime() - left.createdAt.getTime()
+        : right.createdAt.getTime() - left.createdAt.getTime(),
+    )
     .slice(0, limit)
     .map((row) => ({
       agentId: row.agentId,
@@ -435,6 +447,7 @@ export const hydrateMessages = async (
       role: row.role,
       title: truncate(row.content) || '',
       topicId: row.topicId,
+      topicTitle: row.topicTitle ?? null,
       type: 'message' as const,
       updatedAt: row.updatedAt,
     }));

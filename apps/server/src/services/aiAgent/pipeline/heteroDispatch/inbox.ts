@@ -11,7 +11,7 @@ import {
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { HeteroDispatchDeps, HeteroRun } from './types';
-import { failHeteroDispatch, markRunPlaceholder } from './utils';
+import { failHeteroDispatch } from './utils';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -40,7 +40,6 @@ export const queueToExternalInbox = async (
   const { agentId, assistantMessageId, operationId, topicId } = run;
 
   await persistOperationMetadata();
-  await markRunPlaceholder(deps, run);
   await createStreamEventManager()
     .publishAgentRuntimeInit(operationId, {
       agentId,

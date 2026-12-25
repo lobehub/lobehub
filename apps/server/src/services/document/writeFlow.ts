@@ -135,6 +135,7 @@ const notifyDocumentMentionsBestEffort = (
 
 export interface CreateDocumentInput {
   content?: string;
+  createdByAgentId?: string;
   /** Serialized editor JSON; when absent the Markdown `content` is converted. */
   editorData?: string;
   fileType?: string;

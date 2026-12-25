@@ -1,4 +1,5 @@
-import { sleep } from '@lobechat/utils';
+// Not the package root: it also loads `file-type`, which breaks the prerender build of apps/auth.
+import { sleep } from '@lobechat/utils/sleep';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';

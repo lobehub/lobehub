@@ -74,6 +74,11 @@ export interface ChatMessageError {
   body?: any;
   /** Semantic bucket for slicing (auth / quota / capacity / …). */
   category?: string;
+  /**
+   * Finer code behind `type`: the raw device-gateway code of a failed dispatch, or the dedicated
+   * code of a refusal whose `type` stays the numeric 403 that shipped clients pick a card from.
+   */
+  code?: string;
   /** Whether this counts toward operational failure metrics. */
   countAsFailure?: boolean;
   /** Namespaced support reference, e.g. H2001 for an external agent. */
@@ -101,6 +106,7 @@ export const ChatMessageErrorSchema = z.object({
   body: z.any().optional(),
   errorRef: z.string().optional(),
   category: z.string().optional(),
+  code: z.string().optional(),
   countAsFailure: z.boolean().optional(),
   httpStatus: z.number().optional(),
   isFallback: z.boolean().optional(),
