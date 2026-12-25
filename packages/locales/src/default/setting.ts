@@ -1788,6 +1788,12 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
+  'settingAgent.engine.configDir.desc':
+    'Where it keeps settings and sessions ({{key}}). Kept when you switch devices.',
+  'settingAgent.engine.envVars.desc':
+    'Passed to {{name}} when it starts. Kept when you switch devices.',
+  'settingAgent.engine.envVars.descShared':
+    'Passed to {{name}} when it starts. Shared by all members, kept when you switch devices.',
   'settingAgent.engine.heteroHint':
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',
@@ -1850,9 +1856,6 @@ export default {
   'settingAgent.envPage.row.selfDesc': 'Affects only you',
   'settingAgent.envPage.row.singleTitle': 'Runs on',
   'settingAgent.envPage.row.workspaceDesc': 'For all members',
-  'settingAgent.envPage.runtime.desc': 'Kept when you switch devices',
-  'settingAgent.envPage.runtime.descShared': 'Shared by all members, kept when you switch devices',
-  'settingAgent.envPage.runtime.title': '{{name}} runtime',
   'settingAgent.envPage.saved': 'New topics will run on {{name}}',
   'settingAgent.envPage.savedFollow': 'Now following the workspace default',
   'settingAgent.envPage.undo': 'Undo',
