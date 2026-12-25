@@ -891,6 +891,7 @@ describe('AgentDocumentsExecutionRuntime', () => {
       );
       expect(result.state).toEqual({
         applied: true,
+        audience: 'all',
         policyLoad: 'progressive',
         rule: { maxTokens: 900, priority: 2 },
       });

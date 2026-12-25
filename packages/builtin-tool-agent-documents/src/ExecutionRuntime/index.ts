@@ -10,7 +10,11 @@ import {
   formatUpdateLoadRuleResult,
 } from '@lobechat/prompts';
 import { appendTextWindowNotice, sliceTextWindow } from '@lobechat/prompts/textWindow';
-import type { AgentDocumentPolicyLoad, BuiltinServerRuntimeOutput } from '@lobechat/types';
+import type {
+  AgentDocumentAudience,
+  AgentDocumentPolicyLoad,
+  BuiltinServerRuntimeOutput,
+} from '@lobechat/types';
 
 import { isRootRef, normalizeDocumentRef } from '../documentReference';
 import type {
@@ -66,8 +70,14 @@ interface AgentDocumentRecord {
   parentId?: string | null;
   /** Set when the requested parent could not hold the document, which is at the root instead. */
   parentProblem?: string;
-  /** Stored load settings; maxTokens / priority live under `context`. */
-  policy?: { context?: { maxTokens?: number | null; priority?: number | null } } | null;
+  /** Stored load settings; audience / maxTokens / priority live under `context`. */
+  policy?: {
+    context?: {
+      audience?: AgentDocumentAudience;
+      maxTokens?: number | null;
+      priority?: number | null;
+    };
+  } | null;
   /** Stored load mode, read back after updateLoadRule to report what the next call sees. */
   policyLoad?: AgentDocumentPolicyLoad;
   title?: string;
@@ -1109,9 +1119,11 @@ export class AgentDocumentsExecutionRuntime {
 
     const url = await this.buildDocumentUrl(agentId, updated.documentId);
     const storedContext = updated.policy?.context;
+    const audience = storedContext?.audience ?? 'all';
 
     return {
       content: formatUpdateLoadRuleResult({
+        audience,
         id: args.id,
         maxTokens: storedContext?.maxTokens,
         policyLoad: updated.policyLoad,
@@ -1119,7 +1131,7 @@ export class AgentDocumentsExecutionRuntime {
         title: updated.title,
         url,
       }),
-      state: { applied: true, policyLoad: updated.policyLoad, rule: args.rule },
+      state: { applied: true, audience, policyLoad: updated.policyLoad, rule: args.rule },
       success: true,
     };
   }

@@ -83,6 +83,8 @@ export const formatCopyDocumentResult = ({
   });
 
 export interface FormatUpdateLoadRuleResultParams extends AgentDocumentWriteResultParams {
+  /** Stored audience after the update. */
+  audience?: 'all' | 'private';
   /** Stored token cap after the update. */
   maxTokens?: number | null;
   /** Stored load mode after the update — what the next context build will do. */
@@ -127,7 +129,23 @@ const describeLoadEffect = ({
   }
 };
 
+/** Who can meet the document, so the agent never promises it in a conversation that lacks it. */
+const describeAudience = (audience: FormatUpdateLoadRuleResultParams['audience']): string => {
+  switch (audience) {
+    case 'private': {
+      return 'Audience is "private": it works only in LobeHub and in the owner\'s one-to-one chats with the bot. In group chats, and when anyone else messages the bot, it is not loaded and cannot be found, read or edited. Set rule.audience to "all" only if the user wants it used there too.';
+    }
+    case 'all': {
+      return 'Audience is "all": it can be used in every conversation, group chats included.';
+    }
+    default: {
+      return '';
+    }
+  }
+};
+
 export const formatUpdateLoadRuleResult = ({
+  audience,
   id,
   maxTokens,
   policyLoad,
@@ -140,7 +158,7 @@ export const formatUpdateLoadRuleResult = ({
     url,
   });
   const effect = describeLoadEffect({ maxTokens, policyLoad, priority });
-  return effect ? `${result} ${effect}` : result;
+  return [result, effect, describeAudience(audience)].filter(Boolean).join(' ');
 };
 
 /** A removed document has no live url to share, so only the id is reported. */

@@ -385,6 +385,11 @@ export class AgentDocumentModel {
     return queries.listBindingStatesByRefs(this.ctx, agentId, refs);
   }
 
+  /** Which of these document or file ids the agent keeps out of conversations others can see. */
+  async listPrivateDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listPrivateDocumentIds(this.ctx, ids, agentId);
+  }
+
   async listRevokedFromAllAgents(documentIds: string[]): Promise<string[]> {
     return queries.listRevokedFromAllAgents(this.ctx, documentIds);
   }

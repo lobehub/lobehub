@@ -9,6 +9,7 @@ import {
   AGENT_DOCUMENT_TOOL_LOAD_MODES,
   MOVE_DOCUMENTS_MAX_IDS,
 } from '@lobechat/builtin-tool-agent-documents';
+import { AGENT_DOCUMENT_AUDIENCES } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -34,6 +35,7 @@ import {
 } from './procedures';
 
 const toolLoadRuleSchema = z.object({
+  audience: z.enum(AGENT_DOCUMENT_AUDIENCES).optional(),
   keywordMatchMode: z.enum(['any', 'all']).optional(),
   keywords: z.array(z.string()).optional(),
   maxTokens: z.number().int().min(0).optional(),

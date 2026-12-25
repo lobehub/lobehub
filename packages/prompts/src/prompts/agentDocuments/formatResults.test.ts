@@ -40,6 +40,15 @@ describe('agentDocuments formatResults', () => {
       );
     });
 
+    it('names the audience in effect after a load-rule update', () => {
+      const format = (audience?: 'all' | 'private') =>
+        formatUpdateLoadRuleResult({ audience, id: 'a', policyLoad: 'always', title: 'T' });
+
+      expect(format('private')).toContain('Audience is "private"');
+      expect(format('all')).toContain('Audience is "all"');
+      expect(format()).not.toContain('Audience');
+    });
+
     it('formats modify with the operation count', () => {
       expect(formatModifyDocumentResult({ id: 'a', operationCount: 3, title: 'T', url: URL })).toBe(
         `Modified document "T", applied 3 operation(s). Share this link with the user as a clickable markdown link: ${URL}. (Internal id a — for your own further edit/read/remove calls only; never show it to the user.)`,

@@ -1899,6 +1899,35 @@ export default {
   'settingAgent.instruction.platform.description':
     'This agent’s instruction and tools are kept up to date by the platform and cannot be edited here. Duplicate it to customize your own copy, which will no longer receive platform updates.',
   'settingAgent.instruction.platform.duplicate': 'Duplicate to customize',
+  'settingAgent.documentRules.audience.all': 'All conversations',
+  'settingAgent.documentRules.audience.private': 'Owner only',
+  'settingAgent.documentRules.becamePrivate':
+    'Always-loaded documents start as “Owner only”. To use this one in group chats too, set “Available in” to “All conversations”.',
+  'settingAgent.documentRules.clearFilters': 'Clear filters',
+  'settingAgent.documentRules.column.audience': 'Available in',
+  'settingAgent.documentRules.column.document_one': '{{count}} document',
+  'settingAgent.documentRules.column.document_other': '{{count}} documents',
+  'settingAgent.documentRules.column.maxTokens': 'Length limit',
+  'settingAgent.documentRules.column.mode': 'Loading',
+  'settingAgent.documentRules.desc':
+    'Choose how {{name}} uses the documents in its own knowledge base, and in which conversations.',
+  'settingAgent.documentRules.descUnnamed':
+    'Choose how the agent uses the documents in its own knowledge base, and in which conversations.',
+  'settingAgent.documentRules.empty': 'No documents in the knowledge base yet',
+  'settingAgent.documentRules.filter.any': 'All',
+  'settingAgent.documentRules.filter.title': 'Filter by {{column}}',
+  'settingAgent.documentRules.help.audience':
+    '“Owner only” documents work in LobeHub and in your direct messages with the IM bot. In group chats, or when someone else messages the bot, the agent cannot find or read them. The bot recognizes you by “Your Platform User ID” in its settings.',
+  'settingAgent.documentRules.help.mode':
+    '“Always” puts the full text into every reply, which suits rules and decisions that must hold each time. “On demand” lists only the title, and the agent opens the document when it needs it. The length limit counts tokens; text past it is cut.',
+  'settingAgent.documentRules.maxTokens.notApplicable': '—',
+  'settingAgent.documentRules.maxTokens.unlimited': 'No limit',
+  'settingAgent.documentRules.mode.always': 'Always',
+  'settingAgent.documentRules.mode.progressive': 'On demand',
+  'settingAgent.documentRules.noMatch': 'No documents match',
+  'settingAgent.documentRules.saveFailed': 'Could not save the change. Please try again.',
+  'settingAgent.documentRules.search': 'Search by title',
+  'settingAgent.documentRules.title': 'Document rules',
   'settingAgent.knowledgePage.title': 'Knowledge base',
   'settingAgent.knowledgePage.desc': 'The knowledge bases and files it can search when it answers.',
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',

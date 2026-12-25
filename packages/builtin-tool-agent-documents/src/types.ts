@@ -1,4 +1,4 @@
-import type { AgentDocumentPolicyLoad } from '@lobechat/types';
+import type { AgentDocumentAudience, AgentDocumentPolicyLoad } from '@lobechat/types';
 
 export const AgentDocumentsIdentifier = 'lobe-agent-documents';
 
@@ -213,6 +213,8 @@ export const AGENT_DOCUMENT_TOOL_LOAD_MODES = ['always', 'progressive'] as const
 export type AgentDocumentToolLoadMode = (typeof AGENT_DOCUMENT_TOOL_LOAD_MODES)[number];
 
 export interface AgentDocumentLoadRule {
+  /** Conversations the document may be used in. */
+  audience?: AgentDocumentAudience;
   keywordMatchMode?: 'all' | 'any';
   keywords?: string[];
   maxTokens?: number;
@@ -234,6 +236,8 @@ export interface UpdateLoadRuleArgs {
 
 export interface UpdateLoadRuleState {
   applied: boolean;
+  /** The stored audience after the update. */
+  audience?: AgentDocumentAudience;
   /** The document's load mode after the update, read back from the stored row. */
   policyLoad?: AgentDocumentPolicyLoad;
   rule: AgentDocumentLoadRule;

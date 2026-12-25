@@ -6,6 +6,7 @@ import {
 import { TRPCError } from '@trpc/server';
 
 import { AgentModel } from '@/database/models/agent';
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
@@ -13,6 +14,7 @@ import { ProjectModel } from '@/database/models/project';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { DEDICATED_KNOWLEDGE_BASE_TYPES } from '@/database/schemas';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { assertDocumentsMayLeaveLibrary, fileIntoLibrary } from '@/server/services/agentSpace';
 import { DocumentService } from '@/server/services/document';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
@@ -28,6 +30,7 @@ import {
 } from '@/server/services/knowledgeBaseAccess';
 
 import type { ToolExecutionContext } from '../types';
+import { hidePrivateDocuments, type KnowledgeServices } from './hidePrivateDocuments';
 import { type ServerRuntimeRegistration } from './types';
 
 /** The knowledge-base runtime for one run. The documents tool uses it to reach every library. */
@@ -126,8 +129,8 @@ export const createKnowledgeBaseRuntime = (
     }
   };
 
-  return new KnowledgeBaseExecutionRuntime(
-    {
+  const services: KnowledgeServices = {
+    rag: {
       getFileContents: (fileIds) =>
         searchService.getFileContents(fileIds, { resolveUsableKnowledgeBaseIds }),
       semanticSearchForChat: async ({ knowledgeIds, query, topK }) => {
@@ -152,7 +155,7 @@ export const createKnowledgeBaseRuntime = (
         };
       },
     },
-    {
+    knowledgeBase: {
       addFilesToKnowledgeBase: async (knowledgeBaseId, ids) => {
         await assertKnowledgeBaseBrowsable(accessCtx, knowledgeBaseId);
         // Same gate as the lambda route: only items the caller can already
@@ -271,7 +274,7 @@ export const createKnowledgeBaseRuntime = (
         await knowledgeBaseModel.deleteWithFiles(id);
       },
     },
-    {
+    document: {
       createDocument: async ({ content, fileType, knowledgeBaseId, parentId, title }) => {
         // Same Markdown write as `lh doc create`: real editor state, and no
         // body heading that repeats the title.
@@ -329,7 +332,7 @@ export const createKnowledgeBaseRuntime = (
         return { id: result.id };
       },
     },
-    {
+    file: {
       getFileItemById: async (id) => {
         const item = await fileModel.findById(id);
         if (!item) return undefined;
@@ -381,8 +384,20 @@ export const createKnowledgeBaseRuntime = (
         };
       },
     },
-    wording,
-  );
+  };
+
+  const documentScope = resolveConversationDocumentScope(context);
+  const { document, file, knowledgeBase, rag } =
+    documentScope.type === 'ordinary' && documentScope.excludePrivate
+      ? hidePrivateDocuments(services, (ids) =>
+          new AgentDocumentModel(serverDB, userId, workspaceId).listPrivateDocumentIds(
+            ids,
+            agentId,
+          ),
+        )
+      : services;
+
+  return new KnowledgeBaseExecutionRuntime(rag, knowledgeBase, document, file, wording);
 };
 
 export const knowledgeBaseRuntime: ServerRuntimeRegistration = {

@@ -33,7 +33,7 @@ describe('assertLoadModeChangeAllowed', () => {
       expect.objectContaining({
         code: 'METHOD_NOT_SUPPORTED',
         message:
-          'Skill documents are loaded through the skills system; their load mode cannot be changed.',
+          'Skill documents are loaded through the skills system; their load mode and audience cannot be changed.',
       }),
     );
     expect(() =>
@@ -48,8 +48,15 @@ describe('assertLoadModeChangeAllowed', () => {
       expect.objectContaining({
         code: 'METHOD_NOT_SUPPORTED',
         message:
-          'Folders have no content to load; set the load mode on the documents inside the folder instead.',
+          'Folders have no content to load; set the load mode or audience on the documents inside the folder instead.',
       }),
     );
+  });
+
+  it('refuses an audience for the same documents', () => {
+    expect(() =>
+      assertLoadModeChangeAllowed(doc({ fileType: DOCUMENT_FOLDER_TYPE }), { audience: 'private' }),
+    ).toThrow('Folders have no content to load');
+    expect(() => assertLoadModeChangeAllowed(doc({}), { audience: 'private' })).not.toThrow();
   });
 });

@@ -62,7 +62,7 @@ Working with the tree:
 - **createFolder**: create a folder by name, optionally inside another folder. Safe to call repeatedly; an existing folder with the same name is reused.
 - **moveDocuments**: move documents and folders under a folder or a document (\`parentId\`), or back to the root (\`parentId: null\`). Pass every id in one call rather than one call per document.
 - **copyDocument**: duplicate a document, optionally with a new title.
-- **updateLoadRule**: choose whether a document's content is injected into context. Documents start in "progressive" mode: only the title is listed in agent_documents_index, and you read the content with readDocument when needed. Set rule.mode="always" to inject the full content into every later model call; rule.maxTokens caps that content and rule.priority orders always-loaded documents (lower first). maxTokens and priority do nothing while a document is progressive. This tool does not control permissions, sharing, or where a document lives.
+- **updateLoadRule**: choose whether a document's content is injected into context. Documents start in "progressive" mode: only the title is listed in agent_documents_index, and you read the content with readDocument when needed. Set rule.mode="always" to inject the full content into every later model call; rule.maxTokens caps that content and rule.priority orders always-loaded documents (lower first). maxTokens and priority do nothing while a document is progressive. rule.audience decides in which conversations the document may be used: "private" keeps it to LobeHub and the owner's one-to-one chats with the bot, "all" also opens it to group chats and to other people who message the bot. A document switched to "always" becomes private unless you pass an audience; pass "all" when the user wants it to work in a group. This tool does not control sharing or where a document lives.
 </tool_selection_guidelines>
 
 <best_practices>
@@ -70,7 +70,7 @@ Working with the tree:
 - Prefer readDocument with format="xml" before modifyNodes/remove if content state is uncertain.
 - Use renameDocument for title-only changes; avoid rewriting content unnecessarily.
 - Use copyDocument before major edits when user may want a backup version.
-- After updateLoadRule, describe the load mode the result reports. Only tell the user a document will be loaded automatically when the result says it is in "always" mode.
+- After updateLoadRule, describe the load mode the result reports. Only tell the user a document will be loaded automatically when the result says it is in "always" mode, and name where it applies from the audience the result reports.
 - Start content directly with the body. Do NOT open with an H1 (\`#\`) heading — the title field already renders as the document header, so the leading H1 is removed automatically; use \`##\` or deeper for in-document sections.
 </best_practices>
 

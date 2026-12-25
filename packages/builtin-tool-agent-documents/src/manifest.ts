@@ -1,4 +1,4 @@
-import type { BuiltinToolManifest } from '@lobechat/types';
+import { AGENT_DOCUMENT_AUDIENCES, type BuiltinToolManifest } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
 import {
@@ -337,7 +337,7 @@ export const AgentDocumentsManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Choose whether a document is injected into the context of later model calls. Documents start in "progressive" mode (title listed in agent_documents_index, content read with readDocument); set mode="always" to inject the full content every time. The result reports the mode now in effect.',
+        'Choose whether a document is injected into the context of later model calls, and in which conversations it may be used. Documents start in "progressive" mode (title listed in agent_documents_index, content read with readDocument); set mode="always" to inject the full content every time. The result reports the mode and audience now in effect.',
       name: AgentDocumentsApiName.updateLoadRule,
       parameters: {
         properties: {
@@ -348,6 +348,12 @@ export const AgentDocumentsManifest: BuiltinToolManifest = {
           rule: {
             description: 'Load settings to change; omitted fields keep their current value.',
             properties: {
+              audience: {
+                description:
+                  '"private": only in LobeHub and in the owner\'s one-to-one chats with the bot; in group chats and when anyone else messages the bot, the document is not loaded and cannot be found, read or edited. "all": every conversation. Switching to mode "always" without an audience makes the document "private".',
+                enum: [...AGENT_DOCUMENT_AUDIENCES],
+                type: 'string',
+              },
               maxTokens: {
                 description:
                   'Truncate the injected content to about this many tokens. Applies only in "always" mode; set it for long documents.',
