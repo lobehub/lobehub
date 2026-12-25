@@ -53,8 +53,8 @@ import type { AgentTextBlock } from './types';
  *   paths (desktop gateway, `lh connect`) put the run's `hetero-operation`
  *   token in `LOBEHUB_JWT`. Minted with `caller:act`, it acts as the user who
  *   started the run, only in the run's workspace, only while the run lasts and
- *   only within `HETERO_CALLER_SCOPES` (tasks, documents, files, acceptance,
- *   artboards, bot messages, custom emojis, the device list, waking cloud
+ *   only within `HETERO_CALLER_SCOPES` (tasks, documents, files, its agent's
+ *   databases, acceptance, artboards, bot messages, custom emojis, the device list, waking cloud
  *   devices, exec tickets for workspace devices the user may operate, traces);
  *   `oidcAuth` refuses a token without it there. `lh topic view` reads through
  *   an operation route first, as the run's own principal, limited to this
