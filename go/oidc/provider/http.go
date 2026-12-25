@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/metrics"
@@ -178,6 +179,9 @@ const (
 	EntryHeader = "X-Lobe-Oidc-Entry"
 	// UserHeader is the user who is signed in to the web app, percent-encoded.
 	UserHeader = "X-Lobe-Oidc-User"
+	// AppsBeforeHeader is a moment. Apps created since then have to use the
+	// service's own domain, and are refused behind the main service.
+	AppsBeforeHeader = "X-Lobe-Oidc-Apps-Before"
 )
 
 func cutPrefixFold(path, prefix string) (string, bool) {
@@ -288,6 +292,25 @@ func (r *request) identified(client *clients.Client) error {
 		return invalidRequest("origin %s not allowed for client: %s", origin, client.ID)
 	}
 	return nil
+}
+
+// checkEntry refuses an app that has to use the service's own domain. Its owner
+// was never told the address of the main service, so no login gets lost.
+func (r *request) checkEntry() error {
+	public := r.config.Deployment.PublicURL
+	limit := r.r.Header.Get(AppsBeforeHeader)
+	if !r.entry.Forwarded || public == nil || limit == "" || r.client.CreatedAt.IsZero() {
+		return nil
+	}
+	before, err := time.Parse(time.RFC3339, limit)
+	if err != nil {
+		slog.ErrorContext(r.r.Context(), "a header of the main service is not valid", "header", AppsBeforeHeader, "error", err)
+		return nil
+	}
+	if r.client.CreatedAt.Before(before) {
+		return nil
+	}
+	return protocolError("unauthorized_client", "this app has to use the issuer "+clients.Origin(public))
 }
 
 func (r *request) json(status int, body any) error {

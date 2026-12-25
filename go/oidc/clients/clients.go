@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/net/idna"
 )
@@ -55,6 +56,8 @@ type Client struct {
 	BuiltIn bool `json:"-"`
 	// Document is set when the id is the URL of the metadata.
 	Document bool `json:"-"`
+	// CreatedAt is set for an app from the database.
+	CreatedAt time.Time `json:"-"`
 }
 
 // Native tells whether the client runs on the user's device, where it cannot

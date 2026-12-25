@@ -135,7 +135,10 @@ func (r *request) useClient() error {
 		r.unknownClient = true
 		return unknownClient()
 	}
-	return r.identified(client)
+	if err := r.identified(client); err != nil {
+		return err
+	}
+	return r.checkEntry()
 }
 
 func unknownClient() *Error {

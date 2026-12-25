@@ -79,6 +79,7 @@ describe('oauthAppRouter', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAppIssuer.mockResolvedValue(undefined);
     mockCreate.mockResolvedValue({ client: { ...webApp, clientSecret: null } });
   });
 
