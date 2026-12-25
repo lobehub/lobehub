@@ -7812,6 +7812,10 @@ CREATE INDEX "message_plugins_tool_call_id_idx" ON "message_plugins" USING btree
 
 CREATE INDEX "message_plugins_workspace_id_idx" ON "message_plugins" USING btree ("workspace_id");
 
+CREATE INDEX "message_plugins_user_id_with_files_idx" ON "message_plugins" USING btree ("user_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
+
+CREATE INDEX "message_plugins_workspace_id_with_files_idx" ON "message_plugins" USING btree ("workspace_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
+
 CREATE UNIQUE INDEX "message_queries_client_id_user_id_unique" ON "message_queries" USING btree ("client_id","user_id");
 
 CREATE INDEX "message_queries_user_id_idx" ON "message_queries" USING btree ("user_id");

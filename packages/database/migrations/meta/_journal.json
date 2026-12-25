@@ -1827,6 +1827,13 @@
       "when": 1798188886063,
       "tag": "0260_user_memory_persona_document_id",
       "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1798206273623,
+      "tag": "0261_tool_call_file_indexes",
+      "breakpoints": true
     }
   ],
   "version": "6"
