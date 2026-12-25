@@ -47,7 +47,7 @@ const openWindowStream = (options, handlers) =>
 
 const listWindows = () => requireBinding().listWindows();
 
-const windowFrame = (id) => requireBinding().windowFrame(id);
+const windowFrame = (id, includeTitle) => requireBinding().windowFrame(id, includeTitle);
 
 const focusWindow = (id) => requireBinding().focusWindow(id);
 

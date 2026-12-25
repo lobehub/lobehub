@@ -2,7 +2,7 @@ import { STREAM_VIEWER_PORT_CHANNEL } from '@lobechat/electron-client-ipc/stream
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ViewerClient } from './ViewerClient';
-import { DISPLAY_SOURCE } from './viewerState';
+import { DISPLAY_SOURCE, streamWindowTitle } from './viewerState';
 
 const SIM = { kind: 'simulator', udid: 'A' } as const;
 
@@ -249,6 +249,28 @@ describe('ViewerClient source selection', () => {
     await vi.waitFor(() =>
       expect(selects().at(-1)).toEqual({ source: { kind: 'window', windowId: 7 }, type: 'select' }),
     );
+  });
+
+  it('follows the confirmed window title through renames and desktop fallback', async () => {
+    const title = () => streamWindowTitle(client.getSnapshot());
+    const selected = { codec: 'hevc', height: 600, type: 'selected', width: 800 };
+    const window = { app: 'Safari', id: 7, title: 'Docs' };
+    await fromHost({ type: 'windows', windows: [window] });
+    client.selectSource('window:7');
+    expect(title()).toBeUndefined();
+    await fromHost({ ...selected, source: { kind: 'window', windowId: 7 } });
+    expect(title()).toBe('Docs — Safari');
+    await fromHost({ type: 'window-title', window: { ...window, title: 'Inbox' } });
+    expect(title()).toBe('Inbox — Safari');
+    await fromHost({ type: 'window-title', window: { ...window, title: '' } });
+    expect(title()).toBe('Safari');
+    await fromHost({ ...selected, source: { kind: 'display' } });
+    await fromHost({ type: 'window-title', window });
+    expect(title()).toBeUndefined();
+
+    await fromHost({ type: 'windows', windows: [{ ...window, title: 'Calendar' }] });
+    await fromHost({ ...selected, source: { kind: 'window', windowId: 7 } });
+    expect(title()).toBe('Calendar — Safari');
   });
 
   it('stops talking to the host once disposed', async () => {

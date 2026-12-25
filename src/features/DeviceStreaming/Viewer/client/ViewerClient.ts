@@ -110,6 +110,8 @@ export interface ViewerSnapshot {
   stats: ViewerStats;
   /** What the publisher actually streams; input follows this, not the picker. */
   streaming?: string;
+  /** Latest title sample, which can arrive before the source is confirmed. */
+  streamWindow?: StreamWindowEntry;
   unlocking: boolean;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
@@ -500,8 +502,19 @@ export class ViewerClient {
         if (initial) this.selectSource(initial);
         break;
       }
+      case 'window-title': {
+        this.set({ streamWindow: message.window });
+        break;
+      }
       case 'windows': {
-        this.set({ windows: message.windows });
+        // A fresh picker listing supersedes an earlier sample of the same window.
+        const { streamWindow } = this.snapshot;
+        this.set({
+          streamWindow: message.windows.some(({ id }) => id === streamWindow?.id)
+            ? undefined
+            : streamWindow,
+          windows: message.windows,
+        });
         break;
       }
       case 'device-body': {
