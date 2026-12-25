@@ -1184,6 +1184,33 @@ export default {
   'usage.files.category.other': 'Other files',
   'usage.files.category.video': 'Videos',
   'usage.files.cleanUnlinked': 'Clean up unlinked files',
+  'usage.files.cleanup.acknowledge':
+    'I understand that other members will lose these files for good',
+  'usage.files.cleanup.confirm': 'Delete permanently',
+  'usage.files.cleanup.deleteMatching': 'Delete all matching files',
+  'usage.files.cleanup.deleteSelected': 'Delete selected files',
+  'usage.files.cleanup.desc_one':
+    "Deletes {{count}} file and frees {{size}}. It doesn't go to the trash and can't be restored. Chats, pages, knowledge bases, and anything else that uses it will no longer show it.",
+  'usage.files.cleanup.desc_other':
+    "Deletes {{count}} files and frees {{size}}. They don't go to the trash and can't be restored. Chats, pages, knowledge bases, and anything else that uses them will no longer show them.",
+  'usage.files.cleanup.failed': "Couldn't delete the files",
+  'usage.files.cleanup.gone': 'These files have already been deleted.',
+  'usage.files.cleanup.hiddenDesc': "You can't check what they are before deleting them.",
+  'usage.files.cleanup.hiddenTitle_one': "Includes {{count}} file you don't have access to",
+  'usage.files.cleanup.hiddenTitle_other': "Includes {{count}} files you don't have access to",
+  'usage.files.cleanup.partial':
+    'Stopped after deleting {{deleted}} of {{total}} files. Try again to delete the rest.',
+  'usage.files.cleanup.privateDesc':
+    "You can't check what they are before deleting them, and their owners won't be notified.",
+  'usage.files.cleanup.privateTitle_one':
+    'Includes {{count}} private file that belongs to another member',
+  'usage.files.cleanup.privateTitle_other':
+    'Includes {{count}} private files that belong to other members',
+  'usage.files.cleanup.progress': 'Deleting {{deleted}} of {{total}}',
+  'usage.files.cleanup.selected': '{{count}} selected, {{size}}',
+  'usage.files.cleanup.success_one': 'Deleted {{count}} file and freed {{size}}',
+  'usage.files.cleanup.success_other': 'Deleted {{count}} files and freed {{size}}',
+  'usage.files.cleanup.title': 'Permanently delete files?',
   'usage.files.clearFilters': 'Clear filters',
   'usage.files.column.createdAt': 'Added',
   'usage.files.column.member': 'Member',
@@ -1217,6 +1244,7 @@ export default {
   'usage.files.total_one': '{{size}} in {{count}} file',
   'usage.files.total_other': '{{size}} in {{count}} files',
   'usage.files.unnamedMember': 'Unnamed member',
+  'usage.files.view': 'View',
   'usage.files.viewDetails': 'View details',
   'usage.overview.charge': 'Charges',
   'usage.overview.included': 'Plan usage',

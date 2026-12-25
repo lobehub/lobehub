@@ -471,7 +471,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
   const provider = new Provider(baseUrl, configuration);
   provider.proxy = true;
-  // Grants created before an issuer move keep answering with the old issuer.
+  // A grant from another issuer, such as the separate OIDC service, keeps answering with it.
   followRequestIssuer(provider);
 
   provider.use(stripOpenPlatformMetadata as Parameters<typeof provider.use>[0]);

@@ -19,8 +19,9 @@ func TestValidateNamesTheMissingSlot(t *testing.T) {
 	}
 }
 
-// Browsers name a host in lower case and without the usual port.
-func TestTheOldAddressDescribesTheOldIssuer(t *testing.T) {
+// Clients compare the issuer as text, so it is in the form that browsers use:
+// lower case and without the usual port.
+func TestTheEntryDecidesTheIssuer(t *testing.T) {
 	parse := func(raw string) *url.URL {
 		out, err := url.Parse(raw)
 		if err != nil {
@@ -29,17 +30,18 @@ func TestTheOldAddressDescribesTheOldIssuer(t *testing.T) {
 		return out
 	}
 	rules, err := business.Default().Rules(business.Deployment{
-		AppURL: parse("https://App.Example.com:443"), IssuerOrigin: parse("https://lobehub.example"),
+		AppURL: parse("https://App.Example.com:443"), PublicURL: parse("https://OIDC.example.com"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]string{
-		"app.example.com": "https://app.example.com/oidc", "lobehub.example": "https://lobehub.example/oidc",
+	for want, entry := range map[string]business.Entry{
+		"https://app.example.com/oidc": {Forwarded: true, Host: "another.example.com"},
+		"https://oidc.example.com":     {Host: "oidc.example.com"},
 	} {
-		got, err := rules.ForNewGrant(t.Context(), business.Entry{Forwarded: true, Host: host}, nil)
+		got, err := rules.ForNewGrant(t.Context(), entry, nil)
 		if err != nil || got.Issuer != want {
-			t.Errorf("%s: got %q, %v", host, got.Issuer, err)
+			t.Errorf("%s: got %q, %v", want, got.Issuer, err)
 		}
 	}
 }

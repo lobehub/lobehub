@@ -10,6 +10,9 @@ import * as requestScopeModule from '@/server/utils/requestScope';
 
 import { type Browser, USER_COOKIE } from './browser';
 
+/** The items of Edge Config, for every main service of a test. */
+export const edgeConfig: Record<string, unknown> = {};
+
 const getSession = async ({ headers }: { headers: Headers }) => {
   const id = parse(headers.get('cookie') ?? '')[USER_COOKIE];
   return id ? { session: { createdAt: new Date() }, user: { id } } : null;
@@ -34,6 +37,12 @@ export const startMainService = async (
     getDBInstance: () => db,
     getServerDB: async () => db,
     getServerDBInstance: () => db,
+  }));
+  vi.doMock('@/server/services/edgeConfig', () => ({
+    EdgeConfig: class {
+      static isEnabled = () => true;
+      getValue = async (key: string) => edgeConfig[key];
+    },
   }));
   vi.unstubAllEnvs(); // A service that was started before has other settings.
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);

@@ -44,6 +44,7 @@ const VIEW_MIN_WIDTH: PortalWidths = {
   [PortalViewType.TaskDetail]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.TaskResult]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.Thread]: CHAT_PORTAL_TOOL_UI_WIDTH,
+  [PortalViewType.ToolCall]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.ToolUI]: CHAT_PORTAL_TOOL_UI_WIDTH,
   [PortalViewType.Topic]: CHAT_PORTAL_TOOL_UI_WIDTH,
 };
@@ -73,6 +74,8 @@ const VIEW_DEFAULT_WIDTH: PortalWidths = {
   [PortalViewType.GoalReportChapter]: CHAT_PORTAL_WIDE_WIDTH,
   [PortalViewType.TaskDetail]: CHAT_PORTAL_TASK_WIDTH,
   [PortalViewType.TaskResult]: CHAT_PORTAL_TASK_WIDTH,
+  // Shows what a tool draws while it draws it: a deck, a page.
+  [PortalViewType.ToolCall]: CHAT_PORTAL_WIDE_WIDTH,
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);

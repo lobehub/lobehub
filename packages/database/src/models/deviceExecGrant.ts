@@ -5,6 +5,7 @@ import type {
   DeviceExecGrantItem,
   DeviceExecGrantStatus,
   DeviceExecRequestContext,
+  NewDeviceExecGrant,
 } from '../schemas';
 import { deviceExecGrants, devices, users } from '../schemas';
 import type { LobeChatDatabase } from '../type';
@@ -60,6 +61,41 @@ export interface GrantDeviceExecParams {
   note?: string | null;
 }
 
+/** The columns that say what a grant covers. */
+export type DeviceGrantTarget = Pick<
+  NewDeviceExecGrant,
+  'action' | 'agentId' | 'channelId' | 'jobId' | 'operationId' | 'scope' | 'workingDirectory'
+>;
+
+/**
+ * Throws unless a grant names exactly what its action and scope read. The table
+ * does not enforce this, so every write that sets one of these columns must
+ * call it: a missing target would leave the grant unclear about what it covers,
+ * and a spare one would delete a wide grant along with an Agent, Channel or job
+ * it does not name.
+ */
+export const assertDeviceGrantTarget = (target: DeviceGrantTarget) => {
+  // The column defaults.
+  const action = target.action ?? 'exec';
+  const scope = target.scope ?? 'once';
+
+  const expectSet = (column: keyof DeviceGrantTarget, expected: boolean) => {
+    if (!!target[column] === expected) return;
+    throw new Error(
+      `A device grant (action ${action}, scope ${scope}) ${expected ? 'needs' : 'cannot have'} ${column}`,
+    );
+  };
+
+  if (action === 'run' && scope === 'operation')
+    throw new Error('A device grant to run an Agent cannot have operation scope');
+  // An `exec` grant of any scope may record the run that asked.
+  if (scope === 'operation') expectSet('operationId', true);
+  expectSet('agentId', scope === 'agent' || scope === 'channel');
+  expectSet('channelId', scope === 'channel');
+  expectSet('jobId', action === 'run' && scope === 'once');
+  expectSet('workingDirectory', action === 'run');
+};
+
 /** Grants to run commands on workspace devices; every query is scoped to one workspace. */
 export class DeviceExecGrantModel {
   constructor(
@@ -67,10 +103,30 @@ export class DeviceExecGrantModel {
     private workspaceId: string,
   ) {}
 
-  private active(now: Date) {
+  /**
+   * This workspace's grants to run commands. The table also holds grants for an
+   * Agent to run on a device, which must never be read, decided or revoked as one.
+   */
+  private get own() {
     return and(
       eq(deviceExecGrants.workspaceId, this.workspaceId),
+      eq(deviceExecGrants.action, 'exec'),
+    );
+  }
+
+  /** A row to insert, checked: every insert goes through here. */
+  private row(values: Omit<NewDeviceExecGrant, 'workspaceId'>): NewDeviceExecGrant {
+    assertDeviceGrantTarget(values);
+    return { ...values, workspaceId: this.workspaceId };
+  }
+
+  private active(now: Date) {
+    return and(
+      this.own,
       eq(deviceExecGrants.status, 'approved'),
+      // Nothing here knows which run is asking, so a grant narrowed to one use, run, Agent or
+      // Channel must not pass for the person-wide grant these lookups answer with.
+      eq(deviceExecGrants.scope, 'user'),
       isNull(deviceExecGrants.revokedAt),
       or(isNull(deviceExecGrants.expiresAt), gt(deviceExecGrants.expiresAt, now)),
     );
@@ -80,11 +136,7 @@ export class DeviceExecGrantModel {
   private open(now: Date) {
     return or(
       this.active(now),
-      and(
-        eq(deviceExecGrants.workspaceId, this.workspaceId),
-        eq(deviceExecGrants.status, 'pending'),
-        isNull(deviceExecGrants.revokedAt),
-      ),
+      and(this.own, eq(deviceExecGrants.status, 'pending'), isNull(deviceExecGrants.revokedAt)),
     );
   }
 
@@ -102,20 +154,21 @@ export class DeviceExecGrantModel {
     // for the first and then do nothing, so both callers end up on the same row.
     const [inserted] = await this.db
       .insert(deviceExecGrants)
-      .values({
-        deviceId: params.deviceId,
-        granteeId: params.granteeId,
-        requestContext: params.context ?? null,
-        requestedCommand: command,
-        status: 'pending',
-        workspaceId: this.workspaceId,
-      })
+      .values(
+        this.row({
+          deviceId: params.deviceId,
+          granteeId: params.granteeId,
+          requestContext: params.context ?? null,
+          requestedCommand: command,
+          status: 'pending',
+        }),
+      )
       .onConflictDoNothing()
       .returning();
     if (inserted) return { created: true, request: inserted };
 
     const pendingOf = and(
-      eq(deviceExecGrants.workspaceId, this.workspaceId),
+      this.own,
       eq(deviceExecGrants.deviceId, params.deviceId),
       eq(deviceExecGrants.granteeId, params.granteeId),
       eq(deviceExecGrants.status, 'pending'),
@@ -140,7 +193,7 @@ export class DeviceExecGrantModel {
     const [row] = await this.db
       .select()
       .from(deviceExecGrants)
-      .where(and(eq(deviceExecGrants.id, id), eq(deviceExecGrants.workspaceId, this.workspaceId)))
+      .where(and(eq(deviceExecGrants.id, id), this.own))
       .limit(1);
     return row;
   }
@@ -164,7 +217,7 @@ export class DeviceExecGrantModel {
       // then matches nothing, so only the first one wins.
       const stillPending = and(
         eq(deviceExecGrants.id, params.id),
-        eq(deviceExecGrants.workspaceId, this.workspaceId),
+        this.own,
         eq(deviceExecGrants.status, 'pending'),
         isNull(deviceExecGrants.revokedAt),
       );
@@ -184,6 +237,8 @@ export class DeviceExecGrantModel {
           expiresAt: params.expiresAt ?? null,
           grantedBy: params.decidedBy,
           note: sql`coalesce(${params.note?.trim() || null}, ${deviceExecGrants.note})`,
+          // Approving opens the device to the member, whoever or whatever runs the command.
+          scope: 'user',
           status: 'approved',
         })
         .where(stillPending)
@@ -196,7 +251,7 @@ export class DeviceExecGrantModel {
         .set({ revokedAt: now, revokedBy: params.decidedBy })
         .where(
           and(
-            eq(deviceExecGrants.workspaceId, this.workspaceId),
+            this.own,
             eq(deviceExecGrants.deviceId, row.deviceId),
             eq(deviceExecGrants.granteeId, row.granteeId),
             eq(deviceExecGrants.status, 'approved'),
@@ -215,7 +270,7 @@ export class DeviceExecGrantModel {
   async grant(params: GrantDeviceExecParams): Promise<DeviceExecGrantItem> {
     return this.db.transaction(async (tx) => {
       const member = and(
-        eq(deviceExecGrants.workspaceId, this.workspaceId),
+        this.own,
         eq(deviceExecGrants.deviceId, params.deviceId),
         eq(deviceExecGrants.granteeId, params.granteeId),
         isNull(deviceExecGrants.revokedAt),
@@ -224,6 +279,7 @@ export class DeviceExecGrantModel {
         expiresAt: params.expiresAt ?? null,
         grantedBy: params.grantedBy,
         note: params.note?.trim() || null,
+        scope: 'user' as const,
         status: 'approved' as const,
       };
       // A pending request from the member becomes the grant, so whoever waits on it sees it
@@ -246,12 +302,7 @@ export class DeviceExecGrantModel {
       if (approved) return approved;
       const [row] = await tx
         .insert(deviceExecGrants)
-        .values({
-          ...values,
-          deviceId: params.deviceId,
-          granteeId: params.granteeId,
-          workspaceId: this.workspaceId,
-        })
+        .values(this.row({ ...values, deviceId: params.deviceId, granteeId: params.granteeId }))
         .returning();
       return row;
     });
@@ -280,7 +331,7 @@ export class DeviceExecGrantModel {
       .set({ revokedAt: new Date(), revokedBy: params.revokedBy })
       .where(
         and(
-          eq(deviceExecGrants.workspaceId, this.workspaceId),
+          this.own,
           eq(deviceExecGrants.deviceId, params.deviceId),
           eq(deviceExecGrants.granteeId, params.granteeId),
           isNull(deviceExecGrants.revokedAt),
@@ -411,6 +462,6 @@ export class DeviceExecGrantModel {
     await this.db
       .update(deviceExecGrants)
       .set({ lastUsedAt: new Date() })
-      .where(and(eq(deviceExecGrants.id, id), eq(deviceExecGrants.workspaceId, this.workspaceId)));
+      .where(and(eq(deviceExecGrants.id, id), this.own));
   }
 }

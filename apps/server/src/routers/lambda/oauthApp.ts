@@ -14,6 +14,7 @@ import {
 import { getOpenPlatformFlags } from '@/libs/oidc-provider/openPlatform';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { oauthAppIssuers } from '@/server/services/oidc/appIssuer';
 import { type OAuthAppStore, oauthAppStore } from '@/server/services/oidc/apps';
 
 const oauthAppProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
@@ -150,8 +151,9 @@ export const oauthAppRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       const { app, secret } = await ctx.oauthApps.create(input);
+      const issuerOf = await oauthAppIssuers();
 
-      return { ...app, clientSecret: secret };
+      return { ...app, clientSecret: secret, issuer: issuerOf(app.createdAt) };
     }),
 
   /**
@@ -168,7 +170,11 @@ export const oauthAppRouter = router({
       });
     }
 
-    return ctx.oauthApps.createRegistrationToken();
+    const [created, issuerOf] = await Promise.all([
+      ctx.oauthApps.createRegistrationToken(),
+      oauthAppIssuers(),
+    ]);
+    return { ...created, issuer: issuerOf(new Date()) };
   }),
 
   delete: oauthAppWriteProcedure
@@ -178,11 +184,16 @@ export const oauthAppRouter = router({
     }),
 
   getById: oauthAppProcedure.input(z.object({ id: z.string() })).query(async ({ input, ctx }) => {
-    return ctx.oauthApps.findById(input.id);
+    const [app, issuerOf] = await Promise.all([
+      ctx.oauthApps.findById(input.id),
+      oauthAppIssuers(),
+    ]);
+    return app && { ...app, issuer: issuerOf(app.createdAt) };
   }),
 
   list: oauthAppProcedure.query(async ({ ctx }) => {
-    return ctx.oauthApps.list();
+    const [apps, issuerOf] = await Promise.all([ctx.oauthApps.list(), oauthAppIssuers()]);
+    return apps.map((app) => ({ ...app, issuer: issuerOf(app.createdAt) }));
   }),
 
   /** Which OAuth open platform capabilities the server has switched on. */

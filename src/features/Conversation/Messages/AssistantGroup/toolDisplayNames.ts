@@ -3,11 +3,12 @@ import {
   formatBrowserMcpShortLabel,
   formatLinearMcpShortLabel,
 } from '@lobechat/builtin-tool-claude-code/client/labels';
+import { type BuiltinToolApiCopy, getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { formatDuration } from '@lobechat/utils';
-import { t } from 'i18next';
+import i18next, { t } from 'i18next';
 
 import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
@@ -125,30 +126,47 @@ export const getWorkflowCompletionStatus = (
   return 'partial';
 };
 
-/** No settled result yet, and nobody stopped or declined the call. */
-const isToolRunning = (tool: ChatToolPayloadWithResult): boolean => {
+/** Where a call stands. `notRun` was declined or stopped, `pending` waits for approval. */
+type ToolCallPhase = 'notRun' | 'pending' | 'running' | 'settled';
+
+const REGISTERED_COPY_KEY: Record<ToolCallPhase, keyof BuiltinToolApiCopy> = {
+  notRun: 'action',
+  pending: 'action',
+  running: 'running',
+  settled: 'settled',
+};
+
+/** Shared copy has no wording for a pending call, so it reads as in progress, never as done. */
+const isInProgress = (phase: ToolCallPhase) => phase === 'running' || phase === 'pending';
+
+const getToolCallPhase = (tool: ChatToolPayloadWithResult): ToolCallPhase => {
   const status = tool.intervention?.status;
-  if (status === 'aborted' || status === 'rejected') return false;
-  return (
+  if (status === 'aborted' || status === 'rejected') return 'notRun';
+  if (status === 'pending') return 'pending';
+  const isRunning =
     tool.result == null ||
     tool.result.content === LOADING_FLAT ||
-    isPendingMcpToolResult(tool.result)
-  );
+    isPendingMcpToolResult(tool.result);
+  return isRunning ? 'running' : 'settled';
 };
 
 /**
  * A builtin tool's own per-API copy. Most of it is tense-neutral ("Run command")
  * and serves both phases; copy that reads as done ("Opened page") has an
- * in-progress twin under `apiNameRunning`.
+ * in-progress twin under `apiNameRunning`. A tool that registered its own copy
+ * is read from there.
  */
 export const getBuiltinApiLabel = (
   translate: (key: string) => string,
   identifier: string,
   apiName: string,
-  isRunning?: boolean,
+  phase: ToolCallPhase,
 ): string => {
+  const registered = getBuiltinToolCopy(identifier, i18next.language)?.apis[apiName];
+  if (registered) return registered[REGISTERED_COPY_KEY[phase]];
+
   const prefix = `builtins.${normalizeBuiltinToolIdentifier(identifier)}`;
-  const running = isRunning ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
+  const running = isInProgress(phase) ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
   return running || translate(`${prefix}.apiName.${apiName}`);
 };
 
@@ -158,17 +176,21 @@ export const getBuiltinApiLabel = (
  * title-cased apiName) otherwise.
  */
 const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
-  const isRunning = isToolRunning(tool);
+  const phase = getToolCallPhase(tool);
   const builtinLabel = tool.identifier
     ? getBuiltinApiLabel(
         (key) => t(key, { defaultValue: '', ns: 'plugin' }),
         tool.identifier,
         tool.apiName,
-        isRunning,
+        phase,
       )
     : '';
   return (
-    builtinLabel || getToolDisplayName(tool.apiName, { identifier: tool.identifier, isRunning })
+    builtinLabel ||
+    getToolDisplayName(tool.apiName, {
+      identifier: tool.identifier,
+      isRunning: isInProgress(phase),
+    })
   );
 };
 

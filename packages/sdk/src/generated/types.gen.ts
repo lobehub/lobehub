@@ -2851,6 +2851,10 @@ export type OAuthApp = {
      * The client id (`lca_…`).
      */
     id: string;
+    /**
+     * The OIDC issuer to set the app up with. Its discovery document is at `<issuer>/.well-known/openid-configuration`.
+     */
+    issuer: string;
     lastUsedAt: string | null;
     logoUri: string | null;
     name: string;
@@ -2890,6 +2894,10 @@ export type CreatedOAuthApp = {
      * The client id (`lca_…`).
      */
     id: string;
+    /**
+     * The OIDC issuer to set the app up with. Its discovery document is at `<issuer>/.well-known/openid-configuration`.
+     */
+    issuer: string;
     lastUsedAt: string | null;
     logoUri: string | null;
     name: string;

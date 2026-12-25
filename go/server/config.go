@@ -95,9 +95,8 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	secret, fallback := need("KEY_VAULTS_SECRET"), getenv("KEY_VAULTS_FALLBACK_SECRET")
 	c.Provider = provider.Config{
 		Deployment: business.Deployment{
-			AppURL:       address("APP_URL", need("APP_URL")),
-			IssuerOrigin: address("OIDC_ISSUER_ORIGIN", getenv("OIDC_ISSUER_ORIGIN")),
-			PublicURL:    address("OIDC_PUBLIC_URL", getenv("OIDC_PUBLIC_URL")),
+			AppURL:    address("APP_URL", need("APP_URL")),
+			PublicURL: address("OIDC_PUBLIC_URL", getenv("OIDC_PUBLIC_URL")),
 		},
 		MarketURL: address("MARKET_BASE_URL", first(getenv("MARKET_BASE_URL"), "https://market.lobehub.com")),
 		Cookies:   keys.Keygrip{secret},

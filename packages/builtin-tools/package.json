@@ -14,6 +14,7 @@
     "./placeholders": "./src/placeholders.ts",
     "./portals": "./src/portals.ts",
     "./streamings": "./src/streamings.ts",
+    "./toolCopy": "./src/toolCopy.ts",
     "./identifiers": "./src/identifiers.ts",
     "./dynamicInterventionAudits": "./src/dynamicInterventionAudits.ts",
     "./featureGates": "./src/featureGates.ts",
