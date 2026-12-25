@@ -27,6 +27,8 @@ const mapToResourceItem = (item: FileListItem): ResourceItem => {
 
     createdAt: item.createdAt,
 
+    creatorAgent: item.creatorAgent ?? null,
+
     editorData: item.editorData,
 
     embeddingError: item.embeddingError,

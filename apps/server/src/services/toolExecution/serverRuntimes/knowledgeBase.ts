@@ -278,6 +278,7 @@ export const createKnowledgeBaseRuntime = (
         const write = await resolveDocumentWrite({ content, fileType, title });
         const doc = await documentService.createDocument({
           content: write.content,
+          createdByAgentId: agentId,
           editorData: write.editorData,
           fileType,
           knowledgeBaseId,

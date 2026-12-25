@@ -23,6 +23,8 @@ interface DocumentServiceResult {
 }
 
 export interface NotebookRuntimeServiceOptions {
+  /** The agent running the tool; recorded as the creator of what it writes. */
+  agentId?: string;
   /**
    * Visibility of the agent that triggered this notebook side-effect. When
    * set, newly-created documents inherit it so private-agent output lands in
@@ -59,6 +61,7 @@ const toServiceResult = (doc: {
 });
 
 export class NotebookRuntimeService {
+  private agentId?: string;
   private documentService: DocumentService;
   private documentModel: DocumentModel;
   private topicDocumentModel: TopicDocumentModel;
@@ -67,6 +70,7 @@ export class NotebookRuntimeService {
   private workspaceId?: string;
 
   constructor(options: NotebookRuntimeServiceOptions) {
+    this.agentId = options.agentId;
     this.userId = options.userId;
     this.workspaceId = options.workspaceId;
     this.callerAgentVisibility = options.callerAgentVisibility;
@@ -119,6 +123,7 @@ export class NotebookRuntimeService {
 
     const doc = await this.documentModel.create({
       ...params,
+      createdByAgentId: this.agentId,
       // Characters, not words: callers have passed a word count here.
       totalCharCount: params.content.length,
       ...(this.callerAgentVisibility === 'private' || this.callerAgentVisibility === 'public'

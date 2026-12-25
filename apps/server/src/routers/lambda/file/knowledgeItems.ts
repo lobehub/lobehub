@@ -89,6 +89,7 @@ export const knowledgeItemsRouter = router({
       excludeKnowledgeBaseIds,
       includeContent,
       includeContentPreview,
+      includeCreator: true,
       limit: limit + 1,
     });
 
@@ -148,6 +149,7 @@ export const knowledgeItemsRouter = router({
             ...(includeContent ? { editorData: null } : {}),
             ...(includeContentPreview ? { contentPreview } : {}),
             createdAt: item.createdAt,
+            creatorAgent: item.creatorAgent,
             embeddingError: status.embeddingError,
             embeddingStatus: status.embeddingStatus,
             fileId: item.fileId,
@@ -178,6 +180,7 @@ export const knowledgeItemsRouter = router({
           ...(includeContent ? { editorData: item.editorData } : {}),
           ...(includeContentPreview ? { contentPreview } : {}),
           createdAt: item.createdAt,
+          creatorAgent: item.creatorAgent,
           embeddingError: null,
           embeddingStatus: null,
           fileId: item.fileId,

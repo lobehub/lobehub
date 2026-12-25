@@ -143,6 +143,8 @@ interface KnowledgeBaseService {
 
 interface DocumentService {
   createDocument: (params: {
+    /** The calling agent, for services that do not already run as it. */
+    agentId?: string;
     content?: string;
     fileType?: string;
     knowledgeBaseId?: string;
@@ -568,7 +570,10 @@ export class KnowledgeBaseExecutionRuntime {
     }
   }
 
-  async createDocument(args: CreateDocumentArgs): Promise<BuiltinServerRuntimeOutput> {
+  async createDocument(
+    args: CreateDocumentArgs,
+    context?: { agentId?: string },
+  ): Promise<BuiltinServerRuntimeOutput> {
     try {
       if (!this.documentService) {
         return { content: 'Document service is not available.', success: false };
@@ -587,6 +592,7 @@ export class KnowledgeBaseExecutionRuntime {
       }
 
       const result = await this.documentService.createDocument({
+        ...(context?.agentId && { agentId: context.agentId }),
         content,
         fileType: 'custom/document',
         knowledgeBaseId,
