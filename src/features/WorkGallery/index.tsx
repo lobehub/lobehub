@@ -15,14 +15,14 @@ import {
 } from '@/features/CanvasStorage/useCanvasStorage';
 import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
-import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 import { isMobileSurface } from '@/utils/mobileSurface';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
 import type { WorkGalleryKey } from './const';
+import { WorkGalleryCell, WorkGalleryGrid } from './Grid';
 import { useWorkspaceWorksInfinite } from './hooks';
-import WorkGallerySkeleton, { WorkGalleryCardsSkeleton } from './Skeleton';
+import WorkGallerySkeleton, { WorkGalleryCardSkeletons } from './Skeleton';
 import { useOpenWork } from './useOpenWork';
 import WorkPreviewCard from './WorkPreviewCard';
 import WorksTypeTabs from './WorksTypeTabs';
@@ -45,24 +45,6 @@ const styles = createStaticStyles(({ css }) => ({
     border-color: ${cssVar.colorBorder};
     color: ${cssVar.colorText};
     background: ${cssVar.colorFillQuaternary};
-  `,
-  cardList: css`
-    display: grid;
-    grid-template-columns: repeat(3, minmax(280px, 1fr));
-    gap: ${densityVars.sectionGap};
-    width: 100%;
-
-    @media (width >= 1600px) {
-      grid-template-columns: repeat(4, minmax(280px, 1fr));
-    }
-
-    @media (width <= 920px) {
-      grid-template-columns: repeat(2, minmax(280px, 1fr));
-    }
-
-    @media (width <= 620px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
   `,
   container: css`
     height: 100%;
@@ -90,12 +72,17 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextTertiary};
   `,
   groupHeader: css`
+    overflow: hidden;
     display: flex;
     gap: 10px;
     align-items: baseline;
+
     margin-block-end: ${densityVars.spaceBase};
+
+    white-space: nowrap;
   `,
   groupTitle: css`
+    flex: none;
     font-size: ${densityVars.fontSize};
     font-weight: 600;
     color: ${cssVar.colorText};
@@ -189,7 +176,6 @@ interface WorkGalleryProps {
 const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
   const { t, i18n } = useTranslation('file');
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null);
-  const { tokens } = useDensity();
   useFetchAgentList();
 
   const { items, error, hasMore, isLoadingInitial, isLoadingMore, loadMore, reload } =
@@ -297,41 +283,41 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
     return (
       <>
-        <Flexbox gap={tokens.space4xl}>
-          {groups.map((group) => (
-            <section key={group.key}>
-              <div className={styles.groupHeader}>
-                <span className={styles.groupTitle}>{group.title}</span>
-                <span className={styles.groupCount}>
-                  {t('work.count', { count: group.items.length })}
-                </span>
-                {group.totalCost && (
-                  <span className={styles.groupCount}>
-                    {t('work.totalCost', { cost: group.totalCost })}
-                  </span>
-                )}
-              </div>
-              <div className={styles.cardList}>
-                {group.items.map((item) => (
-                  <WorkPreviewCard
-                    item={item}
-                    key={item.id}
-                    storage={
-                      item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined
-                    }
-                    onOpen={handleOpen}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
-        </Flexbox>
+        <WorkGalleryGrid>
+          {groups.flatMap((group) =>
+            group.items.map((item, index) => (
+              <WorkGalleryCell
+                key={item.id}
+                header={
+                  index === 0 && (
+                    <div className={styles.groupHeader}>
+                      <span className={styles.groupTitle}>{group.title}</span>
+                      <span className={styles.groupCount}>
+                        {t('work.count', { count: group.items.length })}
+                      </span>
+                      {group.totalCost && (
+                        <span className={styles.groupCount}>
+                          {t('work.totalCost', { cost: group.totalCost })}
+                        </span>
+                      )}
+                    </div>
+                  )
+                }
+              >
+                <WorkPreviewCard
+                  item={item}
+                  storage={
+                    item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined
+                  }
+                  onOpen={handleOpen}
+                />
+              </WorkGalleryCell>
+            )),
+          )}
+          {isLoadingMore && <WorkGalleryCardSkeletons count={4} />}
+        </WorkGalleryGrid>
         <div aria-hidden ref={sentinelRef} style={{ height: 1 }} />
-        {isLoadingMore ? (
-          <Flexbox style={{ marginBlockStart: 12 }}>
-            <WorkGalleryCardsSkeleton count={4} />
-          </Flexbox>
-        ) : error ? (
+        {!isLoadingMore && error ? (
           <div className={styles.loadMoreError}>
             <span>{t('work.loadMoreError')}</span>
             <button className={styles.retry} type={'button'} onClick={() => reload()}>
