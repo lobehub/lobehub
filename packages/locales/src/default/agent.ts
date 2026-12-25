@@ -1015,6 +1015,17 @@ export default {
   'share.settings.autoGrant.desc':
     'Visitors get every tool and skill turned on in this agent, including ones you turn on later. Anything you untick below stays closed.',
   'share.settings.autoGrant.title': 'Open new agent tools and skills automatically',
+  'share.settings.billing.desc': 'Choose whose credits pay when visitors chat with this agent.',
+  'share.settings.billing.mode': 'Who pays for visitor usage',
+  'share.settings.billing.modeHeteroHint':
+    'Visitor-paid billing requires a LobeHub-hosted model; local CLI agents run on your device.',
+  'share.settings.billing.modeHint': 'Visitors see who pays before sending a message.',
+  'share.settings.billing.option.owner': 'My account',
+  'share.settings.billing.option.ownerWorkspace': 'This workspace',
+  'share.settings.billing.option.visitor': 'Visitor',
+  'share.settings.billing.title': 'Billing',
+  'share.settings.billing.workspaceDesc':
+    'Choose whether visitor chats use this workspace’s budget or each visitor’s credits.',
   'share.settings.device.desc':
     'Choose who may run this agent on your execution environment, for example to read files or run commands. Local CLI agents such as Claude Code and Codex run only there, so other visitors can’t use them. Chatting with the agent doesn’t include device access.',
   'share.settings.device.title': 'Device access',
@@ -1194,6 +1205,8 @@ export default {
   'share.settings.usage.conversations': 'Topics',
   'share.settings.usage.conversationsHint': 'Topics created by visitors through this share.',
   'share.settings.usage.desc': 'What this share has attracted, and what it has cost you.',
+  'share.settings.usage.visitorPaidDesc':
+    'What this share has attracted. Visitor runs use each visitor’s credits.',
   'share.settings.usage.detail.desc':
     'Every model call made by visitors of this share, billed to your account.',
   'share.settings.usage.detail.title': 'Details',

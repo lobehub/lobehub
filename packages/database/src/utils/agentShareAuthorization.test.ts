@@ -11,6 +11,7 @@ const CHANGED: Required<AgentShareConfig> = {
   allowCreatorViewSessions: true,
   allowReadMemory: true,
   autoGrantAgentTools: true,
+  billingMode: 'visitor',
   declinedGrantIds: ['grant-1'],
   demoCases: [{ description: 'd', prompt: 'p' }],
   deviceAccess: 'everyone',
