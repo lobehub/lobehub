@@ -187,7 +187,9 @@ export const readPage = async (filePath: string, upload: UploadPicture): Promise
     if (tag.startsWith('<!--')) continue;
     const href = attributeOf(tag, 'href');
     const isStylesheet = /\bstylesheet\b/i.test(attributeOf(tag, 'rel') ?? '');
-    if (!isStylesheet || !href || NOT_LOCAL.test(href)) continue;
+    // Slides know no media queries: rules for print or some widths only would hold for all of them.
+    const isLimited = !/^\s*(?:all|screen)?\s*$/i.test(attributeOf(tag, 'media') ?? '');
+    if (!isStylesheet || isLimited || !href || NOT_LOCAL.test(href)) continue;
     const sheet = findFile(href, folder);
     if (!sheet) throw new Error(`Stylesheet not found: ${path.resolve(folder, decodePath(href))}`);
     const css = await fs.promises.readFile(sheet, 'utf8');

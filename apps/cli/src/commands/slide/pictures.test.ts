@@ -189,6 +189,17 @@ describe('readPage', () => {
     );
   });
 
+  it('leaves out a stylesheet for print or some widths only', async () => {
+    fs.writeFileSync(path.join(folder, 'a.css'), 'p{color:red}');
+    fs.writeFileSync(
+      path.join(folder, 'page.html'),
+      '<link rel="stylesheet" media="print" href="a.css"><link rel="stylesheet" media="screen" href="a.css">',
+    );
+    expect(await readPage(path.join(folder, 'page.html'), upload)).toBe(
+      '<link rel="stylesheet" media="print" href="a.css"><style>p{color:red}</style>',
+    );
+  });
+
   it('takes a stylesheet with a query after its name', async () => {
     fs.writeFileSync(path.join(folder, 'deck.css'), '.a{background:url(logo.png?v=1)}');
     fs.writeFileSync(path.join(folder, 'page.html'), '<link rel="stylesheet" href="deck.css?v=3">');
