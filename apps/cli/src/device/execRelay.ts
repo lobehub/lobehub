@@ -548,6 +548,47 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   });
 }
 
+export interface RemoteFsSessionOptions extends OpenExecRelayOptions {
+  /** Called once the RBEP `fs` handshake succeeds. */
+  onConnected?: () => void;
+}
+
+/**
+ * Opens a relayed RBEP `fs`-capable `ClientSession`, invokes `fn(client)`, and
+ * closes the session cleanly when `fn` settles. Shared by `lh device context`,
+ * `read`, `edit`, `write`, and `cp` so multiple operations pay one handshake.
+ */
+export async function withRemoteFsSession<T>(
+  options: RemoteFsSessionOptions,
+  fn: (client: ClientSession) => Promise<T>,
+): Promise<T> {
+  const { sessionToken, ws } = await openExecRelayConnection(options);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: ['fs'],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(
+    ws,
+    () => client,
+    (err) => process.stderr.write(`remote fs relay error: ${err.message}\n`),
+  );
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+    options.onConnected?.();
+    return await fn(client);
+  } finally {
+    client.close(StatusCode.OK, 'done');
+  }
+}
+
 export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
   /** Directory on the device to inspect via RBEP `openFs` (defaults to device home root). */
   path?: string;
@@ -561,28 +602,7 @@ export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
 export async function runRemoteDeviceContext(
   options: RemoteDeviceContextOptions,
 ): Promise<RemoteAgentFilesViaFsResult> {
-  const { sessionToken, ws } = await openExecRelayConnection(options);
-  const client = new ClientSession({
-    ...makeWebSocketTransport(ws),
-    capabilities: ['fs'],
-    implementation: { name: '@lobehub/cli', version: cliVersion },
-    token: Buffer.from(sessionToken, 'hex'),
-  });
-
-  attachWebSocketSession(
-    ws,
-    () => client,
-    (err) => process.stderr.write(`remote context relay error: ${err.message}\n`),
+  return withRemoteFsSession(options, (client) =>
+    readRemoteAgentFilesViaFs(client, options.path ?? ''),
   );
-
-  try {
-    await withTimeout(
-      client.connect(),
-      RELAY_CONNECT_TIMEOUT_MS,
-      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
-    );
-    return await readRemoteAgentFilesViaFs(client, options.path ?? '');
-  } finally {
-    client.close(StatusCode.OK, 'done');
-  }
 }

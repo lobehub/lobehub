@@ -30,6 +30,7 @@ import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
+import { registerDeviceFsCommands } from './deviceFs';
 import { registerDeviceGrantCommands } from './deviceGrant';
 import { registerDeviceSecretCommand } from './deviceSecret';
 import { registerDeviceWakeCommand } from './deviceWake';
@@ -322,7 +323,8 @@ export function registerDeviceCommand(program: Command) {
       // the two shapes apart from the raw argv.
       const omitted = isDeviceIdOmitted(rawArgsOf(cmd));
       const command = omitted && deviceIdArg ? [deviceIdArg, ...commandArg] : commandArg;
-      const deviceId = omitted ? readSessionDevice()?.deviceId : deviceIdArg;
+      const session = readSessionDevice();
+      const deviceId = omitted ? session?.deviceId : deviceIdArg;
       if (!deviceId) {
         log.error(
           'No device for this conversation yet. Name one once: `lh device exec <deviceId> -- <command>` (ids from `lh device list`), or set it with `lh device use <deviceId>`.',
@@ -331,22 +333,35 @@ export function registerDeviceCommand(program: Command) {
         return;
       }
 
-      const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+      const sameAsSession = session?.deviceId === deviceId;
+      const effectiveCwd = options.cwd ?? (sameAsSession ? session?.cwd : undefined);
+      const explicitWorkspace =
+        options.workspace ?? (sameAsSession ? session?.workspaceId : undefined);
+      const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(explicitWorkspace));
 
       await executeRemoteDeviceCommand({
         argv: command,
-        cwd: options.cwd,
+        cwd: effectiveCwd,
         deviceId,
         env,
         gateway: options.gateway,
         // Remember only a device that answered, so a mistyped id never sticks.
-        onConnected: omitted ? undefined : () => writeSessionDevice(deviceId),
+        // Switching devices remembers an explicit --cwd / --workspace; staying on the
+        // same device preserves any previously set default cwd unless updated via `device use`.
+        onConnected: omitted
+          ? undefined
+          : () =>
+              writeSessionDevice(deviceId, {
+                ...(!sameAsSession && options.cwd !== undefined ? { cwd: options.cwd } : {}),
+                ...(options.workspace !== undefined ? { workspaceId: workspaceId ?? '' } : {}),
+              }),
         tty: options.tty,
         workspaceId,
       });
     },
   );
 
+  registerDeviceFsCommands(device);
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
   registerDeviceGrantCommands(device);
@@ -356,30 +371,64 @@ export function registerDeviceCommand(program: Command) {
   device
     .command('use [deviceId]')
     .description(
-      'Set the device `lh device exec` uses when no id is given, for this conversation (no id: show it)',
+      'Set the default device and optional working directory `lh device exec|read|edit|write|cp` use for this conversation (no args: show current)',
     )
-    .option('--clear', 'Forget the device for this conversation')
+    .option('--cwd <dir>', 'Set the default remote working directory (empty string clears it)')
+    .option('--workspace <id|slug>', 'Set the workspace pool for this device')
+    .option('--clear', 'Forget the device and working directory for this conversation')
     .option('--json', 'Output JSON')
-    .action((deviceId: string | undefined, options: { clear?: boolean; json?: boolean }) => {
-      if (options.clear) {
-        clearSessionDevice();
-        if (options.json) outputJson({ deviceId: null });
-        else log.info('Cleared the device for this conversation.');
-        return;
-      }
+    .action(
+      async (
+        deviceId: string | undefined,
+        options: { clear?: boolean; cwd?: string; json?: boolean; workspace?: string },
+      ) => {
+        if (options.clear) {
+          clearSessionDevice();
+          if (options.json) outputJson({ cwd: null, deviceId: null, workspaceId: null });
+          else log.info('Cleared the device for this conversation.');
+          return;
+        }
 
-      if (deviceId) writeSessionDevice(deviceId);
-      const current = readSessionDevice();
-      if (options.json) {
-        outputJson({ deviceId: current?.deviceId ?? null });
-        return;
-      }
-      if (!current) {
-        console.log(pc.dim('No device set for this conversation.'));
-        return;
-      }
-      console.log(current.deviceId);
-    });
+        const existing = readSessionDevice();
+        const targetDeviceId = deviceId ?? existing?.deviceId;
+        if ((options.cwd !== undefined || options.workspace !== undefined) && !targetDeviceId) {
+          log.error(
+            'No device set for this conversation yet. Pass `<deviceId>` alongside `--cwd` or `--workspace`.',
+          );
+          process.exit(2);
+          return;
+        }
+
+        if (
+          targetDeviceId &&
+          (deviceId || options.cwd !== undefined || options.workspace !== undefined)
+        ) {
+          const workspaceId =
+            options.workspace !== undefined
+              ? (resolveWorkspaceId(await resolveWorkspaceRef(options.workspace)) ?? '')
+              : undefined;
+          writeSessionDevice(targetDeviceId, {
+            ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
+          });
+        }
+
+        const current = readSessionDevice();
+        if (options.json) {
+          outputJson({
+            cwd: current?.cwd ?? null,
+            deviceId: current?.deviceId ?? null,
+            workspaceId: current?.workspaceId ?? null,
+          });
+          return;
+        }
+        if (!current) {
+          console.log(pc.dim('No device set for this conversation.'));
+          return;
+        }
+        console.log(current.cwd ? `${current.deviceId} (${current.cwd})` : current.deviceId);
+      },
+    );
 
   // ── exec-serve (hidden: the desktop app hands it one exec session) ──
 

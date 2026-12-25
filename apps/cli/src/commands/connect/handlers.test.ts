@@ -519,7 +519,7 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
     });
   });
 
-  it('rejects unlocked or non-Claude agent runs', async () => {
+  it('rejects unlocked or non-Claude handTools agent runs', async () => {
     await handlers.agent_run_request({ agentType: 'claude-code', operationId: 'op-unlocked' });
     expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
       expect.objectContaining({ operationId: 'op-unlocked', status: 'rejected' }),
@@ -533,5 +533,66 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
     expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
       expect.objectContaining({ operationId: 'op-codex', status: 'rejected' }),
     );
+  });
+
+  it('allows brainExec runs across providers with relay credentials and rejects raw OAuth tokens', async () => {
+    vi.mocked(spawnHeteroAgentRun).mockClear();
+
+    // Defense-in-depth: raw claude-oauth-token must NEVER enter a brainExec subprocess with Bash.
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+      operationId: 'op-raw-oauth',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-raw',
+          type: 'claude-oauth-token',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        operationId: 'op-raw-oauth',
+        reason: expect.stringContaining('refuses raw OAuth credentials'),
+        status: 'rejected',
+      }),
+    );
+    expect(spawnHeteroAgentRun).not.toHaveBeenCalled();
+
+    // Short-lived anthropic-relay credential is allowed for Claude Code brainExec.
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-relay-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          baseUrl: 'https://relay.lobe.test/claude',
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'relay-jwt',
+          type: 'anthropic-relay',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
+    );
+
+    // Other local providers (e.g. Codex) are also allowed under brainExec.
+    await handlers.agent_run_request({
+      agentType: 'codex',
+      brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+      operationId: 'op-codex-exec',
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
+    );
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
   });
 });

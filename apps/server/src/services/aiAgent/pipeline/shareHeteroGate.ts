@@ -4,6 +4,7 @@ import type { DeviceClient, LobeAgentAgencyConfig, RequestTrigger } from '@lobec
 import {
   ChatErrorType,
   DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_BRAIN_EXEC_RUNTIME,
   HETERO_CALLER_TOOLS_RUNTIME,
   HETERO_HAND_PROXY_RUNTIME,
 } from '@lobechat/types';
@@ -157,6 +158,22 @@ export const checkHandProxySupport = async (
   const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
   if (!clientKinds) return { kind: 'unreachable' };
   return runtimes?.includes(HETERO_HAND_PROXY_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that a Brain node supports converged Brain-Hand `lh device exec` mode
+ * (`hetero-brain-exec-v1`): runs native CLI harness in an isolated empty scratch
+ * directory, pre-binds `sessionDevice` (deviceId + cwd + workspaceId), and
+ * refuses raw OAuth credentials on `LOBEHUB_BRAIN_ONLY=1` nodes.
+ */
+export const checkBrainExecSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_BRAIN_EXEC_RUNTIME)
     ? { clientKinds, kind: 'supported' }
     : { kind: 'outdated' };
 };

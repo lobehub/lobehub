@@ -3,6 +3,7 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeteroHandToolsMode,
@@ -391,6 +392,13 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /**
+   * Brain-Hand `lh device exec` mode: keeps the CLI's native harness inside an
+   * isolated empty scratch directory and pre-seeds `sessionDevice` with the
+   * user's Hand device and working directory. Only sent to clients advertising
+   * `hetero-brain-exec-v1`.
+   */
+  brainExec?: HeteroBrainExecTarget;
   /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
   builtinTools?: HeteroBuiltinTools;
   /**

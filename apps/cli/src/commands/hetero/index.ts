@@ -889,9 +889,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
   });
   const toolEnv = callerToolSpawnEnv(options.type, resolved);
   const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
-  const spawnCwd = resolved.handTools
-    ? resolveBrainScratchCwd(options.topic)
-    : options.cwd || process.cwd();
+  const spawnCwd =
+    resolved.handTools || resolved.brainExec
+      ? resolveBrainScratchCwd(options.topic)
+      : options.cwd || process.cwd();
   const spawnOptions = {
     agentType: options.type,
     askUserBridge: askBridge,
