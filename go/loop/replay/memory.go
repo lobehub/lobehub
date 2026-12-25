@@ -94,7 +94,7 @@ func (m *memory) insert(row object) {
 // put sets the columns that hold something. A missing one is left out of a row.
 func put(row object, name string, raw json.RawMessage) {
 	if value, _ := js.Parse(string(raw)); len(raw) > 0 && !js.Nullish(value) {
-		row.Set(name, value)
+		row.Set(name, store.Kept(value))
 	}
 }
 
@@ -108,7 +108,7 @@ func name(row object, column, value string) {
 func merge(row object, name string, raw json.RawMessage) {
 	value, _ := js.Parse(string(raw))
 	if added := obj(value); added != nil {
-		row.Set(name, js.Obj().Assign(obj(row.Get(name))).Assign(added))
+		row.Set(name, store.Kept(js.Obj().Assign(obj(row.Get(name))).Assign(added)))
 	}
 }
 

@@ -43,6 +43,9 @@ var jsonColumns = map[string]bool{
 	"reasoning": true, "search": true, "tools": true, "usage": true,
 }
 
+// Kept is the value of a jsonb column as the database gives it back.
+func Kept(value any) any { return kept(value, true) }
+
 // KeptRow is a message, or some fields of one, as the database gives it back.
 func KeptRow(row *js.Object) *js.Object {
 	out := js.Obj()

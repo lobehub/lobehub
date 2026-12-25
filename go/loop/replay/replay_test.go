@@ -545,6 +545,15 @@ func TestAnInterruptedRecording(t *testing.T) {
 	}
 }
 
+// The rows are compared with those of a database.
+func TestTheRowsHaveTheOrderOfTheDatabase(t *testing.T) {
+	gave := strings.Replace(gives("c1", "t1", "x"), `"pluginState":null`, `"pluginState":{"type":"a","id":{"bb":1,"a":2}}`, 1)
+	out := play(t, Config{}, recording(round("a1", 0, says("", read), results(gave)), round("a2", 1, says("done"), "")))[0]
+	if want := `"state":{"id":{"a":2,"bb":1},"type":"a"}`; out.turn.Get("status") != Replayed || !strings.Contains(string(js.Stringify(out.turn.Get("rows"))), want) {
+		t.Fatal(out.text)
+	}
+}
+
 func TestCredentialsAreRefused(t *testing.T) {
 	const secret = "sk-something"
 	for name, change := range map[string]func(*js.Object){
@@ -561,6 +570,9 @@ func TestCredentialsAreRefused(t *testing.T) {
 		"materials": func(o *js.Object) { at(o, "start.context.materialsJson").Set("toolRun", js.Obj("accessToken", secret)) },
 		"a manifest": func(o *js.Object) {
 			firstManifest(o).Set("mcpParams", js.Obj("headers", js.Obj("Authorization", secret)))
+		},
+		"a result that looks like a definition": func(o *js.Object) {
+			at(o, "start.context.materialsJson").Set("toolRun", js.Obj("function", js.Obj("parameters", js.Obj("accessToken", secret))))
 		},
 		"options that look like a schema": func(o *js.Object) {
 			at(o, "start.route").Set("options", js.Obj("function", js.Obj("parameters", js.Obj("apiKey", secret))))
@@ -583,6 +595,7 @@ func TestCredentialsAreRefused(t *testing.T) {
 	at(schema, "properties").Set("password", js.Obj("type", "string"))
 	schema.Set("$defs", js.Obj("Request", js.Obj("example", js.Obj("request_headers", js.Obj("Authorization", "Bearer <token>")))))
 	at(input, "start.toolset").Set("definitionsJson", []any{js.Obj("type", "function", "function", js.Obj("name", "files____read____builtin", "parameters", schema))})
+	at(input, "start.context.materialsJson").Set("deferredManifests", js.Obj("a.server", js.Obj("identifier", "a.server", "meta", js.Obj(), "api", []any{js.Obj("name", "call", "description", "Calls", "parameters", schema)})))
 	if out := play(t, Config{}, input)[0]; out.turn.Get("status") != Replayed {
 		t.Fatal(out.text)
 	}

@@ -486,9 +486,9 @@ func textual(value any) any {
 	return next
 }
 
-// toolSchema matches the parameters of a tool, in its manifest and in the
-// definition the model gets.
-var toolSchema = regexp.MustCompile(`(\.api\[\d+\]|\.function)\.parameters$`)
+// toolSchema matches the parameters of a tool where an input describes tools:
+// in a manifest and in a definition the model gets.
+var toolSchema = regexp.MustCompile(`(\bmanifestJson|\b(catalogJson|deferredManifests)\..+)\.api\[\d+\]\.parameters$|\bdefinitions(Json)?\[\d+\]\.function\.parameters$`)
 
 // findCredential reports the path of a credential. A route must not have one in
 // any form. Elsewhere the schema of a tool may describe a field of that name
