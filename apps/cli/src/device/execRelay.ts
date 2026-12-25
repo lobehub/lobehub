@@ -415,6 +415,59 @@ export async function openExecRelayConnection(
   return { sessionToken, ws };
 }
 
+export interface OpenedRbepClientSession {
+  client: ClientSession;
+  ws: WebSocket;
+}
+
+/**
+ * Opens a relayed RBEP `ClientSession` carrying both `exec` (with PTY, process
+ * groups, signals, and agent-files extension) and `fs` capabilities over a
+ * single WebSocket, and waits for the `Hello`/`Welcome` handshake to settle.
+ *
+ * Used by the local RBEP connection pool so subsequent `read`/`edit`/`write`/
+ * `cp`/`context`/`exec` calls multiplex streams over one warm session.
+ */
+export async function openRbepClientSession(
+  options: OpenExecRelayOptions,
+  signal?: AbortSignal,
+): Promise<OpenedRbepClientSession> {
+  const { sessionToken, ws } = await openExecRelayConnection(options, signal);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: [
+      'exec',
+      'exec.pty',
+      'exec.pgroup',
+      'exec.signals.posix',
+      'fs',
+      'fs.write',
+      'fs.resume',
+    ],
+    extensions: [AGENT_FILES_EXTENSION],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(ws, () => client);
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote device handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+  } catch (err) {
+    client.close(StatusCode.UNAVAILABLE, (err as Error).message);
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      ws.close(1000);
+    }
+    throw err;
+  }
+
+  return { client, ws };
+}
+
 export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
   argv: string[];
   cwd?: string;
@@ -565,7 +618,7 @@ export async function withRemoteFsSession<T>(
   const { sessionToken, ws } = await openExecRelayConnection(options);
   const client = new ClientSession({
     ...makeWebSocketTransport(ws),
-    capabilities: ['fs'],
+    capabilities: ['fs', 'fs.write'],
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
   });

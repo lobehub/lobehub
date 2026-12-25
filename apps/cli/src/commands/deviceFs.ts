@@ -6,15 +6,14 @@ import pc from 'picocolors';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
-import { withRemoteFsSession } from '../device/execRelay';
 import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
-  copyRemoteFile,
-  editRemoteFile,
-  readRemoteFiles,
-  writeRemoteFile,
-} from '../device/remoteFsOps';
+  pooledCopyRemoteFile,
+  pooledEditRemoteFile,
+  pooledReadRemoteFiles,
+  pooledWriteRemoteFile,
+} from '../device/rbepPool';
 import { readSessionDevice, writeSessionDevice } from '../device/sessionDevice';
 import { outputJson } from '../utils/format';
 import { log } from '../utils/logger';
@@ -121,16 +120,12 @@ export function registerDeviceFsCommands(device: Command) {
     ) => {
       const ctx = await resolveTargetContext(options);
       try {
-        const results = await withRemoteFsSession(ctx, (client) =>
-          readRemoteFiles(client, paths, {
-            cwd: ctx.cwd,
-            deviceId: ctx.deviceId,
-            imageDir: options.imageDir,
-            limit: options.limit,
-            offset: options.offset,
-            raw: options.raw,
-          }),
-        );
+        const results = await pooledReadRemoteFiles(ctx, paths, {
+          imageDir: options.imageDir,
+          limit: options.limit,
+          offset: options.offset,
+          raw: options.raw,
+        });
 
         if (options.json) {
           outputJson(results.length === 1 ? results[0] : results);
@@ -243,15 +238,12 @@ export function registerDeviceFsCommands(device: Command) {
 
       const ctx = await resolveTargetContext(options);
       try {
-        const result = await withRemoteFsSession(ctx, (client) =>
-          editRemoteFile(client, targetPath, {
-            cwd: ctx.cwd,
-            dryRun: options.dryRun,
-            newString: newString!,
-            oldString: oldString!,
-            replaceAll,
-          }),
-        );
+        const result = await pooledEditRemoteFile(ctx, targetPath, {
+          dryRun: options.dryRun,
+          newString: newString!,
+          oldString: oldString!,
+          replaceAll,
+        });
         if (options.json) {
           outputJson(result);
           return;
@@ -301,14 +293,11 @@ export function registerDeviceFsCommands(device: Command) {
 
       const ctx = await resolveTargetContext(options);
       try {
-        const result = await withRemoteFsSession(ctx, (client) =>
-          writeRemoteFile(client, targetPath, {
-            append: options.append,
-            content,
-            cwd: ctx.cwd,
-            mkdir: options.mkdir,
-          }),
-        );
+        const result = await pooledWriteRemoteFile(ctx, targetPath, {
+          append: options.append,
+          content,
+          mkdir: options.mkdir,
+        });
         if (options.json) {
           outputJson(result);
           return;
@@ -333,9 +322,7 @@ export function registerDeviceFsCommands(device: Command) {
   ).action(async (src: string, dst: string, options: SharedDeviceFsOptions) => {
     const ctx = await resolveTargetContext(options);
     try {
-      const result = await withRemoteFsSession(ctx, (client) =>
-        copyRemoteFile(client, src, dst, { cwd: ctx.cwd }),
-      );
+      const result = await pooledCopyRemoteFile(ctx, src, dst);
       if (options.json) {
         outputJson(result);
         return;
