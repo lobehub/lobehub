@@ -1,3 +1,4 @@
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   ChartColumnBigIcon,
   CpuIcon,
@@ -17,7 +18,6 @@ import {
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -223,14 +223,14 @@ export const agentKnowledgeRouteMeta = routeMeta({
 
 export const agentSkillsRouteMeta = routeMeta({
   DynamicMeta: SkillsDynamicMeta,
-  icon: SparklesIcon,
+  icon: SkillsIcon,
   Skeleton: ProfileSkeleton,
   titleKey: 'navigation.skills',
 });
 
 export const agentSkillDetailRouteMeta = routeMeta({
   DynamicMeta: AgentSkillDetailDynamicMeta,
-  icon: SparklesIcon,
+  icon: SkillsIcon,
   Skeleton: SkillPageSkeleton,
   titleKey: 'navigation.skills',
 });

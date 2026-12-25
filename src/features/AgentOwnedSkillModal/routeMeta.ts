@@ -1,4 +1,4 @@
-import { SparklesIcon } from 'lucide-react';
+import { SkillsIcon } from '@lobehub/ui/icons';
 
 import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynamicRouteMeta';
 import type { DynamicRouteMetaProps } from '@/spa/router/routeMeta';
@@ -15,6 +15,6 @@ const SkillDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
 
 export const skillPageRouteMeta = routeMeta({
   DynamicMeta: SkillDynamicMeta,
-  icon: SparklesIcon,
+  icon: SkillsIcon,
   titleKey: 'navigation.skills',
 });
