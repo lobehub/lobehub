@@ -4,17 +4,18 @@
  * line is one request; the snapshot of a step is part of the next one's input.
  * Lines with a "helper" are calls of the functions around the engine.
  *
- *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] > contexts.jsonl
+ *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] > contexts.jsonl
  *
  * With "full" every stage's messages are written instead of their digest, and
- * the result. "long" and "flood" record only histories that need trimming.
+ * the result. "long" and "flood" record only histories that need trimming,
+ * "edge" those whose size is close to where trimming starts.
  */
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-import { Cases } from './context-cases.mts';
+import { Cases, SKILL_TEXT } from './context-cases.mts';
 import { legacy } from './legacy-modules.mts';
 
 type Any = any;
@@ -189,6 +190,12 @@ const conversation = async (cases: Cases, name: string) => {
   const group = !!input.agentGroup;
   const size = long ? cases.pick([3000, 20_000]) : 0;
   let messages = cases.history(long ? 45 + cases.int(40) : cases.int(9), group, size);
+  if (modes.includes('edge')) {
+    const skill = `${SKILL_TEXT}\n${cases.filler(cases.pick([500, 5000, 20_000]))}`;
+    messages = cases.atTrimLimit(cases.history(25 + cases.int(20), group, 3000), group, skill);
+    const enabledSkills = [{ activated: cases.chance(0.85), content: skill, description: 'First', identifier: 'skl_a', name: 'Alpha' }];
+    input = { ...input, enableAgentMode: cases.pick([true, undefined]), enableHistoryCount: undefined, enableStaleToolResultTrim: undefined, skillsConfig: { enabledSkills } };
+  }
   // What the size of the results needs to matter.
   if (messages.length > 500) input = { ...input, enableAgentMode: undefined, enableHistoryCount: undefined, enableStaleToolResultTrim: undefined };
   const snapshots: Record<string, Any> = {};

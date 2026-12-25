@@ -405,6 +405,34 @@ export class Cases {
     return messages;
   };
 
+  /**
+   * Brings the closed part of a history close to the size trimming starts at,
+   * with activated skills in it that are cut out first.
+   */
+  atTrimLimit = (messages: Any[], group: boolean, skill: string): Any[] => {
+    const activated = this.some(3, () => {
+      const call = { apiName: 'activateSkill', arguments: '{"name":"alpha"}', id: this.id('call'), identifier: this.pick(['builtin-skills', 'lobe-skills', 'lobe-activator']), type: 'builtin' };
+      const answer = { content: '', createdAt: this.stamp(), id: this.id('msg'), role: 'assistant', tools: [call] };
+      return [answer, this.toolRow(call, { content: skill, state: { identifier: 'skl_a', name: 'Alpha' } }, answer.id)];
+    }, 1).flat();
+    const padded = { apiName: 'fetchE', arguments: '{}', id: this.id('call'), identifier: 'my mcp/server', type: 'mcp' };
+    const row = this.toolRow(padded, { content: '' }, 'msg_padded');
+    const out = [this.user(group), ...activated, { content: '', createdAt: this.stamp(), id: 'msg_padded', role: 'assistant', tools: [padded] }, row, ...messages];
+    this.tick(4_000_000);
+    out.push(this.user(group));
+    const size = (value: unknown) => (typeof value === 'string' ? value.length : value == null ? 0 : JSON.stringify(value).length);
+    let closed = 0;
+    for (const message of out.slice(0, Math.max(0, out.length - 20))) {
+      if (message.role === 'tool') closed += (typeof message.content === 'string' ? message.content.length : 0) + 5000 * (message.pluginState?.images?.length ?? 0);
+      else if (message.role === 'assistant') for (const tool of message.tools ?? []) closed += size(tool.arguments);
+    }
+    // With the skills counted, without them, and in between.
+    const skills = (activated.length / 2) * (skill.length - 'Skill "Alpha" activated. Its full instructions are available in the system prompt.'.length);
+    const wanted = 100_000 + this.pick([0, skills, skills, this.int(skills)]) + this.pick([-300, -1, 0, 0, 1, 300]);
+    row.content = this.filler(Math.max(0, wanted - closed));
+    return out;
+  };
+
   // --- everything else in the input ---
 
   manifest = (index: number): Any => {

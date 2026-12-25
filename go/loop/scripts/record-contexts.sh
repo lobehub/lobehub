@@ -16,5 +16,9 @@ fi
 out=${3:-$testdata/contexts.jsonl.gz}
 # Not in one pipe, which would hide a failure.
 tsx loop/scripts/record-contexts.mts "${1:-601}" "${2:-100}" > "$out.tmp"
+# Some whose size is where trimming starts, which is rare otherwise.
+if [ "$#" -lt 3 ]; then
+  tsx loop/scripts/record-contexts.mts "${1:-601}" 12 edge >> "$out.tmp"
+fi
 gzip -9n < "$out.tmp" > "$out"
 rm "$out.tmp"
