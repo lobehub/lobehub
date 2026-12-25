@@ -13,6 +13,7 @@ import {
   type ImportUrlInput,
   type ImportZipInput,
   type ParsedZipSkill,
+  type PublishSkillPackageInput,
   type SkillImportResult,
   type SkillItem,
   type SkillManifest,
@@ -225,6 +226,88 @@ export class SkillImporter {
     } finally {
       await cleanup();
       log('importFromZip: cleaned up temp file');
+    }
+  }
+
+  /**
+   * Publishes a package from a synced folder (`lh skill push`) as the next
+   * version of the library skill it was made from, or as a new skill.
+   *
+   * `baseVersion` is the version the folder last matched. A skill that moved on
+   * since then is a conflict, so a push never silently covers an edit made
+   * elsewhere; `force` publishes on top of it anyway, and the covered version
+   * stays in the history.
+   */
+  async publishPackage(input: PublishSkillPackageInput): Promise<SkillImportResult> {
+    const { filePath, cleanup } = await this.fileService.downloadFileToLocal(input.zipFileId);
+    try {
+      const parsed = await this.parser.parseZipPackage(await readFile(filePath));
+      const { content, manifest, resources, zipHash } = parsed;
+
+      const named = await this.skillModel.findByName(manifest.name);
+      const existing = input.id ? await this.skillModel.findById(input.id) : named;
+      if (input.id && !existing)
+        throw new SkillImportError('This skill is no longer in the library', 'NOT_FOUND');
+      // The folder's SKILL.md was renamed to a name another skill already has.
+      if (named && named.id !== existing?.id)
+        throw new SkillImportError(`Skill with name "${manifest.name}" already exists`, 'CONFLICT');
+
+      if (existing) {
+        if (unchanged(existing, parsed)) return { skill: existing, status: 'unchanged' };
+        this.assertCanOverwrite(existing);
+        if (!input.force && input.baseVersion !== (existing.latestVersion ?? 0))
+          throw new SkillImportError(
+            `Skill "${existing.name}" has a newer version in the library`,
+            'CONFLICT',
+          );
+      }
+
+      const resourceIds = zipHash
+        ? await this.resourceService.storeResources(zipHash, resources)
+        : {};
+      const data = {
+        content,
+        description: manifest.description,
+        name: manifest.name,
+        resources: resourceIds,
+        ...(zipHash && { zipFileHash: zipHash }),
+      };
+      const meta = { ...IMPORT_VERSION, note: input.note };
+
+      if (!existing) {
+        const skill = await this.skillModel.create(
+          { ...data, identifier: `user.${nanoid(12)}`, manifest, source: 'user' },
+          meta,
+        );
+        return { skill, status: 'created' };
+      }
+
+      // The row keeps its identity: agents reference the identifier, and an
+      // installed skill keeps the source its later updates come from.
+      const { repository, sourceUrl } = existing.manifest ?? {};
+      const droppedZips: string[] = [];
+      const skill = await this.skillModel.replaceImportedSkill(
+        existing,
+        {
+          ...data,
+          editorData: null,
+          manifest: {
+            ...(repository && { repository }),
+            ...(sourceUrl && { sourceUrl }),
+            ...manifest,
+          },
+        },
+        { ...meta, droppedZips },
+      );
+      if (!skill)
+        throw new SkillImportError(`Skill "${existing.name}" changed while publishing`, 'CONFLICT');
+      await releaseSkillZips(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        droppedZips,
+      );
+      return { skill, status: 'updated' };
+    } finally {
+      await cleanup();
     }
   }
 

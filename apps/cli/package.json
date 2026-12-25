@@ -70,6 +70,7 @@
     "diff": "^8.0.4",
     "es-toolkit": "^1.50.0",
     "fast-glob": "^3.3.3",
+    "fflate": "^0.8.3",
     "gray-matter": "^4.0.3",
     "ignore": "^7.0.5",
     "jose": "^6.2.8",

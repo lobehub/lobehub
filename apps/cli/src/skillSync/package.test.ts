@@ -1,0 +1,122 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { zipSync } from 'fflate';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  currentSkillMd,
+  findCredentialFiles,
+  fingerprint,
+  readFrontMatter,
+  readSkillFolder,
+  type SkillFiles,
+  unzipSkill,
+  zipSkill,
+} from './package';
+import { writeSkillFolder } from './writeFolder';
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+const text = (content?: Uint8Array) => new TextDecoder().decode(content);
+const SKILL = '---\nname: a\ndescription: About a\nallowed-tools: Bash\n---\n\nBody\n';
+
+describe('skill package', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'skill-package-'));
+  });
+  afterEach(() => rm(dir, { force: true, recursive: true }));
+
+  it('gives the same archive for the same files, whatever order they were read in', () => {
+    const files: [string, Uint8Array][] = [
+      ['SKILL.md', bytes(SKILL)],
+      ['a.txt', bytes('a')],
+    ];
+    const forward: SkillFiles = new Map(files);
+    const backward: SkillFiles = new Map([...files].reverse());
+
+    expect(zipSkill(forward).equals(zipSkill(backward))).toBe(true);
+    expect(fingerprint(unzipSkill(zipSkill(forward)))).toBe(fingerprint(backward));
+  });
+
+  it('finds the skill inside the folder a published archive wraps it in', () => {
+    const files = unzipSkill(
+      zipSync({ 'README.md': bytes('repo'), 'pkg/SKILL.md': bytes(SKILL), 'pkg/x.md': bytes('x') }),
+    );
+    expect([...files.keys()].sort()).toEqual(['SKILL.md', 'x.md']);
+  });
+
+  it.each(['../evil.sh', 'a/../../evil.sh', '/etc/evil', String.raw`..\evil.sh`, 'C:/evil'])(
+    'refuses an archive that would write to %s',
+    (name) => {
+      expect(() => unzipSkill(zipSync({ 'SKILL.md': bytes(SKILL), [name]: bytes('x') }))).toThrow(
+        'unsafe path',
+      );
+    },
+  );
+
+  it('does not follow a link out of the folder, reading or writing', async () => {
+    const skill = path.join(dir, 'skill');
+    const outside = path.join(dir, 'outside');
+    await mkdir(skill);
+    await mkdir(outside);
+    await writeFile(path.join(outside, 'id_rsa'), 'private');
+    await writeFile(path.join(skill, 'SKILL.md'), SKILL);
+    await symlink(outside, path.join(skill, 'docs'));
+
+    const { files, outsideLinks } = await readSkillFolder(skill);
+    expect([...files.keys()]).toEqual(['SKILL.md']);
+    expect(outsideLinks).toEqual(['docs']);
+
+    await expect(
+      writeSkillFolder(skill, new Map([['docs/id_rsa', bytes('overwritten')]])),
+    ).rejects.toThrow('outside');
+    expect(await readFile(path.join(outside, 'id_rsa'), 'utf8')).toBe('private');
+  });
+
+  describe('currentSkillMd', () => {
+    const skill = { content: 'Body', description: 'About a', name: 'a' };
+
+    it('keeps the author’s own file while the library agrees with it', () => {
+      expect(text(currentSkillMd(skill, bytes(SKILL)))).toBe(SKILL);
+    });
+
+    it('writes an edit made in the app into it, keeping its other fields', () => {
+      const edited = text(currentSkillMd({ ...skill, content: 'Edited' }, bytes(SKILL)));
+      expect(readFrontMatter(edited)).toEqual({ description: 'About a', name: 'a' });
+      expect(edited).toContain('allowed-tools: Bash');
+      expect(edited).toContain('Edited');
+      expect(edited).not.toContain('Body');
+    });
+
+    it('writes the file for a skill that was never packaged', () => {
+      const manifest = { license: 'MIT', sourceUrl: 'https://example.com' };
+      const written = text(currentSkillMd({ ...skill, description: 'Use: "x"', manifest }));
+      expect(readFrontMatter(written)).toEqual({ description: 'Use: "x"', name: 'a' });
+      expect(written).toContain('license: MIT');
+      expect(written).not.toContain('sourceUrl');
+    });
+  });
+
+  it('tells a real key from the way a guide writes about one', () => {
+    const files: SkillFiles = new Map(
+      Object.entries({
+        '.env': 'A=1',
+        '.env.example': 'API_KEY=',
+        'guide.md':
+          'Set `token = your-token` and use postgres://user:password@localhost or https://u:$PASS@host',
+        'key.pem': '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----',
+        'url.md': 'postgres://admin:hunter2x@db.example.com',
+        'var.sh': 'curl -H "x: s3cr3t-value"',
+      }).map(([name, content]) => [name, bytes(content)]),
+    );
+    expect(findCredentialFiles(files, { DEPLOY_TOKEN: 's3cr3t-value' })).toEqual([
+      '.env',
+      'key.pem',
+      'url.md',
+      'var.sh',
+    ]);
+  });
+});
