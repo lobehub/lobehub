@@ -13,6 +13,12 @@ export interface RgbaImage {
 }
 
 export interface CutOutOptions {
+  /**
+   * Also clear backdrop the character encloses, such as the gap between the legs.
+   * Only for a backdrop color the prompt keeps off the character: with a color
+   * the model picked, this would punch out eye highlights and white collars.
+   */
+  enclosed?: boolean;
   /** Max squared RGB distance from the sampled backdrop that still counts as backdrop. */
   tolerance?: number;
 }
@@ -127,8 +133,8 @@ const sampleBackdrop = ({ data, height, width }: RgbaImage): [number, number, nu
 /**
  * Clears the backdrop of an already-decoded image in place.
  *
- * Only backdrop-colored pixels *connected to the frame* are cleared, so the same
- * color inside the character (an eye highlight, a white collar) survives. Pixels
+ * Only backdrop-colored pixels *connected to the frame* are cleared by default, so
+ * the same color inside the character (an eye highlight, a white collar) survives. Pixels
  * that merely sit near the backdrop color get a partial alpha, which keeps the
  * anti-aliased silhouette from turning into a hard jagged edge.
  */
@@ -155,6 +161,12 @@ export const cutOutFlatBackground = (image: RgbaImage, options?: CutOutOptions):
   for (let y = 0; y < height; y += 1) {
     push(y * width);
     push(y * width + width - 1);
+  }
+  if (options?.enclosed) {
+    // A stricter match than the fill itself: a seed has no connection to vouch for it.
+    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+      if (distanceSquared(data, pixel * 4, r, g, b) <= tolerance / 2) push(pixel);
+    }
   }
 
   let removed = 0;

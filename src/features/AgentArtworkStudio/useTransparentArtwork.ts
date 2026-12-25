@@ -35,7 +35,8 @@ export const useTransparentArtwork = () => {
     [upload],
   );
   const toTransparentFullBody = useCallback(
-    (url: string) => upload(url, cutOutFullBodyArtwork),
+    (url: string, options?: { enclosed?: boolean }) =>
+      upload(url, (source) => cutOutFullBodyArtwork(source, options)),
     [upload],
   );
 

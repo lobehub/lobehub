@@ -100,7 +100,10 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
           await saveProfile({
             artworkDirection: direction?.trim() || undefined,
             artworkStyle: nextStyle,
-            fullBodyArtwork: await toTransparentFullBody(result.fullBodyUrl),
+            fullBodyArtwork: await toTransparentFullBody(result.fullBodyUrl, {
+              // Their prompt fixes the backdrop color and keeps it off the character.
+              enclosed: isAgentAvatarStyle(nextStyle),
+            }),
           });
         }
       } catch {

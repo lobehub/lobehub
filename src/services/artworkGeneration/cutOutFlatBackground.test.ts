@@ -43,6 +43,31 @@ const makeImage = (
 const alphaAt = ({ data, width }: RgbaImage, x: number, y: number) => data[(y * width + x) * 4 + 3];
 
 describe('cutOutFlatBackground', () => {
+  it('clears backdrop the character encloses only when asked to', () => {
+    const paintGap = () => {
+      const image = makeImage(40, ORANGE, SKIN);
+      for (let y = 18; y < 22; y += 1) {
+        for (let x = 18; x < 22; x += 1) {
+          const offset = (y * 40 + x) * 4;
+          image.data[offset] = ORANGE.r;
+          image.data[offset + 1] = ORANGE.g;
+          image.data[offset + 2] = ORANGE.b;
+        }
+      }
+
+      return image;
+    };
+    const kept = paintGap();
+    const cleared = paintGap();
+
+    cutOutFlatBackground(kept);
+    cutOutFlatBackground(cleared, { enclosed: true });
+
+    expect(alphaAt(kept, 20, 20)).toBe(255);
+    expect(alphaAt(cleared, 20, 20)).toBe(0);
+    expect(alphaAt(cleared, 14, 14)).toBe(255);
+  });
+
   it('clears the flat backdrop and keeps the character opaque', () => {
     const image = makeImage(40, ORANGE, SKIN);
 

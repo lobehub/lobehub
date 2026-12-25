@@ -3,6 +3,8 @@ import { cutOutFlatBackground } from './cutOutFlatBackground';
 interface CutOutArtworkOptions {
   /** Crop the file to the surviving subject instead of keeping the source canvas. */
   crop: boolean;
+  /** Also clear backdrop the character encloses — see `CutOutOptions.enclosed`. */
+  enclosed?: boolean;
   fileName: string;
 }
 
@@ -23,7 +25,7 @@ const toPngFile = async (canvas: HTMLCanvasElement, fileName: string) => {
  */
 const cutOutCharacterArtwork = async (
   url: string,
-  { crop, fileName }: CutOutArtworkOptions,
+  { crop, enclosed, fileName }: CutOutArtworkOptions,
 ): Promise<File | undefined> => {
   try {
     const response = await fetch(url);
@@ -41,7 +43,7 @@ const cutOutCharacterArtwork = async (
     bitmap.close();
 
     const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const { applied, bounds } = cutOutFlatBackground(imageData);
+    const { applied, bounds } = cutOutFlatBackground(imageData, { enclosed });
     if (!applied || !bounds) return;
 
     context.clearRect(0, 0, canvas.width, canvas.height);
@@ -80,8 +82,12 @@ const cutOutCharacterArtwork = async (
  * edges: the model frames a standing figure with whatever margin it likes, and
  * a surface cannot size artwork it has to guess the padding of.
  */
-export const cutOutFullBodyArtwork = (url: string) =>
-  cutOutCharacterArtwork(url, { crop: true, fileName: 'full-body.png' });
+export const cutOutFullBodyArtwork = (url: string, options?: { enclosed?: boolean }) =>
+  cutOutCharacterArtwork(url, {
+    crop: true,
+    enclosed: options?.enclosed,
+    fileName: 'full-body.png',
+  });
 
 /**
  * Avatars keep their square canvas: every avatar slot is square, and the prompt
