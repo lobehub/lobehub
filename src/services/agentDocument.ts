@@ -152,6 +152,10 @@ class AgentDocumentService {
     return lambdaClient.agentDocument.listRevokedDocumentReads.query(params);
   };
 
+  explainMissingDocument = async (params: { agentId: string; id: string }) => {
+    return lambdaClient.agentDocument.explainMissingDocument.query(params);
+  };
+
   readDocument = async (params: {
     agentId: string;
     format?: 'xml' | 'markdown' | 'both';
