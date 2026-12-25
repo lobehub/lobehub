@@ -30,7 +30,7 @@ describe('LobeMartLLMAI - models', () => {
     const models = await listModels([
       {
         context_length: 128_000,
-        display_name: 'GPT-4o Mini',
+        display_name: 'DeepSeek V3.2',
         id: 'deepseek/deepseek-v3.2',
         max_output_tokens: 16_384,
         supports_reasoning: false,
@@ -42,7 +42,7 @@ describe('LobeMartLLMAI - models', () => {
     expect(models).toHaveLength(1);
     expect(models[0]).toMatchObject({
       contextWindowTokens: 128_000,
-      displayName: 'GPT-4o Mini',
+      displayName: 'DeepSeek V3.2',
       functionCall: true,
       id: 'deepseek/deepseek-v3.2',
       maxOutput: 16_384,
