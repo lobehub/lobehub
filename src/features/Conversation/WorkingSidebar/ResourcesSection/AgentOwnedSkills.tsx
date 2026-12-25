@@ -60,9 +60,9 @@ interface AgentOwnedSkillRowsOptions {
 /**
  * Row behaviour for the agent's own registry skills when they share one list
  * with its document skills: click selects into the composer by the registry
- * identifier, the name carries the version, the trailing slot a preview button and a menu, and the menu or
- * a right-click opens the detail or promotes the skill. `isOwned` tells the
- * host which rows these handlers are for.
+ * identifier, the name carries the version, the trailing slot a preview button
+ * and a menu, and the menu or a right-click promotes or deletes the skill.
+ * `isOwned` tells the host which rows these handlers are for.
  */
 export const useAgentOwnedSkillRows = ({
   agentId,

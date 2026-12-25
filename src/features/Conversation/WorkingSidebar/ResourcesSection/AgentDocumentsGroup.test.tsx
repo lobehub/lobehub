@@ -480,28 +480,25 @@ describe('AgentDocumentsGroup', () => {
       key: string;
       onClick: () => void;
     }[];
-    expect(items.map((item) => item.key)).toEqual(['details', 'promote', undefined, 'delete']);
-    items[3].onClick();
+    expect(items.map((item) => item.key)).toEqual(['promote', undefined, 'delete']);
+    items[2].onClick();
     await modalConfirm.mock.calls.at(-1)![0].onOk();
     expect(deleteOwnedSkillMock).toHaveBeenCalledWith({ agentId: 'agent-1', skillId: 'owned-1' });
-    items[1].onClick();
+    items[0].onClick();
     expect(openPromoteModalMock).toHaveBeenCalledWith(
       expect.objectContaining({ agentId: 'agent-1', name: 'weekly-report', skillId: 'owned-1' }),
     );
-    items[0].onClick();
-    expect(openOwnedSkillModalMock).toHaveBeenCalledWith({
-      agentId: 'agent-1',
-      skillId: 'owned-1',
-      title: 'weekly-report',
-    });
     unmount();
 
-    // Without edit access, only the details.
+    // Without edit access there is nothing to offer: no menu button, no context menu.
     userSkillInventory.canManage = false;
+    showContextMenuMock.mockClear();
     render(<AgentDocumentsGroup />);
     fireEvent.contextMenu(screen.getByText('weekly-report'));
-    const viewerItems = showContextMenuMock.mock.calls.at(-1)![0] as { key: string }[];
-    expect(viewerItems.map((item) => item.key)).toEqual(['details']);
+    expect(showContextMenuMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('button', { name: 'agentOwnedSkill.action.more' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a retry instead of the empty state when the owned skills fail to load', () => {
@@ -846,8 +843,8 @@ describe('AgentDocumentsGroup', () => {
         key: string;
         onClick: () => void;
       }[];
-      expect(items.map((item) => item.key)).toEqual(['details', 'promote', undefined, 'delete']);
-      items[3].onClick();
+      expect(items.map((item) => item.key)).toEqual(['promote', undefined, 'delete']);
+      items[2].onClick();
       await modalConfirm.mock.calls.at(-1)![0].onOk();
     };
 
@@ -874,11 +871,11 @@ describe('AgentDocumentsGroup', () => {
 
     // A failed deletion leaves the page where it is.
     deleteOwnedSkillMock.mockRejectedValueOnce(new Error('boom'));
-    items[3].onClick();
+    items[2].onClick();
     await modalConfirm.mock.calls.at(-1)![0].onOk();
     expect(navigateMock).not.toHaveBeenCalled();
 
-    items[3].onClick();
+    items[2].onClick();
     await modalConfirm.mock.calls.at(-1)![0].onOk();
     expect(navigateMock).toHaveBeenCalledWith('/agent/agent-1/skills', { replace: true });
   });

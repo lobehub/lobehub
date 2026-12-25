@@ -86,7 +86,6 @@
   "agentNotFound.title": "助理不存在或你没有访问权限",
   "agentNotFound.viewAgents": "查看全部助理",
   "agentOwnedSkill.action.delete": "删除",
-  "agentOwnedSkill.action.details": "查看详情",
   "agentOwnedSkill.action.more": "更多操作",
   "agentOwnedSkill.action.preview": "预览",
   "agentOwnedSkill.action.promote": "加入技能库",
