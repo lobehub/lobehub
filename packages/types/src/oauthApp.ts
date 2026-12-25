@@ -12,9 +12,13 @@ export interface OAuthAppItem {
   id: string;
   /** What to set the app up with. A server that does not send it has one issuer for all apps. */
   issuer?: string;
+  /** When the owner said that the app has moved to the issuer of new apps. */
+  issuerMigratedAt?: Date | null;
   lastUsedAt?: Date | null;
   logoUri?: string | null;
   name: string;
+  /** The issuer that the app should move to, while it is set up with an older one. */
+  nextIssuer?: string;
   redirectUris?: string[] | null;
   scopes?: string[] | null;
   updatedAt?: Date;

@@ -153,7 +153,7 @@ export const oauthAppRouter = router({
       const { app, secret } = await ctx.oauthApps.create(input);
       const issuerOf = await oauthAppIssuers();
 
-      return { ...app, clientSecret: secret, issuer: issuerOf(app.createdAt) };
+      return { ...app, clientSecret: secret, ...issuerOf(app) };
     }),
 
   /**
@@ -174,7 +174,7 @@ export const oauthAppRouter = router({
       ctx.oauthApps.createRegistrationToken(),
       oauthAppIssuers(),
     ]);
-    return { ...created, issuer: issuerOf(new Date()) };
+    return { ...created, issuer: issuerOf({ createdAt: new Date() }).issuer };
   }),
 
   delete: oauthAppWriteProcedure
@@ -188,13 +188,34 @@ export const oauthAppRouter = router({
       ctx.oauthApps.findById(input.id),
       oauthAppIssuers(),
     ]);
-    return app && { ...app, issuer: issuerOf(app.createdAt) };
+    return app && { ...app, ...issuerOf(app) };
   }),
 
   list: oauthAppProcedure.query(async ({ ctx }) => {
     const [apps, issuerOf] = await Promise.all([ctx.oauthApps.list(), oauthAppIssuers()]);
-    return apps.map((app) => ({ ...app, issuer: issuerOf(app.createdAt) }));
+    return apps.map((app) => ({ ...app, ...issuerOf(app) }));
   }),
+
+  /**
+   * The owner says that the app has moved to the issuer of new apps. From then on it is one of
+   * them: the address at `APP_URL` refuses it.
+   */
+  markIssuerMigrated: oauthAppWriteProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const [app, issuerOf] = await Promise.all([
+        ctx.oauthApps.findById(input.id),
+        oauthAppIssuers(),
+      ]);
+      if (!app) throw new TRPCError({ code: 'NOT_FOUND' });
+
+      if (issuerOf(app).nextIssuer) await ctx.oauthApps.markIssuerMigrated(input.id);
+      else if (!app.issuerMigratedAt)
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'There is no other issuer for this app to move to',
+        });
+    }),
 
   /** Which OAuth open platform capabilities the server has switched on. */
   openPlatform: oauthAppProcedure.query(() => {

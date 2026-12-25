@@ -146,14 +146,16 @@ type App struct {
 	// The secret itself is only returned when it is created.
 	HasSecret bool `protobuf:"varint,15,opt,name=has_secret,json=hasSecret,proto3" json:"has_secret,omitempty"`
 	// The account that created the app.
-	CreatorId     string                 `protobuf:"bytes,16,opt,name=creator_id,json=creatorId,proto3" json:"creator_id,omitempty"`
-	WorkspaceId   string                 `protobuf:"bytes,17,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
-	LastUsedAt    *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	FirstParty    *bool                  `protobuf:"varint,21,opt,name=first_party,json=firstParty,proto3,oneof" json:"first_party,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CreatorId   string                 `protobuf:"bytes,16,opt,name=creator_id,json=creatorId,proto3" json:"creator_id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,17,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	LastUsedAt  *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
+	CreatedAt   *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt   *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	FirstParty  *bool                  `protobuf:"varint,21,opt,name=first_party,json=firstParty,proto3,oneof" json:"first_party,omitempty"`
+	// Missing on an app that never moved to another issuer.
+	IssuerMigratedAt *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=issuer_migrated_at,json=issuerMigratedAt,proto3" json:"issuer_migrated_at,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *App) Reset() {
@@ -331,6 +333,13 @@ func (x *App) GetFirstParty() bool {
 		return *x.FirstParty
 	}
 	return false
+}
+
+func (x *App) GetIssuerMigratedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.IssuerMigratedAt
+	}
+	return nil
 }
 
 type ListClientsRequest struct {
@@ -1027,6 +1036,94 @@ func (*SetClientEnabledResponse) Descriptor() ([]byte, []int) {
 	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{14}
 }
 
+type MarkClientIssuerMigratedRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Owner         *Owner                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkClientIssuerMigratedRequest) Reset() {
+	*x = MarkClientIssuerMigratedRequest{}
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkClientIssuerMigratedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkClientIssuerMigratedRequest) ProtoMessage() {}
+
+func (x *MarkClientIssuerMigratedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkClientIssuerMigratedRequest.ProtoReflect.Descriptor instead.
+func (*MarkClientIssuerMigratedRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *MarkClientIssuerMigratedRequest) GetOwner() *Owner {
+	if x != nil {
+		return x.Owner
+	}
+	return nil
+}
+
+func (x *MarkClientIssuerMigratedRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type MarkClientIssuerMigratedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkClientIssuerMigratedResponse) Reset() {
+	*x = MarkClientIssuerMigratedResponse{}
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkClientIssuerMigratedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkClientIssuerMigratedResponse) ProtoMessage() {}
+
+func (x *MarkClientIssuerMigratedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkClientIssuerMigratedResponse.ProtoReflect.Descriptor instead.
+func (*MarkClientIssuerMigratedResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{16}
+}
+
 type RotateClientSecretRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Owner         *Owner                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
@@ -1037,7 +1134,7 @@ type RotateClientSecretRequest struct {
 
 func (x *RotateClientSecretRequest) Reset() {
 	*x = RotateClientSecretRequest{}
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[15]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1049,7 +1146,7 @@ func (x *RotateClientSecretRequest) String() string {
 func (*RotateClientSecretRequest) ProtoMessage() {}
 
 func (x *RotateClientSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[15]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1062,7 +1159,7 @@ func (x *RotateClientSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateClientSecretRequest.ProtoReflect.Descriptor instead.
 func (*RotateClientSecretRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{15}
+	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RotateClientSecretRequest) GetOwner() *Owner {
@@ -1088,7 +1185,7 @@ type RotateClientSecretResponse struct {
 
 func (x *RotateClientSecretResponse) Reset() {
 	*x = RotateClientSecretResponse{}
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[16]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1100,7 +1197,7 @@ func (x *RotateClientSecretResponse) String() string {
 func (*RotateClientSecretResponse) ProtoMessage() {}
 
 func (x *RotateClientSecretResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[16]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1113,7 +1210,7 @@ func (x *RotateClientSecretResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateClientSecretResponse.ProtoReflect.Descriptor instead.
 func (*RotateClientSecretResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{16}
+	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RotateClientSecretResponse) GetSecret() string {
@@ -1132,7 +1229,7 @@ type CreateRegistrationTokenRequest struct {
 
 func (x *CreateRegistrationTokenRequest) Reset() {
 	*x = CreateRegistrationTokenRequest{}
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[17]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1144,7 +1241,7 @@ func (x *CreateRegistrationTokenRequest) String() string {
 func (*CreateRegistrationTokenRequest) ProtoMessage() {}
 
 func (x *CreateRegistrationTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[17]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1157,7 +1254,7 @@ func (x *CreateRegistrationTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRegistrationTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateRegistrationTokenRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{17}
+	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateRegistrationTokenRequest) GetOwner() *Owner {
@@ -1177,7 +1274,7 @@ type CreateRegistrationTokenResponse struct {
 
 func (x *CreateRegistrationTokenResponse) Reset() {
 	*x = CreateRegistrationTokenResponse{}
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[18]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1189,7 +1286,7 @@ func (x *CreateRegistrationTokenResponse) String() string {
 func (*CreateRegistrationTokenResponse) ProtoMessage() {}
 
 func (x *CreateRegistrationTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[18]
+	mi := &file_lobehub_oidc_v1_client_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1202,7 +1299,7 @@ func (x *CreateRegistrationTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRegistrationTokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateRegistrationTokenResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{18}
+	return file_lobehub_oidc_v1_client_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateRegistrationTokenResponse) GetToken() string {
@@ -1227,7 +1324,7 @@ const file_lobehub_oidc_v1_client_proto_rawDesc = "" +
 	"\x05Owner\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12!\n" +
-	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"\xbe\a\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"\x88\b\n" +
 	"\x03App\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
@@ -1259,7 +1356,8 @@ const file_lobehub_oidc_v1_client_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12$\n" +
 	"\vfirst_party\x18\x15 \x01(\bH\bR\n" +
-	"firstParty\x88\x01\x01B\x0e\n" +
+	"firstParty\x88\x01\x01\x12H\n" +
+	"\x12issuer_migrated_at\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\x10issuerMigratedAtB\x0e\n" +
 	"\f_descriptionB\v\n" +
 	"\t_logo_uriB\x1d\n" +
 	"\x1b_token_endpoint_auth_methodB\x13\n" +
@@ -1317,7 +1415,11 @@ const file_lobehub_oidc_v1_client_proto_rawDesc = "" +
 	"\x05owner\x18\x01 \x01(\v2\x16.lobehub.oidc.v1.OwnerR\x05owner\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
 	"\aenabled\x18\x03 \x01(\bR\aenabled\"\x1a\n" +
-	"\x18SetClientEnabledResponse\"Y\n" +
+	"\x18SetClientEnabledResponse\"_\n" +
+	"\x1fMarkClientIssuerMigratedRequest\x12,\n" +
+	"\x05owner\x18\x01 \x01(\v2\x16.lobehub.oidc.v1.OwnerR\x05owner\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\"\n" +
+	" MarkClientIssuerMigratedResponse\"Y\n" +
 	"\x19RotateClientSecretRequest\x12,\n" +
 	"\x05owner\x18\x01 \x01(\v2\x16.lobehub.oidc.v1.OwnerR\x05owner\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"4\n" +
@@ -1332,14 +1434,15 @@ const file_lobehub_oidc_v1_client_proto_rawDesc = "" +
 	"\aAppType\x12\x18\n" +
 	"\x14APP_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fAPP_TYPE_DEVICE\x10\x01\x12\x10\n" +
-	"\fAPP_TYPE_WEB\x10\x022\xaa\x06\n" +
+	"\fAPP_TYPE_WEB\x10\x022\xab\a\n" +
 	"\rClientService\x12X\n" +
 	"\vListClients\x12#.lobehub.oidc.v1.ListClientsRequest\x1a$.lobehub.oidc.v1.ListClientsResponse\x12R\n" +
 	"\tGetClient\x12!.lobehub.oidc.v1.GetClientRequest\x1a\".lobehub.oidc.v1.GetClientResponse\x12[\n" +
 	"\fCreateClient\x12$.lobehub.oidc.v1.CreateClientRequest\x1a%.lobehub.oidc.v1.CreateClientResponse\x12[\n" +
 	"\fUpdateClient\x12$.lobehub.oidc.v1.UpdateClientRequest\x1a%.lobehub.oidc.v1.UpdateClientResponse\x12[\n" +
 	"\fDeleteClient\x12$.lobehub.oidc.v1.DeleteClientRequest\x1a%.lobehub.oidc.v1.DeleteClientResponse\x12g\n" +
-	"\x10SetClientEnabled\x12(.lobehub.oidc.v1.SetClientEnabledRequest\x1a).lobehub.oidc.v1.SetClientEnabledResponse\x12m\n" +
+	"\x10SetClientEnabled\x12(.lobehub.oidc.v1.SetClientEnabledRequest\x1a).lobehub.oidc.v1.SetClientEnabledResponse\x12\x7f\n" +
+	"\x18MarkClientIssuerMigrated\x120.lobehub.oidc.v1.MarkClientIssuerMigratedRequest\x1a1.lobehub.oidc.v1.MarkClientIssuerMigratedResponse\x12m\n" +
 	"\x12RotateClientSecret\x12*.lobehub.oidc.v1.RotateClientSecretRequest\x1a+.lobehub.oidc.v1.RotateClientSecretResponse\x12|\n" +
 	"\x17CreateRegistrationToken\x12/.lobehub.oidc.v1.CreateRegistrationTokenRequest\x1a0.lobehub.oidc.v1.CreateRegistrationTokenResponseB\xba\x01\n" +
 	"\x13com.lobehub.oidc.v1B\vClientProtoP\x01Z8github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1;oidcv1\xa2\x02\x03LOX\xaa\x02\x0fLobehub.Oidc.V1\xca\x02\x0fLobehub\\Oidc\\V1\xe2\x02\x1bLobehub\\Oidc\\V1\\GPBMetadata\xea\x02\x11Lobehub::Oidc::V1b\x06proto3"
@@ -1357,70 +1460,76 @@ func file_lobehub_oidc_v1_client_proto_rawDescGZIP() []byte {
 }
 
 var file_lobehub_oidc_v1_client_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lobehub_oidc_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_lobehub_oidc_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_lobehub_oidc_v1_client_proto_goTypes = []any{
-	(AppType)(0),                            // 0: lobehub.oidc.v1.AppType
-	(*Owner)(nil),                           // 1: lobehub.oidc.v1.Owner
-	(*App)(nil),                             // 2: lobehub.oidc.v1.App
-	(*ListClientsRequest)(nil),              // 3: lobehub.oidc.v1.ListClientsRequest
-	(*ListClientsResponse)(nil),             // 4: lobehub.oidc.v1.ListClientsResponse
-	(*GetClientRequest)(nil),                // 5: lobehub.oidc.v1.GetClientRequest
-	(*GetClientResponse)(nil),               // 6: lobehub.oidc.v1.GetClientResponse
-	(*CreateClientRequest)(nil),             // 7: lobehub.oidc.v1.CreateClientRequest
-	(*CreateClientResponse)(nil),            // 8: lobehub.oidc.v1.CreateClientResponse
-	(*StringList)(nil),                      // 9: lobehub.oidc.v1.StringList
-	(*UpdateClientRequest)(nil),             // 10: lobehub.oidc.v1.UpdateClientRequest
-	(*UpdateClientResponse)(nil),            // 11: lobehub.oidc.v1.UpdateClientResponse
-	(*DeleteClientRequest)(nil),             // 12: lobehub.oidc.v1.DeleteClientRequest
-	(*DeleteClientResponse)(nil),            // 13: lobehub.oidc.v1.DeleteClientResponse
-	(*SetClientEnabledRequest)(nil),         // 14: lobehub.oidc.v1.SetClientEnabledRequest
-	(*SetClientEnabledResponse)(nil),        // 15: lobehub.oidc.v1.SetClientEnabledResponse
-	(*RotateClientSecretRequest)(nil),       // 16: lobehub.oidc.v1.RotateClientSecretRequest
-	(*RotateClientSecretResponse)(nil),      // 17: lobehub.oidc.v1.RotateClientSecretResponse
-	(*CreateRegistrationTokenRequest)(nil),  // 18: lobehub.oidc.v1.CreateRegistrationTokenRequest
-	(*CreateRegistrationTokenResponse)(nil), // 19: lobehub.oidc.v1.CreateRegistrationTokenResponse
-	(*timestamppb.Timestamp)(nil),           // 20: google.protobuf.Timestamp
+	(AppType)(0),                             // 0: lobehub.oidc.v1.AppType
+	(*Owner)(nil),                            // 1: lobehub.oidc.v1.Owner
+	(*App)(nil),                              // 2: lobehub.oidc.v1.App
+	(*ListClientsRequest)(nil),               // 3: lobehub.oidc.v1.ListClientsRequest
+	(*ListClientsResponse)(nil),              // 4: lobehub.oidc.v1.ListClientsResponse
+	(*GetClientRequest)(nil),                 // 5: lobehub.oidc.v1.GetClientRequest
+	(*GetClientResponse)(nil),                // 6: lobehub.oidc.v1.GetClientResponse
+	(*CreateClientRequest)(nil),              // 7: lobehub.oidc.v1.CreateClientRequest
+	(*CreateClientResponse)(nil),             // 8: lobehub.oidc.v1.CreateClientResponse
+	(*StringList)(nil),                       // 9: lobehub.oidc.v1.StringList
+	(*UpdateClientRequest)(nil),              // 10: lobehub.oidc.v1.UpdateClientRequest
+	(*UpdateClientResponse)(nil),             // 11: lobehub.oidc.v1.UpdateClientResponse
+	(*DeleteClientRequest)(nil),              // 12: lobehub.oidc.v1.DeleteClientRequest
+	(*DeleteClientResponse)(nil),             // 13: lobehub.oidc.v1.DeleteClientResponse
+	(*SetClientEnabledRequest)(nil),          // 14: lobehub.oidc.v1.SetClientEnabledRequest
+	(*SetClientEnabledResponse)(nil),         // 15: lobehub.oidc.v1.SetClientEnabledResponse
+	(*MarkClientIssuerMigratedRequest)(nil),  // 16: lobehub.oidc.v1.MarkClientIssuerMigratedRequest
+	(*MarkClientIssuerMigratedResponse)(nil), // 17: lobehub.oidc.v1.MarkClientIssuerMigratedResponse
+	(*RotateClientSecretRequest)(nil),        // 18: lobehub.oidc.v1.RotateClientSecretRequest
+	(*RotateClientSecretResponse)(nil),       // 19: lobehub.oidc.v1.RotateClientSecretResponse
+	(*CreateRegistrationTokenRequest)(nil),   // 20: lobehub.oidc.v1.CreateRegistrationTokenRequest
+	(*CreateRegistrationTokenResponse)(nil),  // 21: lobehub.oidc.v1.CreateRegistrationTokenResponse
+	(*timestamppb.Timestamp)(nil),            // 22: google.protobuf.Timestamp
 }
 var file_lobehub_oidc_v1_client_proto_depIdxs = []int32{
-	20, // 0: lobehub.oidc.v1.App.last_used_at:type_name -> google.protobuf.Timestamp
-	20, // 1: lobehub.oidc.v1.App.created_at:type_name -> google.protobuf.Timestamp
-	20, // 2: lobehub.oidc.v1.App.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 3: lobehub.oidc.v1.ListClientsRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	2,  // 4: lobehub.oidc.v1.ListClientsResponse.apps:type_name -> lobehub.oidc.v1.App
-	1,  // 5: lobehub.oidc.v1.GetClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	2,  // 6: lobehub.oidc.v1.GetClientResponse.app:type_name -> lobehub.oidc.v1.App
-	1,  // 7: lobehub.oidc.v1.CreateClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	0,  // 8: lobehub.oidc.v1.CreateClientRequest.type:type_name -> lobehub.oidc.v1.AppType
-	2,  // 9: lobehub.oidc.v1.CreateClientResponse.app:type_name -> lobehub.oidc.v1.App
-	1,  // 10: lobehub.oidc.v1.UpdateClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	9,  // 11: lobehub.oidc.v1.UpdateClientRequest.redirect_uris:type_name -> lobehub.oidc.v1.StringList
-	9,  // 12: lobehub.oidc.v1.UpdateClientRequest.scopes:type_name -> lobehub.oidc.v1.StringList
-	1,  // 13: lobehub.oidc.v1.DeleteClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	1,  // 14: lobehub.oidc.v1.SetClientEnabledRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	1,  // 15: lobehub.oidc.v1.RotateClientSecretRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	1,  // 16: lobehub.oidc.v1.CreateRegistrationTokenRequest.owner:type_name -> lobehub.oidc.v1.Owner
-	20, // 17: lobehub.oidc.v1.CreateRegistrationTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	3,  // 18: lobehub.oidc.v1.ClientService.ListClients:input_type -> lobehub.oidc.v1.ListClientsRequest
-	5,  // 19: lobehub.oidc.v1.ClientService.GetClient:input_type -> lobehub.oidc.v1.GetClientRequest
-	7,  // 20: lobehub.oidc.v1.ClientService.CreateClient:input_type -> lobehub.oidc.v1.CreateClientRequest
-	10, // 21: lobehub.oidc.v1.ClientService.UpdateClient:input_type -> lobehub.oidc.v1.UpdateClientRequest
-	12, // 22: lobehub.oidc.v1.ClientService.DeleteClient:input_type -> lobehub.oidc.v1.DeleteClientRequest
-	14, // 23: lobehub.oidc.v1.ClientService.SetClientEnabled:input_type -> lobehub.oidc.v1.SetClientEnabledRequest
-	16, // 24: lobehub.oidc.v1.ClientService.RotateClientSecret:input_type -> lobehub.oidc.v1.RotateClientSecretRequest
-	18, // 25: lobehub.oidc.v1.ClientService.CreateRegistrationToken:input_type -> lobehub.oidc.v1.CreateRegistrationTokenRequest
-	4,  // 26: lobehub.oidc.v1.ClientService.ListClients:output_type -> lobehub.oidc.v1.ListClientsResponse
-	6,  // 27: lobehub.oidc.v1.ClientService.GetClient:output_type -> lobehub.oidc.v1.GetClientResponse
-	8,  // 28: lobehub.oidc.v1.ClientService.CreateClient:output_type -> lobehub.oidc.v1.CreateClientResponse
-	11, // 29: lobehub.oidc.v1.ClientService.UpdateClient:output_type -> lobehub.oidc.v1.UpdateClientResponse
-	13, // 30: lobehub.oidc.v1.ClientService.DeleteClient:output_type -> lobehub.oidc.v1.DeleteClientResponse
-	15, // 31: lobehub.oidc.v1.ClientService.SetClientEnabled:output_type -> lobehub.oidc.v1.SetClientEnabledResponse
-	17, // 32: lobehub.oidc.v1.ClientService.RotateClientSecret:output_type -> lobehub.oidc.v1.RotateClientSecretResponse
-	19, // 33: lobehub.oidc.v1.ClientService.CreateRegistrationToken:output_type -> lobehub.oidc.v1.CreateRegistrationTokenResponse
-	26, // [26:34] is the sub-list for method output_type
-	18, // [18:26] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	22, // 0: lobehub.oidc.v1.App.last_used_at:type_name -> google.protobuf.Timestamp
+	22, // 1: lobehub.oidc.v1.App.created_at:type_name -> google.protobuf.Timestamp
+	22, // 2: lobehub.oidc.v1.App.updated_at:type_name -> google.protobuf.Timestamp
+	22, // 3: lobehub.oidc.v1.App.issuer_migrated_at:type_name -> google.protobuf.Timestamp
+	1,  // 4: lobehub.oidc.v1.ListClientsRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	2,  // 5: lobehub.oidc.v1.ListClientsResponse.apps:type_name -> lobehub.oidc.v1.App
+	1,  // 6: lobehub.oidc.v1.GetClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	2,  // 7: lobehub.oidc.v1.GetClientResponse.app:type_name -> lobehub.oidc.v1.App
+	1,  // 8: lobehub.oidc.v1.CreateClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	0,  // 9: lobehub.oidc.v1.CreateClientRequest.type:type_name -> lobehub.oidc.v1.AppType
+	2,  // 10: lobehub.oidc.v1.CreateClientResponse.app:type_name -> lobehub.oidc.v1.App
+	1,  // 11: lobehub.oidc.v1.UpdateClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	9,  // 12: lobehub.oidc.v1.UpdateClientRequest.redirect_uris:type_name -> lobehub.oidc.v1.StringList
+	9,  // 13: lobehub.oidc.v1.UpdateClientRequest.scopes:type_name -> lobehub.oidc.v1.StringList
+	1,  // 14: lobehub.oidc.v1.DeleteClientRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	1,  // 15: lobehub.oidc.v1.SetClientEnabledRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	1,  // 16: lobehub.oidc.v1.MarkClientIssuerMigratedRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	1,  // 17: lobehub.oidc.v1.RotateClientSecretRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	1,  // 18: lobehub.oidc.v1.CreateRegistrationTokenRequest.owner:type_name -> lobehub.oidc.v1.Owner
+	22, // 19: lobehub.oidc.v1.CreateRegistrationTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	3,  // 20: lobehub.oidc.v1.ClientService.ListClients:input_type -> lobehub.oidc.v1.ListClientsRequest
+	5,  // 21: lobehub.oidc.v1.ClientService.GetClient:input_type -> lobehub.oidc.v1.GetClientRequest
+	7,  // 22: lobehub.oidc.v1.ClientService.CreateClient:input_type -> lobehub.oidc.v1.CreateClientRequest
+	10, // 23: lobehub.oidc.v1.ClientService.UpdateClient:input_type -> lobehub.oidc.v1.UpdateClientRequest
+	12, // 24: lobehub.oidc.v1.ClientService.DeleteClient:input_type -> lobehub.oidc.v1.DeleteClientRequest
+	14, // 25: lobehub.oidc.v1.ClientService.SetClientEnabled:input_type -> lobehub.oidc.v1.SetClientEnabledRequest
+	16, // 26: lobehub.oidc.v1.ClientService.MarkClientIssuerMigrated:input_type -> lobehub.oidc.v1.MarkClientIssuerMigratedRequest
+	18, // 27: lobehub.oidc.v1.ClientService.RotateClientSecret:input_type -> lobehub.oidc.v1.RotateClientSecretRequest
+	20, // 28: lobehub.oidc.v1.ClientService.CreateRegistrationToken:input_type -> lobehub.oidc.v1.CreateRegistrationTokenRequest
+	4,  // 29: lobehub.oidc.v1.ClientService.ListClients:output_type -> lobehub.oidc.v1.ListClientsResponse
+	6,  // 30: lobehub.oidc.v1.ClientService.GetClient:output_type -> lobehub.oidc.v1.GetClientResponse
+	8,  // 31: lobehub.oidc.v1.ClientService.CreateClient:output_type -> lobehub.oidc.v1.CreateClientResponse
+	11, // 32: lobehub.oidc.v1.ClientService.UpdateClient:output_type -> lobehub.oidc.v1.UpdateClientResponse
+	13, // 33: lobehub.oidc.v1.ClientService.DeleteClient:output_type -> lobehub.oidc.v1.DeleteClientResponse
+	15, // 34: lobehub.oidc.v1.ClientService.SetClientEnabled:output_type -> lobehub.oidc.v1.SetClientEnabledResponse
+	17, // 35: lobehub.oidc.v1.ClientService.MarkClientIssuerMigrated:output_type -> lobehub.oidc.v1.MarkClientIssuerMigratedResponse
+	19, // 36: lobehub.oidc.v1.ClientService.RotateClientSecret:output_type -> lobehub.oidc.v1.RotateClientSecretResponse
+	21, // 37: lobehub.oidc.v1.ClientService.CreateRegistrationToken:output_type -> lobehub.oidc.v1.CreateRegistrationTokenResponse
+	29, // [29:38] is the sub-list for method output_type
+	20, // [20:29] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_oidc_v1_client_proto_init() }
@@ -1437,7 +1546,7 @@ func file_lobehub_oidc_v1_client_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_oidc_v1_client_proto_rawDesc), len(file_lobehub_oidc_v1_client_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   19,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

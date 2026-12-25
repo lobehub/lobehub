@@ -33,6 +33,7 @@ import BasicInfoCard from './BasicInfoCard';
 import CredentialsCard from './CredentialsCard';
 import IntegrationCard from './IntegrationCard';
 import ManualSetupCard from './ManualSetupCard';
+import MigrationCard from './MigrationCard';
 import RedirectUrisCard from './RedirectUrisCard';
 import SectionCard from './SectionCard';
 
@@ -81,9 +82,15 @@ interface AppDetailProps {
 const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
   const { t } = useTranslation(['auth', 'common']);
 
-  const [useFetchAppDetail, updateApp, setAppEnabled, rotateSecret, deleteApp] = useOAuthAppStore(
-    (s) => [s.useFetchAppDetail, s.updateApp, s.setAppEnabled, s.rotateSecret, s.deleteApp],
-  );
+  const [useFetchAppDetail, updateApp, setAppEnabled, markIssuerMigrated, rotateSecret, deleteApp] =
+    useOAuthAppStore((s) => [
+      s.useFetchAppDetail,
+      s.updateApp,
+      s.setAppEnabled,
+      s.markIssuerMigrated,
+      s.rotateSecret,
+      s.deleteApp,
+    ]);
   // The persisted copy paints the page on open; the network only confirms.
   const { error, isValidating, revalidate } = useFetchAppDetail(id);
   const detail = useOAuthAppStore(oauthAppSelectors.appById(id));
@@ -136,6 +143,16 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
       throw error;
     } finally {
       setSecretPending(false);
+    }
+  };
+
+  const handleMigrated = async () => {
+    try {
+      await markIssuerMigrated(id);
+      toast.success(t('oauthApp.migration.success'));
+    } catch (error) {
+      toast.error(t('oauthApp.migration.failed'));
+      throw error;
     }
   };
 
@@ -216,6 +233,17 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
   // The landing tab: what the app is and how to wire it in.
   const overviewTab = (
     <>
+      {detail.nextIssuer && (
+        <MigrationCard
+          applicationType={detail.applicationType}
+          canEdit={canEdit}
+          clientId={detail.id}
+          issuer={detail.issuer}
+          name={detail.name}
+          nextIssuer={detail.nextIssuer}
+          onMigrated={handleMigrated}
+        />
+      )}
       <BasicInfoCard
         canEdit={canEdit}
         detail={detail}
