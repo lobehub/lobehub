@@ -31,7 +31,7 @@ export const openViewerWindow = (options: {
   browsers: ViewerWindowOpener;
   deviceId?: string;
   host: HostHandle;
-  /** Hands every key to the stream while the window is focused. */
+  /** Hands every key to the stream while the window is focused and its peer is connected. */
   keyboard?: ViewerKeyboard;
   onClosed: () => void;
   /** Runs after the host holds its port end, so a host role started here can reach the window. */
@@ -80,11 +80,17 @@ export const openViewerWindow = (options: {
   const windowId = window.id;
   const { keyboard } = options;
   if (keyboard) {
-    window.on('focus', () => keyboard.claim(windowId));
-    window.on('blur', () => keyboard.release(windowId));
+    window.on('focus', () => keyboard.focus(windowId));
+    window.on('blur', () => keyboard.blur(windowId));
+    // `disconnected` is ICE retrying: the stream comes back, so the keys stay with it meanwhile.
+    options.host.onEvent((event) => {
+      if (event.type === 'exited') keyboard.setStreaming(windowId, false);
+      else if (event.type === 'peer-state' && event.state !== 'disconnected')
+        keyboard.setStreaming(windowId, event.state === 'connected');
+    });
   }
   window.once('closed', () => {
-    keyboard?.release(windowId);
+    keyboard?.close(windowId);
     viewerFitters.delete(contentsId);
     options.onClosed();
   });
@@ -92,6 +98,6 @@ export const openViewerWindow = (options: {
     window.webContents.postMessage(STREAM_VIEWER_PORT_CHANNEL, null, [port2]);
   });
   browser.show();
-  if (keyboard && window.isFocused()) keyboard.claim(windowId);
+  if (keyboard && window.isFocused()) keyboard.focus(windowId);
   return window;
 };
