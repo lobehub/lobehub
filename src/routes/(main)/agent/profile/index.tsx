@@ -1,9 +1,10 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { type FC, lazy, memo, Suspense } from 'react';
+import { type FC, lazy, memo, type ReactNode, Suspense } from 'react';
 import { useParams } from 'react-router';
 
+import type { BusinessAgentProfileTab } from '@/business/client/agentProfileTabs';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { delayed } from '@/components/Skeleton/Delayed';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
@@ -74,8 +75,14 @@ const VIEWS: Record<AgentProfileViewKey, FC> = {
   tools: ToolsEditor,
 };
 
-const ProfileArea = memo<{ view: AgentProfileViewKey }>(({ view }) => {
-  const View = VIEWS[view];
+interface AgentProfileViewProps {
+  /** The page itself, for one that is not built in. */
+  children?: ReactNode;
+  view: AgentProfileViewKey | BusinessAgentProfileTab;
+}
+
+const ProfileArea = memo<AgentProfileViewProps>(({ children, view }) => {
+  const View = VIEWS[view as AgentProfileViewKey] as FC | undefined;
   const editor = useProfileStore((s) => s.editor);
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   // `isAgentConfigLoading` is data-presence ("no config in the map yet"), so a
@@ -114,9 +121,7 @@ const ProfileArea = memo<{ view: AgentProfileViewKey }>(({ view }) => {
             onClick={handleContentClick}
           >
             <WideScreenContainer>
-              <Suspense fallback={<ProfileSkeleton />}>
-                <View />
-              </Suspense>
+              <Suspense fallback={<ProfileSkeleton />}>{View ? <View /> : children}</Suspense>
             </WideScreenContainer>
           </Flexbox>
         </AsyncBoundary>
@@ -142,7 +147,7 @@ const AgentBuilderSlot = memo(() => {
 });
 
 /** All profile pages share the edit lock, hydration, store and Agent Builder. */
-export const AgentProfileView = ({ view }: { view: AgentProfileViewKey }) => {
+export const AgentProfileView = ({ children, view }: AgentProfileViewProps) => {
   const { aid } = useParams<{ aid: string }>();
 
   return (
@@ -155,7 +160,7 @@ export const AgentProfileView = ({ view }: { view: AgentProfileViewKey }) => {
       >
         <ProfileProvider>
           <Flexbox horizontal height={'100%'} width={'100%'}>
-            <ProfileArea view={view} />
+            <ProfileArea view={view}>{children}</ProfileArea>
             <ItemDetailDock />
             <AgentBuilderSlot />
           </Flexbox>
