@@ -71,7 +71,8 @@ export const deviceExecGrants = pgTable(
     /** Who approved the grant; NULL while a request is pending. */
     grantedBy: text('granted_by').references(() => users.id, { onDelete: 'cascade' }),
 
-    status: text('status', { enum: DEVICE_EXEC_GRANT_STATUSES }).default('approved').notNull(),
+    /** Pending by default, so a write that names no status approves nothing. */
+    status: text('status', { enum: DEVICE_EXEC_GRANT_STATUSES }).default('pending').notNull(),
     /** Narrowest by default, so a write that names no scope never opens more than one use. */
     scope: text('scope').$type<DeviceGrantScope>().default('once').notNull(),
     /** Set only for `agent` and `channel` scope. */

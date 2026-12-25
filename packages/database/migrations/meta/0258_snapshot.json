@@ -20800,7 +20800,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'approved'"
+          "default": "'pending'"
         },
         "scope": {
           "name": "scope",

@@ -97,11 +97,20 @@ const violates = async (query: PromiseLike<unknown>, constraint: string) => {
 };
 
 describe('device_exec_grants scope', () => {
-  const base = { deviceId: 'dev-1', granteeId, grantedBy: ownerId, workspaceId };
+  const base = {
+    deviceId: 'dev-1',
+    granteeId,
+    grantedBy: ownerId,
+    status: 'approved' as const,
+    workspaceId,
+  };
 
-  it('gives a grant written without a scope the narrowest one', async () => {
-    const [row] = await db.insert(deviceExecGrants).values(base).returning();
-    expect(row.scope).toBe('once');
+  it('approves nothing, and covers one use, when a write names no status or scope', async () => {
+    const [row] = await db
+      .insert(deviceExecGrants)
+      .values({ ...base, status: undefined })
+      .returning();
+    expect(row).toMatchObject({ scope: 'once', status: 'pending' });
     expect(
       await new DeviceExecGrantModel(db, workspaceId).findActive('dev-1', granteeId),
     ).toBeUndefined();
@@ -170,6 +179,7 @@ describe('device_exec_grants for an Agent run', () => {
     action: 'run' as const,
     deviceId: 'mac-1',
     granteeId,
+    status: 'approved' as const,
     workingDirectory: '/repo',
     workspaceId,
   };
@@ -273,6 +283,9 @@ it('keeps grants from before scopes person-wide, and can be replayed', async () 
   await db
     .transaction(async (tx) => {
       // The table as it was before this migration, with one grant in it.
+      await tx.execute(
+        sql.raw(`ALTER TABLE device_exec_grants ALTER COLUMN status SET DEFAULT 'approved'`),
+      );
       for (const column of [
         'action',
         'working_directory',
@@ -297,12 +310,13 @@ it('keeps grants from before scopes person-wide, and can be replayed', async () 
           action: deviceExecGrants.action,
           deviceId: deviceExecGrants.deviceId,
           scope: deviceExecGrants.scope,
+          status: deviceExecGrants.status,
         })
         .from(deviceExecGrants)
         .orderBy(deviceExecGrants.deviceId);
       expect(rows).toEqual([
-        { action: 'exec', deviceId: 'after', scope: 'once' },
-        { action: 'exec', deviceId: 'before', scope: 'user' },
+        { action: 'exec', deviceId: 'after', scope: 'once', status: 'pending' },
+        { action: 'exec', deviceId: 'before', scope: 'user', status: 'approved' },
       ]);
       throw rollback;
     })

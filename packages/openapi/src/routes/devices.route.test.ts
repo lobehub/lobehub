@@ -19,8 +19,15 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 
 const { getTestDB } = await import('@/database/core/getTestDB');
-const { apiKeys, deviceExecGrants, devices, users, workspaceAuditLogs, workspaceMembers, workspaces } =
-  await import('@/database/schemas');
+const {
+  apiKeys,
+  deviceExecGrants,
+  devices,
+  users,
+  workspaceAuditLogs,
+  workspaceMembers,
+  workspaces,
+} = await import('@/database/schemas');
 const { hashApiKey } = await import('@lobechat/utils/server');
 const { HTTPException } = await import('hono/http-exception');
 const { eq } = await import('drizzle-orm');
@@ -981,6 +988,8 @@ describe('workspace devices', () => {
       deviceId: DEVICE.wsPublic,
       grantedBy: OWNER,
       granteeId: MEMBER,
+      scope: 'user',
+      status: 'approved',
       workspaceId: WORKSPACE,
     });
 
