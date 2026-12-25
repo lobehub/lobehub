@@ -36,19 +36,20 @@ const styles = stylex.create({
 interface IntegrationCardProps {
   applicationType?: string | null;
   clientId: string;
+  issuer?: string;
   name: string;
 }
 
 /**
  * The endpoints of this deployment's OIDC provider for an app of the given
- * type: the server's configured issuer (APP_URL), which also covers desktop and
+ * type: the app's own issuer, else the server's configured one (APP_URL), which also covers desktop and
  * reverse-proxied deployments; the app origin (the connected server on
  * desktop) is only a fallback for a server too old to send it.
  */
-export const useIntegrationEndpoints = (applicationType?: string | null) => {
+export const useIntegrationEndpoints = (applicationType?: string | null, appIssuer?: string) => {
   const configuredIssuer = useServerConfigStore(serverConfigSelectors.oidcIssuer);
   const appOrigin = useAppOrigin();
-  const issuer = resolveIssuer(configuredIssuer, appOrigin);
+  const issuer = resolveIssuer(appIssuer ?? configuredIssuer, appOrigin);
 
   return useMemo(() => getIntegrationEndpoints(issuer, applicationType), [issuer, applicationType]);
 };
@@ -59,9 +60,9 @@ export const useIntegrationEndpoints = (applicationType?: string | null) => {
  * URLs for configuring a client by hand live on the Credentials tab
  * (`ManualSetupCard`).
  */
-const IntegrationCard: FC<IntegrationCardProps> = ({ applicationType, clientId, name }) => {
+const IntegrationCard: FC<IntegrationCardProps> = ({ applicationType, clientId, issuer, name }) => {
   const { t } = useTranslation('auth');
-  const endpoints = useIntegrationEndpoints(applicationType);
+  const endpoints = useIntegrationEndpoints(applicationType, issuer);
 
   const prompt = t(
     integrationPromptKey(applicationType),

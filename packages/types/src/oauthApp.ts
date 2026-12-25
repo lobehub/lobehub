@@ -10,6 +10,8 @@ export interface OAuthAppItem {
   /** Whether a client secret has been issued; the secret itself is never read back. */
   hasSecret?: boolean;
   id: string;
+  /** What to set the app up with. A server that does not send it has one issuer for all apps. */
+  issuer?: string;
   lastUsedAt?: Date | null;
   logoUri?: string | null;
   name: string;

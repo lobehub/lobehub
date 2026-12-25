@@ -17,6 +17,7 @@ import {
   selectRegistrationAuthMethod,
   toClientInformation,
 } from './oauth';
+import { getAppConnectorOAuthIdentity } from './oauthIdentity';
 
 const env = vi.hoisted(() => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/app', () => env);
@@ -181,8 +182,8 @@ describe('resolveConnectorClient', () => {
     resolveConnectorClient({
       authorizationServerUrl: 'https://auth.example.com',
       existing,
+      identity: getAppConnectorOAuthIdentity(),
       metadata,
-      redirectUri: 'https://app.example.com/oauth/connector/callback',
     });
 
   beforeEach(() => {

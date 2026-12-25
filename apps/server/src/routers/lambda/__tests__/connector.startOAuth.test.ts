@@ -7,7 +7,7 @@ import { ConnectorToolModel } from '@/database/models/connectorTool';
 
 import { connectorRouter } from '../connector';
 
-const mocks = vi.hoisted(() => ({ saveState: vi.fn() }));
+const mocks = vi.hoisted(() => ({ identityConfig: vi.fn(), saveState: vi.fn() }));
 
 vi.mock('@/database/models/agent', () => ({ AgentModel: vi.fn() }));
 vi.mock('@/database/models/connector', () => ({ ConnectorModel: vi.fn() }));
@@ -26,6 +26,12 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
     opts.next({ ctx: { ...opts.ctx, serverDB: opts.ctx.serverDB ?? {} } }),
 }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
+vi.mock('@/server/services/edgeConfig', () => ({
+  EdgeConfig: class {
+    static isEnabled = () => true;
+    getValue = mocks.identityConfig;
+  },
+}));
 vi.mock('@/server/services/connector/stateStore', () => ({
   generateConnectorOAuthState: () => 'state-1',
   saveConnectorOAuthState: mocks.saveState,
@@ -507,5 +513,116 @@ describe('connectorRouter.startOAuth client registration', () => {
       kind: 'existing',
       linkId: 'lnk_late',
     });
+  });
+});
+
+describe('connectorRouter OAuth identity of new connectors', () => {
+  const APP_CALLBACK = 'https://app.example.com/oauth/connector/callback';
+  const identity = {
+    callbackUrl: APP_CALLBACK,
+    clientMetadataUrl: 'https://id.example.com/connector/client-metadata.json',
+    redirectUri: 'https://id.example.com/connector/callback',
+  };
+  let stored: Record<string, unknown>;
+  const caller = () => connectorRouter.createCaller({ serverDB: {}, userId: 'me' } as any);
+  const start = (acceptsCallbackUrl?: boolean) =>
+    caller().startOAuth({ acceptsCallbackUrl, id: CONNECTOR_ID });
+  const sent = async (acceptsCallbackUrl = true) => {
+    const { authorizationUrl } = await start(acceptsCallbackUrl);
+    const { searchParams } = new URL(authorizationUrl);
+    return [searchParams.get('client_id'), searchParams.get('redirect_uri')];
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stored = { scheme: 'dcr' };
+    mocks.identityConfig.mockResolvedValue({ ...identity, enabled: true });
+    vi.mocked(ConnectorModel).mockImplementation(function () {
+      return {
+        findById: vi.fn(async () => ({
+          id: CONNECTOR_ID,
+          mcpServerUrl: 'https://mcp.example.com/mcp',
+          oidcConfig: stored,
+          userId: 'me',
+        })),
+        update: vi.fn(async (_id: string, patch: any) => {
+          stored = patch.oidcConfig;
+        }),
+      } as any;
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the identity a connector started with, whichever way the switch turns', async () => {
+    stubAuthorizationServer({ client_id_metadata_document_supported: true });
+    const configured = [identity.clientMetadataUrl, identity.redirectUri];
+    const atAppUrl = [METADATA_URL, APP_CALLBACK];
+
+    expect(await sent()).toEqual(configured);
+    mocks.identityConfig.mockResolvedValue({ ...identity, enabled: false });
+    expect(await sent()).toEqual(configured);
+
+    stored = { scheme: 'dcr' };
+    expect(await sent()).toEqual(atAppUrl);
+    mocks.identityConfig.mockResolvedValue({ ...identity, enabled: true });
+    expect(await sent()).toEqual(atAppUrl);
+  });
+
+  it('registers the redirect URI it sends, and tells where the result comes from', async () => {
+    const registrations = stubAuthorizationServer({
+      registration_endpoint: 'https://mcp.example.com/register',
+    });
+
+    await expect(start(true)).resolves.toMatchObject({ callbackUrl: APP_CALLBACK });
+
+    expect(registrations).toEqual([
+      expect.objectContaining({ redirect_uris: [identity.redirectUri] }),
+    ]);
+    expect(stored).toMatchObject({ clientId: 'dcr-client', redirectUri: identity.redirectUri });
+  });
+
+  it('gives a caller that waits at the redirect URI the identity at APP_URL', async () => {
+    stubAuthorizationServer({ client_id_metadata_document_supported: true });
+    expect(await sent(false)).toEqual([METADATA_URL, APP_CALLBACK]);
+  });
+
+  it('asks such a caller to update for a connector that has the other identity', async () => {
+    stubAuthorizationServer({ client_id_metadata_document_supported: true });
+    await start(true);
+    const before = stored;
+
+    await expect(start()).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: expect.stringContaining('Update the app or reload the page'),
+    });
+    expect(stored).toBe(before);
+  });
+
+  it('leaves the stored client alone while the switch cannot be read', async () => {
+    stubAuthorizationServer({ client_id_metadata_document_supported: true });
+    await start(true);
+    const before = stored;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.identityConfig.mockRejectedValue(new Error('down'));
+
+    await expect(start(true)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(stored).toBe(before);
+  });
+
+  it('shows the redirect URI that authorizing a pre-registered client sends', async () => {
+    stubAuthorizationServer({});
+    const { redirectUri } = await caller().getRedirectUri({ acceptsCallbackUrl: true });
+    expect(redirectUri).toBe(identity.redirectUri);
+    stored = { clientId: 'mine', redirectUri, scheme: 'pre_registration' };
+    expect(await sent()).toEqual(['mine', redirectUri]);
+
+    // Registered before the switch, through a caller that knew one address only.
+    await expect(caller().getRedirectUri()).resolves.toEqual({ redirectUri: APP_CALLBACK });
+    stored = { clientId: 'mine', scheme: 'pre_registration' };
+    await expect(
+      caller().getRedirectUri({ acceptsCallbackUrl: true, id: CONNECTOR_ID }),
+    ).resolves.toEqual({ redirectUri: APP_CALLBACK });
+    expect(await sent()).toEqual(['mine', APP_CALLBACK]);
   });
 });

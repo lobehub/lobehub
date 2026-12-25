@@ -31,6 +31,7 @@ const toOAuthApp = (app: StoredApp): OAuthApp => ({
   grants: app.grants,
   hasSecret: app.hasSecret,
   id: app.id,
+  issuer: app.issuer,
   lastUsedAt: toIso(app.lastUsedAt),
   logoUri: app.logoUri ?? null,
   name: app.name,
@@ -119,7 +120,7 @@ export class OAuthAppRestService extends BaseService {
   async create(body: CreateOAuthAppRequest): Promise<CreatedOAuthApp> {
     try {
       const { clientSecret, ...app } = await this.apps.create(body);
-      return { ...toOAuthApp(app as StoredApp), clientSecret: clientSecret ?? null };
+      return { ...toOAuthApp(app), clientSecret: clientSecret ?? null };
     } catch (error) {
       this.fail(error, 'create OAuth app');
     }

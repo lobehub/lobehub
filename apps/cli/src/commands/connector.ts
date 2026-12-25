@@ -462,7 +462,11 @@ export function registerConnectorCommand(program: Command) {
       if (authType === 'oauth2') {
         let authorizationUrl: string;
         try {
-          ({ authorizationUrl } = await client.connector.startOAuth.mutate({ id }));
+          ({ authorizationUrl } = await client.connector.startOAuth.mutate({
+            // The browser finishes the authorization; nothing here waits for its last page.
+            acceptsCallbackUrl: true,
+            id,
+          }));
         } catch (error) {
           fail(error, await rollback());
         }

@@ -12,11 +12,14 @@ import { loadConnectorLinksMap } from '@/server/services/connector/links';
 import {
   buildAuthorizationUrl,
   discoverConnectorOAuth,
-  getConnectorRedirectUri,
   resolveConnectorClient,
   resolveConnectorOAuthScopes,
   toClientInformation,
 } from '@/server/services/connector/oauth';
+import {
+  ConnectorOAuthIdentityUnavailableError,
+  resolveConnectorOAuthIdentity,
+} from '@/server/services/connector/oauthIdentity';
 import {
   generateConnectorOAuthState,
   readConnectorOAuthCompletion,
@@ -43,6 +46,12 @@ export const connectorAccountProcedures = {
   startOAuth: connectorWriteProcedure
     .input(
       z.object({
+        /**
+         * The caller expects the result from the returned `callbackUrl`. One
+         * that only knows the `redirect_uri` of the authorization URL would
+         * never see it when that address passes the browser on.
+         */
+        acceptsCallbackUrl: z.boolean().optional(),
         id: z.string().uuid(),
         returnTo: z.string().optional(),
         link: z
@@ -82,7 +91,24 @@ export const connectorAccountProcedures = {
       if (linkTarget.kind === 'existing' && !links.some((link) => link.id === linkTarget.linkId))
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector account not found' });
       const existing: ConnectorOIDCConfig = connector.oidcConfig ?? { scheme: 'dcr' };
-      const redirectUri = getConnectorRedirectUri();
+      const identity = await resolveConnectorOAuthIdentity({
+        acceptsCallbackUrl: input.acceptsCallbackUrl,
+        existing,
+      }).catch((error: unknown) => {
+        if (!(error instanceof ConnectorOAuthIdentityUnavailableError)) throw error;
+        throw new TRPCError({
+          cause: error,
+          code: 'SERVICE_UNAVAILABLE',
+          message: error.message,
+        });
+      });
+      const { callbackUrl, redirectUri } = identity;
+      if (callbackUrl !== redirectUri && !input.acceptsCallbackUrl)
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message:
+            'This version of LobeHub cannot authorize this connector. Update the app or reload the page, then try again.',
+        });
 
       // 1. Discover the authorization server backing the MCP resource.
       // Discovery and registration failures below are server-compatibility
@@ -110,8 +136,8 @@ export const connectorAccountProcedures = {
         await resolveConnectorClient({
           authorizationServerUrl,
           existing,
+          identity,
           metadata,
-          redirectUri,
           scopes,
         }).catch((error: unknown) => {
           throw new TRPCError({
@@ -172,7 +198,7 @@ export const connectorAccountProcedures = {
         workspaceId: ctx.workspaceId ?? undefined,
       });
 
-      return { authorizationUrl, flowId: state };
+      return { authorizationUrl, callbackUrl, flowId: state };
     }),
 
   oauthResult: connectorProcedure

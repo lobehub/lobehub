@@ -140,8 +140,8 @@ describe('OAuth account routing over real HTTP and database', () => {
         const client = await resolveConnectorClient({
           authorizationServerUrl: discovery.authorizationServerUrl,
           existing: { scheme: 'dcr' },
+          identity: { clientMetadataUrl: 'http://localhost/client-metadata.json', redirectUri },
           metadata: discovery.metadata,
-          redirectUri,
           scopes,
         });
         const oidc = { ...client, issuer: discovery.authorizationServerUrl, redirectUri, scopes };

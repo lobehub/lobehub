@@ -17,6 +17,7 @@ import {
   type Tokens,
   tokensOf,
 } from './flows';
+import { edgeConfig } from './mainService';
 import { openPerson, type Person } from './person';
 import { APP_URL, DIRECT_URL, type Services, startServices } from './services';
 
@@ -431,6 +432,126 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       '/lobehub.oidc.v1.TokenService/GetInternalKeys',
     ])
       expect((await direct.send(path, { headers })).status, path).toBe(404);
+  });
+
+  it('refuses a new app at the main domain once it has to use this one', async () => {
+    const HOUR = 3_600_000;
+    const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+    const createdAt = (offset: number) =>
+      running.database.pool.query("UPDATE oidc_clients SET created_at = $1 WHERE id = 'lca_app'", [
+        at(offset),
+      ]);
+    const person = openBrowser('user_a');
+    const starts = async () => {
+      const { headers } = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+      return new URL(headers.location, APP_URL).searchParams.get('error') ?? 'started';
+    };
+    const redeems = async () => {
+      const form = { ...app, code: 'x', code_verifier: 'x', grant_type: 'authorization_code' };
+      return (await person.web.send('/oidc/token', { form })).body;
+    };
+    const refused = {
+      error: 'unauthorized_client',
+      error_description: `this app has to use the issuer ${DIRECT_URL}`,
+    };
+    const item = { enabled: true, issuer: DIRECT_URL, since: at(-HOUR) };
+
+    try {
+      await createdAt(0);
+      expect(await starts()).toBe('started');
+
+      edgeConfig.oauth_app_issuer = item;
+      expect(await starts()).toBe(refused.error);
+      expect(await redeems()).toEqual(refused);
+      expect(issuerOf(await signIn(person))).toBe(DIRECT_URL);
+
+      // Its owner may have been shown the address of the main domain.
+      await createdAt(-2 * HOUR);
+      expect(await starts()).toBe('started');
+      expect(await redeems()).toMatchObject({ error: 'invalid_grant' });
+
+      // LobeHub's own clients are no such apps.
+      expect(await startDevice(person.web)).toMatchObject({ user_code: expect.any(String) });
+
+      await createdAt(0);
+      edgeConfig.oauth_app_issuer = { ...item, enabled: false };
+      expect(await starts()).toBe('started');
+    } finally {
+      delete edgeConfig.oauth_app_issuer;
+    }
+  });
+
+  // The user enters the code in LobeHub, whichever domain the device has asked.
+  it('lets the device of a new app in that has asked here', async () => {
+    const grants = ['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token'];
+    await insertApp(running.database.pool, {
+      application_type: 'native',
+      grants,
+      id: 'lca_device',
+    });
+    const client = { client_id: 'lca_device', scope: 'openid profile' };
+    const { direct, web } = openBrowser('user_a');
+    edgeConfig.oauth_app_issuer = {
+      enabled: true,
+      issuer: DIRECT_URL,
+      since: new Date(Date.now() - 3_600_000).toISOString(),
+    };
+    try {
+      const { body } = await direct.send('/device/auth', { form: client });
+      const { device_code, user_code } = body as { device_code: string; user_code: string };
+      await answerPages(web, await confirmDevice(web, user_code));
+      const form = { ...client, device_code, grant_type: grants[0] };
+      expect((await web.send('/oidc/token', { form })).body).toMatchObject({
+        error: 'unauthorized_client',
+      });
+      expect(issuerOf(tokensOf(await direct.send('/token', { form })))).toBe(DIRECT_URL);
+
+      expect((await web.send('/oidc/device/auth', { form: client })).body).toMatchObject({
+        error: 'unauthorized_client',
+      });
+    } finally {
+      delete edgeConfig.oauth_app_issuer;
+    }
+  });
+
+  it('sends an app here to register itself once new ones have to use this domain', async () => {
+    const token = 'registration-token-of-exactly-43-characters';
+    const now = Math.floor(Date.now() / 1000);
+    await running.database.pool.query(
+      `INSERT INTO oidc_access_tokens (id, data, expires_at, user_id, client_id)
+        VALUES ($1, $2, to_timestamp($3), 'user_b', 'urn:lobehub:registration')`,
+      [
+        token,
+        {
+          exp: now + 60,
+          iat: now,
+          jti: token,
+          kind: 'InitialAccessToken',
+          policies: ['lobehub-owner'],
+        },
+        now + 60,
+      ],
+    );
+    const metadata = {
+      headers: { authorization: `Bearer ${token}` },
+      json: { client_name: 'App', redirect_uris: [REDIRECT] },
+    };
+    const { direct, web } = openBrowser();
+    edgeConfig.oauth_app_issuer = {
+      enabled: true,
+      issuer: DIRECT_URL,
+      since: new Date(Date.now() - 1000).toISOString(),
+    };
+    try {
+      expect((await web.send('/oidc/reg', metadata)).body).toEqual({
+        error: 'unauthorized_client',
+        error_description: `this app has to use the issuer ${DIRECT_URL}`,
+      });
+      // The token is not used up.
+      expect(await direct.send('/reg', metadata)).toMatchObject({ status: 201 });
+    } finally {
+      delete edgeConfig.oauth_app_issuer;
+    }
   });
 
   it('does not open an authorization of the main domain by its id', async () => {
