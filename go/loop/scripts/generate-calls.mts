@@ -67,6 +67,12 @@ const SCHEMAS: any[] = [
       num: { enum: [1], required: ['a'], type: 'number' }, obj: { properties: { z: false }, required: [], type: 'object' },
     }, required: 'arr', type: 'object',
   },
+  // An argument that is itself named `description`, as the database tools have.
+  {
+    additionalProperties: false,
+    properties: { description: { description: 'What this call does', type: 'string' }, database: { type: 'string' }, sql: { description: 'One statement', type: 'string' } },
+    required: ['description', 'sql'], type: 'object',
+  },
   undefined, null,
   { type: ['object', 'null'], additionalProperties: { type: 'string' }, properties: { e: { const: 'k', enum: ['a', null, 3] }, long: { format: 'uri', type: 'string', minLength: 1 } } },
 ];
