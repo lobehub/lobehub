@@ -138,20 +138,22 @@ export const connectorAccountProcedures = {
       await ctx.connectorModel.update(input.id, { oidcConfig: resolvedOidc });
 
       // 4. Build the authorize URL (with PKCE) and stash the verifier under `state`.
+      // A new account needs a chance to pick which one. When a further account is
+      // added, a forced login is the fallback: the browser session would otherwise
+      // authorize the account that is already connected.
+      const advertisedPrompts = (metadata as { prompt_values_supported?: unknown })
+        .prompt_values_supported;
+      const promptCandidates =
+        linkTarget.kind === 'new' && Array.isArray(advertisedPrompts)
+          ? (links.length ? ['select_account', 'login'] : ['select_account']).filter((prompt) =>
+              advertisedPrompts.includes(prompt),
+            )
+          : [];
       const state = generateConnectorOAuthState();
       const { authorizationUrl, codeVerifier } = await buildAuthorizationUrl({
         authorizationServerUrl,
         clientInformation: toClientInformation(resolvedOidc),
-        prompt:
-          linkTarget.kind === 'new' &&
-          Array.isArray(
-            (metadata as { prompt_values_supported?: string[] }).prompt_values_supported,
-          ) &&
-          (metadata as { prompt_values_supported?: string[] }).prompt_values_supported!.includes(
-            'select_account',
-          )
-            ? 'select_account'
-            : undefined,
+        promptCandidates,
         metadata,
         redirectUri,
         resource: connector.mcpServerUrl,
