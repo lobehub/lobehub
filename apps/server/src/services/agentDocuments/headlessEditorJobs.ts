@@ -269,14 +269,21 @@ export const applyLiteXMLToEditorData = async ({
 
   try {
     const beforeSnapshot = exportSnapshot(editor, true);
+    const beforeLiteXML = beforeSnapshot.litexml ?? '';
+    const beforeDocument = indexLiteXMLDocument(beforeLiteXML);
     let current = beforeSnapshot;
 
     // Apply in array order, one operation at a time, so every operation is
     // checked on its own: an unknown id or an operation the editor silently
     // drops fails the whole batch instead of being counted as applied.
+    // Resolve quote anchors against the initial document before planning so
+    // inserts sharing a target (e.g. a quote and a canonical id) merge and
+    // preserve order, and `affectsAnchor` recognizes mutations to that anchor.
     for (const step of planLiteXMLEditSteps(
-      operations.map(repairOperation),
-      indexLiteXMLDocument(beforeSnapshot.litexml ?? ''),
+      operations.map((operation) =>
+        anchorInsertByText(repairOperation(operation), beforeLiteXML, beforeDocument.ids),
+      ),
+      beforeDocument,
     )) {
       const label = describeLiteXMLEditStep(step, operations.length);
       const document = indexLiteXMLDocument(current.litexml ?? '');

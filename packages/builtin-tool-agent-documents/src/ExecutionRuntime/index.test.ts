@@ -357,6 +357,62 @@ describe('AgentDocumentsExecutionRuntime', () => {
       expect(result.content).toContain('Working notes');
     });
 
+    it('preserves the raw reference as requestedId when normalizing a readDocument id', async () => {
+      const doc = {
+        content: 'Working notes',
+        documentId: 'docs_ABC',
+        id: '905d1809-b765-48bc-890e-84e82d9986e7',
+        title: 'Notes',
+      };
+      const readDocument = vi
+        .fn()
+        .mockImplementation(async ({ id }) =>
+          id === 'docs_ABC' || id === doc.id ? doc : undefined,
+        );
+      const explainMissingDocument = vi
+        .fn()
+        .mockResolvedValue({ documents: [{ id: doc.id, title: doc.title }], kind: 'similar' });
+      const runtime = new AgentDocumentsExecutionRuntime(
+        {
+          copyDocument: vi.fn(),
+          createDocument: vi.fn(),
+          createFolder: vi.fn(),
+          createTopicDocument: vi.fn(),
+          listDocuments: vi.fn(),
+          listTopicDocuments: vi.fn(),
+          modifyNodes: vi.fn(),
+          moveDocuments: vi.fn(),
+          readDocument,
+          removeDocument: vi.fn(),
+          renameDocument: vi.fn(),
+          replaceDocumentContent: vi.fn(),
+          updateLoadRule: vi.fn(),
+        },
+        { explainMissingDocument },
+      );
+
+      const normalized = await runtime.readDocument({ id: 'docs_ABC,' }, { agentId: 'agent-1' });
+      expect(readDocument).toHaveBeenCalledWith({ agentId: 'agent-1', id: 'docs_ABC' });
+      expect(normalized.state).toEqual({
+        id: doc.id,
+        requestedId: 'docs_ABC,',
+        title: 'Notes',
+      });
+
+      const clean = await runtime.readDocument({ id: 'docs_ABC' }, { agentId: 'agent-1' });
+      expect(clean.state).toEqual({ id: doc.id, title: 'Notes' });
+
+      const fuzzyWithPunctuation = await runtime.readDocument(
+        { id: 'docs_ABX,' },
+        { agentId: 'agent-1' },
+      );
+      expect(fuzzyWithPunctuation.state).toEqual({
+        id: doc.id,
+        requestedId: 'docs_ABX,',
+        title: 'Notes',
+      });
+    });
+
     it('mutates by the binding id when given a backing `docs_` id', async () => {
       const readDocument = vi.fn().mockResolvedValue({
         documentId: 'docs_test_write',

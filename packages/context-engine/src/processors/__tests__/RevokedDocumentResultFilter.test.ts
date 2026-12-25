@@ -64,6 +64,21 @@ describe('RevokedDocumentResultFilter', () => {
     expect(withheld.messages[0].content).toBe(formatRevokedDocumentResult([live]));
   });
 
+  it('ignores a raw normalized docs_ reference recorded in requestedId', async () => {
+    const live = 'dabe2a4e-9cb1-43c3-a8fc-c5d0cba14fd5';
+    const rawRef = 'docs_ABC,';
+    const read = {
+      ...readDocumentMessage(rawRef),
+      pluginState: { id: live, requestedId: rawRef, title: 'rules.md' },
+    };
+
+    expect(collectDocumentReads([read]).map(({ documentId }) => documentId)).toEqual([live]);
+    expect((await run([read], [rawRef])).messages[0].content).toContain(RULE);
+    expect((await run([read], [live])).messages[0].content).toBe(
+      formatRevokedDocumentResult([live]),
+    );
+  });
+
   it('keeps the explanation of a read that found nothing', async () => {
     const failed = {
       ...readDocumentMessage('gone'),

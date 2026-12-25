@@ -373,6 +373,47 @@ describe('agent document headless editor', () => {
       );
     });
 
+    it('preserves batch order when mixing a quote anchor and canonical id for the same block', async () => {
+      const initial = await load();
+      const id = initial.litexml!.match(/<p id="(\w+)">\s*<span id="\w+">12\/21/)![1];
+
+      const mixed = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [
+          { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>First</p>' },
+          { action: 'insert', afterId: id, litexml: '<p>Second</p>' },
+        ],
+      });
+
+      expect(mixed.content).toContain('12/21 shipped the fix\n\nFirst\n\nSecond');
+
+      const twoQuotes = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [
+          { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>First</p>' },
+          { action: 'insert', afterId: '12/21 shipped', litexml: '<p>Second</p>' },
+        ],
+      });
+
+      expect(twoQuotes.content).toContain('12/21 shipped the fix\n\nFirst\n\nSecond');
+    });
+
+    it('stops merging quoted after-inserts when an operation in between removes that anchor', async () => {
+      const initial = await load();
+      const id = initial.litexml!.match(/<p id="(\w+)">\s*<span id="\w+">12\/21/)![1];
+
+      await expect(
+        applyLiteXMLOperations({
+          editorData: initial.editorData,
+          operations: [
+            { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>First</p>' },
+            { action: 'remove', id },
+            { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>Second</p>' },
+          ],
+        }),
+      ).rejects.toThrow(`node "${id}" not found in the document`);
+    });
+
     it('never guesses between blocks, nor what to change or remove, but names the ids', async () => {
       const initial = await load();
       const id = initial.litexml!.match(/<p id="(\w+)">\s*<span id="\w+">12\/21/)![1];

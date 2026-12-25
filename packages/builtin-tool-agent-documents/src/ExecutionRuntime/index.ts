@@ -243,11 +243,11 @@ const UUID_PATTERN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const resolveTargetId = <T extends { id: string }>(
   args: T,
   apiName: string,
-): { args: T } | { error: BuiltinServerRuntimeOutput } => {
+): { args: T; rawId: string } | { error: BuiltinServerRuntimeOutput } => {
   const { documentId: alias, ...rest } = args as T & { documentId?: unknown };
   const id = typeof args.id === 'string' && args.id.trim() ? args.id : alias;
   if (typeof id === 'string' && id.trim())
-    return { args: { ...rest, id: normalizeDocumentRef(id) } as T };
+    return { args: { ...rest, id: normalizeDocumentRef(id) } as T, rawId: id };
 
   return {
     error: {
@@ -397,6 +397,7 @@ export class AgentDocumentsExecutionRuntime {
     apiName: AgentDocumentTargetApi,
     args: { id: string },
     context?: AgentDocumentOperationContext,
+    rawId = args.id,
   ): Promise<BuiltinServerRuntimeOutput> {
     const { id } = args;
     const agentId = this.resolveAgentId(context);
@@ -422,7 +423,7 @@ export class AgentDocumentsExecutionRuntime {
         return {
           ...result,
           content: `No document has the id "${id}". This is the only one it can mean: ${doc.title ? `"${doc.title}", ` : ''}id ${doc.id}. Use that id from now on.\n\n${result.content}`,
-          state: { ...result.state, requestedId: id },
+          state: { ...result.state, requestedId: rawId },
         };
       }
     }
@@ -790,7 +791,7 @@ export class AgentDocumentsExecutionRuntime {
   ): Promise<BuiltinServerRuntimeOutput> {
     const target = resolveTargetId(rawArgs, 'readDocument');
     if ('error' in target) return target.error;
-    const args = target.args;
+    const { args, rawId } = target;
 
     const agentId = this.resolveAgentId(context);
     if (!agentId) {
@@ -802,18 +803,22 @@ export class AgentDocumentsExecutionRuntime {
 
     const { limit: _limit, offset: _offset, ...readArgs } = args;
     const doc = await this.service.readDocument({ ...readArgs, agentId });
-    if (!doc) return this.documentNotFound('readDocument', args, context);
+    if (!doc) return this.documentNotFound('readDocument', args, context, rawId);
 
-    return this.readResult(doc, args);
+    return this.readResult(doc, args, rawId);
   }
 
-  private readResult(doc: AgentDocumentRecord, args: ReadDocumentArgs) {
+  private readResult(doc: AgentDocumentRecord, args: ReadDocumentArgs, rawId?: string) {
     return {
       content: this.formatDocumentReadContent(doc, args),
       // State carries only what the inspector chip reads. The document itself is
       // the message body (the model's copy); storing it again here as both
       // markdown and LiteXML tripled every read in `message_plugins.state`.
-      state: { id: doc.id, title: doc.title },
+      state: {
+        id: doc.id,
+        ...(rawId && rawId !== args.id && { requestedId: rawId }),
+        title: doc.title,
+      },
       success: true,
     };
   }

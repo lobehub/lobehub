@@ -146,6 +146,28 @@ describe('LibraryExecutionRuntime', () => {
       }
     });
 
+    it('preserves the raw reference as requestedId when normalizing a knowledge-base read', async () => {
+      knowledge.readKnowledge.mockResolvedValue({
+        content: '<file/>',
+        state: { files: [{ fileId: 'docs_team', filename: 'Handbook' }] },
+        success: true,
+      });
+
+      const result = await runtime.readDocument({ id: 'docs_team,' }, context);
+
+      expect(knowledge.readKnowledge).toHaveBeenCalledWith({
+        fileIds: ['docs_team'],
+        limit: undefined,
+        offset: undefined,
+      });
+      expect(result.state).toEqual({
+        id: 'docs_team',
+        requestedId: 'docs_team,',
+        source: 'library',
+        title: 'Handbook',
+      });
+    });
+
     it('reports an unreadable file as a failure, not as an empty document', async () => {
       knowledge.readKnowledge.mockResolvedValue({
         content: '<file error/>',

@@ -75,7 +75,7 @@ export interface ReadDocumentState {
    * mark the result counts as one of a deleted document and is withheld from the model.
    */
   notFound?: boolean;
-  /** The id the call gave, when it was a miscopied one and `id` is the document it meant. */
+  /** The raw reference the call gave, when it was normalized or miscopied and `id` is the document read. */
   requestedId?: string;
   title?: string;
   /** @deprecated Written by older versions only; the document lives in the message body. */
