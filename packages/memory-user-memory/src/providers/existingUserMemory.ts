@@ -161,8 +161,17 @@ export class RetrievalUserMemoryContextProvider implements MemoryContextProvider
         x('context_description', context.description ?? ''),
       ];
 
+      if (context.now) {
+        children.push(x('context_now', context.now));
+      }
       if (context.currentStatus) {
         children.push(x('context_current_status', context.currentStatus));
+      }
+      if (Array.isArray(context.nextSteps) && context.nextSteps.length > 0) {
+        children.push(x('context_next_steps', context.nextSteps.join('; ')));
+      }
+      if (Array.isArray(context.openQuestions) && context.openQuestions.length > 0) {
+        children.push(x('context_open_questions', context.openQuestions.join('; ')));
       }
       if (Array.isArray(context.tags) && context.tags.length > 0) {
         children.push(x('context_tags', context.tags.join(', ')));

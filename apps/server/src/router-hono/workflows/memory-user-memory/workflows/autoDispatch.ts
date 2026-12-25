@@ -18,11 +18,14 @@ const USER_PAGE_SIZE = 200;
 const TRIGGER_BATCH_SIZE = 20;
 
 const payloadSchema = z.object({
+  /** Bypasses weekly cadence / new-memory gating when `task` is `persona`. */
+  force: z.boolean().optional(),
   /**
    * `extract` (hourly) reads finished conversations into memories; `consolidate` (nightly) files
-   * what was extracted into matters. Each has its own schedule on this one entry.
+   * what was extracted into matters; `persona` (weekly) refreshes user personas on top of those
+   * memories. Each has its own schedule on this one entry.
    */
-  task: z.enum(['extract', 'consolidate']),
+  task: z.enum(['extract', 'consolidate', 'persona']),
   /** Limits the run to these users; they still have to be entitled. */
   userIds: z.array(z.string()).optional(),
 });
@@ -39,7 +42,7 @@ export const autoDispatchHandler = async (context: WorkflowContext) => {
     const result = payloadSchema.safeParse(context.requestPayload ?? {});
     return result.success ? result.data : null;
   });
-  if (!parsed) return { error: 'task must be extract or consolidate', users: 0 };
+  if (!parsed) return { error: 'task must be extract, consolidate, or persona', users: 0 };
 
   const { upstashWorkflowExtraHeaders: extraHeaders, webhook } = parseMemoryExtractionConfig();
   const baseUrl = webhook.baseUrl || appEnv.INTERNAL_APP_URL || appEnv.APP_URL;
@@ -66,12 +69,29 @@ export const autoDispatchHandler = async (context: WorkflowContext) => {
 
       await runStep(context, stepName, async () => {
         for (const userId of userIds) {
-          await (parsed.task === 'extract'
-            ? MemoryExtractionWorkflowService.triggerAutoUser(userId, baseUrl, { extraHeaders })
-            : MemoryExtractionWorkflowService.triggerConsolidation(userId, baseUrl, {
+          switch (parsed.task) {
+            case 'extract': {
+              await MemoryExtractionWorkflowService.triggerAutoUser(userId, baseUrl, {
+                extraHeaders,
+              });
+              break;
+            }
+            case 'consolidate': {
+              await MemoryExtractionWorkflowService.triggerConsolidation(userId, baseUrl, {
                 automatic: true,
                 extraHeaders,
-              }));
+              });
+              break;
+            }
+            case 'persona': {
+              await MemoryExtractionWorkflowService.triggerPersonaUpdate(userId, baseUrl, {
+                automatic: true,
+                extraHeaders,
+                force: parsed.force,
+              });
+              break;
+            }
+          }
         }
         return userIds.length;
       });
