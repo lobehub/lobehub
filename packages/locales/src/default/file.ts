@@ -296,6 +296,8 @@ export default {
   'library.list.copyTitle': 'Copy knowledge base',
   'library.list.copyTo': 'Copy to…',
   'library.list.empty': 'Click <1>+</1> to create a new knowledge base',
+  'library.list.removeFailed':
+    "Couldn't delete this knowledge base. It's back in your list, please try again.",
   'library.list.transferDescription':
     'You can move to personal or workspaces that have permission to create a knowledge base.',
   'library.list.transferFailed': 'Failed to move knowledge base',

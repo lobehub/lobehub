@@ -367,6 +367,7 @@
   "library.list.copyTitle": "复制库",
   "library.list.copyTo": "复制到…",
   "library.list.empty": "点击 <1>+</1> 创建第一个知识库",
+  "library.list.removeFailed": "知识库删除失败，已恢复到列表，请重试",
   "library.list.transferDescription": "您可以移动到有权限创建知识库的个人账户或工作区。",
   "library.list.transferFailed": "移动库失败",
   "library.list.transferSuccess": "库已移动",
