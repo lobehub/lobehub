@@ -79,7 +79,13 @@ func CutUnits(s string, units int) (before, after string) {
 }
 
 // StripLoneSurrogates drops every surrogate that is not part of a pair.
-func StripLoneSurrogates(s string) string {
+func StripLoneSurrogates(s string) string { return replaceLoneSurrogates(s, "") }
+
+// WellFormed is String.prototype.toWellFormed, and what a TextEncoder makes of
+// a text.
+func WellFormed(s string) string { return replaceLoneSurrogates(s, "\uFFFD") }
+
+func replaceLoneSurrogates(s, with string) string {
 	if !strings.Contains(s, "\xED") {
 		return s
 	}
@@ -96,6 +102,7 @@ func StripLoneSurrogates(s string) string {
 			i += 6
 			continue
 		}
+		b.WriteString(with)
 		i += 3
 	}
 	return b.String()

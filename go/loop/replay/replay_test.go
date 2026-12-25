@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/offline"
 )
 
@@ -534,6 +535,36 @@ func TestWhatDoesNotFitIsReported(t *testing.T) {
 				t.Fatalf("got %s\n%s", got, js.Stringify(out.turn))
 			}
 		})
+	}
+}
+
+// What does not fit is found by its place. Its value may be somebody's text.
+func TestAFieldThatDoesNotFitIsNamed(t *testing.T) {
+	for start, want := range map[string]string{
+		`{"turnId":{"text":"private"}}`:                              "start.turnId",
+		`{"turnId":"op","route":"private"}`:                          "start.route",
+		`{"scope":{"topicId":"tpc","userId":["private"]}}`:           "start.scope.userId",
+		`{"scope":{"surprise":"private"}}`:                           "start.scope.surprise",
+		`{"fallbacks":[{"model":"m"},{"model":["private"]}]}`:        "start.fallbacks[1].model",
+		`{"context":{"materialsJson":{"a":1},"rowsJson":"private"}}`: "start.context.rowsJson",
+		`{"userMessageId":"private","context":{"materialsJson":17}}`: "start.context.materialsJson",
+	} {
+		err := decode(parse(start), &loopv1.StartRequest{}, "start")
+		if err == nil || err.Error() != want+" does not fit the contract" {
+			t.Errorf("%s: %v", start, err)
+		}
+	}
+}
+
+// A text that was cut within an emoji ends with half a character.
+func TestACutEmojiIsSentLikeLobeHubDoes(t *testing.T) {
+	start := &loopv1.StartRequest{}
+	if err := decode(parse(`{"userMessageId":"cut \ud83d","features":["\ud83d\ud83d","\ud83d\ude00"],"context":{"materialsJson":{"a":"cut \ud83d"}}}`), start, "start"); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{start.UserMessageId, start.Features[0], start.Features[1], start.Context.MaterialsJson}
+	if want := []string{"cut \uFFFD", "\uFFFD\uFFFD", "😀", `{"a":"cut \ud83d"}`}; !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
 	}
 }
 

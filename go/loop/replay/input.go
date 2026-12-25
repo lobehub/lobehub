@@ -442,12 +442,45 @@ func (r reader) unfold(value any, at string, lacks *[]string) any {
 }
 
 // decode reads protobuf JSON. Fields that hold JSON as text may be given as
-// plain values.
+// plain values. An error names the field but not its value, which can be the
+// text of a conversation.
 func decode(value any, into proto.Message, at string) error {
-	if err := protojson.Unmarshal(js.Stringify(textual(value)), into); err != nil {
-		return fmt.Errorf("%s: %s", at, strings.ReplaceAll(err.Error(), "\u00a0", " "))
+	from := textual(value)
+	if protojson.Unmarshal(js.Stringify(from), into) == nil {
+		return nil
 	}
-	return nil
+	fits := func(value any) bool {
+		return protojson.Unmarshal(js.Stringify(value), into.ProtoReflect().New().Interface()) == nil
+	}
+	return errors.New(misfit(from, at, func(value any) any { return value }, fits) + " does not fit the contract")
+}
+
+// misfit returns the path of the innermost value that is refused when it is
+// the only one. within puts a value back to where it was.
+func misfit(value any, at string, within func(any) any, fits func(any) bool) string {
+	if items, ok := js.AsArray(value); ok {
+		// Not even an empty list belongs here.
+		if !fits(within([]any{})) {
+			return at
+		}
+		for i, item := range items {
+			alone := func(value any) any { return within([]any{value}) }
+			if !fits(alone(item)) {
+				return misfit(item, fmt.Sprintf("%s[%d]", at, i), alone, fits)
+			}
+		}
+		return at
+	}
+	if obj(value) != nil && !fits(within(js.Obj())) {
+		return at
+	}
+	for key, item := range obj(value).All() {
+		alone := func(value any) any { return within(js.Obj(key, value)) }
+		if !fits(alone(item)) {
+			return misfit(item, at+"."+key, alone, fits)
+		}
+	}
+	return at
 }
 
 func textual(value any) any {
@@ -458,6 +491,10 @@ func textual(value any) any {
 		}
 		return next
 	}
+	// LobeHub sends a text that was cut within an emoji like this as well.
+	if text, ok := value.(string); ok {
+		return js.WellFormed(text)
+	}
 	from := obj(value)
 	if from == nil {
 		return value
@@ -466,7 +503,7 @@ func textual(value any) any {
 		if _, ok := js.AsArray(value); ok || obj(value) != nil {
 			return string(js.Stringify(value))
 		}
-		return value
+		return textual(value)
 	}
 	next := js.Obj()
 	for key, child := range from.All() {
