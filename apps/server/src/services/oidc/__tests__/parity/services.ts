@@ -1,7 +1,5 @@
 import { exportJWK, generateKeyPair } from 'jose';
 
-import { TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
-
 import { openDatabase } from './database';
 import { freePort, goBuild, startGoService } from './goService';
 import { startMainService } from './mainService';
@@ -38,7 +36,6 @@ export const startServices = async (
     INTERNAL_RPC_PORT: '3313',
     INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
     OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
-    OIDC_SERVICE_TOKEN_TYPES: Object.keys(TOKEN_TYPES).join(','),
     OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
   });
   const publicPort = await freePort();

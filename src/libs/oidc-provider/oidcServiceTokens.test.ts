@@ -65,7 +65,6 @@ beforeEach(() => {
   Object.assign(authEnv, {
     INTERNAL_JWT_EXPIRATION: '30s',
     JWKS_KEY: JSON.stringify({ keys: [mainKey.jwk] }),
-    OIDC_SERVICE_TOKEN_TYPES: ['cli-sandbox', 'hetero-operation', 'lobe-internal-call'],
     OIDC_SERVICE_URL: 'http://oidc.test',
   });
 });
@@ -75,7 +74,7 @@ afterEach(() => {
 });
 
 describe('issuing a token', () => {
-  it('asks the service for the listed types only', async () => {
+  it('asks the service for every type', async () => {
     const { signTunnelAccessToken, signUserJWT } = await load();
 
     expect(decodeProtectedHeader(await signUserJWT('user-1', '4h')).kid).toBe('internal');
@@ -86,7 +85,7 @@ describe('issuing a token', () => {
       type: 'cli-sandbox',
     });
     expect(decodeProtectedHeader(await signTunnelAccessToken({ userId: 'user-1' })).kid).toBe(
-      'main',
+      'internal',
     );
   });
 
@@ -120,8 +119,7 @@ describe('issuing a token', () => {
     });
   });
 
-  it('asks for a type that only the deployment has, and leaves the others to it', async () => {
-    authEnv.OIDC_SERVICE_TOKEN_TYPES = ['plan-run'];
+  it('asks for a type that only the deployment has, which signs it without the service', async () => {
     const { issueByOidcService } = await import('./issueToken');
     const request = {
       claims: { device_id: 'device-1', workspace_id: undefined },
@@ -138,7 +136,8 @@ describe('issuing a token', () => {
       ttl: { nanos: 0, seconds: 90n },
       type: 'plan-run',
     });
-    expect(await issueByOidcService('other', request)).toBeUndefined();
+    authEnv.OIDC_SERVICE_URL = undefined;
+    expect(await issueByOidcService('plan-run', request)).toBeUndefined();
   });
 
   it.each([
@@ -147,6 +146,8 @@ describe('issuing a token', () => {
     ['2 hours', 7200n],
     ['1.5 h', 5400n],
     ['1 day', 86_400n],
+    // The service refuses to issue a longer one.
+    ['30d', 86_400n],
   ])('understands a lifetime of %s', async (expiration, seconds) => {
     authEnv.INTERNAL_JWT_EXPIRATION = expiration;
     const { signInternalJWT } = await load();
