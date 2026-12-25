@@ -264,7 +264,7 @@ const defaultFormatContext = (context: AgentManagementContext): string => {
   }
   if (context.availablePlugins && context.availablePlugins.length > 0) {
     instructionParts.push(
-      'The `<available_plugins>` list is the catalog of tools you can attach when creating or updating agents — it is not the set of tools callable in this run. To call a tool yourself, use only identifiers listed in `<available_tools>` (activating them with `activateTools` first when needed).',
+      'The `<available_plugins>` list is the catalog of tools you can attach when creating or updating agents — it is not the set of tools callable in this run. To call a tool yourself, use the tools already provided in your function schemas, and activate only identifiers listed in `<available_tools>` for on-demand tools.',
     );
   }
   if (context.availableProviders && context.availableProviders.length > 0) {

@@ -136,7 +136,8 @@ describe('AgentManagementContextInjector', () => {
       expect(content).toContain(
         'The `<available_plugins>` list is the catalog of tools you can attach when creating or updating agents — it is not the set of tools callable in this run.',
       );
-      expect(content).toContain('use only identifiers listed in `<available_tools>`');
+      expect(content).toContain('use the tools already provided in your function schemas');
+      expect(content).toContain('activate only identifiers listed in `<available_tools>`');
     });
 
     it('names the current agent and the available ones by name and title', async () => {
