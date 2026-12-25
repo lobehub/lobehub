@@ -2,6 +2,8 @@ import { CalculatorApiName, CalculatorIdentifier } from '@lobechat/builtin-tool-
 import {
   formatBrowserMcpShortLabel,
   formatLinearMcpShortLabel,
+  parseHandMcpTool,
+  resolveHandMcpBuiltinLabel,
 } from '@lobechat/builtin-tool-claude-code/client/labels';
 import { type BuiltinToolApiCopy, getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
@@ -77,6 +79,19 @@ export const getToolDisplayName = (
     isRunning,
   );
   if (browserLabel) return browserLabel;
+
+  const handTool = parseHandMcpTool(apiName);
+  if (handTool) {
+    const fallback = isRunning ? handTool.fallback.running : handTool.fallback.settled;
+    if (!handTool.displayNameKey) return fallback;
+    return t(
+      isRunning ? toRunningDisplayNameKey(handTool.displayNameKey) : handTool.displayNameKey,
+      {
+        defaultValue: fallback,
+        ns: 'chat',
+      },
+    );
+  }
 
   const defaultValue = toTitleCase(apiName);
   const key = getDisplayNameKey(apiName, identifier);
@@ -165,7 +180,13 @@ export const getBuiltinApiLabel = (
   const registered = getBuiltinToolCopy(identifier, i18next.language)?.apis[apiName];
   if (registered) return registered[REGISTERED_COPY_KEY[phase]];
 
-  const prefix = `builtins.${normalizeBuiltinToolIdentifier(identifier)}`;
+  const normalizedIdentifier = normalizeBuiltinToolIdentifier(identifier);
+  if (normalizedIdentifier === 'claude-code') {
+    const handLabel = resolveHandMcpBuiltinLabel(apiName, translate);
+    if (handLabel) return handLabel;
+  }
+
+  const prefix = `builtins.${normalizedIdentifier}`;
   const running = isInProgress(phase) ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
   return running || translate(`${prefix}.apiName.${apiName}`);
 };

@@ -14,8 +14,7 @@ import { memo } from 'react';
 import { ClaudeCodeApiName } from '../../types';
 import { BashInspector } from './Bash';
 import { EditInspector } from './Edit';
-
-const HAND_MCP_PREFIX = 'mcp__lobe_cc__';
+import { HAND_MCP_PREFIX } from './handMcpLabels';
 
 const SharedReadInspector = createReadLocalFileInspector(ClaudeCodeApiName.Read);
 const SharedWriteInspector = createWriteLocalFileInspector(ClaudeCodeApiName.Write);
