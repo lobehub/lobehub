@@ -168,11 +168,7 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
           >
             <ExtendParamsSelect model={currentModelId} />
           </Form.Field>
-          <Form.Field
-            extra={t('providerModels.item.modelConfig.reasoningEffort.extra')}
-            label={t('providerModels.item.modelConfig.reasoningEffort.title')}
-            name={'settings.reasoningEffort'}
-          >
+          <Form.Field bare name={'settings.reasoningEffort'}>
             <ReasoningEffortSettingsField disabled={disabled} />
           </Form.Field>
           {preserveThinkingField}
