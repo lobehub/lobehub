@@ -34,6 +34,25 @@ describe('scopeItemsFor', () => {
     });
   });
 
+  it('says in a second line what the MCP server lets the app do', () => {
+    expect(scopeItemsFor(['mcp', 'mcp:inbox'])).toEqual([
+      {
+        code: undefined,
+        detailKey: 'consent.item.mcp.detail',
+        icon: 'mcp',
+        key: 'mcp',
+        titleKey: 'consent.scope.mcp',
+      },
+      {
+        code: undefined,
+        detailKey: 'consent.item.mcpInbox.detail',
+        icon: 'mcp',
+        key: 'mcp:inbox',
+        titleKey: 'consent.scope.mcp-inbox',
+      },
+    ]);
+  });
+
   it('names only what the identity row actually reads', () => {
     expect(scopeItemsFor(['openid'])[0].detailKey).toBeUndefined();
     expect(scopeItemsFor(['openid', 'email'])[0].detailKey).toBe('consent.item.identity.email');

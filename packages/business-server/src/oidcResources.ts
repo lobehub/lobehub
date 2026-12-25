@@ -8,6 +8,11 @@ export interface BusinessResourceServer {
   accessTokenTTL?: number;
   /** The `aud` the token carries; usually the resource URL itself. */
   audience: string;
+  /**
+   * What the consent page says a token for it can do, whichever scopes the client asked for: names
+   * with a `consent.scope.*` text. Just `scope` when unset.
+   */
+  consentScopes?: string[];
   /** Request paths (exact or below) the token is accepted on. */
   paths: string[];
   /** The scope granted with the token. */
@@ -26,7 +31,10 @@ export interface BusinessClientIdMetadataDocument {
   allowFetch: (clientId: string) => boolean;
 }
 
-/** The deployment's extra resources, keyed by resource indicator. The open-source build has none. */
+/**
+ * The deployment's extra resources, keyed by resource indicator. The open-source build has none
+ * besides its MCP endpoint, which every build has; an entry with the same key replaces that one.
+ */
 export const businessResourceServers = (): Record<string, BusinessResourceServer> => ({});
 
 /** CIMD settings, or `undefined` to keep it off, as in the open-source build. */

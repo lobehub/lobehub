@@ -49,6 +49,10 @@ export default {
   'consent.item.keepAlive.detail':
     '{{clientName}} stays signed in, so you will not be asked to authorize again each time',
   'consent.item.keepAlive.title': 'Stay connected',
+  'consent.item.mcp.detail':
+    'Runs your agents using your quota, reads your conversations, files and knowledge bases, and uploads files, including in your workspaces',
+  'consent.item.mcpInbox.detail':
+    'Reads the messages sent to them, replies in their name, and adds new ones with a pairing code',
   'consent.permissionsTitle': 'Requesting the following permissions:',
   'consent.redirectUri': 'You will be redirected to after successful authorization',
   'consent.redirecting': 'Authorization successful, redirecting...',
@@ -64,6 +68,8 @@ export default {
   'consent.scope.file-write': 'Upload, edit and delete your files',
   'consent.scope.knowledge-read': 'Read your knowledge bases and documents',
   'consent.scope.knowledge-write': 'Create and edit your knowledge bases and documents',
+  'consent.scope.mcp': 'Use your agents, conversations, files and knowledge bases',
+  'consent.scope.mcp-inbox': 'Answer messages as your agents hosted on other platforms',
   'consent.scope.mcp-read': 'View your MCP servers and their tools',
   'consent.scope.mcp-write': 'Add, configure and remove your MCP servers',
   'consent.scope.model-invoke': 'Call AI models on your behalf, using your quota',

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** Tokens for a deployment's own resource (e.g. Cloud's MCP endpoint) stay on that resource. */
+/** Tokens for the MCP endpoint and for a deployment's own resources stay on that resource. */
 
 vi.mock('@/envs/auth', () => ({
   authEnv: {
@@ -9,12 +9,19 @@ vi.mock('@/envs/auth', () => ({
     }),
   },
 }));
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/business/server/oidcResources', () => ({
   businessResourceServers: () => ({
-    'https://app.example.com/mcp': {
-      audience: 'https://app.example.com/mcp',
+    'https://mcp.example.com/mcp': {
+      audience: 'https://mcp.example.com/mcp',
+      consentScopes: ['mcp', 'mcp:more'],
       paths: ['/mcp'],
-      scope: 'openid',
+      scope: 'mcp',
+    },
+    'https://other.example.com': {
+      audience: 'urn:other',
+      paths: ['/other'],
+      scope: 'read write',
     },
   }),
 }));
@@ -28,7 +35,8 @@ vi.mock('jose', () => ({
 }));
 
 const { validateOIDCJWT } = await import('./jwt');
-const { isAudienceAllowedOn } = await import('./businessResources');
+const { consentScopesFor, isAudienceAllowedOn, isMcpAudience } =
+  await import('./businessResources');
 
 const MCP = 'https://app.example.com/mcp';
 const token = (aud: unknown) =>
@@ -61,5 +69,25 @@ describe('business resource tokens', () => {
     expect((await validateOIDCJWT('t')).userId).toBe('user-1');
     expect(isAudienceAllowedOn('urn:lobehub:chat', undefined)).toBe(true);
     expect(isAudienceAllowedOn(undefined, '/api/v1')).toBe(true);
+  });
+
+  it('are told apart by whether they are for the MCP endpoint', () => {
+    expect(isMcpAudience(MCP)).toBe(true);
+    expect(isMcpAudience(['https://mcp.example.com/mcp'])).toBe(true);
+    expect(isMcpAudience('urn:other')).toBe(false);
+    expect(isMcpAudience('urn:lobehub:chat')).toBe(false);
+    expect(isMcpAudience(undefined)).toBe(false);
+  });
+
+  it('name on the consent page what they can do, whatever the client asks for', () => {
+    expect(consentScopesFor(['openid'], MCP)).toEqual(['openid', 'mcp']);
+    expect(consentScopesFor(['mcp'], 'https://mcp.example.com/mcp')).toEqual(['mcp', 'mcp:more']);
+    expect(consentScopesFor([], ['https://other.example.com', MCP])).toEqual([
+      'read',
+      'write',
+      'mcp',
+    ]);
+    expect(consentScopesFor(['openid'], 'urn:lobehub:chat')).toEqual(['openid']);
+    expect(consentScopesFor(['openid'], undefined)).toEqual(['openid']);
   });
 });
