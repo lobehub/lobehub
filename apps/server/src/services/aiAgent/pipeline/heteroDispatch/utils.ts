@@ -57,17 +57,20 @@ export const failHeteroDispatch = async (
 };
 
 /**
- * Mark the reply placeholder of an agent that reports through `agentNotify` as the run's own, as
- * a Claude Code run's messages are, so whatever reads the run's turns by `metadata.operationId`
- * finds the reply written on it.
+ * Mark the reply placeholder as the run's own. It is created before the operation exists, and the
+ * later writes that carry `metadata.operationId` need output to write: without this, a run that
+ * fails first leaves a reply nobody can trace, and an agent that reports through `agentNotify`
+ * leaves one that is not found by its run.
  */
 export const markRunPlaceholder = async (
   { messageModel }: Pick<HeteroDispatchDeps, 'messageModel'>,
   { assistantMessageId, operationId }: Pick<HeteroRun, 'assistantMessageId' | 'operationId'>,
 ): Promise<void> => {
-  await messageModel
-    .updateMetadata(assistantMessageId, { operationId })
-    .catch((error) => log('execAgent: failed to mark the run placeholder: %O', error));
+  try {
+    await messageModel.updateMetadata(assistantMessageId, { operationId });
+  } catch (error) {
+    log('execAgent: failed to mark the run placeholder: %O', error);
+  }
 };
 
 /**

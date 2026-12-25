@@ -2940,6 +2940,7 @@ CREATE TABLE "oidc_clients" (
 	"workspace_id" text,
 	"enabled" boolean,
 	"last_used_at" timestamp with time zone,
+	"issuer_migrated_at" timestamp with time zone,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL

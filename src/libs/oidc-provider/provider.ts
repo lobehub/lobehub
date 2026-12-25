@@ -33,7 +33,9 @@ import { getOIDCCookieKeys } from './cookies';
 import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
+import { askConsentForOfflineAccess } from './offlineAccess';
 import {
+  apiResourceScope,
   createExtraTokenClaims,
   createRegistrationFeature,
   getOpenPlatformFlags,
@@ -55,11 +57,16 @@ const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   if (!cimd) return { enabled: false };
   return {
     ack: 'draft-03',
-    allowClient: (_ctx, client) =>
-      cimd.allowClient({
+    allowClient: (ctx, client) => {
+      const allowed = cimd.allowClient({
         clientId: client.clientId,
         redirectUris: [...(client.redirectUris ?? [])],
-      }),
+      });
+      // The only hook between loading such a client, which happens for every request, and the
+      // check of its scopes.
+      if (allowed) askConsentForOfflineAccess(ctx, client);
+      return allowed;
+    },
     allowFetch: (_ctx, clientId) => cimd.allowFetch(clientId),
     enabled: true,
   };
@@ -253,13 +260,16 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           }
           if (review) return review;
 
-          // A deployment's own resource (e.g. its MCP endpoint), for any client that asks for it.
+          const clientScope = apiResourceScope(ctx.oidc.client?.scope, openPlatform);
+
+          // The API by its address, or a deployment's own resource (e.g. its MCP endpoint), for any
+          // client that asks for it.
           const business = businessResourceFor(resourceIndicator);
           if (business) {
             return {
               accessTokenFormat: 'jwt',
               audience: business.audience,
-              scope: business.scope,
+              scope: business.scope || clientScope,
               ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
             };
           }
@@ -269,7 +279,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             return {
               accessTokenFormat: 'jwt',
               audience: API_AUDIENCE,
-              scope: ctx.oidc.client?.scope || 'read',
+              scope: clientScope,
             };
           }
 

@@ -281,8 +281,12 @@ export class AgentDocumentModel {
     return edits.movePath(this.ctx, documentId, params);
   }
 
-  async copy(documentId: string, newTitle?: string): Promise<AgentDocument | undefined> {
-    return this.repository.copy(documentId, newTitle);
+  async copy(
+    documentId: string,
+    newTitle?: string,
+    options?: Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
+  ): Promise<AgentDocument | undefined> {
+    return this.repository.copy(documentId, newTitle, options);
   }
 
   async updateToolLoadRule(

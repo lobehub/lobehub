@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
 
+vi.mock('@/business/server/oidcResources', () => {
+  const url = 'https://api.lobehub.com/api/v1';
+  return { businessResourceServers: () => ({ [url]: { audience: url, paths: ['/api/v1'] } }) };
+});
+
 const { authChallenge, WWW_AUTHENTICATE_HEADER } = await import('./auth-challenge');
 
 const CHALLENGE =
@@ -54,5 +59,17 @@ describe('authChallenge', () => {
       'Payment realm="x"',
     );
     expect((await app.request('/forbidden')).headers.get(WWW_AUTHENTICATE_HEADER)).toBeNull();
+  });
+
+  it('stays on the address of the API that the client has used', async () => {
+    const challengeAt = async (host: string) =>
+      (await createApp().request('/returned', { headers: { host } })).headers.get(
+        WWW_AUTHENTICATE_HEADER,
+      );
+
+    expect(await challengeAt('api.lobehub.com')).toBe(
+      CHALLENGE.replace('app.lobehub.com', 'api.lobehub.com'),
+    );
+    expect(await challengeAt('evil.example.com')).toBe(CHALLENGE);
   });
 });

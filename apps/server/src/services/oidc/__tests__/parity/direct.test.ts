@@ -45,6 +45,15 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
   const signIn = async (person: Person, changes?: Record<string, string>) =>
     (await person.signIn(changes)).tokens;
   const issuerOf = ({ access_token }: Tokens) => decodeJwt(access_token).iss;
+  /** Signs in at the domain of the main service. */
+  const codeAtMain = async ({ web }: Person) => {
+    let current = await web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+    while (interactionOf(current)) {
+      const form = { consent: 'accept', uid: interactionOf(current)! };
+      current = await web.follow(await web.send('/oidc/consent', { form }));
+    }
+    return codeOf(current);
+  };
 
   it('describes itself where clients look for the issuer', async () => {
     const { direct } = openBrowser();
@@ -108,15 +117,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(issuerOf(renewed)).toBe(DIRECT_URL);
 
     // And the other way round.
-    const page = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
-    let current = page;
-    while (interactionOf(current)) {
-      const answered = await person.web.send('/oidc/consent', {
-        form: { consent: 'accept', uid: interactionOf(current)! },
-      });
-      current = await person.web.follow(answered);
-    }
-    const forwarded = tokensOf(await redeem(person.web, codeOf(current), app));
+    const forwarded = tokensOf(await redeem(person.web, await codeAtMain(person), app));
     expect(issuerOf(forwarded)).toBe(`${APP_URL}/oidc`);
     const later = await person.direct.send('/token', {
       form: { ...form, refresh_token: forwarded.refresh_token },
@@ -476,6 +477,51 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       await createdAt(0);
       edgeConfig.oauth_app_issuer = { ...item, enabled: false };
       expect(await starts()).toBe('started');
+    } finally {
+      delete edgeConfig.oauth_app_issuer;
+    }
+  });
+
+  // Its owner follows the prompt on the page of the app: first both addresses, then only this one.
+  it('treats an app as new once its owner says that it has moved here', async () => {
+    const HOUR = 3_600_000;
+    const { pool } = running.database;
+    const OLD_ISSUER = `${APP_URL}/oidc`;
+    const person = openBrowser('user_a');
+    const renew = (at: 'direct' | 'web', { refresh_token }: Tokens) =>
+      person[at].send(at === 'web' ? '/oidc/token' : '/token', {
+        form: { ...app, grant_type: 'refresh_token', refresh_token },
+      });
+    await pool.query("UPDATE oidc_clients SET created_at = now() - interval '2 hours'");
+    edgeConfig.oauth_app_issuer = {
+      enabled: true,
+      issuer: DIRECT_URL,
+      since: new Date(Date.now() - HOUR).toISOString(),
+    };
+    try {
+      let earlier = tokensOf(await redeem(person.web, await codeAtMain(person), app));
+      // The old version sends the user off and the new one gets the answer.
+      const between = tokensOf(await person.redeem(await codeAtMain(person)));
+      expect([issuerOf(earlier), issuerOf(between)]).toEqual([OLD_ISSUER, OLD_ISSUER]);
+      const pending = await codeAtMain(person);
+
+      await pool.query('UPDATE oidc_clients SET issuer_migrated_at = now()');
+      const refused = {
+        error: 'unauthorized_client',
+        error_description: `this app has to use the issuer ${DIRECT_URL}`,
+      };
+      const { headers } = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+      expect(new URL(headers.location, APP_URL).searchParams.get('error')).toBe(refused.error);
+      expect((await redeem(person.web, pending, app)).body).toEqual(refused);
+      expect((await renew('web', earlier)).body).toEqual(refused);
+
+      expect(issuerOf(tokensOf(await person.redeem(pending)))).toBe(OLD_ISSUER);
+      earlier = tokensOf(await renew('direct', earlier));
+      expect(issuerOf(earlier)).toBe(OLD_ISSUER);
+      expect(decodeJwt(earlier.id_token).iss).toBe(OLD_ISSUER);
+      const later = await signIn(person, { prompt: 'consent' });
+      expect(issuerOf(later)).toBe(DIRECT_URL);
+      expect(decodeJwt(later.id_token).sub).toBe(decodeJwt(earlier.id_token).sub);
     } finally {
       delete edgeConfig.oauth_app_issuer;
     }

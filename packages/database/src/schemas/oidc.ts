@@ -155,6 +155,8 @@ export const oidcClients = pgTable(
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
     enabled: boolean('enabled').$defaultFn(() => true),
     lastUsedAt: timestamptz('last_used_at'),
+    /** When the owner confirmed that the app has moved to the issuer that new apps get. */
+    issuerMigratedAt: timestamptz('issuer_migrated_at'),
     ...timestamps,
   },
   (t) => ({

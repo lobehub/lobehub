@@ -262,7 +262,28 @@ func (r *request) useDefaults() error {
 	if age := r.client.DefaultMaxAge; age != nil && !r.params.has("max_age") {
 		r.params["max_age"] = strconv.FormatInt(*age, 10)
 	}
+	if r.client.Document && r.route == "authorization" {
+		r.askForOfflineAccess()
+	}
 	return nil
+}
+
+// askForOfflineAccess asks the user as if the client had said "prompt=consent",
+// without which checkScope takes offline_access, and so the refresh token, away.
+// A client with a document of its own was written for any server and cannot know
+// that: ChatGPT leaves the prompt out. OpenID Connect Core, section 11, leaves
+// such conditions to the server.
+func (r *request) askForOfflineAccess() {
+	prompts, scope := r.prompts(), strings.Fields(r.client.Scope)
+	if slices.Contains(prompts, "none") || slices.Contains(prompts, "consent") || // Nobody may be asked with "none".
+		!slices.Contains(r.params.scopes(), "offline_access") ||
+		!slices.Contains(strings.Split(r.params.get("response_type"), " "), "code") ||
+		!r.client.AllowsGrant(clients.GrantRefreshToken) ||
+		// Kept, a scope that the document leaves out would fail the whole sign-in.
+		len(scope) > 0 && !slices.Contains(scope, "offline_access") {
+		return
+	}
+	r.params["prompt"] = strings.Join(append(prompts, "consent"), " ")
 }
 
 func (r *request) checkOpenID() error {

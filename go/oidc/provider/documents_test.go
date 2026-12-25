@@ -108,6 +108,52 @@ func TestDocumentAboutTheSignIn(t *testing.T) {
 	}
 }
 
+// Such a client cannot learn that this service only keeps it signed in after
+// "prompt=consent", so asking to stay signed in is enough.
+func TestDocumentStaysSignedIn(t *testing.T) {
+	const renews = `,"grant_types":["authorization_code","refresh_token"]`
+	scopes := []string{"openid", "offline_access"}
+	for name, it := range map[string]struct {
+		document, prompt, scope, response string
+		registered                        bool
+		wantPrompt, wantScope             string
+	}{
+		"no prompt":           {document: renews, wantPrompt: "consent", wantScope: "openid offline_access"},
+		"login":               {document: renews, prompt: "login", wantPrompt: "login consent", wantScope: "openid offline_access"},
+		"consent":             {document: renews, prompt: "consent", wantPrompt: "consent", wantScope: "openid offline_access"},
+		"none":                {document: renews, prompt: "none", wantPrompt: "none", wantScope: "openid"},
+		"not asked for":       {document: renews, scope: "openid", wantScope: "openid"},
+		"no code":             {document: renews + `,"response_types":["id_token"]`, response: "id_token", wantScope: "openid"},
+		"cannot renew":        {document: `,"grant_types":["authorization_code"]`, wantScope: "openid"},
+		"not in its scope":    {document: renews + `,"scope":"openid"`, wantScope: "openid"},
+		"a registered client": {document: renews, registered: true, wantScope: "openid"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := testDocuments(func(*http.Request) (*http.Response, error) { return answer(200, document(it.document)), nil })
+			d.limits.Scopes = scopes
+			client, err := d.client(t.Context(), documentID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.Document = !it.registered
+			params := Params{"scope": cmp.Or(it.scope, "openid offline_access"), "response_type": cmp.Or(it.response, "code")}
+			if it.prompt != "" {
+				params["prompt"] = it.prompt
+			}
+			r := &request{Provider: &Provider{scopes: scopes}, client: client, params: params, route: "authorization"}
+			if err := cmp.Or(r.useDefaults(), r.checkPrompt(), r.checkScope()); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.params.get("prompt"); got != it.wantPrompt {
+				t.Errorf("prompt is %q, want %q", got, it.wantPrompt)
+			}
+			if got := r.params.get("scope"); got != it.wantScope {
+				t.Errorf("scope is %q, want %q", got, it.wantScope)
+			}
+		})
+	}
+}
+
 func TestDocumentRefused(t *testing.T) {
 	for name, it := range map[string]struct {
 		id       string

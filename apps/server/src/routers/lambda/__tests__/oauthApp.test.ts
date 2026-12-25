@@ -20,6 +20,7 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
 const mockCreate = vi.fn();
 const mockFindById = vi.fn();
 const mockList = vi.fn();
+const mockMarkIssuerMigrated = vi.fn();
 const mockRotateSecret = vi.fn();
 const mockSetEnabled = vi.fn();
 const mockUpdate = vi.fn();
@@ -30,6 +31,7 @@ vi.mock('@/database/models/oidcClient', () => ({
       create: mockCreate,
       findById: mockFindById,
       list: mockList,
+      markIssuerMigrated: mockMarkIssuerMigrated,
       rotateSecret: mockRotateSecret,
       setEnabled: mockSetEnabled,
       update: mockUpdate,
@@ -243,6 +245,57 @@ describe('oauthAppRouter', () => {
     it('does not keep an app from its owner when the item cannot be read', async () => {
       mockAppIssuer.mockRejectedValue(new Error('down'));
       await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
+    });
+
+    describe('moving to it', () => {
+      const HOUR = 3_600_000;
+      const at = (offset: number) => new Date(Date.now() + offset);
+      const app = { ...webApp, createdAt: at(-2 * HOUR), issuerMigratedAt: null };
+      const moved = { ...app, issuerMigratedAt: at(0) };
+      const configure = (since: Date, changes = {}) =>
+        mockAppIssuer.mockResolvedValue({
+          enabled: true,
+          issuer,
+          since: since.toISOString(),
+          ...changes,
+        });
+      const migrate = () => caller().markIssuerMigrated({ id: 'lca_app' });
+      const read = () => caller().getById({ id: 'lca_app' });
+
+      it('is offered to an app from before, until its owner says that it has moved', async () => {
+        configure(at(-HOUR));
+        mockFindById.mockResolvedValue(app);
+        await expect(read()).resolves.toMatchObject({ issuer: atAppUrl, nextIssuer: issuer });
+        await migrate();
+        expect(mockMarkIssuerMigrated).toHaveBeenCalledWith('lca_app');
+
+        mockFindById.mockResolvedValue(moved);
+        const after = await read();
+        expect(after?.issuer).toBe(issuer);
+        expect(after?.nextIssuer).toBeUndefined();
+        // Said twice, it stays with the first time.
+        mockMarkIssuerMigrated.mockClear();
+        await migrate();
+        expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
+      });
+
+      // The mark would cut the app off later, when somebody switches the item on.
+      it.each([
+        ['is switched off', at(-HOUR), { enabled: false }],
+        ['is not in effect yet', at(HOUR), {}],
+      ])('is refused while the item %s', async (_, since, changes) => {
+        configure(since, changes);
+        mockFindById.mockResolvedValue(app);
+        expect((await read())?.nextIssuer).toBeUndefined();
+        await expect(migrate()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+        expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
+      });
+
+      it('is not possible for an app that the caller does not have', async () => {
+        configure(at(-HOUR));
+        mockFindById.mockResolvedValue(undefined);
+        await expect(migrate()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      });
     });
   });
 

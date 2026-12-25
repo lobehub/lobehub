@@ -197,3 +197,83 @@ describe('getDisplayMessageById', () => {
     expect(dataSelectors.getDisplayMessageById('missing')(state)).toBeUndefined();
   });
 });
+
+describe('getRowTail', () => {
+  it('names the last step of a reply that ends on a tool call, not its first', () => {
+    const state = stateWith([
+      {
+        children: [
+          { content: 'Looking', id: 'g1', tools: [{ id: 't1' }] },
+          { content: '', id: 'step-2', tools: [{ id: 't2' }] },
+        ],
+        id: 'g1',
+        metadata: { operationId: 'op-1' },
+        role: 'assistantGroup',
+      },
+    ]);
+
+    expect(dataSelectors.getRowTail('g1')(state)).toEqual({
+      endsWithTool: true,
+      failed: false,
+      messageId: 'step-2',
+      operationId: 'op-1',
+    });
+  });
+
+  it('reports a failure on the last step only', () => {
+    const group = (children: unknown[]) =>
+      stateWith([{ children, id: 'g1', role: 'assistantGroup' }]);
+    const failed = { content: 'Partial', error: { type: 'x' }, id: 'step-2' };
+
+    expect(
+      dataSelectors.getRowTail('g1')(group([{ content: 'a', id: 'g1' }, failed])),
+    ).toMatchObject({ failed: true, messageId: 'step-2' });
+    // A step that failed and was then continued is not a failed reply.
+    expect(
+      dataSelectors.getRowTail('g1')(group([failed, { content: 'Done', id: 'step-3' }])),
+    ).toMatchObject({ failed: false, messageId: 'step-3' });
+  });
+
+  it('skips the synthetic council block, whose id is no stored message', () => {
+    const state = stateWith([
+      {
+        children: [
+          { content: '', id: 'g1', tools: [{ id: 't1' }] },
+          { content: '', council: [], id: 'council-g1' },
+        ],
+        id: 'g1',
+        role: 'supervisor',
+      },
+    ]);
+
+    expect(dataSelectors.getRowTail('g1')(state).messageId).toBe('g1');
+  });
+
+  it.each([
+    ['op_go_1', undefined],
+    ['op-source', 'op-source'],
+  ])('names the operation of a copied topic only when it is not a Go one (%s)', (id, named) => {
+    const metadata = { copied: true, operationId: id };
+    const step = { content: 'Hi', id: 'g1', metadata };
+    const state = stateWith([
+      { content: 'Hi', id: 'a1', metadata, role: 'assistant' },
+      { children: [step], id: 'g1', metadata, role: 'assistantGroup' },
+    ]);
+
+    expect(dataSelectors.getRowTail('a1')(state).operationId).toBe(named);
+    expect(dataSelectors.getRowTail('g1')(state).operationId).toBe(named);
+  });
+
+  it('describes a plain message by itself', () => {
+    const state = stateWith([
+      { content: 'Hi', id: 'a1', metadata: { operationId: 'op-1' }, role: 'assistant' },
+    ]);
+
+    expect(dataSelectors.getRowTail('a1')(state)).toEqual({
+      endsWithTool: false,
+      failed: false,
+      messageId: 'a1',
+      operationId: 'op-1',
+    });
+  });
+});
