@@ -14,6 +14,8 @@ export interface CommandMenuAnalyticsInput {
   menuContext: string;
   resultCount: number;
   searchQuery: string;
+  sortMode?: string;
+  timeRangePreset?: string;
   typeFilter?: string;
 }
 
@@ -129,8 +131,16 @@ export const buildSearchQueryKey = (
   searchQuery: string,
   typeFilter?: string,
   activeAgentId?: string,
-) =>
-  searchQuery ? `${searchQuery}\u0000${typeFilter ?? 'all'}\u0000${activeAgentId ?? 'all'}` : '';
+  timeRangePreset?: string,
+  sortMode?: string,
+) => {
+  if (!searchQuery) return '';
+  const base = `${searchQuery}\u0000${typeFilter ?? 'all'}\u0000${activeAgentId ?? 'all'}`;
+  const hasTime = Boolean(timeRangePreset && timeRangePreset !== 'all');
+  const hasSort = Boolean(sortMode && sortMode !== 'recent');
+  if (!hasTime && !hasSort) return base;
+  return `${base}\u0000${timeRangePreset ?? 'all'}\u0000${sortMode ?? 'recent'}`;
+};
 
 export const useCommandMenuAnalytics = ({
   activeAgentId,
@@ -141,6 +151,8 @@ export const useCommandMenuAnalytics = ({
   menuContext,
   resultCount,
   searchQuery,
+  sortMode,
+  timeRangePreset,
   typeFilter,
 }: CommandMenuAnalyticsInput) => {
   const mountedAt = useSingleton(now);
@@ -160,7 +172,13 @@ export const useCommandMenuAnalytics = ({
     queryCount: 0,
   });
   const platform = isDesktop ? 'desktop' : 'web';
-  const queryKey = buildSearchQueryKey(searchQuery, typeFilter, activeAgentId);
+  const queryKey = buildSearchQueryKey(
+    searchQuery,
+    typeFilter,
+    activeAgentId,
+    timeRangePreset,
+    sortMode,
+  );
 
   useEffect(() => {
     if (!enabled || openedRef.current) return;
@@ -340,7 +358,13 @@ export const useCommandMenuAnalytics = ({
     (value: string) => {
       const normalizedQuery = value.trim();
       const active = sessionRef.current.active;
-      const nextKey = buildSearchQueryKey(normalizedQuery, typeFilter, activeAgentId);
+      const nextKey = buildSearchQueryKey(
+        normalizedQuery,
+        typeFilter,
+        activeAgentId,
+        timeRangePreset,
+        sortMode,
+      );
 
       // Whitespace-only edits and quick edits reverted before the debounce fires do not issue a
       // new request. Keep the active revision so the eventual response is still observable.
@@ -361,7 +385,7 @@ export const useCommandMenuAnalytics = ({
         startedAt: now(),
       };
     },
-    [activeAgentId, typeFilter],
+    [activeAgentId, sortMode, timeRangePreset, typeFilter],
   );
 
   const trackFilterChange = useCallback(() => {

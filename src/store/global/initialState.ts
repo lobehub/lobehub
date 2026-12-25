@@ -709,7 +709,29 @@ export interface GlobalNavigationRef {
 /** Fresh ref object — use for store init and resets so `initialState` is not aliased by nested mutation. */
 export const createNavigationRef = (): GlobalNavigationRef => ({ current: null });
 
+export interface CommandMenuOpenOptions {
+  /** `'search'` opens straight into content search without mixing in global commands. */
+  mode?: 'default' | 'search';
+  typeFilter?:
+    | 'agent'
+    | 'chatGroup'
+    | 'communityAgent'
+    | 'file'
+    | 'folder'
+    | 'goal'
+    | 'knowledgeBase'
+    | 'mcp'
+    | 'memory'
+    | 'message'
+    | 'page'
+    | 'plugin'
+    | 'task'
+    | 'topic';
+}
+
 export interface GlobalState {
+  /** Launch options for the current CommandMenu session; cleared on close. */
+  commandMenuOpenOptions?: CommandMenuOpenOptions;
   hasNewVersion?: boolean;
   isMobile?: boolean;
   isNavPanelResizing?: boolean;

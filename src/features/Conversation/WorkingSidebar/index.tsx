@@ -15,8 +15,8 @@ import {
   MessageCircleIcon,
   PanelRightCloseIcon,
   PlusIcon,
-  SearchIcon,
   Settings2Icon,
+  TextSearchIcon,
   WrenchIcon,
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
@@ -451,7 +451,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
           ]),
       { icon: BoxesIcon, key: 'works', label: t('workingPanel.works.title') },
       ...(searchAvailable
-        ? [{ icon: SearchIcon, key: 'search', label: t('workingPanel.search.title') }]
+        ? [{ icon: TextSearchIcon, key: 'search', label: t('workingPanel.search.title') }]
         : []),
       ...(commentsAvailable
         ? [{ icon: MessageCircleIcon, key: 'comments', label: t('topicComment.title') }]

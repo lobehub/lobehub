@@ -2,49 +2,31 @@
 
 import { TOPIC_MESSAGE_SEARCH_LIMIT } from '@lobechat/const';
 import type { TopicMessageSearchMatch } from '@lobechat/types';
-import {
-  ActionIcon,
-  Button,
-  Center,
-  cssVar as lobeCssVar,
-  Empty,
-  Flexbox,
-  Icon,
-  Input,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Center, Empty, Flexbox, Input } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useDebounce } from 'ahooks';
 import dayjs from 'dayjs';
-import { ChevronDownIcon, ChevronUpIcon, SearchIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronUpIcon, TextSearchIcon } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
-import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { sidebarRow } from '@/styles/density.stylex';
 
-import { TOPIC_SEARCH_HIGHLIGHT } from './conversationHighlights';
+import { setTopicSearchPaneActive } from '../../utils/searchRevealHandoff';
 import { splitHighlightSegments } from './highlightSegments';
+import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from './highlightSheet';
 import { useConversationHighlight } from './useConversationHighlight';
 import { useMatchNavigation } from './useMatchNavigation';
 import { useTopicSearch } from './useTopicSearch';
 
 const SEARCH_DEBOUNCE_MS = 250;
-
-// `::highlight()` is a document-level pseudo-element, so it cannot be a scoped
-// StyleX rule. React hoists and dedupes this sheet by its `href`. It sets the
-// text color with the fill so matches stay readable whatever color the message
-// text has.
-const HIGHLIGHT_SHEET = `
-::highlight(${TOPIC_SEARCH_HIGHLIGHT.all}) { background-color: ${lobeCssVar.colorWarningBgHover}; color: ${lobeCssVar.colorText}; }
-::highlight(${TOPIC_SEARCH_HIGHLIGHT.active}) { background-color: ${lobeCssVar.colorWarningBorder}; color: ${lobeCssVar.colorText}; }
-`;
 
 const styles = stylex.create({
   header: {
@@ -185,6 +167,12 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
 
   useConversationHighlight({ activeMessageId: activeId, enabled: active, keyword });
 
+  useEffect(() => {
+    if (!active) return;
+    setTopicSearchPaneActive(topicId, true);
+    return () => setTopicSearchPaneActive(topicId, false);
+  }, [active, topicId]);
+
   // Mod+F lands here: focus and select, so typing replaces the last keyword.
   useEffect(() => {
     if (!active) return;
@@ -215,7 +203,7 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
     if (!keyword)
       return (
         <Center paddingBlock={24}>
-          <Empty description={t('workingPanel.search.hint')} icon={SearchIcon} />
+          <Empty description={t('workingPanel.search.hint')} icon={TextSearchIcon} />
         </Center>
       );
     if (failed)
@@ -235,7 +223,7 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
     if (matches.length === 0)
       return (
         <Center paddingBlock={24}>
-          <Empty description={t('workingPanel.search.empty', { keyword })} icon={SearchIcon} />
+          <Empty description={t('workingPanel.search.empty', { keyword })} icon={TextSearchIcon} />
         </Center>
       );
 
@@ -266,12 +254,11 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
   return (
     <Flexbox flex={1} style={{ minHeight: 0 }}>
       <style href={'lobe-topic-search-highlight'} precedence={'default'}>
-        {HIGHLIGHT_SHEET}
+        {TOPIC_SEARCH_HIGHLIGHT_SHEET}
       </style>
       <div {...stylex.props(styles.header)}>
         <Input
           placeholder={t('workingPanel.search.placeholder')}
-          prefix={<Icon icon={SearchIcon} size={ICON_SIZE.xs} />}
           ref={inputRef}
           size={'small'}
           style={{ flex: 1, minWidth: 0 }}
