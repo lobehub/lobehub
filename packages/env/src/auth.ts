@@ -132,6 +132,12 @@ declare global {
       OIDC_ENABLE_API_SCOPES?: string;
       OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
       OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
+      /**
+       * Public address of the OIDC service, the same value as there. LobeHub's own clients read it
+       * from the global config and then use its endpoints (`<address>/token`) instead of the ones
+       * below `/oidc` of this server. Has no effect without `OIDC_SERVICE_URL`.
+       */
+      OIDC_PUBLIC_URL?: string;
       /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
       OIDC_SERVICE_TOKEN?: string;
       /**
@@ -239,6 +245,7 @@ export const getAuthConfig = () => {
       ENABLE_OIDC: z.boolean(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
+      OIDC_PUBLIC_URL: z.string().url().optional(),
 
       // OAuth open platform — every switch is off unless set to `1`
       // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
@@ -353,6 +360,7 @@ export const getAuthConfig = () => {
       ENABLE_OIDC: !!process.env.JWKS_KEY,
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
+      OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
       OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',

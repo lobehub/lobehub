@@ -518,7 +518,10 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     ? `topic:${topicId}`
     : `draft:${activeAgentId ?? 'default'}:${workingDirectory ?? 'none'}`;
   const pinnedTabsAgentKey = activeAgentId ?? 'default';
-  const defaultBusinessTabs = useMemo(() => extraTabs.filter((tab) => tab.defaultOpen), [extraTabs]);
+  const defaultBusinessTabs = useMemo(
+    () => extraTabs.filter((tab) => tab.defaultOpen),
+    [extraTabs],
+  );
   const defaultOpenedTabs = useMemo(
     () =>
       [
