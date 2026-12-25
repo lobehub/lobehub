@@ -428,7 +428,7 @@ describe('shareRouter', () => {
         slug: 'shared-agent',
         stats: { ...emptyDeliveryStats, conversations: 12, views: 42, visitors: 7 },
         terms: {
-          allowCreatorViewSessions: false,
+          allowCreatorViewSessions: true,
           maxFileStorage: 512 * 1024 * 1024,
           maxMessagesPerVisitor: 100,
         },
