@@ -629,9 +629,9 @@ func documentReferences(documents []any, canRead bool) string {
 	if len(documents) == 0 {
 		return ""
 	}
-	hint := "The user referenced the following agent documents. Use their content as context. A document marked truncated only includes its beginning, and one marked earlier_turn or unavailable has no content here; you cannot read more of them in this conversation, so tell the user when the answer depends on the missing part."
+	hint := "The user referenced the following agent documents. Use their content as context. A document marked truncated only includes its beginning, and one marked earlier_turn, unavailable or not_found has no content here; you cannot read more of them in this conversation, so tell the user when the answer depends on the missing part."
 	if canRead {
-		hint = "The user referenced the following agent documents. Use their content as context. When a document is marked truncated, earlier_turn or unavailable, read it in full with the lobe-agent-documents readDocument tool using its id."
+		hint = "The user referenced the following agent documents. Use their content as context. When a document is marked truncated, earlier_turn or unavailable, read it in full with the lobe-agent-documents readDocument tool using its id. One marked not_found was deleted or belongs to another agent: do not try to read it, tell the user instead."
 	}
 	attribute := func(value any) string {
 		return strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;").Replace(js.AsString(value))
@@ -649,6 +649,8 @@ func documentReferences(documents []any, canRead bool) string {
 		switch {
 		case js.Truthy(d.Get("earlierTurn")):
 			lines = append(lines, tag+` status="earlier_turn" />`)
+		case js.IsUndefined(d.Get("content")) && js.Truthy(d.Get("notFound")):
+			lines = append(lines, tag+` status="not_found" />`)
 		case js.IsUndefined(d.Get("content")):
 			lines = append(lines, tag+` status="unavailable" />`)
 		default:

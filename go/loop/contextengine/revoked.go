@@ -110,7 +110,19 @@ func readDocumentIDs(identifier, api, arguments, state any) []string {
 			add(obj(file).Get("fileId"))
 		}
 	case identifier == "lobe-agent-documents" && api == "readDocument":
-		add(args.Get("id"), args.Get("documentId"), obj(state).Get("id"))
+		result := obj(state)
+		// Nothing was read, and the model needs the message that says why.
+		if result.Get("notFound") == any(true) {
+			break
+		}
+		read, requested := result.Get("id"), result.Get("requestedId")
+		for _, id := range []any{args.Get("id"), args.Get("documentId"), read} {
+			// An id that was copied wrong has no document, which would look like a deleted one.
+			if nonEmpty(requested) && nonEmpty(read) && requested != read && id == requested {
+				continue
+			}
+			add(id)
+		}
 	}
 	return ids.order
 }

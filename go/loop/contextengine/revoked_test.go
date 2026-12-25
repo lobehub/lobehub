@@ -26,3 +26,26 @@ func TestAReadThroughAKnowledgeBaseIsJudgedAsOne(t *testing.T) {
 		}
 	}
 }
+
+// An id that was copied wrong belongs to no document. The one that was read
+// instead stays checked.
+func TestAMiscopiedIDIsNotADeletedDocument(t *testing.T) {
+	for _, c := range []struct {
+		state any
+		gone  string
+		want  bool
+	}{
+		{js.Obj("id", "docs_typo", "notFound", true), "docs_typo", false},
+		{js.Obj("id", "docs_typo", "notFound", "yes"), "docs_typo", true},
+		{js.Obj("id", "docs_right", "requestedId", "docs_typo"), "docs_typo", false},
+		{js.Obj("id", "docs_right", "requestedId", "docs_typo"), "docs_right", true},
+		{js.Obj("requestedId", "docs_typo"), "docs_typo", true},
+		{js.Obj("id", "docs_typo", "requestedId", "docs_typo"), "docs_typo", true},
+	} {
+		r := newRevocations([]any{js.Obj("documentIds", []any{c.gone})}, nil)
+		note := r.forAgent("").replacement("lobe-agent-documents", "readDocument", `{"id":"docs_typo"}`, c.state)
+		if got := note != ""; got != c.want {
+			t.Errorf("%s without %s is withheld: %v", js.Stringify(c.state), c.gone, got)
+		}
+	}
+}

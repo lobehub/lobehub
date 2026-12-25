@@ -266,6 +266,10 @@ export class Cases {
       case 'readDocument': {
         args = this.pick([{ id: this.pick(DOCS) }, { documentId: this.pick(DOCS) }]);
         state = this.chance(0.5) ? { id: this.pick(DOCS), ...(args.documentId && { source: 'library' }) } : undefined;
+        // An id with no document, and one that was copied wrong or written as a link.
+        if (state && this.chance(0.4)) state = this.pick([
+          { ...state, notFound: true }, { ...state, notFound: 'yes' }, { ...state, requestedId: args.id ?? args.documentId }, { ...state, requestedId: ' ' }, { requestedId: args.id ?? args.documentId },
+        ]);
         break;
       }
       default: {
@@ -536,7 +540,7 @@ export class Cases {
     });
 
   topicReferences = () => this.some(3, () => ({ topicId: this.pick(TOPICS), ...this.opt(0.5, { topicTitle: () => this.words(2), summary: () => this.words(5), recentMessages: () => this.some(3, () => ({ content: this.words(3), role: this.pick(['user', 'assistant', 'tool']) })) }) }));
-  documentReferences = () => this.some(3, () => ({ documentId: this.pick(DOCS), ...this.opt(0.6, { content: () => this.words(5), title: () => this.words(2) }), ...this.opt(0.2, { earlierTurn: () => true, truncated: () => true }) }));
+  documentReferences = () => this.some(3, () => ({ documentId: this.pick(DOCS), ...this.opt(0.6, { content: () => this.words(5), title: () => this.words(2) }), ...this.opt(0.2, { earlierTurn: () => true, truncated: () => true }), ...this.opt(0.3, { notFound: () => this.chance(0.8) }) }));
 
   group = (): Any => ({
     ...this.opt(0.85, { agentMap: () => (this.chance(0.9) ? Object.fromEntries(AGENTS.slice(0, 2 + this.int(2)).map((id, i) => [id, { name: this.words(2), role: i === 1 ? 'supervisor' : 'participant' }])) : {}), currentAgentId: () => this.pick(AGENTS), currentAgentName: () => this.words(2), currentAgentRole: () => this.pick(['supervisor', 'participant']) }),
