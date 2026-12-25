@@ -376,5 +376,63 @@ describe('ElasticsearchFtsSearchBackend recency sorting and automated prompt fil
       'm-chat-user',
       'm-task-assistant',
     ]);
+    expect(
+      (widerRes.items as Array<{ id?: string; topicTitle?: string | null }>).find(
+        (item) => item.id === 'm-chat-user',
+      )?.topicTitle,
+    ).toBe('Regular chat topic');
+    expect(
+      (widerRes.items as Array<{ id?: string; topicTitle?: string | null }>).find(
+        (item) => item.id === 'm-topicless-user',
+      )?.topicTitle,
+    ).toBeNull();
+  });
+
+  it('sorts product conversation searches by relevance when requested', async () => {
+    await db.insert(topics).values([
+      { id: 'rel-topic-a', title: 'Topic Alpha', trigger: 'chat', userId, workspaceId },
+      { id: 'rel-topic-b', title: 'Topic Beta', trigger: 'chat', userId, workspaceId },
+    ]);
+    await db.insert(messages).values([
+      {
+        content: 'older strong match',
+        createdAt: new Date('2026-08-01T00:00:00.000Z'),
+        id: 'rel-msg-old',
+        role: 'user',
+        topicId: 'rel-topic-a',
+        userId,
+        workspaceId,
+      },
+      {
+        content: 'newer weak match',
+        createdAt: new Date('2026-08-25T00:00:00.000Z'),
+        id: 'rel-msg-new',
+        role: 'user',
+        topicId: 'rel-topic-b',
+        userId,
+        workspaceId,
+      },
+    ]);
+
+    const client = createClient([
+      { _id: 'rel-msg-old', _score: 12 },
+      { _id: 'rel-msg-new', _score: 4 },
+    ]);
+    const backend = new ElasticsearchFtsSearchBackend(db, { client, indexNamespace });
+    const res = await backend.search(
+      request('messages', { filters: { sort: 'relevance' }, limit: 5 }),
+    );
+
+    expect(client.search).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          sort: [{ _score: 'desc' }, { id: 'asc' }],
+        }),
+      }),
+    );
+    expect(itemIds(res.items as Array<{ id?: string }>)).toEqual(['rel-msg-old', 'rel-msg-new']);
+    expect(
+      (res.items as Array<{ topicTitle?: string | null }>).map((item) => item.topicTitle),
+    ).toEqual(['Topic Alpha', 'Topic Beta']);
   });
 });

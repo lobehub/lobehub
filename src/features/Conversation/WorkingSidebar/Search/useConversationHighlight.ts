@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 
+import { findLocateTargetElement } from '@/features/Portal/TopicComments/messageLocator';
+
 import { VLIST_CLASS_NAME } from '../../ChatList/constants';
 import {
   clearTopicSearchHighlights,
@@ -7,10 +9,6 @@ import {
   paintTopicSearchHighlights,
   supportsHighlightApi,
 } from './conversationHighlights';
-
-const findMessageElement = (messageId: string) =>
-  document.getElementById(messageId) ??
-  document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
 
 /**
  * Marks the keyword in the rendered conversation rows while the search pane is
@@ -31,7 +29,7 @@ export const useConversationHighlight = ({
     let frame: number | undefined;
     const paint = () => {
       frame = undefined;
-      const activeElement = activeMessageId ? findMessageElement(activeMessageId) : null;
+      const activeElement = activeMessageId ? findLocateTargetElement(activeMessageId) : null;
       const all: Range[] = [];
       const active: Range[] = [];
       for (const root of document.querySelectorAll(`.${VLIST_CLASS_NAME}`)) {

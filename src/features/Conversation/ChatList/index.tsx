@@ -3,7 +3,15 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import type { ReactNode } from 'react';
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import { getMessageListCacheIdentity, isMessageListServerVerified } from '@/services/message/cache';
@@ -31,6 +39,14 @@ import {
   useConversationStore,
   useConversationStoreApi,
 } from '../store';
+import {
+  consumeSearchRevealHandoff,
+  isTopicSearchPaneActive,
+  subscribeSearchRevealHandoff,
+  subscribeTopicSearchPaneActive,
+} from '../utils/searchRevealHandoff';
+import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from '../WorkingSidebar/Search/highlightSheet';
+import { useConversationHighlight } from '../WorkingSidebar/Search/useConversationHighlight';
 import AgentSignalReceiptList from './components/AgentSignalReceiptList';
 import CompressedHistoryGap from './components/CompressedHistoryGap';
 import CompressedMemberRow from './components/CompressedMemberRow';
@@ -42,6 +58,7 @@ import { RefreshError } from './components/RefreshError';
 import VirtualizedList from './components/VirtualizedList';
 import { useAgentSignalReceipts } from './hooks/useAgentSignalReceipts';
 import { useDeepLinkBranchActivation } from './hooks/useDeepLinkBranchActivation';
+import { useDeepLinkCompressedBackfill } from './hooks/useDeepLinkCompressedBackfill';
 import { useDeepLinkHistoryBackfill } from './hooks/useDeepLinkHistoryBackfill';
 import { useForwardPagingFallback } from './hooks/useForwardPagingFallback';
 import { useInitialRevalidation } from './hooks/useInitialRevalidation';
@@ -359,7 +376,60 @@ const ChatListContent = memo<ChatListProps>(
     const messagesInit = useConversationStore(dataSelectors.messagesInit);
     const dbMessages = useConversationStore(dataSelectors.dbMessages);
     const loadEarlierMessages = useConversationStore((s) => s.loadEarlierMessages);
+    const loadCompressedGroupHistory = useConversationStore((s) => s.loadCompressedGroupHistory);
     const switchMessageBranch = useConversationStore((s) => s.switchMessageBranch);
+    // Track whether TopicSearchPane is actually active for this topic rather than
+    // reading global workingSidebarTab, which can remain 'search' from another topic.
+    const topicSearchPaneActive = useSyncExternalStore(
+      subscribeTopicSearchPaneActive,
+      () => isTopicSearchPaneActive(context.topicId ?? undefined),
+      () => false,
+    );
+    const [transientHighlight, setTransientHighlight] = useState<{
+      keyword: string;
+      messageId?: string;
+    }>();
+
+    // Consume message-jump handoffs so keywords stay highlighted without forcing
+    // the right sidebar open; Esc or switching topics clears the highlight.
+    useEffect(() => {
+      setTransientHighlight(undefined);
+      const topicId = context.topicId;
+      if (!topicId) return;
+
+      const consume = () => {
+        const handoff = consumeSearchRevealHandoff(topicId);
+        if (!handoff) return;
+        setTransientHighlight({ keyword: handoff.query, messageId: handoff.messageId });
+      };
+      consume();
+      return subscribeSearchRevealHandoff((updatedTopicId) => {
+        if (updatedTopicId === topicId) consume();
+      });
+    }, [context.topicId]);
+
+    useEffect(() => {
+      if (!transientHighlight) return;
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') setTransientHighlight(undefined);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [transientHighlight]);
+
+    useConversationHighlight({
+      activeMessageId: transientHighlight?.messageId,
+      enabled: Boolean(transientHighlight) && !topicSearchPaneActive,
+      keyword: transientHighlight?.keyword ?? '',
+    });
+
+    const isBackfillingCompressed = useDeepLinkCompressedBackfill({
+      compressedHistoryPages,
+      deepLink: messageDeepLink,
+      enabled: messagesInit && canPageCompressedHistory,
+      loadGroupHistory: loadCompressedGroupHistory,
+      messages: displayMessages,
+    });
     const deepLinkTargetLoaded = useDeepLinkBranchActivation({
       deepLink: messageDeepLink,
       messages: dbMessages,
@@ -371,8 +441,15 @@ const ChatListContent = memo<ChatListProps>(
       loadedCount: dbMessages.length,
       loadPage: loadEarlierMessages,
       ready: messagesInit && paging === 'backward',
-      resolved: !!resolvedMessageDeepLink || deepLinkTargetLoaded,
+      resolved: !!resolvedMessageDeepLink || deepLinkTargetLoaded || isBackfillingCompressed,
     });
+    const setRevealTarget = useConversationStore((s) => s.setRevealTarget);
+    const deepLinkId = resolvedMessageDeepLink?.id;
+    const deepLinkNavigationKey = resolvedMessageDeepLink?.navigationKey;
+    useEffect(() => {
+      if (!deepLinkId || isBackfillingCompressed) return;
+      setRevealTarget(deepLinkId);
+    }, [deepLinkId, deepLinkNavigationKey, isBackfillingCompressed, setRevealTarget]);
 
     // When topicId is null (new conversation), show welcome directly without waiting for fetch
     // because there's no server data to fetch - only local optimistic updates exist
@@ -480,7 +557,7 @@ const ChatListContent = memo<ChatListProps>(
                 headerSlot={headerSlot}
                 initialScrollPosition={initialScrollPosition}
                 itemContent={renderItem}
-                messageDeepLink={resolvedMessageDeepLink}
+                messageDeepLink={isBackfillingCompressed ? undefined : resolvedMessageDeepLink}
                 paging={paging}
                 printable={printable}
                 rememberReadingPosition={rememberReadingPosition}
@@ -493,6 +570,11 @@ const ChatListContent = memo<ChatListProps>(
 
     return (
       <Flexbox style={{ height: '100%', minHeight: 0, position: 'relative' }}>
+        {transientHighlight && !topicSearchPaneActive && (
+          <style href={'lobe-topic-search-highlight'} precedence={'default'}>
+            {TOPIC_SEARCH_HIGHLIGHT_SHEET}
+          </style>
+        )}
         {messageAuthorAgentIds.map((agentId) => (
           <MessageAuthorConfigLoader
             agentId={agentId}

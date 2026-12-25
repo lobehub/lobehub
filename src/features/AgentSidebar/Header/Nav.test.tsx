@@ -154,8 +154,11 @@ vi.mock('@/store/chat', () => ({
 }));
 
 vi.mock('@/store/global', () => ({
-  useGlobalStore: (selector: (state: { toggleCommandMenu: (open: boolean) => void }) => unknown) =>
-    selector({ toggleCommandMenu: toggleCommandMenuMock }),
+  useGlobalStore: (
+    selector: (state: {
+      toggleCommandMenu: (open: boolean, options?: { mode?: string; typeFilter?: string }) => void;
+    }) => unknown,
+  ) => selector({ toggleCommandMenu: toggleCommandMenuMock }),
 }));
 
 interface ServerConfigTestState {
@@ -299,7 +302,10 @@ describe('Agent sidebar header nav', () => {
     expect(screen.getAllByRole('button', { name: 'tab.search' })).toHaveLength(1);
     fireEvent.click(searchButton);
 
-    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true);
+    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true, {
+      mode: 'search',
+      typeFilter: 'topic',
+    });
   });
 
   // Web, mobile and the Windows app show the panel toggle in the header, which
@@ -315,7 +321,10 @@ describe('Agent sidebar header nav', () => {
     expect(searchButton).toHaveTextContent('tab.search');
     fireEvent.click(searchButton);
 
-    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true);
+    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true, {
+      mode: 'search',
+      typeFilter: 'topic',
+    });
   });
 
   it('keeps header search for members who cannot open the profile', () => {
