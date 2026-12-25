@@ -132,12 +132,6 @@ declare global {
       OIDC_ENABLE_API_SCOPES?: string;
       OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
       OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
-      /**
-       * Origin of the built-in OIDC issuer (`<origin>/oidc`), when it differs from APP_URL: e.g. a
-       * deployment whose sign-in pages live on another host that proxies `/oidc`. Defaults to
-       * APP_URL. The provider keeps answering on APP_URL as well.
-       */
-      OIDC_ISSUER_ORIGIN?: string;
       /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
       OIDC_SERVICE_TOKEN?: string;
       /**
@@ -243,7 +237,6 @@ export const getAuthConfig = () => {
       // Generic JWKS key for signing/verifying JWTs
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
-      OIDC_ISSUER_ORIGIN: z.string().url().optional(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
 
@@ -358,7 +351,6 @@ export const getAuthConfig = () => {
 
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
-      OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
 
