@@ -59,7 +59,20 @@ describe('uploadPictures', () => {
 
     const page = `<style media="all">.a{background:url('logo.png')}</style><p style='color:red;background:url("img/bg.webp")'>`;
     expect(await uploadPictures(page, folder, upload)).toBe(
-      `<style media="all">.a{background:url(file_logo)}</style><p style='color:red;background:url(file_bg)'>`,
+      `<style media="all">.a{background:url(file_logo)}</style><p style="color:red;background:url(file_bg)">`,
+    );
+  });
+
+  it('reads and keeps the characters HTML spells out', async () => {
+    fs.writeFileSync(path.join(folder, 'a&b.png'), 'x');
+    expect(
+      await uploadPictures(
+        '<img src="a&amp;b.png"><p style="font-family:&quot;Inter&quot;;background:url(&quot;logo.png&quot;)"><b style="font-family:&#39;Inter&#x27;">',
+        folder,
+        upload,
+      ),
+    ).toBe(
+      '<img src="file_ab"><p style="font-family:&quot;Inter&quot;;background:url(file_logo)"><b style="font-family:&#39;Inter&#x27;">',
     );
   });
 

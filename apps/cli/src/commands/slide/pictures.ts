@@ -15,6 +15,20 @@ const CSS_PICTURE =
 /** What a slide takes as it is (a file id, a reference inside the page) or refuses itself. */
 const NOT_LOCAL = /^(?:file_[\w-]+$|#|\/\/|[a-z][a-z\d+.-]+:|\{\{)/i;
 
+const ENTITIES: Record<string, string> = { amp: '&', apos: "'", gt: '>', lt: '<', quot: '"' };
+
+/** What an attribute says, with the characters HTML has to spell out in it. */
+const decodeAttribute = (value: string) =>
+  value.replaceAll(
+    /&(?:#(\d{1,6})|#x([\da-f]{1,5})|(amp|apos|gt|lt|quot));/gi,
+    (_, dec, hex, name) =>
+      name
+        ? ENTITIES[name.toLowerCase()]
+        : String.fromCodePoint(dec ? Number(dec) : Number.parseInt(hex, 16)),
+  );
+
+const encodeAttribute = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+
 /** Uploads one local picture and answers with its file id. */
 export type UploadPicture = (filePath: string) => Promise<string>;
 
@@ -55,10 +69,10 @@ const mapPictures = (text: string, markup: Markup, change: ChangePicture) =>
         if (open) return `${open}${mapCss(css, change)}${close}`;
         if (!tagName) return tag;
         return tag.replaceAll(ATTRIBUTE, (match, space, name, double, single, bare) => {
-          const value: string = double ?? single ?? bare ?? '';
+          const value = decodeAttribute(double ?? single ?? bare ?? '');
           if (name.toLowerCase() === 'style') {
-            const at = match.lastIndexOf(value);
-            return `${match.slice(0, at)}${mapCss(value, change)}${match.slice(at + value.length)}`;
+            const style = mapCss(value, change);
+            return style === value ? match : `${space}${name}="${encodeAttribute(style)}"`;
           }
           const isPicture = tagName.toLowerCase() === 'img' && name.toLowerCase() === 'src';
           const id = isPicture && change(value);
@@ -140,7 +154,7 @@ const LINKS = /<!--.*?-->|<link\b(?:[^"'>]|"[^"]*"|'[^']*')*>/gis;
 
 const attributeOf = (tag: string, wanted: string): string | undefined => {
   for (const [, , name, double, single, bare] of tag.matchAll(ATTRIBUTE)) {
-    if (name.toLowerCase() === wanted) return double ?? single ?? bare;
+    if (name.toLowerCase() === wanted) return decodeAttribute(double ?? single ?? bare ?? '');
   }
   return undefined;
 };
