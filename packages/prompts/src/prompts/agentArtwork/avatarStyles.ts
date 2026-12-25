@@ -32,7 +32,7 @@ export type AgentAvatarStyle = (typeof AGENT_AVATAR_STYLES)[number];
 interface AvatarStyleDirection {
   /** Used by avatars only; full bodies are cut out and need a keyable backdrop. */
   backdrop: string;
-  /** Replaces `medium` on a full body, where naming the support would draw it as a sheet behind the figure. */
+  /** Replaces `medium` on a full body, where the avatar wording lets the paper or leather leak into the cut-out. */
   fullBodyMedium?: string;
   medium: string;
 }
@@ -122,6 +122,8 @@ export const AVATAR_STYLE_DIRECTIONS: Record<AgentAvatarStyle, AvatarStyleDirect
   },
   'rubber-stamp': {
     backdrop: 'plain cream paper',
+    fullBodyMedium:
+      'a two-color rubber stamp print: deep blue and warm orange ink over a solid cream figure, every unprinted part of the face and clothes stays cream, hand-carved edges, slight misregistration, uneven ink pressure, bold simplified face',
     medium:
       'a two-color rubber stamp print: only deep blue and warm orange ink on cream paper, hand-carved edges, slight misregistration, uneven ink pressure, bold simplified face',
   },
