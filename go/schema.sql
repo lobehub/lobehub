@@ -1691,9 +1691,16 @@ CREATE TABLE "device_exec_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" text NOT NULL,
 	"device_id" varchar(64) NOT NULL,
+	"action" text DEFAULT 'exec' NOT NULL,
+	"working_directory" text,
 	"grantee_id" text NOT NULL,
 	"granted_by" text,
-	"status" text DEFAULT 'approved' NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"scope" text DEFAULT 'once' NOT NULL,
+	"agent_id" text,
+	"channel_id" text,
+	"operation_id" text,
+	"job_id" uuid,
 	"requested_command" text,
 	"request_context" jsonb,
 	"note" text,
@@ -5379,6 +5386,12 @@ ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_grantee_id_u
 
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_granted_by_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_job_id_channel_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."channel_jobs"("id") ON DELETE cascade ON UPDATE no action;
+
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "document_comment_mentions" ADD CONSTRAINT "document_comment_mentions_comment_id_document_comments_id_fk" FOREIGN KEY ("comment_id") REFERENCES "public"."document_comments"("id") ON DELETE cascade ON UPDATE no action;
@@ -7337,7 +7350,13 @@ CREATE INDEX "devices_workspace_visibility_idx" ON "devices" USING btree ("works
 
 CREATE INDEX "device_exec_grants_lookup_idx" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL;
 
-CREATE UNIQUE INDEX "device_exec_grants_pending_unique" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."status" = 'pending' AND "device_exec_grants"."revoked_at" IS NULL;
+CREATE UNIQUE INDEX "device_exec_grants_pending_run_unique" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id","action",coalesce("operation_id", ''),coalesce("job_id"::text, '')) WHERE "device_exec_grants"."status" = 'pending' AND "device_exec_grants"."revoked_at" IS NULL;
+
+CREATE INDEX "device_exec_grants_agent_id_idx" ON "device_exec_grants" USING btree ("agent_id") WHERE "device_exec_grants"."agent_id" is not null;
+
+CREATE INDEX "device_exec_grants_channel_id_idx" ON "device_exec_grants" USING btree ("channel_id") WHERE "device_exec_grants"."channel_id" is not null;
+
+CREATE INDEX "device_exec_grants_job_id_idx" ON "device_exec_grants" USING btree ("job_id") WHERE "device_exec_grants"."job_id" is not null;
 
 CREATE UNIQUE INDEX "document_comment_mentions_comment_id_mentioned_user_id_unique" ON "document_comment_mentions" USING btree ("comment_id","mentioned_user_id");
 
