@@ -125,6 +125,11 @@ export type ContactCard =
       name: string | null;
       /** Owner's display name, so the card can say whose Agent it is. */
       ownerName: string | null;
+      /**
+       * What the Agent does, shown under its name; null when it has no role beside its name.
+       * Absent on a card sent before the server stored it.
+       */
+      role?: string | null;
       /** The link share the recipient adds it through. */
       shareId: string;
       type: 'agent';
