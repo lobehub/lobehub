@@ -8,6 +8,7 @@ import AiHubMixProvider from './aihubmix';
 import AkashChatProvider from './akashchat';
 import AntGroupProvider from './antgroup';
 import AnthropicProvider from './anthropic';
+import AtlaraProvider from './atlara';
 import AzureProvider from './azure';
 import AzureAIProvider from './azureai';
 import BaichuanProvider from './baichuan';
@@ -241,6 +242,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   MagpieProvider,
   StreamLakeProvider,
   AntGroupProvider,
+  AtlaraProvider,
 ];
 
 // Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
@@ -334,6 +336,7 @@ export { default as AiHubMixProviderCard } from './aihubmix';
 export { default as AkashChatProviderCard } from './akashchat';
 export { default as AntGroupProviderCard } from './antgroup';
 export { default as AnthropicProviderCard } from './anthropic';
+export { default as AtlaraProviderCard } from './atlara';
 export { default as AzureProviderCard } from './azure';
 export { default as AzureAIProviderCard } from './azureai';
 export { default as BaichuanProviderCard } from './baichuan';
