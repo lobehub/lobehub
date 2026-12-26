@@ -3177,6 +3177,7 @@ table generations {
     user_id [name: 'generations_user_id_idx']
     generation_batch_id [name: 'generations_batch_id_idx']
     file_id [name: 'generations_file_id_idx']
+    async_task_id [name: 'generations_async_task_id_idx']
     workspace_id [name: 'generations_workspace_id_idx']
   }
 }
