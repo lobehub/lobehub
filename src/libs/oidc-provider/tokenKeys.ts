@@ -12,7 +12,7 @@ import {
 
 import { authEnv } from '@/envs/auth';
 
-import { oidcServiceClient } from './service';
+import { oidcServiceClient, tokenServiceTarget } from './service';
 import { TokenKeysUnavailableError } from './tokenKeysError';
 
 const isRsaSigningKey = (key: JWK): key is JWK_RSA_Public =>
@@ -147,7 +147,7 @@ const refreshServedKeys = () => {
  * Tries until it succeeds. The keys stay, so there is nothing to wait for later.
  */
 export const waitForVerificationKeys = async () => {
-  if (!authEnv.OIDC_SERVICE_URL) return;
+  if (!tokenServiceTarget()) return;
   for (;;) {
     refreshServedKeys();
     await loading;
@@ -190,10 +190,18 @@ const getServedKeys = async (token: string) => {
 
 /**
  * The keys to check a token with: those of the OIDC service in a deployment that has one, else
- * `JWKS_KEY`. Throws when there are none, which is not the fault of the token.
+ * `JWKS_KEY`. A deployment that has the service sign only internal tokens needs both, as the logins
+ * are its own. Throws when there are none, which is not the fault of the token.
  */
-export const getVerificationKeys = async (token: string) =>
-  authEnv.OIDC_SERVICE_URL ? getServedKeys(token) : getConfiguredKeys();
+export const getVerificationKeys = async (token: string) => {
+  if (authEnv.OIDC_SERVICE_URL) return getServedKeys(token);
+  if (!tokenServiceTarget()) return getConfiguredKeys();
+
+  const own = await getConfiguredKeys();
+  const { kid } = peek(token);
+  if (kid && own.some(({ keys }) => hasKey(keys, kid))) return own;
+  return [...own, ...(await getServedKeys(token))];
+};
 
 const isSignatureVerificationError = (error: unknown) =>
   typeof error === 'object' &&

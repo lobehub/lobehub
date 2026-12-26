@@ -18,7 +18,7 @@ vi.mock('@/business/server/internalRpc/services', async () => {
     businessRpcServices: [
       rpcService(ClientService, {
         callers: ['other'],
-        implementation: { setClientEnabled: async () => ({}) },
+        implementation: { setClientEnabled: async () => ({}) } as never,
       }),
     ],
   };

@@ -158,6 +158,12 @@ declare global {
        * way.
        */
       OIDC_SERVICE_URL?: string;
+      /**
+       * Internal address of the service for internal tokens only, `OIDC_SERVICE_URL` by default.
+       * With this one alone, the service signs them and tells their keys, while signing in stays
+       * with the provider built into this server and `JWKS_KEY`.
+       */
+      OIDC_TOKEN_SERVICE_URL?: string;
     }
   }
 }
@@ -256,6 +262,7 @@ export const getAuthConfig = () => {
       ENABLE_OIDC: z.boolean(),
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
+      OIDC_TOKEN_SERVICE_URL: z.string().url().optional(),
       OIDC_PUBLIC_URL: z.string().url().optional(),
       CONNECTOR_OAUTH_URL: z.url({ protocol: /^https$/ }).optional(),
 
@@ -372,6 +379,7 @@ export const getAuthConfig = () => {
       ENABLE_OIDC: !!(process.env.JWKS_KEY || process.env.OIDC_SERVICE_URL),
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
+      OIDC_TOKEN_SERVICE_URL: process.env.OIDC_TOKEN_SERVICE_URL || undefined,
       OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
       CONNECTOR_OAUTH_URL: process.env.CONNECTOR_OAUTH_URL || undefined,
 
