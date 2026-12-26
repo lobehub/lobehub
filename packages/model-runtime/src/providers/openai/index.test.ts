@@ -458,6 +458,33 @@ describe('LobeOpenAI', () => {
     });
   });
 
+  it('forwards max reasoning effort on structured Responses requests', async () => {
+    const create = instance['client'].responses.create as Mock;
+    create.mockResolvedValueOnce({ output_text: '{"count":3}' });
+
+    const result = await instance.generateObject({
+      messages: [{ content: 'Count the items', role: 'user' }],
+      model: 'gpt-6.2-astra',
+      reasoning_effort: 'max',
+      schema: {
+        name: 'count',
+        schema: {
+          additionalProperties: false,
+          properties: { count: { type: 'integer' } },
+          required: ['count'],
+          type: 'object',
+        },
+      },
+    });
+
+    expect(create.mock.calls[0][0]).toMatchObject({
+      model: 'gpt-6.2-astra',
+      reasoning: { effort: 'max' },
+      text: { format: { name: 'count', strict: true, type: 'json_schema' } },
+    });
+    expect(result).toEqual({ count: 3 });
+  });
+
   describe('responses.handlePayload', () => {
     it('should add web_search and prune legacy sampling params for GPT-5.6', async () => {
       const payload = {
