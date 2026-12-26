@@ -28,6 +28,44 @@ describe('OpenCode Go session headers', () => {
         }
 
         requests.push({ headers: new Headers(init?.headers), url: String(url) });
+        const parsedBody =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { stream?: boolean })
+            : undefined;
+        if (parsedBody?.stream) {
+          const chunk = {
+            choices: [
+              {
+                delta: {
+                  content: '{"ok":true}',
+                  role: 'assistant',
+                  tool_calls: [
+                    {
+                      function: { arguments: '{"ok":true}', name: 'result' },
+                      id: 'tool-1',
+                      index: 0,
+                      type: 'function',
+                    },
+                  ],
+                },
+                finish_reason: 'stop',
+                index: 0,
+              },
+            ],
+            id: 'test-response',
+            model: 'test',
+            object: 'chat.completion.chunk',
+            usage: {
+              completion_tokens: 1,
+              prompt_tokens: 1,
+              total_tokens: 2,
+            },
+          };
+          return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+            headers: { 'content-type': 'text/event-stream' },
+            status: 200,
+          });
+        }
         return Response.json({
           id: 'test-response',
           choices: [
