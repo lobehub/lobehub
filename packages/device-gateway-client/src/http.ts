@@ -102,7 +102,10 @@ export type GatewayDispatchTarget =
 
 export interface GatewayHttpClientOptions {
   gatewayUrl: string;
-  /** Extra headers for every request, e.g. one a proxy in front of the gateway looks for. */
+  /**
+   * Extra headers for every request, e.g. one a proxy in front of the gateway looks for.
+   * `Authorization` and `Content-Type` are the client's own and ignored here.
+   */
   headers?: Record<string, string>;
   /**
    * Which device clients can serve a request, sent to the gateway as
@@ -116,13 +119,18 @@ export interface GatewayHttpClientOptions {
 
 export class GatewayHttpClient {
   private gatewayUrl: string;
-  private headers?: Record<string, string>;
+  private headers: Record<string, string>;
   private resolveClientKinds?: GatewayHttpClientOptions['resolveClientKinds'];
   private serviceToken: string;
 
   constructor(options: GatewayHttpClientOptions) {
     this.gatewayUrl = options.gatewayUrl;
-    this.headers = options.headers;
+    // Header names are case-insensitive: `fetch` would join a second spelling with ours.
+    this.headers = Object.fromEntries(
+      Object.entries(options.headers ?? {}).filter(
+        ([name]) => !['authorization', 'content-type'].includes(name.toLowerCase()),
+      ),
+    );
     this.resolveClientKinds = options.resolveClientKinds;
     this.serviceToken = options.serviceToken;
   }

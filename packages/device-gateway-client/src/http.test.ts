@@ -51,24 +51,27 @@ describe('GatewayHttpClient', () => {
     return res;
   }
 
-  it('sends the configured headers on POST and bodyless calls without replacing the token', async () => {
-    client = new GatewayHttpClient({
-      gatewayUrl: 'https://gateway.test.com',
-      headers: { 'Authorization': 'Bearer other', 'x-proxy-pass': 'pass' },
-      serviceToken: 'test-service-token',
-    });
-    mockFetch({ json: vi.fn().mockResolvedValue({}), ok: true });
+  it.each(['Authorization', 'authorization'])(
+    'sends extra headers on every call but never %s',
+    async (name) => {
+      client = new GatewayHttpClient({
+        gatewayUrl: 'https://gateway.test.com',
+        headers: { [name]: 'Bearer other', 'x-proxy-pass': 'pass' },
+        serviceToken: 'test-service-token',
+      });
+      mockFetch({ json: vi.fn().mockResolvedValue({}), ok: true });
 
-    await client.queryDeviceStatus('user-1');
-    await client['request']('/api/device/tunnels', 'GET');
+      await client.queryDeviceStatus('user-1');
+      await client['request']('/api/device/tunnels', 'GET');
 
-    expect(fetch).toHaveBeenCalledTimes(2);
-    for (const [, init] of vi.mocked(fetch).mock.calls) {
-      const headers = new Headers(init?.headers);
-      expect(headers.get('x-proxy-pass')).toBe('pass');
-      expect(headers.get('authorization')).toBe('Bearer test-service-token');
-    }
-  });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      for (const [, init] of vi.mocked(fetch).mock.calls) {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-proxy-pass')).toBe('pass');
+        expect(headers.get('authorization')).toBe('Bearer test-service-token');
+      }
+    },
+  );
 
   describe('queryDeviceStatus', () => {
     it('should return device status on success', async () => {
