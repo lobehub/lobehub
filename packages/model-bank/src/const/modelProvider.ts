@@ -76,6 +76,7 @@ export enum ModelProvider {
   TencentCloud = 'tencentcloud',
   TogetherAI = 'togetherai',
   TypeSafe = 'typesafe',
+  UncensoredLabs = 'uncensoredlabs',
   Unsloth = 'unsloth',
   Upstage = 'upstage',
   V0 = 'v0',

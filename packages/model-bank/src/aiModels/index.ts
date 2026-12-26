@@ -77,6 +77,7 @@ import { default as taichu } from './taichu';
 import { default as tencentcloud } from './tencentcloud';
 import { default as togetherai } from './togetherai';
 import { typeSafeModels as typesafe } from './typesafe';
+import { default as uncensoredlabs } from './uncensoredlabs';
 import { default as unsloth } from './unsloth';
 import { default as upstage } from './upstage';
 import { default as v0 } from './v0';
@@ -195,6 +196,7 @@ const staticModelMap: ModelsMap = {
   tencentcloud,
   togetherai,
   typesafe,
+  uncensoredlabs,
   unsloth,
   upstage,
   v0,
@@ -339,6 +341,7 @@ export { default as taichu } from './taichu';
 export { default as tencentcloud } from './tencentcloud';
 export { default as togetherai } from './togetherai';
 export { typeSafeModels as typesafe } from './typesafe';
+export { default as uncensoredlabs } from './uncensoredlabs';
 export { default as unsloth } from './unsloth';
 export { default as upstage } from './upstage';
 export { default as v0 } from './v0';

@@ -78,6 +78,7 @@ import TaichuProvider from './taichu';
 import TencentcloudProvider from './tencentcloud';
 import TogetherAIProvider from './togetherai';
 import { TypeSafeProvider } from './typesafe';
+import UncensoredLabsProvider from './uncensoredlabs';
 import UnslothProvider from './unsloth';
 import UpstageProvider from './upstage';
 import V0Provider from './v0';
@@ -227,6 +228,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   Search1APIProvider,
   InfiniAIProvider,
   AkashChatProvider,
+  UncensoredLabsProvider,
   QiniuProvider,
   ReplicateProvider,
   NebiusProvider,
@@ -403,6 +405,7 @@ export { default as SuperGrokProviderCard } from './superGrok';
 export { default as TaichuProviderCard } from './taichu';
 export { default as TencentCloudProviderCard } from './tencentcloud';
 export { default as TogetherAIProviderCard } from './togetherai';
+export { default as UncensoredLabsProviderCard } from './uncensoredlabs';
 export { default as UnslothProviderCard } from './unsloth';
 export { default as UpstageProviderCard } from './upstage';
 export { default as V0ProviderCard } from './v0';
