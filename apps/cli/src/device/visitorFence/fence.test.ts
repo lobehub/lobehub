@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 
 import { describe, expect, it } from 'vitest';
 
-import { probeVisitorFence, visitorFenceLimits } from './fence';
+import { fetchesThroughProxy, probeVisitorFence, visitorFenceLimits } from './fence';
 import { visitorFenceSupervisor } from './supervisor';
 
 const GIB = 1024 ** 3;
@@ -24,6 +24,11 @@ describe('visitor fence', () => {
     if (error) return; // No Python here.
     expect(stderr).toBe('');
     expect(status).toBe(0);
+  });
+
+  it('needs a Node whose fetch follows the proxy', () => {
+    expect(['22.21.0', '24.0.0', '26.15.1'].every(fetchesThroughProxy)).toBe(true);
+    expect(['22.15.0', '22.20.0', '23.11.0'].some(fetchesThroughProxy)).toBe(false);
   });
 
   it('answers whether this machine can hold it, and only Linux can', async () => {

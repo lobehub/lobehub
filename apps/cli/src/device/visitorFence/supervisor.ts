@@ -20,8 +20,8 @@
  * stdin closes, so nothing outlives the CLI process that started it.
  *
  * Still possible from inside, on a path the visitor can already name: seeing
- * whether it exists (`stat`), and changing its times or giving it a mode that
- * keeps every access of the owner. Its content and any directory listing are
+ * whether it exists (`stat`), changing its times, and giving it a mode that keeps
+ * every access of the owner and lets nobody else write it (at most 755). Its content and any directory listing are
  * refused, and nothing outside the visitor's directory can be written.
  */
 export const visitorFenceSupervisor = String.raw`
@@ -121,8 +121,11 @@ def own_only(index): return [arg(index)] + one_of([0], errno.EPERM)
 def keep_owner_access(index):
     # A chmod names its target by path, which a filter cannot read, so it judges the mode: only
     # one that leaves the owner every access goes through, and no other is reported as done. It
-    # can then never take a file away from the machine's owner or from another visitor.
-    return [arg(index), (AND, 0, 0, 0o7700), (JEQ, 1, 0, 0o700)] + fail(0)
+    # can then never take a file away from the machine's owner or from another visitor. One that
+    # opens a file for others to write is refused: it exposes the file, and ssh ignores a key or
+    # a configuration others can write.
+    return [arg(index), (AND, 0, 0, 0o7722), (JEQ, 5, 0, 0o700), arg(index), (AND, 0, 0, 0o7700),
+            (JEQ, 0, 1, 0o700)] + fail(errno.EPERM) + fail(0)
 
 def seccomp_program(machine):
     audit, numbers = NUMBERS[machine]
@@ -258,6 +261,7 @@ def start_worker(policy, file_size):
         prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
         if os.getppid() == 1: os._exit(125)
         os.setsid()
+        os.umask(os.umask(0o022) | 0o022)
         null = os.open('/dev/null', os.O_RDWR)
         os.dup2(null, 0)
         os.dup2(null, 1)

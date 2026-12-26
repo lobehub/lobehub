@@ -115,12 +115,21 @@ export const cliLaunch = () => {
 };
 
 /**
+ * Whether the `fetch` of this Node follows `NODE_USE_ENV_PROXY`. Without it the tools that
+ * download, such as a skill, cannot leave the fence.
+ */
+export const fetchesThroughProxy = (version: string): boolean => {
+  const [major, minor] = version.split('.').map(Number);
+  return major >= 24 || (major === 22 && minor >= 21);
+};
+
+/**
  * Whether this machine can hold the fence. Runs the real rules once against a
  * file they must refuse, a socket, a port and a signal, so a kernel that takes
  * the rules without enforcing them does not pass.
  */
 export const probeVisitorFence = async (): Promise<boolean> => {
-  if (process.platform !== 'linux') return false;
+  if (process.platform !== 'linux' || !fetchesThroughProxy(process.versions.node)) return false;
   let scratch: string | undefined;
   try {
     scratch = await mkdtemp(path.join(os.tmpdir(), 'visitor-fence-'));

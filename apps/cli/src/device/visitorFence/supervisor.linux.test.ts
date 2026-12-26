@@ -1,6 +1,15 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -56,6 +65,15 @@ describe.runIf(supported)('visitor fence on this kernel', () => {
     );
     expect(await run('echo x > ../shared/a.txt')).not.toContain('exit 0');
     expect(readFileSync(path.join(home, 'shared/a.txt'), 'utf8')).toBe('shared');
+  });
+
+  it('cannot lock the owner out of a file, nor let others write it', async () => {
+    const other = path.join(home, 'other/b.txt');
+    chmodSync(other, 0o700);
+    const out = await run('chmod 000 ../other/b.txt; chmod 777 ../other/b.txt');
+    expect(out).not.toContain('exit 0');
+    expect(statSync(other).mode & 0o777).toBe(0o700);
+    expect(await run('echo "echo ran" > r.sh && chmod +x r.sh && ./r.sh')).toBe('ran\nexit 0\n');
   });
 
   it('opens nothing else, and connects to nothing but the proxy', async () => {
