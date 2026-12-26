@@ -2580,6 +2580,7 @@
   "shareModal.pdfErrorDescription": "An error occurred while generating the PDF, please try again",
   "shareModal.pdfGenerationError": "PDF generation failed",
   "shareModal.pdfReady": "PDF is ready",
+  "shareModal.pdfToolLoadError": "Some tool results could not be loaded. Retry or turn off “Tool messages” to export without them.",
   "shareModal.pdfUpdating": "Updating PDF with your changes…",
   "shareModal.popover.export": "Export",
   "shareModal.popover.exportFormats": "Image · Markdown · PDF · JSON",

@@ -4,8 +4,6 @@ import { DownloadIcon, RotateCwIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import InlineErrorText from '@/components/InlineErrorText';
-import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { densityVars } from '@/styles/densityVars';
 
 import ExportLayout from '../components/ExportLayout';
@@ -68,60 +66,57 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
 const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
   const [fieldValue, setFieldValue] = useState(DEFAULT_FIELD_VALUE);
-  const [downloadError, setDownloadError] = useState<InlineErrorState | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const { t } = useTranslation(['chat', 'common']);
 
-  const { downloadPdf, error, isEmpty, loading, messageCount, pdfData, regenerate } =
-    useSharePdfExport(fieldValue, message);
+  const {
+    downloadPdf,
+    error,
+    isDownloadReady,
+    isEmpty,
+    isIncomplete,
+    messageCount,
+    pdfData,
+    regenerate,
+  } = useSharePdfExport(fieldValue, message);
 
   const handleDownload = async () => {
-    setDownloadError(null);
+    setIsSaving(true);
     try {
-      await downloadPdf();
-      toast.success(t('shareModal.downloadSuccess'));
-    } catch (cause) {
-      setDownloadError(toInlineError(t('shareModal.downloadFailedRetry'), cause));
+      if (await downloadPdf()) toast.success(t('shareModal.downloadSuccess'));
+      else toast.error(t('shareModal.pdfToolLoadError'));
+    } catch {
+      toast.error(t('shareModal.downloadFailedRetry'));
     }
+    setIsSaving(false);
   };
 
-  const showError = error && !loading;
+  const showError = isIncomplete || error !== null;
 
   return (
     <ExportLayout
+      meta={[t('shareModal.meta.messages', { count: messageCount }), '.pdf'].join(' · ')}
+      toolbar={<TextOptions value={fieldValue} onChange={setFieldValue} />}
       actions={
         <Button
-          disabled={!pdfData || loading || !!error}
+          disabled={!isDownloadReady}
           icon={DownloadIcon}
+          loading={isSaving}
           variant={'primary'}
           onClick={handleDownload}
         >
           {t('shareModal.actions.download')}
         </Button>
       }
-      meta={
-        downloadError ? (
-          <InlineErrorText detail={downloadError.detail}>{downloadError.summary}</InlineErrorText>
-        ) : (
-          [t('shareModal.meta.messages', { count: messageCount }), '.pdf'].join(' · ')
-        )
-      }
       overlay={
-        loading &&
-        pdfData && (
+        pdfData &&
+        !isDownloadReady &&
+        !showError && (
           <div aria-live={'polite'} className={styles.updating} role={'status'}>
             <span className={styles.updatingSpinner} />
             {t('shareModal.pdfUpdating')}
           </div>
         )
-      }
-      toolbar={
-        <TextOptions
-          value={fieldValue}
-          onChange={(value) => {
-            setDownloadError(null);
-            setFieldValue(value);
-          }}
-        />
       }
     >
       {isEmpty ? (
@@ -132,14 +127,18 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
         <Center height={'100%'} paddingBlock={48}>
           <Flexbox align={'center'} gap={12} style={{ maxWidth: 360, textAlign: 'center' }}>
             <Text strong>{t('shareModal.pdfGenerationError')}</Text>
-            <Text type={'secondary'}>{t('shareModal.pdfErrorDescription')}</Text>
+            <Text type={'secondary'}>
+              {isIncomplete
+                ? t('shareModal.pdfToolLoadError')
+                : t('shareModal.pdfErrorDescription')}
+            </Text>
             <Button icon={RotateCwIcon} onClick={regenerate}>
               {t('retry', { ns: 'common' })}
             </Button>
           </Flexbox>
         </Center>
       ) : (
-        <PdfPreview pdfData={pdfData} />
+        <PdfPreview isUpdating={!isDownloadReady} pdfData={pdfData} />
       )}
     </ExportLayout>
   );

@@ -2580,6 +2580,7 @@
   "shareModal.pdfErrorDescription": "生成 PDF 时出错，请重试或联系支持",
   "shareModal.pdfGenerationError": "PDF 生成失败",
   "shareModal.pdfReady": "PDF 已准备就绪",
+  "shareModal.pdfToolLoadError": "部分工具结果无法加载。请重试，或关闭「工具消息」后导出其余内容。",
   "shareModal.pdfUpdating": "正在按你的设置更新 PDF…",
   "shareModal.popover.export": "导出",
   "shareModal.popover.exportFormats": "图片 · Markdown · PDF · JSON",

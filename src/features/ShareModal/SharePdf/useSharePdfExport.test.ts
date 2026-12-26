@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
+import { createElement, type PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type FieldType } from '../ShareText/type';
@@ -9,10 +11,10 @@ const shareData = vi.fn();
 
 vi.mock('./usePdfGeneration', () => ({
   usePdfGeneration: () => ({
+    cancelPdf: vi.fn(),
     downloadPdf: vi.fn(),
     error: null,
     generatePdf,
-    loading: false,
     pdfData: null,
   }),
 }));
@@ -33,6 +35,9 @@ const fields: FieldType = {
 
 const message = { content: 'hello', id: 'm1', role: 'user' };
 
+const wrapper = ({ children }: PropsWithChildren) =>
+  createElement(QueryClientProvider, { client: new QueryClient() }, children);
+
 describe('useSharePdfExport', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -51,7 +56,7 @@ describe('useSharePdfExport', () => {
       title: 'Topic',
     });
 
-    renderHook(() => useSharePdfExport(fields));
+    renderHook(() => useSharePdfExport(fields), { wrapper });
     act(() => {
       vi.advanceTimersByTime(600);
     });
@@ -69,7 +74,7 @@ describe('useSharePdfExport', () => {
       title: 'Topic',
     });
 
-    const { result } = renderHook(() => useSharePdfExport(fields));
+    const { result } = renderHook(() => useSharePdfExport(fields), { wrapper });
     act(() => {
       vi.advanceTimersByTime(600);
     });
@@ -86,7 +91,7 @@ describe('useSharePdfExport', () => {
       title: 'Topic',
     });
 
-    const { rerender } = renderHook(() => useSharePdfExport(fields));
+    const { rerender } = renderHook(() => useSharePdfExport(fields), { wrapper });
     act(() => {
       vi.advanceTimersByTime(200);
     });
