@@ -74,6 +74,7 @@ import StepfunProvider from './stepfun';
 import StraicoProvider from './straico';
 import StreamLakeProvider from './streamlake';
 import SuperGrokProvider from './superGrok';
+import Synap402Provider from './synap402';
 import TaichuProvider from './taichu';
 import TencentcloudProvider from './tencentcloud';
 import TogetherAIProvider from './togetherai';
@@ -241,6 +242,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   MagpieProvider,
   StreamLakeProvider,
   AntGroupProvider,
+  Synap402Provider,
 ];
 
 // Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
@@ -400,6 +402,7 @@ export { default as StepfunProviderCard } from './stepfun';
 export { default as StraicoProviderCard } from './straico';
 export { default as StreamLakeProviderCard } from './streamlake';
 export { default as SuperGrokProviderCard } from './superGrok';
+export { default as Synap402ProviderCard } from './synap402';
 export { default as TaichuProviderCard } from './taichu';
 export { default as TencentCloudProviderCard } from './tencentcloud';
 export { default as TogetherAIProviderCard } from './togetherai';
