@@ -19,6 +19,8 @@ type variables struct {
 	values object
 	// lenient leaves a date that cannot be written empty.
 	lenient bool
+	// filled collects the names that were looked up. It may be nil.
+	filled map[string]bool
 }
 
 var fixedVariables = map[string]string{
@@ -143,6 +145,9 @@ func (v *variables) fill(s string) string {
 		}
 		values := map[string]string{}
 		for _, token := range tokens {
+			if v.filled != nil {
+				v.filled[token.key] = true
+			}
 			value, throws := v.get(token.key)
 			if _, dated := timeLayouts[token.key]; throws && v.lenient && (dated || token.key == "iso") {
 				value, throws = "", false

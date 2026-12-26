@@ -16,9 +16,12 @@ fi
 out=${3:-$testdata/contexts.jsonl.gz}
 # Not in one pipe, which would hide a failure.
 tsx loop/scripts/record-contexts.mts "${1:-601}" "${2:-100}" > "$out.tmp"
-# Some whose size is where trimming starts, which is rare otherwise.
+# Some whose size is where trimming starts, which is rare otherwise, and some
+# that go on with their messages in memory.
 if [ "$#" -lt 3 ]; then
   tsx loop/scripts/record-contexts.mts "${1:-601}" 12 edge >> "$out.tmp"
+  tsx loop/scripts/record-contexts.mts "${1:-601}" 20 memory >> "$out.tmp"
+  tsx loop/scripts/record-contexts.mts "${1:-601}" 8 memory long >> "$out.tmp"
 fi
 gzip -9n < "$out.tmp" > "$out"
 rm "$out.tmp"

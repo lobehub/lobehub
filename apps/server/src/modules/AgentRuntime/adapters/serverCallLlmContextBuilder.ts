@@ -34,7 +34,7 @@ import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering'
 import { createServerContextFactProviders } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
-import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
+import { mayHaveRunContext, readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   loadContextReplays,
   logContextLoss,
@@ -115,14 +115,7 @@ const resolveAdditionalContexts = async (
   state: AgentState,
   llmPayload: BuildServerCallLlmContextInput['llmPayload'],
 ) => {
-  // Only API runs can be handed a context: a run started with one, or the
-  // continuation of one (resolving an intervention starts a new run, which may
-  // inherit it from the run it continues). Other runs never pay the read.
-  const mayHaveRunContext =
-    state.additionalContexts !== undefined ||
-    state.origin?.trigger === RequestTrigger.Api ||
-    state.origin?.continuation !== undefined;
-  const runContexts = mayHaveRunContext
+  const runContexts = mayHaveRunContext(state)
     ? ((await readRunAdditionalContexts(operationId, state)) ?? [])
     : [];
   const stepContexts = llmPayload.additionalContexts ?? [];

@@ -4,11 +4,12 @@
  * line is one request; the snapshot of a step is part of the next one's input.
  * Lines with a "helper" are calls of the functions around the engine.
  *
- *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] > contexts.jsonl
+ *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] > contexts.jsonl
  *
  * With "full" every stage's messages are written instead of their digest, and
  * the result. "long" and "flood" record only histories that need trimming,
- * "edge" those whose size is close to where trimming starts.
+ * "edge" those whose size is close to where trimming starts. With "memory" a
+ * message is not stored, and the steps have the form they have in memory then.
  */
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -173,7 +174,17 @@ const withDates = (value: Any, key = ''): Any => {
   return value;
 };
 
+/** What a run goes on with while it does not read its rows again. */
+const inMemory = (message: Any): Any => {
+  const { content, id, plugin, pluginState, reasoning, role, tool_call_id, tools } = message;
+  if (role === 'tool') return { content, id, ...(plugin && { plugin: { ...plugin, id: tool_call_id } }), pluginState, role, tool_call_id };
+  if (role !== 'assistant') return message;
+  const calls = tools?.map((tool: Any) => ({ function: { arguments: tool.arguments, name: [tool.identifier, tool.apiName, tool.type].filter(Boolean).join('____') }, id: tool.id, type: 'function' }));
+  return { content, id, model: 'gpt-5.5', provider: 'openai', reasoning, role, tool_calls: calls };
+};
+
 const conversation = async (cases: Cases, name: string) => {
+  const memory = modes.includes('memory');
   const long = modes.includes('long') || cases.chance(0.12);
   const replay = cases.chance(0.6);
   cases.webby = cases.chance(0.3);
@@ -198,6 +209,7 @@ const conversation = async (cases: Cases, name: string) => {
   }
   // What the size of the results needs to matter.
   if (messages.length > 500) input = { ...input, enableAgentMode: undefined, enableHistoryCount: undefined, enableStaleToolResultTrim: undefined };
+  if (memory) messages.push({ content: 'Speak next.', role: 'user' });
   const snapshots: Record<string, Any> = {};
   const revoked = new Set<string>();
   let resetHistory = false;
@@ -258,7 +270,8 @@ const conversation = async (cases: Cases, name: string) => {
     }
 
     // What happens until the next request.
-    messages = [...messages, ...cases.turn(group, size, invocationId, messages.at(-1)?.id, tools && cases.chance(0.7) ? tools.activate() : undefined)];
+    const next = cases.turn(group, size, invocationId, messages.at(-1)?.id, tools && cases.chance(0.7) ? tools.activate() : undefined);
+    messages = [...messages, ...(memory ? next.map(inMemory) : next)];
     const last = messages.findLast((message) => message.plugin?.apiName === 'activateTools');
     if (tools && last && !activated.some((step) => step.afterToolCallId === last.tool_call_id))
       activated.push(...(last.pluginState?.activatedTools ?? []).map((tool: Any) => ({ identifier: normalizeBuiltinToolIdentifier(tool.identifier) })).filter((tool: Any) => !activated.some((step) => step.id === tool.identifier)).map((tool: Any) => ({ afterToolCallId: cases.chance(0.95) ? last.tool_call_id : undefined, id: tool.identifier })));

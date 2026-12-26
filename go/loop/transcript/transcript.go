@@ -145,11 +145,15 @@ func (t *Transcript) Messages() []any {
 			continue
 		}
 		if from == 0 && len(out) > 0 && continues(obj(out[len(out)-1]), obj(chain[0])) {
-			last := obj(out[len(out)-1])
-			out[len(out)-1] = group(answerOf(last), slices.Concat(list(last.Get("children")), blocks(chain)))
-		} else {
+			last, steps := obj(out[len(out)-1]), stepsOf(out[len(out)-1], chain)
+			if steps > 0 {
+				out[len(out)-1] = group(answerOf(last), slices.Concat(attached(list(last.Get("children")), chain[:steps]), blocks(chain[:steps])))
+			}
+			chain = chain[steps:]
+		}
+		if len(chain) > 0 {
 			// The history can end with the first steps of the same answer.
-			for from == 0 && len(out) > 0 && obj(out[len(out)-1]).Get("role") == "assistant" && id(out[len(out)-1]) == obj(chain[0]).Get("parentId") {
+			for from == 0 && len(out) > 0 && obj(out[len(out)-1]).Get("role") == "assistant" && stepsOf(out[len(out)-1], chain) == len(chain) && id(out[len(out)-1]) == obj(chain[0]).Get("parentId") {
 				chain, out = slices.Concat(out[len(out)-1:], chain), out[:len(out)-1]
 			}
 			asked := slices.ContainsFunc(out, func(m any) bool {
@@ -243,6 +247,19 @@ func answerOf(group *js.Object) *js.Object {
 	return answer
 }
 
+// stepsOf is the number of rows that belong to an answer: all of them, or those
+// before the first answer of another agent, such as another member of a group.
+// Only answers tell; a result is of the answer that asked for it.
+func stepsOf(answer any, rows []any) int {
+	next := slices.IndexFunc(rows, func(r any) bool {
+		return obj(r).Get("role") == "assistant" && js.Coalesce(obj(r).Get("agentId"), nil) != js.Coalesce(obj(answer).Get("agentId"), nil)
+	})
+	if next < 0 {
+		return len(rows)
+	}
+	return next
+}
+
 // continues reports whether a row goes on with the group that ends the history,
 // as after an approval.
 func continues(last, row *js.Object) bool {
@@ -283,13 +300,36 @@ func grouped(chain []any, asked bool) []any {
 	return append(out, group(obj(chain[alone]), blocks(chain[alone:])))
 }
 
-func blocks(chain []any) []any {
+// resultsOf finds the results among rows by their answer and call.
+func resultsOf(rows []any) map[[2]any]*js.Object {
 	results := map[[2]any]*js.Object{}
-	for _, r := range chain {
+	for _, r := range rows {
 		if row := obj(r); row.Get("role") == "tool" {
 			results[[2]any{row.Get("parentId"), row.Get("tool_call_id")}] = row
 		}
 	}
+	return results
+}
+
+// attached are the steps of the history with the results that came since.
+func attached(steps, rows []any) []any {
+	results := resultsOf(rows)
+	steps = slices.Clone(steps)
+	for i, s := range steps {
+		tools := list(obj(s).Get("tools"))
+		for k, tool := range tools {
+			if row := results[[2]any{id(s), id(tool)}]; row != nil {
+				tools = slices.Clone(tools)
+				tools[k] = answered(obj(tool), row)
+				steps[i] = obj(s).With("tools", tools)
+			}
+		}
+	}
+	return steps
+}
+
+func blocks(chain []any) []any {
+	results := resultsOf(chain)
 	var out []any
 	for _, r := range chain {
 		answer := obj(r)

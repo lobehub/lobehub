@@ -124,8 +124,11 @@ vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
   },
 }));
 
-/** How often an engine looked at the sandbox, and how often Go had the host look, or list all anew. */
-const looked = vi.hoisted(() => ({ asked: 0, relisted: 0, sandbox: 0 }));
+/**
+ * How often an engine looked at the sandbox, and how often Go had the host look
+ * at it, list all anew, or find out what else the request shows.
+ */
+const looked = vi.hoisted(() => ({ asked: 0, relisted: 0, sandbox: 0, shown: 0 }));
 vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', async (original) => {
   const module = await original<typeof SandboxContext>();
   return {
@@ -160,7 +163,10 @@ vi.mock('./look', async (original) => {
     contextLooker: (db: LobeChatDatabase): ReturnType<typeof contextLooker> => {
       const look = contextLooker(db);
       return async (turn, deployment) => {
-        looked[turn.look.relist ? 'relisted' : 'asked'] += 1;
+        const { facts, relist } = turn.look;
+        if (facts) looked.shown += 1;
+        if (relist) looked.relisted += 1;
+        else if (!facts) looked.asked += 1;
         return look(turn, deployment);
       };
     },
@@ -268,7 +274,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     const prepared = await scenario.prepare?.();
 
     vendor.plan(scenario.replies);
-    Object.assign(looked, { asked: 0, relisted: 0, sandbox: 0 });
+    Object.assign(looked, { asked: 0, relisted: 0, sandbox: 0, shown: 0 });
     const ids = { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') };
     const sends = [
       { clientIds: ids, ...scenario.send, ...prepared },
@@ -335,6 +341,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
         .flatMap(({ calls = [] }) => calls)
         .filter(({ name }) => name.startsWith('lobe-local-system____')).length,
       looked: { ...looked },
+      showing: scenario.showing,
       summaries: scenario.summaries ?? 0,
       requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
     };
@@ -361,8 +368,12 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       );
     expect(actual).toEqual({ ...expected, looked: actual.looked });
     // What the previous engine does not look at costs no question either.
-    expect(actual.looked.sandbox).toBe(expected.looked.sandbox);
+    const late = expected.showing === 'late' ? 1 : 0;
+    expect(actual.looked.sandbox - late).toBe(expected.looked.sandbox);
     if (expected.looked.sandbox === 0) expect(actual.looked.asked).toBe(0);
+    // Nobody asks for what the model does not see.
+    if (expected.showing) expect(actual.looked.shown).toBeGreaterThan(0);
+    else expect(actual.looked.shown).toBe(0);
     // Only a summary that a turn itself makes replaces what was listed.
     expect(actual.looked.relisted).toBe(expected.summaries);
     // The engine calls the device itself, once for each call of the model.

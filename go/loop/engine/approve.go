@@ -188,6 +188,7 @@ func (t *turn) newRun() {
 	t.Step, t.Begun, t.Guard, t.Forced, t.Unresolved, t.Summarized, t.Before = 0, false, nil, "", 0, false, t.Progress.Cost
 	t.Track = tracking{Reported: t.Track.Reported}
 	t.Fresh = true
+	t.reread()
 }
 
 func (t *turn) decisionMark(d *loopv1.Decision, status string) object {

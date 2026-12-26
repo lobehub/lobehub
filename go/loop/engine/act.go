@@ -237,6 +237,7 @@ func (t *turn) refuse(s *step) {
 		result, row := rules.RefusedResult(one, call)
 		at := t.newPlace(call)
 		rows = append(rows, t.openRow(at, call, row))
+		t.remember(js.Obj("content", result.Get("content"), "id", at.Row, "role", "tool", "tool_call_id", call.Get("id")))
 		r.Next = at.Row
 		t.countTool(call, 0, false, 0)
 		t.ran(call, result, nil)
@@ -267,6 +268,9 @@ func (t *turn) noteReply(s *step) {
 	if content, ok := rules.NotedReply(reply, s.Note); ok {
 		next.Set("content", content)
 		change.Content = &content
+		if t.memory != nil {
+			t.remember(t.memory.Find(t.Round.Answer).With("content", content))
+		}
 	}
 	t.put(next)
 	if n := len(t.writes); n > 0 && t.writes[n-1].Answer != nil && t.writes[n-1].Answer.ID == change.ID {

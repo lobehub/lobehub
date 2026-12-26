@@ -43,7 +43,7 @@ import type { RunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { ReadContextSnapshots } from '@/server/services/contextReplay';
 
-import { hydrateConversation } from './conversation';
+import { hydrateConversation, storedMessages } from './conversation';
 
 export interface RunSource {
   agent: RunAgent;
@@ -67,6 +67,8 @@ export interface CollectedRun {
   sandbox?: SandboxContextSnapshot;
   /** What the previous engine would start its first step with. */
   state: AgentState;
+  /** See `storedMessages`. */
+  stored?: Awaited<ReturnType<typeof storedMessages>>;
   tooling: ServerCallLlmTooling;
 }
 
@@ -237,5 +239,14 @@ export async function collectContext(
     model: executionModel,
     provider,
   };
-  return { built, executionFacts: executionFacts || undefined, sandbox, state, tooling };
+  const stored =
+    origin?.userId && (await storedMessages({ db, messageModel, userId: origin.userId }, state));
+  return {
+    built,
+    executionFacts: executionFacts || undefined,
+    sandbox,
+    state,
+    stored: stored || undefined,
+    tooling,
+  };
 }

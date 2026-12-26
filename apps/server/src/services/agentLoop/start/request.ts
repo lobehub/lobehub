@@ -248,7 +248,8 @@ export async function buildPlan({
   run,
 }: Omit<ContextRequest, 'snapshots'>): Promise<Plan> {
   const { state } = run;
-  const [{ input, ...materials }, route, compression] = await Promise.all([
+  // Only the start has the conversation.
+  const [{ input, storedMessages: _stored, ...materials }, route, compression] = await Promise.all([
     materialsOf({ db, deployment, hookTypes, run }),
     routeOf(db, state, mainModel(run)),
     compressionOf(db, state),

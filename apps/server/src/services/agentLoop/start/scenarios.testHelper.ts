@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
 import { CompressionRepository } from '@/database/repositories/compression';
 import {
+  agentOperations,
   agents,
   agentsFiles,
   agentShares,
@@ -22,11 +23,13 @@ import {
   threads,
   topics,
   users,
+  userSettings,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { AiAgentService } from '@/server/services/aiAgent';
 import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { redisService } from '@/server/services/redis';
 
 import type { openVendor, Reply } from './vendor.testHelper';
 
@@ -54,6 +57,12 @@ export interface Scenario {
   replies: Reply[];
   send?: Partial<InternalExecAgentParams>;
   service?: ConstructorParameters<typeof AiAgentService>[2];
+  /**
+   * Set when requests show something that can change without a call. It is late
+   * when a result brings the first placeholder: the engine finds it in a request
+   * it built already, and asks a second time.
+   */
+  showing?: boolean | 'late';
   /** How many summaries of the history the turns make. */
   summaries?: number;
 }
@@ -272,12 +281,45 @@ const summarized = async (place: Place) => {
   });
 };
 
-/** A document that the prompt only names. */
-const write = ({ agentId, db, userId }: Place, name: string) =>
+/** A document that the prompt only names. The list begins with the latest one. */
+const write = ({ agentId, db, userId }: Place, name: string, minutes = 0) =>
   new AgentDocumentModel(db, userId).create(agentId, name, 'Notes', {
-    ...dates,
+    createdAt: now,
     policyLoad: PolicyLoad.PROGRESSIVE,
+    updatedAt: new Date(now.getTime() + minutes * 60_000),
   });
+
+const rename = ({ db, topicId }: Place, title: string) =>
+  db.update(topics).set({ title }).where(eq(topics.id, topicId));
+
+const speak = async ({ db, userId }: Place, responseLanguage: string) => {
+  const general = { responseLanguage };
+  await db
+    .insert(userSettings)
+    .values({ general, id: userId })
+    .onConflictDoUpdate({ set: { general }, target: userSettings.id });
+};
+
+/** Another topic, which a message of this one refers to. */
+const say = async ({ agentId, db, id, userId }: Place, content: string, minutes = 0) => {
+  const topicId = id('tpc_numbers');
+  const time = new Date(now.getTime() + minutes * 60_000);
+  await db
+    .insert(topics)
+    .values({ ...dates, agentId, id: topicId, title: 'Numbers', userId })
+    .onConflictDoNothing();
+  await db.insert(messages).values({
+    agentId,
+    content,
+    createdAt: time,
+    id: id(`msg_numbers_${minutes}`),
+    role: 'user',
+    topicId,
+    updatedAt: time,
+    userId,
+  });
+  return `See <refer_topic name="Numbers" id="${topicId}" />. How much is 6 times 7?`;
+};
 
 /** More than a request may have before older messages are summarized. */
 const tooLong = { text: 'far away '.repeat(50_000), tokens: 100_000 };
@@ -333,6 +375,7 @@ export const basics: Record<string, (place: Place) => Scenario> = {
       calculate('call_3'),
       answer,
     ],
+    showing: 'late',
   }),
   'a tool call after earlier messages': (place) => ({
     prepare: () => earlier(place),
@@ -358,7 +401,7 @@ export const basics: Record<string, (place: Place) => Scenario> = {
 
 /** The agent leads a group of helpers and asks them to speak, one after the other. */
 const speakingMembers =
-  (...members: { replies: Reply[]; role: string }[]) =>
+  (...members: { agent?: Partial<typeof agents.$inferInsert>; replies: Reply[]; role: string }[]) =>
   (place: Place): Scenario => {
     const { agentId, db, id, topicId, userId } = place;
     const groupId = id('cg_parity');
@@ -375,8 +418,9 @@ const speakingMembers =
           role: 'supervisor',
           userId,
         });
-        for (const [index, { role }] of members.entries()) {
+        for (const [index, { agent, role }] of members.entries()) {
           await db.insert(agents).values({
+            ...agent,
             id: memberId(index),
             model,
             provider,
@@ -404,8 +448,46 @@ const speakingMembers =
         answer,
       ],
       send: { appContext: { groupId, topicId } },
+      // Everyone sees the list of agents.
+      showing: true,
     };
   };
+
+/** Agent mode, with no more of the history than this. */
+const limited = (historyCount: number) => ({
+  chatConfig: { ...agentMode.chatConfig, enableHistoryCount: true, historyCount },
+});
+const calculateTwice = (id: string): Reply => ({
+  calls: ['6 * 7', '7 * 6'].map((expression, index) => ({
+    args: { expression },
+    id: `${id}_${index}`,
+    name: 'builtin-calculator____calculate',
+  })),
+});
+/** The run is told what to do with a message that is not stored. */
+const instructed = (place: Place, historyCount: number, replies: Reply[]): Scenario => ({
+  agent: limited(historyCount),
+  prepare: () => earlier(place),
+  replies,
+  send: {
+    ephemeralUserMessage: 'Compute it step by step.',
+    parentMessageId: place.id('msg_6'),
+    prompt: 'Compute it step by step.',
+    suppressUserMessage: true,
+  },
+});
+const byOneTool = [
+  activate('call_0', 'builtin-calculator'),
+  calculate('call_1'),
+  calculate('call_2'),
+  answer,
+];
+const byTwoTools = [
+  activate('call_0', 'builtin-calculator'),
+  calculateTwice('call_1'),
+  calculate('call_2'),
+  answer,
+];
 
 /** What a conversation can be made of. */
 export const scenarios: Record<string, (place: Place) => Scenario> = {
@@ -439,7 +521,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
         ...calculate('call_0'),
         meanwhile: async () => {
           await upload(place, 'second.png');
-          await write(place, 'second.md');
+          await write(place, 'second.md', 1);
         },
       },
       calculate('call_1'),
@@ -515,6 +597,21 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     { replies: [{ text: 'I say 42.' }], role: 'You are good with numbers.' },
     { replies: [{ text: 'I say 6 times 7.' }], role: 'You check what others say.' },
   ),
+  'a group and a member that takes less than its history': speakingMembers({
+    agent: limited(5),
+    replies: byOneTool,
+    role: 'You are good with numbers.',
+  }),
+  'a group and a member that uses two tools at once': speakingMembers({
+    agent: limited(5),
+    replies: byTwoTools,
+    role: 'You are good with numbers.',
+  }),
+  'an instruction that is not stored': (place) => instructed(place, 8, byOneTool),
+  'an instruction that is not stored, until the history leaves it out': (place) =>
+    instructed(place, 2, byOneTool),
+  'an instruction that is not stored, until a step uses two tools': (place) =>
+    instructed(place, 5, byTwoTools),
   'a history longer than the agent takes': (place) => ({
     agent: { chatConfig: { enableHistoryCount: true, historyCount: 2 } },
     prepare: () => earlier(place),
@@ -539,6 +636,18 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       answer,
     ],
     next: { prompt: 'And 7 times 6?' },
+  }),
+  'a sandbox that gets files after an instruction that is not stored': (place) => ({
+    ...instructed(place, 8, [
+      { ...calculate('call_0'), meanwhile: () => upload(place, 'second.png') },
+      { ...calculateTwice('call_1'), meanwhile: () => upload(place, 'third.png') },
+      answer,
+    ]),
+    agent: sandboxed,
+    prepare: async () => {
+      await earlier(place);
+      await upload(place, 'first.png');
+    },
   }),
   'a sandbox that gets files while the engine refuses a call': (place) => ({
     agent: sandboxed,
@@ -724,6 +833,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       },
       answer,
     ],
+    showing: true,
   }),
   'documents of the agent': ({ agentId, db, userId }) => ({
     agent: agentMode,
@@ -739,6 +849,7 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       });
     },
     replies: calculation,
+    showing: true,
   }),
   'documents and skills from before the history became too long': (place) => ({
     agent: { ...agentMode, plugins: ['multiply', 'builtin-calculator'] },
@@ -749,16 +860,156 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       {
         ...answer,
         meanwhile: async () => {
-          await write(place, 'second.md');
+          await write(place, 'second.md', 1);
           await addSkill(place);
         },
       },
-      { ...calculate('call_0'), ...tooLong, meanwhile: () => write(place, 'third.md') },
+      { ...calculate('call_0'), ...tooLong, meanwhile: () => write(place, 'third.md', 2) },
       { text: 'They calculated.' },
       calculate('call_1'),
       answer,
     ],
     summaries: 1,
+  }),
+  // The engine refuses the calls of these itself, so the server never hears of
+  // them. What changed meanwhile is told to the model all the same.
+  'a title that changes, in the instructions of the agent': (place) => ({
+    agent: { ...agentMode, systemRole: 'You help with {{topic_title}}, {{username}}.' },
+    replies: [{ ...calculate('call_0'), meanwhile: () => rename(place, 'Products') }, answer],
+    showing: true,
+  }),
+  'a title that changes, in a skill the model activated': (place) => ({
+    agent: { ...agentMode, plugins: ['lobehub'] },
+    replies: [
+      {
+        ...call('call_0', 'builtin-skills____activateSkill', { name: 'lobehub' }),
+        meanwhile: () => rename(place, 'Products'),
+      },
+      { ...calculate('call_1'), meanwhile: () => rename(place, 'Numbers') },
+      answer,
+    ],
+    showing: 'late',
+  }),
+  'a title that changes, which the model does not see': (place) => ({
+    agent: agentMode,
+    replies: [{ ...calculate('call_0'), meanwhile: () => rename(place, 'Products') }, answer],
+  }),
+  'a language that changes': (place) => ({
+    agent: { ...agentMode, systemRole: 'Answer in {{language}}, {{locale}}.' },
+    prepare: () => speak(place, 'de-DE'),
+    replies: [{ ...calculate('call_0'), meanwhile: () => speak(place, 'fr-FR') }, answer],
+    showing: true,
+  }),
+  'a language that changes, which only the settings of the request tell': (place) => ({
+    agent: agentMode,
+    prepare: () => speak(place, 'de-DE'),
+    replies: [{ ...calculate('call_0'), meanwhile: () => speak(place, 'fr-FR') }, answer],
+    showing: true,
+  }),
+  'a context that the caller of the run replaces': ({ db, topicId }) => {
+    const page = (text: string) => ({
+      content: { text, type: 'text' as const },
+      placement: 'virtual_tail' as const,
+      wrapper: { tag: 'page' },
+    });
+    return {
+      agent: agentMode,
+      replies: [
+        {
+          ...calculate('call_0'),
+          meanwhile: async () => {
+            const [{ id }] = await db
+              .select({ id: agentOperations.id })
+              .from(agentOperations)
+              .where(eq(agentOperations.topicId, topicId));
+            await redisService.agentRunContext.set(id, [page('The page shows 6 x 8.')]);
+          },
+        },
+        answer,
+      ],
+      send: { additionalContexts: [page('The page shows 6 x 7.')], trigger: RequestTrigger.Api },
+      showing: true,
+    };
+  },
+  'a topic referred to that goes on': (place) => ({
+    agent: agentMode,
+    prepare: async () => ({ prompt: await say(place, 'I like 6.') }),
+    replies: [
+      {
+        ...calculate('call_0'),
+        meanwhile: () => say(place, 'And 7.', 1).then(() => {}),
+      },
+      answer,
+    ],
+    showing: true,
+  }),
+  'a topic that a later message refers to': (place) => ({
+    agent: agentMode,
+    replies: [
+      {
+        ...calculate('call_0'),
+        meanwhile: async () => interrupt(place, await say(place, 'I like 6.')),
+      },
+      answer,
+    ],
+    showing: true,
+  }),
+  'a document in the prompt that changes': (place) => {
+    const { agentId, db, userId } = place;
+    const model = new AgentDocumentModel(db, userId);
+    let id: string;
+    return {
+      agent: agentMode,
+      prepare: async () => {
+        const policyLoad = PolicyLoad.ALWAYS;
+        ({ id } = await model.create(agentId, 'rules.md', 'Be brief.', { ...dates, policyLoad }));
+      },
+      replies: [
+        {
+          ...calculate('call_0'),
+          meanwhile: () => model.update(id, { content: 'Be exact.' }).then(() => {}),
+        },
+        answer,
+      ],
+      showing: true,
+    };
+  },
+  'a document that is gone after the model read it': (place) => {
+    const { db, userId } = place;
+    const model = new AgentDocumentModel(db, userId);
+    let id: string;
+    return {
+      agent: agentMode,
+      prepare: async () => {
+        ({ id } = await write(place, 'notes.md'));
+        const tool = {
+          apiName: 'readDocument',
+          arguments: JSON.stringify({ id }),
+          id: 'call_old',
+          identifier: 'lobe-agent-documents',
+        };
+        await past(place, [
+          { content: 'What do the notes say?', role: 'user' },
+          { content: '', role: 'assistant', tool },
+          { content: 'Notes', role: 'tool', state: { id }, tool },
+          { content: 'Notes.', role: 'assistant' },
+        ]);
+      },
+      replies: [
+        { ...calculate('call_0'), meanwhile: () => model.delete(id).then(() => {}) },
+        answer,
+      ],
+      showing: true,
+    };
+  },
+  'another agent that is added when the model may manage them': (place) => ({
+    agent: agentMode,
+    replies: [
+      activate('call_0', 'lobe-agent-management'),
+      { ...calculate('call_1'), meanwhile: () => addHelper(place).then(() => {}) },
+      answer,
+    ],
+    showing: true,
   }),
   'images and files': (place) => ({
     prepare: async () => {

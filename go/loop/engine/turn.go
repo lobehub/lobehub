@@ -35,8 +35,12 @@ type turn struct {
 	// amend collects what changed the plan since the start.
 	amend amendment
 	talk  transcript.Transcript
+	// memory is set while a message of the conversation is not stored.
+	memory *transcript.Memory
 	// snapshots are what earlier requests added to the context, by answer.
 	snapshots map[string]object
+	// filled is set while the last request had placeholders that change.
+	filled bool
 	// withdrawn is set once the turn lost access to something in its context.
 	withdrawn bool
 	// change is what the next save records, writes what it owes the database.
@@ -149,6 +153,16 @@ func (t *turn) recall(start *loopv1.StartRequest) error {
 			}
 		}
 		t.talk.Base = list(obj(first.Get("input")).Get("messages"))
+		if transcript.Unstored(t.talk.Base) {
+			if !t.Reread {
+				t.memory = &transcript.Memory{History: t.talk.Base}
+			}
+			// The rows by themselves. Recordings from before they were sent have none.
+			t.talk.Base = list(first.Get("storedMessages"))
+			if !first.Has("storedMessages") {
+				t.talk.Base = transcript.Group(transcript.Rows(list(obj(first.Get("input")).Get("messages"))))
+			}
+		}
 	}
 	return t.restoreTalk()
 }

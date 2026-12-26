@@ -131,6 +131,27 @@ func FinalMessage(o *Output, accounting, work *js.Object) *js.Object {
 	)
 }
 
+// InMemory is the message of a reply that the runtime went on with, as long as
+// it did not read the rows again. Replays is set when the model reads its
+// earlier reasoning.
+func (o *Output) InMemory(id string, model Model, replays bool) *js.Object {
+	message := js.Obj("content", o.Content, "id", id, "model", model.ID, "provider", model.Provider, "role", "assistant")
+	if replays {
+		message.Set("reasoning", o.reasoning())
+	}
+	calls := []any{}
+	for _, item := range o.ToolCalls {
+		call := js.AsObject(item)
+		if function := js.AsObject(call.Get("function")); js.Truthy(function.Get("name")) {
+			calls = append(calls, call.With("function", function.With("arguments", SanitizeArguments(function.Get("arguments")))))
+		}
+	}
+	if len(calls) > 0 {
+		message.Set("tool_calls", calls)
+	}
+	return message
+}
+
 // InterruptedMessage is the update that keeps what a broken call produced, or
 // nil when it produced nothing.
 func InterruptedMessage(o *Output, accounting *js.Object) *js.Object {

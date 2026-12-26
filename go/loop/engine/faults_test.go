@@ -94,34 +94,41 @@ func TestPowerCutsAroundSignals(t *testing.T) {
 		},
 	}
 	for name, one := range ways {
-		scenario := func(t *testing.T, cut int) (string, int) {
-			w := newWorld(t)
-			w.cut, w.revive = cut, true
-			w.start(one.begin(w))
-			w.engine()
-			one.act(w)
-			w.finished(one.status, one.reason)
-			last := ""
-			if one.status == "done" {
-				last = w.sent(len(w.requests) - 1)
-			}
-			w.mu.Lock()
-			changes := w.changes
-			w.mu.Unlock()
-			return last + "\n" + w.rows(), changes
-		}
 		t.Run(name, func(t *testing.T) {
-			want, changes := scenario(t, 0)
-			t.Log(changes, want)
-			for cut := 1; cut <= changes; cut++ {
-				t.Run(fmt.Sprint(cut), func(t *testing.T) {
-					if got, _ := scenario(t, cut); got != want {
-						t.Fatalf("got  %s\nwant %s", got, want)
-					}
-				})
+			t.Log(survives(t, one.begin, one.act, one.status, one.reason))
+		})
+	}
+}
+
+// survives runs a turn once in peace, and once for each change of the database
+// with a worker that dies around it. All leave the same rows, and send the same
+// last request, which it returns.
+func survives(t *testing.T, begin func(*world) *loopv1.StartRequest, act func(*world), status, reason string) string {
+	t.Helper()
+	scenario := func(t *testing.T, cut int) (last, rows string, changes int) {
+		w := newWorld(t)
+		w.cut, w.revive = cut, true
+		w.start(begin(w))
+		w.engine()
+		act(w)
+		w.finished(status, reason)
+		if status == "done" {
+			last = w.sent(len(w.requests) - 1)
+		}
+		w.mu.Lock()
+		changes = w.changes
+		w.mu.Unlock()
+		return last, w.rows(), changes
+	}
+	last, rows, changes := scenario(t, 0)
+	for cut := 1; cut <= changes; cut++ {
+		t.Run(fmt.Sprint(cut), func(t *testing.T) {
+			if sent, left, _ := scenario(t, cut); sent != last || left != rows {
+				t.Fatalf("got  %s\n%s\nwant %s\n%s", sent, left, last, rows)
 			}
 		})
 	}
+	return last
 }
 
 // Someone who lost access while the turn ran adds nothing to it.

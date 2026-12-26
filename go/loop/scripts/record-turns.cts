@@ -7,11 +7,13 @@
  */
 const w = require('./turns/world.cts');
 const { chance, int, pick, some } = require('./rules/kit.cts');
-const { AGENT, Conversation, setWindow } = require('./turns/turn.cts');
+const { AGENT, Conversation, GROUP, MEMBER, setWindow } = require('./turns/turn.cts');
 const { generateToolsFromManifest } = w.load('packages/context-engine/src/engine/tools/utils.ts');
 
 type Any = any;
 const [, , seed, count, only] = process.argv;
+/** Seeds from 700 on also have prompts that are not stored. The others stay what they were. */
+const unsaved = Number(seed) >= 700;
 
 // --- tools -----------------------------------------------------------------------
 const text = (description: string) => ({ description, type: 'string' });
@@ -134,8 +136,8 @@ const toolbox = () => {
 
 // --- conversations ---------------------------------------------------------------------
 let made = 0;
-type Turn = Partial<Record<'approval' | 'batch' | 'chatConfig' | 'decide' | 'maxSteps' | 'meanwhile' | 'params' | 'pause' | 'pictures' | 'prompt' | 'reply' | 'steps' | 'stopAt' | 'summaries' | 'tools', Any>>;
-interface Talk { activatable?: string[]; env?: Any; model: Any; name: string; systemRole?: string; tools?: string[]; turns: Turn[]; window?: number; zone?: string }
+type Turn = Partial<Record<'approval' | 'batch' | 'chatConfig' | 'decide' | 'maxSteps' | 'meanwhile' | 'member' | 'params' | 'pause' | 'pictures' | 'prompt' | 'reply' | 'steps' | 'stopAt' | 'summaries' | 'tools' | 'trigger' | 'unsaved', Any>>;
+interface Talk { activatable?: string[]; env?: Any; group?: boolean; model: Any; name: string; systemRole?: string; tools?: string[]; turns: Turn[]; window?: number; zone?: string }
 
 let db: Any;
 const converse = async (talk: Talk) => {
@@ -143,7 +145,7 @@ const converse = async (talk: Talk) => {
   const { apiMode, model, provider, small } = talk.model;
   const restore = await setWindow(model, provider, talk.window);
   const own = toolbox();
-  const conversation = await Conversation.open(db, topic);
+  const conversation = await Conversation.open(db, topic, talk.group);
   try {
     for (const [index, turn] of talk.turns.entries()) {
       const steps = [...(turn.steps ?? [])];
@@ -151,13 +153,13 @@ const converse = async (talk: Talk) => {
       const recorded = await conversation.turn({
         apiMode, approval: turn.approval, batch: turn.batch,
         chatConfig: turn.chatConfig, decide: turn.decide, env: talk.env, id: `op_${seed}_${made}_${index + 1}`, maxSteps: turn.maxSteps,
-        meanwhile: turn.meanwhile, model: { model, provider }, name: `${talk.name}-${index + 1}`, params: turn.params, pause: turn.pause, pictures: turn.pictures, prompt: turn.prompt ?? phrase(10), stopAt: turn.stopAt,
+        meanwhile: turn.meanwhile, member: turn.member, model: { model, provider }, name: `${talk.name}-${index + 1}`, params: turn.params, pause: turn.pause, pictures: turn.pictures, prompt: turn.prompt ?? phrase(10), stopAt: turn.stopAt,
         reply: (ask: Any) => {
           if (ask.kind === 'summary') return summaries.shift() ?? { text: `They spoke. ${phrase(20)}`, usage: usage() };
           const next = steps.shift() ?? turn.reply?.(ask) ?? { text: `Done. ${phrase(8)}` };
           return { usage: usage(), ...next };
         },
-        summarizer: { model: small, provider }, systemRole: talk.systemRole ?? 'Be brief. It is {{time}}.', tool: own(turn.tools),
+        summarizer: { model: small, provider }, systemRole: talk.systemRole ?? 'Be brief. It is {{time}}.', tool: own(turn.tools), trigger: turn.trigger, unsaved: turn.unsaved,
         toolSet: toolSetOf(talk.tools ?? ['files'], talk.activatable), zone: talk.zone ?? 'Asia/Tokyo',
       });
       process.stdout.write(`${JSON.stringify(recorded)}\n`);
@@ -176,6 +178,11 @@ const ask = 'lobe-user-interaction____askUserQuestion____builtin';
 const says = (said: string, ...made: Any[]) => ({ text: said, tools: made });
 const manual = { approvalMode: 'manual' };
 const every = (decide: (row: Any, index: number) => Any) => (rows: Any[]) => rows.map((row, index) => ({ call: row.plugin.toolCallId, row: row.id, ...decide(row, index) }));
+
+const reads = (n: number) => Array.from({ length: n }, (_, i) => says(`Step ${i}.`, call(read, { path: `${i}.txt` })));
+/** Some history, with calls in it. */
+const talked = (): Turn[] => [{ steps: [says('Looking.', call(read)), says('', call(write), call(read))] }, { steps: reads(1) }, {}, {}];
+const limited = (historyCount: number) => ({ enableHistoryCount: true, historyCount });
 
 const scenarios: Record<string, () => Omit<Talk, 'model' | 'name'>> = {
   tools: () => ({ tools: ['files', 'dice', 'weather-service'], turns: [
@@ -248,6 +255,60 @@ const scenarios: Record<string, () => Omit<Talk, 'model' | 'name'>> = {
     { steps: [says('', call(read)), { full: true, thinking: 'It could be one thing. Or another.' }] }, { steps: [{ full: true, text: '' }] }, { steps: [{ full: true, text: ' ', thinking: 'Hm.' }] },
     { steps: [{ full: true, text: 'The first half', thinking: 'Hm.' }] }, {},
   ] }),
+  // The plain case: ten questions, then a prompt that is cut away in the end.
+  'unsaved-plain': () => ({ turns: [...Array.from({ length: 10 }, () => ({})), { chatConfig: limited(9), steps: reads(5), unsaved: true }] }),
+  // A member of a group answers the instruction of the supervisor.
+  'unsaved-member': () => ({ group: true, tools: ['files', 'dice'], turns: [
+    ...talked(), { chatConfig: limited(7), member: true, prompt: '<speaker name="Supervisor" />\nLook into it.', steps: reads(5), unsaved: true },
+    { steps: reads(1) },
+    { chatConfig: limited(7), member: true, prompt: '<speaker name="Supervisor" />\nAnd again.', steps: [...reads(2), says('', call(read), call('dice____roll')), ...reads(3)], unsaved: true }, {},
+  ] }),
+  // A run that has to hand in evidence.
+  'unsaved-evidence': () => ({ turns: [
+    ...talked(), { chatConfig: limited(9), prompt: 'Hand in what shows that the goal is met.', steps: reads(6), trigger: 'verify', unsaved: true },
+    { chatConfig: limited(4), prompt: 'Hand in what shows that the goal is met.', steps: [says('', call(read), call(read)), ...reads(2)], trigger: 'verify', unsaved: true }, {},
+  ] }),
+  // An instruction that is not stored: the runtime keeps its messages in memory, until something makes it read the rows.
+  unsaved: () => ({ tools: ['files', 'dice'], turns: [...talked(), { chatConfig: limited(9), steps: reads(6), unsaved: true }, {}] }),
+  'unsaved-cut': () => ({ turns: [...talked(), { chatConfig: limited(4), steps: reads(6), unsaved: true }, { chatConfig: limited(1), steps: reads(2), unsaved: true }] }),
+  'unsaved-whole': () => ({ turns: [...talked(), { steps: [{ thinking: 'First this.', ...says('Now.', call(read)) }, ...reads(3)], unsaved: true }, {}] }),
+  'unsaved-parallel': () => ({ tools: ['files', 'dice'], turns: [
+    ...talked(), { chatConfig: limited(7), steps: [...reads(2), says('Both.', call(read), call('dice____roll')), ...reads(3)], unsaved: true }, { steps: [says('', call(read), call(write)), ...reads(1)], unsaved: true }, {},
+  ] }),
+  'unsaved-refused': () => ({ tools: ['files', 'mail', 'lobe-user-interaction'], turns: [
+    ...talked(), { chatConfig: limited(8), steps: [
+      says('', call('files____readFile____builtin', {})), says('', call(read, '{')), says('', call(ask)), says('', call('nothing', {}), call(read)), says('', call(write), call(remove)),
+      ...Array.from({ length: 5 }, (_, i) => says('', call('mail____find____builtin', { query: `${i}` }))),
+    ], unsaved: true }, {},
+  ] }),
+  'unsaved-failing': () => ({ turns: [
+    ...talked(), { chatConfig: limited(8), steps: [says('', call(read)), says('', call(write)), ...reads(1)], tools: { read: { content: '', error: { message: 'Not there', type: 'PluginServerError' }, success: false }, write: { content: 'No room', error: { message: 'No room' }, success: false } }, unsaved: true },
+    { steps: [says('', call(read)), { cut: { message: 'overloaded', type: 'overloaded_error' }, text: 'Half an' }, ...reads(1)], unsaved: true },
+  ] }),
+  'unsaved-approve': () => ({ turns: [
+    ...talked(), { approval: manual, chatConfig: limited(6), decide: every(() => ({ approve: true })), steps: [...reads(2), says('May I?', call(remove)), ...reads(3)], unsaved: true },
+    { approval: manual, decide: every(() => ({ approve: false, reason: 'Keep it' })), steps: [...reads(1), says('May I?', call(remove)), ...reads(1)], unsaved: true }, {},
+  ] }),
+  'unsaved-steer': () => ({ turns: [...talked(), { chatConfig: limited(6), meanwhile: ({ turn }: Any) => (turn === 5 ? [{ steer: 'Use b.txt' }] : []), steps: reads(5), unsaved: true }, {}] }),
+  'unsaved-compression': () => ({ turns: [
+    ...talked(), { steps: reads(9), tools: { read: () => ({ content: long(9000) }) }, unsaved: true }, {},
+  ], window: 24_000 }),
+  'unsaved-compression-start': () => ({ turns: [
+    { steps: reads(4), tools: { read: () => ({ content: long(9000) }) } }, { prompt: long(9000), steps: reads(3), unsaved: true }, { steps: [says('', call(read), call(write))], unsaved: true },
+  ], window: 24_000 }),
+  // The history is too long before the first request, while the row of the answer is still empty.
+  'unsaved-compression-first': () => ({ turns: [
+    { prompt: long(12_000), steps: reads(1), tools: { read: () => ({ content: long(9000) }) } }, { prompt: long(26_000), steps: reads(3), unsaved: true }, {},
+  ], window: 24_000 }),
+  'unsaved-tools': () => ({ activatable: later, tools: ['files', 'lobe-activator', 'lobe-agent', ...later], turns: [
+    ...talked(), { chatConfig: limited(9), steps: [
+      says('', call('lobe-agent____createTodos____builtin', { adds: ['one', 'two'] })), says('', call('lobe-activator____activateTools____builtin', { identifiers: ['calendar'] })), says('', call('calendar____list____builtin', { day: '2026-01-05' })),
+      ...reads(12), says('', call('lobe-agent____updateTodos____builtin')),
+    ], unsaved: true }, {},
+  ] }),
+  'unsaved-closing': () => ({ turns: [...talked(), { chatConfig: limited(5), maxSteps: 5, reply: ({ kind }: Any) => (kind === 'closing' ? { text: 'That is all.' } : says('', call(read))), unsaved: true }, {}] }),
+  'unsaved-stop': () => ({ turns: [...talked(), { chatConfig: limited(5), meanwhile: ({ turn }: Any) => (turn === 4 ? [{ stop: true }] : []), steps: reads(5), unsaved: true }, {}] }),
+  'unsaved-pictures': () => ({ turns: [{ pictures: [8], prompt: 'What is this?', steps: reads(1) }, { chatConfig: limited(4), steps: reads(3), unsaved: true }, { pictures: [12], prompt: 'And this?' }, { chatConfig: limited(6), steps: [...reads(1), says('', call(read), call(read)), ...reads(1)], unsaved: true }, {}] }),
   fails: () => ({ turns: [{ steps: [says('', call(read)), { refuse: { body: { error: { message: 'bad request', type: 'invalid_request_error' } }, status: 400 } }] }, {}] }),
 };
 
@@ -258,7 +319,7 @@ const anything = (): Omit<Talk, 'model' | 'name'> => {
   const busy = chance(0.25);
   return {
     activatable, systemRole: chance(0.8) ? undefined : phrase(30), tools: chance(0.05) ? ['files'] : tools,
-    turns: Array.from({ length: 1 + int(4) }, () => {
+    turns: Array.from({ length: 1 + int(4) }, (_, index) => {
       const rounds = chance(0.1) ? 12 + int(6) : int(5);
       const approval = chance(0.4) ? manual : undefined;
       const chatConfig: Any = { ...(chance(0.2) && { enableContextCompression: false }), ...(chance(0.3) && { historyCount: 1 + int(6), enableHistoryCount: true }), ...(chance(0.3) && { enableReasoning: true, reasoningBudgetToken: 1024 }), ...(chance(0.2) && { toolResultMaxLength: 2000 }) };
@@ -290,6 +351,7 @@ const anything = (): Omit<Talk, 'model' | 'name'> => {
           const name = () => (chance(0.03) ? pick(['nothing', 'files____readFile____builtin', 'read']) : pick(names.filter((one: string) => !one.includes('askUser') || !approval)) ?? names[0]);
           return { ...said, tools: Array.from({ length: 1 + (chance(0.3) ? int(4) : 0) }, () => { const called = name(); return chance(0.06) ? call(called, pick(broken)) : call(called); }) };
         },
+        unsaved: unsaved && index > 0 && chance(0.5),
         summaries: chance(0.15) ? [{ refuse: { body: { error: { message: 'bad summary', type: 'invalid_request_error' } }, status: 400 }, usage: usage() }] : [],
       };
     }),
@@ -302,7 +364,8 @@ const anything = (): Omit<Talk, 'model' | 'name'> => {
   await w.forget(`*_${seed}[^0-9]*`);
   db = await w.openDB();
   await db.insert(w.schema.users).values({ id: w.USER });
-  await db.insert(w.schema.agents).values({ id: AGENT, userId: w.USER });
+  await db.insert(w.schema.agents).values([AGENT, MEMBER].map((id) => ({ id, userId: w.USER })));
+  await db.insert(w.schema.chatGroups).values({ id: GROUP, title: 'Planners', userId: w.USER });
   const inline = { ANTHROPIC_ENABLE_INLINE_TOOLS: '1' };
   if (Number(count) > 0) {
     for (let i = 0; i < Number(count); i += 1) {

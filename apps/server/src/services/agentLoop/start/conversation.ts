@@ -37,6 +37,15 @@ export async function hydrateConversation(deps: ConversationDeps, state: AgentSt
   if (messages.length > 0) state.messages = messages;
 }
 
+/**
+ * The stored messages by themselves, for a conversation with one that is not. A
+ * run goes on with its messages in memory then, until a step reads the rows.
+ */
+export async function storedMessages(deps: ConversationDeps, state: AgentState) {
+  if (!hasNonPersistedMessage(state.messages)) return;
+  return messagesBefore({ ...state, messages: await readConversation(deps, state) });
+}
+
 /** Without the row the turn answers in. The engine adds it when it is filled. */
 export const messagesBefore = ({ messages, origin }: AgentState) =>
   messages.filter(({ id }) => !id || id !== origin?.assistantMessageId);

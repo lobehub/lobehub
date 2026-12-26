@@ -51,7 +51,7 @@ func (t *turn) ask(ctx context.Context) error {
 	if t.openStep(modelStep) {
 		t.Trace.Round++
 	}
-	messages := t.talk.Messages()
+	messages := t.messages()
 	p, compress, err := t.build(ctx, messages, false)
 	if err != nil {
 		return err
@@ -96,6 +96,12 @@ func (t *turn) choice() rules.ToolChoice {
 // build assembles the request, or decides that history is too long for it. The
 // request for a summary is never too long, and adds nothing to the context.
 func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt, *rules.Compression, error) {
+	return t.assemble(ctx, messages, summary, false)
+}
+
+// assemble is build. Looked is set when the host was just asked for everything
+// that the request shows.
+func (t *turn) assemble(ctx context.Context, messages []any, summary, looked bool) (*prompt, *rules.Compression, error) {
 	var (
 		model     = t.model()
 		offer     = t.Names.Offer(t.choice())
@@ -106,8 +112,10 @@ func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt
 	if err != nil {
 		return nil, nil, err
 	}
-	if err = t.look(ctx, messages, summary, offer, params); err != nil {
-		return nil, nil, err
+	if !looked {
+		if _, err = t.look(ctx, messages, summary, offer, params); err != nil {
+			return nil, nil, err
+		}
 	}
 	plan := t.plan
 	window := card.Get("contextWindowTokens")
@@ -165,6 +173,17 @@ func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt
 	built, err := contextengine.Build(ctx, input, env)
 	if err != nil {
 		return nil, nil, buildFailed(ctx, err)
+	}
+	before := t.filled
+	if t.filled = t.showsLive(built.Filled); t.filled && !before && !looked {
+		// Such as the instructions of a skill that the model just activated.
+		changed, err := t.look(ctx, messages, summary, offer, params)
+		if err != nil {
+			return nil, nil, err
+		}
+		if changed {
+			return t.assemble(ctx, messages, summary, true)
+		}
 	}
 	accounting := rules.RequestTokens(built.Messages, offer.Tools)
 	if t.trial != nil {
@@ -586,6 +605,7 @@ func (t *turn) answered(ctx context.Context, p *prompt, completion *provider.Com
 	message := rules.FinalMessage(out, p.accounting, work)
 	t.countCall(out.Usage, t.Failed)
 	t.keepAnswer(message, nil)
+	t.remember(out.InMemory(t.Answer, t.model(), p.replays))
 	t.stepped()
 	t.reportReply(out)
 	refused := []refusal{}

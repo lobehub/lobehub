@@ -39,7 +39,11 @@ export const isUnkept = ({ apiName, identifier }: { apiName: string; identifier:
   [CHECK_SOURCES, LOOK_AGAIN, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(apiName);
 
 const lookArguments = z.object({
+  documentReads: z
+    .array(z.object({ agentId: z.string().optional(), documentId: z.string() }))
+    .optional(),
   enabledToolIds: z.array(z.string()),
+  facts: z.array(z.string()).optional(),
   messages: z.array(
     z.object({
       createdAt: z.union([z.number(), z.string()]).optional(),
@@ -47,6 +51,7 @@ const lookArguments = z.object({
       role: z.string(),
     }),
   ),
+  referring: z.array(z.object({ content: z.string(), role: z.string() })).optional(),
   relist: z
     .object({
       activatedSkills: z.array(z.looseObject({ identifier: z.string() })),

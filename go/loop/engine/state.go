@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/loop/transcript"
 )
 
 // phase is what a turn does next.
@@ -96,6 +97,13 @@ type state struct {
 	// repeat.
 	StepAt int64    `json:"stepAt,omitempty"`
 	Track  tracking `json:"track,omitzero"`
+
+	// Shown are the facts a request showed that change without a call.
+	Shown map[string]bool `json:"shown,omitempty"`
+
+	// Reread is set once the rows took the place of the messages in memory, see
+	// transcript.Memory.
+	Reread bool `json:"reread,omitempty"`
 
 	// Rows is the number of saved rows, Fixes of changes to older ones.
 	Rows  int `json:"rows"`
@@ -211,7 +219,64 @@ const (
 	renewedPart = "renewed"
 	rowPrefix   = "row:"
 	fixPrefix   = "fix:"
+	// historyPart and memoryPrefix are the parts of transcript.Memory.
+	historyPart  = "history"
+	memoryPrefix = "memory:"
 )
+
+// messages is the conversation as the previous engine had it at this point.
+func (t *turn) messages() []any {
+	if t.memory != nil {
+		return t.memory.Messages()
+	}
+	return t.talk.Messages()
+}
+
+// rows are the messages of the conversation as the database has them.
+func (t *turn) rows() []any {
+	if t.memory != nil {
+		return t.memory.Rows(t.talk.Rows)
+	}
+	return t.talk.Flat()
+}
+
+// remember keeps a message in the form the previous engine had it in memory. It
+// matters only while a message of the conversation is not stored.
+func (t *turn) remember(message object) {
+	if t.memory == nil {
+		return
+	}
+	for key, value := range message.Clone().All() {
+		if js.IsUndefined(value) {
+			message.Delete(key)
+		}
+	}
+	at := t.memory.Put(message)
+	t.change.Set[fmt.Sprintf("%s%08d", memoryPrefix, at)] = js.Stringify(message)
+}
+
+// reread goes on with the rows, where the previous engine read them again. What
+// was not stored is gone from then on.
+func (t *turn) reread() {
+	if t.memory == nil {
+		return
+	}
+	t.memory, t.Reread = nil, true
+	t.drop(historyPart, memoryPrefix)
+}
+
+// drop removes the saved parts whose names begin like this.
+func (t *turn) drop(prefixes ...string) {
+	dropped := func(part string) bool {
+		return slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(part, prefix) })
+	}
+	for part := range t.claim.Parts {
+		if dropped(part) {
+			t.change.Delete = append(t.change.Delete, part)
+		}
+	}
+	maps.DeleteFunc(t.change.Set, func(part string, _ []byte) bool { return dropped(part) })
+}
 
 func rowPart(i int) string { return fmt.Sprintf("%s%08d", rowPrefix, i) }
 
@@ -247,16 +312,7 @@ func (t *turn) settleRow(id string, change object) {
 // rebase replaces the conversation by one with a summary.
 func (t *turn) rebase(messages []any) {
 	t.talk.Base, t.talk.Rows = messages, nil
-	for part := range t.claim.Parts {
-		if strings.HasPrefix(part, rowPrefix) || strings.HasPrefix(part, fixPrefix) {
-			t.change.Delete = append(t.change.Delete, part)
-		}
-	}
-	for part := range t.change.Set {
-		if strings.HasPrefix(part, rowPrefix) || strings.HasPrefix(part, fixPrefix) {
-			delete(t.change.Set, part)
-		}
-	}
+	t.drop(rowPrefix, fixPrefix)
 	t.change.Set[basePart] = js.Stringify(messages)
 	t.Fixes = 0
 }
@@ -370,10 +426,11 @@ func (t *turn) restore() error {
 }
 
 // restoreTalk reads the saved parts of the conversation. In this order: base,
-// fixes, rows.
+// fixes, history, memory, rows.
 func (t *turn) restoreTalk() error {
 	for _, name := range slices.Sorted(maps.Keys(t.claim.Parts)) {
-		if name != basePart && !strings.HasPrefix(name, rowPrefix) && !strings.HasPrefix(name, fixPrefix) {
+		inMemory := name == historyPart || strings.HasPrefix(name, memoryPrefix)
+		if name != basePart && !strings.HasPrefix(name, rowPrefix) && !strings.HasPrefix(name, fixPrefix) && !inMemory {
 			continue
 		}
 		value, err := js.Parse(string(t.claim.Parts[name]))
@@ -383,11 +440,24 @@ func (t *turn) restoreTalk() error {
 		switch {
 		case name == basePart:
 			t.talk.Base = list(value)
+		case name == historyPart:
+			t.memory = &transcript.Memory{History: list(value)}
+		case inMemory:
+			if t.memory == nil {
+				continue // The summary of an older worker took their place.
+			}
+			t.memory.Added = append(t.memory.Added, value)
 		case strings.HasPrefix(name, fixPrefix):
 			t.talk.Settle(str(obj(value).Get("id")), obj(obj(value).Get("change")))
 		default:
 			t.talk.Rows = append(t.talk.Rows, value)
 		}
+	}
+	// Workers from before this one saved no messages, only rows.
+	if t.memory != nil && slices.ContainsFunc(t.talk.Rows, func(row any) bool {
+		return obj(row).Get("role") == "assistant" && t.memory.Find(str(obj(row).Get("id"))) == nil
+	}) {
+		t.reread()
 	}
 	return nil
 }

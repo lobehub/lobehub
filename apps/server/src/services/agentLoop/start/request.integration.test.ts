@@ -48,6 +48,7 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import type { HostOperation } from '../host/operation';
 import type { ContextLook, FinishedCall } from '../host/refresh';
 import { openToolRuntime, type ToolStepFacts } from '../host/runtime';
+import { readConversation } from './conversation';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, restart } from './launch';
 import { contextLooker } from './look';
@@ -104,6 +105,7 @@ vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   ...(await original<object>()),
   afterUnscoped: vi.fn(),
 }));
+vi.mock('./conversation', { spy: true });
 vi.mock('../turn/client', async (original) => ({
   ...(await original<object>()),
   turnClient: () => ({ getView: async () => create(GetViewResponseSchema, {}), start }),
@@ -203,6 +205,7 @@ describe('what the engine gets', () => {
       'deviceRun',
       'execution',
       'input',
+      'live',
       'lookup',
       'model',
       'payload',
@@ -356,6 +359,14 @@ describe('the conversation the engine goes on with', () => {
       { content: 'What is 1 + 1?', role: 'user' },
       { content: 'Answer the user.', role: 'user' },
     ]);
+    // What a step reads once it loads the rows again.
+    expect(materials.storedMessages).toMatchObject([{ content: 'What is 1 + 1?', id }]);
+    expect(materials.storedMessages).toHaveLength(1);
+  });
+
+  it('is not sent twice when all of it is stored', async () => {
+    const { materials } = await begin();
+    expect(materials).not.toHaveProperty('storedMessages');
   });
 });
 
@@ -1072,6 +1083,75 @@ describe('what changes without a call', () => {
 
     // The documents count as told: a later call does not send them again.
     expect(await lookedAt(after(turn, patch), { messages })).toBeUndefined();
+  });
+
+  it('is only what the request shows of the facts, told once', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    expect(turn.materials.live).toMatchObject({ always: [] });
+    const asked = { enabledToolIds: [], facts: ['additionalVariables'] };
+    expect(await lookedAt(turn, asked)).toBeUndefined();
+
+    await db.update(topics).set({ title: 'Renamed' }).where(eq(topics.id, topicId));
+    await new AgentDocumentModel(db, userId).create(agentId, 'rules.md', 'Be brief.', {
+      policyLoad: PolicyLoad.ALWAYS,
+    });
+    expect(await lookedAt(turn, { enabledToolIds: [] })).toBeUndefined();
+    vi.mocked(readConversation).mockClear();
+    const patch = await lookedAt(turn, asked);
+    // Nobody reads the conversation for it.
+    expect(readConversation).not.toHaveBeenCalled();
+    expect(patch!.input.additionalVariables).toMatchObject({ topic_title: 'Renamed' });
+    // Nor is anything told that nobody asked for.
+    expect(Object.keys(patch!.input)).toEqual(['additionalVariables']);
+    expect(patch).not.toHaveProperty('sandbox');
+    expect(await lookedAt(after(turn, patch), asked)).toBeUndefined();
+  });
+
+  it('is what the question names: a topic, and documents that are gone', async () => {
+    const turn = await begin({}, { enableAgentMode: true });
+    const other = 'tpc_start_request_other';
+    await db.insert(topics).values({ agentId, id: other, title: 'Another one', userId });
+    await db.insert(messages).values({
+      agentId,
+      content: 'The answer is 42.',
+      id: 'msg_start_request_other',
+      role: 'user',
+      topicId: other,
+      userId,
+    });
+    const patch = await lookedAt(turn, {
+      documentReads: [{ agentId, documentId: 'docs_gone' }],
+      enabledToolIds: [],
+      facts: ['revokedDocumentReads', 'topicReferences'],
+      referring: [
+        { content: `See <refer_topic name="Another one" id="${other}" />`, role: 'user' },
+      ],
+    });
+    expect(JSON.stringify(patch!.input.topicReferences)).toContain('The answer is 42.');
+    expect(JSON.stringify(patch!.input.revokedDocumentReads)).toContain('docs_gone');
+  });
+
+  it('is the context that the caller of an API run replaces', async () => {
+    const contexts = (text: string) => [
+      {
+        content: { text, type: 'text' as const },
+        placement: 'virtual_tail' as const,
+        wrapper: { tag: 'page' },
+      },
+    ];
+    const turn = await begin({
+      additionalContexts: contexts('Page 1'),
+      trigger: RequestTrigger.Api,
+    });
+    const facts = ['additionalContexts'];
+    expect(turn.materials.live).toMatchObject({ always: facts });
+    const asked = { enabledToolIds: [], facts };
+    vi.spyOn(redisService.agentRunContext, 'get').mockResolvedValue(undefined);
+    expect(await lookedAt(turn, asked)).toBeUndefined();
+    vi.mocked(redisService.agentRunContext.get).mockResolvedValue(contexts('Page 2'));
+    const patch = await lookedAt(turn, asked);
+    expect(patch!.input).toEqual({ additionalContexts: contexts('Page 2') });
+    expect(await lookedAt(after(turn, patch), asked)).toBeUndefined();
   });
 
   it('is nothing the engine may go on without when it cannot be read', async () => {

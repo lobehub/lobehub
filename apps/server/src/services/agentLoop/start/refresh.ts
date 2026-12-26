@@ -1,5 +1,8 @@
 import { type AgentState, persistActivatedTools } from '@lobechat/agent-runtime';
-import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
+import {
+  AgentDocumentsApiName,
+  AgentDocumentsIdentifier,
+} from '@lobechat/builtin-tool-agent-documents';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import {
@@ -7,8 +10,9 @@ import {
   GroupAgentBuilderIdentifier,
 } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
-import { gatherContextFacts } from '@lobechat/mecha';
+import { type ContextFactProviders, gatherContextFacts } from '@lobechat/mecha';
 import type { UIChatMessage } from '@lobechat/types';
+import { pick } from 'es-toolkit/compat';
 
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
@@ -24,7 +28,7 @@ import { computeDeviceContext } from '@/server/services/agentRuntime/AgentRuntim
 import { stepChangedCredentials } from '@/server/services/agentRuntime/credentialFacts';
 import { redisService } from '@/server/services/redis';
 
-import type { FinishedCall, MergeMaterials, RefreshMaterials } from '../host/refresh';
+import type { ContextLook, FinishedCall, MergeMaterials, RefreshMaterials } from '../host/refresh';
 import { type LiveFacts, openToolRun, sealToolRun, type ToolRunFacts } from '../host/runtime';
 import { sha256 } from '../host/seal';
 import { toolState } from '../host/toolRun';
@@ -53,6 +57,40 @@ const live = [
 ] as const satisfies (keyof Input)[];
 type LiveInput = Partial<Pick<Input, (typeof live)[number]>>;
 
+/**
+ * Where the facts come from that the engine asks for because a request shows
+ * them. Nothing else is read then.
+ */
+const lookups = {
+  additionalContexts: [],
+  additionalVariables: ['findTopic', 'getUserInfo', 'listConnectedConnectorIds', 'listCredentials'],
+  agentAccountContext: ['listAgentAccountContext'],
+  agentBuilderContext: [
+    'getAgentDefinition',
+    'listConnectedConnectorIds',
+    'listUninstalledBuiltinIds',
+  ],
+  agentDocuments: ['listAgentDocuments'],
+  agentManagementContext: [
+    'listCustomPlugins',
+    'listEnabledProviders',
+    'listGatedToolIds',
+    'listRecentAgents',
+  ],
+  documentReferences: ['findAgentDocument'],
+  groupAgentBuilderContext: [
+    'getAgentDefinition',
+    'getGroup',
+    'listConnectedConnectorIds',
+    'listUninstalledBuiltinIds',
+  ],
+  planTodo: ['getPlanDocument'],
+  revokedDocumentReads: ['findRevokedDocumentReads'],
+  topicReferences: ['findTopic', 'listTopicMessages'],
+  workspaceContext: ['getWorkspaceContext'],
+} as const satisfies Partial<Record<keyof Input, (keyof ContextFactProviders)[]>>;
+type Shown = keyof typeof lookups;
+
 export const digest = (value: unknown) => sha256(JSON.stringify(value ?? null)).slice(0, 16);
 
 /** What a later look at the live facts needs to find out what is new. */
@@ -75,7 +113,12 @@ export function liveFacts(
     enabledIds: tooling.resolved.enabledToolIds,
     mentionedAgents: (state as any).initialContext?.initialContext?.mentionedAgents,
     sent: {
-      ...Object.fromEntries(live.map((name) => [name, digest(input[name])])),
+      ...Object.fromEntries(
+        [...live, 'documentReferences' as const, 'topicReferences' as const].map((name) => [
+          name,
+          digest(input[name]),
+        ]),
+      ),
       policy: digest(policy),
     },
     widgetVersions: policy.widgets.map(({ version }) => version),
@@ -174,6 +217,8 @@ export function promptContext(db: LobeChatDatabase, { operation, run }: Turn) {
 }
 
 interface LiveQuestion {
+  /** Set when the engine asks because a request shows these. */
+  asked?: ContextLook;
   /** The one that just ended. The engine has not written its row yet. */
   call?: FinishedCall;
   /** A document that is gone takes back what the conversation read of it. */
@@ -182,20 +227,36 @@ interface LiveQuestion {
   plans: boolean;
 }
 
+/** Stands for a call whose result has text of a document. */
+const readBefore = ({ agentId, documentId }: { agentId?: string; documentId: string }) => ({
+  agentId,
+  content: '',
+  plugin: {
+    apiName: AgentDocumentsApiName.readDocument,
+    arguments: JSON.stringify({ id: documentId }),
+    identifier: AgentDocumentsIdentifier,
+  },
+  role: 'tool',
+});
+
 /** Reads the live facts again, the way the next step of the previous engine would. */
 async function readLive(
   db: LobeChatDatabase,
   turn: Turn,
   facts: LiveFacts,
-  { call, documents, plans }: LiveQuestion,
-): Promise<LiveInput> {
+  { asked, call, documents, plans }: LiveQuestion,
+): Promise<LiveInput & Partial<Pick<Input, Shown>>> {
   const { operation, run, step } = turn;
   const state = stateAfter(turn, facts, call);
   const ctx = promptContext(db, turn);
   const { messageModel } = ctx;
 
   const messages = [
-    ...(documents
+    // The engine names the few messages that matter. It is asked before every
+    // request, so nobody reads the conversation for it.
+    ...(asked?.documentReads ?? []).map(readBefore),
+    ...(asked?.referring ?? []),
+    ...(documents && !asked
       ? await readConversation({ db, messageModel, userId: operation.userId }, state)
       : []),
     ...(step.currentTodos
@@ -209,7 +270,7 @@ async function readLive(
   const wanted = await contextFactRequest({
     activeDeviceId: resolveRunActiveDeviceId(state),
     ctx,
-    enabledToolIds: [
+    enabledToolIds: asked?.enabledToolIds ?? [
       ...new Set([...facts.enabledIds, ...(state.activatedStepTools ?? []).map(({ id }) => id)]),
     ],
     executionTarget: run.plan?.execution?.target,
@@ -224,30 +285,37 @@ async function readLive(
   )
     wanted.editingGroupId = call.result.state.groupId;
 
+  const known: ContextFactProviders = asked
+    ? pick(
+        providers,
+        (asked.facts ?? []).flatMap((name) => lookups[name as Shown] ?? []),
+      )
+    : { ...providers, findAgentDocument: undefined };
   const gathered = await gatherContextFacts(wanted, {
-    ...providers,
-    findAgentDocument: undefined,
+    ...known,
     listAgentDocumentChanges: undefined,
-    listAgentDocuments: async (agentId) => {
-      const { threadId, topicId } = operation;
-      const agentDocumentIndex =
-        topicId &&
-        (await redisService.agentDocumentIndex.get({
-          agentId,
-          threadId: threadId ?? undefined,
-          topicId,
-        }));
-      // Without the list the turn started with, a new one would change the
-      // beginning of the prompt.
-      if (!agentDocumentIndex) return;
-      const documents = await createServerContextFactProviders({
-        ctx,
-        documentIndexTurn: pinnedTurn(agentDocumentIndex),
-        state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
-      }).listAgentDocuments?.(agentId);
-      listed = true;
-      return documents;
-    },
+    listAgentDocuments:
+      known.listAgentDocuments &&
+      (async (agentId) => {
+        const { threadId, topicId } = operation;
+        const agentDocumentIndex =
+          topicId &&
+          (await redisService.agentDocumentIndex.get({
+            agentId,
+            threadId: threadId ?? undefined,
+            topicId,
+          }));
+        // Without the list the turn started with, a new one would change the
+        // beginning of the prompt.
+        if (!agentDocumentIndex) return;
+        const documents = await createServerContextFactProviders({
+          ctx,
+          documentIndexTurn: pinnedTurn(agentDocumentIndex),
+          state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
+        }).listAgentDocuments?.(agentId);
+        listed = true;
+        return documents;
+      }),
     ...(!plans && { getPlanDocument: undefined }),
     // The engine asks for these before the request, whatever happened until then.
     listSandboxFiles: undefined,
@@ -262,6 +330,17 @@ async function readLive(
     [],
     facts.discovery,
   );
+  if (asked) {
+    const { documentReferences, topicReferences } = gathered.step;
+    const found = { ...input, documentReferences, topicReferences };
+    const names = (asked.facts ?? []).filter((name) =>
+      name === 'agentDocuments' ? listed : name in lookups && name !== 'additionalContexts',
+    );
+    // The entry of the credentials in the list of tools goes with them.
+    if (names.includes('additionalVariables') && !facts.credentials)
+      names.push('toolDiscoveryNotes');
+    return Object.fromEntries(names.map((name) => [name, found[name as Shown]]));
+  }
   const { agentDocuments, planTodo, revokedDocumentReads, ...others } = Object.fromEntries(
     live.map((name) => [name, input[name]]),
   ) as LiveInput;
@@ -297,6 +376,33 @@ async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveF
   );
   if (ids.length === 0) return;
   return policyOf(db, call, [...facts.widgetVersions, ...ids]);
+}
+
+/**
+ * What changed, without a call of the turn, of the facts that the next request
+ * shows. The previous engine read all of them for every request.
+ */
+export async function shownFacts(db: LobeChatDatabase, turn: Turn, asked: ContextLook) {
+  const { operation, run } = turn;
+  if (!run.live || !asked.facts?.length) return;
+  const [found, contexts] = await Promise.all([
+    readLive(db, turn, run.live, { asked, documents: false, plans: true }),
+    // Without a replacement those of the start stay.
+    asked.facts.includes('additionalContexts')
+      ? redisService.agentRunContext.get(operation.id)
+      : undefined,
+  ]);
+  const { sent } = run.live;
+  const now = Object.entries({ ...found, ...(contexts && { additionalContexts: contexts }) });
+  const changed = now.filter(([name, value]) => digest(value) !== sent[name]);
+  if (changed.length === 0) return;
+  return {
+    input: Object.fromEntries(changed.map(([name, value]) => [name, value ?? null])),
+    sent: {
+      ...sent,
+      ...Object.fromEntries(changed.map(([name, value]) => [name, digest(value)])),
+    },
+  };
 }
 
 /**

@@ -47,6 +47,8 @@ type Output struct {
 	Snapshot *js.Object
 	// Reset is set when earlier messages had to be left out.
 	Reset *HistoryReset
+	// Filled are the names of the placeholders in the request.
+	Filled map[string]bool
 }
 
 type engine struct {
@@ -135,6 +137,7 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 		Metadata: s.metadata,
 		Snapshot: obj(s.metadata.Get("contextReplaySnapshot")),
 		Reset:    e.reset,
+		Filled:   e.variables.filled,
 	}, nil
 }
 
@@ -196,7 +199,7 @@ func (e *engine) read(input Input) error {
 	if zone == "" {
 		zone = "UTC"
 	}
-	e.variables = &variables{model: p.model, provider: p.provider, timezone: zone, now: clock, valid: valid, values: obj(get("additionalVariables"))}
+	e.variables = &variables{model: p.model, provider: p.provider, timezone: zone, now: clock, valid: valid, values: obj(get("additionalVariables")), filled: map[string]bool{}}
 
 	if p.runtimePrompt {
 		p.manifests, p.identity = manifests, obj(get("agentIdentity"))

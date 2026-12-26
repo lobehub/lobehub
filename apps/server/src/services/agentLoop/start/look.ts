@@ -15,7 +15,7 @@ import type { LookAgain } from '../host/refresh';
 import { sealToolRun } from '../host/runtime';
 import { toolState } from '../host/toolRun';
 import { type Materials, sandboxMaterials, summaryOf } from './materials';
-import { digest, promptContext } from './refresh';
+import { digest, promptContext, shownFacts } from './refresh';
 
 /** A list this turn already used, which no later request may start from. */
 const outdated = {} as never;
@@ -26,8 +26,8 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 /**
  * What the previous engine looks up before every request and what no call of the
- * turn has to have changed: the sandbox, and after a summary of the history the
- * documents and skills the prompt lists.
+ * turn has to have changed: the sandbox, the facts the request shows, and after a
+ * summary of the history the documents and skills the prompt lists.
  */
 export const contextLooker =
   (db: LobeChatDatabase): LookAgain =>
@@ -61,7 +61,20 @@ export const contextLooker =
       documentIndexTurn: indexTurn,
       state,
     });
-    const { listAgentDocumentChanges, listSandboxFiles, resolveSandboxPersistence } = providers;
+    const { listAgentDocumentChanges } = providers;
+    // A request without its tools tells nothing of the sandbox.
+    let told = false as boolean;
+    const ofSandbox = <T extends unknown[], R>(read: ((...args: T) => R) | undefined) =>
+      read &&
+      ((...args: T) => {
+        told = true;
+        return read(...args);
+      });
+    // A summary brings the documents anew, whatever they were.
+    const shown = await shownFacts(db, turn, {
+      ...look,
+      facts: look.facts?.filter((name) => !relist || name !== 'agentDocuments'),
+    });
     let documents: Promise<AgentContextDocument[] | undefined> | undefined;
     const facts = await gatherContextFacts(
       await contextFactRequest({
@@ -73,8 +86,8 @@ export const contextLooker =
         state,
       }),
       sandbox.wrap({
-        listSandboxFiles,
-        resolveSandboxPersistence,
+        listSandboxFiles: ofSandbox(providers.listSandboxFiles),
+        resolveSandboxPersistence: ofSandbox(providers.resolveSandboxPersistence),
         ...(relist && {
           listAgentDocumentChanges,
           listAgentDocuments: (id: string) => {
@@ -88,11 +101,15 @@ export const contextLooker =
     await documents;
     const { changesByMessage: changes, tail } = await sandbox.finish();
     const found = plain(sandboxMaterials(facts.variables, { changes, snapshot, tail }));
+    const sealed = (sent: Record<string, string>) =>
+      sealToolRun(deployment, operation.id, { ...run, live: { ...run.live!, sent } });
     const patch: Partial<Pick<Materials, 'lookup' | 'sandbox'>> = {
-      // Without a snapshot this request tells nothing of it.
-      ...(snapshot && !isEqual(found, before) && { sandbox: found }),
+      ...(told && snapshot && !isEqual(found, before) && { sandbox: found }),
     };
-    if (!relist) return Object.keys(patch).length > 0 ? patch : undefined;
+    if (!relist) {
+      if (shown) return { ...patch, input: shown.input, toolRun: await sealed(shown.sent) };
+      return Object.keys(patch).length > 0 ? patch : undefined;
+    }
 
     const { agentDocumentChanges, agentDocuments } = facts;
     const activated = new Map(relist.activatedSkills.map((skill) => [skill.identifier, skill]));
@@ -108,6 +125,7 @@ export const contextLooker =
     return {
       ...patch,
       input: {
+        ...shown?.input,
         agentDocumentChanges: agentDocumentChanges ?? null,
         agentDocuments: agentDocuments ?? null,
         ...(enabledSkills && {
@@ -117,12 +135,9 @@ export const contextLooker =
       },
       lookup: { compressionId: summaryOf(messages) },
       ...(run.live && {
-        toolRun: await sealToolRun(deployment, operation.id, {
-          ...run,
-          live: {
-            ...run.live,
-            sent: { ...run.live.sent, agentDocuments: digest(agentDocuments) },
-          },
+        toolRun: await sealed({
+          ...(shown?.sent ?? run.live.sent),
+          agentDocuments: digest(agentDocuments),
         }),
       }),
     };

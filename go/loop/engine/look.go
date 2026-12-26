@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"time"
 
@@ -27,13 +28,105 @@ func (t *turn) sentByHost(summary bool) bool {
 	return t.plan.start.GetContext().GetFirstMessagesJson() != "" && !summary && t.Steps == 1 && len(t.talk.Rows) == 0 && !t.replanned()
 }
 
+// showsLive reports whether the request has placeholders whose values change
+// without a call of the turn.
+func (t *turn) showsLive(filled map[string]bool) bool {
+	return slices.ContainsFunc(list(obj(t.plan.materials.Get("live")).Get("variables")), func(name any) bool { return filled[str(name)] })
+}
+
+var (
+	topicTag    = regexp.MustCompile(`refer\\?_topic|topic_reference_context`)
+	documentTag = regexp.MustCompile(`refer\\?_document|document_reference_context`)
+)
+
+// shown adds to the question what the request shows of the things that change
+// without a call of the turn. The previous engine looked all of them up for
+// every request. Nobody needs to know what the model does not see, and nobody
+// reads the conversation for it: the question has the few parts that matter.
+func (t *turn) shown(arguments object, messages []any, params object) {
+	live, input := obj(t.plan.materials.Get("live")), t.plan.input()
+	if live == nil {
+		return
+	}
+	facts := slices.Clone(list(live.Get("always")))
+	add := func(name string, shown bool) {
+		// A fact that is gone, or could not be read, may be back.
+		if shown || t.Shown[name] {
+			if t.Shown == nil {
+				t.Shown = map[string]bool{}
+			}
+			t.Shown[name] = true
+			facts = append(facts, name)
+		}
+	}
+	has := func(name string, fields ...string) bool {
+		value := obj(input.Get(name))
+		return value != nil && (len(fields) == 0 || slices.ContainsFunc(fields, func(field string) bool {
+			// An empty list is not shown.
+			some, isList := value.Get(field).([]any)
+			return js.Truthy(value.Get(field)) && (!isList || len(some) > 0)
+		}))
+	}
+	agent, prompt := params.Get("enableAgentMode") != false, input.Get("runtimePrompt") != "none"
+	language := obj(obj(input.Get("contextReplay")).Get("runtimeContext")).Get("replyLanguage")
+	add("additionalVariables", t.filled || js.Truthy(language))
+	add("agentAccountContext", prompt && agent && has("agentAccountContext"))
+	add("agentBuilderContext", prompt && has("agentBuilderContext"))
+	// The list of the others is made once for the run.
+	add("agentDocuments", agent && slices.ContainsFunc(list(input.Get("agentDocuments")), func(d any) bool { return obj(d).Get("policyLoad") == "always" }))
+	// The rest of it is about the agent itself and what the user mentioned.
+	add("agentManagementContext", prompt && agent && has("agentManagementContext", "availableAgents", "availablePlugins", "availableProviders"))
+	add("groupAgentBuilderContext", prompt && has("groupAgentBuilderContext"))
+	add("planTodo", has("planTodo", "plan"))
+	add("workspaceContext", prompt && has("workspaceContext", "workspace"))
+
+	reads := contextengine.DocumentReads(messages)
+	if len(reads) > 0 {
+		facts = append(facts, "revokedDocumentReads")
+		arguments.Set("documentReads", reads)
+	}
+	last, content := -1, func(i int) string { text, _ := obj(messages[i]).Get("content").(string); return text }
+	for i, message := range messages {
+		if obj(message).Get("role") == "user" {
+			last = i
+		}
+	}
+	names := func(tag *regexp.Regexp) bool {
+		// What older messages name is in what their requests added.
+		if obj(input.Get("contextReplay")) != nil {
+			return last >= 0 && tag.MatchString(content(last))
+		}
+		return slices.ContainsFunc(messages, func(m any) bool { text, _ := obj(m).Get("content").(string); return tag.MatchString(text) })
+	}
+	topics, documents := names(topicTag), names(documentTag)
+	if topics {
+		facts = append(facts, "topicReferences")
+	}
+	if documents {
+		facts = append(facts, "documentReferences")
+	}
+	if topics || documents {
+		referring := []any{}
+		for i, message := range messages {
+			if text := content(i); i == last || topicTag.MatchString(text) || documentTag.MatchString(text) {
+				referring = append(referring, js.Obj("content", text, "role", obj(message).Get("role")))
+			}
+		}
+		arguments.Set("referring", referring)
+	}
+	if len(facts) > 0 {
+		arguments.Set("facts", facts)
+	}
+}
+
 // look asks the host for what may have changed without a call of the turn,
 // where the previous engine looked it up for every request: the sandbox while
-// the request describes it, and after a summary the documents and skills.
-func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *rules.ToolOffer, params object) error {
+// the request describes it, what else the request shows of such things, and
+// after a summary the documents and skills. It reports whether anything did.
+func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *rules.ToolOffer, params object) (bool, error) {
 	last := obj(t.plan.materials.Get("lookup"))
 	if last == nil || t.trial != nil || t.sentByHost(summary) {
-		return nil
+		return false, nil
 	}
 	group, before, user := object(nil), object(nil), object(nil)
 	for i, item := range messages {
@@ -48,13 +141,15 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ru
 		}
 	}
 	relist := str(last.Get("compressionId")) != str(group.Get("id"))
-	if !relist && !t.describesSandbox(offer) {
-		return nil
+	arguments := js.Obj("enabledToolIds", append([]any{}, offer.Enabled...))
+	t.shown(arguments, messages, params)
+	if !relist && !t.describesSandbox(offer) && !arguments.Has("facts") {
+		return false, nil
 	}
 	enabled := t.plan.input().Get("enableHistoryCount")
 	shown, err := contextengine.SliceMessages(messages, js.Truthy(enabled), params.Get("historyCount"))
 	if err != nil {
-		return buildFailed(ctx, err)
+		return false, buildFailed(ctx, err)
 	}
 	near, visible := []any{}, []any{}
 	for _, message := range []object{group, before, user} {
@@ -68,11 +163,11 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ru
 		near = append(near, one)
 	}
 	for _, message := range shown {
-		if obj(message).Get("role") == "user" {
-			visible = append(visible, obj(message).Get("id"))
+		if id := obj(message).Get("id"); obj(message).Get("role") == "user" && js.Truthy(id) {
+			visible = append(visible, id)
 		}
 	}
-	arguments := js.Obj("enabledToolIds", append([]any{}, offer.Enabled...), "messages", near, "visibleMessageIds", visible)
+	arguments.Set("messages", near).Set("visibleMessageIds", visible)
 	if sandbox := obj(t.plan.materials.Get("sandbox")); sandbox != nil {
 		arguments.Set("sandbox", sandbox)
 	}
@@ -101,14 +196,14 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ru
 		err = refused
 	case err == nil:
 		if patch := obj(state.Get("materialsPatch")); patch.Len() > 0 {
-			return t.amended(ctx, string(js.Stringify(patch)))
+			return true, t.amended(ctx, string(js.Stringify(patch)))
 		}
-		return nil
+		return false, nil
 	case !refusedForGood(err):
-		return err
+		return false, err
 	}
 	t.log.Warn("the host does not look again, the last answer counts", "error", err)
-	return nil
+	return false, nil
 }
 
 // withSandbox tells the model of the sandbox, if the request describes it.

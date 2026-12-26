@@ -8,6 +8,9 @@ type Any = any;
 const root = path.resolve(__dirname, '../../../..');
 const { USER, clock, json, schema } = w;
 const AGENT = 'agt_1';
+/** Answers as a member of the group. */
+const MEMBER = 'agt_2';
+const GROUP = 'cg_1';
 const revision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const { loadModels } = w.load('packages/business/model-bank/src/model-config.ts');
 const cards = w.load('packages/model-bank/src/aiModels/index.ts');
@@ -17,6 +20,8 @@ const { resolveModelMediaCapabilities } = w.load('apps/server/src/modules/AgentR
 const { ServerCompressionTransport } = w.load('apps/server/src/modules/AgentRuntime/adapters/ServerCompressionTransport.ts');
 const { buildApprovalResumeContext, claimApprovalResume } = w.load('apps/server/src/services/aiAgent/pipeline/approvalResume.ts');
 const { redisService } = w.load('apps/server/src/services/redis/index.ts');
+const { buildGroupAgentContext } = w.load('apps/server/src/services/aiAgent/helpers/groupContext.ts');
+const { contextReplayMessageIds } = w.load('packages/context-engine/src/utils/contextReplayMessages.ts');
 const { parse } = w.load('packages/conversation-flow/src/index.ts');
 const { and, eq, inArray } = require(require.resolve('drizzle-orm', { paths: [`${root}/packages/database`] }));
 
@@ -236,11 +241,12 @@ const startOf = async (spec: Any, { engine, state, tooling }: Any, answer: strin
         },
         payload: { apiMode: spec.apiMode, toolChoice: state.toolChoice },
         policy: { holdEmail: false, widgets: [], workingDirectory: state.plan?.workingDirectory },
+        storedMessages: spec.stored || undefined,
       },
     },
     limits: { maxSteps: state.maxSteps ?? 0, resultMaxLength: chatConfig.toolResultMaxLength ?? 0 },
     route: await routeFor(spec.model),
-    scope: { agentId: AGENT, branchId: 'main', generation: '1', historyRev: '1', topicId: spec.topic, trigger: 'chat', userId: USER },
+    scope: { agentId: spec.agent, branchId: 'main', generation: '1', groupId: spec.group ? GROUP : undefined, historyRev: '1', topicId: spec.topic, trigger: spec.trigger, userId: USER },
     toolset: {
       catalogJson: {}, definitionsJson: set.tools ?? [], enabledIds: set.enabledToolIds,
       tools: Object.keys(set.manifestMap).map((id) => ({
@@ -266,7 +272,7 @@ class Conversation {
   service: Any;
   store: Any;
   states = new w.InMemoryAgentStateManager();
-  constructor(private db: Any, private topic: string) {
+  constructor(private db: Any, private topic: string, private group?: string) {
     this.model = new w.MessageModel(db, USER);
     const streamEventManager = new w.InMemoryStreamEventManager();
     const service = new w.AiAgentService(db, USER, {
@@ -277,16 +283,16 @@ class Conversation {
     this.store = new w.FileService(db, USER);
   }
 
-  static async open(db: Any, topic: string) {
+  static async open(db: Any, topic: string, group = false) {
     w.files.assets = {};
-    await db.insert(schema.topics).values({ agentId: AGENT, id: topic, userId: USER });
-    return new Conversation(db, topic);
+    await db.insert(schema.topics).values({ agentId: AGENT, groupId: group ? GROUP : undefined, id: topic, userId: USER });
+    return new Conversation(db, topic, group ? GROUP : undefined);
   }
 
   /** The messages as the runtime reads them. */
   read(options: Any): Promise<Any[]> {
     return this.model.query(
-      { agentId: AGENT, topicId: this.topic, viewModelPluginState: true, ...options },
+      { agentId: AGENT, groupId: this.group, topicId: this.topic, viewModelPluginState: true, ...options },
       { postProcessUrl: (path: string, file: Any) => this.store.getFileAccessUrl({ id: file.id, url: path }) },
     );
   }
@@ -320,13 +326,19 @@ class Conversation {
     const { model, provider } = spec.model;
     const mediaCapabilities = resolveModelMediaCapabilities({ builtinModels, model, provider }) ?? {};
     const modelFacts = await readFrozenModelFacts(
-      { agent: { id: AGENT }, mediaCapabilities, model, provider, topicId: this.topic },
+      { agent: { id: spec.agent }, mediaCapabilities, model, provider, topicId: this.topic },
       { ...createServerModelParamsProviders({ builtinModels, serverDB: this.db, userId: USER }), getUserModelRow: async () => null },
     );
     await this.runtime.createOperation({
-      agentConfig: { chatConfig: spec.chatConfig ?? {}, id: AGENT, model, params: spec.params, provider, systemRole: spec.systemRole },
+      agentConfig: { chatConfig: spec.chatConfig ?? {}, id: spec.agent, model, params: spec.params, provider, systemRole: spec.systemRole },
       clientProtocol: 2,
-      appContext: { agentId: AGENT, assistantMessageId: answer, sourceMessageId: question, topicId: this.topic, trigger: 'chat' },
+      agentGroup: this.group && buildGroupAgentContext(spec.agent, { content: 'They plan a trip.', title: 'Planners' }, [
+        { agentId: AGENT, role: 'supervisor', title: 'Lead' }, { agentId: MEMBER, name: 'Nasa', role: 'participant', title: 'Scout' },
+      ]),
+      appContext: {
+        agentId: spec.agent, assistantMessageId: answer, sourceMessageId: question, topicId: this.topic, trigger: spec.trigger,
+        ...(this.group && { groupId: this.group, orchestrationRole: spec.agent === MEMBER ? 'member' : 'supervisor', scope: 'group' }),
+      },
       autoStart: false,
       initialContext: context,
       initialMessages: messages,
@@ -357,6 +369,7 @@ class Conversation {
   }
 
   async turn(spec: Any) {
+    Object.assign(spec, { agent: spec.member ? MEMBER : AGENT, group: this.group, trigger: spec.trigger ?? 'chat' });
     seen = { before: [], iterations: [], requests: [], results: [], spec };
     for (const name of switches) {
       if (spec.env?.[name] === undefined) delete process.env[name];
@@ -368,19 +381,25 @@ class Conversation {
     const earlier = new Set<string>((await this.groups()).map((group) => group.id));
     clock.now += spec.pause ?? 60_000;
     const last = (await this.rows()).findLast((row) => row.role !== 'tool' || true);
-    const user = await this.model.create({ agentId: AGENT, content: spec.prompt, files: await this.attach(spec.pictures ?? []), metadata: { trigger: 'chat' }, parentId: last?.id, role: 'user', topicId: this.topic });
+    // The instruction to a member of a group, or to submit evidence, is not stored. The turn then follows the last message.
+    const user = spec.unsaved
+      ? { id: last.id }
+      : await this.model.create({ agentId: AGENT, content: spec.prompt, groupId: this.group, files: await this.attach(spec.pictures ?? []), metadata: { trigger: 'chat' }, parentId: last?.id, role: 'user', topicId: this.topic });
     const { model, provider } = spec.model;
     const placeholder = (parentId: string, operationId: string) =>
-      this.model.create({ agentId: AGENT, content: '...', metadata: { operationId }, model, parentId, provider, role: 'assistant', topicId: this.topic });
+      this.model.create({ agentId: spec.agent, content: '...', groupId: this.group, metadata: { operationId }, model, parentId, provider, role: 'assistant', topicId: this.topic });
     const first = await placeholder(user.id, spec.id);
     spec = Object.assign(spec, { question: user.id, topic: this.topic });
-    const past = history.flatMap((row) => [row.id, ...(row.children ?? []).map((child: Any) => child.id)]);
+    const past: string[] = contextReplayMessageIds(history);
     const kept = await redisService.contextReplay.getMany(USER, past);
     const session = (id: string, messageCount: number) => ({ messageCount, sessionId: id, status: 'idle', stepCount: 0 });
-    const messages = [...history, { content: spec.prompt, id: user.id, metadata: { trigger: 'chat' }, role: 'user' }];
+    const messages = [...history, spec.unsaved ? { audioList: [], content: spec.prompt, fileList: [], id: undefined, imageList: [], role: 'user', videoList: [] } : { content: spec.prompt, id: user.id, metadata: { trigger: 'chat' }, role: 'user' }];
     // The rows as the first step reads them back, answers with tools grouped, without the answer that is still empty.
     const read = await this.read({ skipCompressedMembers: true, skipWorks: true });
-    spec.initial = process.env.RAW ? json(messages) : json(parse(read.filter((row) => row.id !== first.id)).flatList);
+    const reread = json(parse(read.filter((row) => row.id !== first.id)).flatList);
+    spec.initial = process.env.RAW || spec.unsaved ? json(messages) : reread;
+    // What the runtime reads once the message that is not stored is gone.
+    spec.stored = spec.unsaved && reread;
     let id = spec.id;
     let context = await this.operation(spec, id, first.id, user.id, messages, {
       payload: { assistantMessageId: first.id, isFirstMessage: true, message: [{ content: spec.prompt }], parentMessageId: user.id, tools: spec.toolSet.tools },
@@ -446,7 +465,7 @@ class Conversation {
     const claimed = await claimApprovalResume(
       { controlToolResult: async ({ result }: Any) => ({ blocked: false, cancelled: false, result }), messageModel: this.model },
       {
-        appContext: { agentId: AGENT, topicId: this.topic }, approvalClaim: { continuationPrepared: false, continuationStarted: false, rollbackSnapshot: [] },
+        appContext: { agentId: spec.agent, groupId: this.group, topicId: this.topic }, approvalClaim: { continuationPrepared: false, continuationStarted: false, rollbackSnapshot: [] },
         approvalDecisions: list, parentMessageId: anchor, providedApprovalResolutionRequestId: resolution,
         resumeApprovals: batch ? list : undefined, resumeParentMessage: await this.model.findById(anchor), resumeToolResult,
       },
@@ -528,4 +547,4 @@ class Conversation {
   }
 }
 
-module.exports = { AGENT, Conversation, setWindow };
+module.exports = { AGENT, Conversation, GROUP, MEMBER, setWindow };

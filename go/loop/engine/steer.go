@@ -43,10 +43,11 @@ func (t *turn) join(ctx context.Context, next func()) (bool, error) {
 // adopt makes one message of the batch and saves it. When somebody withdrew a
 // part of it meanwhile, it fails with ledger.ErrWithdrawn and changes nothing.
 func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) error {
-	state, talk, writes, told := t.state, t.talk, slices.Clone(t.writes), len(t.told)
+	state, talk, memory, writes, told := t.state, t.talk, t.memory, slices.Clone(t.writes), len(t.told)
 	change := t.change
-	change.Set, change.Events = maps.Clone(change.Set), slices.Clip(change.Events)
+	change.Set, change.Events, change.Delete = maps.Clone(change.Set), slices.Clip(change.Events), slices.Clip(change.Delete)
 
+	t.reread()
 	message, row := t.joined(batch)
 	t.put(row)
 	t.write(write{Users: []store.UserMessage{message}})
@@ -58,7 +59,7 @@ func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) er
 	next()
 	err := t.save(ctx, false, cause)
 	if errors.Is(err, ledger.ErrWithdrawn) {
-		t.state, t.talk, t.writes, t.told, t.change = state, talk, writes, t.told[:told], change
+		t.state, t.talk, t.memory, t.writes, t.told, t.change = state, talk, memory, writes, t.told[:told], change
 	}
 	return err
 }

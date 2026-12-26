@@ -180,7 +180,9 @@ The `finished` event of a child makes this server assemble the result and send
 | All members of the call     | The call, after every started member was accepted                           | `tool_result:group:<dispatch_id>` |
 | Sub-agent in the background | No signal. The answer is stored by this server and starts a turn of its own |                                   |
 
-- A result may arrive before the `Deferred`. Keep it.
+- A result may arrive before the `Deferred`. Keep it. The `signal_id` tells it
+  from the reply of a call that lost its stream, `tool_result:<call>`, which
+  counts as a call of the turn.
 - `metadata_json.mergeState: true`: merge `state_json` into the state the row
   has after `Deferred.request_json.state` was applied. Without it, replace.
 - What happens after the call is answered stands in the row's own state:
@@ -229,6 +231,9 @@ is an object and one of these holds:
 - The request offers `lobe-cloud-sandbox`, or it offers `builtin-skills` and the
   turn has no device. The previous engine did not look otherwise, for example
   for the last request of a turn that has to finish.
+- The request shows one of the facts below, and `materials_json.live` is an
+  object. The previous engine looked all of them up for every request, whether
+  the model saw them or not.
 - The last summary in the history is not `lookup.compressionId`. Then
   `arguments_json` has `relist`.
 
@@ -244,9 +249,28 @@ estimate. `step` names what the turn changed since its start, as for a tool:
 | `visibleMessageIds` | Messages of the user that the limit of the history leaves in the request                                                        |
 | `sandbox?`          | `materials_json.sandbox`, unread                                                                                                |
 | `relist?`           | `{activatedSkills, agentMode}`: the entries of `input.skillsConfig` that are `activated`, and whether the agent mode is on      |
+| `facts?`            | The fields of `input` that the request shows, see below                                                                         |
+| `referring?`        | `{content, role}` of the messages that name a topic or a document, and of the last message of the user                          |
+| `documentReads?`    | `{documentId, agentId?}` of the documents the conversation has text of                                                          |
 
 The patch has `sandbox` as a whole when it changed. After `relist` it also has
-`lookup`, `toolRun` and, in `input`, the lists and their notes of changes.
+`lookup`, `toolRun` and, in `input`, the lists and their notes of changes. Of
+`facts` it has those that changed, in `input`, with a new `toolRun`.
+
+| Fact                                                                                                     | The request shows it when                                                                                                           |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `additionalVariables`                                                                                    | It has a placeholder of `live.variables`, or `contextReplay.runtimeContext` a `replyLanguage`, which is `language` of the variables |
+| `agentDocuments`                                                                                         | One of them is always in the prompt. The list of the others is made once for a run                                                  |
+| `agentManagementContext`                                                                                 | It lists agents, plugins or models                                                                                                  |
+| `agentAccountContext`, `agentBuilderContext`, `groupAgentBuilderContext`, `planTodo`, `workspaceContext` | They have something to tell: a plan, a workspace                                                                                    |
+| `topicReferences`, `documentReferences`                                                                  | The last message of the user names one, or without `contextReplay` any message                                                      |
+| `revokedDocumentReads`                                                                                   | There are `documentReads`                                                                                                           |
+| What `live.always` names                                                                                 | Always. It is `additionalContexts` for a run that its caller can give new ones                                                      |
+
+Go also asks for a fact that an earlier request showed, as it may be back. It
+finds a placeholder only in a request that is assembled. When the one before had
+none, Go asks after that and assembles the request again if there is an answer.
+This server never reads the conversation for `facts`.
 
 `materials_json.sandbox` is `{variables, changes?, tail?, snapshot?}`. While a
 request describes the sandbox, `variables` go into `input.additionalVariables`,

@@ -155,6 +155,9 @@ func (t *turn) closing(kind string, more object) Part {
 	case s.Step == 0 || s.Whole:
 		before := transcript.Transcript{Base: t.talk.Base, Rows: t.talk.Rows[:from]}
 		fields.Set("messagesBaseline", before.Messages())
+		if t.memory != nil && from == 0 {
+			fields.Set("messagesBaseline", t.memory.History)
+		}
 		s.Rows, s.Whole = len(t.talk.Rows), false
 	default:
 		s.Rows = len(t.talk.Rows)
@@ -366,7 +369,7 @@ func (t *turn) summed(s *summary, way rules.Attempt, usage object) {
 		event.Set("usage", usage)
 	}
 	t.happened(modelStep, event)
-	t.before = t.talk.Messages()
+	t.before = t.messages()
 }
 
 // ran records the result of a call.

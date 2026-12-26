@@ -5,6 +5,7 @@ import isEqual from 'fast-deep-equal';
 
 import { isLocalSandboxEnabled } from '@/helpers/executionTarget';
 import type { ServerCallLlmContextBuildResult } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextBuilder';
+import { mayHaveRunContext } from '@/server/services/aiAgent/runContext';
 
 import { withoutConnection } from '../host/runtime';
 import type { CollectedRun } from './collect';
@@ -139,6 +140,16 @@ export function modelMaterials({ built, executionFacts, state }: CollectedRun) {
   };
 }
 
+/** Placeholders whose values the previous engine read again for every request. */
+const liveVariables = [
+  'COMPOSIO_SERVICES_LIST',
+  'CREDS_LIST',
+  'language',
+  'locale',
+  'topic_title',
+  'username',
+];
+
 /** What the engine needs to run tools on the device by itself. */
 export function deviceRun(state: AgentState, { hosted }: { hosted: boolean }) {
   const agency = state.world?.agent?.agencyConfig;
@@ -169,7 +180,7 @@ export interface MaterialsInput extends CollectedRun {
 
 /** `TurnContext.materials_json` without `toolRun`. The engine reads these names. */
 export function buildMaterials(options: MaterialsInput) {
-  const { apiMode, built, hosted, policy, sandbox, state, tooling } = options;
+  const { apiMode, built, hosted, policy, sandbox, state, stored, tooling } = options;
   const { contextEngineInput, sandboxTail } = built;
   if (!contextEngineInput) throw new Error('A turn cannot start without an agent');
   const deferred = state.operationToolSet?.deferredManifestMap;
@@ -194,6 +205,13 @@ export function buildMaterials(options: MaterialsInput) {
       messagesBefore(state),
       tooling.toolDiscoveryConfig,
     ),
+    // What else can change without a call. The engine asks for it while the
+    // request shows it to the model.
+    live: !state.principal?.actor?.isolatedVisitorUserId && {
+      // The caller of an API run may also give it a first context at any time.
+      always: mayHaveRunContext(state) ? ['additionalContexts'] : [],
+      variables: liveVariables,
+    },
     // With this the engine asks for what the previous one looked up again before
     // every request. It never did so for a visitor that sees nothing of the owner.
     lookup: !state.principal?.actor?.isolatedVisitorUserId && {
@@ -208,6 +226,7 @@ export function buildMaterials(options: MaterialsInput) {
       snapshot: sandbox,
       tail: sandboxTail,
     }),
+    storedMessages: stored,
   };
 }
 

@@ -232,3 +232,45 @@ func (e *engine) withholdRevoked(s *state) *state {
 	}
 	return marks("revokedDocumentResultFilter", js.Obj("filteredMessages", float64(r.filtered)))(s)
 }
+
+// DocumentReads are the documents the conversation has text of, each with the
+// agent that read it, if the conversation says so.
+func DocumentReads(messages []any) []any {
+	r := &revocations{callers: map[string]string{}}
+	for _, message := range messages {
+		r.addCallers(obj(message), "")
+	}
+	out, seen := []any{}, map[[2]string]bool{}
+	add := func(agent string, ids []string) {
+		for _, id := range ids {
+			if key := [2]string{agent, id}; !seen[key] {
+				seen[key] = true
+				read := js.Obj("documentId", id)
+				if agent != "" {
+					read.Set("agentId", agent)
+				}
+				out = append(out, read)
+			}
+		}
+	}
+	var visit func(message object, inherited string)
+	visit = func(message object, inherited string) {
+		agent := agentOf(message, inherited)
+		if plugin := obj(message.Get("plugin")); role(message) == "tool" && plugin != nil {
+			add(r.readerOf(message, inherited), readDocumentIDs(plugin.Get("identifier"), plugin.Get("apiName"), plugin.Get("arguments"), message.Get("pluginState")))
+		}
+		for _, item := range list(message.Get("tools")) {
+			call := obj(item)
+			add(agent, readDocumentIDs(call.Get("identifier"), call.Get("apiName"), call.Get("arguments"), obj(call.Get("result")).Get("state")))
+		}
+		for _, key := range nestedKeys {
+			for _, nested := range list(message.Get(key)) {
+				visit(obj(nested), agent)
+			}
+		}
+	}
+	for _, message := range messages {
+		visit(obj(message), "")
+	}
+	return out
+}

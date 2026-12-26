@@ -33,9 +33,9 @@ type summary struct {
 func (t *turn) compress(ctx context.Context) error {
 	t.begin()
 	t.openStep(modelStep)
-	messages := t.talk.Messages()
+	messages := t.messages()
 	keep := rules.KeepRecentTokens(rules.CompressionThreshold(t.window(), messages))
-	plan := rules.PlanSummary(t.withFirstAnswer(messages), t.withFirstAnswer(t.talk.Flat()), threadOf(t), keep)
+	plan := rules.PlanSummary(t.withFirstAnswer(messages), t.withFirstAnswer(t.rows()), threadOf(t), keep)
 	if plan != nil && plan.ParentID == t.Answer {
 		plan.ParentID = t.Parent
 	}
@@ -98,9 +98,10 @@ func withoutText(completion *provider.Completion, err error) bool {
 
 // withFirstAnswer adds the empty answer LobeHub wrote before a turn started or
 // went on after a decision. Its sizes and counts include that row; answers
-// opened later are not in them. Messages that joined since come after it.
+// opened later are not in them. Messages that joined since come after it. A
+// conversation that stays in memory never has it.
 func (t *turn) withFirstAnswer(rows []any) []any {
-	if t.Answer == "" || !t.Fresh {
+	if t.Answer == "" || !t.Fresh || t.memory != nil {
 		return rows
 	}
 	at := len(rows)
@@ -145,7 +146,7 @@ func (t *turn) summarized(s *summary) []any {
 	for _, id := range append(append([]any{}, s.Rows...), s.Groups...) {
 		taken[id] = true
 	}
-	for _, row := range t.talk.Flat() {
+	for _, row := range t.rows() {
 		if taken[obj(row).Get("id")] {
 			out = append(out, row)
 		}
@@ -269,6 +270,16 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 	scope := t.plan.start.GetScope()
 	group := js.Obj("content", completion.Content, "id", s.ID, "metadata", js.Coalesce(objectOrNil(s.Metadata), nil), "threadId", threadOf(t), "topicId", scope.GetTopicId(), "updatedAt", t.nowText())
 	t.summed(s, way, completion.Usage)
+	if t.memory != nil {
+		// The row of the answer that waits is among those it reads.
+		waiting := js.Obj("id", t.Answer, "role", "assistant", "content", "")
+		if t.Fresh {
+			waiting.Set("content", store.FirstAnswer)
+		}
+		t.memory = t.memory.Compress(group, s.Rows, s.Groups, append(t.rows(), waiting))
+		t.drop(memoryPrefix)
+		t.change.Set[historyPart] = js.Stringify(t.memory.History)
+	}
 	t.rebase(t.talk.Compress(group, s.Rows, s.Groups))
 	t.Found = nil
 	t.write(write{Summarized: &summaryText{ID: s.ID, Text: completion.Content, Sources: texts(s.Groups)}})

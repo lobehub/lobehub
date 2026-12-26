@@ -410,7 +410,7 @@ func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
 
 // toolFacts are the parts of the run that tools read.
 func (t *turn) toolFacts(s *step, i int) object {
-	call, messages := obj(s.Calls[i]), t.talk.Messages()
+	call, messages := obj(s.Calls[i]), t.messages()
 	mode := "single"
 	if len(s.Calls) > 1 {
 		mode = "batch"
@@ -613,6 +613,9 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	}
 	row := rules.ToolRow(call, result, blocked)
 	metadata := t.toolMetadata(r.place)
+	t.remember(js.Obj(
+		"content", result.Get("content"), "id", r.Row, "plugin", call, "pluginState", result.Get("state"), "role", "tool", "tool_call_id", call.Get("id"),
+	))
 	if waited(more) {
 		metadata = obj(t.rowOf(r.Row).Get("metadata")).Clone()
 	}
@@ -828,11 +831,27 @@ func (t *turn) useResults(s *step) error {
 			}
 			continue
 		}
+		if r.Reason == "" {
+			r.Reason = reasonOf(signal.GetSignalId())
+		}
 		if err = t.settle(context.Background(), s, at, signal.GetToolResult(), new(rules.Discoveries)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// reasonOf is what a call would have said that it waits for, had the result not
+// been faster. A result that lost its connection comes as a signal as well, and
+// is one of the turn.
+func reasonOf(signal string) string {
+	switch {
+	case strings.HasPrefix(signal, "tool_result:child:"), strings.HasPrefix(signal, "tool_result:group:"):
+		return "child"
+	case strings.HasPrefix(signal, "device_result:"):
+		return "remote"
+	}
+	return ""
 }
 
 // until fires when a waiting call has to be looked after.
@@ -885,6 +904,10 @@ func (t *turn) cancelled(s *step) {
 	t.announce("cancelled:"+strings.Join(ids, ","), &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_ToolCancelled{ToolCancelled: &loopv1.ToolCancelled{DispatchIds: ids, Reason: reason}}})
 }
 
+// outside reports whether something else went on with the call while the turn
+// waited. The previous engine parked the run then.
+func outside(r *run) bool { return r.Reason != "" && r.Reason != "client" && !r.Held }
+
 // finishCalls adds up a step whose calls are all settled.
 func (t *turn) finishCalls(s *step) {
 	order := make([]int, len(s.Runs))
@@ -895,7 +918,7 @@ func (t *turn) finishCalls(s *step) {
 	for _, i := range order {
 		r, call := s.Runs[i], obj(s.Calls[i])
 		// A call that somebody else went on with does not count as one of the turn.
-		if r.Reason == "" || r.Reason == "client" || r.Held {
+		if !outside(r) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
 		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
@@ -914,6 +937,9 @@ func (t *turn) finishCalls(s *step) {
 			// The members have said it all, their supervisor adds nothing.
 			t.Round.Halt = true
 		}
+	}
+	if len(s.Runs) > 1 || slices.ContainsFunc(s.Runs, outside) {
+		t.reread()
 	}
 	t.Round.Next = t.Round.Answer
 	if len(s.Runs) == 1 && !s.Together {

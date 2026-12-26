@@ -71,6 +71,21 @@ func TestTheSandboxIsLookedAtBeforeEveryRequest(t *testing.T) {
 	}
 }
 
+// A message that is not stored has no ID to ask with.
+func TestTheSandboxIsLookedAtBesidesAnInstructionThatIsNotStored(t *testing.T) {
+	w := newWorld(t)
+	w.facts = w.counts
+	w.replies = []reply{says("", `nothing {}`), says("done")}
+	w.start(instructed(w.sandboxed(cloudSandbox)))
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.looked), 2)
+	for _, looked := range w.looked {
+		w.equal(string(js.Stringify(looked.Without("sandbox", "enabledToolIds"))),
+			`{"messages":[{"id":"q","role":"user","createdAt":1767323045000},{"role":"user"}],"visibleMessageIds":["q"]}`)
+	}
+}
+
 // The previous engine did not look, so neither may this one ask.
 func TestNobodyLooksWhereThePreviousEngineDidNot(t *testing.T) {
 	never := func(object) (object, error) { return nil, errors.New("asked") }

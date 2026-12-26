@@ -43,10 +43,16 @@ export type MergeMaterials = (
 
 /** What the engine knows of the request it is about to make. */
 export interface ContextLook {
+  /** Documents the conversation has text of, and which agent read it. */
+  documentReads?: { agentId?: string; documentId: string }[];
   /** Offered with the request. */
   enabledToolIds: string[];
+  /** Fields of `materials_json.input` the request shows, which are to be read again. */
+  facts?: string[];
   /** The last summary, and the last message of the user with the one before it. */
   messages: { createdAt?: number | string; id?: string; role: string }[];
+  /** Messages that name topics or documents, and the last one of the user. */
+  referring?: { content: string; role: string }[];
   /** Set when a summary replaced the history the documents and skills were listed for. */
   relist?: {
     /** Skills whose text the request has. */

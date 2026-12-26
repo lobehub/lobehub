@@ -126,8 +126,10 @@ step and asks the model again for an answer that was not finished.
 Most of what a request tells comes with `Start` or with the result of a tool.
 Before a request that describes the cloud sandbox, and once after a summary has
 replaced the history, the worker also asks LobeHub Server what changed in the
-meantime, such as files a user uploaded. While the server is away, that request
-waits for it. The worker does not ask when the turn uses neither. See `look_again`
+meantime, such as files a user uploaded. It does the same while a request shows
+the model something that can change without a call, such as the title of the
+topic or the list of other agents. While the server is away, that request waits
+for it. The worker does not ask when the request has none of these. See `look_again`
 in the [contract of the host](../../apps/server/src/services/agentLoop/host/CONTRACT.md#internal-calls).
 
 Update the workers before LobeHub Server. A worker from before `look_again` does

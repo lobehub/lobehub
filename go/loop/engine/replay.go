@@ -76,6 +76,10 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 	}
 	own := obj(t.plan.input().Get("contextReplay"))
 	out.input = own.Clone().Assign(js.Obj("invocationId", t.Answer, "committedSnapshot", out.others.Get(t.Answer)))
+	// The language is told apart from the variables, but is one of them.
+	if told, variables := obj(own.Get("runtimeContext")), obj(t.plan.input().Get("additionalVariables")); told.Has("replyLanguage") && variables.Has("language") {
+		out.input.Set("runtimeContext", told.With("replyLanguage", variables.Get("language")))
+	}
 	if binding := obj(obj(out.others.Get(t.Answer)).Get("executionBinding")); binding != nil {
 		out.input.Set("executionBinding", binding)
 	}
