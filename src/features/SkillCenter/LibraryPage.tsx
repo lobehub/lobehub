@@ -117,14 +117,21 @@ const BulkBar = ({
           </div>
         }
       >
-        <Button disabled={cards.length === 0}>{t('skillCenter.bulk.access')}</Button>
+        <Button disabled={cards.length === 0} variant={'secondary'}>
+          {t('skillCenter.bulk.access')}
+        </Button>
       </Popover>
       {waiting > 0 && (
-        <Button icon={RefreshCwIcon} loading={syncing} onClick={() => void sync()}>
+        <Button
+          icon={RefreshCwIcon}
+          loading={syncing}
+          variant={'secondary'}
+          onClick={() => void sync()}
+        >
           {t('skillCenter.bulk.sync', { count: waiting })}
         </Button>
       )}
-      <Button danger disabled={!onDelete} onClick={onDelete}>
+      <Button danger disabled={!onDelete} variant={'secondary'} onClick={onDelete}>
         {t('common:delete')}
       </Button>
       <Button type={'text'} onClick={onDone}>
@@ -265,7 +272,7 @@ const LibraryPage = () => {
         >
           {sync.available && (
             <WorkspaceLink to={SKILL_SYNC_PATH}>
-              <Button tabIndex={-1}>
+              <Button tabIndex={-1} variant={'secondary'}>
                 {counts.decide > 0 ? (
                   <Flexbox horizontal align={'center'} gap={8}>
                     <WarningDot />
@@ -278,13 +285,19 @@ const LibraryPage = () => {
             </WorkspaceLink>
           )}
           {counts.changes > 0 && (
-            <Button icon={RefreshCwIcon} loading={run.running} onClick={() => run.syncNow()}>
+            <Button
+              icon={RefreshCwIcon}
+              loading={run.running}
+              variant={'secondary'}
+              onClick={() => run.syncNow()}
+            >
               {t('skillCenter.syncAll', { count: counts.changes })}
             </Button>
           )}
           {canEdit && cards.length > 1 && !picked && (
             <Button
               icon={SquareCheckIcon}
+              variant={'secondary'}
               onClick={() => {
                 panel.close();
                 setPicked(new Set());

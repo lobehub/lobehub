@@ -178,7 +178,7 @@ const AgentSkillsView = ({
                   title={skill.title || skill.name}
                   action={
                     canEdit && (
-                      <Button size={'small'} onClick={() => promote(skill)}>
+                      <Button size={'small'} variant={'secondary'} onClick={() => promote(skill)}>
                         {t('chat:agentOwnedSkill.action.promote')}
                       </Button>
                     )
