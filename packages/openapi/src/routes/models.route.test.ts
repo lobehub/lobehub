@@ -50,7 +50,42 @@ beforeEach(async () => {
   await db.insert(users).values({ id: USER });
 });
 
+describe.each(['video', 'text2video'])('model type %s', (type) => {
+  const model = { displayName: 'Video model', id: 'my-model', providerId: 'my-provider' };
+
+  it('creates a model without rewriting its type', async () => {
+    const res = await request('/', { body: { ...model, type }, method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(ModelSchema.parse(await json(res)).type).toBe(type);
+  });
+
+  it('updates an existing model to this type', async () => {
+    await db.insert(aiModels).values({ ...model, type: 'chat', userId: USER });
+    const res = await request('/my-provider/my-model', { body: { type }, method: 'PATCH' });
+
+    expect(res.status).toBe(200);
+    expect(ModelSchema.parse(await json(res)).type).toBe(type);
+  });
+
+  it('filters by the exact stored type', async () => {
+    await db.insert(aiModels).values([
+      { ...model, id: 'current', type: 'video', userId: USER },
+      { ...model, id: 'legacy', type: 'text2video', userId: USER },
+    ]);
+    const res = await request('/?type=' + type);
+
+    expect(res.status).toBe(200);
+    const result = ModelListSchema.parse(await json(res));
+    expect(result.models.map((row) => row.type)).toEqual([type]);
+  });
+});
+
 describe('model routes answer their documented payloads', () => {
+  it('keeps rejecting unknown model types', async () => {
+    expect((await request('/?type=unsupported')).status).toBe(400);
+  });
+
   it('creates, lists, reads and updates a model', async () => {
     const created = await request('/', {
       body: {
