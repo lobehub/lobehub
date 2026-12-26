@@ -405,6 +405,7 @@ const config = {
   mac: {
     binaries: [
       'Contents/Resources/app.asar.unpacked/node_modules/font-list/libs/darwin/fontlist',
+      'Contents/Resources/app.asar.unpacked/node_modules/@lobechat/electron-mac-stream/build/Release/lobehub-drop',
       'Contents/Resources/bin/auv',
     ],
     // 'maximum' zips with 15-pass deflate: 7.7x slower for 0.2% smaller, up to 20 min on Intel CI. dmg.format keeps UDBZ separately.
