@@ -501,8 +501,11 @@ describe('checkMoveToAgent', () => {
   });
 
   it('reports the agent that still uses it', async () => {
-    const skill = await install();
-    await registry.bind({ agentId: agentB, skillId: skill.id });
+    await install();
+    await serverDB
+      .update(agents)
+      .set({ plugins: [{ identifier: MARKET_ID, mode: 'pinned' }] })
+      .where(eq(agents.id, agentB));
 
     expect(await registry.checkMoveToAgent(agentA, librarySkill, 'private')).toMatchObject({
       agents: [{ id: agentB }],
