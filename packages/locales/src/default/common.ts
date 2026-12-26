@@ -379,6 +379,7 @@ export default {
   'importModal.error.invalidConfig': 'This configuration file could not be read',
   'importModal.error.selectAnotherFile': 'Choose another file',
   'importModal.error.title': 'Data import failed',
+  'importModal.error.unsupportedFormat': 'This file is not in a supported data export format',
   'importModal.finish.onlySettings': 'System settings imported successfully',
   'importModal.finish.start': 'Start using',
   'importModal.finish.subTitle':

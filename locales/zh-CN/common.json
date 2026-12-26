@@ -298,6 +298,7 @@
   "importModal.error.invalidConfig": "无法读取该配置文件",
   "importModal.error.selectAnotherFile": "重新选择文件",
   "importModal.error.title": "数据导入遇到问题",
+  "importModal.error.unsupportedFormat": "该文件不是受支持的数据导出格式",
   "importModal.finish.onlySettings": "系统设置导入成功",
   "importModal.finish.start": "开始使用",
   "importModal.finish.subTitle": "数据导入成功，耗时 {{duration}} 秒。导入明细如下：",
