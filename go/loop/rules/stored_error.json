@@ -316,5 +316,16 @@
         "source": "\\b5[\\s-]?hour\\b|\\bfive[\\s-]?hour\\b|\\bsession limit\\b|5\\s*小时"
       }
     ]
+  },
+  "refusals": {
+    "planGate": {
+      "ignoreCase": true,
+      "source": "available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription|requires Auto or a top-up package|require a Max plan or a paid Workspace plan"
+    },
+    "refs": {
+      "OnboardingRequired": "C1005",
+      "PlanModelNotIncluded": "C2012",
+      "UsageSecurityBlocked": "C1004"
+    }
   }
 }

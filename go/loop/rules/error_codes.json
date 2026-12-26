@@ -4,86 +4,6 @@
     "PipelineError": "ContextEnginePipelineError"
   },
   "specs": {
-    "InvalidProviderAPIKey": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 401,
-      "isFallback": false,
-      "numericId": 1001,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "InvalidGithubToken": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 401,
-      "isFallback": false,
-      "numericId": 1002,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "InvalidGithubCopilotToken": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 401,
-      "isFallback": false,
-      "numericId": 1003,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "InvalidBedrockCredentials": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 401,
-      "isFallback": false,
-      "numericId": 1004,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "InvalidVertexCredentials": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 401,
-      "isFallback": false,
-      "numericId": 1005,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "PermissionDenied": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 403,
-      "isFallback": false,
-      "numericId": 1006,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "AccountDeactivated": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 403,
-      "isFallback": false,
-      "numericId": 1007,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "LocationNotSupportError": {
-      "attribution": "user",
-      "category": "auth",
-      "countAsFailure": false,
-      "httpStatus": 403,
-      "isFallback": false,
-      "numericId": 1008,
-      "retryable": false,
-      "severity": "warning"
-    },
     "WorkspaceModelRestricted": {
       "attribution": "user",
       "category": "auth",
@@ -114,13 +34,23 @@
       "retryable": false,
       "severity": "warning"
     },
-    "InsufficientQuota": {
+    "UsageSecurityBlocked": {
       "attribution": "user",
-      "category": "quota",
+      "category": "auth",
       "countAsFailure": false,
-      "httpStatus": 429,
+      "httpStatus": 403,
       "isFallback": false,
-      "numericId": 2001,
+      "numericId": 1004,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "OnboardingRequired": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1005,
       "retryable": false,
       "severity": "warning"
     },
@@ -234,6 +164,366 @@
       "retryable": false,
       "severity": "warning"
     },
+    "PlanModelNotIncluded": {
+      "attribution": "user",
+      "category": "quota",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 2012,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "ManagedDeviceFundsExhausted": {
+      "attribution": "user",
+      "category": "quota",
+      "countAsFailure": false,
+      "httpStatus": 402,
+      "isFallback": false,
+      "numericId": 2013,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "AgentConcurrencyLimitExceeded": {
+      "attribution": "user",
+      "category": "capacity",
+      "countAsFailure": false,
+      "httpStatus": 429,
+      "isFallback": false,
+      "numericId": 3001,
+      "retryable": true,
+      "severity": "warning"
+    },
+    "ManagedDeviceConcurrencyLimitExceeded": {
+      "attribution": "user",
+      "category": "capacity",
+      "countAsFailure": false,
+      "httpStatus": 429,
+      "isFallback": false,
+      "numericId": 3002,
+      "retryable": true,
+      "severity": "warning"
+    },
+    "LobeHubModelDeprecated": {
+      "attribution": "user",
+      "category": "request",
+      "countAsFailure": false,
+      "httpStatus": 404,
+      "isFallback": false,
+      "numericId": 4001,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "SharePromptTooLong": {
+      "attribution": "user",
+      "category": "request",
+      "countAsFailure": false,
+      "httpStatus": 400,
+      "isFallback": false,
+      "numericId": 4002,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "ShareAttachmentTooLarge": {
+      "attribution": "user",
+      "category": "request",
+      "countAsFailure": false,
+      "httpStatus": 413,
+      "isFallback": false,
+      "numericId": 4003,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "ShareHeterogeneousAgentUnsupported": {
+      "attribution": "user",
+      "category": "request",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 4004,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "AgentShareProviderNotSupported": {
+      "attribution": "user",
+      "category": "request",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 4005,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "ChannelAttachmentUnavailable": {
+      "attribution": "user",
+      "category": "request",
+      "countAsFailure": false,
+      "httpStatus": 400,
+      "isFallback": false,
+      "numericId": 4006,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "ShareHeteroDeviceUnavailable": {
+      "attribution": "user",
+      "category": "network",
+      "countAsFailure": false,
+      "httpStatus": 409,
+      "isFallback": false,
+      "numericId": 6001,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "ManagedDeviceUnreachable": {
+      "attribution": "system",
+      "category": "network",
+      "countAsFailure": true,
+      "httpStatus": 503,
+      "isFallback": false,
+      "numericId": 6002,
+      "retryable": true,
+      "severity": "error"
+    },
+    "ManagedDeviceWakeFailed": {
+      "attribution": "system",
+      "category": "network",
+      "countAsFailure": true,
+      "httpStatus": 503,
+      "isFallback": false,
+      "numericId": 6003,
+      "retryable": true,
+      "severity": "error"
+    },
+    "ManagedDeviceResponseTimeout": {
+      "attribution": "system",
+      "category": "network",
+      "countAsFailure": true,
+      "httpStatus": 504,
+      "isFallback": false,
+      "numericId": 6004,
+      "retryable": false,
+      "severity": "error"
+    },
+    "DeviceAccessDenied": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1009,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "DeviceRejected": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1010,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "DeviceGatewayRateLimited": {
+      "attribution": "system",
+      "category": "capacity",
+      "countAsFailure": true,
+      "httpStatus": 429,
+      "isFallback": false,
+      "numericId": 3006,
+      "retryable": true,
+      "severity": "warning"
+    },
+    "DeviceOffline": {
+      "attribution": "user",
+      "category": "network",
+      "countAsFailure": false,
+      "httpStatus": 503,
+      "isFallback": false,
+      "numericId": 6006,
+      "retryable": true,
+      "severity": "warning"
+    },
+    "DeviceResponseTimeout": {
+      "attribution": "user",
+      "category": "network",
+      "countAsFailure": false,
+      "httpStatus": 504,
+      "isFallback": false,
+      "numericId": 6007,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "DeviceGatewayUnreachable": {
+      "attribution": "system",
+      "category": "network",
+      "countAsFailure": true,
+      "httpStatus": 502,
+      "isFallback": false,
+      "numericId": 6008,
+      "retryable": true,
+      "severity": "error"
+    },
+    "DeviceGatewayError": {
+      "attribution": "system",
+      "category": "network",
+      "countAsFailure": true,
+      "httpStatus": 502,
+      "isFallback": false,
+      "numericId": 6009,
+      "retryable": false,
+      "severity": "error"
+    },
+    "ServerAgentRuntimeError": {
+      "attribution": "harness",
+      "category": "stream",
+      "countAsFailure": true,
+      "httpStatus": 500,
+      "isFallback": true,
+      "numericId": 7010,
+      "retryable": false,
+      "severity": "error"
+    },
+    "DeviceGatewayNotConfigured": {
+      "attribution": "system",
+      "category": "config",
+      "countAsFailure": true,
+      "httpStatus": 503,
+      "isFallback": false,
+      "numericId": 9008,
+      "retryable": false,
+      "severity": "error"
+    },
+    "DeviceNotBound": {
+      "attribution": "user",
+      "category": "config",
+      "countAsFailure": false,
+      "httpStatus": 400,
+      "isFallback": false,
+      "numericId": 9009,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "DeviceBindingStale": {
+      "attribution": "user",
+      "category": "config",
+      "countAsFailure": false,
+      "httpStatus": 404,
+      "isFallback": false,
+      "numericId": 9010,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "DeviceClientUnsupported": {
+      "attribution": "user",
+      "category": "config",
+      "countAsFailure": false,
+      "httpStatus": 503,
+      "isFallback": false,
+      "numericId": 9011,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "DeviceGatewayRejected": {
+      "attribution": "harness",
+      "category": "config",
+      "countAsFailure": true,
+      "httpStatus": 502,
+      "isFallback": false,
+      "numericId": 9012,
+      "retryable": false,
+      "severity": "error"
+    },
+    "InvalidProviderAPIKey": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 401,
+      "isFallback": false,
+      "numericId": 1001,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "InvalidGithubToken": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 401,
+      "isFallback": false,
+      "numericId": 1002,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "InvalidGithubCopilotToken": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 401,
+      "isFallback": false,
+      "numericId": 1003,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "InvalidBedrockCredentials": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 401,
+      "isFallback": false,
+      "numericId": 1004,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "InvalidVertexCredentials": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 401,
+      "isFallback": false,
+      "numericId": 1005,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "PermissionDenied": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1006,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "AccountDeactivated": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1007,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "LocationNotSupportError": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1008,
+      "retryable": false,
+      "severity": "warning"
+    },
+    "InsufficientQuota": {
+      "attribution": "user",
+      "category": "quota",
+      "countAsFailure": false,
+      "httpStatus": 429,
+      "isFallback": false,
+      "numericId": 2001,
+      "retryable": false,
+      "severity": "warning"
+    },
     "RateLimitExceeded": {
       "attribution": "provider",
       "category": "capacity",
@@ -282,16 +572,6 @@
       "isFallback": false,
       "numericId": 3005,
       "retryable": false,
-      "severity": "warning"
-    },
-    "AgentConcurrencyLimitExceeded": {
-      "attribution": "user",
-      "category": "capacity",
-      "countAsFailure": false,
-      "httpStatus": 429,
-      "isFallback": false,
-      "numericId": 3001,
-      "retryable": true,
       "severity": "warning"
     },
     "ModelNotFound": {
@@ -374,66 +654,6 @@
       "retryable": false,
       "severity": "info"
     },
-    "LobeHubModelDeprecated": {
-      "attribution": "user",
-      "category": "request",
-      "countAsFailure": false,
-      "httpStatus": 404,
-      "isFallback": false,
-      "numericId": 4001,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "SharePromptTooLong": {
-      "attribution": "user",
-      "category": "request",
-      "countAsFailure": false,
-      "httpStatus": 400,
-      "isFallback": false,
-      "numericId": 4002,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "ShareAttachmentTooLarge": {
-      "attribution": "user",
-      "category": "request",
-      "countAsFailure": false,
-      "httpStatus": 413,
-      "isFallback": false,
-      "numericId": 4003,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "ShareHeterogeneousAgentUnsupported": {
-      "attribution": "user",
-      "category": "request",
-      "countAsFailure": false,
-      "httpStatus": 403,
-      "isFallback": false,
-      "numericId": 4004,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "AgentShareProviderNotSupported": {
-      "attribution": "user",
-      "category": "request",
-      "countAsFailure": false,
-      "httpStatus": 403,
-      "isFallback": false,
-      "numericId": 4005,
-      "retryable": false,
-      "severity": "warning"
-    },
-    "ChannelAttachmentUnavailable": {
-      "attribution": "user",
-      "category": "request",
-      "countAsFailure": false,
-      "httpStatus": 400,
-      "isFallback": false,
-      "numericId": 4006,
-      "retryable": false,
-      "severity": "warning"
-    },
     "ContentModeration": {
       "attribution": "user",
       "category": "safety",
@@ -492,16 +712,6 @@
       "isFallback": false,
       "numericId": 6005,
       "retryable": true,
-      "severity": "warning"
-    },
-    "ShareHeteroDeviceUnavailable": {
-      "attribution": "user",
-      "category": "network",
-      "countAsFailure": false,
-      "httpStatus": 409,
-      "isFallback": false,
-      "numericId": 6001,
-      "retryable": false,
       "severity": "warning"
     },
     "StreamChunkError": {

@@ -32,6 +32,9 @@ type storedErrorTables struct {
 	kinds, guides                          *js.Object
 	credit, remedy, reset, throttle, spent []*js.Regexp
 	windows                                []quotaWindow
+	// planGate finds a model the plan lacks, refs name the reasons of a refusal.
+	planGate *js.Regexp
+	refs     *js.Object
 }
 
 var loadStoredErrors = sync.OnceValue(func() storedErrorTables {
@@ -53,6 +56,7 @@ var loadStoredErrors = sync.OnceValue(func() storedErrorTables {
 		kinds:  js.AsObject(get(table, "kinds")), guides: js.AsObject(get(table, "guides")),
 		credit: patterns("credit"), remedy: patterns("remedy"), reset: patterns("reset"),
 		throttle: patterns("throttle"), spent: patterns("user"),
+		planGate: pattern(get(table, "refusals", "planGate")), refs: js.AsObject(get(table, "refusals", "refs")),
 	}
 	for _, row := range array(get(table, "quota", "windows")) {
 		t.windows = append(t.windows, quotaWindow{js.AsString(get(row, "name")), pattern(row)})
@@ -244,19 +248,23 @@ func upstreamStatus(body any) any {
 	return js.Undefined
 }
 
-var paidPlansOnly = js.MustRegexp("available on paid plans only", true)
-
 // withRefusal explains a bare 403: the model gateway turned the account away.
+// The type stays, because clients pick a card from it.
 func withRefusal(e *js.Object) *js.Object {
-	category := "auth"
-	if js.AsString(get(e.Get("body"), "reason")) == "" {
-		if !paidPlansOnly.Test(js.AsString(e.Get("message"))) {
-			return e
-		}
-		category = "quota"
+	t, code := loadStoredErrors(), ""
+	switch reason := js.AsString(get(e.Get("body"), "reason")); {
+	case reason == "not_onboarded":
+		code = "OnboardingRequired"
+	case reason != "":
+		code = "UsageSecurityBlocked"
+	case js.AsString(get(e.Get("body"), "tier")) != "" || t.planGate.Test(js.AsString(e.Get("message"))):
+		code = "PlanModelNotIncluded"
+	default:
+		return e
 	}
-	return e.Assign(js.Obj("attribution", "user", "category", category, "countAsFailure", false, "httpStatus", 403.0,
-		"isFallback", false, "retryable", false, "severity", "warning"))
+	_, spec := loadErrorCodes().spec(code)
+	return e.Assign(js.Obj("attribution", spec.Get("attribution"), "category", spec.Get("category"), "code", code,
+		"countAsFailure", spec.Get("countAsFailure"), "errorRef", t.refs.Get(code))).Assign(spec)
 }
 
 // withAgentFailure adds what is known about a failure of a local CLI agent.

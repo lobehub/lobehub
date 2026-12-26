@@ -84,7 +84,7 @@ const VENDORS = [...new Set(ERROR_PATTERNS.flatMap(({ provider }: any) => provid
 const REFS = ['E1001', 'H9002', '', null];
 const layer = (depth: number): any => ({
   ...maybe({ message: () => (chance(0.05) ? pick([5, null, { a: 1 }]) : pick(MESSAGES)) }, 0.5),
-  ...maybe({ code: () => pick(CODES), status: () => pick([...STATUSES, '429']), statusCode: () => pick(STATUSES), provider: () => pick(VENDORS), budget: () => pick([BUDGET, null]), reason: () => pick(['frozen', '', 1]), traceId: () => 'trace', type: () => pick(['invalid_request_error', 'error']), 7: () => 'seven' }, 0.12),
+  ...maybe({ code: () => pick(CODES), status: () => pick([...STATUSES, '429']), statusCode: () => pick(STATUSES), provider: () => pick(VENDORS), budget: () => pick([BUDGET, null]), reason: () => pick(['frozen', 'not_onboarded', '', 1]), tier: () => pick(['max', '', 1]), traceId: () => 'trace', type: () => pick(['invalid_request_error', 'error']), 7: () => 'seven' }, 0.12),
   ...(depth > 0 && chance(0.5) ? { [pick(['error', 'error', 'body', '_responseBody'])]: pick([() => layer(depth - 1), () => layer(depth - 1), () => pick(MESSAGES), () => null, () => [1]])() } : {}),
 });
 const kinds = () => pick([pick(TYPES), pick(REFINABLE), pick(REFINABLE), 'RateLimitExceeded', 'QuotaLimitReached', 403, '403', 500, '500', 'Nothing', '', 0]);
@@ -121,7 +121,10 @@ const exception = () => {
     for (const body of [{ status }, { statusCode: status }, { error: { status } }, { status, statusCode: 402 }, { statusCode: status, error: { status: 402 } }, { status: String(status) }]) await all({ body, message, type });
   for (const code of [...QUOTA_CODES, 'other']) for (const type of [...REFINABLE, 'RateLimitExceeded', 'QuotaLimitReached', 'ModelNotFound'])
     for (const body of [{ code }, { error: { code } }, { error: { error: { code } } }, { error: { error: { error: { code } } } }]) await all({ body, message: 'boom', type });
-  for (const type of [403, '403', 401]) for (const body of [undefined, {}, { reason: 'frozen' }, { reason: '' }, { reason: 1 }, 'text']) for (const message of ['boom', 'Available on PAID plans only', undefined]) for (const key of ['type', 'errorType']) await all({ [key]: type, body, message });
+  for (const type of [403, '403', 401]) for (const body of [undefined, {}, { reason: 'frozen' }, { reason: 'not_onboarded' }, { reason: '' }, { reason: 1 }, { tier: 'max' }, { tier: '' }, { tier: 1 }, { reason: 'frozen', tier: 'max' }, { reason: '', tier: 'max' }, { error: { tier: 'max' } }, 'text']) for (const message of ['boom', 'Available on PAID plans only', 'x is not included in this plan', 'It needs a Plus, Pro or Max subscription', 'It requires Auto or a top-up package', 'These require a Max plan or a paid Workspace plan', undefined]) for (const key of ['type', 'errorType']) await all({ [key]: type, body, message });
+
+  // As the model gateway passes them on.
+  for (const more of [{ plan: 'free', tier: 'max' }, { reason: 'not_onboarded' }, { reason: 'abuse' }, {}]) await all({ _responseBody: more, error: { message: 'Not allowed' }, errorType: 403, provider: 'lobehub' });
 
   for (const type of TYPES) for (const errorRef of REFS) await store({ errorRef, message: 'boom', type });
   for (const type of REFINABLE) for (const message of ['boom', '429 slow down', 'Rate limit reached for x']) for (const errorRef of REFS) await all({ body: { status: 503 }, errorRef, message, type });

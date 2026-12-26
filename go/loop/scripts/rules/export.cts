@@ -30,6 +30,7 @@ const pattern = ({ flags, source }: RegExp) => {
   if (!/^i?$/.test(flags)) throw new Error(`agent/js has no flags ${flags}`);
   return { ignoreCase: flags === 'i', source };
 };
+const { formatErrorRef, getErrorCodeSpec, PLAN_GATE_PATTERN } = load('packages/model-runtime/src/errors/index.ts');
 write('stored_error.json', {
   agents: load('packages/types/src/index.ts').LOCAL_HETEROGENEOUS_AGENT_TYPES,
   guides: GUIDE_KINDS,
@@ -44,6 +45,13 @@ write('stored_error.json', {
     throttle: quota.CLI_SERVER_THROTTLE_PATTERNS.map(pattern),
     user: quota.CLI_USER_RATE_LIMIT_PATTERNS.map(pattern),
     windows: quota.CLI_RATE_LIMIT_TYPE_PATTERNS.map(([re, name]: any) => ({ name, ...pattern(re) })),
+  },
+  refusals: {
+    planGate: pattern(PLAN_GATE_PATTERN),
+    refs: Object.fromEntries(['OnboardingRequired', 'PlanModelNotIncluded', 'UsageSecurityBlocked'].map((code) => {
+      if (getErrorCodeSpec(code)?.code !== code) throw new Error(`${code} is not listed`);
+      return [code, formatErrorRef(code)];
+    })),
   },
 });
 const prompts = loadInternals('packages/prompts/src/prompts/compressContext/index.ts', ['SNAPSHOT_OPENING', 'TRANSCRIPT_TAGS_RULE', 'firstCompressionInstruction', 'keptRecentHistoryInstruction', 'updateInstruction']);
