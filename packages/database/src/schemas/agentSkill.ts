@@ -84,7 +84,7 @@ export const agentSkills = pgTable(
     draftDocumentId: varchar('draft_document_id', { length: 255 }).references(() => documents.id, {
       onDelete: 'set null',
     }),
-    /** The upstream version this skill was forked from, when it was. */
+    /** The upstream version this skill was forked from, or the library skill it was moved from. */
     forkedFrom: jsonb('forked_from').$type<SkillForkSource>(),
 
     // Ownership
