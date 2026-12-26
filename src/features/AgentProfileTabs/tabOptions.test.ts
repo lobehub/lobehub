@@ -77,6 +77,20 @@ describe('pages a deployment adds', () => {
 
     expect(groupAgentProfileTabOptions(options).map(({ key }) => key)).toEqual(['shape', 'setup']);
   });
+
+  it('puts one named like a built-in page in its place, listed once', () => {
+    const onOpen = () => {};
+    const share = { ...added, after: 'permission' as const, onOpen, value: 'share' as const };
+    const permission = { label: 'permission', value: 'permission' as const };
+    const options = addBusinessAgentProfileTabs(
+      [permission, { label: 'share', value: 'share' }],
+      [share],
+    );
+
+    expect(groupAgentProfileTabOptions(options)).toEqual([
+      { key: 'general', options: [permission, share] },
+    ]);
+  });
 });
 
 describe('getAgentProfileTab', () => {
