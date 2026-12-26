@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import PublishedTime from '@/components/PublishedTime';
 
+import SkillAuthor from './SkillAuthor';
 import type { SkillCardData } from './skillCards';
 
 const styles = stylex.create({
@@ -36,7 +37,7 @@ const toneOf = ({ status, view }: SkillCardData) => {
   return styles.hollow;
 };
 
-/** How this computer and the cloud compare, or when the skill changed where that is unknown. */
+/** How this computer and the cloud compare, or whose skill it is and when it changed where that is unknown. */
 const StatusLabel = ({ card }: { card: SkillCardData }) => {
   const { t } = useTranslation('setting');
   const { entry, item, status } = card;
@@ -44,13 +45,17 @@ const StatusLabel = ({ card }: { card: SkillCardData }) => {
   if (!status)
     return (
       item && (
-        <Text ellipsis fontSize={12} style={{ minWidth: 0 }} type={'secondary'}>
-          {t('agentSkillDetail.updatedAt')}{' '}
-          <PublishedTime
-            date={new Date(item.updatedAt).toISOString()}
-            style={{ color: 'inherit' }}
-          />
-        </Text>
+        <Flexbox horizontal align={'center'} gap={10} style={{ minWidth: 0, overflow: 'hidden' }}>
+          <SkillAuthor skill={item} />
+          {/* On a narrow card a long name is cut, not the date. */}
+          <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+            {t('agentSkillDetail.updatedAt')}{' '}
+            <PublishedTime
+              date={new Date(item.updatedAt).toISOString()}
+              style={{ color: 'inherit' }}
+            />
+          </Text>
+        </Flexbox>
       )
     );
   return (

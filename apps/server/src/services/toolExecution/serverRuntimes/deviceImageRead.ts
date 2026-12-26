@@ -1,14 +1,11 @@
-import { randomUUID } from 'node:crypto';
-
 import { getLocalImageMimeType, MAX_IMAGE_READ_BYTES } from '@lobechat/local-file-shell/read-image';
-import { FileSource } from '@lobechat/types';
 import debug from 'debug';
 import { basename, dirname, isAbsolute } from 'pathe';
 
-import { businessFileUploadCheck } from '@/business/server/lambda-routers/file';
-import type { LobeChatDatabase, Transaction } from '@/database/type';
+import type { LobeChatDatabase } from '@/database/type';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { FileService } from '@/server/services/file';
+
+import { storeToolResultImage } from '../storeToolResultImage';
 
 const log = debug('lobe-server:device-image-read');
 
@@ -95,27 +92,14 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
 
     const fileType = read.contentType?.startsWith('image/') ? read.contentType : mediaType;
     const filename = basename(path);
-    // Stored like an exportFile upload: inside the user's quota, private to
-    // them, and kept out of the library as a tool result.
-    const workspaceId = await getContentWorkspaceId();
-    const pathname = `files/${userId}/${randomUUID()}/${filename}`;
-    const quotaCheck = (transaction?: Transaction) =>
-      businessFileUploadCheck({
-        actualSize: buffer.length,
-        inputSize: buffer.length,
-        transaction,
-        url: pathname,
-        userId,
-        workspaceId,
-      });
-    await quotaCheck();
-    const { fileId, url } = await new FileService(serverDB, userId, workspaceId).uploadFromBuffer(
+    const image = await storeToolResultImage({
       buffer,
-      fileType,
-      pathname,
-      quotaCheck,
-      { ref: { type: 'message' }, source: FileSource.ToolResult, visibility: 'private' },
-    );
+      filename,
+      mediaType: fileType,
+      serverDB,
+      userId,
+      workspaceId: await getContentWorkspaceId(),
+    });
 
     // The text window of the placeholder goes; anything else the run attached
     // to the state (agent files found next to the image) stays.
@@ -138,7 +122,7 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
         content,
         filename,
         fileType,
-        images: [{ fileId, mediaType: fileType, url }],
+        images: [image],
         path,
       },
     };

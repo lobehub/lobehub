@@ -30,6 +30,7 @@ export interface AgentConfigSectionsProps {
   onClick?: () => void;
   plugins?: string[];
   provider?: string;
+  speakingStyle?: string;
   systemRole?: string;
   tags?: string[];
   title?: string | null;
@@ -50,6 +51,7 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
     onClick,
     plugins,
     provider,
+    speakingStyle,
     systemRole,
     tags,
     title,
@@ -89,6 +91,10 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
             {
               label: t('toolResult.agent.model'),
               value: [provider, model].filter(Boolean).join('/'),
+            },
+            {
+              label: t('toolResult.agent.speakingStyle'),
+              value: speakingStyle,
             },
           ]}
         />

@@ -4,7 +4,7 @@ import {
   isHeterogeneousAgentAuthRequired,
 } from '../config';
 import type { HeterogeneousTerminalErrorData } from '../types';
-import { classifyCliQuotaMessage } from './cliQuota';
+import { classifyCliQuotaMessage, parseCliQuotaIsoResetAt } from './cliQuota';
 
 interface ClassifyCliMessageErrorParams {
   agentType: LocalHeterogeneousAgentType;
@@ -36,7 +36,9 @@ export const classifyCliMessageError = ({
   // again never fixes that, so explicit quota wording takes precedence.
   const quota = classifyCliQuotaMessage(detail);
   if (quota) {
-    const resetsAt = agentType === 'antigravity' ? antigravityQuotaResetAt(detail) : undefined;
+    const resetsAt =
+      (agentType === 'antigravity' ? antigravityQuotaResetAt(detail) : undefined) ??
+      (quota.kind === 'usage_limit' ? parseCliQuotaIsoResetAt(detail) : undefined);
     return {
       agentType,
       code: 'rate_limit',

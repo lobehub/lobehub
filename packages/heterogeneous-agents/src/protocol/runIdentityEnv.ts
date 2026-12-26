@@ -12,6 +12,8 @@ export const INHERITED_RUN_IDENTITY_ENV_KEYS = [
   // only a run spawned on the installed credential may hold that lease.
   'LOBEHUB_AGENT_CREDENTIAL_RUN_DIR',
   'LOBEHUB_AGENT_ID',
+  // The isolated Antigravity relay `--gemini-dir`: only a relay run may use it.
+  'LOBEHUB_ANTIGRAVITY_GEMINI_DIR',
   'LOBEHUB_ASSISTANT_MESSAGE_ID',
   'LOBEHUB_JWT_FILE',
   'LOBEHUB_TASK_ID',

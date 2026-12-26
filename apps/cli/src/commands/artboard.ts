@@ -232,11 +232,22 @@ export const registerArtboardCommand = (program: Command) => {
 
       files
         .command('read <id> <path>')
-        .description('Print one text file of the artboard')
-        .action(async (id: string, path: string) => {
+        .description('Print one text file of the artboard, or save any file (images too) locally')
+        .option('-o, --output <file>', 'Save the file here instead of printing it')
+        .action(async (id: string, path: string, options: { output?: string }) => {
           const client = await getTrpcClient();
           const file = await client.artboard.readFile.query({ id, path });
-          if (file.content === undefined) throw new Error(`${file.path} is binary`);
+          const bytes =
+            'base64' in file ? Buffer.from(file.base64, 'base64') : Buffer.from(file.content);
+          if (options.output) {
+            fs.writeFileSync(options.output, bytes);
+            console.log(`saved ${options.output}  ${bytes.byteLength} B`);
+            return;
+          }
+          if ('base64' in file)
+            throw new Error(
+              `${file.path} is binary (${file.contentType}): save it with --output <file>`,
+            );
           process.stdout.write(file.content);
         });
 

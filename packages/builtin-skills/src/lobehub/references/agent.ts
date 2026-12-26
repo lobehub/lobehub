@@ -7,7 +7,7 @@ Manage agents (AI assistants with custom configurations).
 - \`lh agent list [-L <limit>] [-k <keyword>]\` - List agents
 - \`lh agent view [agentId] [-s <slug>]\` - View agent configuration
 - \`lh agent create -t <title> [-d <description>] [-m <model>] [-p <provider>] [-s <systemRole>]\` - Create agent
-- \`lh agent edit [agentId] [-t <title>] [-d <description>] [-m <model>] [-s <systemRole>] [--config-file <path>] [--json]\` - Update agent
+- \`lh agent edit [agentId] [-t <title>] [-d <description>] [-m <model>] [-s <systemRole>] [--speaking-style <style>] [--config-file <path>] [--json]\` - Update agent
 - \`lh agent delete <agentId> [--yes]\` - Delete agent
 - \`lh agent duplicate <agentId> [-t <title>]\` - Duplicate agent
 - \`lh agent run -a <agentId> -p <prompt> [-t <topicId>] [--json]\` - Run agent with a prompt
@@ -41,6 +41,15 @@ instructions to follow.
 
 You can edit yourself: pass your own agent id (already given to you in the
 identity table) to \`lh agent edit\`.
+
+When the user asks you to talk differently ("be blunter", "嘴再硬一点"), save the
+full new style with \`--speaking-style\`, not in the system role: your replies
+and the short line that opens them in a Channel both read it. The current one is
+\`chatConfig.speakingStyle\` in \`lh agent view <agentId> --json\`.
+
+\`\`\`bash
+lh agent edit <agentId> --speaking-style "Dry humour, short sentences" --json
+\`\`\`
 
 Fields without a dedicated flag (\`openingMessage\`, \`openingQuestions\`, \`tags\`,
 \`avatar\`, \`backgroundColor\`, \`params\`, \`chatConfig\`, …) go through

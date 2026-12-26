@@ -1,5 +1,9 @@
 import { buildHeterogeneousSystemPrompt } from '@lobechat/heterogeneous-agents';
-import { formatContextSelections, formatPageSelections } from '@lobechat/prompts';
+import {
+  formatContextSelections,
+  formatPageSelections,
+  speakingStylePrompt,
+} from '@lobechat/prompts';
 import type { ContextSelection, PageSelection } from '@lobechat/types';
 
 import {
@@ -7,7 +11,7 @@ import {
   type UncommittedChanges,
 } from '@/helpers/uncommittedChanges';
 import { getAgentStoreState } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
+import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 
 /** {@link readLocalUncommittedChanges}, for the executor that builds this context. */
 export { readLocalUncommittedChanges as readUncommitted } from './localUncommittedChanges';
@@ -47,11 +51,14 @@ export const buildLocalHeterogeneousSystemContext = ({
 
 /**
  * What a locally spawned CLI appends to its own system prompt: the identity
- * line and the agent's core instruction, for an agent type that takes them
+ * line, the agent's core instruction and its speaking style, for an agent type that takes them
  * (Claude Code). The share visitor's `lh work` rule never applies: a share run
  * is always dispatched by the server.
  */
 export const localSystemPrompt = (agentType: string, agentId: string): string | undefined =>
   buildHeterogeneousSystemPrompt(agentType, {
+    speakingStyle: speakingStylePrompt(
+      chatConfigByIdSelectors.getChatConfigById(agentId)(getAgentStoreState()).speakingStyle,
+    ),
     systemRole: agentByIdSelectors.getAgentSystemRoleById(agentId)(getAgentStoreState()),
   });

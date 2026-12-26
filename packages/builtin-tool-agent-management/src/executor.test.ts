@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentManagementExecutor } from './executor';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
 
-const { refreshAgentConfig } = vi.hoisted(() => ({
+const { refreshAgentConfig, refreshAgentList } = vi.hoisted(() => ({
   refreshAgentConfig: vi.fn().mockResolvedValue(undefined),
+  refreshAgentList: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@lobechat/agent-manager-runtime', () => ({ AgentManagerRuntime: vi.fn() }));
@@ -22,6 +23,7 @@ vi.mock('@/store/chat/slices/agentRun/actions/dispatch/nonHeteroSubAgentDispatch
 }));
 vi.mock('@/store/chat/slices/message/selectors', () => ({ dbMessageSelectors: {} }));
 vi.mock('@/store/chat/utils/messageMapKey', () => ({ messageMapKey: vi.fn() }));
+vi.mock('@/store/home', () => ({ getHomeStoreState: () => ({ refreshAgentList }) }));
 
 const serverResult = (
   apiName: string,
@@ -53,9 +55,26 @@ describe('AgentManagementExecutor.onAfterCall', () => {
     expect(refreshAgentConfig).toHaveBeenCalledExactlyOnceWith('target-agent');
   });
 
+  it.each([
+    AgentManagementApiName.createAgent,
+    AgentManagementApiName.deleteAgent,
+    AgentManagementApiName.duplicateAgent,
+    AgentManagementApiName.updateAgent,
+  ])('re-reads the agent lists after %s, which changes a row there', async (apiName) => {
+    await agentManagementExecutor.onAfterCall(serverResult(apiName));
+
+    expect(refreshAgentList).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the agent lists alone when only the instruction changed', async () => {
+    await agentManagementExecutor.onAfterCall(serverResult(AgentManagementApiName.updatePrompt));
+
+    expect(refreshAgentList).not.toHaveBeenCalled();
+  });
+
   it('refreshes nothing after a failed write, a read, or a call without a target', async () => {
     await agentManagementExecutor.onAfterCall(
-      serverResult(AgentManagementApiName.updatePrompt, { success: false }),
+      serverResult(AgentManagementApiName.updateAgent, { success: false }),
     );
     await agentManagementExecutor.onAfterCall(serverResult(AgentManagementApiName.getAgentDetail));
     await agentManagementExecutor.onAfterCall(
@@ -63,5 +82,6 @@ describe('AgentManagementExecutor.onAfterCall', () => {
     );
 
     expect(refreshAgentConfig).not.toHaveBeenCalled();
+    expect(refreshAgentList).not.toHaveBeenCalled();
   });
 });

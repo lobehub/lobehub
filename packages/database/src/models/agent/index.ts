@@ -69,6 +69,7 @@ export class AgentModel {
   getAgentToolPolicy = this.withContext(find.getAgentToolPolicy);
   getAgentDisplayFields = this.withContext(find.getAgentDisplayFields);
   getAgentVisibility = this.withContext(find.getAgentVisibility);
+  getRunAgentAccess = this.withContext(find.getRunAgentAccess);
   existsById = this.withContext(find.existsById);
   existsOwnedById = this.withContext(find.existsOwnedById);
   getAgentModelConfig = this.withContext(find.getAgentModelConfig);
