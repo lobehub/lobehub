@@ -35,7 +35,11 @@ import {
   libraryVisibleFile,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
-import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
+import {
+  normalizeInboxAgentMeta,
+  normalizeInboxAgentTitle,
+  resolveAgentLabel,
+} from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
 import {
@@ -265,6 +269,7 @@ export const hydrateTopics = async (
       agentBackgroundColor: agents.backgroundColor,
       agentId: topics.agentId,
       agentMatchedId: agents.id,
+      agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
       content: topics.content,
@@ -323,6 +328,7 @@ export const hydrateTopics = async (
               { slug: row.agentSlug },
             ).avatar,
             backgroundColor: row.agentBackgroundColor,
+            name: row.agentName,
             title: normalizeInboxAgentTitle(row.agentTitle, { slug: row.agentSlug }),
           }
         : null,
@@ -354,6 +360,7 @@ export const hydrateMessages = async (
     .select({
       agentId: messages.agentId,
       agentMatchedId: agents.id,
+      agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
       content: messages.content,
@@ -438,8 +445,10 @@ export const hydrateMessages = async (
       agentId: row.agentId,
       content: row.content || '',
       createdAt: row.createdAt,
-      description:
-        normalizeInboxAgentTitle(row.agentTitle, { slug: row.agentSlug }) || 'General Chat',
+      description: resolveAgentLabel(
+        { name: row.agentName, slug: row.agentSlug, title: row.agentTitle },
+        'General Chat',
+      ),
       groupId: row.groupId,
       id: row.id,
       model: row.model,

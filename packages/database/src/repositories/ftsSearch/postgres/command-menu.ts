@@ -16,7 +16,11 @@ import {
   libraryVisibleFileSource,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
-import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
+import {
+  normalizeInboxAgentMeta,
+  normalizeInboxAgentTitle,
+  resolveAgentLabel,
+} from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import {
   notAutomatedPromptMessageRef,
@@ -257,6 +261,7 @@ export async function searchTopics(
             { slug: row.agentSlug },
           ).avatar,
           backgroundColor: row.agentBackgroundColor,
+          name: row.agentName,
           title: normalizeInboxAgentTitle(row.agentTitle, {
             slug: row.agentSlug,
           }),
@@ -385,10 +390,10 @@ export async function searchMessages(
     agentId: row.agentId,
     content: row.content || '',
     createdAt: row.createdAt,
-    description:
-      normalizeInboxAgentTitle(row.agentTitle, {
-        slug: row.agentSlug,
-      }) || 'General Chat',
+    description: resolveAgentLabel(
+      { name: row.agentName, slug: row.agentSlug, title: row.agentTitle },
+      'General Chat',
+    ),
     groupId: row.groupId,
     id: row.id,
     model: row.model,

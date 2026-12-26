@@ -257,6 +257,63 @@ describe('FtsSearchRepo (pg_like)', () => {
     );
   });
 
+  describe('agent labels on conversation results', () => {
+    beforeEach(async () => {
+      await serverDB.delete(users);
+      await serverDB.insert(users).values([{ id: userId }]);
+      await serverDB.insert(agents).values([
+        { id: 'named-agent', name: 'Recipe Coach', title: null, userId },
+        { id: 'named-role-agent', name: 'Garden Coach', title: 'Garden helper', userId },
+      ]);
+      await serverDB.insert(topics).values([
+        { agentId: 'named-agent', id: 'named-topic', title: 'Heirloom roundup', userId },
+        { agentId: 'named-role-agent', id: 'named-role-topic', title: 'Heirloom seeds', userId },
+      ]);
+      await serverDB.insert(messages).values([
+        {
+          agentId: 'named-agent',
+          content: 'Heirloom basil',
+          id: 'named-msg',
+          role: 'user',
+          userId,
+        },
+        {
+          agentId: 'named-role-agent',
+          content: 'Heirloom tomato',
+          id: 'named-role-msg',
+          role: 'user',
+          userId,
+        },
+      ]);
+    });
+
+    it('returns the agent name with topic results', async () => {
+      const results = await createRepo(serverDB, userId).search({
+        query: 'heirloom',
+        type: 'topic',
+      });
+      const agentsById = Object.fromEntries(
+        results.map((item) => [item.id, item.type === 'topic' ? item.agent : undefined]),
+      );
+
+      expect(agentsById['named-topic']).toMatchObject({ name: 'Recipe Coach', title: null });
+      expect(agentsById['named-role-topic']).toMatchObject({
+        name: 'Garden Coach',
+        title: 'Garden helper',
+      });
+    });
+
+    it('labels message results with the agent name before its title', async () => {
+      const results = await createRepo(serverDB, userId).search({
+        query: 'heirloom',
+        type: 'message',
+      });
+      const labels = Object.fromEntries(results.map((item) => [item.id, item.description]));
+
+      expect(labels).toEqual({ 'named-msg': 'Recipe Coach', 'named-role-msg': 'Garden Coach' });
+    });
+  });
+
   describe('candidates mode', () => {
     const workspaceId = 'pg-like-workspace';
     const now = new Date();

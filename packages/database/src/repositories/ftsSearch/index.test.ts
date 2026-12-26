@@ -752,7 +752,7 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
 
       expect(decoratedTopic).toBeDefined();
       if (decoratedTopic && decoratedTopic.type === 'topic') {
-        expect(decoratedTopic.agent).toEqual({
+        expect(decoratedTopic.agent).toMatchObject({
           avatar: '🤖',
           backgroundColor: '#123456',
           title: 'Decorated Agent',

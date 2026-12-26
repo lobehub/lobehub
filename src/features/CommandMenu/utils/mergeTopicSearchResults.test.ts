@@ -10,7 +10,7 @@ import { mergeTopicSearchResults } from './mergeTopicSearchResults';
 const makeTopic = (
   overrides: Partial<FtsSearchTopicResult> & { id: string },
 ): FtsSearchTopicResult => ({
-  agent: { avatar: null, backgroundColor: null, title: 'Search Bot' },
+  agent: { avatar: null, backgroundColor: null, name: null, title: 'Search Bot' },
   agentId: 'agt_1',
   createdAt: new Date('2026-12-01T00:00:00.000Z'),
   description: null,
