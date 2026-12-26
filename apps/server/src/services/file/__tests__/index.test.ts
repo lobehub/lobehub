@@ -268,6 +268,18 @@ describe('FileService', () => {
     });
   });
 
+  it('removes the preview with the last MPEG-TS object in single and batch deletes', async () => {
+    const preview = expect.stringMatching(/^video-previews\/[a-f0-9]{64}\.mp4$/);
+    await service.deleteFile('files/lecture.ts');
+    expect(service['impl'].deleteFiles).toHaveBeenCalledWith(['files/lecture.ts', preview]);
+    await service.deleteFiles(['files/second.TS', 'notes.md']);
+    expect(service['impl'].deleteFiles).toHaveBeenCalledWith([
+      'files/second.TS',
+      preview,
+      'notes.md',
+    ]);
+  });
+
   it('should delegate deleteFile to implementation', async () => {
     const testKey = 'test-key';
     await service.deleteFile(testKey);

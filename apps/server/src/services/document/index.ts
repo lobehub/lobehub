@@ -10,6 +10,7 @@ import {
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
+import type { FileDocument } from '@lobechat/file-loaders';
 import type { DocumentAccessScope, DocumentWriteSource, FileAccessScope } from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
@@ -1125,34 +1126,33 @@ export class DocumentService {
     const logPrefix = `[${file.name}]`;
     log(`${logPrefix} Starting to parse file, path: ${filePath}`);
 
-    let phase: DocumentParsePhase = 'parse';
+    let fileDocument: FileDocument;
     try {
       // Parsed and capped on a worker thread: a heavy file must not hold this one.
-      const fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'file' });
+      fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'file' });
 
       log(`${logPrefix} File parsed successfully %O`, {
         fileType: fileDocument.fileType,
         size: fileDocument.content.length,
       });
+    } catch (error) {
+      throw documentParseFailure(error, fileId, 'parseFile', 'parse');
+    } finally {
+      await cleanup();
+    }
 
+    try {
       // Extract title from metadata or use file name (remove extension)
       const title =
         fileDocument.metadata?.title ||
         file.name.replace(/\.(pdf|docx?|md|markdown)$/i, '') ||
         'Untitled';
 
-      phase = 'persist';
       const document = await this.db.transaction(async (tx) => {
-        // The existence check above ran before the download and the parse, so
-        // another request can have published its own row for this file in the
-        // meantime. Serialize the write per file so two concurrent `parseFile`
-        // calls cannot both insert one. `hashtext` returns int4 while
-        // `pg_advisory_xact_lock` takes bigint, so cast. Under the default READ
-        // COMMITTED isolation the re-check below takes a fresh snapshot once the
-        // lock is granted, so it sees whatever the holder committed. The parse
-        // itself stays outside the transaction: it downloads and reads the whole
-        // file, and holding a connection that long would turn every large upload
-        // into pool pressure.
+        // Download and parse outside the transaction to avoid holding a connection.
+        // Under READ COMMITTED, the lookup after this per-file lock sees any row
+        // published by a concurrent parser while we waited. The lock takes bigint
+        // but hashtext returns int4.
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${`parseFile:${fileId}`})::bigint)`,
         );
@@ -1184,14 +1184,13 @@ export class DocumentService {
           title,
           totalCharCount: fileDocument.totalCharCount,
           totalLineCount: fileDocument.totalLineCount,
+          visibility: file.visibility,
         });
       });
 
       return document as LobeDocument;
     } catch (error) {
-      throw documentParseFailure(error, fileId, 'parseFile', phase);
-    } finally {
-      await cleanup();
+      throw documentParseFailure(error, fileId, 'parseFile', 'persist');
     }
   }
 }

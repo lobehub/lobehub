@@ -16,6 +16,7 @@ export const SemanticSearchSchema = z.object({
   agentId: z.string().optional(),
   fileIds: z.array(z.string()).optional(),
   knowledgeIds: z.array(z.string()).optional(),
+  toolMessageId: z.string().optional(),
   query: z.string(),
   topK: z
     .number()

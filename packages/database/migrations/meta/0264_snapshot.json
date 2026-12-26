@@ -1,6 +1,6 @@
 {
-  "id": "5b41ca57-8403-4339-9aee-7300f85cbe2b",
-  "prevId": "88f0aaea-da32-4408-8c37-a33b5aab14af",
+  "id": "4dd7b36c-5f70-47ca-9c19-4968af3f2e2c",
+  "prevId": "ba720055-bb0d-4a38-a7e5-7ca314f37e60",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22157,6 +22157,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'exec'"
+        },
+        "working_directory": {
+          "name": "working_directory",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "grantee_id": {
           "name": "grantee_id",
           "type": "text",
@@ -22174,7 +22187,38 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'approved'"
+          "default": "'pending'"
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'once'"
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "requested_command": {
           "name": "requested_command",
@@ -22269,8 +22313,8 @@
           "method": "btree",
           "with": {}
         },
-        "device_exec_grants_pending_unique": {
-          "name": "device_exec_grants_pending_unique",
+        "device_exec_grants_pending_run_unique": {
+          "name": "device_exec_grants_pending_run_unique",
           "columns": [
             {
               "expression": "workspace_id",
@@ -22289,10 +22333,76 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "action",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"operation_id\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"job_id\"::text, '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
           "where": "\"device_exec_grants\".\"status\" = 'pending' AND \"device_exec_grants\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_exec_grants_agent_id_idx": {
+          "name": "device_exec_grants_agent_id_idx",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"device_exec_grants\".\"agent_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_exec_grants_channel_id_idx": {
+          "name": "device_exec_grants_channel_id_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"device_exec_grants\".\"channel_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_exec_grants_job_id_idx": {
+          "name": "device_exec_grants_job_id_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"device_exec_grants\".\"job_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -22331,6 +22441,45 @@
           "tableTo": "users",
           "columnsFrom": [
             "granted_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_exec_grants_agent_id_agents_id_fk": {
+          "name": "device_exec_grants_agent_id_agents_id_fk",
+          "tableFrom": "device_exec_grants",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_exec_grants_channel_id_channels_id_fk": {
+          "name": "device_exec_grants_channel_id_channels_id_fk",
+          "tableFrom": "device_exec_grants",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_exec_grants_job_id_channel_jobs_id_fk": {
+          "name": "device_exec_grants_job_id_channel_jobs_id_fk",
+          "tableFrom": "device_exec_grants",
+          "tableTo": "channel_jobs",
+          "columnsFrom": [
+            "job_id"
           ],
           "columnsTo": [
             "id"
@@ -27665,6 +27814,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ref_type": {
+          "name": "ref_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ref_id": {
+          "name": "ref_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "parent_id": {
           "name": "parent_id",
           "type": "varchar(255)",
@@ -27844,6 +28005,27 @@
           "columns": [
             {
               "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "files_ref_type_ref_id_idx": {
+          "name": "files_ref_type_ref_id_idx",
+          "columns": [
+            {
+              "expression": "ref_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ref_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -29317,6 +29499,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "generations_async_task_id_idx": {
+          "name": "generations_async_task_id_idx",
+          "columns": [
+            {
+              "expression": "async_task_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"generations\".\"async_task_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -34276,6 +34474,38 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "message_plugins_user_id_with_files_idx": {
+          "name": "message_plugins_user_id_with_files_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"message_plugins\".\"state\" ? 'images' OR \"message_plugins\".\"state\" ? 'fileId'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "message_plugins_workspace_id_with_files_idx": {
+          "name": "message_plugins_workspace_id_with_files_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"message_plugins\".\"state\" ? 'images' OR \"message_plugins\".\"state\" ? 'fileId'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -37687,6 +37917,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "issuer_migrated_at": {
+          "name": "issuer_migrated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "accessed_at": {
           "name": "accessed_at",
           "type": "timestamp with time zone",
@@ -38391,12 +38627,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "labels": {
-          "name": "labels",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "model": {
           "name": "model",
           "type": "text",
@@ -38454,6 +38684,12 @@
         "fault": {
           "name": "fault",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "labels": {
+          "name": "labels",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -42056,6 +42292,81 @@
           "tableTo": "files",
           "columnsFrom": [
             "file_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.video_frame_embeddings": {
+      "name": "video_frame_embeddings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "chunk_id": {
+          "name": "chunk_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "embedding": {
+          "name": "embedding",
+          "type": "vector(768)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "video_frame_embeddings_chunk_id_unique": {
+          "name": "video_frame_embeddings_chunk_id_unique",
+          "columns": [
+            {
+              "expression": "chunk_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "video_frame_embeddings_chunk_id_chunks_id_fk": {
+          "name": "video_frame_embeddings_chunk_id_chunks_id_fk",
+          "tableFrom": "video_frame_embeddings",
+          "tableTo": "chunks",
+          "columnsFrom": [
+            "chunk_id"
           ],
           "columnsTo": [
             "id"
@@ -48452,6 +48763,12 @@
           "notNull": false,
           "default": "'{}'::jsonb"
         },
+        "credential_allowance": {
+          "name": "credential_allowance",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "error": {
           "name": "error",
           "type": "text",
@@ -52100,6 +52417,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "bio": {
+          "name": "bio",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "interests": {
           "name": "interests",
           "type": "varchar(64)[]",
@@ -52194,6 +52517,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "sessions_revoked_at": {
+          "name": "sessions_revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "accessed_at": {
           "name": "accessed_at",
@@ -55366,6 +55695,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "document_id": {
+          "name": "document_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "profile": {
           "name": "profile",
           "type": "varchar(255)",
@@ -55475,6 +55810,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "user_persona_documents_document_id_index": {
+          "name": "user_persona_documents_document_id_index",
+          "columns": [
+            {
+              "expression": "document_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -55489,6 +55839,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "user_memory_persona_documents_document_id_documents_id_fk": {
+          "name": "user_memory_persona_documents_document_id_documents_id_fk",
+          "tableFrom": "user_memory_persona_documents",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

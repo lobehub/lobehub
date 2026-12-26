@@ -11,6 +11,16 @@ import { getImageDimensions } from '@/utils/client/imageDimensions';
 import { getImageThumbhash } from '@/utils/client/imageThumbhash';
 
 import { useFileStore as useStore } from '../../store';
+import { normalizeUploadedFileType } from './action';
+
+it('normalizes generic MPEG-TS uploads without treating a script as a video', async () => {
+  const body = new Uint8Array(564);
+  body[0] = body[188] = body[376] = 0x47;
+  const file = new File([body], 'lesson.TS', { type: 'application/octet-stream' });
+  expect((await normalizeUploadedFileType(file)).file.type).toBe('video/mp2t');
+  const source = new File(['const a=2;'], 'source.ts', { type: 'application/octet-stream' });
+  expect((await normalizeUploadedFileType(source)).file).toBe(source);
+});
 
 // Mock necessary modules
 vi.mock('@lobehub/ui', async (importOriginal) => ({

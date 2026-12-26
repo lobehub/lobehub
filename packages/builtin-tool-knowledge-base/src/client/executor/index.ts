@@ -41,7 +41,8 @@ export const createClientKnowledgeBaseRuntime = ({
 } = {}) => {
   return new KnowledgeBaseExecutionRuntime(
     {
-      getFileContents: (fileIds, signal) => ragService.getFileContents(fileIds, signal),
+      getFileContents: (fileIds, signal, toolMessageId) =>
+        ragService.getFileContents(fileIds, signal, toolMessageId),
       semanticSearchForChat:
         semanticSearchForChat ??
         ((params, signal) => ragService.semanticSearchForChat(params, signal)),
@@ -239,7 +240,9 @@ class KnowledgeBaseExecutor extends BaseExecutor<typeof KnowledgeBaseApiName> {
     params: ReadKnowledgeArgs,
     ctx: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
-    return this.toResult(await this.runtime.readKnowledge(params, { signal: ctx.signal }));
+    return this.toResult(
+      await this.runtime.readKnowledge(params, { messageId: ctx.messageId, signal: ctx.signal }),
+    );
   };
 
   // ============ P1: Management ============

@@ -1,4 +1,9 @@
+import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
 import { RequestTrigger, SemanticSearchSchema } from '@lobechat/types';
+import {
+  isTransportStreamHeader,
+  TRANSPORT_STREAM_HEADER_SIZE,
+} from '@lobechat/utils/transportStream';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -15,11 +20,23 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { ChunkService } from '@/server/services/chunk';
+import { getVideoTranscriber } from '@/server/services/chunk/videoTranscript';
 import { DocumentService } from '@/server/services/document';
+import { FileService } from '@/server/services/file';
+import { videoPreviewKey } from '@/server/services/file/videoPreview';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
+import {
+  resolveClientReadMounts,
+  resolveClientSearchMounts,
+} from '@/server/services/knowledgeBase/clientMounts';
 import { resolveFileEmbeddingModel } from '@/server/services/knowledgeBase/fileEmbeddingModel';
+import { AsyncTaskStatus } from '@/types/asyncTask';
 
-import { assertFileNotInRestrictedKnowledgeBase } from './_helpers/knowledgeBaseAccess';
+import {
+  assertContentsNotInRestrictedKnowledgeBase,
+  assertFileNotInRestrictedKnowledgeBase,
+  getRestrictedKnowledgeBaseIds,
+} from './_helpers/knowledgeBaseAccess';
 
 const chunkProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -74,6 +91,62 @@ export const chunkRouter = router({
       return { id: asyncTaskId, success: true };
     }),
 
+  getVideoPreview: chunkProcedure
+    .input(z.object({ id: z.string(), includeStatus: z.boolean().optional() }))
+    .query(async ({ ctx, input }) => {
+      await assertFileNotInRestrictedKnowledgeBase(ctx, input.id);
+      const file = await ctx.fileModel.findById(input.id);
+      if (file?.fileType !== 'video/mp2t' || !/\.ts$/i.test(file.name)) return null;
+      const service = new FileService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+      const key = videoPreviewKey(file.url);
+      try {
+        await service.getFileMetadata(key);
+      } catch (error) {
+        // S3 may report a missing preview as 403 without ListBucket permission.
+        const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+          ?.httpStatusCode;
+        const forbidden = status === 403;
+        if (
+          forbidden ||
+          (error instanceof Error && ['NotFound', 'NoSuchKey'].includes(error.name))
+        ) {
+          // Browsers also label TypeScript as video/mp2t. A queued parse task
+          // alone cannot tell us whether a video preview is expected.
+          if ((!input.includeStatus && !forbidden) || file.size < TRANSPORT_STREAM_HEADER_SIZE)
+            return null;
+          const header = await service.getFileByteArray(file.url, {
+            prefixBytes: TRANSPORT_STREAM_HEADER_SIZE,
+            maxBytes: TRANSPORT_STREAM_HEADER_SIZE,
+          });
+          if (!isTransportStreamHeader(header)) return null;
+          if (!input.includeStatus) throw error;
+
+          const transcriber = getVideoTranscriber(file);
+          if (transcriber && file.chunkTaskId) {
+            const task = await ctx.asyncTaskModel.findById(file.chunkTaskId);
+            if (
+              (task?.status === AsyncTaskStatus.Pending ||
+                task?.status === AsyncTaskStatus.Processing) &&
+              Date.now() - task.createdAt.getTime() <= ASYNC_TASK_TIMEOUT
+            )
+              return { status: 'pending' as const };
+          } else if (transcriber && Date.now() - file.createdAt.getTime() < 60_000) {
+            return { status: 'pending' as const };
+          }
+          if (forbidden) throw error;
+          // A failed status offers a new parse, which cannot help without a transcriber.
+          if (!transcriber)
+            throw new TRPCError({
+              code: 'PRECONDITION_FAILED',
+              message: 'Video transcription is not configured',
+            });
+          return { status: 'failed' as const };
+        }
+        throw error;
+      }
+      return service.createPreSignedUrlForPreview(key, 3 * 3600);
+    }),
+
   getChunksByFileId: chunkProcedure
     .input(
       z.object({
@@ -96,10 +169,13 @@ export const chunkRouter = router({
         // Accepts both file IDs (file_*) and document IDs (docs_*).
         // Name kept as `fileIds` for backward compatibility with existing callers.
         fileIds: z.array(z.string()),
+        toolMessageId: z.string().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.knowledgeBaseSearchService.getFileContents(input.fileIds);
+      return ctx.knowledgeBaseSearchService.getFileContents(input.fileIds, {
+        resolveUsableKnowledgeBaseIds: (ids) => resolveClientReadMounts(ctx, input, ids),
+      });
     }),
 
   retryParseFileTask: chunkProcedure
@@ -133,6 +209,15 @@ export const chunkRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      if (input.fileIds?.length) {
+        await assertContentsNotInRestrictedKnowledgeBase(ctx, [...new Set(input.fileIds)]);
+        const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat({
+          ...input,
+          topK: 30,
+        });
+        if (result.rejections?.vector && !result.chunks.length) throw result.rejections.vector;
+        return result.chunks;
+      }
       const workspaceId = ctx.workspaceId ?? undefined;
       const { model, provider } = await resolveFileEmbeddingModel(
         ctx.serverDB,
@@ -159,6 +244,7 @@ export const chunkRouter = router({
       return ctx.chunkModel.semanticSearch({
         embedding: embeddings![0],
         fileIds: input.fileIds,
+        restrictedKnowledgeBaseIds: await getRestrictedKnowledgeBaseIds(ctx),
         query: input.query,
       });
     }),
@@ -187,14 +273,22 @@ export const chunkRouter = router({
           };
       }
 
-      const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(input);
+      const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(input, {
+        resolveUsableKnowledgeBaseIds: (ids) =>
+          resolveClientSearchMounts(ctx, { ...input, agentId }, ids),
+      });
 
       // Backward compatibility: if BM25 was not attempted (no KB scope) AND
       // vector failed, surface the original TRPCError so existing chat flows
       // (which only use vector) get the same diagnostics they did before.
       const knowledgeIds = input.knowledgeIds ?? [];
       const vectorRejection = result.rejections?.vector as any | undefined;
-      if (vectorRejection && knowledgeIds.length === 0 && result.documents.length === 0) {
+      if (
+        vectorRejection &&
+        knowledgeIds.length === 0 &&
+        result.documents.length === 0 &&
+        result.chunks.length === 0
+      ) {
         const errorType = vectorRejection?.errorType;
         if (errorType === 'InvalidProviderAPIKey') {
           throw new TRPCError({

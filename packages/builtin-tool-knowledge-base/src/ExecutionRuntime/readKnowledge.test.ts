@@ -101,6 +101,13 @@ describe('KnowledgeBaseExecutionRuntime.readKnowledge', () => {
     expect(state.files[0].truncated).toBeUndefined();
   });
 
+  it('forwards the tool message that owns the content read alongside cancellation', async () => {
+    const { ragService, runtime } = createRuntime({ file_a: { content: 'A' } });
+    const { signal } = new AbortController();
+    await runtime.readKnowledge({ fileIds: ['file_a'] }, { messageId: 'tool', signal });
+    expect(ragService.getFileContents).toHaveBeenCalledWith(['file_a'], signal, 'tool');
+  });
+
   it('rejects an empty fileIds list', async () => {
     const { ragService, runtime } = createRuntime({});
 

@@ -60,6 +60,7 @@ import {
   visitorFileId,
   visitorOwnsFile,
 } from '../utils/fileVisibility';
+import { lockVideoTranscript, lockVideoTranscripts } from '../utils/lockVideoTranscript';
 import type { VisitorFileOwner } from '../utils/visitorFile';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -355,8 +356,11 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true, transaction } = options;
-    const executeInTransaction = (tx: Transaction) =>
-      this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+    const executeInTransaction = async (tx: Transaction) => {
+      // Wait for first publication before enumerating the chunks to remove.
+      await lockVideoTranscripts(tx, eq(files.id, id), this.ownership());
+      return this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+    };
 
     return transaction
       ? executeInTransaction(transaction)
@@ -384,6 +388,7 @@ export class FileModel {
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true } = options;
     return this.db.transaction(async (trx) => {
+      await lockVideoTranscripts(trx, eq(files.id, id), this.ownership());
       const [file] = await trx
         .select({ id: files.id })
         .from(files)
@@ -850,17 +855,33 @@ export class FileModel {
   setVisibility = async (fileId: string, visibility: 'private' | 'public') => {
     const fromVisibility = visibility === 'public' ? 'private' : 'public';
 
-    return this.db
-      .update(files)
-      .set({ updatedAt: new Date(), visibility })
-      .where(
-        and(
-          eq(files.id, fileId),
-          this.ownership(),
-          eq(files.userId, this.userId),
-          eq(files.visibility, fromVisibility),
-        ),
-      );
+    return this.db.transaction(async (tx) => {
+      await lockVideoTranscript(tx, fileId);
+      const changed = await tx
+        .update(files)
+        .set({ updatedAt: new Date(), visibility })
+        .where(
+          and(
+            eq(files.id, fileId),
+            this.ownership(),
+            eq(files.userId, this.userId),
+            eq(files.visibility, fromVisibility),
+          ),
+        )
+        .returning({ id: files.id });
+      if (changed.length)
+        await tx
+          .update(documents)
+          .set({ visibility, updatedAt: new Date() })
+          .where(
+            and(
+              eq(documents.fileId, fileId),
+              eq(documents.sourceType, 'file'),
+              sql`${documents.metadata}->>'source' = 'video-transcript'`,
+            ),
+          );
+      return changed;
+    });
   };
 
   findByNames = async (fileNames: string[]) =>
@@ -883,6 +904,7 @@ export class FileModel {
     targetVisibility?: 'private' | 'public',
   ): Promise<{ fileId: string }> => {
     return this.db.transaction(async (trx) => {
+      await lockVideoTranscript(trx, fileId);
       const file = await trx.query.files.findFirst({
         where: and(eq(files.id, fileId), this.ownership()),
       });
@@ -897,6 +919,17 @@ export class FileModel {
         .update(files)
         .set({ ...ownershipUpdate, ...visibilityUpdate, updatedAt: new Date() })
         .where(eq(files.id, fileId));
+
+      await trx
+        .update(documents)
+        .set({ ...ownershipUpdate, ...visibilityUpdate, updatedAt: new Date() })
+        .where(
+          and(
+            eq(documents.fileId, fileId),
+            eq(documents.sourceType, 'file'),
+            sql`${documents.metadata}->>'source' = 'video-transcript'`,
+          ),
+        );
 
       // Knowledge base links are scoped per-user; keep them pointed at the new owner.
       await trx

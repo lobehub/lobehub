@@ -6,7 +6,7 @@ import { FileModel } from '@/database/models/file';
 import { fileEnv } from '@/envs/file';
 import { getRedisConfig } from '@/envs/redis';
 import { initializeRedis, isRedisEnabled } from '@/server/modules/Redis';
-import { FileS3, type ReadObjectOptions } from '@/server/modules/S3';
+import { FileS3, type ObjectVersion, type ReadObjectOptions } from '@/server/modules/S3';
 
 import type { FileServiceImpl, PreSignedUpload } from './type';
 
@@ -44,8 +44,8 @@ export class S3StaticFileImpl implements FileServiceImpl {
     this.s3 = new FileS3();
   }
 
-  async deleteFile(key: string) {
-    return this.s3.deleteFile(key);
+  async deleteFile(key: string, version?: ObjectVersion) {
+    return version ? this.s3.deleteFile(key, version) : this.s3.deleteFile(key);
   }
 
   async deleteFiles(keys: string[]) {
@@ -69,6 +69,10 @@ export class S3StaticFileImpl implements FileServiceImpl {
     return byteLength === undefined
       ? this.s3.getFileContent(key)
       : this.s3.getFileContent(key, byteLength);
+  }
+
+  async getFileStream(key: string, signal: AbortSignal) {
+    return this.s3.getFileStream(key, signal);
   }
 
   async getFileByteArray(key: string, options?: ReadObjectOptions): Promise<Uint8Array> {
@@ -258,8 +262,8 @@ export class S3StaticFileImpl implements FileServiceImpl {
     chunks: AsyncIterable<string | Uint8Array>,
     contentType: string,
     options?: { abortSignal?: AbortSignal; private?: boolean },
-  ): Promise<{ key: string; size: number }> {
-    const { size } = await this.s3.uploadStream(key, chunks, contentType, options);
-    return { key, size };
+  ): Promise<ObjectVersion & { key: string; size: number }> {
+    const uploaded = await this.s3.uploadStream(key, chunks, contentType, options);
+    return { key, ...uploaded };
   }
 }

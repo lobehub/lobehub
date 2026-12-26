@@ -35,6 +35,10 @@ export type FileType = z.infer<typeof fileSchema>;
 const DEFAULT_S3_REGION = 'us-east-1';
 
 /** Options for reading a whole object into memory. */
+export interface ObjectVersion {
+  etag?: string;
+  versionId?: string;
+}
 export interface ReadObjectOptions {
   /**
    * Refuse objects larger than this many bytes, before the body is read.
@@ -43,6 +47,8 @@ export interface ReadObjectOptions {
   maxBytes?: number;
   /** Names the caller in the large-allocation log, e.g. `asr.transcribe`. */
   op?: string;
+  /** Request a byte prefix for format detection. */
+  prefixBytes?: number;
 }
 
 /**
@@ -163,8 +169,12 @@ export class S3 {
         : this.presignClient;
   }
 
-  public async deleteFile(key: string) {
+  public async deleteFile(key: string, version?: ObjectVersion) {
+    const id = version?.versionId;
+    const versionId = id && id !== 'null' ? id : undefined;
+    if (version && !versionId && !version.etag) throw new Error('Missing object version');
     const command = new DeleteObjectCommand({
+      ...(versionId ? { VersionId: versionId } : version?.etag ? { IfMatch: version.etag } : {}),
       Bucket: this.bucket,
       Key: key,
     });
@@ -248,8 +258,21 @@ export class S3 {
     return response.Body.transformToString();
   }
 
+  public async getFileStream(
+    key: string,
+    abortSignal: AbortSignal,
+  ): Promise<AsyncIterable<Uint8Array>> {
+    const command = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+    const { Body } = await this.client.send(command, { abortSignal });
+    if (!Body || !(Symbol.asyncIterator in Body)) throw new Error('Missing storage stream');
+    return Body;
+  }
+
   public async getFileByteArray(key: string, options: ReadObjectOptions = {}): Promise<Uint8Array> {
     const command = new GetObjectCommand({
+      ...(options.prefixBytes
+        ? { Range: 'bytes=0-' + (Math.max(1, Math.floor(options.prefixBytes)) - 1) }
+        : {}),
       Bucket: this.bucket,
       Key: key,
     });
@@ -341,6 +364,7 @@ export class S3 {
     key: string,
     contentType?: string,
     options?: {
+      abortSignal?: AbortSignal;
       /** Never grant public read, even when S3_SET_ACL makes uploads public. */
       private?: boolean;
     },
@@ -352,6 +376,7 @@ export class S3 {
         ContentType: contentType || undefined,
         Key: key,
       }),
+      { abortSignal: options?.abortSignal },
     );
 
     if (!response.UploadId) throw new Error(`S3 did not return an upload id for ${key}`);
@@ -562,19 +587,25 @@ export class S3 {
       /** Never grant public read, even when S3_SET_ACL makes uploads public (e.g. data exports). */
       private?: boolean;
     },
-  ): Promise<{ size: number }> {
+  ): Promise<ObjectVersion & { size: number }> {
     const partSize = options?.partSize ?? STREAM_UPLOAD_PART_SIZE;
     const abortSignal = options?.abortSignal;
     const parts: Array<{ ETag: string; PartNumber: number }> = [];
+    let creation: Promise<string> | undefined;
     let uploadId: string | undefined;
     const pending: Buffer[] = [];
     let pendingBytes = 0;
     let size = 0;
 
     const uploadPart = async (body: Buffer) => {
-      uploadId ??= await this.createMultipartUpload(path, contentType, {
-        private: options?.private,
-      });
+      if (!uploadId) {
+        abortSignal?.throwIfAborted();
+        creation = this.createMultipartUpload(path, contentType, {
+          abortSignal,
+          private: options?.private,
+        });
+        uploadId = await raceAbort(creation, abortSignal);
+      }
       const PartNumber = parts.length + 1;
       const { ETag } = await this.client.send(
         new UploadPartCommand({
@@ -627,15 +658,15 @@ export class S3 {
 
       const last = Buffer.concat(pending, pendingBytes);
       if (!uploadId) {
-        await this.uploadBuffer(path, last, contentType, undefined, {
+        const uploaded = await this.uploadBuffer(path, last, contentType, undefined, {
           abortSignal,
           private: options?.private,
         });
-        return { size };
+        return { size, versionId: uploaded?.VersionId, etag: uploaded?.ETag };
       }
 
       if (last.byteLength > 0) await uploadPart(last);
-      await this.client.send(
+      const uploaded = await this.client.send(
         new CompleteMultipartUploadCommand({
           Bucket: this.bucket,
           Key: path,
@@ -644,12 +675,22 @@ export class S3 {
         }),
         { abortSignal },
       );
-      return { size };
+      return { size, versionId: uploaded?.VersionId, etag: uploaded?.ETag };
     } catch (error) {
       // Not awaited: a producer suspended on a pending query only finishes
       // after that query does.
       iterator.return?.().catch(() => {});
-      if (uploadId) await this.abortMultipartUpload(path, uploadId).catch(() => {});
+      const abortUpload = (id: string) =>
+        this.abortMultipartUpload(path, id).catch((cleanupError) => {
+          console.error('[S3] Failed to abort multipart upload', cleanupError);
+        });
+      if (uploadId) {
+        await abortUpload(uploadId);
+      } else if (creation && abortSignal?.aborted) {
+        // The transport may return an ID after cancellation. Clean it up without
+        // keeping the caller blocked on the original request.
+        void creation.then(abortUpload, () => undefined);
+      }
       throw error;
     }
   }

@@ -3283,6 +3283,14 @@ CREATE TABLE "unstructured_chunks" (
 	"file_id" varchar
 );
 
+CREATE TABLE "video_frame_embeddings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"chunk_id" uuid NOT NULL,
+	"model" text NOT NULL,
+	"embedding" vector(768) NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "rag_eval_dataset_records" (
 	"id" text PRIMARY KEY NOT NULL,
 	"dataset_id" text NOT NULL,
@@ -5959,6 +5967,8 @@ ALTER TABLE "unstructured_chunks" ADD CONSTRAINT "unstructured_chunks_workspace_
 
 ALTER TABLE "unstructured_chunks" ADD CONSTRAINT "unstructured_chunks_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "video_frame_embeddings" ADD CONSTRAINT "video_frame_embeddings_chunk_id_chunks_id_fk" FOREIGN KEY ("chunk_id") REFERENCES "public"."chunks"("id") ON DELETE cascade ON UPDATE no action;
+
 ALTER TABLE "rag_eval_dataset_records" ADD CONSTRAINT "rag_eval_dataset_records_dataset_id_rag_eval_datasets_id_fk" FOREIGN KEY ("dataset_id") REFERENCES "public"."rag_eval_datasets"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "rag_eval_dataset_records" ADD CONSTRAINT "rag_eval_dataset_records_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
@@ -8110,6 +8120,8 @@ CREATE INDEX "unstructured_chunks_composite_id_idx" ON "unstructured_chunks" USI
 CREATE INDEX "unstructured_chunks_file_id_idx" ON "unstructured_chunks" USING btree ("file_id");
 
 CREATE INDEX "unstructured_chunks_workspace_id_idx" ON "unstructured_chunks" USING btree ("workspace_id");
+
+CREATE UNIQUE INDEX "video_frame_embeddings_chunk_id_unique" ON "video_frame_embeddings" USING btree ("chunk_id");
 
 CREATE INDEX "rag_eval_dataset_records_user_id_idx" ON "rag_eval_dataset_records" USING btree ("user_id");
 

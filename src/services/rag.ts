@@ -26,8 +26,8 @@ class RAGService {
     return lambdaClient.chunk.semanticSearchForChat.mutate(params, { signal });
   };
 
-  getFileContents = async (fileIds: string[], signal?: AbortSignal) => {
-    return lambdaClient.chunk.getFileContents.mutate({ fileIds }, { signal });
+  getFileContents = async (fileIds: string[], signal?: AbortSignal, toolMessageId?: string) => {
+    return lambdaClient.chunk.getFileContents.mutate({ fileIds, toolMessageId }, { signal });
   };
 
   deleteMessageRagQuery = async (id: string) => {

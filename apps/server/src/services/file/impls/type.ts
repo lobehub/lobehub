@@ -1,4 +1,4 @@
-import type { PreSignedUpload, ReadObjectOptions } from '@/server/modules/S3';
+import type { ObjectVersion, PreSignedUpload, ReadObjectOptions } from '@/server/modules/S3';
 
 export type { PreSignedUpload };
 
@@ -43,7 +43,7 @@ export interface FileServiceImpl {
   /**
    * Delete file
    */
-  deleteFile: (key: string) => Promise<any>;
+  deleteFile: (key: string, version?: ObjectVersion) => Promise<any>;
 
   /**
    * Delete files in batch
@@ -69,6 +69,11 @@ export interface FileServiceImpl {
    * Used to verify actual file size instead of trusting client-provided values
    */
   getFileMetadata: (key: string) => Promise<{ contentLength: number; contentType?: string }>;
+
+  /**
+   * Stream file content with cancellation.
+   */
+  getFileStream: (key: string, signal: AbortSignal) => Promise<AsyncIterable<Uint8Array>>;
 
   /**
    * Get full file URL
@@ -121,5 +126,5 @@ export interface FileServiceImpl {
     chunks: AsyncIterable<string | Uint8Array>,
     contentType: string,
     options?: { abortSignal?: AbortSignal; private?: boolean },
-  ) => Promise<{ key: string; size: number }>;
+  ) => Promise<ObjectVersion & { key: string; size: number }>;
 }

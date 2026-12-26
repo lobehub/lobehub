@@ -1,11 +1,12 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { PortalFile } from '@/store/chat/slices/portal/initialState';
+
 import { usePreviewFileItem } from './usePreviewFileItem';
 
 const useFetchKnowledgeItem = vi.fn();
-let portalFile:
-  { fileId: string; name?: string; source?: { name: string; url: string } } | undefined;
+let portalFile: PortalFile | undefined;
 
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: unknown) => unknown) => selector({}),
@@ -13,9 +14,7 @@ vi.mock('@/store/chat', () => ({
 
 vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: {
-    previewFileId: () => portalFile?.fileId,
-    previewFileName: () => portalFile?.name,
-    previewFileSource: () => portalFile?.source,
+    currentFile: () => portalFile,
   },
 }));
 
@@ -95,6 +94,27 @@ describe('usePreviewFileItem', () => {
     revalidate: vi.fn(),
   };
 
+  it.each([
+    ['loading', { isLoading: true }],
+    ['showing a newer version', { editor: latest, isLoading: false }],
+  ])('keeps a timestamp on the cited video while the editor is %s', (_, editorState) => {
+    portalFile = { fileId: 'file_recording', name: 'lecture.ts', videoSeek: { startTime: 0 } };
+    const video = { id: 'file_recording', name: 'lecture.ts', url: 'https://cdn/lecture.ts' };
+    useFetchKnowledgeItem.mockReturnValue({ data: video, isLoading: false });
+    useBusinessFileEditor.mockReturnValue(editorState);
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({
+      file: undefined,
+      fileId: undefined,
+      missing: false,
+    });
+    expect(result.current.data).toBe(video);
+    expect(result.current.Editor).toBeUndefined();
+    expect(result.current.isLoading).toBe(false);
+  });
+
   it('shows the latest version an editor knows, whichever version was opened', () => {
     portalFile = { fileId: 'file_v1' };
     const file = { id: 'file_v1', name: 'report.docx', size: 10 };
@@ -139,6 +159,7 @@ describe('usePreviewFileItem', () => {
   it("offers no editor for somebody else's shared file", () => {
     portalFile = {
       fileId: 'file_1',
+      name: 'report.docx',
       source: { name: 'report.docx', url: 'https://cdn.example.com/report.docx' },
     };
     renderHook(() => usePreviewFileItem());

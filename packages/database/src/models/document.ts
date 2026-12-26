@@ -16,6 +16,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   getTableColumns,
   gt,
   ilike,
@@ -52,6 +53,7 @@ import {
   fileReferenceMatchesAccessScope,
   notAgentShareFileReference,
 } from '../utils/fileVisibility';
+import { lockVideoTranscript } from '../utils/lockVideoTranscript';
 import { documentOriginalCharCount } from '../utils/originalCharCount';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -141,15 +143,26 @@ export class DocumentModel {
     this.documentAccessScope = documentAccessScope;
   }
 
-  private ownership = () =>
-    buildWorkspaceWhere(
-      {
-        callerAgentVisibility: this.callerAgentVisibility,
-        userId: this.userId,
-        workspaceId: this.workspaceId,
-      },
-      documents,
+  private ownership = () => {
+    const scope = {
+      callerAgentVisibility: this.callerAgentVisibility,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    };
+    return and(
+      buildWorkspaceWhere(scope, documents),
+      // Older video parse caches could have a broader visibility than their source.
+      or(
+        sql`${documents.metadata}->>'source' IS DISTINCT FROM 'video-transcript'`,
+        exists(
+          this.db
+            .select({ id: files.id })
+            .from(files)
+            .where(and(eq(files.id, documents.fileId), buildWorkspaceWhere(scope, files))),
+        ),
+      ),
     );
+  };
 
   private readScope = () =>
     and(
@@ -502,7 +515,8 @@ export class DocumentModel {
       .from(documents)
       // A file can legitimately own more than one document: `parseDocument`
       // writes a page-editor copy next to the parse cache `parseFile` writes.
-      // Pick the oldest one explicitly instead of leaving the choice to the
+      // Prefer the transcript over any legacy TypeScript cache. Otherwise pick the oldest
+      // explicitly instead of leaving the choice to the
       // query plan, so repeated lookups keep returning the same content.
       // `created_at` carries no uniqueness guarantee, so `id` breaks ties.
       // An agent-document upload's empty placeholder row holds no text, so it is
@@ -515,7 +529,11 @@ export class DocumentModel {
           fileReferenceMatchesAccessScope(this.db, documents.fileId, accessScope),
         ),
       )
-      .orderBy(asc(documents.createdAt), asc(documents.id))
+      .orderBy(
+        sql`case when ${documents.sourceType} = 'file' and ${documents.metadata}->>'source' = 'video-transcript' then 0 else 1 end`,
+        asc(documents.createdAt),
+        asc(documents.id),
+      )
       .limit(1);
     return document;
   };
@@ -588,6 +606,8 @@ export class DocumentModel {
     if (value.parentId !== undefined) patch.parentId = value.parentId;
     if (Object.keys(patch).length === 0) return [];
 
+    // A first publication may still be invisible to the mirror update.
+    await lockVideoTranscript(this.db, fileId);
     return this.db
       .update(documents)
       .set({ ...patch, updatedAt: nextDocumentUpdatedAt() })

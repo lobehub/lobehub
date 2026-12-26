@@ -13,6 +13,22 @@ const createRuntime = (searchResult: Record<string, unknown> = emptySearch) => {
 };
 
 describe('KnowledgeBaseExecutionRuntime.searchKnowledgeBase', () => {
+  it('binds a client search to its running agent and persisted tool message', async () => {
+    const { ragService, runtime } = createRuntime();
+    await runtime.searchKnowledgeBase(
+      { query: 'release date' },
+      { agentId: 'agent-running', messageId: 'tool-1', knowledgeBaseIds: ['kb'] },
+    );
+    expect(ragService.semanticSearchForChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent-running',
+        knowledgeIds: ['kb'],
+        toolMessageId: 'tool-1',
+      }),
+      undefined,
+    );
+  });
+
   it('tells the model no knowledge base is attached when the service searched an empty scope', async () => {
     const { runtime } = createRuntime({ ...emptySearch, searchedKnowledgeBaseIds: [] });
 

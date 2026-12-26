@@ -148,6 +148,17 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
 
     expect(mocks.semanticSearchForChat).toHaveBeenCalledWith(
       expect.objectContaining({ knowledgeIds: ['kb_product'], query: 'launch checklist' }),
+      { resolveUsableKnowledgeBaseIds: expect.any(Function) },
+    );
+    const { resolveUsableKnowledgeBaseIds } = mocks.semanticSearchForChat.mock.calls[0][1];
+    mocks.getKnowledgeBaseIdsMountedByBrowsers.mockResolvedValueOnce(['kb_product']);
+    expect(await resolveUsableKnowledgeBaseIds(['kb_product', 'kb_archived'])).toEqual([
+      'kb_product',
+    ]);
+    expect(mocks.getKnowledgeBaseIdsMountedByBrowsers).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentId: 'agt_research' }),
+      ['kb_product'],
     );
     expect(result.content).toContain('No relevant files found');
   });
@@ -164,6 +175,7 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
 
     expect(mocks.semanticSearchForChat).toHaveBeenCalledWith(
       expect.objectContaining({ knowledgeIds: ['kb-own', 'kb-1'] }),
+      { resolveUsableKnowledgeBaseIds: expect.any(Function) },
     );
   });
 
@@ -202,6 +214,7 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
     expect(mocks.getEnabledKnowledgeBaseIdsForTask).not.toHaveBeenCalled();
     expect(mocks.semanticSearchForChat).toHaveBeenCalledWith(
       expect.objectContaining({ knowledgeIds: ['kb_agent', 'kb_project'] }),
+      { resolveUsableKnowledgeBaseIds: expect.any(Function) },
     );
   });
 });

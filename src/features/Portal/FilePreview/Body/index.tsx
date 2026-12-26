@@ -1,6 +1,6 @@
 import { Flexbox, Icon, Markdown, Tabs } from '@lobehub/ui';
 import { BoltIcon, FileIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
@@ -25,19 +25,23 @@ const getDefaultTab = (chunkText?: string) =>
   chunkText ? FilePreviewTab.Chunk : FilePreviewTab.File;
 
 const FilePreview = () => {
-  const previewFileId = useChatStore(chatPortalSelectors.previewFileId);
-  const chunkText = useChatStore(chatPortalSelectors.chunkText);
+  const file = useChatStore(chatPortalSelectors.currentFile);
+  const { chunkText, videoSeek } = file ?? {};
   const activeTopicId = useChatStore((s) => s.activeTopicId);
   const { t } = useTranslation('portal');
 
   const topicKey = activeTopicId ?? NO_TOPIC_KEY;
-  const [tabByTopic, setTabByTopic] = useState<Record<string, FilePreviewTab>>({});
-  const tab = tabByTopic[topicKey] ?? getDefaultTab(chunkText);
+  const [selection, setSelection] = useState<{
+    file: typeof file;
+    tab: FilePreviewTab;
+    topicKey: string;
+  }>();
+  const initialTab = videoSeek ? FilePreviewTab.File : getDefaultTab(chunkText);
+  const tab =
+    selection && selection.topicKey === topicKey && selection.file === file
+      ? selection.tab
+      : initialTab;
   const { data, Editor, error, fromSource, isLoading, Loading, mutate } = usePreviewFileItem();
-
-  useEffect(() => {
-    setTabByTopic((prev) => ({ ...prev, [topicKey]: getDefaultTab(chunkText) }));
-  }, [chunkText, previewFileId, topicKey]);
 
   if (isLoading) return Loading ? <Loading /> : <CircleLoading />;
   // The backend answers a deleted / access-revoked file with 404 (and a
@@ -55,6 +59,7 @@ const FilePreview = () => {
       {...data}
       imageTools={fromSource ? undefined : <ImageEditTools />}
       showChunkHighlights={!fromSource}
+      videoSeek={videoSeek}
     />
   );
   // An editor has its own toolbar and scrolling, so it takes the whole panel.
@@ -86,9 +91,7 @@ const FilePreview = () => {
             list: { display: 'flex', width: '100%' },
             tab: { flex: 1 },
           }}
-          onChange={(key) =>
-            setTabByTopic((prev) => ({ ...prev, [topicKey]: key as FilePreviewTab }))
-          }
+          onChange={(key) => setSelection({ file, tab: key as FilePreviewTab, topicKey })}
         />
       )}
 

@@ -11,12 +11,13 @@ import { FileModel } from '@/database/models/file';
 import { type FileItem } from '@/database/schemas';
 import { VISITOR_EXPORT_PREFIX } from '@/database/utils/visitorFile';
 import { appEnv } from '@/envs/app';
-import type { ReadObjectOptions } from '@/server/modules/S3';
+import type { ObjectVersion, ReadObjectOptions } from '@/server/modules/S3';
 import { TempFileManager } from '@/server/utils/tempFileManager';
 import { isDev } from '@/utils/env';
 
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
+import { videoPreviewKey } from './videoPreview';
 
 /**
  * The public `/f/:id` link for a file. Built on `EDGE_URL` or `LOBEHUB_URL` when set (hosts
@@ -71,8 +72,9 @@ export class FileService {
   /**
    * Delete file
    */
-  public async deleteFile(key: string) {
-    return this.impl.deleteFile(key);
+  public async deleteFile(key: string, version?: ObjectVersion) {
+    if (/\.ts$/i.test(key)) return this.deleteFiles([key]);
+    return version ? this.impl.deleteFile(key, version) : this.impl.deleteFile(key);
   }
 
   /**
@@ -106,7 +108,10 @@ export class FileService {
    * Delete files in batch
    */
   public async deleteFiles(keys: string[]) {
-    return this.impl.deleteFiles(keys);
+    // Only remove the private preview when the original object is no longer referenced.
+    return this.impl.deleteFiles(
+      keys.flatMap((key) => (/\.ts$/i.test(key) ? [key, videoPreviewKey(key)] : [key])),
+    );
   }
 
   /**
@@ -135,6 +140,13 @@ export class FileService {
     return byteLength === undefined
       ? this.impl.getFileContent(key)
       : this.impl.getFileContent(key, byteLength);
+  }
+
+  /**
+   * Read from the internal storage endpoint without buffering the object.
+   */
+  async getFileStream(key: string, signal: AbortSignal) {
+    return this.impl.getFileStream(key, signal);
   }
 
   /**
@@ -281,7 +293,7 @@ export class FileService {
     chunks: AsyncIterable<string | Uint8Array>,
     contentType: string,
     options?: { abortSignal?: AbortSignal; private?: boolean },
-  ): Promise<{ key: string; size: number }> {
+  ): Promise<ObjectVersion & { key: string; size: number }> {
     return this.impl.uploadStream(key, chunks, contentType, options);
   }
 

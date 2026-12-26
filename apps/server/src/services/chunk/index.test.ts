@@ -92,6 +92,7 @@ describe('ChunkService', () => {
 
   afterEach(() => {
     consoleErrorSpy.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   describe('chunkContent', () => {
@@ -177,6 +178,21 @@ describe('ChunkService', () => {
       expect(mockAsyncTaskModelCreate).not.toHaveBeenCalled();
       expect(mockFileModelUpdate).not.toHaveBeenCalled();
       expect(mockCreateAsyncCaller).not.toHaveBeenCalled();
+    });
+
+    it('routes large MPEG-TS videos to the configured transcriber', async () => {
+      vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', '/opt/transcribe');
+      mockFileModelFindById.mockResolvedValue({
+        fileType: 'video/mp2t',
+        id: 'video',
+        name: 'lesson.ts',
+        size: 126_693_952,
+      });
+
+      await service.asyncParseFileToChunks('video');
+
+      expect(mockParseFileToChunks).toHaveBeenCalledWith({ fileId: 'video', taskId: 'task-1' });
+      expect(mockAsyncTaskModelUpdate).not.toHaveBeenCalled();
     });
 
     it('should create an error task for files larger than the in-memory parser limit', async () => {

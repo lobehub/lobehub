@@ -1848,6 +1848,13 @@
       "when": 1798273723068,
       "tag": "0263_task_credential_allowance",
       "breakpoints": true
+    },
+    {
+      "idx": 264,
+      "version": "7",
+      "when": 1798279270546,
+      "tag": "0264_video_frame_embeddings",
+      "breakpoints": true
     }
   ],
   "version": "6"

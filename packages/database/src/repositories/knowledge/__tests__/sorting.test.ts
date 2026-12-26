@@ -69,6 +69,45 @@ const listIds = async (sorter: string, sortType = SortType.Asc, includeContent =
   (await repo.query({ includeContent, knowledgeBaseId, sorter, sortType })).map((item) => item.id);
 
 describe('knowledge resource sorting', () => {
+  it('lists a visible video transcript once without removing the old parse or edited pages', async () => {
+    const fileId = 'file_video';
+    await addFile(fileId, 'lecture.ts');
+    await db.update(files).set({ fileType: 'video/mp2t' }).where(eq(files.id, fileId));
+    const document = {
+      fileId,
+      fileType: 'custom/document',
+      source: '/sorting',
+      sourceType: 'file' as const,
+      totalCharCount: 6,
+      totalLineCount: 1,
+      userId,
+    };
+    await db.insert(documents).values([
+      { ...document, content: 'legacy', id: 'docs_cache' },
+      {
+        ...document,
+        content: 'edited',
+        editorData: { type: 'doc' },
+        id: 'docs_page',
+      },
+      {
+        ...document,
+        content: 'speech',
+        id: 'docs_video',
+        metadata: { source: 'video-transcript' },
+        userId: 'sorting-other',
+      },
+    ]);
+    const list = async () => (await listIds('custom')).sort();
+    expect(await list()).toEqual(['docs_cache', 'docs_page']);
+
+    await db.update(documents).set({ userId }).where(eq(documents.id, 'docs_video'));
+    expect(await list()).toEqual(['docs_page', 'docs_video']);
+    expect(
+      await db.query.documents.findFirst({ where: eq(documents.id, 'docs_cache') }),
+    ).toMatchObject({ content: 'legacy', fileId });
+  });
+
   it.each([true, false])(
     'sorts numeric names naturally with folders first (content=%s)',
     async (includeContent) => {
