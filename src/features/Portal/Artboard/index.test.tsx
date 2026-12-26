@@ -5,11 +5,11 @@ import { useArtboardStore } from '@/features/Artboard/store';
 
 import { Artboard } from './index';
 
-const mocks = vi.hoisted(() => ({ data: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ data: undefined as unknown, isLoading: false }));
 
 vi.mock('@/features/Artboard/Board', () => ({ default: () => null }));
 vi.mock('@/features/Artboard/data/useArtboard', () => ({
-  useArtboard: () => ({ data: mocks.data }),
+  useArtboard: () => ({ data: mocks.data, isLoading: mocks.isLoading }),
 }));
 vi.mock('../components/Header', () => ({
   default: ({ onClose }: { onClose?: () => void }) => (
@@ -30,6 +30,7 @@ vi.mock('@/store/chat/selectors', () => ({
 afterEach(() => {
   useArtboardStore.setState({ gallery: false });
   mocks.data = undefined;
+  mocks.isLoading = false;
 });
 
 describe('Artboard portal view', () => {
@@ -41,9 +42,15 @@ describe('Artboard portal view', () => {
     expect(useArtboardStore.getState().gallery).toBe(false);
   });
 
-  it('keeps the panel closable until the board has loaded', () => {
+  it('shows its own header only when the board draws none', () => {
     const Header = Artboard.Header!;
+    mocks.isLoading = true;
     const { rerender } = render(<Header onClose={vi.fn()} />);
+    expect(screen.queryByTestId('portal-close')).toBeNull();
+
+    // The read failed: the board shows an error without a header.
+    mocks.isLoading = false;
+    rerender(<Header onClose={vi.fn()} />);
     expect(screen.getByTestId('portal-close')).toBeTruthy();
 
     mocks.data = { artboard: { id: 'art_1' } };

@@ -670,6 +670,7 @@ export default {
   'artboard.finalize.pending.view': 'View',
   'artboard.header.questions_one': '{{count}} question to answer',
   'artboard.header.questions_other': '{{count}} questions to answer',
+  'artboard.loading': 'Opening the board…',
   'artboard.tool.select': 'Select',
   'artboard.tool.comment': 'Comment',
   'artboard.pages.title': 'Pages',

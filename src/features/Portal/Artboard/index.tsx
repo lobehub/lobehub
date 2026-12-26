@@ -15,14 +15,14 @@ import type { PortalImpl } from '../type';
 const BoardView = lazy(() => import('@/features/Artboard/Board'));
 
 /**
- * The board draws its own header (title, modes, share, close) once it has
- * loaded. Until then — and when it never loads (deleted, no access, a failed
- * read) — the portal's own header keeps the panel closable.
+ * The board draws its own header with a close button, while it loads and after.
+ * When it never loads (deleted, no access, a failed read) the portal's own
+ * header keeps the panel closable.
  */
 const Header = ({ onClose }: { onClose?: () => void }) => {
   const artboardId = useChatStore(chatPortalSelectors.artboardId);
-  const { data } = useArtboard(artboardId);
-  if (data) return null;
+  const { data, isLoading } = useArtboard(artboardId);
+  if (data || isLoading) return null;
   return <PortalHeader title={null} onClose={onClose} />;
 };
 const Title = () => null;

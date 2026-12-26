@@ -1,21 +1,10 @@
 import { ActionIcon, Button, Flexbox, Segmented } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import {
-  ClipboardCheckIcon,
-  ListTreeIcon,
-  LockIcon,
-  Maximize2Icon,
-  Minimize2Icon,
-  StampIcon,
-  XIcon,
-} from 'lucide-react';
+import { ClipboardCheckIcon, ListTreeIcon, LockIcon, StampIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { useDensityTokens, useHeaderActionSize } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
-import { electronStylish } from '@/styles/electron';
-import { sx } from '@/styles/sx';
 
 import { useBoard } from '../BoardContext';
 import { nextQuestion, waitingQuestions } from '../data/commentModel';
@@ -25,24 +14,12 @@ import OpenConversation from '../Gallery/OpenConversation';
 import { artboardActions, useArtboardStore } from '../store';
 import type { BoardMode, VerifyView } from '../types';
 import { floatStyles } from '../Viewport/floatStyles';
+import HeaderBar, { headerNodrag, useHeaderToolSize } from './HeaderBar';
 import { headerChrome } from './headerChrome';
 import PageMenu from './PageMenu';
 import ShareButton from './ShareButton';
-import { useTitleBarInset } from './useTitleBarInset';
-
-const BAR_PADDING = 10;
 
 const styles = stylex.create({
-  bar: {
-    borderBlockEndColor: cssVar.colorBorderSecondary,
-    borderBlockEndStyle: 'solid',
-    borderBlockEndWidth: 1,
-    flex: 'none',
-    fontSize: sidebarRow.textFontSize,
-    minHeight: sidebarRow.headerHeight,
-    paddingBlock: 4,
-    paddingInline: BAR_PADDING,
-  },
   chip: {
     alignItems: 'center',
     borderRadius: sidebarRow.radius,
@@ -84,33 +61,11 @@ interface HeaderProps {
 }
 
 const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
-  const { t } = useTranslation(['project', 'common']);
-  const { radius } = useDensityTokens();
-  const headerActionSize = useHeaderActionSize();
-  const toolSize = { ...headerActionSize, borderRadius: radius, strokeWidth: 1.75 };
+  const { t } = useTranslation('project');
+  const toolSize = useHeaderToolSize();
   const board = useBoard();
   const { finalized } = board;
-  const { coversWindow, exit } = headerChrome({ onClose, onExitFullscreen });
-  const trafficLightPadding = useTitleBarInset();
-  const bar = sx(
-    styles.bar,
-    coversWindow ? electronStylish.draggable : undefined,
-    coversWindow ? { paddingInlineStart: BAR_PADDING + trafficLightPadding } : {},
-  );
-  const nodrag = coversWindow ? electronStylish.nodrag : undefined;
-  const exitButton = {
-    close: { icon: XIcon, onClick: onClose, title: t('close', { ns: 'common' }) },
-    enterFullscreen: {
-      icon: Maximize2Icon,
-      onClick: () => artboardActions.setFullscreen(true),
-      title: t('artboard.header.fullscreen'),
-    },
-    exitFullscreen: {
-      icon: Minimize2Icon,
-      onClick: onExitFullscreen,
-      title: t('artboard.header.exitFullscreen'),
-    },
-  }[exit];
+  const nodrag = headerNodrag(headerChrome({ onClose, onExitFullscreen }));
   const pendingLeft = board.blockers.length;
   const { data: threads = [] } = useArtboardComments(board.artboard.id);
   const waiting = waitingQuestions(threads).length;
@@ -205,53 +160,32 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
       )}
     </Flexbox>
   );
-  const windowActions = (
-    <Flexbox horizontal align={'center'} className={nodrag} gap={2}>
-      {mode === 'verify' && (
-        <ActionIcon
-          active={verifyOpen}
-          icon={ClipboardCheckIcon}
-          size={toolSize}
-          title={t('artboard.header.verifyPanel')}
-          onClick={() => artboardActions.setVerifyOpen(!verifyOpen)}
-        />
-      )}
-      {gallery && <OpenConversation onLeave={onClose} />}
-      <ActionIcon
-        icon={exitButton.icon}
-        size={toolSize}
-        title={exitButton.title}
-        onClick={exitButton.onClick}
-      />
-      <ShareButton compact={narrow} />
-    </Flexbox>
-  );
-
-  if (narrow)
-    return (
-      <Flexbox gap={4} {...bar}>
-        <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-          {identity}
-          {windowActions}
-        </Flexbox>
-        <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-          {review}
-          {stage}
-        </Flexbox>
-      </Flexbox>
-    );
 
   return (
-    <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} {...bar}>
+    <HeaderBar
+      afterExit={<ShareButton compact={narrow} />}
+      narrow={narrow}
+      review={review}
+      stage={stage}
+      beforeExit={
+        <>
+          {mode === 'verify' && (
+            <ActionIcon
+              active={verifyOpen}
+              icon={ClipboardCheckIcon}
+              size={toolSize}
+              title={t('artboard.header.verifyPanel')}
+              onClick={() => artboardActions.setVerifyOpen(!verifyOpen)}
+            />
+          )}
+          {gallery && <OpenConversation onLeave={onClose} />}
+        </>
+      }
+      onClose={onClose}
+      onExitFullscreen={onExitFullscreen}
+    >
       {identity}
-      <Flexbox horizontal align={'center'} gap={2}>
-        {review}
-        {divider}
-        {stage}
-        {divider}
-        {windowActions}
-      </Flexbox>
-    </Flexbox>
+    </HeaderBar>
   );
 };
 

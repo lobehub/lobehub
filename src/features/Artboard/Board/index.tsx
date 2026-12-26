@@ -3,8 +3,9 @@
 import { DraggablePanel, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { useSize } from 'ahooks';
 import { type ReactNode, useEffect, useRef } from 'react';
+
+import DelayedFallback from '@/components/Skeleton/Delayed';
 
 import { BoardProvider, useBoard } from '../BoardContext';
 import Canvas from '../Canvas';
@@ -18,11 +19,11 @@ import VerifyPanel from '../Verify';
 import CheckTable from '../Verify/CheckTable';
 import Header from './Header';
 import Outline from './Outline';
-import { BoardEmpty, BoardError, BoardLoading } from './States';
+import BoardSkeleton from './Skeleton';
+import { BoardEmpty, BoardError } from './States';
 import SubmitBar from './SubmitBar';
+import { useNarrow } from './useNarrow';
 import { useRequestedBoard } from './useRequestedBoard';
-
-const NARROW_WIDTH = 768;
 
 const styles = stylex.create({
   body: {
@@ -118,8 +119,8 @@ const BoardLayout = ({ onClose, onExitFullscreen, refreshing }: BoardLayoutProps
   useArtboardRevisionWatch(board.artboard);
   useRequestedBoard(refreshing);
   const rootRef = useRef<HTMLDivElement>(null);
-  const size = useSize(rootRef);
-  const narrow = !!size && size.width < NARROW_WIDTH;
+  const measuredNarrow = useNarrow(rootRef);
+  const narrow = !!measuredNarrow;
   const selectedCheck = useArtboardStore(artboardSelectors.selectedCheckBoard(board));
   const { mode, verifyOpen, verifyView } = useArtboardStore((s) => ({
     mode: s.mode,
@@ -129,8 +130,8 @@ const BoardLayout = ({ onClose, onExitFullscreen, refreshing }: BoardLayoutProps
   const panelOpen = verifyOpen && (verifyView === 'board' || !!selectedCheck);
 
   useEffect(() => {
-    if (size) artboardActions.setNarrow(narrow);
-  }, [narrow, size]);
+    if (measuredNarrow !== undefined) artboardActions.setNarrow(measuredNarrow);
+  }, [measuredNarrow]);
 
   return (
     <Flexbox data-artboard-root flex={1} height={'100%'} ref={rootRef} style={{ minWidth: 0 }}>
@@ -169,7 +170,11 @@ const BoardView = ({ artboardId, onClose, onExitFullscreen }: BoardViewProps) =>
 
   if (!data) {
     if (error && !isLoading) return <BoardError onRetry={() => void mutate()} />;
-    return <BoardLoading />;
+    return (
+      <DelayedFallback>
+        <BoardSkeleton onClose={onClose} onExitFullscreen={onExitFullscreen} />
+      </DelayedFallback>
+    );
   }
 
   return (
