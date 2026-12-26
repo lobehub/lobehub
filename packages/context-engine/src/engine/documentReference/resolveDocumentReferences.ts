@@ -1,4 +1,5 @@
 import type { DocumentReferenceItem } from '../../providers/DocumentReferenceContextInjector';
+import { truncateSurrogateSafe } from '../../utils/truncateSurrogateSafe';
 
 /** Parsed `<refer_document>` tag info */
 export interface ParsedDocumentReference {
@@ -109,7 +110,7 @@ export async function resolveDocumentReferences(
 
       const truncated = content.length > MAX_DOCUMENT_REFERENCE_CHARS;
       refs.push({
-        content: truncated ? content.slice(0, MAX_DOCUMENT_REFERENCE_CHARS) : content,
+        content: truncated ? truncateSurrogateSafe(content, MAX_DOCUMENT_REFERENCE_CHARS) : content,
         documentId,
         title: resolvedTitle,
         ...(truncated && { truncated }),
