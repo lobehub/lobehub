@@ -106,6 +106,28 @@ describe('executeGatewayAgentRun with an installed agent credential', () => {
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).not.toHaveBeenCalled();
   });
 
+  it('resolves an installed credential for Antigravity runs', async () => {
+    const deps = createDeps({
+      env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
+      kind: 'spawn',
+      unsetEnv: ['GEMINI_API_KEY'],
+    });
+    const agyRequest = {
+      ...pinnedElsewhere,
+      agentType: 'antigravity',
+      claudeAccountRouting: undefined,
+    } as typeof pinnedElsewhere;
+
+    expect(await executeGatewayAgentRun(agyRequest, deps)).toEqual({ status: 'accepted' });
+    expect(deps.resolveAgentCredential).toHaveBeenCalledWith('antigravity');
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountEnv: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' }),
+        accountUnsetEnv: ['GEMINI_API_KEY'],
+      }),
+    );
+  });
+
   it('falls back to account routing when nothing is installed', async () => {
     const deps = createDeps({ kind: 'none' });
 

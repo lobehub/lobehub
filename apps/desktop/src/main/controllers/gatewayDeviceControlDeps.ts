@@ -34,9 +34,13 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
 
   // Provider credentials for heterogeneous agent runs. The store is shared with
   // `lh connect` on this machine, and `executeGatewayAgentRun` applies it.
-  const credentialStore = () => ({
-    rootDir: defaultAgentCredentialRootDir(electronApp.getPath('home')),
-  });
+  const credentialStore = () => {
+    const homeDir = electronApp.getPath('home');
+    return {
+      homeDir,
+      rootDir: defaultAgentCredentialRootDir(homeDir),
+    };
+  };
 
   return {
     approveProjectRoot: async (root) => {
