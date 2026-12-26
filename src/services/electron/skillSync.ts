@@ -1,4 +1,8 @@
-import type { SkillSyncDownloadParams, SkillSyncUploadParams } from '@lobechat/electron-client-ipc';
+import type {
+  SkillSyncDownloadParams,
+  SkillSyncSwitchParams,
+  SkillSyncUploadParams,
+} from '@lobechat/electron-client-ipc';
 
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
@@ -13,6 +17,9 @@ class ElectronSkillSyncService {
   syncNow = () => ensureElectronIpc().skillSync.syncNow();
 
   upload = (params: SkillSyncUploadParams) => ensureElectronIpc().skillSync.upload(params);
+
+  switchAgents = (params: SkillSyncSwitchParams) =>
+    ensureElectronIpc().skillSync.switchAgents(params);
 
   download = (params: SkillSyncDownloadParams) => ensureElectronIpc().skillSync.download(params);
 }

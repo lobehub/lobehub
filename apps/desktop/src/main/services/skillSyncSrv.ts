@@ -1,4 +1,4 @@
-import { type FSWatcher, watch } from 'node:fs';
+import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -9,8 +9,10 @@ import type {
   SkillSyncOutcome,
   SkillSyncRecord,
   SkillSyncSnapshot,
+  SkillSyncSwitchParams,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
+import { LOCAL_SKILL_AGENTS } from '@lobechat/heterogeneous-agents/localSkillAgents';
 
 import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
 import { execEmbeddedCli, withEmbeddedCliSession } from '@/modules/embeddedCli';
@@ -100,6 +102,9 @@ export default class SkillSyncService extends ServiceModule {
     const run = this.lastRun?.account === account ? this.lastRun : undefined;
     const { history, lastSyncedAt } = this.getRecords(account);
     return {
+      agents: LOCAL_SKILL_AGENTS.flatMap(({ configDir, id }) =>
+        existsSync(path.join(homedir(), configDir)) ? id : [],
+      ),
       autoSync: this.isEnabled(account),
       entries,
       history,
@@ -140,6 +145,11 @@ export default class SkillSyncService extends ServiceModule {
 
   download = ({ force, ids }: SkillSyncDownloadParams) =>
     this.act(['pull', ...(force ? ['--force'] : [])], ids);
+
+  switchAgents = ({ agents, on, skills }: SkillSyncSwitchParams) =>
+    agents.length === 0
+      ? Promise.resolve([])
+      : this.act([on ? 'link' : 'unlink', ...agents.flatMap((id) => ['--agent', id])], skills);
 
   /** Runs what the person asked for; what an earlier automatic run said about it is outdated. */
   private act = async (args: string[], targets: string[]) => {

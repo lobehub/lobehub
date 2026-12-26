@@ -3,6 +3,7 @@ import type {
   SkillSyncDownloadParams,
   SkillSyncOutcome,
   SkillSyncSnapshot,
+  SkillSyncSwitchParams,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
 
@@ -46,6 +47,12 @@ export default class SkillSyncCtr extends ControllerModule {
   @IpcMethod()
   async download(params: SkillSyncDownloadParams): Promise<SkillSyncOutcome[]> {
     return this.service.download(params);
+  }
+
+  /** Gives skills to agents on this computer, or takes them away. */
+  @IpcMethod()
+  async switchAgents(params: SkillSyncSwitchParams): Promise<SkillSyncOutcome[]> {
+    return this.service.switchAgents(params);
   }
 
   @IpcMethod()

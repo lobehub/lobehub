@@ -1,7 +1,12 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import type { Command } from 'commander';
+import {
+  LOCAL_SKILL_AGENT_IDS,
+  LOCAL_SKILL_AGENTS,
+  type LocalSkillAgentId,
+} from '@lobechat/heterogeneous-agents/localSkillAgents';
+import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
@@ -21,6 +26,7 @@ import { outputJson, printTable } from '../utils/format';
 import { log } from '../utils/logger';
 
 interface SyncCommandOptions {
+  agent?: LocalSkillAgentId[];
   all?: boolean;
   allowSecrets?: boolean;
   dryRun?: boolean;
@@ -42,6 +48,7 @@ const createSync = async () => {
     home,
     library: createSkillLibrary(await getTrpcClient()),
     state: new SyncState(path.join(cliHome, 'skill-sync'), scope),
+    store: path.join(cliHome, 'skills'),
   });
 };
 
@@ -57,6 +64,14 @@ const STATE_LABEL: Record<SkillState, string> = {
   'synced': 'in sync',
   'unreadable': 'cannot be read',
 };
+
+const agentIds = (value: string, previous: LocalSkillAgentId[] = []): LocalSkillAgentId[] => {
+  const known = LOCAL_SKILL_AGENT_IDS.find((id) => id === value);
+  if (!known) throw new InvalidArgumentError(`Use one of ${LOCAL_SKILL_AGENT_IDS.join(', ')}.`);
+  return [...previous, known];
+};
+
+const agentName = (id: string) => LOCAL_SKILL_AGENTS.find((agent) => agent.id === id)?.name ?? id;
 
 /** `~/…`, as the reader would type it. */
 const shortPath = (dir: string) => {
@@ -75,10 +90,12 @@ const MARK: Record<SyncAction, string> = {
   blocked: pc.red('✗'),
   conflict: pc.yellow('!'),
   failed: pc.red('✗'),
+  linked: pc.green('+'),
   pulled: pc.green('↓'),
   pushed: pc.green('↑'),
   skipped: pc.dim('–'),
   unchanged: pc.dim('='),
+  unlinked: pc.green('−'),
 };
 
 const outcomeLine = ({ action, backup, dir, dryRun, name, reason, version }: SyncOutcome) => {
@@ -123,7 +140,7 @@ const run = async (action: () => Promise<void>) => {
   }
 };
 
-/** `lh skill status | push | pull | sync`: skill folders on this computer and the library. */
+/** `lh skill status | push | pull | link | unlink | sync`: skill folders on this computer and the library. */
 export const registerSkillSyncCommands = (skill: Command) => {
   skill
     .command('status')
@@ -141,6 +158,7 @@ export const registerSkillSyncCommands = (skill: Command) => {
                 const { copies, duplicates, local, name, problem, record, remote } = entry;
                 const credentialFiles = await sync.exposedFiles(entry);
                 return {
+                  agents: await sync.accessOf(entry),
                   copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
                   credentialFiles: credentialFiles.length > 0 ? credentialFiles : undefined,
                   description: local?.description,
@@ -152,6 +170,7 @@ export const registerSkillSyncCommands = (skill: Command) => {
                   problem,
                   shadows: entry.shadows,
                   state: entry.state,
+                  title: local?.title,
                   version: remote?.version,
                 };
               }),
@@ -164,13 +183,18 @@ export const registerSkillSyncCommands = (skill: Command) => {
           return;
         }
         printTable(
-          entries.map((entry) => [
-            entry.name,
-            STATE_LABEL[entry.state],
-            entry.remote?.version ? String(entry.remote.version) : '',
-            folderCell(entry),
-          ]),
-          ['NAME', 'STATE', 'VERSION', 'FOLDER'],
+          await Promise.all(
+            entries.map(async (entry) => [
+              entry.name,
+              STATE_LABEL[entry.state],
+              entry.remote?.version ? String(entry.remote.version) : '',
+              (await sync.accessOf(entry))
+                .flatMap(({ id, on }) => (on ? agentName(id) : []))
+                .join(', '),
+              folderCell(entry),
+            ]),
+          ),
+          ['NAME', 'STATE', 'VERSION', 'AGENTS', 'FOLDER'],
         );
       }),
     );
@@ -205,17 +229,60 @@ export const registerSkillSyncCommands = (skill: Command) => {
       'Download skills from your library to this computer, for Claude Code, Codex and other agents. Without any, updates the ones already in sync',
     )
     .option('--all', 'Download every skill in your library')
+    .option(
+      '--agent <id>',
+      `Only for this agent (${LOCAL_SKILL_AGENT_IDS.join(', ')}); repeat it for more`,
+      agentIds,
+    )
     .option('--force', 'Replace local changes, after backing up the folder')
     .option('--dry-run', 'Show what would be downloaded')
     .option('--json', 'Output JSON')
     .action((names: string[], options: SyncCommandOptions) =>
       run(async () => {
-        const outcomes = await (await createSync()).pull({ ...options, names });
+        const outcomes = await (await createSync()).pull({ ...options, agents: options.agent, names });
         report(
           outcomes,
           options,
           'No skill is linked to your library yet. Download one with `lh skill pull <name>`, or all with `--all`.',
         );
+      }),
+    );
+
+  skill
+    .command('link <skills...>')
+    .description(
+      'Give skills to an agent on this computer, downloading the ones that are only in your library',
+    )
+    .requiredOption(
+      '--agent <id>',
+      `The agent (${LOCAL_SKILL_AGENT_IDS.join(', ')}); repeat it for more`,
+      agentIds,
+    )
+    .option('--dry-run', 'Show what would change')
+    .option('--json', 'Output JSON')
+    .action((names: string[], options: SyncCommandOptions) =>
+      run(async () => {
+        const sync = await createSync();
+        report(await sync.link(names, options.agent!, { dryRun: options.dryRun }), options, '');
+      }),
+    );
+
+  skill
+    .command('unlink <skills...>')
+    .description(
+      'Take skills away from an agent on this computer. They stay in ~/.lobehub/skills and in your library',
+    )
+    .requiredOption(
+      '--agent <id>',
+      `The agent (${LOCAL_SKILL_AGENT_IDS.join(', ')}); repeat it for more`,
+      agentIds,
+    )
+    .option('--dry-run', 'Show what would change')
+    .option('--json', 'Output JSON')
+    .action((names: string[], options: SyncCommandOptions) =>
+      run(async () => {
+        const sync = await createSync();
+        report(await sync.unlink(names, options.agent!, { dryRun: options.dryRun }), options, '');
       }),
     );
 

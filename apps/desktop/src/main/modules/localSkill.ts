@@ -4,11 +4,16 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 import type { LocalSkillContent } from '@lobechat/electron-client-ipc';
+import { LOCAL_SKILL_DIRS } from '@lobechat/heterogeneous-agents/localSkillAgents';
 
-/** Where agents on this computer keep the user's own skills, relative to the home folder. */
-export const SKILL_ROOTS = ['.agents', '.claude', '.codex'].map((agent) =>
-  path.join(agent, 'skills'),
-);
+/**
+ * Where the skills of this computer's user are, relative to the home folder: what agents
+ * read, and where `lh` keeps the ones it links into them.
+ */
+export const SKILL_ROOTS = [
+  ...LOCAL_SKILL_DIRS.map((dir) => path.normalize(dir)),
+  path.join(process.env.LOBEHUB_CLI_HOME?.trim() || '.lobehub', 'skills'),
+];
 
 const SKILL_MD = 'SKILL.md';
 const IGNORED = new Set(['.DS_Store', '.git', '.venv', '__pycache__', 'node_modules']);

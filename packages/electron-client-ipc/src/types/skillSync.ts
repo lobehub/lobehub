@@ -1,3 +1,13 @@
+import type { LocalSkillAgentId } from '@lobechat/heterogeneous-agents/localSkillAgents';
+
+/** An agent on this computer and one skill. */
+export interface SkillAgentAccess {
+  id: LocalSkillAgentId;
+  /** It has the skill through this other agent's folder, so it cannot be switched off alone. */
+  lockedBy?: LocalSkillAgentId;
+  on: boolean;
+}
+
 /** How a skill folder on this computer compares with the library: `lh skill status`. */
 export type SkillSyncState =
   | 'cloud-changes'
@@ -12,6 +22,8 @@ export type SkillSyncState =
   | 'unreadable';
 
 export interface SkillSyncEntry {
+  /** The agents found on this computer; absent from a CLI older than this. */
+  agents?: SkillAgentAccess[];
   /** Files that would stop an upload because they may hold a key or password. */
   credentialFiles?: string[];
   description?: string;
@@ -29,12 +41,23 @@ export interface SkillSyncEntry {
   /** The library's skill of this name already follows this other folder. */
   shadows?: string;
   state: SkillSyncState;
+  /** The first-level heading of its `SKILL.md`. */
+  title?: string;
 }
 
-export type SkillSyncProblem = 'credentials' | 'folder-taken' | 'front-matter';
+export type SkillSyncProblem = 'credentials' | 'folder-taken' | 'followed' | 'front-matter';
 
 export interface SkillSyncOutcome {
-  action: 'blocked' | 'conflict' | 'failed' | 'pulled' | 'pushed' | 'skipped' | 'unchanged';
+  action:
+    | 'blocked'
+    | 'conflict'
+    | 'failed'
+    | 'linked'
+    | 'pulled'
+    | 'pushed'
+    | 'skipped'
+    | 'unchanged'
+    | 'unlinked';
   /** Where the local changes a forced download replaced were kept. */
   backup?: string;
   code?: SkillSyncProblem;
@@ -60,6 +83,8 @@ export interface SkillSyncRecord {
 
 /** What this computer last knew, for the signed-in account's own library. */
 export interface SkillSyncSnapshot {
+  /** The agents found on this computer, also while there is no skill to list. */
+  agents: LocalSkillAgentId[];
   autoSync: boolean;
   entries: SkillSyncEntry[];
   /** What this computer synced, newest first. */
@@ -86,6 +111,13 @@ export interface SkillSyncDownloadParams {
   force?: boolean;
   /** Library skill ids. */
   ids: string[];
+}
+
+export interface SkillSyncSwitchParams {
+  agents: LocalSkillAgentId[];
+  on: boolean;
+  /** Skill names or library ids. One that is only in the library is downloaded first. */
+  skills: string[];
 }
 
 /** A skill folder on this computer, read for display. */

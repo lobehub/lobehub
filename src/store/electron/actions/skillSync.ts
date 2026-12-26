@@ -4,6 +4,7 @@ import type {
   SkillSyncDownloadParams,
   SkillSyncOutcome,
   SkillSyncSnapshot,
+  SkillSyncSwitchParams,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
 
@@ -66,6 +67,34 @@ export class ElectronSkillSyncActionImpl {
 
   uploadLocalSkills = async (params: SkillSyncUploadParams): Promise<SkillSyncOutcome[]> =>
     electronSkillSyncService.upload(params);
+
+  /** The switches answer at once; what the CLI refused is put back by the refresh after it. */
+  switchSkillAgents = async (params: SkillSyncSwitchParams): Promise<SkillSyncOutcome[]> => {
+    const chosen = new Set<string>(params.agents);
+    const skills = new Set(params.skills);
+    let outcomes: SkillSyncOutcome[] = [];
+    await this.#snapshot.optimistic(
+      SKILL_SYNC_KEY,
+      (snapshot) =>
+        snapshot && {
+          ...snapshot,
+          entries: snapshot.entries.map((entry) =>
+            skills.has(entry.name) || (entry.id && skills.has(entry.id))
+              ? {
+                  ...entry,
+                  agents: entry.agents?.map((agent) =>
+                    chosen.has(agent.id) ? { ...agent, on: params.on } : agent,
+                  ),
+                }
+              : entry,
+          ),
+        },
+      async () => {
+        outcomes = await electronSkillSyncService.switchAgents(params);
+      },
+    );
+    return outcomes;
+  };
 
   downloadSkillsHere = async (params: SkillSyncDownloadParams): Promise<SkillSyncOutcome[]> =>
     electronSkillSyncService.download(params);

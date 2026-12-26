@@ -116,6 +116,17 @@ describe('SkillSyncService', () => {
     expect((await service.getSnapshot()).problems).toEqual([]);
   });
 
+  it('switches agents by name, and never without one', async () => {
+    await service.switchAgents({ agents: ['codex', 'cursor'], on: false, skills: ['deploy'] });
+    await service.switchAgents({ agents: ['codex'], on: true, skills: ['skill-1'] });
+    await service.switchAgents({ agents: [], on: false, skills: ['deploy'] });
+
+    expect(commands()).toEqual([
+      'skill unlink --json --agent codex --agent cursor -- deploy',
+      'skill link --json --agent codex -- skill-1',
+    ]);
+  });
+
   it('says why a run failed in the CLI’s own words, and does not retry at once', async () => {
     execEmbeddedCli.mockRejectedValueOnce(
       Object.assign(new Error('Command failed: lh skill sync'), {
