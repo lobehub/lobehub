@@ -7,7 +7,7 @@ import type {
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { projectWorks } from '../../schemas/projectWork';
-import { works } from '../../schemas/work';
+import { works, workVersions } from '../../schemas/work';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { type WorkContext, workOwnership } from './context';
 import { createDisplayWorkAdapter } from './displayWork';
@@ -66,6 +66,21 @@ export const registerArtboardWork = async (
   ctx: WorkContext,
   params: RegisterArtboardWorkParams,
 ): Promise<WorkItem> => {
+  if (params.oncePerRun && params.rootOperationId) {
+    const [registered] = await ctx.db
+      .select({ work: works })
+      .from(works)
+      .innerJoin(workVersions, eq(workVersions.workId, works.id))
+      .where(
+        and(
+          artboardResource(ctx, params.artboardId),
+          eq(workVersions.rootOperationId, params.rootOperationId),
+        ),
+      )
+      .limit(1);
+    if (registered) return registered.work;
+  }
+
   const work = await registerWorkVersion(
     ctx,
     {

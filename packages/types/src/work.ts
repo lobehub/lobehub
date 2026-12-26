@@ -624,6 +624,8 @@ export interface RegisterArtboardWorkParams {
   cumulativeUsage?: WorkVersionCumulativeUsage | null;
   description?: string | null;
   messageId?: string | null;
+  /** Add no version when this run already has one: an agent writes files one call at a time. */
+  oncePerRun?: boolean;
   projectId?: string | null;
   rootOperationId?: string | null;
   threadId?: string | null;
@@ -854,6 +856,7 @@ export type WorkRegistrationIntent =
         artboardId: string;
         changeType: WorkVersionChangeType;
         description?: string | null;
+        oncePerRun?: boolean;
         projectId?: string | null;
         title: string;
         toolName: string;

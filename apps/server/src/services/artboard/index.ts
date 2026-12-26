@@ -68,6 +68,8 @@ export interface ArtboardCreateInput {
 export interface ArtboardWriteResult {
   artboard: ArtboardItem;
   changedIds: string[];
+  /** Paths whose content was written or deleted. */
+  changedPaths: string[];
 }
 
 export interface ArtboardCreateResult extends ArtboardWriteResult {
@@ -263,6 +265,7 @@ export class ArtboardService {
     return {
       artboard: await this.item(row),
       changedIds,
+      changedPaths: ArtboardFileService.touched(files),
       task: existingTask ? { id: existingTask.id, identifier: existingTask.identifier } : null,
     };
   }
@@ -307,13 +310,18 @@ export class ArtboardService {
       }),
     );
     const next = await this.storeFiles(id, files);
-    return { artboard: await this.item(next ?? (await this.require(id))), changedIds };
+    return {
+      artboard: await this.item(next ?? (await this.require(id))),
+      changedIds,
+      changedPaths: ArtboardFileService.touched(files),
+    };
   }
 
   async writeFiles(id: string, changes: ArtboardFileChanges) {
-    const plan = await this.prepareFiles(await this.require(id), changes);
+    const artboard = await this.require(id);
+    const plan = await this.prepareFiles(artboard, changes);
     await this.storeFiles(id, plan);
-    return { files: ArtboardFileService.touched(plan) };
+    return { artboard, files: ArtboardFileService.touched(plan) };
   }
 
   /** Validate file changes; a finalized journey keeps the files its boards show. */

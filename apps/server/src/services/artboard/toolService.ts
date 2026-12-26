@@ -132,6 +132,7 @@ export const createArtboardToolService = (
         return {
           artboard: toSnapshot(result.artboard),
           changedIds: result.changedIds,
+          changedPaths: result.changedPaths,
           ok: true as const,
           task: result.task ? { identifier: result.task.identifier } : null,
         };
@@ -193,13 +194,15 @@ export const createArtboardToolService = (
         return {
           artboard: toSnapshot(result.artboard),
           changedIds: result.changedIds,
+          changedPaths: result.changedPaths,
           ok: true as const,
         };
       }),
     writeFiles: ({ id, ...files }) =>
-      guard(async () => ({
-        ok: true as const,
-        paths: (await service.writeFiles(id, parseFiles(files))).files,
-      })),
+      guard(async () => {
+        const { artboard, files: paths } = await service.writeFiles(id, parseFiles(files));
+        const { description, projectId, title } = artboard;
+        return { artboard: { description, id, projectId, title }, ok: true as const, paths };
+      }),
   };
 };
