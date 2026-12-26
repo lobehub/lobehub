@@ -345,6 +345,28 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('tells a new task moved out of another Thread where it came from and to read it there', () => {
+    const request = [message('current', 'Also check this one', caller)];
+    const prompt = buildChannelPrompt({ ...manifest, threadId: 'thread-new' }, request, {
+      boundary: 'b0',
+      movedFrom: { threadId: 'thread-old', title: 'Tear down the global JSON' },
+    });
+
+    expect(prompt).toContain('<channel_thread boundary="b0">');
+    expect(prompt).toContain('do not open another Thread for it');
+    expect(prompt).toContain(
+      'asked in the Thread "Tear down the global JSON" (threadId thread-old)',
+    );
+    expect(prompt).toContain("read that Thread's history first");
+    // Asked in the Thread it runs in, it moved nowhere.
+    expect(
+      buildChannelPrompt({ ...manifest, threadId: 'thread-old' }, request, {
+        boundary: 'b0',
+        movedFrom: { threadId: 'thread-old' },
+      }),
+    ).not.toContain('thread-old)');
+  });
+
   it('renders the unseen context without ids and the request with the id to react to', () => {
     const prompt = buildChannelPrompt(
       manifest,
