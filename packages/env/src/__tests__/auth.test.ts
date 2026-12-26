@@ -59,6 +59,18 @@ describe('getAuthConfig', () => {
     expect(getAuthConfig().ENABLE_OIDC).toBe(enabled);
   });
 
+  it('has no OIDC with only a service that signs internal tokens', async () => {
+    vi.stubEnv('JWKS_KEY', undefined);
+    vi.stubEnv('OIDC_SERVICE_URL', undefined);
+    vi.stubEnv('OIDC_TOKEN_SERVICE_URL', 'http://127.0.0.1:3311');
+    const { getAuthConfig } = await import('../auth');
+
+    expect(getAuthConfig()).toMatchObject({
+      ENABLE_OIDC: false,
+      OIDC_TOKEN_SERVICE_URL: 'http://127.0.0.1:3311',
+    });
+  });
+
   it('takes OIDC_SERVICE_TOKEN only when a header can carry it', async () => {
     const token = 'a'.repeat(32);
     // A file with the secret often ends with a line break.

@@ -15,9 +15,7 @@ const { authEnv, service } = vi.hoisted(() => ({
 }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv }));
-vi.mock('./service', () => ({
-  oidcServiceClient: () => (authEnv.OIDC_SERVICE_URL ? service : undefined),
-}));
+vi.mock('@lobechat/proto/client', () => ({ createGoClient: () => service }));
 
 const keySet = (...keys: { jwks: string }[]) =>
   JSON.stringify({ keys: keys.flatMap(({ jwks }) => JSON.parse(jwks).keys) });
@@ -75,7 +73,9 @@ beforeEach(() => {
   Object.assign(authEnv, {
     INTERNAL_JWT_EXPIRATION: '30s',
     JWKS_KEY: undefined,
+    OIDC_SERVICE_TOKEN: 'credential',
     OIDC_SERVICE_URL: 'http://oidc.test',
+    OIDC_TOKEN_SERVICE_URL: undefined,
   });
 });
 
@@ -203,6 +203,23 @@ describe('accepting a token of the service', () => {
     await expect(validateOIDCJWT(await sign(key, claims))).rejects.toMatchObject({
       code: 'UNAUTHORIZED',
     });
+  });
+
+  it('takes no token as a login that names its user in another claim than sub', async () => {
+    const { validateOIDCJWT } = await load();
+    const claims = {
+      aud: 'urn:lobehub:other-service',
+      iss: INTERNAL_ISSUER,
+      purpose: 'other-service-request',
+      sub: undefined,
+      user_id: 'user-1',
+    };
+
+    for (const key of [mainKey, internalKey])
+      await expect(validateOIDCJWT(await sign(key, claims))).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+        message: 'JWT token is missing user ID (sub)',
+      });
   });
 
   it('checks internal tokens with the keys of the service', async () => {
@@ -408,6 +425,58 @@ describe('waiting for the keys at the start', () => {
     useOwnKey();
     expect(await wait()).toHaveBeenCalled();
     expect(service.getLoginKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe('a service that only signs internal tokens', () => {
+  const own = createKey('own');
+
+  beforeEach(() => {
+    Object.assign(authEnv, {
+      JWKS_KEY: JSON.stringify({ keys: [own.jwk] }),
+      OIDC_SERVICE_URL: undefined,
+      OIDC_TOKEN_SERVICE_URL: 'http://oidc.test',
+    });
+  });
+
+  it('signs them, and this server takes them', async () => {
+    const { signInternalJWT, signUserJWT, validateInternalJWT } = await load();
+
+    expect(decodeProtectedHeader(await signUserJWT('user-1')).kid).toBe('internal');
+    expect(await validateInternalJWT(await signInternalJWT())).toBe(true);
+  });
+
+  it('leaves logins to the key of this server, whether the service answers or not', async () => {
+    service.getLoginKeys.mockRejectedValue(new Error('unavailable'));
+    const { getJWKS, validateOIDCJWT } = await load();
+
+    expect(getJWKS()).toMatchObject({ keys: [{ kid: 'own' }] });
+    await expect(
+      validateOIDCJWT(await sign(own, { iss: 'https://app.example.com/oidc' })),
+    ).resolves.toMatchObject({ userId: 'user-1' });
+    expect(service.getLoginKeys).not.toHaveBeenCalled();
+  });
+
+  it('does not call an internal token invalid when the keys cannot be fetched', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    service.getInternalKeys.mockRejectedValue(new Error('unavailable'));
+    const { validateInternalJWT } = await load();
+    const token = await sign(internalKey, { iss: INTERNAL_ISSUER, purpose: 'lobe-internal-call' });
+
+    await expect(validateInternalJWT(token)).rejects.toMatchObject({
+      name: 'TokenKeysUnavailableError',
+    });
+  });
+
+  it('is waited for at the start, and told which tokens are in use', async () => {
+    const { waitForVerificationKeys } = await import('./tokenKeys');
+    await waitForVerificationKeys();
+    expect(service.getInternalKeys).toHaveBeenCalledTimes(1);
+
+    const { validateOIDCJWT } = await load();
+    await validateOIDCJWT(await sign(own, {}));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(service.reportTokenUsage).toHaveBeenCalledTimes(1);
   });
 });
 
