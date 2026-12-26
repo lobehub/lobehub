@@ -4,6 +4,7 @@ import {
   type GatewayConnectionError,
   type GatewayConnectionStatus,
   type NetworkProxySettings,
+  type SkillSyncSnapshot,
 } from '@lobechat/electron-client-ipc';
 
 import { createReplicaState, type ReplicaState } from '@/libs/replica';
@@ -49,6 +50,10 @@ export interface ElectronState extends CurrentRouteMetaState, RecentPagesState, 
   isSyncActive?: boolean;
   proxySettings: NetworkProxySettings;
   remoteServerSyncError?: { message?: string; type: RemoteServerError };
+  /** Replica view of this computer's skill folders (`SKILL_SYNC_KEY`). */
+  skillSyncMap: Record<string, SkillSyncSnapshot>;
+  /** Replica bookkeeping of `skillSyncMap`. */
+  skillSyncReplica: ReplicaState<SkillSyncSnapshot>;
 }
 
 export const initialState: ElectronState = {
@@ -69,4 +74,6 @@ export const initialState: ElectronState = {
   isInitRemoteServerConfig: false,
   isSyncActive: false,
   proxySettings: defaultProxySettings,
+  skillSyncMap: {},
+  skillSyncReplica: createReplicaState(),
 };

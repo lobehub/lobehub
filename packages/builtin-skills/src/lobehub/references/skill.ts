@@ -19,7 +19,7 @@ Manage agent skills (reusable prompt+resource bundles).
 - \`lh skill status\` - Compare the folders in \`~/.agents/skills\`, \`~/.claude/skills\` and \`~/.codex/skills\` with the library
 - \`lh skill push [skills...] [--all] [-m <note>] [--force]\` - Upload skills, by name or folder; each change is a new version
 - \`lh skill pull [skills...] [--all] [--force]\` - Download skills to \`~/.agents/skills\`, linked into Claude Code
-- \`lh skill sync\` - Bring every skill that was pushed or pulled before up to date, both ways
+- \`lh skill sync [--include-new]\` - Bring every skill that was pushed or pulled before up to date, both ways; \`--include-new\` also downloads library skills this computer never had
 
 \`--dry-run\` shows what would happen and \`--json\` prints the result of each skill. Exit code 1 means a skill needs a decision: on a conflict ask the user which side to keep before using \`--force\`. Never pass \`--allow-secrets\` unless the user confirms the file holds no real key.
 

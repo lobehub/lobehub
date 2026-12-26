@@ -15,6 +15,7 @@ const SKILL_DIRS = [SHARED_SKILLS_DIR, CLAUDE_SKILLS_DIR, path.join('.codex', 's
 const CLAUDE_SYNCED_DIR = 'synced';
 
 export interface LocalSkill {
+  description?: string;
   /** The folder as the agent sees it. */
   dir: string;
   /** Set when the folder is a link to somewhere else, such as a project's repository. */
@@ -27,8 +28,11 @@ export interface LocalSkill {
 const readLocalSkill = async (dir: string, roots: string[]): Promise<LocalSkill | undefined> => {
   try {
     const realDir = await realpath(dir);
-    const { name } = readFrontMatter(await readFile(path.join(realDir, SKILL_MD), 'utf8'));
+    const { description, name } = readFrontMatter(
+      await readFile(path.join(realDir, SKILL_MD), 'utf8'),
+    );
     return {
+      ...(description && { description }),
       dir,
       ...(!roots.some((root) => isWithin(root, realDir)) && { linkTarget: realDir }),
       name: name ?? path.basename(dir),

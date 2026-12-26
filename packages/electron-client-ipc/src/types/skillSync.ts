@@ -1,0 +1,73 @@
+/** How a skill folder on this computer compares with the library: `lh skill status`. */
+export type SkillSyncState =
+  | 'cloud-changes'
+  | 'cloud-only'
+  | 'conflict'
+  | 'deleted-in-cloud'
+  | 'duplicate'
+  | 'local-changes'
+  | 'local-only'
+  | 'missing-locally'
+  | 'synced'
+  | 'unreadable';
+
+export interface SkillSyncEntry {
+  /** Files that would stop an upload because they may hold a key or password. */
+  credentialFiles?: string[];
+  description?: string;
+  /** The folder, as the agent on this computer sees it. */
+  dir?: string;
+  /** The folders of a `duplicate`. */
+  duplicates?: string[];
+  /** The library skill, absent while it exists only here. */
+  id?: string;
+  /** Set when the folder is a link to somewhere else, such as a project. */
+  linkTarget?: string;
+  name: string;
+  /** Why it is `unreadable`. */
+  problem?: string;
+  /** The library's skill of this name already follows this other folder. */
+  shadows?: string;
+  state: SkillSyncState;
+}
+
+export type SkillSyncProblem = 'credentials' | 'folder-taken' | 'front-matter';
+
+export interface SkillSyncOutcome {
+  action: 'blocked' | 'conflict' | 'failed' | 'pulled' | 'pushed' | 'skipped' | 'unchanged';
+  /** Where the local changes a forced download replaced were kept. */
+  backup?: string;
+  code?: SkillSyncProblem;
+  dir?: string;
+  files?: string[];
+  name: string;
+  reason?: string;
+}
+
+/** What this computer last knew, for the signed-in account's own library. */
+export interface SkillSyncSnapshot {
+  autoSync: boolean;
+  entries: SkillSyncEntry[];
+  /** Why the last automatic run did not finish. */
+  lastError?: string;
+  /** Epoch milliseconds of the last automatic run that finished. */
+  lastSyncedAt?: number;
+  /** Skills the last automatic run left behind. */
+  problems: SkillSyncOutcome[];
+}
+
+export interface SkillSyncUploadParams {
+  /** Upload although a file seems to hold a key or password. */
+  allowSecrets?: boolean;
+  /** Folders to upload. */
+  dirs: string[];
+  /** Replace what the library has, which keeps the old version in its history. */
+  force?: boolean;
+}
+
+export interface SkillSyncDownloadParams {
+  /** Replace local changes, after backing the folder up. */
+  force?: boolean;
+  /** Library skill ids. */
+  ids: string[];
+}

@@ -61,6 +61,10 @@ import PageSectionHeading from './PageSectionHeading';
 import { privateTabState } from './privateTabState';
 import type { ToolDetailType } from './SkillDetail';
 import { useSkillListVariant } from './SkillListRow';
+import LocalSkillItem from './SkillSync/LocalSkillItem';
+import SkillSyncBar from './SkillSync/SkillSyncBar';
+import UploadAllButton from './SkillSync/UploadAllButton';
+import { useSkillSync } from './SkillSync/useSkillSync';
 
 const styles = stylex.create({
   container: { display: 'flex', flexDirection: 'column', gap: '2px' },
@@ -104,6 +108,13 @@ export interface SkillListHeaderContext {
 }
 
 export type SkillViewMode = 'connector' | 'mcp' | 'skill';
+
+interface PageSection {
+  action?: React.ReactNode;
+  items: React.ReactNode[];
+  key: string;
+  label: string;
+}
 
 interface SkillListProps {
   /** Page search: filters every group by name, identifier and description. */
@@ -188,6 +199,7 @@ const SkillList = memo<SkillListProps>(
     );
     const composioSWR = useFetchUserComposioConnections(isComposioEnabled && viewMode !== 'mcp');
     const agentSkillsSWR = useFetchAgentSkills(viewMode === 'skill');
+    const skillSync = useSkillSync(viewMode === 'skill' && isPage);
     const skillsError =
       viewMode === 'skill'
         ? agentSkillsSWR.error
@@ -280,7 +292,9 @@ const SkillList = memo<SkillListProps>(
     });
     const hasAnySkills =
       viewMode === 'skill'
-        ? marketAgentSkills.length > 0 || userAgentSkills.length > 0
+        ? marketAgentSkills.length > 0 ||
+          userAgentSkills.length > 0 ||
+          skillSync.localEntries.length > 0
         : connectorTabCount > 0 ||
           communityMCPs.length > 0 ||
           customMCPs.length > 0 ||
@@ -297,10 +311,22 @@ const SkillList = memo<SkillListProps>(
             connectorsSWR.mutate(),
             fetchAgentBoundConnectors(),
           ]
-        : [agentSkillsSWR.mutate()];
+        : [agentSkillsSWR.mutate(), ...(skillSync.available ? [skillSync.refresh()] : [])];
       void Promise.allSettled(requests).finally(() => setRefreshing(false));
     };
-    const header = isPage ? renderHeader?.({ onRefresh: refreshAll, refreshing }) : undefined;
+    const header = isPage ? (
+      <>
+        {renderHeader?.({ onRefresh: refreshAll, refreshing })}
+        {skillSync.available && (
+          <SkillSyncBar
+            error={skillSync.error}
+            retrying={skillSync.isValidating}
+            snapshot={skillSync.snapshot}
+            onRetry={() => void skillSync.refresh()}
+          />
+        )}
+      </>
+    ) : undefined;
 
     const privateState = isPrivateTab
       ? privateTabState({
@@ -390,6 +416,7 @@ const SkillList = memo<SkillListProps>(
           isSelected={selectedIdentifier === skill.id}
           key={skill.id}
           skill={skill}
+          syncable={skillSync.available}
           onSelect={onSelect ? () => onSelect(skill.id, 'agent-skill') : undefined}
         />
       ));
@@ -543,7 +570,7 @@ const SkillList = memo<SkillListProps>(
       const isConnected = (item: IntegrationItem) => isIntegrationConnected(item, connectionState);
       const oauth = partitionByInstalled(communitySkillItems, isConnected);
 
-      const sections = (
+      const sections: PageSection[] = (
         isConnectorView
           ? [
               {
@@ -593,6 +620,16 @@ const SkillList = memo<SkillListProps>(
                 key: 'customSkills',
                 label: t('skillGroup.customSkills'),
               },
+              {
+                action: <UploadAllButton entries={skillSync.localEntries} />,
+                items: skillSync.localEntries
+                  .filter((entry) => match(entry.name, entry.description))
+                  .map((entry) => (
+                    <LocalSkillItem entry={entry} key={`${entry.name}:${entry.dir ?? ''}`} />
+                  )),
+                key: 'localSkills',
+                label: t('skillSync.section'),
+              },
             ]
       ).filter((section) => section.items.length > 0);
 
@@ -618,7 +655,7 @@ const SkillList = memo<SkillListProps>(
             </Center>
           ) : (
             <div {...stylex.props(styles.pageSections)}>
-              {sections.map(({ items, key, label }) => {
+              {sections.map(({ action, items, key, label }) => {
                 const isExpanded = expanded.has(key);
                 // A search shows every hit; otherwise long groups preview their first rows.
                 const searching = !!keyword?.trim();
@@ -637,6 +674,7 @@ const SkillList = memo<SkillListProps>(
                 return (
                   <section key={key} {...stylex.props(styles.pageSection)}>
                     <PageSectionHeading
+                      action={action}
                       expandable={expandable}
                       expanded={isExpanded}
                       label={label}

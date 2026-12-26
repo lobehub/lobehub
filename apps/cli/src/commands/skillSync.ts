@@ -25,6 +25,7 @@ interface SyncCommandOptions {
   allowSecrets?: boolean;
   dryRun?: boolean;
   force?: boolean;
+  includeNew?: boolean;
   json?: boolean;
   message?: string;
 }
@@ -130,20 +131,31 @@ export const registerSkillSyncCommands = (skill: Command) => {
     .option('--json', 'Output JSON')
     .action((options: SyncCommandOptions) =>
       run(async () => {
-        const entries = await (await createSync()).status();
+        const sync = await createSync();
+        const entries = await sync.status();
         if (options.json) {
+          // LobeHub Desktop reads this: see the desktop-cli-compat skill before changing it.
           outputJson(
-            entries.map(({ copies, duplicates, local, name, problem, record, remote, state }) => ({
-              copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
-              dir: local?.dir ?? record?.dir,
-              duplicates,
-              id: remote?.id,
-              linkTarget: local?.linkTarget,
-              name,
-              problem,
-              state,
-              version: remote?.version,
-            })),
+            await Promise.all(
+              entries.map(async (entry) => {
+                const { copies, duplicates, local, name, problem, record, remote } = entry;
+                const credentialFiles = await sync.exposedFiles(entry);
+                return {
+                  copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
+                  credentialFiles: credentialFiles.length > 0 ? credentialFiles : undefined,
+                  description: local?.description,
+                  dir: local?.dir ?? record?.dir,
+                  duplicates,
+                  id: remote?.id,
+                  linkTarget: local?.linkTarget,
+                  name,
+                  problem,
+                  shadows: entry.shadows,
+                  state: entry.state,
+                  version: remote?.version,
+                };
+              }),
+            ),
           );
           return;
         }
@@ -210,6 +222,7 @@ export const registerSkillSyncCommands = (skill: Command) => {
   skill
     .command('sync')
     .description('Push local changes and pull library changes of the skills already in sync')
+    .option('--include-new', 'Also download library skills this computer never had')
     .option('--dry-run', 'Show what would change')
     .option('--json', 'Output JSON')
     .action((options: SyncCommandOptions) =>

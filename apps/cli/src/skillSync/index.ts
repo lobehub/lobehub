@@ -63,12 +63,23 @@ type Comparison = Pick<SkillEntry, 'copies' | 'duplicates' | 'local' | 'problem'
 export type SyncAction =
   'blocked' | 'conflict' | 'failed' | 'pulled' | 'pushed' | 'skipped' | 'unchanged';
 
+/** Reasons a caller can act on, or word itself, without reading `reason`. */
+export type SyncProblem =
+  /** `files` may hold a key or password. */
+  | 'credentials'
+  /** The folder a download would create already holds something else. */
+  | 'folder-taken'
+  /** `SKILL.md` has no name or no description. */
+  | 'front-matter';
+
 export interface SyncOutcome {
   action: SyncAction;
   /** Where the local changes a forced pull gave up were kept. */
   backup?: string;
+  code?: SyncProblem;
   dir?: string;
   dryRun?: boolean;
+  files?: string[];
   name: string;
   reason?: string;
   version?: number;
@@ -79,6 +90,8 @@ export interface SyncRequest {
   allowSecrets?: boolean;
   dryRun?: boolean;
   force?: boolean;
+  /** `sync` also downloads library skills this computer never had. */
+  includeNew?: boolean;
   /** Skill names; `push` also takes folders. */
   names?: string[];
   note?: string;
@@ -337,6 +350,7 @@ export class SkillSync {
     if (!frontMatter.name || !frontMatter.description)
       return {
         action: 'blocked',
+        code: 'front-matter',
         dir,
         name,
         reason: `Its ${SKILL_MD} needs a name and a description at the top`,
@@ -346,7 +360,9 @@ export class SkillSync {
       if (exposed.length > 0)
         return {
           action: 'blocked',
+          code: 'credentials',
           dir,
+          files: exposed,
           name,
           reason: `It may hold a key or password in ${exposed.join(', ')}; remove it, or pass --allow-secrets`,
         };
@@ -419,7 +435,13 @@ export class SkillSync {
     const shared = path.join(this.options.home, SHARED_SKILLS_DIR);
     const dir = local?.realDir ?? path.join(shared, folderName(name));
     if (!local && existsSync(dir))
-      return { action: 'conflict', dir, name, reason: 'Another skill already uses this folder' };
+      return {
+        action: 'conflict',
+        code: 'folder-taken',
+        dir,
+        name,
+        reason: 'Another skill already uses this folder',
+      };
     if (request.dryRun)
       return { action: 'pulled', dir, dryRun: true, name, version: remote.version };
 
@@ -439,10 +461,16 @@ export class SkillSync {
   };
 
   /** Brings every linked skill up to date in whichever direction it changed. */
-  sync = async (request: Pick<SyncRequest, 'dryRun'> = {}): Promise<SyncOutcome[]> => {
+  sync = async (
+    request: Pick<SyncRequest, 'dryRun' | 'includeNew'> = {},
+  ): Promise<SyncOutcome[]> => {
     const linked = (await this.status()).filter(
       ({ record, replaces, shadows, state }) =>
-        record || replaces || (shadows && state !== 'synced'),
+        record ||
+        replaces ||
+        (shadows && state !== 'synced') ||
+        // One removed here has a record, so it does not come back.
+        (request.includeNew && state === 'cloud-only'),
     );
     return this.each(linked, async (entry) => {
       if (entry.shadows)
@@ -476,6 +504,13 @@ export class SkillSync {
         }
       }
     });
+  };
+
+  /** Files of a skill still to be uploaded that would stop the upload. */
+  exposedFiles = async ({ local, state }: SkillEntry): Promise<string[]> => {
+    if (!local || (state !== 'local-only' && state !== 'local-changes')) return [];
+    const folder = await readSkillFolder(local.realDir).catch(() => undefined);
+    return folder ? findCredentialFiles(folder.files) : [];
   };
 
   private find = (entries: SkillEntry[], names: string[]): SkillEntry[] =>

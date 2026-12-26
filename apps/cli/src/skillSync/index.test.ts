@@ -128,6 +128,41 @@ describe('SkillSync', () => {
     expect(await laptop.sync.sync()).toMatchObject([{ action: 'unchanged', version: 2 }]);
   });
 
+  it('downloads new library skills when asked to, and leaves a removed one removed', async () => {
+    const laptop = await computer();
+    const desktop = await computer();
+    await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+    await laptop.write('.agents/skills/notes/SKILL.md', skillMd('notes', 'v1'));
+    await laptop.sync.push({ all: true });
+    await desktop.write('.agents/skills/notes/other.txt', 'not a skill');
+
+    expect(await desktop.sync.sync()).toEqual([]);
+    expect(await desktop.sync.sync({ includeNew: true })).toMatchObject([
+      { action: 'pulled', name: 'deploy' },
+      { action: 'conflict', code: 'folder-taken', name: 'notes' },
+    ]);
+
+    await rm(desktop.at('.agents/skills/deploy'), { recursive: true });
+    expect(await desktop.sync.sync({ includeNew: true })).toMatchObject([
+      { action: 'skipped', name: 'deploy' },
+      { action: 'conflict', name: 'notes' },
+    ]);
+    expect(existsSync(desktop.at('.agents/skills/deploy'))).toBe(false);
+  });
+
+  it('names the files that would stop an upload before it is tried', async () => {
+    const laptop = await computer();
+    await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+    await laptop.write('.agents/skills/deploy/.env', 'A=1');
+
+    const [entry] = await laptop.sync.status();
+    expect(entry.local?.description).toBe('About deploy');
+    expect(await laptop.sync.exposedFiles(entry)).toEqual(['.env']);
+    expect(await laptop.sync.push({ names: ['deploy'] })).toMatchObject([
+      { action: 'blocked', code: 'credentials', files: ['.env'] },
+    ]);
+  });
+
   describe('when both sides changed', () => {
     const conflicted = async () => {
       const laptop = await computer();
