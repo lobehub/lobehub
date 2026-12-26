@@ -3,6 +3,7 @@ import type {
   LocalSkillContent,
   SkillSyncDownloadParams,
   SkillSyncOutcome,
+  SkillSyncRemoveParams,
   SkillSyncSnapshot,
   SkillSyncSwitchParams,
   SkillSyncUploadParams,
@@ -95,6 +96,9 @@ export class ElectronSkillSyncActionImpl {
     );
     return outcomes;
   };
+
+  removeLocalSkills = async (params: SkillSyncRemoveParams): Promise<SkillSyncOutcome[]> =>
+    electronSkillSyncService.remove(params);
 
   downloadSkillsHere = async (params: SkillSyncDownloadParams): Promise<SkillSyncOutcome[]> =>
     electronSkillSyncService.download(params);

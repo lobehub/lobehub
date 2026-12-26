@@ -41,6 +41,7 @@ import { SkillGrid, SkillTile } from './SkillTile';
 import StatusLabel, { WarningDot } from './StatusLabel';
 import Toolbar, { useSkillLayout } from './Toolbar';
 import { type Assistant, useAssistants } from './useAssistants';
+import { useDeleteSkills } from './useDeleteSkills';
 import { usePanel } from './usePanel';
 import { canSwitchAgents, useSkillAccess, useSkillCenter } from './useSkillCenter';
 
@@ -74,12 +75,13 @@ const BulkBar = ({
   cards: SkillCardData[];
   onDone: () => void;
 }) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'common']);
   const access = useSkillAccess();
   const [syncing, setSyncing] = useState(false);
   const shared = sharedAccess(cards);
   const targets = syncTargets(cards);
   const waiting = targets.dirs.length + targets.ids.length;
+  const onDelete = useDeleteSkills(cards, onDone);
 
   const sync = async () => {
     setSyncing(true);
@@ -122,6 +124,9 @@ const BulkBar = ({
           {t('skillCenter.bulk.sync', { count: waiting })}
         </Button>
       )}
+      <Button danger disabled={!onDelete} onClick={onDelete}>
+        {t('common:delete')}
+      </Button>
       <Button type={'text'} onClick={onDone}>
         {t('skillCenter.bulk.done')}
       </Button>

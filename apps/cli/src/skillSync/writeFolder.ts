@@ -136,10 +136,19 @@ export const writeSkillFolder = async (
   await rm(staging, { force: true, recursive: true });
 };
 
+/** A place for a copy; two folders of one name can be put aside in the same millisecond. */
+const freeBackupPath = async (dir: string, backupRoot: string): Promise<string> => {
+  const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
+  const base = path.join(backupRoot, `${path.basename(dir)}-${stamp}`);
+  for (let index = 1; ; index += 1) {
+    const target = index === 1 ? base : `${base}-${index}`;
+    if (!(await exists(target))) return target;
+  }
+};
+
 /** Copies a folder aside before its local changes are given up. Returns where. */
 export const backUpFolder = async (dir: string, backupRoot: string): Promise<string> => {
-  const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
-  const target = path.join(backupRoot, `${path.basename(dir)}-${stamp}`);
+  const target = await freeBackupPath(dir, backupRoot);
   await mkdir(backupRoot, { recursive: true });
   await cp(dir, target, { recursive: true, verbatimSymlinks: true });
   return target;
@@ -206,6 +215,13 @@ export const moveFolder = async (from: string, to: string) => {
   }
   for (const [link, target] of junctions)
     await replaceLink(path.join(to, link), path.join(to, target), 'junction');
+};
+
+/** Takes a folder away for good, as far as agents can see. Returns where it is kept. */
+export const setFolderAside = async (dir: string, backupRoot: string): Promise<string> => {
+  const target = await freeBackupPath(dir, backupRoot);
+  await moveFolder(dir, target);
+  return target;
 };
 
 /** What an entry of a skills folder is, without following it. */
