@@ -371,6 +371,73 @@ export class LarkApiClient {
   }
 
   // ------------------------------------------------------------------
+  // Bitable (多维表格)
+  // ------------------------------------------------------------------
+
+  /**
+   * Bitable reads use the app's tenant token like docx, so they need the
+   * `base:*` read scopes AND the base must be shared with the app (added as a
+   * collaborator) — a base with advanced permissions (高级权限) also needs a
+   * role that grants the app access.
+   *
+   * @see https://open.feishu.cn/document/server-docs/docs/bitable-v1/app/get
+   */
+  async getBitableApp(appToken: string): Promise<{ name?: string }> {
+    const data = await this.call('GET', `/bitable/v1/apps/${appToken}`, {});
+    return { name: data.data?.app?.name };
+  }
+
+  /** @see https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table/list */
+  async listBitableTables(appToken: string): Promise<{ name?: string; tableId: string }[]> {
+    const tables: { name?: string; tableId: string }[] = [];
+    let pageToken: string | undefined;
+    do {
+      const params = new URLSearchParams({ page_size: '100' });
+      if (pageToken) params.set('page_token', pageToken);
+      const data = await this.call(
+        'GET',
+        `/bitable/v1/apps/${appToken}/tables?${params.toString()}`,
+        {},
+      );
+      for (const item of data.data?.items ?? []) {
+        if (item?.table_id) tables.push({ name: item.name, tableId: item.table_id });
+      }
+      pageToken = data.data?.has_more ? data.data?.page_token : undefined;
+    } while (pageToken);
+    return tables;
+  }
+
+  /** One page of records. @see https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-record/list */
+  async listBitableRecords(
+    appToken: string,
+    tableId: string,
+    options: { pageSize?: number; pageToken?: string; viewId?: string } = {},
+  ): Promise<{
+    hasMore: boolean;
+    items: { fields: Record<string, unknown>; recordId: string }[];
+    pageToken?: string;
+    total?: number;
+  }> {
+    const params = new URLSearchParams({ page_size: String(options.pageSize ?? 500) });
+    if (options.pageToken) params.set('page_token', options.pageToken);
+    if (options.viewId) params.set('view_id', options.viewId);
+    const data = await this.call(
+      'GET',
+      `/bitable/v1/apps/${appToken}/tables/${tableId}/records?${params.toString()}`,
+      {},
+    );
+    return {
+      hasMore: !!data.data?.has_more,
+      items: (data.data?.items ?? []).map((item: any) => ({
+        fields: item?.fields ?? {},
+        recordId: item?.record_id ?? '',
+      })),
+      pageToken: data.data?.page_token,
+      total: data.data?.total,
+    };
+  }
+
+  // ------------------------------------------------------------------
   // Auth
   // ------------------------------------------------------------------
 
