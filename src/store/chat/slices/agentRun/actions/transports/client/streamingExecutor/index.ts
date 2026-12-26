@@ -77,6 +77,7 @@ import { deferClientSkillsTool } from '.././deferSkillsTool';
 import { buildRunManifestMap } from '.././discoverableManifests';
 import { hydrateClientRunContext } from '.././hydrateClientRun';
 import { clientInterventionAudits } from '.././interventionAudits';
+import { startClientRunHeartbeat } from './clientRunHeartbeat';
 import { resolveClientRunConfig } from './resolveClientRunConfig';
 
 const log = debug('lobe-store:streaming-executor');
@@ -492,25 +493,9 @@ export class StreamingExecutorActionImpl {
     chatConfigOverride?: Partial<LobeAgentChatConfig> | null;
     userMessageId?: string;
   }): Promise<{ cost?: Cost; model?: string; provider?: string; usage?: Usage } | void> => {
-    const {
-      disableTools,
-      messages: originalMessages,
-      parentMessageId,
-      parentMessageType,
-      context,
-      isSubAgent,
-    } = params;
-
-    // Extract values from context
-    const { agentId, topicId, threadId, subAgentId, groupId, scope } = context;
-    // Determine effectiveAgentId for agent config retrieval:
-    // - subAgentId is used when present (behavior depends on scope)
-    // - agentId: Default
-    const effectiveAgentId = subAgentId || agentId;
-
-    // Generate message key from context
-    const messageKey = messageMapKey(context);
-
+    const { context, isSubAgent, parentMessageId, parentMessageType } = params;
+    const runScope: RunScope =
+      isSubAgent || context.isSubAgent || context.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
     // Create or use provided operation
     let operationId = params.operationId;
     if (!operationId) {
@@ -534,6 +519,43 @@ export class StreamingExecutorActionImpl {
       // Associate message with operation
       this.#get().associateMessageWithOperation(parentMessageId, operationId);
     }
+
+    try {
+      return await this.#runClientAgent(params, operationId, runScope);
+    } catch (error) {
+      // Unexpected setup or transport errors bypass the normal terminal event.
+      // Never renew a dead turn or settle one that already handled its error.
+      if (this.#get().operations[operationId]?.status === 'running') {
+        const run = { context, runId: operationId, runScope, runtimeType: 'client' as const };
+        const lifecycle = buildRunLifecycle(this.#get, {
+          ...run,
+          parentMessageId,
+          parentMessageType,
+        });
+        await lifecycle.completeRun({ ...run, operationId, runtimeStatus: 'error' });
+      }
+      throw error;
+    }
+  };
+
+  #runClientAgent = async (
+    params: Parameters<StreamingExecutorActionImpl['executeClientAgent']>[0],
+    operationId: string,
+    runScope: RunScope,
+  ) => {
+    const {
+      disableTools,
+      messages: originalMessages,
+      parentMessageId,
+      parentMessageType,
+      context,
+      isSubAgent,
+    } = params;
+
+    const { agentId, topicId, threadId, subAgentId, groupId, scope } = context;
+    const effectiveAgentId = subAgentId || agentId;
+
+    const messageKey = messageMapKey(context);
 
     log(
       '[executeClientAgent] start, operationId: %s, agentId: %s, subAgentId: %s, scope: %s, effectiveAgentId: %s, topicId: %s, messageKey: %s, parentMessageId: %s, parentMessageType: %s, messages count: %d, disableTools: %s',
@@ -563,22 +585,17 @@ export class StreamingExecutorActionImpl {
       sourceType: 'client.runtime.start',
     });
 
-    // Persist `running` on the topic so surfaces that read the stored status
-    // rather than this tab's live operations — e.g. the home inbox — see the
-    // run in flight. The gateway/hetero transports already do
-    // this; the client one didn't, so a client-driven run was invisible off the
-    // active conversation. Top-level runs only (a sub-agent shares the topic and
-    // would just rewrite the same status). The terminal lifecycle flips it back
-    // (markTopicUnread / writeTopicStatus 'active'), with `cleanupStaleRunningTopics`
-    // as the backstop if this tab dies mid-run.
-    if (topicId && !isSubAgent) {
+    // A top-level client turn owns its own lease. It has no server operation.
+    if (topicId && runScope === 'top_level') {
       const runningWrite = this.#get().updateTopicStatus?.({
         agentId,
+        clientRunId: operationId,
         groupId,
         ...(scope === 'group' || scope === 'group_agent' ? { scope } : {}),
         status: 'running',
         topicId,
       });
+      startClientRunHeartbeat(this.#get, topicId, operationId);
       void runningWrite?.catch((error) => {
         console.error('[streamingExecutor] running status write failed:', error);
       });
@@ -824,8 +841,9 @@ export class StreamingExecutorActionImpl {
 
           case 'human_approve_required': {
             await notifyDesktopHumanApprovalRequired(this.#get, context);
-            if (topicId) {
+            if (topicId && runScope === 'top_level') {
               const statusWrite = this.#get().updateTopicStatus?.({
+                clientRunId: operationId,
                 agentId,
                 groupId,
                 ...(context.scope === 'group' || context.scope === 'group_agent'
@@ -943,7 +961,6 @@ export class StreamingExecutorActionImpl {
     // Run-completion side effects are assembled once and invoked at
     // this boundary. The bodies are relocated verbatim into `buildRunLifecycle`,
     // so the streamingExecutor characterization net stays green (behavior-preserving).
-    const runScope: RunScope = scope === 'sub_agent' ? 'sub_agent' : 'top_level';
     const runLifecycle = buildRunLifecycle(this.#get, {
       context,
       parentMessageId,

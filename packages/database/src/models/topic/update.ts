@@ -124,14 +124,33 @@ export const update = async (
    * behind on terminal statuses: every reader gates on `status = 'running'`,
    * and the next run overwrites it.
    */
-  const metadata =
-    data.metadata !== undefined
-      ? replaceMetadataKeepingOwnedWorktrees(data.metadata, await readMetadata(ctx, id))
-      : data.status === 'running'
-        ? sql`case when ${topics.status} in ('running', 'waitingForHuman') then ${persistedMetadata} else jsonb_set(${persistedMetadata}, '{runStartedAt}', to_jsonb(now())) end`
-        : modelChanged
-          ? persistedMetadata
-          : undefined;
+  let metadata;
+  if (data.metadata !== undefined) {
+    metadata = replaceMetadataKeepingOwnedWorktrees(data.metadata, await readMetadata(ctx, id));
+  } else if (data.status === 'running') {
+    const run = sql`case when ${topics.status} in ('running', 'waitingForHuman') then ${persistedMetadata} else jsonb_set(${persistedMetadata}, '{runStartedAt}', to_jsonb(now())) end`;
+    metadata = options.clientRunId
+      ? sql`jsonb_set(${run}, '{clientRun}', jsonb_build_object('id', ${options.clientRunId}::text, 'heartbeatAt', now()))`
+      : sql`(${run}) - 'clientRun'`;
+  } else if (data.status !== undefined) {
+    metadata = sql`${modelChanged ? persistedMetadata : topics.metadata} - 'clientRun'`;
+  } else if (modelChanged) {
+    metadata = persistedMetadata;
+  }
+
+  const owner = sql`${topics.metadata}->'clientRun'->>'id'`;
+  const clientGuard =
+    options.clientRunId && data.status !== undefined
+      ? data.status === 'running'
+        ? or(
+            sql`${owner} is null`,
+            sql`${owner} = ${options.clientRunId}`,
+            options.previousClientRunId
+              ? sql`${owner} = ${options.previousClientRunId}`
+              : undefined,
+          )
+        : sql`${owner} = ${options.clientRunId}`
+      : undefined;
 
   const updated = await ctx.db
     .update(topics)
@@ -140,6 +159,11 @@ export const update = async (
       and(
         eq(topics.id, id),
         ctx.ownership(),
+        clientGuard,
+        // The approval reset can arrive after the resumed turn claims its lease.
+        data.status === 'active' && !options.clientRunId
+          ? sql`(${topics.status} is distinct from 'running' or ${owner} is null)`
+          : undefined,
         options.runOperationId
           ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`
           : undefined,

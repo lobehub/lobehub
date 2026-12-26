@@ -199,7 +199,7 @@ export class TopicService {
   updateTopic = async (
     id: string,
     data: Partial<ChatTopic>,
-    options?: { runOperationId?: string },
+    options?: { clientRunId?: string; previousClientRunId?: string; runOperationId?: string },
   ) => {
     const result = await lambdaClient.topic.updateTopic.mutate({ id, value: data, ...options });
     // Archiving cleans up the worktree the app created for the topic.
@@ -226,6 +226,11 @@ export class TopicService {
   markTopicRead = (id: string) => {
     return lambdaClient.topic.markTopicRead.mutate({ id });
   };
+
+  heartbeatClientRun = (id: string, runId: string) =>
+    lambdaClient.topic.heartbeatClientRun.mutate({ id, runId });
+
+  recoverStaleRun = async (id: string) => lambdaClient.topic.recoverStaleRun.mutate({ id });
 
   settleRunningOperation = (
     id: string,

@@ -424,11 +424,11 @@ describe('StreamingExecutor actions', () => {
       expect(updateTopicStatusSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: TEST_IDS.SESSION_ID,
+          clientRunId: expect.any(String),
           status: 'running',
           topicId: TEST_IDS.TOPIC_ID,
         }),
       );
-
       updateTopicStatusSpy.mockRestore();
       streamSpy.mockRestore();
     });

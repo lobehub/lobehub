@@ -806,9 +806,11 @@ export class OperationActionsImpl {
    */
   markTopicUnread = ({
     agentId,
+    clientRunId,
     groupId,
     topicId,
   }: {
+    clientRunId?: string;
     agentId?: string;
     groupId?: string | null;
     topicId?: string | null;
@@ -819,6 +821,7 @@ export class OperationActionsImpl {
     void this.#get()
       .updateTopicStatus?.({
         agentId,
+        ...(clientRunId ? { clientRunId } : {}),
         groupId: groupId ?? undefined,
         status: 'unread',
         topicId,

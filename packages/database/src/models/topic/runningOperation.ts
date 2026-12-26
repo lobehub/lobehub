@@ -49,7 +49,7 @@ export const LIVE_OPERATION_STATUSES = new Set([
 ]);
 
 /** Parked states are exempt from the abandoned-age backstop — see above. */
-export const UNBOUNDED_OPERATION_STATUSES = new Set([
+export const UNBOUNDED_OPERATION_STATUSES = new Set<AgentOperationStatus>([
   'waiting_for_human',
   'waiting_for_async_tool',
 ]);

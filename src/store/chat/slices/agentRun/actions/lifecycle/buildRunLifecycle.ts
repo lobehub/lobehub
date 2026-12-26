@@ -419,8 +419,12 @@ export const buildRunLifecycle = (
       const completeSuccess = () => {
         get().completeOperation(operationId);
         const completedOp = get().operations[operationId];
-        if (completedOp?.context.agentId) {
+        if (
+          completedOp?.context.agentId &&
+          !(adapter.runtimeType === 'client' && adapter.runScope === 'sub_agent')
+        ) {
           get().markTopicUnread({
+            ...(adapter.runtimeType === 'client' ? { clientRunId: operationId } : {}),
             agentId: completedOp.context.agentId,
             groupId: completedOp.context.groupId,
             topicId: completedOp.context.topicId,
@@ -463,6 +467,7 @@ export const buildRunLifecycle = (
         // VISIBLE group topic's sidebar spinner stuck until the next refetch.
         void get().updateTopicStatus?.({
           agentId,
+          clientRunId: operationId,
           groupId,
           ...(context.scope === 'group' || context.scope === 'group_agent'
             ? { scope: context.scope }

@@ -9,6 +9,7 @@ import * as inFlight from './inFlight';
 import * as list from './list';
 import * as memoryExtractor from './memoryExtractor';
 import * as ownedWorktree from './ownedWorktree';
+import * as recovery from './recovery';
 import * as runningOperation from './runningOperation';
 import * as scheduledRun from './scheduledRun';
 import * as shareVisitor from './shareVisitor';
@@ -207,6 +208,8 @@ export class TopicModel {
 
   // **************** Running operation marker *************** //
 
+  heartbeatClientRun = this.withContext(recovery.heartbeatClientRun);
+  recoverStaleRun = this.withContext(recovery.recoverStaleRun);
   settleRunningOperation = this.withContext(runningOperation.settleRunningOperation);
   appendRunningOperationChild = this.withContext(runningOperation.appendRunningOperationChild);
   patchRunningOperation = this.withContext(runningOperation.patchRunningOperation);
