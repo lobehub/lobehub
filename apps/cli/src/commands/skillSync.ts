@@ -34,6 +34,7 @@ interface SyncCommandOptions {
   includeNew?: boolean;
   json?: boolean;
   message?: string;
+  onlyAbsent?: boolean;
 }
 
 const createSync = async () => {
@@ -283,12 +284,17 @@ export const registerSkillSyncCommands = (skill: Command) => {
       `The agent (${LOCAL_SKILL_AGENT_IDS.join(', ')}); repeat it for more`,
       agentIds,
     )
+    .option(
+      '--only-absent',
+      'Only for skills that are not on this computer: keeps an automatic sync from downloading them',
+    )
     .option('--dry-run', 'Show what would change')
     .option('--json', 'Output JSON')
     .action((names: string[], options: SyncCommandOptions) =>
       run(async () => {
         const sync = await createSync();
-        report(await sync.unlink(names, options.agent!, { dryRun: options.dryRun }), options, '');
+        const { agent, dryRun, onlyAbsent } = options;
+        report(await sync.unlink(names, agent!, { dryRun, onlyAbsent }), options, '');
       }),
     );
 

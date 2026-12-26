@@ -148,10 +148,17 @@ export default class SkillSyncService extends ServiceModule {
   download = ({ force, ids }: SkillSyncDownloadParams) =>
     this.act(['pull', ...(force ? ['--force'] : [])], ids);
 
-  switchAgents = ({ agents, on, skills }: SkillSyncSwitchParams) =>
+  switchAgents = ({ agents, on, onlyAbsent, skills }: SkillSyncSwitchParams) =>
     agents.length === 0
       ? Promise.resolve([])
-      : this.act([on ? 'link' : 'unlink', ...agents.flatMap((id) => ['--agent', id])], skills);
+      : this.act(
+          [
+            on ? 'link' : 'unlink',
+            ...agents.flatMap((id) => ['--agent', id]),
+            ...(!on && onlyAbsent ? ['--only-absent'] : []),
+          ],
+          skills,
+        );
 
   /** Runs what the person asked for; what an earlier automatic run said about it is outdated. */
   private act = async (args: string[], targets: string[]) => {

@@ -130,6 +130,8 @@ export interface SyncRequest {
   /** Skill names; `push` also takes folders. */
   names?: string[];
   note?: string;
+  /** `unlink` only remembers the choice for skills that are not here, and touches no other. */
+  onlyAbsent?: boolean;
 }
 
 /** States in which the folder here can be uploaded, be it after a decision. */
@@ -525,14 +527,15 @@ export class SkillSync {
     // A folder beside the linked one joins it by content on the next run.
     if (!entry.shadows)
       this.remember(fetched, { realDir: dir }, fingerprint(fetched.files), copies);
-    if (local) await this.showAgain(entry, request);
-    else await this.linkInto(links, folder, dir);
+    // The folder holds the library's skill now, whatever it was before.
+    const shown = local && (await this.showAgain({ ...entry, state: 'synced' }, request));
+    if (!local) await this.linkInto(links, folder, dir);
     return {
       action: 'pulled',
       backup,
       dir: links[0] ? path.join(links[0].folder, folder) : dir,
       name,
-      reason: problem,
+      reason: joinReasons(problem, shown?.action === 'conflict' ? shown.reason : undefined),
       version: fetched.version,
     };
   };
@@ -639,6 +642,8 @@ export class SkillSync {
    */
   private switchOff = async (entry: SkillEntry, request: SyncRequest): Promise<SyncOutcome> => {
     const { copies = [], installed = [], local, name, record, state } = entry;
+    if (request.onlyAbsent && state !== 'cloud-only')
+      return { action: 'unchanged', dir: local?.dir, name };
     if (state === 'duplicate') return this.reportDuplicate(entry);
     if (state === 'unreadable') return this.reportUnreadable(entry);
     const agents = await this.detectAgents();

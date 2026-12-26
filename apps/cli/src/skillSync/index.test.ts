@@ -535,8 +535,11 @@ describe('SkillSync', () => {
       ]);
       expect(await laptop.on()).toEqual(['claude-code']);
 
-      await laptop.sync.pull({ force: true, names: ['skill-1'] });
-      expect(await laptop.sync.link(['skill-1'], ['codex'])).toMatchObject([{ action: 'linked' }]);
+      // Choosing the library's version for an agent gives it to that agent too.
+      expect(
+        await laptop.sync.pull({ agents: ['codex'], force: true, names: ['skill-1'] }),
+      ).toMatchObject([{ action: 'pulled' }]);
+      expect(await laptop.on()).toEqual(['claude-code', 'codex']);
       expect(await laptop.read('.codex/skills/deploy/SKILL.md')).toContain('v1');
     });
 
@@ -560,6 +563,24 @@ describe('SkillSync', () => {
       expect(await laptop.sync.sync({ includeNew: true })).toMatchObject([{ action: 'pulled' }]);
     });
 
+    it('takes nothing away when only absent skills are meant', async () => {
+      published();
+      const laptop = await withAgents('.claude', '.codex');
+      const decline = () =>
+        laptop.sync.unlink(['skill-1'], ['claude-code', 'codex'], { onlyAbsent: true });
+
+      // A folder of that name, the library's skill or not, is somebody's already.
+      for (const body of ['my own', 'v1']) {
+        await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', body));
+        expect(await decline()).toMatchObject([{ action: 'unchanged' }]);
+        expect(await laptop.on()).toEqual(['claude-code']);
+      }
+
+      await rm(laptop.at('.claude/skills/deploy'), { recursive: true });
+      expect(await decline()).toMatchObject([{ action: 'unlinked' }]);
+      expect(await laptop.sync.sync({ includeNew: true })).toEqual([]);
+    });
+
     it('keeps the links in a folder working when the folder moves', async () => {
       const laptop = await withAgents('.claude', '.codex');
       const shared = '.agents/skills/deploy';
@@ -572,18 +593,30 @@ describe('SkillSync', () => {
       await symlink('scripts/run.sh', laptop.at(shared, 'inside.sh'));
       await symlink('../../common.md', laptop.at(shared, 'common.md'));
       await symlink('nowhere', laptop.at(shared, 'dangling'));
+      await laptop.write('.agents/releases/v1/config', 'v1');
+      await laptop.write('.agents/releases/v2/config', 'v2');
+      await symlink('v1', laptop.at('.agents/releases/current'));
+      await symlink('../../releases/current/config', laptop.at(shared, 'config'));
+      await symlink(laptop.at(shared, 'config'), laptop.at(shared, 'config-again'));
+      // The store has the name already, so the folder gets another one there.
+      await mkdir(laptop.at('.lobehub/skills/deploy'), { recursive: true });
 
       expect(await laptop.sync.unlink(['deploy'], ['claude-code', 'codex'])).toMatchObject([
         { action: 'unlinked' },
       ]);
 
-      const moved = '.lobehub/skills/deploy';
+      const moved = '.lobehub/skills/deploy-2';
       expect(existsSync(laptop.at(shared))).toBe(false);
       for (const file of ['absolute.sh', 'around.sh', 'bin/run.sh', 'inside.sh'])
         expect(await laptop.read(`${moved}/${file}`)).toBe('run');
       expect(await laptop.read(`${moved}/common.md`)).toBe('common');
       expect(await readlink(laptop.at(moved, 'inside.sh'))).toBe('scripts/run.sh');
       expect(await readlink(laptop.at(moved, 'dangling'))).toBe('nowhere');
+      // One that leads through a link elsewhere still follows it.
+      await rm(laptop.at('.agents/releases/current'));
+      await symlink('v2', laptop.at('.agents/releases/current'));
+      for (const file of ['config', 'config-again'])
+        expect(await laptop.read(`${moved}/${file}`)).toBe('v2');
     });
 
     it('takes one agent off the shared folder and leaves the others their skill', async () => {

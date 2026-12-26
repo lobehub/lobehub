@@ -121,6 +121,11 @@ export interface SkillSyncDownloadParams {
 export interface SkillSyncSwitchParams {
   agents: LocalSkillAgentId[];
   on: boolean;
+  /**
+   * With `on: false`: only keep the automatic sync from downloading what is not here, and
+   * take nothing away. Decided on a fresh look at the folders, not on what the page knows.
+   */
+  onlyAbsent?: boolean;
   /** Skill names or library ids. One that is only in the library is downloaded first. */
   skills: string[];
 }

@@ -174,15 +174,20 @@ const makeMovable = async (root: string, folder = root): Promise<[string, string
     const real = await realpath(link).catch(() => undefined);
     // It leads nowhere already.
     if (!real) continue;
-    const absolute = path.isAbsolute(text);
+    // The path as written keeps the links on its way, such as one to a current version.
+    const written = path.resolve(folder, text);
+    const same = (await realpath(written).catch(() => undefined)) === real;
+    const target = same && (isWithin(root, written) || !isWithin(root, real)) ? written : real;
     const type = (await stat(real)).isDirectory() ? 'dir' : 'file';
-    if (!isWithin(root, real)) {
-      if (!absolute) await replaceLink(link, real, type);
-    } else if (absolute || !isWithin(root, path.resolve(folder, text))) {
-      if (process.platform === 'win32' && type === 'dir')
-        junctions.push([path.relative(root, link), path.relative(root, real)]);
-      else await replaceLink(link, path.relative(folder, real) || '.', type);
+    if (!isWithin(root, target)) {
+      if (!path.isAbsolute(text)) await replaceLink(link, target, type);
+      continue;
     }
+    const inside = path.relative(folder, target) || '.';
+    if (path.normalize(text) === inside) continue;
+    if (process.platform === 'win32' && type === 'dir')
+      junctions.push([path.relative(root, link), path.relative(root, target)]);
+    else await replaceLink(link, inside, type);
   }
   return junctions;
 };
