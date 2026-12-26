@@ -184,6 +184,40 @@ func TestTargetAuthorizationAndTakeover(t *testing.T) {
 	f.read(t, b, "heartbeat_ack")
 }
 
+// A socket is open before its ticket is read, so only so many may wait for one.
+func TestDevicesThatHaveNotShownATicketAreBounded(t *testing.T) {
+	f := start(t, setup(t, nil))
+	path := "/ws?deviceId=laptop&userId=alice"
+	f.handshakes.Add(maxHandshakes - 2)
+	silent := []*websocket.Conn{f.dial(t, path, ""), f.dial(t, path, "")}
+	ws, res, err := websocket.Dial(f.ctx, f.BaseURL+path, nil)
+	if err == nil {
+		ws.CloseNow()
+		t.Fatal("one more device was let in")
+	}
+	if res == nil || res.StatusCode != http.StatusServiceUnavailable || res.Header.Get("Retry-After") == "" {
+		t.Fatal(res, err)
+	}
+	for _, ws := range silent {
+		ws.CloseNow()
+	}
+	// A device that is through leaves its place to the next one.
+	for range 3 {
+		var next *websocket.Conn
+		for ; next == nil; time.Sleep(10 * time.Millisecond) {
+			next, _, err = websocket.Dial(f.ctx, f.BaseURL+path+"&platform=test", nil)
+			if f.ctx.Err() != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { next.CloseNow() })
+		if err := send(f.ctx, next, envelope{Type: "auth", TokenType: "jwt", Token: f.ticket(t, owner, "")}); err != nil {
+			t.Fatal(err)
+		}
+		f.read(t, next, "auth_success")
+	}
+}
+
 func TestCompletionReceiptIdentity(t *testing.T) {
 	for _, raw := range []string{
 		`{"Success":true,"Content":"invalid aliases"}`,

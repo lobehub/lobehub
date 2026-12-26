@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -36,6 +37,14 @@ func send(ctx context.Context, ws *websocket.Conn, msg any) error {
 }
 
 func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
+	// The ticket is in the first message, so anyone can get this far.
+	shown := sync.OnceFunc(func() { h.handshakes.Add(-1) })
+	defer shown()
+	if h.handshakes.Add(1) > maxHandshakes {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: h.cfg.AllowedOrigins})
 	if err != nil {
 		return
@@ -59,6 +68,7 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 		_ = send(h.ctx, ws, map[string]string{"type": "auth_failed", "reason": "invalid device ticket"})
 		return
 	}
+	shown()
 	s, err := h.register(t, ws, q.Get("platform"), msg.Capabilities, link{q.Get("connectionId"), q.Get("channel")})
 	if err != nil {
 		return

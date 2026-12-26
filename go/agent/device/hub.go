@@ -29,6 +29,8 @@ const (
 	lease            = 120 * time.Second
 	maxSessions      = 32768
 	maxPending       = 4096
+	// Devices that are connected and have not shown their ticket yet.
+	maxHandshakes = 1024
 )
 
 type Config struct {
@@ -58,6 +60,7 @@ type Hub struct {
 	late                 chan struct{}
 	terminals            map[string]*terminal
 	dispatches, receipts atomic.Uint64
+	handshakes           atomic.Int64
 }
 
 // Different devices may legitimately contain equal dispatch IDs.
