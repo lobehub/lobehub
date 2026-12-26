@@ -488,6 +488,19 @@ const byTwoTools = [
   calculate('call_2'),
   answer,
 ];
+/** Names no tool has: alone, beside a tool that exists, and one that only leaves out its tool. */
+const byWrongNames: Reply[] = [
+  call('call_0', 'computeTheAnswer', { expression: '6 * 7' }),
+  activate('call_1', 'builtin-calculator'),
+  {
+    calls: [
+      { args: { expression: '6 * 7' }, id: 'call_2', name: 'calculator.calculate' },
+      { args: { expression: '6 * 7' }, id: 'call_3', name: 'builtin-calculator____calculate' },
+    ],
+  },
+  call('call_4', 'calculate', { expression: '6 * 7' }),
+  answer,
+];
 
 /** What a conversation can be made of. */
 export const scenarios: Record<string, (place: Place) => Scenario> = {
@@ -639,6 +652,9 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     instructed(place, 2, byOneTool),
   'an instruction that is not stored, until a step uses two tools': (place) =>
     instructed(place, 5, byTwoTools),
+  'an instruction that is not stored, and names no tool has': (place) =>
+    instructed(place, 20, byWrongNames),
+  'names no tool has': () => ({ agent: agentMode, replies: byWrongNames }),
   'a history longer than the agent takes': (place) => ({
     agent: { chatConfig: { enableHistoryCount: true, historyCount: 2 } },
     prepare: () => earlier(place),

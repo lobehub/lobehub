@@ -206,3 +206,30 @@ func TestTheSignatureOfACall(t *testing.T) {
 		})
 	}
 }
+
+// A name that no tool has is stored as a tool of its own. The model reads what
+// it wrote for as long as the messages are in memory, and the stored name after.
+func TestANameThatNoToolHas(t *testing.T) {
+	for name, c := range map[string]struct {
+		begin func(*loopv1.StartRequest) *loopv1.StartRequest
+		want  string
+	}{
+		"in memory": {instructed, "lookItUp"},
+		"in a row":  {func(r *loopv1.StartRequest) *loopv1.StartRequest { return r }, "lookItUp____lookItUp"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				completion, err := says("", `read {}`)(ctx, r)
+				obj(obj(completion.ToolCalls[0]).Get("function")).Set("name", "lookItUp")
+				return completion, err
+			}, says("done")}
+			w.start(c.begin(w.request()))
+			w.engine()
+			w.finished("done", "done")
+			if whole := w.whole(1); !strings.Contains(whole, `"name":"`+c.want+`"`) {
+				t.Fatal(whole)
+			}
+		})
+	}
+}
