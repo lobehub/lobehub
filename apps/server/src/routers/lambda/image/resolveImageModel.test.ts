@@ -1,3 +1,4 @@
+import { openaiImageModels } from 'model-bank/openai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { imageRouter } from './index';
@@ -163,6 +164,45 @@ describe('imageRouter.createImage business image model resolution', () => {
       serverDB: mocks.serverDB as any,
       userId: 'user-1',
     } as any);
+
+  it.each([
+    ['gpt-image-2', 'max'],
+    ['gpt-image-2', 'xhigh'],
+    ['gpt-image-2.5-flare', 'ultra'],
+  ])('rejects explicit %s quality %s before charging or scheduling', async (model, quality) => {
+    mocks.getAiProviderModelList.mockResolvedValue(openaiImageModels);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        model,
+        params: { prompt: 'sunset', quality },
+        provider: 'openai',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('quality') });
+    expect(mocks.chargeBeforeGenerate).not.toHaveBeenCalled();
+    expect(mocks.serverDB.transaction).not.toHaveBeenCalled();
+    expect(mocks.asyncCreateImage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['gpt-image-2', 'high'],
+    ['gpt-image-2.5-flare', 'xhigh'],
+    ['gpt-image-2.5-sunburst', 'max'],
+  ])('forwards explicit %s quality %s', async (model, quality) => {
+    mocks.getAiProviderModelList.mockResolvedValue(openaiImageModels);
+    const params = { prompt: 'sunset', quality };
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      model,
+      params,
+      provider: 'openai',
+    });
+    expect(mocks.asyncCreateImage).toHaveBeenCalledWith(expect.objectContaining({ model, params }));
+  });
 
   it('uses resolveBusinessImageModel, forwards requestedModelId, and strips incompatible params', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue({

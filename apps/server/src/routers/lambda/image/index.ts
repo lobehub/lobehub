@@ -270,6 +270,22 @@ export const imageRouter = router({
           }
         }
 
+        if (
+          !isDynamicallyRouted &&
+          provider === 'openai' &&
+          params.quality !== undefined &&
+          ['gpt-image-2', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'].includes(model) &&
+          'quality' in parametersSchema
+        ) {
+          const supported = (parametersSchema.quality as { enum?: unknown[] } | undefined)?.enum;
+          if (Array.isArray(supported) && !supported.includes(params.quality)) {
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: `Unsupported quality for ${model}. Supported values: ${supported.join(', ')}`,
+            });
+          }
+        }
+
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);
         if (unsupportedParams.length > 0) {
           if (isDynamicallyRouted) {
