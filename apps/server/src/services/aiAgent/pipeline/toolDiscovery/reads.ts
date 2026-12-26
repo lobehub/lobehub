@@ -5,8 +5,8 @@ import {
   isOptInMcpConnector,
 } from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import { FILE_PREVIEW_CHARS, isOversizedFileContent } from '@lobechat/prompts';
-import type { FrozenCredentialFacts } from '@lobechat/types';
+import { FILE_PREVIEW_CHARS } from '@lobechat/prompts';
+import type { ChatTopicBotContext, FrozenCredentialFacts } from '@lobechat/types';
 import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 import debug from 'debug';
 import pMap from 'p-map';
@@ -20,6 +20,7 @@ import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import {
   connectorLinksContextForRow,
   loadConnectorLinksMap,
@@ -35,6 +36,10 @@ import {
   getRunSelectableDevices,
   getScopedOnlineDevices,
 } from '@/server/services/deviceGateway/scopedDevices';
+import {
+  mayBeOversizedKnowledgeFile,
+  visibleKnowledgeFiles,
+} from '@/server/services/file/resolveKnowledgeFileContents';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
@@ -63,6 +68,7 @@ const started = <T>(task: Promise<T>): Promise<T> => {
 export interface ToolReadsContext {
   agentConfig: ExecRunContext['agentConfig'];
   attachedFileIds?: string[];
+  botContext?: ChatTopicBotContext;
   /**
    * Snapshot of the candidate plugin ids taken when the wave starts — the
    * caller's list later gains turn-scoped builtins (topic reference, bot
@@ -578,12 +584,24 @@ const readHasOversizedFiles = async (
   ctx: ToolReadsContext,
 ): Promise<boolean> => {
   const { agentConfig, attachedFileIds, topicId } = ctx;
-  const hasOversizedAgentFile = agentConfig.files?.some(
-    (file: { content?: string | null; enabled?: boolean | null; originalCharCount?: number }) =>
-      file.enabled === true &&
-      isOversizedFileContent(file.content?.length ?? 0, file.originalCharCount),
-  );
-  if (hasOversizedAgentFile) return true;
+  // An unparsed file is resolved on demand by the context builder, so its length is not
+  // known yet; `mayBeOversizedKnowledgeFile` keeps the tool available for that turn.
+  const candidates = agentConfig.files?.filter(mayBeOversizedKnowledgeFile);
+  if (candidates?.length) {
+    const visible = await visibleKnowledgeFiles({
+      agentId: ctx.resolvedAgentId,
+      db: deps.db,
+      files: candidates,
+      scope: resolveConversationDocumentScope({
+        agentShareVisitor: ctx.shareGate,
+        botContext: ctx.botContext,
+        topicId,
+      }),
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+    });
+    if (visible.length > 0) return true;
+  }
   if (!topicId && !attachedFileIds?.length) return false;
 
   return traceDiscoveryStage('oversized_files', () =>

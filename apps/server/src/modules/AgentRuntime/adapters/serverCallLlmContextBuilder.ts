@@ -31,7 +31,6 @@ import {
   type UIChatMessage,
 } from '@lobechat/types';
 
-import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
 import {
   createServerContextFactProviders,
@@ -47,6 +46,10 @@ import {
   revokedContextSources,
 } from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
+import {
+  resolveKnowledgeFileContents,
+  visibleKnowledgeFiles,
+} from '@/server/services/file/resolveKnowledgeFileContents';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
@@ -321,24 +324,19 @@ export const buildServerCallLlmContext = async ({
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
-  // A file attached to the agent goes in whole, so it follows the rule of its document as well.
-  const attachedFileIds = (agentConfig.files ?? []).flatMap((file: { id?: string | null }) =>
-    file.id ? [file.id] : [],
-  );
-  const hiddenFileIds = new Set(
-    attachedFileIds.length > 0
-      ? await new AgentDocumentModel(
-          ctx.serverDB,
-          ctx.userId!,
-          ctx.workspaceId,
-          resolveConversationDocumentScope({
-            agentShareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
-            botContext: ctx.botContext ?? state.principal?.actor?.bot,
-            topicId,
-          }),
-        ).listHiddenDocumentIds(attachedFileIds, agentId)
-      : [],
-  );
+  const knowledgeWorkspaceId = state.origin?.workspaceId ?? ctx.workspaceId;
+  const knowledgeFiles = await visibleKnowledgeFiles({
+    agentId,
+    db: ctx.serverDB,
+    files: isolatedVisitorUserId ? [] : agentConfig.files,
+    scope: resolveConversationDocumentScope({
+      agentShareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+      botContext: ctx.botContext ?? state.principal?.actor?.bot,
+      topicId,
+    }),
+    userId: ctx.userId,
+    workspaceId: knowledgeWorkspaceId,
+  });
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -440,26 +438,13 @@ export const buildServerCallLlmContext = async ({
     // input preprocessing (#18109). Same source, both runtimes.
     inputTemplate: agentConfig.chatConfig?.inputTemplate,
     knowledge: {
-      // A mount the caller cannot see comes back with a null id. Its empty source id would be
-      // judged revoked by context replay and reset the history on every turn.
-      fileContents: agentConfig.files
-        ?.filter(
-          (file: { enabled?: boolean | null; id?: string | null }) =>
-            file.enabled === true && !!file.id && !hiddenFileIds.has(file.id),
-        )
-        .map(
-          (file: {
-            content?: string | null;
-            id?: string;
-            name?: string;
-            originalCharCount?: number;
-          }) => ({
-            content: file.content ?? '',
-            fileId: file.id ?? '',
-            filename: file.name ?? '',
-            originalChars: file.originalCharCount,
-          }),
-        ),
+      // Apply the conversation's access rules before parsing any missing content.
+      fileContents: await resolveKnowledgeFileContents({
+        db: ctx.serverDB,
+        files: knowledgeFiles,
+        userId: ctx.userId,
+        workspaceId: knowledgeWorkspaceId,
+      }),
       knowledgeBases: agentConfig.knowledgeBases
         ?.filter(
           (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>

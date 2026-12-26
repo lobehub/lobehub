@@ -144,6 +144,16 @@ describe('FileService', () => {
       });
     });
 
+    it('keeps the file record when an automatic parse cannot find the object', async () => {
+      mockFileModel.findById.mockResolvedValue(mockFile);
+      vi.mocked(service['impl'].getFileByteArray).mockRejectedValue({ Code: 'NoSuchKey' });
+
+      await expect(
+        service.downloadFileToLocal('test-file-id', undefined, { automatic: true }),
+      ).rejects.toThrow('File not found');
+      expect(mockFileModel.delete).not.toHaveBeenCalled();
+    });
+
     it('should log error and rethrow for non-NoSuchKey errors', async () => {
       const originalError = new Error('Network error');
       mockFileModel.findById.mockResolvedValue(mockFile);

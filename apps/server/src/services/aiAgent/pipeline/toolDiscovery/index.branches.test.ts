@@ -13,6 +13,7 @@ import { TaskIdentifier } from '@lobechat/builtin-tool-task';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import type * as MechaModule from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import { AgentEvalConnectorService } from '@/server/services/agentEvalConnector';
@@ -870,6 +871,51 @@ it.each(['http', 'stdio'] as const)(
     if (type === 'stdio') expect(result.toolExecutorMap['installed-mcp']).toBe('client');
   },
 );
+describe('discoverTools — oversized knowledge files', () => {
+  // The context builder parses an unparsed knowledge file on demand, after discovery, so its
+  // length is unknown here; counting it as possibly oversized keeps the attachments tool
+  // available on the turn whose preview may be cut.
+  const knowledgeFile = (content: string | null) => ({
+    content,
+    enabled: true,
+    fileType: 'application/pdf',
+    id: 'file-1',
+    name: 'spec.pdf',
+  });
+
+  it('does not offer reading for an unparsed file hidden from a group', async () => {
+    const listHidden = vi
+      .spyOn(AgentDocumentModel.prototype, 'listHiddenDocumentIds')
+      .mockResolvedValue(['file-1']);
+    try {
+      await run({
+        agentConfig: { files: [knowledgeFile(null)] },
+        input: { botContext: { isDirectMessage: false, isOwner: true, platform: 'feishu' } },
+      }).promise;
+
+      expect(listHidden).toHaveBeenCalledWith(['file-1'], 'agent-1');
+      expect(listHidden.mock.contexts[0]).toMatchObject({
+        ctx: { documentAccessScope: { excludePrivate: true, type: 'ordinary' } },
+      });
+      expect(lastEngineOptions().hasOversizedFiles).toBe(false);
+    } finally {
+      listHidden.mockRestore();
+    }
+  });
+
+  it('counts an enabled knowledge file that is still unparsed as possibly oversized', async () => {
+    await run({ agentConfig: { files: [knowledgeFile(null)] } }).promise;
+
+    expect(lastEngineOptions().hasOversizedFiles).toBe(true);
+  });
+
+  it('does not count a parsed knowledge file under the inline limit', async () => {
+    await run({ agentConfig: { files: [knowledgeFile('short')] } }).promise;
+
+    expect(lastEngineOptions().hasOversizedFiles).toBe(false);
+  });
+});
+
 describe('discoverTools — exact eval mock bindings', () => {
   it.each(['notion', 'lobe-web-browsing', 'lobe-creds'])(
     'replaces ordinary manifests for bound alias %s and skips identifier resolution',
